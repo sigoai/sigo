@@ -1,6 +1,7 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
 import {
   brainAdapterForCliKind,
+  CODING_PLAN_SETUP,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
   type ModelCredentialSummary,
@@ -135,7 +136,8 @@ export function BotModelSection({
   const connection = relayConnectionFor(service, environmentId);
   const transport = createMobileBotTransport(connection);
   const overviewQuery = useQuery(modelAccessOverviewQueryOptions(connection.id, transport, botId));
-  const { detectClis, updateSlots, signIn } = useModelAccessMutations(connection.id, transport);
+  const { detectClis, updateSlots } = useModelAccessMutations(connection.id, transport);
+  const signIn = useCodingPlanSignIn(service, environmentId, computerLabel, onOpenTerminal);
   const [chosenType, setChosenType] = useState<BotModelType | undefined>(undefined);
   // Ticks the `Checked ... ago` footnote.
   const [now, setNow] = useState(() => Date.now());
@@ -181,20 +183,6 @@ export function BotModelSection({
         modelId: CODING_PLAN_MODEL_IDS[codingPlan],
         cliKind: codingPlan,
       },
-    });
-  }
-
-  // Sign in (decision 0119): a terminal on the Bot's computer runs the agent's own login command; readiness turns
-  // Ready on its own when that terminal exits.
-  function startSignIn(plan: CodingPlanReadiness) {
-    signIn.mutate(plan.codingPlan, {
-      onSuccess: ({ terminal }) =>
-        onOpenTerminal({ environmentId, ...terminal }, `Sign in to ${plan.displayName}`),
-      onError: () =>
-        Alert.alert(
-          `Could not sign in to ${plan.displayName}`,
-          `Could not open a terminal on ${computerLabel}. Try again.`,
-        ),
     });
   }
 
@@ -255,8 +243,8 @@ export function BotModelSection({
                 </Pressable>
                 <PlanFixButton
                   plan={plan}
-                  onSignIn={() => startSignIn(plan)}
-                  signingIn={signIn.isPending}
+                  onSignIn={() => signIn.start(plan.codingPlan)}
+                  signingIn={signIn.pending}
                 />
               </View>
             );
@@ -327,4 +315,33 @@ export function useDiscoveryRefreshOnForeground(service: URL, environmentId: str
     });
     return () => subscription.remove();
   }, [key, mutate]);
+}
+
+/**
+ * `Sign in` for a coding plan (decision 0119): a terminal on the Bot's computer runs the agent's own login command
+ * and is shown in the terminal view; readiness turns `Ready` on its own when that terminal exits.
+ */
+export function useCodingPlanSignIn(
+  service: URL,
+  environmentId: string,
+  computerLabel: string,
+  onOpenTerminal: (reference: TerminalReference, title?: string) => void,
+) {
+  const connection = relayConnectionFor(service, environmentId);
+  const { signIn } = useModelAccessMutations(connection.id, createMobileBotTransport(connection));
+  return {
+    pending: signIn.isPending,
+    start(codingPlan: CliSubscriptionKind) {
+      const { displayName } = CODING_PLAN_SETUP[codingPlan];
+      signIn.mutate(codingPlan, {
+        onSuccess: ({ terminal }) =>
+          onOpenTerminal({ environmentId, ...terminal }, `Sign in to ${displayName}`),
+        onError: () =>
+          Alert.alert(
+            `Could not sign in to ${displayName}`,
+            `Could not open a terminal on ${computerLabel}. Try again.`,
+          ),
+      });
+    },
+  };
 }

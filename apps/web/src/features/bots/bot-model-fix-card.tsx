@@ -14,6 +14,7 @@ import { Button, toast } from "../../ui/index.ts";
 import { cn } from "../../ui/lib/utils.ts";
 import { PROVIDER_LABELS } from "./bot-credential-form.tsx";
 import { useModelAccessOverview } from "./model-access-api.ts";
+import { useCodingPlanSignIn } from "./use-coding-plan-sign-in.ts";
 
 const DOT_TONES: Readonly<Record<ReadinessTone, string>> = {
   done: "bg-status-done",
@@ -55,10 +56,13 @@ export function BotModelFixCard({
   copy,
   onAction,
   onCopyCommand,
+  busyAction,
 }: {
   readonly copy: ReadinessFixCopy;
   readonly onAction: (action: ReadinessFixAction) => void;
   readonly onCopyCommand: (command: string) => void;
+  /** An action still in flight; a second click would repeat it (a second sign-in terminal). */
+  readonly busyAction?: ReadinessFixAction["kind"] | undefined;
 }) {
   return (
     <section
@@ -105,6 +109,7 @@ export function BotModelFixCard({
             size="small"
             variant={action.primary ? "accent" : "secondary"}
             data-slot={`bot-model-fix-${action.kind}`}
+            disabled={action.kind === busyAction}
             onClick={() => onAction(action)}
           >
             {action.label}
@@ -122,7 +127,8 @@ function copyCommand(command: string, message: string): void {
 
 /**
  * The Bot's fix card, with its actions wired: `Choose another model`, `Open model settings`, and
- * `Replace key` open Bot settings; `Install guide` opens the vendor page.
+ * `Replace key` open Bot settings; `Install guide` opens the vendor page; `Sign in` opens a terminal
+ * on the Bot's computer that runs the agent's own login command.
  */
 export function BotModelFix({
   environmentId,
@@ -139,6 +145,7 @@ export function BotModelFix({
   readonly readiness: BotModelReadiness;
   readonly onOpenModelSettings: () => void;
 }) {
+  const signIn = useCodingPlanSignIn(environmentId);
   const keyRejected = readiness.state === "credential_rejected";
   const overview = useModelAccessOverview(environmentId, botId, keyRejected);
   const credential = overview.data?.credentials.find(
@@ -155,13 +162,13 @@ export function BotModelFix({
   return (
     <BotModelFixCard
       copy={copy}
+      busyAction={signIn.pending ? "sign_in" : undefined}
       onCopyCommand={(command) => copyCommand(command, "Copied the install command.")}
       onAction={(action) => {
         if (action.kind === "install_guide" && fix?.kind === "install") {
           window.open(fix.guideUrl, "_blank", "noopener,noreferrer");
         } else if (action.kind === "sign_in" && fix?.kind === "sign_in") {
-          // Transitional until in-app sign-in opens a terminal running this command (removed by SIGO-639).
-          copyCommand(fix.command, `Run ${fix.command} in a terminal to sign in.`);
+          signIn.start(fix.codingPlan);
         } else {
           onOpenModelSettings();
         }

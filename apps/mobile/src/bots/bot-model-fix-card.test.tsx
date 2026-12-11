@@ -57,6 +57,8 @@ describe("mobile Bot model fix card (IOSBotChat model axis)", () => {
           runtime: "cloud",
           readiness: notFound,
           onOpenModelSettings,
+          onSignIn: vi.fn(),
+          signingIn: false,
         }),
       );
     });
@@ -75,6 +77,33 @@ describe("mobile Bot model fix card (IOSBotChat model axis)", () => {
     expect(setStringAsync).toHaveBeenCalledWith("npm install -g @openai/codex");
     await act(async () => buttons[0]?.props.onPress());
     expect(onOpenModelSettings).toHaveBeenCalledOnce();
+  });
+
+  it("Sign in hands the coding plan to the sign-in flow", async () => {
+    const onSignIn = vi.fn();
+    const root = createRoot();
+    await act(async () => {
+      root.render(
+        createElement(BotModelFixCard, {
+          botName: "Iris",
+          runtime: "local",
+          readiness: {
+            state: "sign_in_required",
+            codingPlan: "codex",
+            fix: { kind: "sign_in", codingPlan: "codex", command: "codex login" },
+            checkedAt: 1,
+          },
+          onOpenModelSettings: vi.fn(),
+          onSignIn,
+          signingIn: false,
+        }),
+      );
+    });
+    const signIn = root.container.queryAll(
+      (node) => node.type === "Button" && node.props.testID === "bot-chat-model-fix-sign_in",
+    )[0];
+    await act(async () => signIn?.props.onPress());
+    expect(onSignIn).toHaveBeenCalledWith("codex");
   });
 
   it("the top bar names a readiness that is not Ready and stays quiet while Ready", async () => {

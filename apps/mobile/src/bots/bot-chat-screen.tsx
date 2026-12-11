@@ -41,7 +41,11 @@ import {
 } from "../ui/index.ts";
 import { BotHomeContent, BotHomeSheet } from "./bot-home-sheet.tsx";
 import { BotModelFixCard, BotReadinessStatus } from "./bot-model-fix-card.tsx";
-import { BotModelSection, useDiscoveryRefreshOnForeground } from "./bot-model-section.tsx";
+import {
+  BotModelSection,
+  useCodingPlanSignIn,
+  useDiscoveryRefreshOnForeground,
+} from "./bot-model-section.tsx";
 import {
   LivePreviewModal,
   ProofDiffModal,
@@ -296,6 +300,12 @@ export function BotChatScreen({
   const bot = state.bot;
   // Model readiness stays current on its own: returning to the app refreshes discovery (ADR-0057).
   useDiscoveryRefreshOnForeground(service, environmentId);
+  const codingPlanSignIn = useCodingPlanSignIn(
+    service,
+    environmentId,
+    bot?.runtime === "cloud" ? "the cloud computer" : "this computer",
+    onOpenTerminal,
+  );
   const modelSettings = bot && (
     <BotModelSection
       service={service}
@@ -728,6 +738,8 @@ export function BotChatScreen({
                   runtime={bot.runtime}
                   readiness={modelReadiness}
                   onOpenModelSettings={openModelSettings}
+                  onSignIn={(codingPlan) => codingPlanSignIn.start(codingPlan)}
+                  signingIn={codingPlanSignIn.pending}
                 />
               )}
 

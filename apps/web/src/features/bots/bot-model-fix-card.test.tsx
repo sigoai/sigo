@@ -12,6 +12,11 @@ vi.mock("./model-access-api.ts", () => ({
   }),
 }));
 
+const startSignIn = vi.fn();
+vi.mock("./use-coding-plan-sign-in.ts", () => ({
+  useCodingPlanSignIn: () => ({ pending: false, start: startSignIn }),
+}));
+
 const detect = vi.fn();
 vi.mock("./use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnMount: () => detect(),
@@ -63,6 +68,21 @@ describe("Bot model readiness in the Bot session (decision 0119)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
     fireEvent.click(screen.getByRole("button", { name: "Choose another model" }));
     expect(onOpenModelSettings).toHaveBeenCalledTimes(2);
+  });
+
+  test("Sign in opens the coding plan's sign-in terminal", () => {
+    render(
+      <BotModelFix
+        environmentId="env-1"
+        botId="bot-1"
+        botName="Iris"
+        runtime="local"
+        readiness={signIn}
+        onOpenModelSettings={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(startSignIn).toHaveBeenCalledWith("codex");
   });
 
   test("Ready shows no fix card", () => {

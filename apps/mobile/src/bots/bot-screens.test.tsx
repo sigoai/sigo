@@ -150,6 +150,7 @@ vi.mock("./bot-model-section.tsx", async () => {
   return {
     BotModelSection: (props: Record<string, unknown>) => createElement("BotModelSection", props),
     useDiscoveryRefreshOnForeground: () => undefined,
+    useCodingPlanSignIn: () => ({ pending: false, start: vi.fn() }),
   };
 });
 vi.mock("./use-bot-conversation.ts", () => ({

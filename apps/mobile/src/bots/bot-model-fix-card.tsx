@@ -1,4 +1,5 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
+import type { CliSubscriptionKind } from "@sigo/model-access/contract";
 import {
   readinessFixCopy,
   readinessLabel,
@@ -6,7 +7,7 @@ import {
   type ReadinessTone,
 } from "@sigo/model-access/headless";
 import * as Clipboard from "expo-clipboard";
-import { Alert, Linking, Pressable, Text, View } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Icon } from "../ui/index.ts";
@@ -42,11 +43,17 @@ export function BotModelFixCard({
   runtime,
   readiness,
   onOpenModelSettings,
+  onSignIn,
+  signingIn,
 }: {
   readonly botName: string;
   readonly runtime: "local" | "cloud";
   readonly readiness: BotModelReadiness;
   readonly onOpenModelSettings: () => void;
+  /** Opens a terminal on the Bot's computer running the coding plan's own login command. */
+  readonly onSignIn: (codingPlan: CliSubscriptionKind) => void;
+  /** A sign-in terminal is being opened; a second tap would open another. */
+  readonly signingIn: boolean;
 }) {
   const colors = useThemeColors();
   const copy = readinessFixCopy(readiness, {
@@ -94,12 +101,12 @@ export function BotModelFixCard({
             <Button
               variant={action.primary ? "primary" : "secondary"}
               testID={`bot-chat-model-fix-${action.kind}`}
+              disabled={action.kind === "sign_in" && signingIn}
               onPress={() => {
                 if (action.kind === "install_guide" && fix?.kind === "install") {
                   void Linking.openURL(fix.guideUrl);
                 } else if (action.kind === "sign_in" && fix?.kind === "sign_in") {
-                  // Transitional until in-app sign-in opens a terminal running this command (removed by SIGO-639).
-                  Alert.alert("Sign in", `Run ${fix.command} in a terminal on the Bot's computer.`);
+                  onSignIn(fix.codingPlan);
                 } else {
                   onOpenModelSettings();
                 }

@@ -4146,14 +4146,6 @@
           "what": "Send stays enabled under the `No model` fix card.",
           "reason": "The scripted responder still answers Bots with no model until SIGO-640 removes it; Companion refuses every other readiness that is not Ready.",
           "ticket": "SIGO-638"
-        },
-        {
-          "state": {
-            "model": "signIn"
-          },
-          "what": "`Sign in` copies the agent's login command and says to run it in a terminal instead of opening one.",
-          "reason": "In-app sign-in lands in SIGO-639.",
-          "ticket": "SIGO-638"
         }
       ]
     },
@@ -4446,14 +4438,6 @@
           },
           "what": "Send stays enabled under the `No model` fix card.",
           "reason": "The scripted responder still answers Bots with no model until SIGO-640 removes it.",
-          "ticket": "SIGO-638"
-        },
-        {
-          "state": {
-            "model": "signIn"
-          },
-          "what": "`Sign in` shows the agent's login command in an alert instead of opening a terminal.",
-          "reason": "In-app sign-in lands in SIGO-639.",
           "ticket": "SIGO-638"
         }
       ]
