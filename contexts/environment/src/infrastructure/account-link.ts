@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,6 +9,7 @@ import {
   readEnvironmentLinkETag,
   type EnvironmentLinkStatusRequest,
 } from "@sigo/relay/contract";
+import { z } from "zod";
 
 import { loadEnvironmentId } from "./environment-identity.ts";
 
@@ -127,6 +129,25 @@ export function markAccountLinkUnlinked(directory: string, link: AccountLink, no
   }
 }
 
+const linkRowSchema = z.object({
+  service: z.string(),
+  account_id: z.string(),
+  linked_at: z.number(),
+  unlinked_at: z.number().nullish(),
+  account_name: z.string().nullish(),
+});
+
+function accountLink(data: z.infer<typeof linkRowSchema>): AccountLink {
+  const accountName = data.account_name?.trim();
+  return {
+    service: data.service,
+    accountId: data.account_id,
+    ...(accountName && { accountName }),
+    linkedAt: new Date(data.linked_at),
+    ...(typeof data.unlinked_at === "number" && { unlinkedAt: new Date(data.unlinked_at) }),
+  };
+}
+
 /** Return the Service and Account this Environment is currently linked to; undefined if never linked via `sigo login`. */
 export function loadAccountLink(directory: string): AccountLink | undefined {
   loadEnvironmentId(directory);
@@ -137,26 +158,34 @@ export function loadAccountLink(directory: string): AccountLink | undefined {
         "SELECT service, account_id, linked_at, unlinked_at, account_name FROM account_link WHERE singleton = 1",
       )
       .get();
-    if (
-      !row ||
-      typeof row.service !== "string" ||
-      typeof row.account_id !== "string" ||
-      typeof row.linked_at !== "number" ||
-      (row.unlinked_at !== null && typeof row.unlinked_at !== "number") ||
-      (row.account_name !== null && typeof row.account_name !== "string")
-    )
-      return undefined;
-    const accountName = typeof row.account_name === "string" ? row.account_name.trim() : "";
-    return {
-      service: row.service,
-      accountId: row.account_id,
-      ...(accountName && { accountName }),
-      linkedAt: new Date(row.linked_at),
-      ...(typeof row.unlinked_at === "number" && { unlinkedAt: new Date(row.unlinked_at) }),
-    };
+    const parsed = linkRowSchema.safeParse(row);
+    return parsed.success ? accountLink(parsed.data) : undefined;
   } finally {
     database.close();
   }
+}
+
+/** Read the stored link and identity without creating a database, migrating it, or marking the link unlinked. */
+export function readAccountLinkSnapshot(
+  directory: string,
+): { link: AccountLink; environmentId: string | undefined } | undefined {
+  const path = join(directory, "environment.sqlite");
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  if (!info) return;
+  if (!info.isFile()) throw new Error("Environment database must be a regular file.");
+  using database = new DatabaseSync(path, { readOnly: true, timeout: 0 });
+  database.exec("BEGIN");
+  const tableExists = database.prepare(
+    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?",
+  );
+  if (!tableExists.get("account_link")) return;
+  const row = database.prepare("SELECT * FROM account_link WHERE singleton = 1").get();
+  if (!row) return;
+  const link = accountLink(linkRowSchema.parse(row));
+  const id = tableExists.get("environment")
+    ? database.prepare("SELECT id FROM environment WHERE singleton = 1").get()?.id
+    : undefined;
+  return { link, environmentId: typeof id === "string" && id.length > 0 ? id : undefined };
 }
 
 const TIMEOUT_MS = 10_000;

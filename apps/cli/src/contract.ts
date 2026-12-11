@@ -17,6 +17,28 @@ const status = {
   trustedDevices: z.number().int().nonnegative(),
 };
 
+const doctorCheck = {
+  id: z.enum([
+    "daemon_registration",
+    "daemon",
+    "core",
+    "relay",
+    "account",
+    "link",
+    "permissions",
+    "version",
+    "linger",
+  ]),
+  code: z.string(),
+  message: z.string(),
+};
+const doctorCheckSchema = z.discriminatedUnion("status", [
+  z.strictObject({ ...doctorCheck, status: z.literal("pass") }),
+  z.strictObject({ ...doctorCheck, status: z.literal("fail"), next: z.string() }),
+  z.strictObject({ ...doctorCheck, status: z.literal("skip"), next: z.string() }),
+]);
+export type DoctorCheck = z.infer<typeof doctorCheckSchema>;
+
 export const cliOutputSchema = z.discriminatedUnion("type", [
   z.strictObject({
     ...envelope,
@@ -37,6 +59,11 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ ...envelope, type: z.literal("help"), text: z.string() }),
   z.strictObject({ ...envelope, type: z.literal("status"), ...status }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("doctor"),
+    checks: z.array(doctorCheckSchema),
+  }),
   z.strictObject({
     ...envelope,
     type: z.literal("overview"),

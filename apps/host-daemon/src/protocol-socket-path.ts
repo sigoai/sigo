@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** Keep the endpoint within the shorter macOS sun_path limit even for deeply nested state directories. */
 export function environmentSocketPath(stateDirectory: string): string {
@@ -10,14 +10,39 @@ export function environmentSocketPath(stateDirectory: string): string {
   return join(directory, `${hash}.sock`);
 }
 
+export class UnsafeNativeSocket extends Error {
+  readonly path: string;
+  readonly mode: "700" | "600";
+  readonly reason: "type" | "owner" | "mode";
+
+  constructor(path: string, mode: "700" | "600", reason: UnsafeNativeSocket["reason"]) {
+    super("The Computer service requires a private socket and socket directory.");
+    this.path = path;
+    this.mode = mode;
+    this.reason = reason;
+  }
+}
+
+function verifyPrivatePath(path: string, mode: "700" | "600"): void {
+  const info = lstatSync(path);
+  if (!(mode === "700" ? info.isDirectory() : info.isSocket()))
+    throw new UnsafeNativeSocket(path, mode, "type");
+  if (info.uid !== process.getuid?.()) throw new UnsafeNativeSocket(path, mode, "owner");
+  if ((info.mode & 0o777) !== Number.parseInt(mode, 8))
+    throw new UnsafeNativeSocket(path, mode, "mode");
+}
+
 export function ensurePrivateSocketDirectory(directory: string): void {
-  const info = lstatSync(directory);
-  if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o700)
-    throw new Error("The Computer service socket directory must be private.");
+  verifyPrivatePath(directory, "700");
 }
 
 export function verifyPrivateEnvironmentSocket(path: string): void {
-  const info = lstatSync(path);
-  if (!info.isSocket() || info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o600)
-    throw new Error("The Computer service endpoint must be a private socket.");
+  verifyPrivatePath(path, "600");
+}
+
+export function inspectNativeDaemonSocket(stateDirectory: string): string {
+  const path = environmentSocketPath(stateDirectory);
+  ensurePrivateSocketDirectory(dirname(path));
+  verifyPrivateEnvironmentSocket(path);
+  return path;
 }

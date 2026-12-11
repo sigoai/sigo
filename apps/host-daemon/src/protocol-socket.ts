@@ -7,9 +7,11 @@ import { RPCHandler } from "@orpc/server/ws";
 import {
   ENVIRONMENT_HELLO_MAX_BYTES,
   ENVIRONMENT_RPC_PATH,
+  HOST_DAEMON_DIAGNOSTICS_FEATURE,
   environmentRpcContract,
   type EnvironmentHello,
   type EnvironmentProtocol,
+  type HostDaemonDiagnostics,
   type HostDaemonHolder,
 } from "@sigo/environment/contract";
 import { WebSocketServer } from "ws";
@@ -22,7 +24,11 @@ interface ConnectionContext {
   protocol?: EnvironmentProtocol;
 }
 
-function nativeHandler(daemon: EnvironmentHello, holder: HostDaemonHolder) {
+function nativeHandler(
+  daemon: EnvironmentHello,
+  holder: HostDaemonHolder,
+  diagnostics?: () => Promise<HostDaemonDiagnostics>,
+) {
   const rpc = implement(environmentRpcContract).$context<ConnectionContext>();
   return new RPCHandler(
     rpc.router({
@@ -40,6 +46,13 @@ function nativeHandler(daemon: EnvironmentHello, holder: HostDaemonHolder) {
             message: "Complete a compatible hello first.",
           });
         return holder;
+      }),
+      diagnostics: rpc.diagnostics.handler(({ context }) => {
+        if (!diagnostics || !context.protocol?.features.includes(HOST_DAEMON_DIAGNOSTICS_FEATURE))
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Negotiate Host daemon diagnostics first.",
+          });
+        return diagnostics();
       }),
     }),
   );
@@ -67,6 +80,7 @@ export async function startProtocolSocket(
   stateDirectory: string,
   daemon: EnvironmentHello,
   holder: HostDaemonHolder,
+  diagnostics?: () => Promise<HostDaemonDiagnostics>,
 ): Promise<() => Promise<void>> {
   const path = environmentSocketPath(stateDirectory);
   await preparePath(path);
@@ -76,7 +90,10 @@ export async function startProtocolSocket(
     perMessageDeflate: false,
     maxPayload: ENVIRONMENT_HELLO_MAX_BYTES,
   });
-  const handler = nativeHandler(daemon, holder);
+  const features = diagnostics
+    ? [...new Set([...daemon.features, HOST_DAEMON_DIAGNOSTICS_FEATURE])]
+    : daemon.features;
+  const handler = nativeHandler({ ...daemon, features }, holder, diagnostics);
   let ready = false;
   server.on("upgrade", (request, socket, head) => {
     if (!ready || request.url !== ENVIRONMENT_RPC_PATH) {

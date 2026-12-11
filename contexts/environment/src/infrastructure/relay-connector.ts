@@ -52,8 +52,8 @@ export interface RelayConnectorOptions {
   heartbeatMs?: number | undefined;
   /** Max concurrent tunnels served by this connector (defaults to `MAX_TUNNELS`). */
   maxTunnels?: number | undefined;
-  /** Optional hook invoked once the Relay control socket finishes challenge/proof handshake (`ready`). */
-  onReady?: ((send: (frame: string) => void) => void) | undefined;
+  /** Reports a Relay control connection after authentication. The signal aborts when that connection ends. */
+  onReady?: ((send: (frame: string) => void, connected: AbortSignal) => void) | undefined;
   /** Optional hook for non-tunnel control frames (such as `webhook:deliver ` sealed mailbox frames). Return true if handled. */
   onControlFrame?: ((frame: string, send: (frame: string) => void) => boolean) | undefined;
 }
@@ -320,7 +320,7 @@ export async function runRelayConnector(
           accepted.resolve();
           options.onReady?.((frame) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(frame);
-          });
+          }, connected);
         }
         return;
       }

@@ -15,9 +15,12 @@ const commandOptions = {
   timeout: 20_000,
 };
 
-async function command(file: string, args: readonly string[]) {
+async function command(file: string, args: readonly string[], timeout?: number) {
   try {
-    const { stdout } = await exec(file, args, commandOptions);
+    const { stdout } = await exec(file, args, {
+      ...commandOptions,
+      ...(timeout !== undefined && { timeout, killSignal: "SIGKILL" }),
+    });
     return { code: 0, stdout, stderr: "" };
   } catch (error) {
     if (
@@ -38,8 +41,20 @@ async function command(file: string, args: readonly string[]) {
   }
 }
 
-const launchctl = (args: readonly string[]) => command("/bin/launchctl", args);
-const systemctl = (args: readonly string[]) => command("/usr/bin/systemctl", ["--user", ...args]);
+const launchctl = (args: readonly string[], timeout?: number) =>
+  command("/bin/launchctl", args, timeout);
+const systemctl = (args: readonly string[], timeout?: number) =>
+  command("/usr/bin/systemctl", ["--user", ...args], timeout);
+
+export async function systemdLinger(uid: number, timeout: number): Promise<boolean | undefined> {
+  const result = await command(
+    "/usr/bin/loginctl",
+    ["show-user", String(uid), "--property=Linger", "--value"],
+    timeout,
+  );
+  const value = result.stdout.trim();
+  if (result.code === 0 && (value === "yes" || value === "no")) return value === "yes";
+}
 
 function xml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -136,7 +151,7 @@ interface ServiceManager {
   stop(): Promise<void>;
   restart(): Promise<void>;
   uninstall(): Promise<void>;
-  status(): Promise<DaemonServiceStatus>;
+  status(timeout?: number): Promise<DaemonServiceStatus>;
 }
 
 function managerFailure(action: string): CliFailure {
@@ -190,11 +205,11 @@ export async function serviceLogs(registration: DaemonRegistration): Promise<str
 function launchd(registration: DaemonRegistration): ServiceManager {
   const domain = `gui/${process.getuid?.()}`;
   const target = `${domain}/${registration.label}`;
-  const query = async (): Promise<string | undefined> => {
-    const result = await launchctl(["print", target]);
+  const query = async (timeout?: number): Promise<string | undefined> => {
+    const result = await launchctl(["print", target], timeout);
     if (result.code === 0) return result.stdout;
     if (result.code === 113 || result.stderr.includes("Could not find service")) {
-      if ((await launchctl(["print", domain])).code === 0) return undefined;
+      if ((await launchctl(["print", domain], timeout)).code === 0) return undefined;
     }
     throw new CliFailure(
       "failed",
@@ -230,9 +245,9 @@ function launchd(registration: DaemonRegistration): ServiceManager {
       await bootout();
       await rm(registration.definition, { force: true });
     },
-    async status() {
+    async status(timeout) {
       const installed = await hasDefinition(registration);
-      const loaded = await query();
+      const loaded = await query(timeout);
       const pid = parsePid(/^\s*pid = (\d+)$/m.exec(loaded ?? "")?.[1]);
       const state = pid ? "running" : loaded ? "starting" : installed ? "stopped" : "not_installed";
       return { state, installed, pid };
@@ -260,9 +275,12 @@ function systemd(registration: DaemonRegistration): ServiceManager {
       await rm(registration.definition, { force: true });
       await requireSuccess(systemctl, ["daemon-reload"], "reload");
     },
-    async status() {
+    async status(timeout) {
       const installed = await hasDefinition(registration);
-      const result = await systemctl(["show", "--property=LoadState,ActiveState,MainPID", name]);
+      const result = await systemctl(
+        ["show", "--property=LoadState,ActiveState,MainPID", name],
+        timeout,
+      );
       if (result.stdout.includes("LoadState=not-found\n"))
         return { state: installed ? "stopped" : "not_installed", installed, pid: null };
       if (result.code !== 0)

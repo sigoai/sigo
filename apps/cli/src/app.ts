@@ -195,6 +195,19 @@ const root = buildRouteMap({
       () => import("./local.ts").then((module) => module.status),
       { flags: {} },
     ),
+    doctor: command<{ offline: boolean }>(
+      "Diagnose the Host daemon and this computer's connections.",
+      () => import("./doctor.ts").then((module) => module.doctor),
+      {
+        flags: {
+          offline: {
+            kind: "boolean",
+            default: false,
+            brief: "Skip requests to the Service.",
+          },
+        },
+      },
+    ),
     overview: command<NoFlags>(
       "Show the local computer using cached state.",
       () => import("./local.ts").then((module) => module.overview),

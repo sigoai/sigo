@@ -24,6 +24,12 @@ The install selects a Service and a canonical state directory from `SIGO_SERVICE
 
 The standalone executable lives at `~/.sigo/runtime/versions/<version>/sigo`. The channel-independent shim at `apps/cli/shim/sigo` executes the version selected by the `~/.sigo/runtime/current` symlink. Runtime installation and recovery use `sigo update` from a trusted installer. Development can use the build output directly with `sigo daemon run`. See [SIGO-697](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for the signed store writer and [SIGO-692](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for supervisor-managed version selection. An installed service starts its pinned executable, so changing `current` alone affects new shim invocations. During development you can rebind a test service to a different staged runtime by uninstalling it and installing it again.
 
+## Diagnose this computer
+
+Run `sigo doctor` to check Host daemon registration and responsiveness, core reachability, the daemon's Relay connection, account sign-in, the Computer link, native socket permissions, protocol and build compatibility, and Linux linger. The command reports repair commands without applying them or changing the saved link. Use `sigo doctor --offline` to skip verifying the credential and link with the Service. The Relay check reports the running daemon's connection state in either mode.
+
+`sigo doctor --json` emits one `doctor` record with a `checks` array. Each entry has an `id`, a reason `code`, a `message`, and a `status` of `pass`, `fail`, or `skip`. Failed and skipped checks include a copyable `next` command. Any failed check gives exit status 1. Skipped checks alone leave the exit status at 0.
+
 ## Output contract
 
 Every command, including help, accepts `--json`. Standard output then contains an object with `schemaVersion: 1` and a `type` discriminator. See the [published JSON Schema](./cli-output.schema.json). Generate it from the Zod contract with `pnpm --filter @sigo/cli schema:generate`.

@@ -97,16 +97,22 @@ export async function stored<T>(operation: () => Promise<T>): Promise<T> {
 
 export async function resolveAccount(context: CliContext, { local = false } = {}) {
   const service = accountService();
-  const environment = process.env.SIGO_TOKEN;
-  const credential =
-    environment !== undefined
-      ? personalToken(environment)
-      : await stored(async () => (await accountCredentialStore(context, service)).read());
+  const { credential, source } = await readAccountCredential(context, service);
   if (!credential)
     throw new CliFailure("sign_in_required", "Sign in to your Sigo account.", "sigo login");
   const api = accountApi(service, credential);
   const account = await accountIdentity(api, credential);
   if (local) checkLocalAccount(context, service, account.id);
-  const source = environment !== undefined ? "environment" : "stored";
   return { service, credential, api, account, source } as const;
+}
+
+export async function readAccountCredential(context: CliContext, service: URL) {
+  const environment = process.env.SIGO_TOKEN;
+  if (environment !== undefined) {
+    return { credential: personalToken(environment), source: "environment" } as const;
+  }
+  const credential = await stored(async () =>
+    (await accountCredentialStore(context, service)).read(),
+  );
+  return { credential, source: "stored" } as const;
 }

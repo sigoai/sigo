@@ -42,6 +42,7 @@ import {
 import {
   ENVIRONMENT_HELLO_PATH,
   environmentHello,
+  type HostDaemonDiagnostics,
   type HostDaemonHolder,
   type HostDaemonLauncher,
 } from "@sigo/environment/contract";
@@ -860,10 +861,10 @@ async function runHostDaemon(
   // Where Chat bridges listen, one socket per bridge process (ADR-0012); private to this user.
   const chatBridges = join(stateDirectory, "chat-bridges");
   const fixedSockets = options.coreSockets && [...options.coreSockets];
-  const coreSource = (): Promise<CoreSource> =>
+  const coreSource = (readOnly?: boolean): Promise<CoreSource> =>
     fixedSockets
       ? Promise.resolve({ kind: "explicit", sockets: fixedSockets })
-      : resolveCoreSource(stateDirectory);
+      : resolveCoreSource(stateDirectory, { readOnly: readOnly === true });
   // Local environment runtime state and structured diagnostic log (SIGO-165 / SIGO-257): receives phase diagnostic events directly from the local core session state machine.
   const coreLog = new CoreLog();
   const resolveProgram = await loadProgramResolver();
@@ -1026,6 +1027,8 @@ async function runHostDaemon(
   let botRuntimeLoading: Promise<BotRuntime> | undefined;
   let botRuntimeLoops: Promise<unknown>[] = [];
   /** Relay `sendFrame` once Relay is ready, replayed to a Bot runtime built later. */
+  let relay: AbortController | undefined;
+  let relayConnected: AbortSignal | undefined;
   let relaySend: ((frame: string) => void) | undefined;
   function loadBotRuntime(): Promise<BotRuntime> {
     botRuntimeLoading ??= (async () => {
@@ -1460,7 +1463,12 @@ async function runHostDaemon(
   try {
     port = await listenLoopback(server, options.port);
     if (!lazyBotRuntime) await loadBotRuntime();
-    stopProtocolSocket = await startProtocolSocket(stateDirectory, protocol, lock.holder);
+    stopProtocolSocket = await startProtocolSocket(
+      stateDirectory,
+      protocol,
+      lock.holder,
+      readDiagnostics,
+    );
   } catch (error) {
     await stop().catch(() => undefined);
     throw error;
@@ -1473,13 +1481,42 @@ async function runHostDaemon(
     void loadBotRuntime().catch((error: unknown) => backgroundFailed("Bot runtime", error));
   }
 
+  async function readDiagnostics(): Promise<HostDaemonDiagnostics> {
+    const core = await readCoreDiagnostics();
+    return {
+      core,
+      relay:
+        relayConnected && !relayConnected.aborted
+          ? "connected"
+          : relay
+            ? "disconnected"
+            : "unconfigured",
+    };
+  }
+
+  async function readCoreDiagnostics(): Promise<HostDaemonDiagnostics["core"]> {
+    const signal = AbortSignal.timeout(900);
+    try {
+      const source = await coreSource(true);
+      if (source.sockets.length === 0) return { state: "not_found", source: source.kind };
+      try {
+        const core = await reportCores(source, signal);
+        return { state: core.state, source: source.kind };
+      } catch (error) {
+        if (!signal.aborted) throw error;
+        return { state: "unreachable", source: source.kind };
+      }
+    } catch {
+      return { state: "unknown", source: null };
+    }
+  }
+
   /** Service (API) origin: explicit configuration takes precedence, otherwise the linked Account's Service. */
   function serviceOrigin() {
     if (options.serviceOrigin) return options.serviceOrigin;
     const link = loadAccountLink(stateDirectory);
     return link && readRelayOrigin(link.service);
   }
-  let relay: AbortController | undefined;
   /** (Re)connect Relay based on the current account link: once at startup and once after linking; stays local-only if no Service is linked. */
   function refreshRelay() {
     relay?.abort();
@@ -1497,7 +1534,8 @@ async function runHostDaemon(
         identity,
         local: { port, origin, tunnelKey },
         streamRoutes,
-        onReady: (sendFrame) => {
+        onReady: (sendFrame, connected) => {
+          relayConnected = connected;
           relaySend = sendFrame;
           botRuntime?.routinesRuntime.onRelayReady(sendFrame);
           botRuntime?.botSnapshots.schedulePublish();

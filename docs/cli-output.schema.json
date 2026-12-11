@@ -133,6 +133,127 @@
         },
         "type": {
           "type": "string",
+          "const": "doctor"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "enum": [
+                      "daemon_registration",
+                      "daemon",
+                      "core",
+                      "relay",
+                      "account",
+                      "link",
+                      "permissions",
+                      "version",
+                      "linger"
+                    ]
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "pass"
+                  }
+                },
+                "required": ["id", "code", "message", "status"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "enum": [
+                      "daemon_registration",
+                      "daemon",
+                      "core",
+                      "relay",
+                      "account",
+                      "link",
+                      "permissions",
+                      "version",
+                      "linger"
+                    ]
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "fail"
+                  },
+                  "next": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "code", "message", "status", "next"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "enum": [
+                      "daemon_registration",
+                      "daemon",
+                      "core",
+                      "relay",
+                      "account",
+                      "link",
+                      "permissions",
+                      "version",
+                      "linger"
+                    ]
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "skip"
+                  },
+                  "next": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "code", "message", "status", "next"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": ["schemaVersion", "type", "checks"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
           "const": "overview"
         },
         "holder": {

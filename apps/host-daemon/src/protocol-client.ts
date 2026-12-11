@@ -1,13 +1,14 @@
-import { dirname } from "node:path";
-
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
 import {
   ENVIRONMENT_HELLO_MAX_BYTES,
   ENVIRONMENT_RPC_PATH,
+  HOST_DAEMON_DIAGNOSTICS_FEATURE,
+  hostDaemonDiagnosticsSchema,
   hostDaemonStatusSchema,
   type EnvironmentHello,
+  type HostDaemonDiagnostics,
   type HostDaemonHolder,
   type environmentRpcContract,
 } from "@sigo/environment/contract";
@@ -15,21 +16,38 @@ import { acceptEnvironmentHello } from "@sigo/environment/protocol-session";
 import { WebSocket } from "ws";
 
 import {
-  ensurePrivateSocketDirectory,
   environmentSocketPath,
-  verifyPrivateEnvironmentSocket,
+  inspectNativeDaemonSocket,
+  UnsafeNativeSocket,
 } from "./protocol-socket-path.ts";
 
-export { environmentSocketPath };
+export { environmentSocketPath, inspectNativeDaemonSocket, UnsafeNativeSocket };
 
+interface NativeDaemonDiagnosticsResult {
+  holder: HostDaemonHolder;
+  appVersion: string;
+  protocolVersion: number;
+  diagnostics: HostDaemonDiagnostics | null | undefined;
+}
+
+export function readNativeDaemonStatus(
+  stateDirectory: string,
+  hello: EnvironmentHello,
+  signal: AbortSignal,
+): Promise<HostDaemonHolder>;
+export function readNativeDaemonStatus(
+  stateDirectory: string,
+  hello: EnvironmentHello,
+  signal: AbortSignal,
+  options: { diagnostics: true },
+): Promise<NativeDaemonDiagnosticsResult>;
 export async function readNativeDaemonStatus(
   stateDirectory: string,
   hello: EnvironmentHello,
   signal: AbortSignal,
-): Promise<HostDaemonHolder> {
-  const path = environmentSocketPath(stateDirectory);
-  ensurePrivateSocketDirectory(dirname(path));
-  verifyPrivateEnvironmentSocket(path);
+  options?: { diagnostics: true },
+): Promise<HostDaemonHolder | NativeDaemonDiagnosticsResult> {
+  const path = inspectNativeDaemonSocket(stateDirectory);
   signal.throwIfAborted();
   const socket = new WebSocket(`ws+unix://${path}:${ENVIRONMENT_RPC_PATH}`, {
     perMessageDeflate: false,
@@ -46,10 +64,28 @@ export async function readNativeDaemonStatus(
         websocket: socket as unknown as globalThis.WebSocket,
       }),
     );
-    acceptEnvironmentHello(hello, await client.hello(hello, { signal }));
-    return hostDaemonStatusSchema.parse(await client.status(undefined, { signal }));
+    const descriptor = options
+      ? { ...hello, features: [...new Set([...hello.features, HOST_DAEMON_DIAGNOSTICS_FEATURE])] }
+      : hello;
+    const reply = await client.hello(descriptor, { signal });
+    const protocol = acceptEnvironmentHello(descriptor, reply);
+    const holder = hostDaemonStatusSchema.parse(await client.status(undefined, { signal }));
+    if (!options) return holder;
+
+    const diagnostics = protocol.features.includes(HOST_DAEMON_DIAGNOSTICS_FEATURE)
+      ? await client
+          .diagnostics(undefined, { signal })
+          .then((value) => hostDaemonDiagnosticsSchema.parse(value))
+          .catch(() => null)
+      : undefined;
+    return {
+      holder,
+      appVersion: reply.daemon.appVersion,
+      protocolVersion: protocol.protocolVersion,
+      diagnostics,
+    };
   } finally {
     signal.removeEventListener("abort", abort);
-    socket.close();
+    socket.terminate();
   }
 }

@@ -6,6 +6,39 @@ import { hostDaemonStatusSchema } from "./contract.ts";
 export const ENVIRONMENT_HELLO_PATH = "/api/protocol/hello";
 export const ENVIRONMENT_RPC_PATH = "/rpc";
 export const ENVIRONMENT_HELLO_MAX_BYTES = 4096;
+export const HOST_DAEMON_DIAGNOSTICS_FEATURE = "host-daemon-diagnostics";
+
+export const hostDaemonDiagnosticsSchema: z.ZodObject<
+  {
+    core: z.ZodObject<
+      {
+        state: z.ZodEnum<{
+          reachable: "reachable";
+          not_found: "not_found";
+          unreachable: "unreachable";
+          unknown: "unknown";
+        }>;
+        source: z.ZodNullable<
+          z.ZodEnum<{ explicit: "explicit"; selected: "selected"; scanned: "scanned" }>
+        >;
+      },
+      z.core.$strict
+    >;
+    relay: z.ZodEnum<{
+      connected: "connected";
+      disconnected: "disconnected";
+      unconfigured: "unconfigured";
+    }>;
+  },
+  z.core.$strict
+> = z.strictObject({
+  core: z.strictObject({
+    state: z.enum(["reachable", "not_found", "unreachable", "unknown"]),
+    source: z.enum(["explicit", "selected", "scanned"]).nullable(),
+  }),
+  relay: z.enum(["connected", "disconnected", "unconfigured"]),
+});
+export type HostDaemonDiagnostics = z.infer<typeof hostDaemonDiagnosticsSchema>;
 
 const version = z.number().int().min(1).max(65535);
 const features: z.ZodArray<z.ZodString> = z
@@ -91,9 +124,16 @@ type EnvironmentRpcContract = {
     Meta
   >;
   status: ContractProcedure<z.ZodUndefined, typeof status, ErrorMap, Meta>;
+  diagnostics: ContractProcedure<
+    z.ZodUndefined,
+    typeof hostDaemonDiagnosticsSchema,
+    ErrorMap,
+    Meta
+  >;
 };
 
 export const environmentRpcContract: EnvironmentRpcContract = {
   hello: oc.errors({}).input(environmentHelloSchema).output(environmentHelloReplySchema),
   status: oc.errors({}).input(z.undefined()).output(status),
+  diagnostics: oc.errors({}).input(z.undefined()).output(hostDaemonDiagnosticsSchema),
 };
