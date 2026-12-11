@@ -779,9 +779,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={["top", "bottom", "left", "right"]}>
+    // No top edge: each column's native bar owns the status bar inset, so its Liquid Glass and scroll edge effect
+    // extend under the status bar like the phone bars (decision 0125 §6).
+    <SafeAreaView style={styles.root} edges={["bottom", "left", "right"]}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-        {pushBanner}
+        {pushBanner && <SafeAreaView edges={["top"]}>{pushBanner}</SafeAreaView>}
         <SplitShell
           layout={layout}
           showSidebar
@@ -813,23 +815,26 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
                 );
               })}
               {inlineReply && service && (
-                <InlineReplyPanel
-                  service={service}
-                  reply={inlineReply}
-                  onClose={() => setInlineReply(undefined)}
-                  onOpenTerminal={() =>
-                    selectTerminalFromHome(
-                      terminalLink(
-                        service,
-                        inlineReply.entry.reference.environmentId,
-                        inlineReply.entry.reference,
-                      ),
-                      true,
-                      inlineReply.entry.title,
-                      terminalPlace(inlineReply.entry, inlineReply.computerName),
-                    )
-                  }
-                />
+                // The inline reply has no column bar, so it pads the status bar itself.
+                <SafeAreaView style={styles.screen} edges={["top"]}>
+                  <InlineReplyPanel
+                    service={service}
+                    reply={inlineReply}
+                    onClose={() => setInlineReply(undefined)}
+                    onOpenTerminal={() =>
+                      selectTerminalFromHome(
+                        terminalLink(
+                          service,
+                          inlineReply.entry.reference.environmentId,
+                          inlineReply.entry.reference,
+                        ),
+                        true,
+                        inlineReply.entry.title,
+                        terminalPlace(inlineReply.entry, inlineReply.computerName),
+                      )
+                    }
+                  />
+                </SafeAreaView>
               )}
               {!hasDetail && !inlineReply && (
                 <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
