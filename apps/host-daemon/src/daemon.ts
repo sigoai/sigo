@@ -497,6 +497,7 @@ async function runHostDaemon(
       protocol,
       holder: lock.holder,
       diagnostics: readDiagnostics,
+      ownerDevice: (command) => access.runOwnerDeviceCommand(command),
       log,
     });
   const runtimeSupervisor =
@@ -992,12 +993,10 @@ async function runHostDaemon(
     else if (!lazyBotRuntime) await loadBotRuntime();
     await relaySupervisor?.start();
     if (!streamsSupervisor)
-      stopProtocolSocket = await startProtocolSocket(
-        stateDirectory,
-        protocol,
-        lock.holder,
-        readDiagnostics,
-      );
+      stopProtocolSocket = await startProtocolSocket(stateDirectory, protocol, lock.holder, {
+        diagnostics: readDiagnostics,
+        ownerDevice: (command) => access.runOwnerDeviceCommand(command),
+      });
   } catch (error) {
     await stop().catch(() => undefined);
     throw error;

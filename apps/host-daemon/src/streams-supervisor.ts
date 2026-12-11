@@ -7,13 +7,18 @@ import { basename, dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 
+import {
+  ownerDeviceCommandSchema,
+  type OwnerDeviceCommand,
+  type OwnerDeviceResult,
+} from "@sigo/access/contract";
 import type {
   EnvironmentHello,
   HostDaemonDiagnostics,
   HostDaemonHolder,
 } from "@sigo/environment/contract";
 
-import { reject, send } from "./http-io.ts";
+import { readJson, reject, send } from "./http-io.ts";
 import { readDaemonStatusAt } from "./protocol-client.ts";
 import {
   ensurePrivateSocketDirectory,
@@ -22,7 +27,7 @@ import {
 } from "./protocol-socket-path.ts";
 import type { StreamChannelRegistration, StreamTransport } from "./stream-socket.ts";
 import { acceptWebSocket, refuseUpgrade, upgradeRefusal } from "./websocket-server.ts";
-import type { WorkbenchAccess } from "./workbench.ts";
+import { MAX_WORKBENCH_BODY_BYTES, type WorkbenchAccess } from "./workbench.ts";
 import { prepareWorker, type WorkerProcess } from "./worker-process.ts";
 import { listenPrivateWorkerSocket, type WorkerConfig } from "./worker-transport.ts";
 
@@ -56,6 +61,9 @@ export interface StreamsSupervisorOptions {
   readonly protocol: EnvironmentHello;
   readonly holder: HostDaemonHolder;
   readonly diagnostics?: () => Promise<HostDaemonDiagnostics>;
+  readonly ownerDevice: (
+    command: OwnerDeviceCommand,
+  ) => OwnerDeviceResult | Promise<OwnerDeviceResult>;
   readonly log: (message: string) => void;
 }
 
@@ -68,6 +76,7 @@ export function createStreamsSupervisor({
   protocol,
   holder,
   diagnostics,
+  ownerDevice,
   log,
 }: StreamsSupervisorOptions): StreamsSupervisor {
   const lifetime = new AbortController();
@@ -212,6 +221,7 @@ export function createStreamsSupervisor({
           nativePath,
           holder,
           diagnostics: diagnostics !== undefined,
+          ownerDevice: true,
         },
       },
       signal: lifetime.signal,
@@ -279,8 +289,19 @@ export function createStreamsSupervisor({
       ensurePrivateSocketDirectory(nativeDirectory);
       bridgeDirectory = await mkdtemp("/tmp/sigo-stream-");
       bridge = await listenPrivateWorkerSocket(join(bridgeDirectory, "bridge.sock"), (req, res) => {
-        if (req.method !== "POST" || req.url !== "/diagnostics" || !diagnostics)
-          return reject(res, 404, "not_found");
+        if (req.method !== "POST") return reject(res, 404, "not_found");
+        if (req.url === "/owner-device") {
+          void readJson(req, MAX_WORKBENCH_BODY_BYTES)
+            .then(async (body) => {
+              if ((req.destroyed && !req.complete) || res.destroyed) return;
+              const command = ownerDeviceCommandSchema.safeParse(body);
+              if (!command.success) return reject(res, 400, "invalid_request");
+              send(res, 200, await ownerDevice(command.data));
+            })
+            .catch(() => reject(res, 503, "access_unavailable"));
+          return;
+        }
+        if (req.url !== "/diagnostics" || !diagnostics) return reject(res, 404, "not_found");
         void diagnostics().then(
           (report) => send(res, 200, report),
           () => reject(res, 503, "diagnostics_unavailable"),

@@ -51,6 +51,21 @@ const IDENTIFIER = /^[a-z_]+$/;
 /** Access database filename in the state directory (WAL, journal, and sibling files share this prefix). */
 export const ACCESS_DATABASE_FILE = "access.sqlite";
 
+/** Count persisted devices without migrating the database or opening a second writer. */
+export function readTrustedDeviceCount(directory: string): number {
+  const path = join(directory, ACCESS_DATABASE_FILE);
+  if (!existsSync(path)) return 0;
+  assertPrivateStateDirectory(directory);
+  using database = new DatabaseSync(path, { readOnly: true, timeout: 100 });
+  if (
+    !database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'devices'").get()
+  )
+    return 0;
+  const count = database.prepare("SELECT count(*) AS count FROM devices").get()?.count;
+  if (typeof count !== "number") throw new Error("Could not count trusted devices.");
+  return count;
+}
+
 /** Validate existing trust state before handing ownership of the state directory to a new host. */
 export function validateStoredDeviceTrust(directory: string): boolean {
   const path = join(directory, ACCESS_DATABASE_FILE);

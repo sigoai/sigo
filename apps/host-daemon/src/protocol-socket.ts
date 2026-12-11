@@ -4,11 +4,12 @@ import { dirname } from "node:path";
 
 import { implement, ORPCError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/ws";
+import type { OwnerDeviceCommand, OwnerDeviceResult } from "@sigo/access/contract";
 import {
   ENVIRONMENT_HELLO_MAX_BYTES,
   ENVIRONMENT_RPC_PATH,
   HOST_DAEMON_DIAGNOSTICS_FEATURE,
-  environmentRpcContract,
+  OWNER_DEVICE_COMMAND_FEATURE,
   type EnvironmentHello,
   type EnvironmentProtocol,
   type HostDaemonDiagnostics,
@@ -16,6 +17,7 @@ import {
 } from "@sigo/environment/contract";
 import { WebSocketServer } from "ws";
 
+import { nativeProtocolContract } from "./native-protocol-contract.ts";
 import { replyToHello } from "./protocol-http.ts";
 import {
   ensurePrivateSocketDirectory,
@@ -28,12 +30,19 @@ interface ConnectionContext {
   protocol?: EnvironmentProtocol;
 }
 
+interface NativeProcedures {
+  diagnostics?: (() => Promise<HostDaemonDiagnostics>) | undefined;
+  ownerDevice?:
+    | ((command: OwnerDeviceCommand) => OwnerDeviceResult | Promise<OwnerDeviceResult>)
+    | undefined;
+}
+
 function nativeHandler(
   daemon: EnvironmentHello,
   holder: HostDaemonHolder,
-  diagnostics?: () => Promise<HostDaemonDiagnostics>,
+  { diagnostics, ownerDevice }: NativeProcedures,
 ) {
-  const rpc = implement(environmentRpcContract).$context<ConnectionContext>();
+  const rpc = implement(nativeProtocolContract).$context<ConnectionContext>();
   return new RPCHandler(
     rpc.router({
       hello: rpc.hello.handler(({ input, context }) => {
@@ -57,6 +66,13 @@ function nativeHandler(
             message: "Negotiate Host daemon diagnostics first.",
           });
         return diagnostics();
+      }),
+      ownerDevice: rpc.ownerDevice.handler(({ input, context }) => {
+        if (!ownerDevice || !context.protocol?.features.includes(OWNER_DEVICE_COMMAND_FEATURE))
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Negotiate Local owner device management first.",
+          });
+        return ownerDevice(input);
       }),
     }),
   );
@@ -86,16 +102,16 @@ export async function startProtocolSocket(
   stateDirectory: string,
   daemon: EnvironmentHello,
   holder: HostDaemonHolder,
-  diagnostics?: () => Promise<HostDaemonDiagnostics>,
+  procedures: NativeProcedures = {},
 ): Promise<() => Promise<void>> {
-  return startProtocolSocketAt(environmentSocketPath(stateDirectory), daemon, holder, diagnostics);
+  return startProtocolSocketAt(environmentSocketPath(stateDirectory), daemon, holder, procedures);
 }
 
 export async function startProtocolSocketAt(
   path: string,
   daemon: EnvironmentHello,
   holder: HostDaemonHolder,
-  diagnostics?: () => Promise<HostDaemonDiagnostics>,
+  procedures: NativeProcedures = {},
 ): Promise<() => Promise<void>> {
   await preparePath(path);
   const server = createServer((_request, response) => response.writeHead(404).end());
@@ -104,10 +120,14 @@ export async function startProtocolSocketAt(
     perMessageDeflate: false,
     maxPayload: ENVIRONMENT_HELLO_MAX_BYTES,
   });
-  const features = diagnostics
-    ? [...new Set([...daemon.features, HOST_DAEMON_DIAGNOSTICS_FEATURE])]
-    : daemon.features;
-  const handler = nativeHandler({ ...daemon, features }, holder, diagnostics);
+  const features = [
+    ...new Set([
+      ...daemon.features,
+      ...(procedures.diagnostics ? [HOST_DAEMON_DIAGNOSTICS_FEATURE] : []),
+      ...(procedures.ownerDevice ? [OWNER_DEVICE_COMMAND_FEATURE] : []),
+    ]),
+  ];
+  const handler = nativeHandler({ ...daemon, features }, holder, procedures);
   let ready = false;
   server.on("upgrade", (request, socket, head) => {
     if (!ready || request.url !== ENVIRONMENT_RPC_PATH) {

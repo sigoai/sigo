@@ -1,11 +1,17 @@
 import type { IncomingMessage } from "node:http";
+import { dirname } from "node:path";
 import type { Duplex } from "node:stream";
 
+import { ownerDeviceResultSchema } from "@sigo/access/contract";
 import { environmentHello, hostDaemonDiagnosticsSchema } from "@sigo/environment/contract";
 import { WebSocket } from "ws";
 import { z } from "zod";
 
 import { reject, send } from "./http-io.ts";
+import {
+  ensurePrivateSocketDirectory,
+  verifyPrivateEnvironmentSocket,
+} from "./protocol-socket-path.ts";
 import { startProtocolSocketAt } from "./protocol-socket.ts";
 import { acceptWebSocket, refuseUpgrade, upgradeRefusal } from "./websocket-server.ts";
 import {
@@ -31,23 +37,38 @@ export async function runStreamsWorker(
   config: NonNullable<WorkerConfig["streams"]>,
   version: string,
 ): Promise<void> {
+  ensurePrivateSocketDirectory(dirname(config.bridgePath));
+  verifyPrivateEnvironmentSocket(config.bridgePath);
   const fronts = new Set<Duplex>();
   let active = false;
   const stopNative = await startProtocolSocketAt(
     config.nativePath,
     environmentHello(version),
     config.holder,
-    config.diagnostics
-      ? async () =>
-          hostDaemonDiagnosticsSchema.parse(
-            await requestWorkerJson(
-              config.bridgePath,
-              "/diagnostics",
-              undefined,
-              AbortSignal.timeout(1250),
-            ),
-          )
-      : undefined,
+    {
+      diagnostics: config.diagnostics
+        ? async () =>
+            hostDaemonDiagnosticsSchema.parse(
+              await requestWorkerJson(
+                config.bridgePath,
+                "/diagnostics",
+                undefined,
+                AbortSignal.timeout(1250),
+              ),
+            )
+        : undefined,
+      ownerDevice: config.ownerDevice
+        ? async (command) =>
+            ownerDeviceResultSchema.parse(
+              await requestWorkerJson(
+                config.bridgePath,
+                "/owner-device",
+                command,
+                AbortSignal.timeout(1250),
+              ),
+            )
+        : undefined,
+    },
   );
   try {
     const server = await listenPrivateWorkerSocket(path, (request, response) => {

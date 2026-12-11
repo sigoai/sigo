@@ -170,6 +170,36 @@ export async function acquireInstanceLock(
   );
 }
 
+/**
+ * Run a synchronous offline operation under the same write lock as the Host daemon.
+ * Offline operations publish no holder, so daemon contenders wait for the lock.
+ */
+export async function runWithOfflineInstanceLock<T>(
+  stateDirectory: string,
+  run: () => T,
+): Promise<{ kind: "offline"; value: T } | { kind: "held" }> {
+  const database = open(stateDirectory);
+  try {
+    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+      let acquired = false;
+      try {
+        database.exec("BEGIN IMMEDIATE");
+        acquired = true;
+      } catch (error) {
+        if (!isBusy(error)) throw error;
+      }
+      if (acquired) return { kind: "offline", value: run() };
+      if (heldBy(database).kind === "held") return { kind: "held" };
+      await sleep(RETRY_MS);
+    }
+    throw new Error(
+      "The computer service is already running, but its process could not be identified.",
+    );
+  } finally {
+    database.close();
+  }
+}
+
 /** Current holder, or undefined if no Host daemon is running. Read-only; does not acquire the lock. */
 export async function readInstanceHolder(
   stateDirectory: string,

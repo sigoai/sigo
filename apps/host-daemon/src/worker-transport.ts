@@ -24,6 +24,7 @@ export interface WorkerConfig {
         bridgePath: string;
         nativePath: string;
         diagnostics?: boolean | undefined;
+        ownerDevice?: boolean | undefined;
         holder: HostDaemonHolder;
       }
     | undefined;
@@ -39,6 +40,7 @@ export const workerConfigSchema: z.ZodType<WorkerConfig> = z.object({
       bridgePath: z.string(),
       nativePath: z.string(),
       diagnostics: z.boolean().optional(),
+      ownerDevice: z.boolean().optional(),
       holder: hostDaemonStatusSchema,
     })
     .optional(),

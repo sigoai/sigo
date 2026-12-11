@@ -2,24 +2,31 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
 import {
+  ownerDeviceResultSchema,
+  type OwnerDeviceCommand,
+  type OwnerDeviceResult,
+} from "@sigo/access/contract";
+import {
   ENVIRONMENT_HELLO_MAX_BYTES,
   ENVIRONMENT_RPC_PATH,
   HOST_DAEMON_DIAGNOSTICS_FEATURE,
+  OWNER_DEVICE_COMMAND_FEATURE,
   hostDaemonDiagnosticsSchema,
   hostDaemonStatusSchema,
   type EnvironmentHello,
   type HostDaemonDiagnostics,
   type HostDaemonHolder,
-  type environmentRpcContract,
 } from "@sigo/environment/contract";
 import { acceptEnvironmentHello } from "@sigo/environment/protocol-session";
 import { WebSocket } from "ws";
 
+import type { nativeProtocolContract } from "./native-protocol-contract.ts";
 import {
   environmentSocketPath,
   resolvePrivateEnvironmentSocket,
   UnsafeNativeSocket,
 } from "./protocol-socket-path.ts";
+import { MAX_INTERNAL_BODY_BYTES } from "./worker-transport.ts";
 
 export { environmentSocketPath, UnsafeNativeSocket };
 
@@ -69,29 +76,41 @@ export async function readDaemonStatusAt(
   return holder;
 }
 
+export class NativeDeviceManagementUnavailable extends Error {}
+
+export function requestNativeOwnerDevice(
+  stateDirectory: string,
+  hello: EnvironmentHello,
+  command: OwnerDeviceCommand,
+  signal: AbortSignal,
+): Promise<OwnerDeviceResult> {
+  return withNativeClient(
+    environmentSocketPath(stateDirectory),
+    signal,
+    MAX_INTERNAL_BODY_BYTES,
+    async (client) => {
+      const descriptor = {
+        ...hello,
+        features: [...new Set([...hello.features, OWNER_DEVICE_COMMAND_FEATURE])],
+      };
+      const protocol = acceptEnvironmentHello(
+        descriptor,
+        await client.hello(descriptor, { signal }),
+      );
+      if (!protocol.features.includes(OWNER_DEVICE_COMMAND_FEATURE))
+        throw new NativeDeviceManagementUnavailable();
+      return ownerDeviceResultSchema.parse(await client.ownerDevice(command, { signal }));
+    },
+  );
+}
+
 async function requestNativeStatus(
   path: string,
   hello: EnvironmentHello,
   signal: AbortSignal,
   requestDiagnostics: boolean,
 ): Promise<NativeDaemonDiagnosticsResult> {
-  resolvePrivateEnvironmentSocket(path);
-  signal.throwIfAborted();
-  const socket = new WebSocket(`ws+unix://${path}:${ENVIRONMENT_RPC_PATH}`, {
-    perMessageDeflate: false,
-    maxPayload: ENVIRONMENT_HELLO_MAX_BYTES,
-  });
-  // The link handles close; ws also emits error for failures before the upgrade.
-  socket.on("error", () => undefined);
-  const abort = () => socket.terminate();
-  signal.addEventListener("abort", abort, { once: true });
-  try {
-    const client: ContractRouterClient<typeof environmentRpcContract> = createORPCClient(
-      new RPCLink({
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ws implements the events and frames used by the oRPC adapter with different DOM overloads.
-        websocket: socket as unknown as globalThis.WebSocket,
-      }),
-    );
+  return withNativeClient(path, signal, ENVIRONMENT_HELLO_MAX_BYTES, async (client) => {
     const descriptor = requestDiagnostics
       ? { ...hello, features: [...new Set([...hello.features, HOST_DAEMON_DIAGNOSTICS_FEATURE])] }
       : hello;
@@ -111,6 +130,35 @@ async function requestNativeStatus(
       protocolVersion: protocol.protocolVersion,
       diagnostics,
     };
+  });
+}
+
+type NativeClient = ContractRouterClient<typeof nativeProtocolContract>;
+
+async function withNativeClient<T>(
+  path: string,
+  signal: AbortSignal,
+  maxPayload: number,
+  run: (client: NativeClient) => Promise<T>,
+): Promise<T> {
+  resolvePrivateEnvironmentSocket(path);
+  signal.throwIfAborted();
+  const socket = new WebSocket(`ws+unix://${path}:${ENVIRONMENT_RPC_PATH}`, {
+    perMessageDeflate: false,
+    maxPayload,
+  });
+  // The link handles close; ws also emits error for failures before the upgrade.
+  socket.on("error", () => undefined);
+  const abort = () => socket.terminate();
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    const client: NativeClient = createORPCClient(
+      new RPCLink({
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ws implements the events and frames used by the oRPC adapter with different DOM overloads.
+        websocket: socket as unknown as globalThis.WebSocket,
+      }),
+    );
+    return await run(client);
   } finally {
     signal.removeEventListener("abort", abort);
     socket.terminate();

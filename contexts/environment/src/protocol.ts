@@ -6,6 +6,7 @@ import { hostDaemonStatusSchema } from "./contract.ts";
 export const ENVIRONMENT_HELLO_PATH = "/api/protocol/hello";
 export const ENVIRONMENT_RPC_PATH = "/rpc";
 export const ENVIRONMENT_HELLO_MAX_BYTES = 4096;
+export const OWNER_DEVICE_COMMAND_FEATURE = "owner-device-command";
 export const HOST_DAEMON_DIAGNOSTICS_FEATURE = "host-daemon-diagnostics";
 
 export const hostDaemonDiagnosticsSchema: z.ZodObject<

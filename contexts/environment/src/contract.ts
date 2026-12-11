@@ -648,6 +648,7 @@ export {
   ENVIRONMENT_HELLO_PATH,
   ENVIRONMENT_RPC_PATH,
   HOST_DAEMON_DIAGNOSTICS_FEATURE,
+  OWNER_DEVICE_COMMAND_FEATURE,
   environmentHello,
   environmentHelloReplySchema,
   environmentHelloSchema,

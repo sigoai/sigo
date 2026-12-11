@@ -1,12 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-socket-path.ts";
+import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
-import { createDevice } from "./environment-client.ts";
+import { createDevice, environmentRequest, proveDevice } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
@@ -61,6 +63,31 @@ test("a crashed runtime worker restarts independently of the Computer service", 
     expect(activePids()[1]).not.toBe(pid);
     expect((await listBots()).status).toBe(200);
     expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${daemon.pid}`);
+  } finally {
+    await daemon.stop();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the CLI routes active device policy changes through the owner socket", async () => {
+  const home = mkdtempSync(join(tmpdir(), "sigo-cli-access-"));
+  const stateDirectory = join(home, "state");
+  const env = { PATH: process.env.PATH, HOME: home, SIGO_STATE_DIR: stateDirectory };
+  const daemon = runHostDaemon(env, 20_000);
+  try {
+    const owner = await localOwnerFetch(stateDirectory, await daemon.origin);
+    const socket = realpathSync(environmentSocketPath(stateDirectory));
+    chmodSync(socket, 0o400);
+    try {
+      const unavailable = runSigoCapture(env, ["device", "approval", "on", "--json"]);
+      expect(unavailable.code).toBe(5);
+    } finally {
+      chmodSync(socket, 0o600);
+    }
+    expect(await (await owner("/api/access/devices")).json()).toMatchObject({ policy: "trust" });
+    const success = runSigoCapture(env, ["device", "approval", "on", "--json"]);
+    expect(success.code).toBe(0);
+    expect(await (await owner("/api/access/devices")).json()).toMatchObject({ policy: "approve" });
   } finally {
     await daemon.stop();
     rmSync(home, { recursive: true, force: true });
@@ -130,6 +157,80 @@ test("the same encrypted Relay terminal stream survives Runtime worker failure",
     });
     await expect.poll(() => live.output(1).toString()).toContain("KEYS[720d730d]");
     expect((await core.probe()).pid).toBe(before.pid);
+  } finally {
+    channel?.close();
+    await cleanUp(
+      () => linked?.dispose(),
+      () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("CLI revoke fences a live Relay stream and proofs issued before revocation", async ({
+  browser,
+}) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
+  test.setTimeout(90_000);
+  const root = mkdtempSync("/tmp/sigo-revoke-fence-");
+  const core = await startCore(join(root, "core"), "revoke-fence-probe");
+  let linked: LinkedEnvironment | undefined;
+  let channel: RecordsChannel | undefined;
+  try {
+    linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
+    const { env, hostDaemon, target } = linked;
+    const owner = await localOwnerFetch(join(root, "state"), await hostDaemon.origin);
+    const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
+    const coreId = directory.cores[0]?.coreId;
+    if (!coreId) throw new Error("Missing isolated core.");
+
+    const device = await createDevice();
+    const session = await linked.trust(device, { name: "Revoked device", kind: "browser" });
+    const state = ownerDevicesSchema.parse(await (await owner("/api/access/devices")).json());
+    const id = state.devices.find(({ name }) => name === "Revoked device")?.id;
+    if (!id) throw new Error("Missing trusted device.");
+    const opened = await openDeviceRecords(target, device, session);
+    channel = opened.channel;
+    if (!channel) throw new Error("Missing Relay terminal channel.");
+    const live = channel;
+    live.send(
+      {
+        kind: "mount",
+        mountId: 1,
+        visible: true,
+        reference: { environmentId: target.environmentId, coreId, address: "t7" },
+      },
+      { kind: "take", mountId: 1, rows: 24, cols: 80, takeId: 1 },
+    );
+    const control = await live.control(1, 1);
+    expect(control).toMatchObject({ take: "taken", owner: "self" });
+
+    const observe = await proveDevice(target, device, "observe", session);
+    const push = {
+      ...(await proveDevice(target, device, "push-register", session)),
+      registration: crypto.randomUUID(),
+      encryptionKey: Buffer.alloc(32, 7).toString("base64"),
+      token: "ExpoPushToken[revoke-fence]",
+      platform: "ios",
+    };
+    const result = runSigoCapture(env, ["device", "revoke", id, "--yes", "--json"]);
+    expect(result.code, result.output).toBe(0);
+
+    live.send({ kind: "input", mountId: 1, epoch: control.epoch, seq: 1, data: Buffer.from("x") });
+    await expect.poll(() => live.records).toContainEqual({ kind: "end", reason: "access_revoked" });
+    // Relay returns 502 when the upstream WebSocket refuses an upgrade.
+    expect((await openDeviceRecords(target, null, session, observe)).status).toBe(502);
+    expect((await environmentRequest(target, "/api/push/register", push, session)).status).toBe(
+      401,
+    );
+    // A core-side marker confirms the stale input did not reach the PTY before it.
+    await coreRpc(core.socketPath, "terminal.send", {
+      terminal: "t7",
+      text: "s",
+      force: true,
+      wait: false,
+    });
+    await expect.poll(async () => (await core.probe()).keys).toBe("730d");
   } finally {
     channel?.close();
     await cleanUp(

@@ -4,7 +4,6 @@ import {
   ownerPolicySchema,
   ownerTicketSchema,
   type IssuedTicket,
-  type OwnerDevices,
 } from "@sigo/access/contract";
 import type { Access } from "@sigo/access/server";
 
@@ -29,15 +28,6 @@ const ok = (body: object): OwnerAccessReply => ({ status: 200, body });
 const fail = (status: number, error: string): OwnerAccessReply => ({ status, body: { error } });
 const invalid = fail(400, "invalid_request");
 
-function devicesOf(access: Access): OwnerDevices {
-  return {
-    policy: access.policy(),
-    approvals: access.pendingApprovals(),
-    devices: access.listDevices(),
-    revoked: access.revokedDevices(),
-  };
-}
-
 /** Action on a device or request: false means the device or request no longer exists (or the request expired). */
 const DEVICE_ACTIONS: Record<
   string,
@@ -48,9 +38,7 @@ const DEVICE_ACTIONS: Record<
     missing: "unknown_device",
   },
   [OWNER_ACCESS_PATHS.revoke]: {
-    // Only revoke devices in the list: Access records unknown IDs in the revocation table (pre-banning), which the Local owner endpoint does not do.
-    run: (access, id) =>
-      access.listDevices().some((device) => device.id === id) && access.revokeLocalDevice(id),
+    run: (access, id) => access.revokeKnownLocalDevice(id),
     missing: "unknown_device",
   },
   [OWNER_ACCESS_PATHS.restore]: {
@@ -77,7 +65,7 @@ export async function handleOwnerAccess(
   options: OwnerAccessOptions,
 ): Promise<OwnerAccessReply | undefined> {
   const { access } = options;
-  if (path === OWNER_ACCESS_PATHS.devices) return ok(devicesOf(access));
+  if (path === OWNER_ACCESS_PATHS.devices) return ok(access.ownerDevices());
   const action = DEVICE_ACTIONS[path];
   if (action) {
     const parsed = ownerDeviceActionSchema.safeParse(body);

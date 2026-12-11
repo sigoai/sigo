@@ -5,6 +5,9 @@ import type {
   DeviceProof,
   GrantRedemption,
   GrantRejection,
+  OwnerDeviceCommand,
+  OwnerDeviceResult,
+  OwnerDevices,
   PendingApproval,
   ProofPurpose,
   TrustedDevice,
@@ -369,6 +372,44 @@ export class Access {
     return this.#store
       .devices()
       .map((device) => Object.assign(device, { online: online.has(device.id) }));
+  }
+
+  ownerDevices(): OwnerDevices {
+    return {
+      policy: this.policy(),
+      approvals: this.pendingApprovals(),
+      devices: this.listDevices(),
+      revoked: this.revokedDevices(),
+    };
+  }
+
+  runOwnerDeviceCommand(command: OwnerDeviceCommand): OwnerDeviceResult {
+    switch (command.action) {
+      case "list":
+        return { kind: "devices", state: this.ownerDevices() };
+      case "policy":
+        this.setLocalPolicy(command.policy);
+        return { kind: "applied", policy: command.policy };
+      case "approve":
+        return this.#ownerDeviceResult(this.approveLocal(command.deviceId, command.approval));
+      case "confirm":
+        return this.#ownerDeviceResult(this.confirmLocalDevice(command.deviceId));
+      case "deny":
+        return this.#ownerDeviceResult(this.denyLocal(command.deviceId));
+      case "restore":
+        return this.#ownerDeviceResult(this.restoreLocalDevice(command.deviceId));
+      case "revoke":
+        return this.#ownerDeviceResult(this.revokeKnownLocalDevice(command.deviceId));
+    }
+  }
+
+  #ownerDeviceResult(applied: boolean): OwnerDeviceResult {
+    return applied ? { kind: "applied", policy: this.policy() } : { kind: "missing" };
+  }
+
+  /** Local owner actions target an existing device. */
+  revokeKnownLocalDevice(deviceId: string): boolean {
+    return this.trustedDeviceIds().includes(deviceId) && this.revokeLocalDevice(deviceId);
   }
 
   /** Look up a device locally (`sigo devices`) by ID prefix (at least MIN_DEVICE_PREFIX characters). */
