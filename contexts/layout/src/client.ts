@@ -9,7 +9,7 @@ import { z } from "zod";
 import {
   versionedLayoutSchema,
   spaceDisplayName,
-  type LayoutSnapshot,
+  type LayoutSpace,
   type VersionedLayout,
 } from "./contract.ts";
 
@@ -80,7 +80,7 @@ export function parseLayoutView(reply: unknown): LayoutView {
  * directory names come from the checkout root while the Terminal may be in a subdirectory. Falls back to folder on older Companion.
  */
 export function spaceName(
-  space: LayoutSnapshot["spaces"][number],
+  space: LayoutSpace,
   index: number,
   view: Pick<LayoutView, "repositories" | "places" | "home">,
 ): string {

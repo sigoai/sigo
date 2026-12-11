@@ -98,6 +98,8 @@ const snapshotShape: z.ZodObject<
   z.core.$loose
 > = z.looseObject({ spaces: z.array(space) });
 export type LayoutSnapshot = z.infer<typeof snapshotShape>;
+/** One herdr-core Space in a layout snapshot. */
+export type LayoutSpace = LayoutSnapshot["spaces"][number];
 const layoutSnapshotSchema = z.custom<LayoutSnapshot>(
   // Validate recognizable structure while preserving any extra JSON properties from core on write-back.
   (value) => snapshotShape.safeParse(value).success,
@@ -651,7 +653,7 @@ export function spaceDisplayName(
  * Shared by repository projection and display naming so name and branch never come from different directories (ADR-0019).
  */
 export function spacePlace(
-  space: LayoutSnapshot["spaces"][number],
+  space: LayoutSpace,
   cwds: ReadonlyMap<string, string>,
 ): string | undefined {
   for (const terminal of paneTerminals(space)) {
@@ -682,7 +684,7 @@ function containsTerminal(node: LayoutNode, terminal: string): boolean {
 }
 
 /** Compute a display name from a Space and its layout index; callers pass the same `spaceName()` used by the sidebar. */
-export type SpaceNameOf = (space: LayoutSnapshot["spaces"][number], index: number) => string;
+export type SpaceNameOf = (space: LayoutSpace, index: number) => string;
 
 /**
  * Space owning a Terminal: first occurrence in layout document order.
@@ -751,7 +753,7 @@ export function nodeTerminals(node: LayoutNode): string[] {
 }
 
 /** Terminals across all Panes in all Tabs of a Space in layout order, one entry per Pane (a Terminal in two Panes appears twice). */
-export function paneTerminals(space: LayoutSnapshot["spaces"][number]): string[] {
+export function paneTerminals(space: LayoutSpace): string[] {
   const terminals: string[] = [];
   for (const { root } of space.tabs) {
     for (const terminal of nodeTerminals(root)) terminals.push(terminal);

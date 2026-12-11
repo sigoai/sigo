@@ -35,6 +35,7 @@ import {
   spacePlaces,
   type LayoutSnapshot,
   type LayoutReleaseFailure,
+  type LayoutSpace,
   type VersionedLayout,
   type WorktreeReceipt,
 } from "@sigo/layout/contract";
@@ -824,8 +825,6 @@ async function layout(
     unwatch();
   }
 }
-
-type LayoutSpace = LayoutSnapshot["spaces"][number];
 
 const worktreeEntries = new WeakMap<CoreSessions, Map<string, Promise<unknown>>>();
 
