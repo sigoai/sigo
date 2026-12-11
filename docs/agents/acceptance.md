@@ -171,12 +171,12 @@ SIGO_TEST_PERF=1 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
 
 Record the result as evidence; a perf-lane run that was skipped is unverified, not passed.
 
-### Unit Coverage vs. Real-Core Project Specs
+### Unit Coverage vs. Real-Core Space Specs
 
-Pure project-layout logic is already covered under default `pnpm check` Vitest suites without `SIGO_TEST_HC`:
+Pure space-layout logic is already covered under default `pnpm check` Vitest suites without `SIGO_TEST_HC`:
 
 - `reorder-spaces` ordering, unknown-field preservation, and no-op writes: `apps/companion/test/layout-intents.test.ts`
-- New-project `folder` fallback and actual launch directory recording: `apps/companion/test/create-terminal.test.ts`
+- New-space `folder` fallback and actual launch directory recording: `apps/companion/test/create-terminal.test.ts`
 - Auto-naming from the primary terminal checkout/directory, checkout grouping, and `spaceOrder`: `apps/web/src/features/workbench/computer-spaces.test.ts`
 - Closing a pane while keeping the terminal running and cleaning unused shared labels: `apps/companion/test/close-release.test.ts`
 
@@ -204,7 +204,7 @@ SIGO_TEST_HC="$(command -v hc)" SIGO_TEST_THREE_CLIENTS=1 pnpm exec playwright t
 
 - `SIGO_TEST_MACHINE_SOCKET`: absolute socket path of the isolated core carrying the remote machine target.
 - `SIGO_TEST_MACHINE`: configured `hc machine` name.
-- `SIGO_KEEP_MACHINE=1` (optional): skip remote cleanup to inspect created terminals/projects afterwards.
+- `SIGO_KEEP_MACHINE=1` (optional): skip remote cleanup to inspect created terminals/spaces afterwards.
 
 ```sh
 SIGO_TEST_MACHINE_SOCKET=/abs/isolated/herdr-core/core.sock \
