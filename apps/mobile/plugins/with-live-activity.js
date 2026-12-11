@@ -11,7 +11,8 @@ const { withDangerousMod, withInfoPlist, withXcodeProject } = require("expo/conf
 const TARGET = "SigoActivityWidget";
 const SOURCE = path.join(__dirname, "live-activity");
 const SWIFT = ["SigoLiveActivityWidget.swift", "SigoActivityAttributes.swift"];
-const FILES = [...SWIFT, "Info.plist", `${TARGET}.entitlements`];
+const GROUP_FILES = [...SWIFT, `${TARGET}.entitlements`];
+const FILES = [...GROUP_FILES, "Info.plist"];
 /** push-to-start requires iOS 17.2; set deployment target on the extension alone so the main app is unaffected. */
 const DEPLOYMENT_TARGET = "17.2";
 
@@ -40,7 +41,8 @@ function withExtensionTarget(config) {
     const project = mod.modResults;
     if (project.pbxTargetByName(TARGET)) return mod;
     const bundleId = `${config.ios.bundleIdentifier}.LiveActivity`;
-    const group = project.addPbxGroup(FILES, TARGET, TARGET);
+    // INFOPLIST_FILE already locates the plist. The group helper deduplicates paths across targets.
+    const group = project.addPbxGroup(GROUP_FILES, TARGET, TARGET);
     project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
     const target = project.addTarget(TARGET, "app_extension", TARGET, bundleId);
     project.addBuildPhase(SWIFT, "PBXSourcesBuildPhase", "Sources", target.uuid);
