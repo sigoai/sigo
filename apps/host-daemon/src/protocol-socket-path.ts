@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 /** Keep the endpoint within the shorter macOS sun_path limit even for deeply nested state directories. */
 export function environmentSocketPath(stateDirectory: string): string {
@@ -40,9 +40,21 @@ export function verifyPrivateEnvironmentSocket(path: string): void {
   verifyPrivatePath(path, "600");
 }
 
-export function inspectNativeDaemonSocket(stateDirectory: string): string {
-  const path = environmentSocketPath(stateDirectory);
-  ensurePrivateSocketDirectory(dirname(path));
-  verifyPrivateEnvironmentSocket(path);
-  return path;
+export function isSocketGeneration(stable: string, target: string): boolean {
+  const prefix = basename(stable, ".sock").slice(0, 32);
+  return target.startsWith(`${prefix}-`) && /^[a-f0-9]{32}-[a-f0-9]{16}\.sock$/.test(target);
+}
+
+/** A stable native endpoint may reference one generation in the same owner-only directory. */
+export function resolvePrivateEnvironmentSocket(stable: string): void {
+  ensurePrivateSocketDirectory(dirname(stable));
+  const stat = lstatSync(stable);
+  if (!stat.isSymbolicLink()) {
+    verifyPrivateEnvironmentSocket(stable);
+    return;
+  }
+  if (stat.uid !== process.getuid?.()) throw new UnsafeNativeSocket(stable, "600", "owner");
+  const target = readlinkSync(stable);
+  if (!isSocketGeneration(stable, target)) throw new UnsafeNativeSocket(stable, "600", "type");
+  verifyPrivateEnvironmentSocket(join(dirname(stable), target));
 }

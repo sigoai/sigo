@@ -17,11 +17,15 @@ import { WebSocket } from "ws";
 
 import {
   environmentSocketPath,
-  inspectNativeDaemonSocket,
+  resolvePrivateEnvironmentSocket,
   UnsafeNativeSocket,
 } from "./protocol-socket-path.ts";
 
-export { environmentSocketPath, inspectNativeDaemonSocket, UnsafeNativeSocket };
+export { environmentSocketPath, UnsafeNativeSocket };
+
+export function inspectNativeDaemonSocket(stateDirectory: string): void {
+  resolvePrivateEnvironmentSocket(environmentSocketPath(stateDirectory));
+}
 
 interface NativeDaemonDiagnosticsResult {
   holder: HostDaemonHolder;
@@ -47,7 +51,31 @@ export async function readNativeDaemonStatus(
   signal: AbortSignal,
   options?: { diagnostics: true },
 ): Promise<HostDaemonHolder | NativeDaemonDiagnosticsResult> {
-  const path = inspectNativeDaemonSocket(stateDirectory);
+  const status = await requestNativeStatus(
+    environmentSocketPath(stateDirectory),
+    hello,
+    signal,
+    options?.diagnostics === true,
+  );
+  return options ? status : status.holder;
+}
+
+export async function readDaemonStatusAt(
+  path: string,
+  hello: EnvironmentHello,
+  signal: AbortSignal,
+): Promise<HostDaemonHolder> {
+  const { holder } = await requestNativeStatus(path, hello, signal, false);
+  return holder;
+}
+
+async function requestNativeStatus(
+  path: string,
+  hello: EnvironmentHello,
+  signal: AbortSignal,
+  requestDiagnostics: boolean,
+): Promise<NativeDaemonDiagnosticsResult> {
+  resolvePrivateEnvironmentSocket(path);
   signal.throwIfAborted();
   const socket = new WebSocket(`ws+unix://${path}:${ENVIRONMENT_RPC_PATH}`, {
     perMessageDeflate: false,
@@ -64,20 +92,19 @@ export async function readNativeDaemonStatus(
         websocket: socket as unknown as globalThis.WebSocket,
       }),
     );
-    const descriptor = options
+    const descriptor = requestDiagnostics
       ? { ...hello, features: [...new Set([...hello.features, HOST_DAEMON_DIAGNOSTICS_FEATURE])] }
       : hello;
     const reply = await client.hello(descriptor, { signal });
     const protocol = acceptEnvironmentHello(descriptor, reply);
     const holder = hostDaemonStatusSchema.parse(await client.status(undefined, { signal }));
-    if (!options) return holder;
-
-    const diagnostics = protocol.features.includes(HOST_DAEMON_DIAGNOSTICS_FEATURE)
-      ? await client
-          .diagnostics(undefined, { signal })
-          .then((value) => hostDaemonDiagnosticsSchema.parse(value))
-          .catch(() => null)
-      : undefined;
+    const diagnostics =
+      requestDiagnostics && protocol.features.includes(HOST_DAEMON_DIAGNOSTICS_FEATURE)
+        ? await client
+            .diagnostics(undefined, { signal })
+            .then((value) => hostDaemonDiagnosticsSchema.parse(value))
+            .catch(() => null)
+        : undefined;
     return {
       holder,
       appVersion: reply.daemon.appVersion,

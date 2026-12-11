@@ -26,7 +26,8 @@ import { skillBundleSchema } from "@sigo/skills/contract";
 import type { SkillsMigrationBundle } from "@sigo/skills/server";
 import { z } from "zod";
 
-import type { ApiOptions, ApiRoute } from "./api-context.ts";
+import type { BotRuntimeApiOptions } from "./api-context.ts";
+import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { reject, send } from "./http-io.ts";
 
@@ -75,7 +76,10 @@ export interface BotMigrationBundle {
 
 const MAX_BOT_MIGRATION_BODY_BYTES = 16 * 1024 * 1024;
 
-async function handleGetSnapshotKey(response: ServerResponse, options: ApiOptions): Promise<void> {
+async function handleGetSnapshotKey(
+  response: ServerResponse,
+  options: BotRuntimeApiOptions,
+): Promise<void> {
   return send(response, 200, {
     environmentId: options.environmentId,
     keyId: options.botSnapshots.key.keyId,
@@ -85,7 +89,7 @@ async function handleGetSnapshotKey(response: ServerResponse, options: ApiOption
 
 async function handlePublishSnapshots(
   response: ServerResponse,
-  options: ApiOptions,
+  options: BotRuntimeApiOptions,
 ): Promise<void> {
   const result = await options.botSnapshots.publishAllNow();
   return send(response, 200, result);
@@ -93,7 +97,7 @@ async function handlePublishSnapshots(
 
 async function handleExportMigration(
   response: ServerResponse,
-  options: ApiOptions,
+  options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
   const parsed = exportBotMigrationRequestSchema.safeParse(body);
@@ -185,7 +189,7 @@ async function handleExportMigration(
 
 async function handleImportMigration(
   response: ServerResponse,
-  options: ApiOptions,
+  options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
   const parsed = importBotMigrationRequestSchema.safeParse(body);
@@ -265,7 +269,7 @@ async function handleImportMigration(
 }
 
 /** Host daemon routes for E2E snapshot keys, snapshot publishing, and Local <-> Cloud Bot migration (SIGO-379). */
-export const BOT_MIGRATION_AND_SNAPSHOT_ROUTES: Readonly<Record<string, ApiRoute>> = {
+export const BOT_MIGRATION_AND_SNAPSHOT_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [BOT_API_PATHS.snapshotKey]: createBotScopeRoute((_req, res, options) =>
     handleGetSnapshotKey(res, options),
   ),

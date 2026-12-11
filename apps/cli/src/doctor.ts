@@ -169,6 +169,13 @@ function coreCheck(core: HostDaemonDiagnostics["core"]): DoctorCheck {
 function relayCheck(relay: HostDaemonDiagnostics["relay"]): DoctorCheck {
   if (relay === "connected")
     return pass("relay", "connected", "The Host daemon has an authenticated Relay connection.");
+  if (relay === "unknown")
+    return fail(
+      "relay",
+      "relay_unverified",
+      "The Relay worker could not confirm its connection state. Check the Host daemon logs.",
+      logs,
+    );
   if (relay === "unconfigured")
     return fail(
       "relay",

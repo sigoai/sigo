@@ -29,7 +29,8 @@ import {
 import { SkillServiceError, type SkillSavedReceipt, type SkillService } from "@sigo/skills/server";
 import { z } from "zod";
 
-import type { ApiOptions, ApiRoute } from "./api-context.ts";
+import type { BotRuntimeApiOptions } from "./api-context.ts";
+import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { reject, send } from "./http-io.ts";
 
@@ -48,7 +49,7 @@ function handleSkillError(response: ServerResponse, error: unknown): void {
   throw error;
 }
 
-async function refreshAffectedBots(options: ApiOptions, botId?: string): Promise<void> {
+async function refreshAffectedBots(options: BotRuntimeApiOptions, botId?: string): Promise<void> {
   if (botId) {
     await options.bots.refreshBotPrompt(botId);
     return;
@@ -59,13 +60,13 @@ async function refreshAffectedBots(options: ApiOptions, botId?: string): Promise
 }
 
 function skillRoute(
-  action: (response: ServerResponse, options: ApiOptions, body: unknown) => Promise<void>,
-): ApiRoute {
+  action: (response: ServerResponse, options: BotRuntimeApiOptions, body: unknown) => Promise<void>,
+): BotScopeRoute {
   return createBotScopeRoute((_req, response, options, body) => action(response, options, body));
 }
 
 /** Routes for `@sigo/skills`: Official skills, SKILL.md sync, fork, import/export, checkout discovery, and cascade revocation. */
-export const SKILL_ROUTES: Readonly<Record<string, ApiRoute>> = {
+export const SKILL_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [SKILL_API_PATHS.list]: skillRoute(async (res, options, body) => {
     const parsed = listSkillsRequestSchema.safeParse(body ?? {});
     if (!parsed.success) return reject(res, 400, "invalid_request");

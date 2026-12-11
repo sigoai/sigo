@@ -9,6 +9,11 @@
       "types": "./src/daemon.ts",
       "import": "./dist/daemon.js"
     },
+    "./worker": {
+      "@sigo/source": "./src/worker-entry.ts",
+      "types": "./src/worker-entry.ts",
+      "import": "./dist/worker-entry.js"
+    },
     "./web-assets": {
       "@sigo/source": "./src/web-assets.ts",
       "types": "./src/web-assets.ts",

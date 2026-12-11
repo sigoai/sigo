@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, readlink, unlink } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
 
@@ -17,7 +17,11 @@ import {
 import { WebSocketServer } from "ws";
 
 import { replyToHello } from "./protocol-http.ts";
-import { ensurePrivateSocketDirectory, environmentSocketPath } from "./protocol-socket-path.ts";
+import {
+  ensurePrivateSocketDirectory,
+  environmentSocketPath,
+  isSocketGeneration,
+} from "./protocol-socket-path.ts";
 
 interface ConnectionContext {
   helloReceived: boolean;
@@ -70,7 +74,9 @@ async function preparePath(path: string) {
     if (!missing(error)) throw error;
   });
   if (!previous) return;
-  if (!previous.isSocket() || previous.uid !== process.getuid?.())
+  const owned = previous.uid === process.getuid?.();
+  const wasGeneration = previous.isSymbolicLink() && isSocketGeneration(path, await readlink(path));
+  if (!owned || (!previous.isSocket() && !wasGeneration))
     throw new Error("The Computer service endpoint must be an owned socket.");
   // The daemon holds this state directory's instance lock, so the prior endpoint is stale.
   await unlink(path);
@@ -82,7 +88,15 @@ export async function startProtocolSocket(
   holder: HostDaemonHolder,
   diagnostics?: () => Promise<HostDaemonDiagnostics>,
 ): Promise<() => Promise<void>> {
-  const path = environmentSocketPath(stateDirectory);
+  return startProtocolSocketAt(environmentSocketPath(stateDirectory), daemon, holder, diagnostics);
+}
+
+export async function startProtocolSocketAt(
+  path: string,
+  daemon: EnvironmentHello,
+  holder: HostDaemonHolder,
+  diagnostics?: () => Promise<HostDaemonDiagnostics>,
+): Promise<() => Promise<void>> {
   await preparePath(path);
   const server = createServer((_request, response) => response.writeHead(404).end());
   const connections = new WebSocketServer({

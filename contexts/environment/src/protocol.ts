@@ -28,6 +28,7 @@ export const hostDaemonDiagnosticsSchema: z.ZodObject<
       connected: "connected";
       disconnected: "disconnected";
       unconfigured: "unconfigured";
+      unknown: "unknown";
     }>;
   },
   z.core.$strict
@@ -36,7 +37,7 @@ export const hostDaemonDiagnosticsSchema: z.ZodObject<
     state: z.enum(["reachable", "not_found", "unreachable", "unknown"]),
     source: z.enum(["explicit", "selected", "scanned"]).nullable(),
   }),
-  relay: z.enum(["connected", "disconnected", "unconfigured"]),
+  relay: z.enum(["connected", "disconnected", "unconfigured", "unknown"]),
 });
 export type HostDaemonDiagnostics = z.infer<typeof hostDaemonDiagnosticsSchema>;
 
