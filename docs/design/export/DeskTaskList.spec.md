@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:048c548a7ec86fdc`
+- Source hash: `sha256:c34988134b17875d`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -18,7 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
 | `tab` | enum | tasks / documents / designs | "tasks" |
-| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError / pending-number / offline-pending / undo-toast / guest | "all" |
+| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError / pending-number / offline-pending / undo-toast / guest / first-load | "all" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -28,8 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks / documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=desktop | desktop | implemented | 0 |
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
-| tab=tasks, state=pending-number / offline-pending / undo-toast / guest, platform=desktop | desktop | not-started | 0 |
-| tab=tasks, state=pending-number / offline-pending / undo-toast / guest, platform=web | web | not-started | 0 |
+| tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -171,6 +171,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=undo-toast | light | `DeskTaskList/platform-desktop__tab-tasks__state-undo-toast.light.png` |
 | platform=desktop, tab=tasks, state=guest | dark | `DeskTaskList/platform-desktop__tab-tasks__state-guest.dark.png` |
 | platform=desktop, tab=tasks, state=guest | light | `DeskTaskList/platform-desktop__tab-tasks__state-guest.light.png` |
+| platform=desktop, tab=tasks, state=first-load | dark | `DeskTaskList/platform-desktop__tab-tasks__state-first-load.dark.png` |
+| platform=desktop, tab=tasks, state=first-load | light | `DeskTaskList/platform-desktop__tab-tasks__state-first-load.light.png` |
 | platform=web, tab=tasks, state=pending-number | dark | `DeskTaskList/platform-web__tab-tasks__state-pending-number.dark.png` |
 | platform=web, tab=tasks, state=pending-number | light | `DeskTaskList/platform-web__tab-tasks__state-pending-number.light.png` |
 | platform=web, tab=tasks, state=offline-pending | dark | `DeskTaskList/platform-web__tab-tasks__state-offline-pending.dark.png` |
@@ -179,6 +181,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=undo-toast | light | `DeskTaskList/platform-web__tab-tasks__state-undo-toast.light.png` |
 | platform=web, tab=tasks, state=guest | dark | `DeskTaskList/platform-web__tab-tasks__state-guest.dark.png` |
 | platform=web, tab=tasks, state=guest | light | `DeskTaskList/platform-web__tab-tasks__state-guest.light.png` |
+| platform=web, tab=tasks, state=first-load | dark | `DeskTaskList/platform-web__tab-tasks__state-first-load.dark.png` |
+| platform=web, tab=tasks, state=first-load | light | `DeskTaskList/platform-web__tab-tasks__state-first-load.light.png` |
 
 ## Shared components
 
@@ -363,6 +367,12 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{isLoading}}`
     - section aria-label=“Loading Workspaces”
       - each `{{skeletonRows}}` as `k`
+  - if `{{isFirstLoad}}`
+    - section aria-label=“Getting Tasks ready”
+      - div role=“progressbar” aria-label=“Tasks downloaded to this device”
+        - “Getting Payments ready on this device”
+        - “3,412 of 10,000 Tasks”
+      - each `{{skeletonRows}}` as `k`
   - if `{{hasStatusMessage}}`
     - section aria-label=“{{statusTitle}}”
       - if `{{iconLayers}}`
@@ -415,6 +425,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Import GitHub Issue”
 - “New Task”
 - “Loading Workspaces”
+- “Getting Tasks ready”
+- “Tasks downloaded to this device”
+- “Getting Payments ready on this device”
+- “3,412 of 10,000 Tasks”
 
 ### Script (default data and state-switched copy)
 

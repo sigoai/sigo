@@ -4705,7 +4705,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "deleted|co-editing|owner-cleared|guest",
+        "state": "deleted|co-editing|owner-cleared|guest|history|slash|uploading",
         "platform": "desktop",
         "width": "wide"
       },
@@ -4716,7 +4716,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "deleted|co-editing|owner-cleared|guest",
+        "state": "deleted|co-editing|owner-cleared|guest|history|slash|uploading",
         "platform": "web",
         "width": "wide"
       },
@@ -4789,7 +4789,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "pending-number|offline-pending|undo-toast|guest",
+        "state": "pending-number|offline-pending|undo-toast|guest|first-load",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -4800,7 +4800,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "pending-number|offline-pending|undo-toast|guest",
+        "state": "pending-number|offline-pending|undo-toast|guest|first-load",
         "platform": "web"
       },
       "platform": "web",
@@ -4841,6 +4841,26 @@
       "board": "DeskNewTask",
       "state": {
         "state": "create-more|draft-restored",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskSearch",
+      "state": {
+        "state": "results|noMatch",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskSearch",
+      "state": {
+        "state": "results|noMatch",
         "platform": "web"
       },
       "platform": "web",

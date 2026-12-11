@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Task search</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <!-- Overlay board (DeskPalette pattern): the Task list sits underneath, ignores the pointer, with a fill-scrim layer on top -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <!-- Task search in the command menu (decision 0124): searches the local replica, so results show as you type with no spinner. Matches in the title or the description are highlighted; a description match shows the snippet around it -->
+  <div role="dialog" aria-label="Command menu" style="position: absolute; left: 50%; top: 120px; width: min(680px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+    <div style="height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 20px; border-bottom: .5px solid var(--line-hair)">
+      <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
+      <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search Tasks, terminals, Spaces or commands</label>
+      <input id="cmd" type="text" value="{{query}}" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 20px; line-height: 26px; outline: none">
+      <span style="height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-size: 12px; flex: none">
+        <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
+        Payments
+      </span>
+    </div>
+
+    <sc-if value="{{hasResults}}" hint-placeholder-val="{{ true }}">
+    <div role="listbox" aria-label="Results" style="padding: 6px 8px 8px; display: flex; flex-direction: column">
+      <div style="padding: 10px 12px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Tasks</div>
+      <sc-for list="{{tasks}}" as="r" hint-placeholder-count="3">
+        <div role="option" aria-selected="{{r.selected}}" aria-label="{{r.aria}}" style="{{r.rowStyle}}">
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none; margin-top: 3px"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{r.ring}}"></circle><path d="{{r.pie}}" style="{{r.pieStyle}}"></path></svg>
+          <span style="width: 52px; flex: none; margin-top: 1px; font-size: 12px; line-height: 18px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.num}}</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; line-height: 20px"><sc-for list="{{r.title}}" as="s" hint-placeholder-count="3"><span style="{{s.style}}">{{s.text}}</span></sc-for></span>
+            <sc-if value="{{r.hasSnippet}}" hint-placeholder-val="{{ false }}">
+              <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 16px; color: var(--fg-subtle)"><sc-for list="{{r.snippet}}" as="s" hint-placeholder-count="3"><span style="{{s.style}}">{{s.text}}</span></sc-for></span>
+            </sc-if>
+          </span>
+          <span style="flex: none; margin-top: 1px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">{{r.status}}</span>
+        </div>
+      </sc-for>
+      <div style="padding: 10px 12px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Commands</div>
+      <div role="option" aria-selected="false" style="height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--radius-row)">
+        <span aria-hidden="true" style="width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; color: var(--fg-muted); background: var(--fill-regular)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"></path></svg></span>
+        <span style="flex: 1; min-width: 0; font-weight: 500">New Task “{{query}}”</span>
+        <kbd style="height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-family: var(--font-sans); font-size: 11px; flex: none">C</kbd>
+      </div>
+    </div>
+    </sc-if>
+
+    <!-- No match: offer to create the Task from the query; no illustration -->
+    <sc-if value="{{noMatch}}" hint-placeholder-val="{{ false }}">
+    <div role="listbox" aria-label="Results" style="padding: 6px 8px 8px; display: flex; flex-direction: column">
+      <div style="padding: 18px 12px 14px; font-size: 13px; line-height: 20px; color: var(--fg-muted)">No Tasks match “{{query}}” in Payments.</div>
+      <div role="option" aria-selected="true" style="height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--radius-row); background: var(--fill-selected)">
+        <span aria-hidden="true" style="width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; color: var(--fg-muted); background: var(--fill-regular)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"></path></svg></span>
+        <span style="flex: 1; min-width: 0; font-weight: 500">New Task “{{query}}”</span>
+        <kbd style="height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-family: var(--font-sans); font-size: 11px; flex: none">↵</kbd>
+      </div>
+    </div>
+    </sc-if>
+
+    <div style="height: 38px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-top: .5px solid var(--line-hair); font-size: 11px; color: var(--fg-subtle)">
+      <span>↑↓ Select</span>
+      <span>↵ Open</span>
+      <span>⌘↵ Open in right pane</span>
+      <span style="flex: 1"></span>
+      <span>esc Close</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["results","noMatch"],"default":"results"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'results';
+    const results = state === 'results';
+    const query = results ? 'safari click' : 'refund webhook retries';
+
+    // Status glyph per category (decision 0071), same drawing as DeskTaskList rows
+    const pie = (frac) => {
+      if (frac <= 0) return '';
+      if (frac >= 1) return 'M1 8a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z';
+      const a = 2 * Math.PI * frac, x = (8 + 3.5 * Math.sin(a)).toFixed(2), y = (8 - 3.5 * Math.cos(a)).toFixed(2);
+      return 'M8 8L8 4.5A3.5 3.5 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + 'Z';
+    };
+    const S = {
+      review: ['In review', 'var(--accent)', 0.75],
+      progress: ['In progress', 'var(--status-active)', 0.5],
+      planned: ['Planned', 'var(--fg-subtle)', 0],
+      accepted: ['Accepted', 'var(--status-done)', 1]
+    };
+    // Text split into plain and matched parts; matches use the accent color like DeskPalette
+    const parts = (list) => list.map(([text, hit]) => ({ text, style: hit ? 'color: var(--accent); font-weight: 600;' : '' }));
+    const task = (num, status, title, snippet, sel) => {
+      const s = S[status];
+      return { num, status: s[0], title: parts(title), hasSnippet: !!snippet, snippet: snippet ? parts(snippet) : [],
+        aria: num + ' ' + title.map((t) => t[0]).join('') + ', ' + s[0], selected: String(!!sel),
+        ring: 'stroke: ' + s[1] + ';', pie: pie(s[2]), pieStyle: 'fill: ' + s[1] + ';',
+        rowStyle: 'min-height: 40px; box-sizing: border-box; display: flex; align-items: flex-start; gap: 12px; padding: 9px 12px; border-radius: var(--radius-row);' + (sel ? ' background: var(--fill-selected);' : '') };
+    };
+    const tasks = [
+      task('PAY-41', 'review', [['Fix ', false], ['Safari', true], [' pay ', false], ['click', true]], null, true),
+      task('PAY-45', 'planned', [['', false], ['Safari', true], [' 16 Apple Pay sheet fallback', false]], [['…the sheet opens on the second ', false], ['click', true], [' only…', false]]),
+      task('PAY-40', 'progress', [['', false], ['Safari', true], [' checkout fixes', false]], [['…every ', false], ['click', true], ['-path bug on ', false], ['Safari', true], [' 16 and 17…', false]]),
+      task('PAY-37', 'accepted', [['Checkout button redesign', false]], [['…double ', false], ['click', true], [' guard kept for ', false], ['Safari', true], ['…', false]])
+    ];
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      query, hasResults: results, noMatch: !results, tasks
+    };
+  }
+}
+</script>
+</body>
+</html>
