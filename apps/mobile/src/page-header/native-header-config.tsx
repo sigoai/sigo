@@ -111,18 +111,28 @@ function AndroidBarItem({ item }: { readonly item: PageHeaderItem }) {
     <Menu
       title={item.menuTitle ?? item.accessibilityLabel}
       accessibilityLabel={item.accessibilityLabel}
-      testID={item.testID ?? "page-header-menu"}
+      testID={item.testID ?? menuTestID(item.accessibilityLabel)}
       options={item.actions.map((action, index) => ({
         value: String(index),
         label: action.title,
         ...(action.testID !== undefined && { testID: action.testID }),
       }))}
-      value={String(checked)}
+      // No checked row: a command list, or a selection menu with nothing selected, shows no checkmark.
+      {...(checked !== -1 && { value: String(checked) })}
       onSelect={(value) => item.actions[Number(value)]?.onPress()}
     >
       {trigger}
     </Menu>
   );
+}
+
+/** Fallback anchor for a menu without a testID, unique per bar because labels key the bar items. */
+function menuTestID(accessibilityLabel: string): string {
+  const slug = accessibilityLabel
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `page-header-menu-${slug}`;
 }
 
 function AndroidBarItems({ items }: { readonly items: readonly PageHeaderItem[] }) {

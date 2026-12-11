@@ -14,6 +14,9 @@ vi.mock("react-native", () => ({
   View: "View",
 }));
 
+// The Android ChoiceSheet menu needs native sheet presence; a host keeps its props observable.
+vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
+
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 34, left: 0 }),
 }));
@@ -177,6 +180,47 @@ describe("Android text bar items", () => {
     expect(button?.props.accessibilityLabel).toBe("Skip");
     act(() => (button?.props.onPress as () => void)());
     expect(skip).toHaveBeenCalledTimes(1);
+    act(() => items.unmount());
+    act(() => renderer.unmount());
+  });
+});
+
+describe("Android menu bar items", () => {
+  it("gives menus without a testID distinct anchors and no selection when nothing is checked", () => {
+    const renderer = page(
+      {
+        title: "Terminal",
+        right: [
+          {
+            kind: "menu",
+            icon: "swap-horizontal",
+            accessibilityLabel: "Switch view",
+            actions: [
+              { title: "Terminal", onPress: vi.fn(), checked: false },
+              { title: "Chat", onPress: vi.fn(), checked: false },
+            ],
+          },
+          {
+            kind: "menu",
+            icon: "ellipsis-horizontal",
+            accessibilityLabel: "More options",
+            actions: [{ title: "Copy", onPress: vi.fn() }],
+          },
+        ],
+      },
+      "android",
+    );
+    const right = headerSubviews(
+      stackItemHeader(renderer.container),
+      "ScreenStackHeaderRightView",
+    )[0];
+    const items = render(right as ReactElement, "android");
+    const menus = items.container.queryAll((node) => node.type === "Menu");
+    expect(menus.map((node) => node.props.testID)).toEqual([
+      "page-header-menu-switch-view",
+      "page-header-menu-more-options",
+    ]);
+    expect(menus[0]?.props.value).toBeUndefined();
     act(() => items.unmount());
     act(() => renderer.unmount());
   });
