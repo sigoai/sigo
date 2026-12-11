@@ -242,7 +242,7 @@ vi.mock("./terminal-chat.tsx", () => ({
 }));
 
 import { MobileScreen } from "./sigo.tsx";
-import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
+import { botDrafts, terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalLink } from "./terminal-link.ts";
 
 function renderShell(
@@ -330,10 +330,12 @@ beforeEach(() => {
   mocks.botMounts = 0;
   mocks.botUnmounts = 0;
   terminalDrafts.clearAll();
+  botDrafts.clearAll();
 });
 
 afterEach(() => {
   terminalDrafts.clearAll();
+  botDrafts.clearAll();
 });
 
 describe("MobileScreen navigation stack (SIGO-615)", () => {
@@ -660,6 +662,13 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     );
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(botChat(renderer)?.props.tablet).toBe(false);
+    expect(botChat(renderer)?.props.backLabel).toBe("Back to Bots");
+    const botDraftTarget = {
+      serviceOrigin: SERVICE.origin,
+      environmentId: botRef.environmentId,
+      botId: botRef.botId,
+    };
+    botDrafts.set(botDraftTarget, "keep bot draft across resize");
 
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
@@ -667,6 +676,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(botChat(renderer)?.props.tablet).toBe(true);
     expect(botChat(renderer)?.props.botId).toBe("bot-42");
     expect(accountHome(renderer).props.selectedBot).toEqual(botRef);
+    expect(botDrafts.get(botDraftTarget)).toBe("keep bot draft across resize");
 
     mocks.splitLayout = { split: false };
     rerender();
@@ -674,6 +684,59 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(screenStackItems(renderer)).toHaveLength(2);
     expect(botChat(renderer)?.props.tablet).toBe(false);
     expect(botChat(renderer)?.props.botId).toBe("bot-42");
+    expect(botDrafts.get(botDraftTarget)).toBe("keep bot draft across resize");
+    act(() => renderer.unmount());
+  });
+
+  it("passes Inbox vs Bots backLabel to BotChatScreen and ignores a stale onDismissed after re-pushing the same terminal", () => {
+    const { renderer } = renderShell();
+
+    // Open a Bot while on the Inbox tab -> backLabel must say "Back to Inbox".
+    expect(accountHome(renderer).props.tab).toBe("inbox");
+    act(() =>
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+        { environmentId: "env-1", botId: "bot-from-inbox" },
+        "MacBook",
+        true,
+      ),
+    );
+    expect(botChat(renderer)?.props.backLabel).toBe("Back to Inbox");
+
+    // Push a terminal on top of the Bot -> Terminal says "Back to Bot", while underlying Bot still says "Back to Inbox".
+    const ref = { environmentId: "env-1", coreId: "core-1", address: "t-same" };
+    act(() =>
+      (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Same Term"),
+    );
+    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Bot");
+    expect(botChat(renderer)?.props.backLabel).toBe("Back to Inbox");
+
+    // Capture the first terminal's native onDismissed, pop it, then immediately re-push the exact same terminal.
+    const firstDismiss = screenStackItems(renderer)[2]!.props.onDismissed as () => void;
+    act(() => (terminalObserver(renderer)?.props.onBack as () => void)());
+    expect(terminalObserver(renderer)).toBeUndefined();
+
+    act(() =>
+      (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Same Term"),
+    );
+    expect(terminalObserver(renderer)).toBeDefined();
+
+    // A late native onDismissed from the first terminal push must NOT pop the newly pushed terminal.
+    act(() => firstDismiss());
+    expect(terminalObserver(renderer)).toBeDefined();
+    expect(screenStackItems(renderer)).toHaveLength(3);
+
+    // Pop back to Inbox, switch to Bots tab, and open a Bot -> backLabel must say "Back to Bots".
+    act(() => (terminalObserver(renderer)?.props.onBack as () => void)());
+    act(() => (botChat(renderer)?.props.onBack as () => void)());
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
+    act(() =>
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+        { environmentId: "env-1", botId: "bot-from-bots" },
+        "MacBook",
+        true,
+      ),
+    );
+    expect(botChat(renderer)?.props.backLabel).toBe("Back to Bots");
     act(() => renderer.unmount());
   });
 });

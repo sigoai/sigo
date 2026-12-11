@@ -52,10 +52,28 @@ export interface OpenTerminalFromBotInput {
   readonly place?: TerminalPlace | undefined;
 }
 
-function botEntry({ ref, environmentName, online }: OpenBotInput): MobileBotDetail {
+let nextDetailKey = 0;
+
+function allocateDetailKey(prefix: "bot" | "terminal", identity: string): string {
+  nextDetailKey += 1;
+  return `${prefix}:${nextDetailKey}:${identity}`;
+}
+
+function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
+  return a.environmentId === b.environmentId && a.botId === b.botId;
+}
+
+function botEntry(
+  existing: MobileBotDetail | undefined,
+  { ref, environmentName, online }: OpenBotInput,
+): MobileBotDetail {
+  const key =
+    existing && sameBotRef(existing.ref, ref)
+      ? existing.key
+      : allocateDetailKey("bot", `${ref.environmentId}:${ref.botId}`);
   return {
     kind: "bot",
-    key: `bot:${ref.environmentId}:${ref.botId}`,
+    key,
     ref,
     environmentName,
     online,
@@ -63,16 +81,20 @@ function botEntry({ ref, environmentName, online }: OpenBotInput): MobileBotDeta
 }
 
 function terminalEntry(
-  current: TerminalLink | undefined,
+  existing: MobileTerminalDetail | undefined,
   link: TerminalLink,
   fromInbox: boolean,
   title: string | undefined,
   place: TerminalPlace | undefined,
 ): MobileTerminalDetail {
-  const stableLink = reuseTerminalLink(current, link) ?? link;
+  const stableLink = reuseTerminalLink(existing?.link, link) ?? link;
+  const key =
+    existing && existing.link.href === stableLink.href
+      ? existing.key
+      : allocateDetailKey("terminal", stableLink.href);
   return {
     kind: "terminal",
-    key: `terminal:${stableLink.href}`,
+    key,
     link: stableLink,
     title,
     place,
@@ -80,9 +102,14 @@ function terminalEntry(
   };
 }
 
-function currentTerminalLink(state: MobileNavigationState): TerminalLink | undefined {
-  const top = topMobileDetail(state);
-  return top?.kind === "terminal" ? top.link : undefined;
+function singleTerminalDetail(state: MobileNavigationState): MobileTerminalDetail | undefined {
+  return state.stack.length === 1 && state.stack[0]?.kind === "terminal"
+    ? state.stack[0]
+    : undefined;
+}
+
+function singleBotDetail(state: MobileNavigationState): MobileBotDetail | undefined {
+  return state.stack.length === 1 && state.stack[0]?.kind === "bot" ? state.stack[0] : undefined;
 }
 
 export function initialMobileNavigation(
@@ -115,7 +142,7 @@ export function openTerminalFromHome(
   input: OpenTerminalFromHomeInput,
 ): MobileNavigationState {
   const entry = terminalEntry(
-    currentTerminalLink(state),
+    singleTerminalDetail(state),
     input.link,
     input.fromInbox,
     input.title,
@@ -133,7 +160,7 @@ export function openBotFromHome(
 ): MobileNavigationState {
   return {
     tab: state.tab,
-    stack: [botEntry(input)],
+    stack: [botEntry(singleBotDetail(state), input)],
   };
 }
 
@@ -141,15 +168,14 @@ export function openTerminalFromBot(
   state: MobileNavigationState,
   input: OpenTerminalFromBotInput,
 ): MobileNavigationState {
-  const entry = terminalEntry(
-    currentTerminalLink(state),
-    input.link,
-    false,
-    input.title,
-    input.place,
-  );
-  const bot = state.stack[0];
-  if (bot?.kind === "bot") {
+  const bot = state.stack[0]?.kind === "bot" ? state.stack[0] : undefined;
+  const existingTerminal = bot
+    ? state.stack[1]?.kind === "terminal"
+      ? state.stack[1]
+      : undefined
+    : singleTerminalDetail(state);
+  const entry = terminalEntry(existingTerminal, input.link, false, input.title, input.place);
+  if (bot) {
     return {
       tab: state.tab,
       stack: [bot, entry],
@@ -174,7 +200,7 @@ export function openTerminalDeepLink(
   state: MobileNavigationState,
   link: TerminalLink,
 ): MobileNavigationState {
-  const entry = terminalEntry(currentTerminalLink(state), link, false, undefined, undefined);
+  const entry = terminalEntry(singleTerminalDetail(state), link, false, undefined, undefined);
   return {
     tab: "inbox",
     stack: [entry],
@@ -183,12 +209,12 @@ export function openTerminalDeepLink(
 
 /** Reset detail stack to a Bot conversation from a push notification with Bots as the pop root. */
 export function openBotFromPush(
-  _state: MobileNavigationState,
+  state: MobileNavigationState,
   input: OpenBotInput,
 ): MobileNavigationState {
   return {
     tab: "bots",
-    stack: [botEntry(input)],
+    stack: [botEntry(singleBotDetail(state), input)],
   };
 }
 
@@ -244,10 +270,13 @@ const ROOT_BACK_LABEL: Record<HomeTab, string> = {
   spaces: "Back to Projects",
 };
 
-/** Accessible back button label describing where popping the top detail screen returns. */
-export function mobileBackLabel(state: MobileNavigationState): string {
-  if (state.stack.length >= 2) {
-    const previous = state.stack[state.stack.length - 2];
+/** Accessible back button label describing where popping the given detail stack entry returns. */
+export function mobileBackLabel(
+  state: MobileNavigationState,
+  index = state.stack.length - 1,
+): string {
+  if (index >= 1) {
+    const previous = state.stack[index - 1];
     if (previous?.kind === "bot") return "Back to Bot";
   }
   return ROOT_BACK_LABEL[state.tab];

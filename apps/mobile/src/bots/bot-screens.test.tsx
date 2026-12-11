@@ -1,8 +1,9 @@
 import type { BotSummary } from "@sigo/bots/contract";
 import { act } from "react";
 import { createRoot } from "test-renderer";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { botDrafts } from "../terminal-drafts.ts";
 import type { AccountBotEntry } from "./bot-preferences.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { VoiceDictationBackend } from "./voice-dictation.ts";
@@ -151,6 +152,10 @@ const { BotsListScreen, BotsSidebarSection } = await import("./bots-list-screen.
 const { BotChatScreen } = await import("./bot-chat-screen.tsx");
 const { NewBotModal } = await import("./new-bot-sheet.tsx");
 const { buildLivePreviewRedeemUrl } = await import("./live-preview-sheet.tsx");
+
+afterEach(() => {
+  botDrafts.clearAll();
+});
 
 function byTestId(root: ReturnType<typeof createRoot>, id: string) {
   const node = root.container.queryAll((candidate) => candidate.props.testID === id)[0];
@@ -538,5 +543,104 @@ describe("BotChatScreen (IOSBotChat)", () => {
       expect.objectContaining({ runtime: "cloud" }),
     );
     act(() => root.unmount());
+  });
+
+  it("applies custom backLabel for header and deleted-bot back actions and preserves unsent drafts across remounts", () => {
+    const bot = sampleBot("iris", { runtime: "cloud" });
+    mockConvState.current = {
+      state: {
+        bot,
+        items: [],
+        documents: [],
+        tasks: [],
+        decisionCards: [],
+        delegatedAnswers: [],
+        proofs: [],
+        activeTurn: null,
+        deleted: false,
+      },
+      loading: false,
+      error: null,
+      sending: false,
+      answeringCardId: null,
+      previewBusy: false,
+      sendMessage: vi.fn(async () => undefined),
+      answerCard: vi.fn(),
+      replyCard: vi.fn(),
+      correctDelegated: vi.fn(),
+      updateBotAction: vi.fn(),
+      updatePolicy: vi.fn(),
+      saveDocument: vi.fn(),
+      removeBot: vi.fn(),
+      openPreview: vi.fn(),
+      fetchDiff: vi.fn(),
+    };
+
+    const service = new URL("https://relay.example");
+    const first = createRoot();
+    act(() =>
+      first.render(
+        <BotChatScreen
+          service={service}
+          environmentId="env-cloud"
+          environmentName="Cloud"
+          online
+          botId="iris"
+          active
+          now={3000}
+          backLabel="Back to Inbox"
+          onBack={vi.fn()}
+          onOpenTerminal={vi.fn()}
+        />,
+      ),
+    );
+    expect(byTestId(first, "bot-chat-back").props.accessibilityLabel).toBe("Back to Inbox");
+
+    // Type an unsent draft, unmount (e.g., narrow -> iPad split remount), and remount.
+    act(() => byTestId(first, "bot-chat-input").props.onChangeText("Keep this bot draft"));
+    expect(byTestId(first, "bot-chat-input").props.value).toBe("Keep this bot draft");
+    act(() => first.unmount());
+
+    const remounted = createRoot();
+    act(() =>
+      remounted.render(
+        <BotChatScreen
+          service={service}
+          environmentId="env-cloud"
+          environmentName="Cloud"
+          online
+          botId="iris"
+          active
+          tablet
+          now={3000}
+          onBack={vi.fn()}
+          onOpenTerminal={vi.fn()}
+        />,
+      ),
+    );
+    expect(byTestId(remounted, "bot-chat-input").props.value).toBe("Keep this bot draft");
+    act(() => remounted.unmount());
+
+    // Default backLabel remains "Back to Bots" when omitted.
+    const defaultLabelRoot = createRoot();
+    act(() =>
+      defaultLabelRoot.render(
+        <BotChatScreen
+          service={service}
+          environmentId="env-cloud"
+          environmentName="Cloud"
+          online
+          botId="iris"
+          active
+          now={3000}
+          onBack={vi.fn()}
+          onOpenTerminal={vi.fn()}
+        />,
+      ),
+    );
+    expect(byTestId(defaultLabelRoot, "bot-chat-back").props.accessibilityLabel).toBe(
+      "Back to Bots",
+    );
+    act(() => defaultLabelRoot.unmount());
   });
 });

@@ -109,8 +109,8 @@ export function TerminalChat({
 }: {
   readonly environment: EnvironmentConnection;
   readonly reference: TerminalReference;
-  /** Draft identity including service origin and Environment ID; falls back to `environment.access?.scope`. */
-  readonly draftTarget?: TerminalDraftTarget | undefined;
+  /** Draft identity including service origin and Environment ID for scoped in-memory storage. */
+  readonly draftTarget: TerminalDraftTarget;
   /** The terminal's working folder: `@` mentions are relative to it. */
   readonly cwd?: string | null | undefined;
   /** In the foreground: the conversation and Inbox are followed only then. */
@@ -124,15 +124,9 @@ export function TerminalChat({
   const client = active ? conversationsClientFor(environment) : undefined;
   const state = useConversation(client, reference);
   const { entry, others } = useTerminalInbox(environment, reference, active);
-  const [draft, setDraft] = useTerminalDraft(
-    draftTarget ?? {
-      serviceOrigin: environment.access?.scope.origin ?? "",
-      environmentId: environment.access?.scope.environmentId ?? reference.environmentId,
-      reference,
-    },
-    "chat",
-    { accessSignal: environment.access?.signal },
-  );
+  const [draft, setDraft] = useTerminalDraft(draftTarget, "chat", {
+    accessSignal: environment.access?.signal,
+  });
   const [sending, setSending] = useState(false);
   const [notice, setNoticeState] = useState({ text: "", terminal: false });
   // `terminal`: the notice offers Open in terminal, where the agent can be handled by hand.

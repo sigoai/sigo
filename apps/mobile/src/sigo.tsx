@@ -99,7 +99,7 @@ import {
 } from "./storage/preferences-storage.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
-import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
+import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import {
   terminalLink,
   terminalPlaceSubtitle,
@@ -171,15 +171,15 @@ function TerminalScreen({
   const folder = folderName(projection.terminal?.cwd ?? null);
   const [pasteNotice, setPasteNotice] = useState("");
   const accessSignal = environment.access?.signal;
-  const forgetDraft = useEffectEvent(() => {
-    terminalDrafts.clearTerminal(draftTarget);
+  // Drafts are cleared synchronously by `mobileAccess` via `terminalDrafts.bindAccess`; reset local screen UI state here.
+  const resetTransientState = useEffectEvent(() => {
     setReplyUnconfirmed(false);
     setPasteNotice("");
     latestPaste.current = undefined;
   });
   useEffect(() => {
-    accessSignal?.addEventListener("abort", forgetDraft, { once: true });
-    return () => accessSignal?.removeEventListener("abort", forgetDraft);
+    accessSignal?.addEventListener("abort", resetTransientState, { once: true });
+    return () => accessSignal?.removeEventListener("abort", resetTransientState);
   }, [accessSignal]);
 
   async function reconnectRefused() {
@@ -440,6 +440,12 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     }));
   }
 
+  function dismissDetailOverlays() {
+    setInlineReply(undefined);
+    setVerification(undefined);
+    push.dismiss();
+  }
+
   function selectTerminalFromHome(
     next: TerminalLink,
     viaInbox = false,
@@ -455,23 +461,17 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         place,
       }),
     );
-    setInlineReply(undefined);
-    setVerification(undefined);
-    push.dismiss();
+    dismissDetailOverlays();
   }
 
   function selectTerminalFromBot(next: TerminalLink, title?: string, place?: TerminalPlace) {
     setNav((current) => openTerminalFromBot(current, { link: next, title, place }));
-    setInlineReply(undefined);
-    setVerification(undefined);
-    push.dismiss();
+    dismissDetailOverlays();
   }
 
   function selectBotFromHome(ref: SelectedBotRef, environmentName: string, online: boolean) {
     setNav((current) => openBotFromHome(current, { ref, environmentName, online }));
-    setInlineReply(undefined);
-    setVerification(undefined);
-    push.dismiss();
+    dismissDetailOverlays();
   }
 
   function popDetail() {
@@ -527,9 +527,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           online: true,
         }),
       );
-      setInlineReply(undefined);
-      setVerification(undefined);
-      push.dismiss();
+      dismissDetailOverlays();
       return;
     }
     goToInbox();
@@ -552,9 +550,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       setPairing({ code: next.code });
     } else if (next?.kind === "terminal") {
       setNav((current) => openTerminalDeepLink(current, next.link));
-      setInlineReply(undefined);
-      setVerification(undefined);
-      push.dismiss();
+      dismissDetailOverlays();
     }
   });
 
@@ -589,7 +585,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   const topTerminal = top?.kind === "terminal" ? top : undefined;
   const topBot = top?.kind === "bot" ? top : undefined;
   const showHome = !hasDetail;
-  const backLabel = mobileBackLabel(nav);
   const terminalVisible = topTerminal !== undefined && !(layout.split && inlineReply !== undefined);
   // In split mode, Spaces polls only when expanded; in narrow windows, only when the Spaces root tab is visible (SIGO-195 review A9).
   const spacesActive = spacesPollingActive({
@@ -663,7 +658,13 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     </View>
   );
 
-  function renderDetailContent(entry: MobileDetailEntry, isTop: boolean, entryVisible: boolean) {
+  function renderDetailContent(
+    entry: MobileDetailEntry,
+    index: number,
+    isTop: boolean,
+    entryVisible: boolean,
+  ) {
+    const entryBackLabel = mobileBackLabel(nav, index);
     if (entry.kind === "bot") {
       if (!service) return null;
       return (
@@ -676,6 +677,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           active={foreground.active && entryVisible}
           tablet={layout.split}
           now={now}
+          backLabel={entryBackLabel}
           onBack={popDetail}
           onOpenTerminal={(reference, title) =>
             selectTerminalFromBot(terminalLink(service, reference.environmentId, reference), title)
@@ -705,7 +707,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         tablet={layout.split}
         headerHidden={!layout.split && width > height && keyboardVisible}
         visible={entryVisible}
-        backLabel={backLabel}
+        backLabel={entryBackLabel}
         onBack={popDetail}
         onInbox={goToInbox}
         onSpaces={goToSpaces}
@@ -726,7 +728,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     ? []
     : nav.stack.flatMap((entry, index) => {
         const isTop = index === nav.stack.length - 1;
-        const content = renderDetailContent(entry, isTop, isTop);
+        const content = renderDetailContent(entry, index, isTop, isTop);
         return content ? [{ key: entry.key, content }] : [];
       });
 
@@ -792,7 +794,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
               {nav.stack.map((entry, index) => {
                 const isTop = index === nav.stack.length - 1;
                 const entryVisible = isTop && inlineReply === undefined;
-                const content = renderDetailContent(entry, isTop, entryVisible);
+                const content = renderDetailContent(entry, index, isTop, entryVisible);
                 if (!content) return null;
                 return (
                   <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>

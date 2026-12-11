@@ -33,7 +33,7 @@ The original mobile shell kept a single `TerminalScreen` mounted underneath `Hom
 
 - Narrow layouts render the root Home screen and pushed detail screens inside `react-native-screens` (`ScreenStack` + `ScreenStackItem`) with `headerConfig={{ hidden: true }}` so Sigo's custom headers render inside standard native Push/Pop transitions.
 - Detail stack items enable iOS interactive left-edge swipe-back (`gestureEnabled={true}`) while explicitly setting `fullScreenSwipeEnabled={false}`. On iOS 26+, `react-native-screens` defaults `fullScreenSwipeEnabled` to `true` when unset, which would steal horizontal panning inside wide-screen terminals; keeping swipe-back scoped to the left screen edge lets `UIScreenEdgePanGestureRecognizer` handle edge pops while horizontal `ScrollView` panning in the terminal viewport handles content drags cleanly.
-- Native `onDismissed` syncs back into the navigation stack idempotently by entry key (`dismissMobileDetail`): half-swipe cancels leave the detail screen mounted and its live stream uninterrupted; completed swipes commit Pop and unmount the screen; JS back buttons and Android hardware back never double-pop.
+- Native `onDismissed` syncs back into the navigation stack idempotently by monotonic per-push entry key (`dismissMobileDetail`): half-swipe cancels leave the detail screen mounted and its live stream uninterrupted; completed swipes commit Pop and unmount the screen; JS back buttons, Android hardware back, and late native dismiss events from a previously popped push of the same terminal or Bot never double-pop or dismiss a newly pushed screen.
 - Android hardware back follows `pairing > pop detail stack > system exit on root tabs`, while keeping later-mounted overlays (Settings, Project detail, screen-text reader modal) ahead in LIFO priority.
 - iPad two-column split layout (`>= 960pt`) keeps sidebar and detail side-by-side in `SplitShell` without `ScreenStack`, with no push animation and no detail back button. Breakpoint changes between narrow and split share the same navigation state and in-memory draft store so active terminal/Bot selection and drafts survive resize.
 
@@ -42,11 +42,11 @@ The original mobile shell kept a single `TerminalScreen` mounted underneath `Hom
 - Remove `lastTerminalStore` (`sigo.last-terminal-link`) from mobile preferences, startup launch resolution, and Environment/Service erasure paths, and clean up legacy keys during preference migration without failing startup.
 - On a normal cold start (no incoming deep link and not launched from a notification), phone always lands on `Inbox` and iPad lands on the `Select a terminal` empty state.
 
-### 4. Per-terminal, per-view in-memory drafts
+### 4. Per-terminal and per-Bot in-memory drafts
 
-- Store unsent drafts in process memory indexed by `(serviceOrigin, environmentId, coreId, address)` with separate slots for `terminal` view and `chat` view. Never write unsent drafts to SQLite or SecureStore.
-- Drafts survive popping/unmounting a terminal, switching to other terminals, switching between Terminal and Chat view, and resizing between narrow and iPad split layouts.
-- Drafts clear on confirmed send, cold app restart, Service sign-out (clearing all drafts under that Service origin), or Environment access revocation / lease abort (clearing all drafts under that Environment).
+- Store unsent drafts in process memory indexed by `(serviceOrigin, environmentId, coreId, address)` with separate slots for `terminal` view and `chat` view, and by `(serviceOrigin, environmentId, botId)` for Bot conversations. Never write unsent drafts to SQLite or SecureStore, and ignore writes without a valid Service origin so drafts cannot escape scope cleanup.
+- Drafts survive popping/unmounting a detail screen, switching to other terminals or Bots, switching between Terminal and Chat view, and resizing between narrow and iPad split layouts.
+- Drafts clear on confirmed send, Bot deletion, cold app restart, Service sign-out (clearing all drafts under that Service origin), or Environment access revocation / lease abort (clearing all drafts under that Environment).
 
 ## Rationale
 
@@ -60,4 +60,6 @@ None. Complements [0011](./0011-handoff-continue-watching.md), [0015](./0015-mob
 
 ## Corresponding check rules
 
-Verified by mobile unit and shell tests (`mobile-navigation.test.ts`, `mobile-launch.test.ts`, `mobile-back.test.tsx`, `terminal-drafts.test.ts`, `terminal-tools.test.ts`, `sigo.test.tsx`, `access-scopes.test.ts`), `pnpm check`, and iOS Simulator verification against an isolated `herdr-core` covering clean Inbox header layout, Push/Pop transitions, left-edge swipe-back (cancel and commit), wide-terminal horizontal panning coexistence, stream teardown on pop, and draft restoration on re-entry.
+- Mobile unit and shell tests (`mobile-navigation.test.ts`, `mobile-launch.test.ts`, `mobile-back.test.tsx`, `terminal-drafts.test.ts`, `terminal-chat.test.tsx`, `terminal-tools.test.ts`, `bot-screens.test.tsx`, `sigo.test.tsx`, `access-scopes.test.ts`) must verify clean cold start to `Inbox`, stack Push/Pop and per-push `onDismissed` idempotency, originating back labels (including `Back to Inbox` vs `Back to Bots` on `BotChatScreen`), Android hardware back priority, narrow <-> iPad split continuity, and scoped in-memory draft retention and revocation cleanup.
+- `pnpm check` and `pnpm design:check` must pass.
+- Manual or device verification against an isolated `herdr-core` must check clean `Inbox` header layout (no `Back to terminal` bar), native Push/Pop transitions, stream teardown on pop, draft restoration on re-entry, iOS left-edge swipe-back (cancel and commit) coexisting with wide-terminal horizontal panning on a touch-capable iOS device or simulator, and Android hardware back behavior on an attached Android device or emulator.

@@ -283,5 +283,87 @@ describe("mobile-navigation", () => {
     expect(mobileBackLabel(fromProjects)).toBe("Back to Projects");
     expect(mobileBackLabel(fromBot)).toBe("Back to Bot");
     expect(mobileBackLabel(popMobileNavigation(fromBot))).toBe("Back to Bots");
+
+    // A Bot opened from Inbox returns to Inbox, and an underlying Bot keeps its own back label while Terminal is pushed above it.
+    const botFromInbox = openBotFromHome(initialMobileNavigation(undefined), {
+      ref: { environmentId: "env-1", botId: "bot-inbox" },
+      environmentName: "MacBook",
+      online: true,
+    });
+    expect(mobileBackLabel(botFromInbox)).toBe("Back to Inbox");
+    expect(mobileBackLabel(botFromInbox, 0)).toBe("Back to Inbox");
+
+    const terminalOverInboxBot = openTerminalFromBot(botFromInbox, { link });
+    expect(mobileBackLabel(terminalOverInboxBot, 0)).toBe("Back to Inbox");
+    expect(mobileBackLabel(terminalOverInboxBot, 1)).toBe("Back to Bot");
+  });
+
+  it("allocates a unique per-push key so a late onDismissed from a popped screen cannot dismiss a re-pushed screen", () => {
+    const link = makeLink("env-1", "t-repush");
+    const firstTerminal = openTerminalFromHome(initialMobileNavigation(undefined), {
+      link,
+      fromInbox: true,
+      originTab: "inbox",
+    });
+    const firstTerminalKey = topMobileDetail(firstTerminal)!.key;
+
+    const poppedTerminal = popMobileNavigation(firstTerminal);
+    const secondTerminal = openTerminalFromHome(poppedTerminal, {
+      link,
+      fromInbox: true,
+      originTab: "inbox",
+    });
+    const secondTerminalKey = topMobileDetail(secondTerminal)!.key;
+
+    expect(secondTerminalKey).not.toBe(firstTerminalKey);
+    expect(dismissMobileDetail(secondTerminal, firstTerminalKey)).toBe(secondTerminal);
+    expect(topMobileDetail(secondTerminal)?.key).toBe(secondTerminalKey);
+
+    // Same guarantee for Bot conversations popped and re-pushed before native onDismissed arrives.
+    const botInput = {
+      ref: { environmentId: "env-1", botId: "bot-repush" },
+      environmentName: "MacBook",
+      online: true,
+    };
+    const firstBot = openBotFromHome(
+      selectMobileTab(initialMobileNavigation(undefined), "bots"),
+      botInput,
+    );
+    const firstBotKey = topMobileDetail(firstBot)!.key;
+    const secondBot = openBotFromHome(popMobileNavigation(firstBot), botInput);
+    const secondBotKey = topMobileDetail(secondBot)!.key;
+
+    expect(secondBotKey).not.toBe(firstBotKey);
+    expect(dismissMobileDetail(secondBot, firstBotKey)).toBe(secondBot);
+    expect(topMobileDetail(secondBot)?.key).toBe(secondBotKey);
+  });
+
+  it("preserves the existing key on in-place metadata updates for the same top terminal or bot", () => {
+    const first = makeLink("env-1", "t-update");
+    const opened = openTerminalFromHome(initialMobileNavigation(undefined), {
+      link: first,
+      fromInbox: true,
+      originTab: "inbox",
+      title: "Old title",
+    });
+    const refreshed = openTerminalFromHome(opened, {
+      link: makeLink("env-1", "t-update"),
+      fromInbox: true,
+      originTab: "inbox",
+      title: "New title",
+    });
+    expect(topMobileDetail(refreshed)?.key).toBe(topMobileDetail(opened)?.key);
+
+    const botOpened = openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
+      ref: { environmentId: "env-1", botId: "bot-1" },
+      environmentName: "MacBook",
+      online: true,
+    });
+    const botRefreshed = openBotFromHome(botOpened, {
+      ref: { environmentId: "env-1", botId: "bot-1" },
+      environmentName: "MacBook",
+      online: false,
+    });
+    expect(topMobileDetail(botRefreshed)?.key).toBe(topMobileDetail(botOpened)?.key);
   });
 });

@@ -2,7 +2,7 @@ import type { ConversationsClient, ConversationState } from "@sigo/conversations
 import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
@@ -10,6 +10,15 @@ import { terminalDrafts } from "./terminal-drafts.ts";
 
 const reference = { environmentId: "env", coreId: "core", address: "t1" };
 const other = { environmentId: "env", coreId: "core", address: "t2" };
+const defaultDraftTarget = {
+  serviceOrigin: "https://chat-default.test",
+  environmentId: "env",
+  reference,
+};
+
+afterEach(() => {
+  terminalDrafts.clearAll();
+});
 
 const fake = vi.hoisted(() => ({
   state: { status: "loading" } as ConversationState,
@@ -99,6 +108,7 @@ function screen() {
     <TerminalChat
       environment={{} as EnvironmentConnection}
       reference={reference}
+      draftTarget={defaultDraftTarget}
       active
       header={null}
       onTerminal={vi.fn()}
@@ -300,6 +310,7 @@ test("offers Stop only while the agent works; when core saw no stop it says so a
     <TerminalChat
       environment={{} as EnvironmentConnection}
       reference={reference}
+      draftTarget={defaultDraftTarget}
       active
       header={null}
       onTerminal={onTerminal}
@@ -333,6 +344,7 @@ test("shows a bridge agent's settings and commands, and says why a setting did n
     <TerminalChat
       environment={{} as EnvironmentConnection}
       reference={reference}
+      draftTarget={defaultDraftTarget}
       active
       header={null}
       onTerminal={vi.fn()}

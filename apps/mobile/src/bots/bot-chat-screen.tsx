@@ -26,6 +26,7 @@ import {
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
+import { useBotDraft } from "../terminal-drafts.ts";
 import {
   BotAvatar,
   BotDecisionCard,
@@ -209,6 +210,7 @@ export function BotChatScreen({
   active,
   tablet = false,
   now,
+  backLabel = "Back to Bots",
   onBack,
   onOpenTerminal,
   onDeleted,
@@ -229,6 +231,7 @@ export function BotChatScreen({
   /** iPad split layout: renders a collapsible right-hand Bot home column instead of a bottom sheet. */
   readonly tablet?: boolean | undefined;
   readonly now: number;
+  readonly backLabel?: string | undefined;
   readonly onBack?: (() => void) | undefined;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
   readonly onDeleted?: (() => void) | undefined;
@@ -241,7 +244,11 @@ export function BotChatScreen({
   const colors = useThemeColors();
   const homeSheet = useSheet();
   const [tabletHomeOpen, setTabletHomeOpen] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useBotDraft({
+    serviceOrigin: service.origin,
+    environmentId,
+    botId,
+  });
   const [notice, setNotice] = useState<string | null>(null);
   const [activePreview, setActivePreview] = useState<ActiveLivePreviewGrant | undefined>(undefined);
   const [diffState, setDiffState] = useState<{
@@ -377,7 +384,7 @@ export function BotChatScreen({
         <Text className="text-title font-semibold text-fg">This Bot was deleted</Text>
         {onBack && (
           <Button variant="secondary" onPress={onBack}>
-            Back to Bots
+            {backLabel}
           </Button>
         )}
       </View>
@@ -414,6 +421,7 @@ export function BotChatScreen({
 
   async function handleDeleteBot() {
     await conv.removeBot();
+    setDraft("");
     if (!tablet) homeSheet.cancel();
     onDeleted?.();
   }
@@ -433,7 +441,7 @@ export function BotChatScreen({
           {!tablet && onBack ? (
             <GlassIconButton
               name="chevron-back"
-              accessibilityLabel="Back to Bots"
+              accessibilityLabel={backLabel}
               testID="bot-chat-back"
               onPress={onBack}
             />

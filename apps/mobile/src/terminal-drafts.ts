@@ -11,10 +11,10 @@ import { useEffect, type Dispatch, type SetStateAction } from "react";
 
 import type { TerminalLink } from "./terminal-link.ts";
 
-// In-memory per-terminal draft store (SIGO-613): holds unsent composer text separately for
-// Terminal view and Chat view across screen unmounts and terminal switches. Drafts stay strictly
-// in process memory (never persisted to SQLite or SecureStore) and are cleared synchronously on
-// confirmed send, Environment revocation, or Service sign-out.
+// In-memory per-terminal and per-Bot draft stores (SIGO-612/613): hold unsent composer text
+// across screen unmounts, detail switches, and narrow <-> iPad split resizes. Drafts stay
+// strictly in process memory (never persisted to SQLite or SecureStore) and are cleared
+// synchronously on confirmed send, Environment revocation, or Service sign-out.
 
 export type TerminalDraftView = "terminal" | "chat";
 
@@ -25,6 +25,15 @@ export interface TerminalDraftTarget {
   readonly environmentId: string;
   /** Terminal reference inside that Environment. */
   readonly reference: TerminalReference;
+}
+
+export interface BotDraftTarget {
+  /** Service origin owning the Environment (normalized via `readRelayOrigin`). */
+  readonly serviceOrigin: string;
+  /** Cloud/account Environment ID matching `RemoteAccessScope.environmentId`. */
+  readonly environmentId: string;
+  /** Bot ID inside that Environment. */
+  readonly botId: string;
 }
 
 export interface UseTerminalDraftOptions {
@@ -49,30 +58,47 @@ export interface TerminalDraftStore {
   ): readonly [string, Dispatch<SetStateAction<string>>];
 }
 
+export interface BotDraftStore {
+  get(target: BotDraftTarget): string;
+  set(target: BotDraftTarget, next: SetStateAction<string>): void;
+  clear(target: BotDraftTarget): void;
+  clearScope(scope: AccessScopeCleanup): void;
+  clearAll(): void;
+  bindAccess(access: TerminalDraftAccessPort): () => void;
+  useDraft(
+    target: BotDraftTarget,
+    options?: UseTerminalDraftOptions,
+  ): readonly [string, Dispatch<SetStateAction<string>>];
+}
+
+interface DraftAddress {
+  readonly key: string;
+  readonly scope: RemoteAccessScope;
+}
+
 function normalizeOrigin(origin: string): string {
-  return readRelayOrigin(origin)?.origin ?? origin;
+  const trimmed = origin.trim();
+  if (trimmed === "") return "";
+  return readRelayOrigin(trimmed)?.origin ?? trimmed;
 }
 
-function draftKeyFromParts(
-  origin: string,
-  environmentId: string,
-  refEnvironmentId: string,
-  coreId: string,
-  address: string,
-  view: TerminalDraftView,
-): string {
-  return JSON.stringify([origin, environmentId, refEnvironmentId, coreId, address, view]);
+function resolveTerminalDraft(target: TerminalDraftTarget, view: TerminalDraftView): DraftAddress {
+  const origin = normalizeOrigin(target.serviceOrigin);
+  const { environmentId } = target;
+  const { environmentId: refEnvironmentId, coreId, address } = target.reference;
+  return {
+    key: JSON.stringify([origin, environmentId, refEnvironmentId, coreId, address, view]),
+    scope: { origin, environmentId },
+  };
 }
 
-function draftKey(target: TerminalDraftTarget, view: TerminalDraftView): string {
-  return draftKeyFromParts(
-    normalizeOrigin(target.serviceOrigin),
-    target.environmentId,
-    target.reference.environmentId,
-    target.reference.coreId,
-    target.reference.address,
-    view,
-  );
+function resolveBotDraft(target: BotDraftTarget): DraftAddress {
+  const origin = normalizeOrigin(target.serviceOrigin);
+  const { environmentId, botId } = target;
+  return {
+    key: JSON.stringify(["bot", origin, environmentId, botId]),
+    scope: { origin, environmentId },
+  };
 }
 
 const identity = (value: string): string => value;
@@ -85,7 +111,7 @@ export function terminalDraftTargetFromLink(link: TerminalLink): TerminalDraftTa
   };
 }
 
-export function createTerminalDraftStore(): TerminalDraftStore {
+function createScopedDraftBucket() {
   const store = createKeyedStore<string, string>({ equals: Object.is });
   const scopes = new Map<string, RemoteAccessScope>();
   let boundAccess: TerminalDraftAccessPort | undefined;
@@ -96,21 +122,23 @@ export function createTerminalDraftStore(): TerminalDraftStore {
     store.delete(key);
   }
 
-  function writeKey(
-    key: string,
-    scope: RemoteAccessScope,
+  function write(
+    entry: DraftAddress,
     next: SetStateAction<string>,
     accessSignal?: AbortSignal,
   ): void {
-    const current = store.get(key) ?? "";
+    const current = store.get(entry.key) ?? "";
     const value = typeof next === "function" ? next(current) : next;
     if (value === "") {
-      clearKey(key);
+      clearKey(entry.key);
       return;
     }
-    if (accessSignal?.aborted || boundAccess?.isClosed(scope)) return;
-    scopes.set(key, scope);
-    store.set(key, value);
+    // Fail closed if service origin is empty (un-scoped drafts cannot be cleared on sign-out) or scope is closed.
+    if (entry.scope.origin === "" || accessSignal?.aborted || boundAccess?.isClosed(entry.scope)) {
+      return;
+    }
+    scopes.set(entry.key, entry.scope);
+    store.set(entry.key, value);
   }
 
   function clearScope(scope: AccessScopeCleanup): void {
@@ -122,13 +150,6 @@ export function createTerminalDraftStore(): TerminalDraftStore {
         scopes.delete(key);
         store.delete(key);
       }
-    });
-  }
-
-  function clearTerminal(target: TerminalDraftTarget): void {
-    store.batch(() => {
-      clearKey(draftKey(target, "terminal"));
-      clearKey(draftKey(target, "chat"));
     });
   }
 
@@ -159,17 +180,13 @@ export function createTerminalDraftStore(): TerminalDraftStore {
     };
   }
 
-  function useDraft(
-    target: TerminalDraftTarget,
-    view: TerminalDraftView,
+  function useEntry(
+    entry: DraftAddress,
     options?: UseTerminalDraftOptions,
   ): readonly [string, Dispatch<SetStateAction<string>>] {
     const enabled = options?.enabled ?? true;
     const accessSignal = options?.accessSignal;
-    const origin = normalizeOrigin(target.serviceOrigin);
-    const { environmentId } = target;
-    const { environmentId: refEnvironmentId, coreId, address } = target.reference;
-    const key = draftKeyFromParts(origin, environmentId, refEnvironmentId, coreId, address, view);
+    const { key } = entry;
     const draft = useKeyedStore(store, key, identity, enabled) ?? "";
 
     useEffect(() => {
@@ -184,39 +201,61 @@ export function createTerminalDraftStore(): TerminalDraftStore {
     }, [enabled, accessSignal, key]);
 
     const setDraft: Dispatch<SetStateAction<string>> = (next) => {
-      writeKey(key, { origin, environmentId }, next, accessSignal);
+      write(entry, next, accessSignal);
     };
 
     return [draft, setDraft];
   }
 
   return {
-    get: (target, view) => store.get(draftKey(target, view)) ?? "",
-    set: (target, view, next) => {
-      const origin = normalizeOrigin(target.serviceOrigin);
-      writeKey(
-        draftKeyFromParts(
-          origin,
-          target.environmentId,
-          target.reference.environmentId,
-          target.reference.coreId,
-          target.reference.address,
-          view,
-        ),
-        { origin, environmentId: target.environmentId },
-        next,
-      );
-    },
-    clear: (target, view) => clearKey(draftKey(target, view)),
-    clearTerminal,
+    get: (key: string) => store.get(key) ?? "",
+    write,
+    clearKey,
+    batch: (fn: () => void) => store.batch(fn),
     clearScope,
     clearAll,
     bindAccess,
-    useDraft,
+    useEntry,
+  };
+}
+
+export function createTerminalDraftStore(): TerminalDraftStore {
+  const bucket = createScopedDraftBucket();
+
+  return {
+    get: (target, view) => bucket.get(resolveTerminalDraft(target, view).key),
+    set: (target, view, next) => bucket.write(resolveTerminalDraft(target, view), next),
+    clear: (target, view) => bucket.clearKey(resolveTerminalDraft(target, view).key),
+    clearTerminal: (target) => {
+      bucket.batch(() => {
+        bucket.clearKey(resolveTerminalDraft(target, "terminal").key);
+        bucket.clearKey(resolveTerminalDraft(target, "chat").key);
+      });
+    },
+    clearScope: bucket.clearScope,
+    clearAll: bucket.clearAll,
+    bindAccess: bucket.bindAccess,
+    useDraft: (target, view, options) =>
+      bucket.useEntry(resolveTerminalDraft(target, view), options),
+  };
+}
+
+export function createBotDraftStore(): BotDraftStore {
+  const bucket = createScopedDraftBucket();
+
+  return {
+    get: (target) => bucket.get(resolveBotDraft(target).key),
+    set: (target, next) => bucket.write(resolveBotDraft(target), next),
+    clear: (target) => bucket.clearKey(resolveBotDraft(target).key),
+    clearScope: bucket.clearScope,
+    clearAll: bucket.clearAll,
+    bindAccess: bucket.bindAccess,
+    useDraft: (target, options) => bucket.useEntry(resolveBotDraft(target), options),
   };
 }
 
 export const terminalDrafts = createTerminalDraftStore();
+export const botDrafts = createBotDraftStore();
 
 export function useTerminalDraft(
   target: TerminalDraftTarget,
@@ -224,4 +263,11 @@ export function useTerminalDraft(
   options?: UseTerminalDraftOptions,
 ): readonly [string, Dispatch<SetStateAction<string>>] {
   return terminalDrafts.useDraft(target, view, options);
+}
+
+export function useBotDraft(
+  target: BotDraftTarget,
+  options?: UseTerminalDraftOptions,
+): readonly [string, Dispatch<SetStateAction<string>>] {
+  return botDrafts.useDraft(target, options);
 }

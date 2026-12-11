@@ -2,8 +2,10 @@ import { createAccessScopeCoordinator } from "@sigo/state/react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createBotDraftStore,
   createTerminalDraftStore,
   terminalDraftTargetFromLink,
+  type BotDraftTarget,
   type TerminalDraftTarget,
 } from "./terminal-drafts.ts";
 import { terminalLink } from "./terminal-link.ts";
@@ -146,6 +148,67 @@ describe("createTerminalDraftStore", () => {
       expect(setItemSpy).not.toHaveBeenCalled();
     } finally {
       setItemSpy.mockRestore();
+    }
+  });
+
+  it("ignores writes with an empty service origin so drafts cannot escape scope cleanup", () => {
+    const store = createTerminalDraftStore();
+    const unscoped = target("", "env-1", "t1");
+    const whitespace = target("   ", "env-1", "t1");
+
+    store.set(unscoped, "chat", "unscoped secret");
+    store.set(whitespace, "terminal", "whitespace secret");
+
+    expect(store.get(unscoped, "chat")).toBe("");
+    expect(store.get(whitespace, "terminal")).toBe("");
+  });
+});
+
+function botTarget(serviceOrigin: string, environmentId: string, botId: string): BotDraftTarget {
+  return { serviceOrigin, environmentId, botId };
+}
+
+describe("createBotDraftStore", () => {
+  it("stores drafts independently per bot identity and service origin, and wipes on scope revocation", async () => {
+    const store = createBotDraftStore();
+    const access = createAccessScopeCoordinator(async () => undefined);
+    const unbind = store.bindAccess(access);
+    const botA = botTarget("https://a.test", "env-1", "bot-1");
+    const botB = botTarget("https://a.test", "env-2", "bot-1");
+    const otherService = botTarget("https://b.test", "env-1", "bot-1");
+
+    try {
+      store.set(botA, "Deploy after tests pass");
+      store.set(botA, (current) => `${current} today`);
+      store.set(botB, "Review PR");
+      store.set(otherService, "Other service draft");
+
+      expect(store.get(botA)).toBe("Deploy after tests pass today");
+      expect(store.get(botB)).toBe("Review PR");
+      expect(store.get(otherService)).toBe("Other service draft");
+
+      const pending = access.clearEnvironment({ origin: "https://a.test", environmentId: "env-1" });
+      expect(store.get(botA)).toBe("");
+      expect(store.get(botB)).toBe("Review PR");
+      expect(store.get(otherService)).toBe("Other service draft");
+      await pending;
+
+      // Fail-closed while environment scope is closed.
+      store.set(botA, "late bot draft");
+      expect(store.get(botA)).toBe("");
+
+      // Service sign-out clears remaining environments on that service only.
+      const logout = access.clearService("https://a.test");
+      expect(store.get(botB)).toBe("");
+      expect(store.get(otherService)).toBe("Other service draft");
+      await logout;
+
+      // Empty service origins are never stored.
+      const unscoped = botTarget("", "env-1", "bot-1");
+      store.set(unscoped, "unscoped bot secret");
+      expect(store.get(unscoped)).toBe("");
+    } finally {
+      unbind();
     }
   });
 });
