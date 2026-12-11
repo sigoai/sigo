@@ -530,8 +530,8 @@
   z-index: 1;
   background: var(--surface-ground);
 }
-/* Shared Spaces view (decisions 0069 / 0076): covers the main area, both tabs and panes rows, above the open computer, which stays mounted underneath. */
-.spaces-view {
+/* Shared Workspaces view (decisions 0069 / 0076): covers the main area, both tabs and panes rows, above the open computer, which stays mounted underneath. */
+.workspaces-view {
   position: relative;
   z-index: 2;
   grid-column: panes-start / panes-end;
@@ -549,13 +549,13 @@
   min-height: 0;
   min-width: 0;
 }
-/* When a required update banner is active, keep full-canvas Bot and Spaces views strictly below the banner row. */
+/* When a required update banner is active, keep full-canvas Bot and Workspaces views strictly below the banner row. */
 .workbench-shell[data-update-banner="true"] [data-slot="bot-chat-shell"],
-.workbench-shell[data-update-banner="true"] .spaces-view {
+.workbench-shell[data-update-banner="true"] .workspaces-view {
   grid-row: panes-start / panes-end;
 }
-/* Keep row 1 (tabs) covered when Spaces is mounted above a Computer view with an active update banner, across wide and narrow viewports. */
-.workbench-shell[data-update-banner="true"]:has(> .spaces-view)::before {
+/* Keep row 1 (tabs) covered when Workspaces is mounted above a Computer view with an active update banner, across wide and narrow viewports. */
+.workbench-shell[data-update-banner="true"]:has(> .workspaces-view)::before {
   content: "";
   grid-area: tabs;
   z-index: 2;
@@ -768,7 +768,7 @@
     inset: 0 0 auto;
     height: 44px;
   }
-  & .workbench-shell[data-update-banner="true"]:has(> .spaces-view)::before {
+  & .workbench-shell[data-update-banner="true"]:has(> .workspaces-view)::before {
     -webkit-app-region: drag;
   }
 }

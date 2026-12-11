@@ -26,10 +26,10 @@ import {
   Skeleton,
   SpaceTile,
 } from "../../ui/index.ts";
-import { workspaceFailureMessage } from "../spaces/space-copy.ts";
-import { DeleteWorkspaceDialog } from "../spaces/space-delete-dialog.tsx";
-import { workspaceTone } from "../spaces/space-switcher.tsx";
-import { TransferOwnershipDialog } from "../spaces/space-transfer-dialog.tsx";
+import { workspaceFailureMessage } from "../workspaces/workspace-copy.ts";
+import { DeleteWorkspaceDialog } from "../workspaces/workspace-delete-dialog.tsx";
+import { workspaceTone } from "../workspaces/workspace-switcher.tsx";
+import { TransferOwnershipDialog } from "../workspaces/workspace-transfer-dialog.tsx";
 import {
   AppleRevokeError,
   deleteAccount,
@@ -40,7 +40,7 @@ import {
 
 // Delete account: no dedicated board; placed at the bottom of "My computers" following WebEnvironments list style, using AlertDialog for confirmation.
 // Account deletion only touches the cloud: trusted devices on computers remain on each local environment, and the computer shows "Account unlinked" for the user to revoke if desired.
-// Multi-member Spaces owned by this account must be transferred (and accepted) or soft-deleted before deletion proceeds (ADR-0052).
+// Multi-member Workspaces owned by this account must be transferred (and accepted) or soft-deleted before deletion proceeds (ADR-0052).
 
 function consequence(environments: number | undefined) {
   if (environments === undefined) return "All computers on your account will be unlinked";
@@ -53,8 +53,8 @@ function consequence(environments: number | undefined) {
 function soloWorkspacesNote(soloCount: number) {
   if (soloCount === 0) return "";
   return soloCount === 1
-    ? " Your 1 solo Space will also be permanently deleted."
-    : ` Your ${soloCount} solo Spaces will also be permanently deleted.`;
+    ? " Your 1 solo Workspace will also be permanently deleted."
+    : ` Your ${soloCount} solo Workspaces will also be permanently deleted.`;
 }
 
 function browserWorkspacesApi(service: URL): WorkspacesApi {
@@ -71,7 +71,7 @@ function browserWorkspacesApi(service: URL): WorkspacesApi {
 
 function deletionErrorMessage(error: unknown): string {
   if (error instanceof OwnedWorkspacesRequireActionError) {
-    return "Transfer or delete every multi-member Space you own before deleting your account.";
+    return "Transfer or delete every multi-member Workspace you own before deleting your account.";
   }
   if (error instanceof StaleSessionError) {
     return "To confirm it's you, please sign out, sign back in, and try deleting your account again.";
@@ -139,7 +139,7 @@ function BlockingWorkspaceRow({
             </span>
             <span className="text-label text-fg-muted">
               Wait for {pendingTransfer.toName} to accept this transfer, or cancel the transfer to
-              choose someone else or delete this Space.
+              choose someone else or delete this Workspace.
             </span>
           </div>
           {cancelFailure && (
@@ -174,7 +174,7 @@ export function DeleteAccountSection({
   name: string;
   /** Number of computers on the account; undefined before loaded. */
   environments: number | undefined;
-  /** Optional Space API override (used in tests); defaults to browser bearer fetch against `service`. */
+  /** Optional Workspace API override (used in tests); defaults to browser bearer fetch against `service`. */
   workspacesApi?: WorkspacesApi | undefined;
 }) {
   const navigate = useNavigate();
@@ -232,7 +232,7 @@ export function DeleteAccountSection({
             <AlertDialogTitle>Delete account {name}?</AlertDialogTitle>
             <AlertDialogDescription>
               {blockingWorkspaces.length > 0
-                ? "Before deleting your account, transfer or delete each Space you own that has other members. Spaces with only you are deleted automatically."
+                ? "Before deleting your account, transfer or delete each Workspace you own that has other members. Workspaces with only you are deleted automatically."
                 : `${consequence(environments)}, and no device will be able to open them through this account. Trusted devices on your computers can still access them, and those computers will show "Account unlinked".${soloWorkspacesNote(soloWorkspacesCount)} This cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -241,7 +241,7 @@ export function DeleteAccountSection({
             <div className="flex flex-col items-start gap-2">
               <Alert variant="destructive">
                 <AlertDescription>
-                  Could not check the Spaces you own. Please try again.
+                  Could not check the Workspaces you own. Please try again.
                 </AlertDescription>
               </Alert>
               <Button
@@ -256,7 +256,7 @@ export function DeleteAccountSection({
           )}
           {!workspacesQuery.isPending && !workspacesFailed && blockingWorkspaces.length > 0 && (
             <ul
-              aria-label="Spaces to resolve"
+              aria-label="Workspaces to resolve"
               className="ring-hairline m-0 flex list-none flex-col overflow-hidden rounded-card bg-fill-regular p-0 ring-line-hair"
             >
               {blockingWorkspaces.map((workspace) => (

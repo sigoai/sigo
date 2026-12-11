@@ -67,8 +67,8 @@ import { FilesRail, FilesRailToggleButton } from "../files/files-rail.tsx";
 import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
 import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { WorkspacesView } from "../spaces/spaces-view.tsx";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
+import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { computerSpaces } from "./computer-spaces.ts";
 import { RemoteCoreLostBanner, TransportLostBanner } from "./connection-banners.tsx";
 import { resolveConnectionScopes } from "./connection-scopes.ts";
@@ -419,7 +419,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     />
   ) : null;
   const rightAnchor =
-    sidebar && !search.spaces && (!currentBot.page || filesOpen) ? (
+    sidebar && !search.workspaces && (!currentBot.page || filesOpen) ? (
       <FilesRailToggleButton open={filesOpen} onToggle={() => setFilesOpen(!filesOpen)} />
     ) : null;
   const filePanePinningEnabled = isFilePanePinningEnabled();
@@ -521,10 +521,10 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
             </WorkbenchContext>
           );
         })}
-        {search.spaces && (
+        {search.workspaces && (
           <WorkspacesView
-            requested={search.spaces}
-            settings={search.spaceSettings}
+            requested={search.workspaces}
+            settings={search.workspaceSettings}
             resource={
               search.task
                 ? { kind: "task", id: search.task }

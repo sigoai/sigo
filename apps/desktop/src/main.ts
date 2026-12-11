@@ -45,7 +45,7 @@ import {
 import { CompanionClient, findServingCompanion, type OwnerSession } from "./companion-client.ts";
 import { CompanionEnvironment } from "./companion-environment.ts";
 import { CompanionHost } from "./companion-host.ts";
-import { parseSpaceJoinDeepLink, spaceJoinWorkbenchUrl } from "./deep-links.ts";
+import { parseWorkspaceJoinDeepLink, workspaceJoinWorkbenchUrl } from "./deep-links.ts";
 import { watchPresence } from "./desktop-presence.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
 import { externalLinkTarget } from "./external-links.ts";
@@ -363,9 +363,9 @@ async function start() {
   let pendingJoinUrl: string | undefined;
   let openJoinWindow: ((url: string) => void) | undefined;
   deliverDeepLink = (url) => {
-    const join = parseSpaceJoinDeepLink(url);
+    const join = parseWorkspaceJoinDeepLink(url);
     if (join) {
-      const target = spaceJoinWorkbenchUrl(workbenchUrl, join);
+      const target = workspaceJoinWorkbenchUrl(workbenchUrl, join);
       if (openJoinWindow) openJoinWindow(target);
       else pendingJoinUrl = target;
       return;

@@ -4191,10 +4191,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/spaces-view.tsx#WorkspacesView"
+        "component": "apps/web/src/features/workspaces/workspaces-view.tsx#WorkspacesView"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#explains a Service without Spaces and a failed load, and recovers on Try again"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#explains a Service without Workspaces and a failed load, and recovers on Try again"
     },
     {
       "board": "DeskTaskList",
@@ -4205,10 +4205,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/spaces-view.tsx#WorkspacesView"
+        "component": "apps/web/src/features/workspaces/workspaces-view.tsx#WorkspacesView"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#explains a Service without Spaces and a failed load, and recovers on Try again"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#explains a Service without Workspaces and a failed load, and recovers on Try again"
     },
     {
       "board": "DeskNewTask",
@@ -4238,7 +4238,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/new-space-dialog.tsx#NewWorkspaceDialog"
+        "component": "apps/web/src/features/workspaces/new-workspace-dialog.tsx#NewWorkspaceDialog"
       },
       "status": "implemented",
       "legacyDeviations": [
@@ -4248,7 +4248,7 @@
           "ticket": "SIGO-476"
         }
       ],
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#creates a Space from the switcher and shows it there"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#creates a Workspace from the switcher and shows it there"
     },
     {
       "board": "DeskNewWorkspace",
@@ -4258,7 +4258,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/new-space-dialog.tsx#NewWorkspaceDialog"
+        "component": "apps/web/src/features/workspaces/new-workspace-dialog.tsx#NewWorkspaceDialog"
       },
       "status": "implemented",
       "legacyDeviations": [
@@ -4268,7 +4268,7 @@
           "ticket": "SIGO-476"
         }
       ],
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#creates a Space from the switcher and shows it there"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#creates a Workspace from the switcher and shows it there"
     },
     {
       "board": "DeskWorkspaceStatuses",
@@ -4318,7 +4318,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/space-settings-dialog.tsx#WorkspaceSettingsDialog"
+        "component": "apps/web/src/features/workspaces/workspace-settings-dialog.tsx#WorkspaceSettingsDialog"
       },
       "status": "partial",
       "legacyDeviations": [
@@ -4343,7 +4343,7 @@
           "ticket": "SIGO-478"
         }
       ],
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
     },
     {
       "board": "DeskWorkspaceGeneral",
@@ -4353,7 +4353,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/space-settings-dialog.tsx#WorkspaceSettingsDialog"
+        "component": "apps/web/src/features/workspaces/workspace-settings-dialog.tsx#WorkspaceSettingsDialog"
       },
       "status": "partial",
       "legacyDeviations": [
@@ -4378,7 +4378,7 @@
           "ticket": "SIGO-478"
         }
       ],
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
     },
     {
       "board": "DeskWorkspaceMembers",
@@ -4388,10 +4388,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/space-members-settings.tsx#WorkspaceMembersSettings"
+        "component": "apps/web/src/features/workspaces/workspace-members-settings.tsx#WorkspaceMembersSettings"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
       "legacyDeviations": [
         {
           "what": "Member rows show no `N Bots here`: Owners see the email, Guests read `Guest`, and other rows have no second line.",
@@ -4433,10 +4433,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/space-members-settings.tsx#WorkspaceMembersSettings"
+        "component": "apps/web/src/features/workspaces/workspace-members-settings.tsx#WorkspaceMembersSettings"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
       "legacyDeviations": [
         {
           "what": "Member rows show no `N Bots here`: Owners see the email, Guests read `Guest`, and other rows have no second line.",
@@ -4481,9 +4481,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/space-switcher.tsx#WorkspaceSwitcher"
+        "component": "apps/web/src/features/workspaces/workspace-switcher.tsx#WorkspaceSwitcher"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#creates a Space from the switcher and shows it there",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#creates a Workspace from the switcher and shows it there",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -4509,9 +4509,9 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/space-switcher.tsx#WorkspaceSwitcher"
+        "component": "apps/web/src/features/workspaces/workspace-switcher.tsx#WorkspaceSwitcher"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#creates a Space from the switcher and shows it there",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#creates a Workspace from the switcher and shows it there",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -5325,9 +5325,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/space-share-popover.tsx#WorkspaceSharePopover"
+        "component": "apps/web/src/features/workspaces/workspace-share-popover.tsx#WorkspaceSharePopover"
       },
-      "fixture": "gallery:space-share",
+      "fixture": "gallery:workspace-share",
       "status": "implemented"
     },
     {
@@ -5338,9 +5338,9 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/space-share-popover.tsx#WorkspaceSharePopover"
+        "component": "apps/web/src/features/workspaces/workspace-share-popover.tsx#WorkspaceSharePopover"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner enables and copies Invite link, another account joins via /join, and reset invalidates the old link",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner enables and copies Invite link, another account joins via /join, and reset invalidates the old link",
       "status": "implemented"
     },
     {
@@ -5351,10 +5351,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/space-no-access.tsx#WorkspaceNoAccessRemoved"
+        "component": "apps/web/src/features/workspaces/workspace-no-access.tsx#WorkspaceNoAccessRemoved"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
     },
     {
       "board": "DeskWorkspaceNoAccess",
@@ -5364,10 +5364,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/space-no-access.tsx#WorkspaceNoAccessRequest"
+        "component": "apps/web/src/features/workspaces/workspace-no-access.tsx#WorkspaceNoAccessRequest"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Space"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Workspace"
     },
     {
       "board": "DeskWorkspaceNoAccess",
@@ -5377,10 +5377,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/space-no-access.tsx#WorkspaceNoAccessRemoved"
+        "component": "apps/web/src/features/workspaces/workspace-no-access.tsx#WorkspaceNoAccessRemoved"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
     },
     {
       "board": "DeskWorkspaceNoAccess",
@@ -5390,10 +5390,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/space-no-access.tsx#WorkspaceNoAccessRequest"
+        "component": "apps/web/src/features/workspaces/workspace-no-access.tsx#WorkspaceNoAccessRequest"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Space"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Workspace"
     },
     {
       "board": "DeskWorkspaceTransfer",
@@ -5403,9 +5403,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/space-transfer-dialog.tsx#TransferOwnershipDialog"
+        "component": "apps/web/src/features/workspaces/workspace-transfer-dialog.tsx#TransferOwnershipDialog"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner initiates ownership transfer, recipient accepts in Inbox, and roles swap",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner initiates ownership transfer, recipient accepts in Inbox, and roles swap",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -5423,9 +5423,9 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/space-transfer-dialog.tsx#TransferOwnershipDialog"
+        "component": "apps/web/src/features/workspaces/workspace-transfer-dialog.tsx#TransferOwnershipDialog"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner initiates ownership transfer, recipient accepts in Inbox, and roles swap",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner initiates ownership transfer, recipient accepts in Inbox, and roles swap",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -5618,9 +5618,9 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/space-join-page.tsx#WorkspaceJoinPage"
+        "component": "apps/web/src/features/workspaces/workspace-join-page.tsx#WorkspaceJoinPage"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
       "status": "implemented"
     },
     {
@@ -5641,9 +5641,9 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/spaces/space-join-page.tsx#WorkspaceJoinPage"
+        "component": "apps/web/src/features/workspaces/workspace-join-page.tsx#WorkspaceJoinPage"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner enables and copies Invite link, another account joins via /join, and reset invalidates the old link",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner enables and copies Invite link, another account joins via /join, and reset invalidates the old link",
       "status": "implemented"
     },
     {
@@ -5664,9 +5664,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/space-join-page.tsx#WorkspaceJoinPage"
+        "component": "apps/web/src/features/workspaces/workspace-join-page.tsx#WorkspaceJoinPage"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
       "status": "implemented"
     },
     {
@@ -5687,9 +5687,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/spaces/space-join-page.tsx#WorkspaceJoinPage"
+        "component": "apps/web/src/features/workspaces/workspace-join-page.tsx#WorkspaceJoinPage"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner enables and copies Invite link, another account joins via /join, and reset invalidates the old link",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner enables and copies Invite link, another account joins via /join, and reset invalidates the old link",
       "status": "implemented"
     },
     {
@@ -5709,9 +5709,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/inbox/space-inbox-items.tsx#WorkspaceInboxNeedsYouRows"
+        "component": "apps/web/src/features/inbox/workspace-inbox-items.tsx#WorkspaceInboxNeedsYouRows"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read",
       "status": "implemented"
     },
     {
@@ -5721,9 +5721,9 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/inbox/space-inbox-items.tsx#WorkspaceInboxNeedsYouRows"
+        "component": "apps/web/src/features/inbox/workspace-inbox-items.tsx#WorkspaceInboxNeedsYouRows"
       },
-      "fixture": "e2e:tooling/tests/spaces.spec.ts#invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read",
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read",
       "status": "implemented"
     },
     {

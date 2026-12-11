@@ -29,7 +29,7 @@ const OCT = Date.UTC(2026, 9, 3);
 const NOV = Date.UTC(2026, 10, 12);
 
 const MULTI_WORKSPACE: Workspace = {
-  id: "space-pay",
+  id: "workspace-pay",
   name: "Payments",
   key: "PAY",
   color: "tile-1",
@@ -43,7 +43,7 @@ const MULTI_WORKSPACE: Workspace = {
 };
 
 const SOLO_WORKSPACE: Workspace = {
-  id: "space-solo",
+  id: "workspace-solo",
   name: "Notes",
   key: "NOTE",
   color: "tile-2",
@@ -57,7 +57,7 @@ const SOLO_WORKSPACE: Workspace = {
 };
 
 const MEMBER_WORKSPACE: Workspace = {
-  id: "space-other",
+  id: "workspace-other",
   name: "Design",
   key: "DES",
   color: "tile-3",
@@ -112,7 +112,7 @@ afterEach(() => {
 });
 
 describe("DeleteAccountSection", () => {
-  test("blocks deletion when owning multi-member Spaces, shows transfer/delete actions and pending transfer guidance, and unblocks after resolving", async () => {
+  test("blocks deletion when owning multi-member Workspaces, shows transfer/delete actions and pending transfer guidance, and unblocks after resolving", async () => {
     const user = userEvent.setup();
     let workspaces: Workspace[] = [MULTI_WORKSPACE, SOLO_WORKSPACE, MEMBER_WORKSPACE];
     let pendingTransfer: WorkspaceOwnershipTransfer | null = null;
@@ -192,10 +192,10 @@ describe("DeleteAccountSection", () => {
     await user.click(screen.getByRole("button", { name: "Delete account…" }));
 
     const dialog = screen.getByRole("alertdialog", { name: "Delete account Leen?" });
-    const list = await within(dialog).findByRole("list", { name: "Spaces to resolve" });
+    const list = await within(dialog).findByRole("list", { name: "Workspaces to resolve" });
     expect(within(list).getByText("Payments")).toBeVisible();
     expect(within(list).getByText("3 members")).toBeVisible();
-    // Solo Spaces and Spaces owned by others are not listed as blockers.
+    // Solo Workspaces and Workspaces owned by others are not listed as blockers.
     expect(within(list).queryByText("Notes")).toBeNull();
     expect(within(list).queryByText("Design")).toBeNull();
 
@@ -224,18 +224,20 @@ describe("DeleteAccountSection", () => {
       expect(within(list).getByRole("button", { name: "Delete Payments" })).toBeVisible();
     });
 
-    // Delete the Space (7-day soft-delete), unblocking account deletion.
+    // Delete the Workspace (7-day soft-delete), unblocking account deletion.
     await user.click(within(list).getByRole("button", { name: "Delete Payments" }));
     const deleteWorkspaceDialog = await screen.findByRole("alertdialog", {
       name: "Delete Payments?",
     });
-    await user.click(within(deleteWorkspaceDialog).getByRole("button", { name: "Delete Space" }));
+    await user.click(
+      within(deleteWorkspaceDialog).getByRole("button", { name: "Delete Workspace" }),
+    );
 
     await waitFor(() => {
-      expect(within(dialog).queryByRole("list", { name: "Spaces to resolve" })).toBeNull();
+      expect(within(dialog).queryByRole("list", { name: "Workspaces to resolve" })).toBeNull();
     });
     expect(
-      within(dialog).getByText(/Your 1 solo Space will also be permanently deleted/),
+      within(dialog).getByText(/Your 1 solo Workspace will also be permanently deleted/),
     ).toBeVisible();
     expect(deleteAccountButton).toBeEnabled();
 
@@ -245,7 +247,7 @@ describe("DeleteAccountSection", () => {
     });
   });
 
-  test("shows server rejection guidance and refreshes Spaces when a multi-member Space races deletion", async () => {
+  test("shows server rejection guidance and refreshes Workspaces when a multi-member Workspace races deletion", async () => {
     const user = userEvent.setup();
     let workspaces: Workspace[] = [];
 
@@ -260,7 +262,7 @@ describe("DeleteAccountSection", () => {
           Response.json(
             {
               code: "OWNED_WORKSPACES_REQUIRE_ACTION",
-              message: "Transfer or delete multi-member Spaces first.",
+              message: "Transfer or delete multi-member Workspaces first.",
               workspaces: [
                 {
                   id: MULTI_WORKSPACE.id,
@@ -313,7 +315,7 @@ describe("DeleteAccountSection", () => {
     await user.click(deleteAccountButton);
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("list", { name: "Spaces to resolve" })).toBeVisible();
+      expect(within(dialog).getByRole("list", { name: "Workspaces to resolve" })).toBeVisible();
     });
     expect(within(dialog).getByText("Payments")).toBeVisible();
     expect(deleteAccountButton).toBeDisabled();

@@ -111,7 +111,7 @@ export const GALLERY_ENTRIES = [
   { id: "access-token-create-limit", title: "Create Personal access token: No expiry at limit" },
   { id: "access-token-created", title: "Copy your new token" },
   { id: "access-token-revoke", title: "Revoke Personal access token" },
-  { id: "space-share", title: "WorkspaceSharePopover" },
+  { id: "workspace-share", title: "WorkspaceSharePopover" },
 ] as const satisfies readonly GalleryEntryMeta[];
 
 export type GalleryId = (typeof GALLERY_ENTRIES)[number]["id"];

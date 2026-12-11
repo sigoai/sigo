@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { WORKSPACE_SETTINGS_PAGES } from "../spaces/spaces-links.ts";
+import { WORKSPACE_SETTINGS_PAGES } from "../workspaces/workspaces-links.ts";
 
 // Search schema and in-app links for the Environment workbench `/computers/$environmentId`. Sidebar Space selection, Inbox, Cmd+K,
 // and My computers all pass route params from here to router `Link` / `navigate`, while root retainSearchParams preserves `service`.
@@ -16,16 +16,16 @@ export const searchId = z
   .catch(undefined);
 
 /**
- * `space` + `core`: active Project ("Space" in legacy layout code) in the main area and its core. `spaces` opens the shared
- * Spaces view over the main area: a Space id, or `open` for the first Space, and `spaceSettings` the Space settings page
- * open over it (see ../spaces/spaces-links.ts).
+ * `space` + `core`: active Project ("Space" in legacy layout code) in the main area and its core. `workspaces` opens the shared
+ * Workspaces view over the main area: a Workspace id, or `open` for the first Workspace, and `workspaceSettings` the
+ * Workspace settings page open over it (see ../workspaces/workspaces-links.ts).
  * Drop invalid values and fall back to the default workbench view instead of blanking.
  */
 export const workbenchSearchSchema = z.object({
   space: searchId,
   core: searchId,
-  spaces: searchId,
-  spaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
+  workspaces: searchId,
+  workspaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
   task: searchId,
   page: searchId,
   design: searchId,

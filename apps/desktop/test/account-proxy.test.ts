@@ -6,7 +6,7 @@ import { isAccountProxyPath, isPublicAccountProxyPath } from "../src/account-pro
 // renderer, so the proxy only forwards the routes the workbench needs.
 
 describe("isAccountProxyPath", () => {
-  test("allows Cloud, Environment, webhook, and Space routes", () => {
+  test("allows Cloud, Environment, webhook, and Workspace routes", () => {
     expect(isAccountProxyPath("/v1/cloud/environments")).toBe(true);
     expect(isAccountProxyPath("/v1/environments/abc/snapshot")).toBe(true);
     expect(isAccountProxyPath("/v1/webhooks/routes/x")).toBe(true);
@@ -34,12 +34,12 @@ describe("isAccountProxyPath", () => {
 });
 
 describe("isPublicAccountProxyPath", () => {
-  test("allows only public Space preview endpoints while signed out", () => {
+  test("allows only public Workspace preview endpoints while signed out", () => {
     expect(isPublicAccountProxyPath("/v1/workspaces/invitations/preview")).toBe(true);
     expect(isPublicAccountProxyPath("/v1/workspaces/invite-link/preview")).toBe(true);
   });
 
-  test("refuses authenticated Space mutations and non-preview paths", () => {
+  test("refuses authenticated Workspace mutations and non-preview paths", () => {
     expect(isPublicAccountProxyPath("/v1/workspaces")).toBe(false);
     expect(isPublicAccountProxyPath("/v1/workspaces/invitations/accept")).toBe(false);
     expect(isPublicAccountProxyPath("/v1/workspaces/invite-link/join")).toBe(false);

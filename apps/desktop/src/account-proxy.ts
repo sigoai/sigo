@@ -10,7 +10,7 @@ const PERSONAL_ACCESS_TOKEN_ROUTES: ReadonlySet<string> = new Set(
 );
 
 const PUBLIC_ACCOUNT_PROXY_PATHS: ReadonlySet<string> = new Set([
-  // Public Space invitation & Invite link previews by secret token (ADR-0052): work before Desktop signs in.
+  // Public Workspace invitation & Invite link previews by secret token (ADR-0052): work before Desktop signs in.
   "/v1/workspaces/invitations/preview",
   "/v1/workspaces/invite-link/preview",
 ]);
