@@ -911,12 +911,12 @@ export function BotChatScreen({
                       accessibilityState={{ disabled: conv.stopping, busy: conv.stopping }}
                       disabled={conv.stopping}
                       onPress={() => void handleStop()}
-                      className="size-12 shrink-0 items-center justify-center rounded-full bg-accent"
+                      className="h-[48px] w-[48px] shrink-0 items-center justify-center rounded-full bg-fill-regular active:opacity-60"
                     >
                       {conv.stopping ? (
-                        <ActivityIndicator color={colors.fgOnAccent} />
+                        <ActivityIndicator color={colors.fg} />
                       ) : (
-                        <Icon accessible={false} name="stop" size={16} color={colors.fgOnAccent} />
+                        <Icon accessible={false} name="stop" size={16} color={colors.fg} />
                       )}
                     </Pressable>
                   ) : (
