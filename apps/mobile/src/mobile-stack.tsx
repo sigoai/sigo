@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { KeyboardAvoidingView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
@@ -6,7 +6,7 @@ import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import { useNativeHeaderConfig } from "./page-header/native-header-config.tsx";
 import { PageHeaderSlotProvider, usePageHeaderSlotHost } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
-import { useMobilePlatform } from "./platform/theme/themeState.ts";
+import { useBarInset } from "./page-header/use-bar-inset.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 
 // Native push/pop stack for narrow mobile layouts (SIGO-616):
@@ -114,12 +114,8 @@ function DetailItem({
   // capsule, `hidden` in landscape with the keyboard up) through `usePageHeader` (`page-header-slot.tsx`).
   const { header, slots } = usePageHeaderSlotHost(screen.header);
   const headerConfig = useNativeHeaderConfig(header);
-  const platform = useMobilePlatform();
-  const [barHeight, setBarHeight] = useState(0);
-  const barVisible = header !== undefined && header.hidden !== true;
-  const contentBehindBar = header?.contentBehindBar ?? true;
-  // iOS content behind a translucent bar scrolls under it, so pages offset scroll-to-row targets by its height.
-  const barInset = platform === "ios" && barVisible && contentBehindBar ? barHeight : 0;
+  const { barHeight, barVisible, contentBehindBar, barInset, onHeaderHeightChange } =
+    useBarInset(header);
   // Content laid out below an opaque bar sits `barHeight` down the screen, but KeyboardAvoidingView measures its
   // frame relative to its parent, so it needs the bar height as offset to avoid the keyboard fully.
   const keyboardOffset = barVisible && !contentBehindBar ? barHeight : 0;
@@ -140,7 +136,7 @@ function DetailItem({
       fullScreenSwipeEnabled={false}
       hideKeyboardOnSwipe
       onDismissed={() => onDismiss(screen.key)}
-      onHeaderHeightChange={(event) => setBarHeight(event.nativeEvent.headerHeight)}
+      onHeaderHeightChange={onHeaderHeightChange}
     >
       <View style={[styles.fill, canvasStyle, contentInsetStyle]}>
         <KeyboardAvoidingView

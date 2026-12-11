@@ -95,8 +95,6 @@ export function BotsListScreen({
     >
       <ScrollView
         testID="bots-list-screen"
-        // System insets cover the pinned bar, status bar, and tab bar, and drive large-title collapse.
-        contentInsetAdjustmentBehavior="automatic"
         {...scrollProps}
         contentContainerStyle={{ paddingBottom: 24 }}
         className={isIos ? "flex-1 bg-surface-grouped" : "flex-1 bg-surface-canvas"}

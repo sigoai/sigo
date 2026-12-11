@@ -19,7 +19,7 @@ import {
   type ActiveLivePreviewGrant,
 } from "../bots/live-preview-sheet.tsx";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { modalBackItem, type PageHeader } from "../page-header/page-header.ts";
+import { backItem, type PageHeader } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import {
@@ -209,7 +209,7 @@ export function MobileQueueScreen({
   // decision 2) hosting a single-item native stack, so `Exit one by one` becomes the leading `‹ Inbox` back item.
   const header: PageHeader = {
     title: "One by one",
-    left: [modalBackItem("Inbox", onClose)],
+    left: [backItem({ title: "Inbox", onPress: onClose })],
     ...(!isDone &&
       orderedRemaining.length > 1 && {
         right: [

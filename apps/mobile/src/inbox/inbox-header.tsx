@@ -1,4 +1,8 @@
-import type { PageHeader, PageHeaderItem } from "../page-header/page-header.ts";
+import {
+  settingsHeaderItem,
+  type PageHeader,
+  type PageHeaderItem,
+} from "../page-header/page-header.ts";
 import { FilterChips, type FilterChipOption } from "../ui/index.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
 import { isOffline, type ComputerFilter } from "./inbox-view.ts";
@@ -57,13 +61,6 @@ export function inboxPageHeader({
   platform,
   scrolled,
 }: InboxHeaderProps & { platform: "ios" | "android"; scrolled: boolean }): PageHeader {
-  const settings: PageHeaderItem = {
-    kind: "button",
-    icon: "settings-outline",
-    accessibilityLabel: "Settings",
-    onPress: onSettings,
-    testID: "inbox-settings",
-  };
   const value = filterValue(filter);
   const options = filterOptions(inboxes);
   const current = options.find((option) => option.value === value) ?? options[0];
@@ -84,7 +81,7 @@ export function inboxPageHeader({
     title: "Inbox",
     titleMode: "large",
     ...(platform === "ios" && showsFilter(inboxes) && { left: [filterMenu] }),
-    right: [settings],
+    right: [settingsHeaderItem(onSettings, "inbox-settings")],
     scrolled,
   };
 }

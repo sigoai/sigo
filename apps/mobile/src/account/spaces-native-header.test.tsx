@@ -206,7 +206,7 @@ describe("Spaces native pinned navigation bar (iOS)", () => {
   it("puts the in-tab back to My computers in the bar instead of in content", () => {
     const onPress = vi.fn();
     const renderer = render(page({ back: { title: "My computers", onPress } }));
-    const back = barItem(stackItemHeader(renderer.container), "My computers");
+    const back = barItem(stackItemHeader(renderer.container), "Back to My computers");
     expect(back).toMatchObject({ type: "button", title: "My computers" });
     act(() => (back?.type === "button" ? back.onPress() : undefined));
     expect(onPress).toHaveBeenCalledTimes(1);

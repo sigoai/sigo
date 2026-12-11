@@ -41,6 +41,7 @@ import type { WorkspaceInboxHandlers } from "./inbox/inbox-workspace-rows.tsx";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
 import { useLiveActivitySync } from "./live-activity.ts";
+import type { BackAction } from "./page-header/page-header.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
@@ -124,7 +125,7 @@ export function HomeTabs({
   verification: InboxVerification | undefined;
   spaces: ReactNode;
   /** Phone Spaces in-tab back (e.g. `My computers` from an opened computer), shown in the native bar (SIGO-660). */
-  spacesBack?: { title: string; onPress: () => void } | undefined;
+  spacesBack?: BackAction | undefined;
   /** `title`: known terminal title when opened from sidebar; `place`: working directory and computer name for the right-pane subtitle. */
   openTerminal: (reference: TerminalReference, title?: string, place?: TerminalPlace) => void;
   /** Open a Bot conversation (full-screen on phone, right pane on iPad). */

@@ -7,15 +7,18 @@
 // scroll in `SpacesScrollView` (`spaces-scroll.tsx`), which picks up this page's scroll props so the system insets
 // drive large-title collapse and the Android top app bar elevates once scrolled.
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useState, type ReactNode } from "react";
-import { StyleSheet, View, type ScrollViewProps } from "react-native";
+import type { ReactNode } from "react";
 
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
-import type { PageHeader } from "../page-header/page-header.ts";
+import {
+  backItem,
+  settingsHeaderItem,
+  type BackAction,
+  type PageHeader,
+} from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
-import { SidebarSearchResults } from "../split/sidebar-search-results.tsx";
-import { searchSidebar } from "../split/sidebar-search.ts";
+import { JumpSearchLayout, useJumpSearch } from "../split/jump-search.tsx";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { HomeTabBottomInsetContext } from "../ui/patterns/home-tab-bar/homeTabContext.ts";
 import { SpacesScrollContext } from "./spaces-scroll.tsx";
@@ -37,70 +40,35 @@ export function SpacesPage({
   ) => void;
   readonly onOpenComputer: (computer: { id: string; name: string }) => void;
   /** In-tab back (e.g. `My computers` from an opened computer), shown as the leading bar item. */
-  readonly back?: { readonly title: string; readonly onPress: () => void } | undefined;
+  readonly back?: BackAction | undefined;
   readonly children: ReactNode;
 }) {
-  const [query, setQuery] = useState("");
+  const jump = useJumpSearch("Search");
   const { scrolled, scrollProps } = usePageScrolled();
-  const searching = query.trim() !== "";
   const header: PageHeader = {
     title: "Spaces",
     titleMode: "large",
-    ...(back !== undefined && {
-      left: [
-        {
-          kind: "button",
-          icon: "chevron-back",
-          title: back.title,
-          accessibilityLabel: back.title,
-          onPress: back.onPress,
-          testID: "spaces-back",
-        },
-      ],
-    }),
-    right: [
-      {
-        kind: "button",
-        icon: "settings-outline",
-        accessibilityLabel: "Settings",
-        onPress: onSettings,
-        testID: "spaces-settings",
-      },
-    ],
-    search: { placeholder: "Search", onChangeText: setQuery, onCancel: () => setQuery("") },
+    ...(back !== undefined && { left: [backItem(back, "spaces-back")] }),
+    right: [settingsHeaderItem(onSettings, "spaces-settings")],
+    search: jump.search,
     scrolled,
-  };
-  const pageScroll: ScrollViewProps = {
-    // System insets cover the pinned bar, status bar, and tab bar, and drive large-title collapse.
-    contentInsetAdjustmentBehavior: "automatic",
-    ...scrollProps,
   };
   return (
     <PageStack header={header}>
       {/* The system insets already include the tab bar, so FormScrollView adds no extra tab spacer. */}
       <HomeTabBottomInsetContext value={0}>
-        <SpacesScrollContext value={pageScroll}>
-          {/* Results come first so they are the bar's tracked ScrollView while searching. */}
-          {searching && (
-            <SidebarSearchResults
-              result={searchSidebar(inboxes, query)}
-              scrollProps={pageScroll}
-              onOpenTerminal={(reference, title, place) => {
-                setQuery("");
-                onOpenTerminal(reference, title, place);
-              }}
-              onOpenComputer={(computer) => {
-                setQuery("");
-                onOpenComputer(computer);
-              }}
-            />
-          )}
-          {/* The list stays mounted while searching so opened computers and Spaces keep their state. */}
-          <View style={searching ? styles.hidden : styles.fill}>{children}</View>
+        <SpacesScrollContext value={scrollProps}>
+          <JumpSearchLayout
+            jump={jump}
+            inboxes={inboxes}
+            scrollProps={scrollProps}
+            onOpenTerminal={onOpenTerminal}
+            onOpenComputer={onOpenComputer}
+          >
+            {children}
+          </JumpSearchLayout>
         </SpacesScrollContext>
       </HomeTabBottomInsetContext>
     </PageStack>
   );
 }
-
-const styles = StyleSheet.create({ fill: { flex: 1 }, hidden: { display: "none" } });

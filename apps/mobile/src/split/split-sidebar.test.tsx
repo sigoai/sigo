@@ -143,7 +143,7 @@ describe("iPad sidebar column (SIGO-663)", () => {
     const onPress = vi.fn();
     const renderer = render(sidebar({ spacesBack: { title: "My computers", onPress } }));
     const back = byTestID(renderer, "sidebar-spaces-back")[0];
-    expect(back?.props.accessibilityLabel).toBe("My computers");
+    expect(back?.props.accessibilityLabel).toBe("Back to My computers");
     act(() => (back?.props.onPress as () => void)());
     expect(onPress).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());

@@ -533,8 +533,6 @@ export function BotChatScreen({
         {/* Conversation timeline */}
         <ScrollView
           ref={scrollRef}
-          // Under the pinned bar the system insets the timeline; the composer below stays pinned to the bottom.
-          contentInsetAdjustmentBehavior="automatic"
           {...scrollProps}
           contentContainerClassName="gap-3 px-4 pb-6 pt-2"
           testID="bot-chat-timeline"

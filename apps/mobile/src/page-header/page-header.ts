@@ -96,22 +96,35 @@ export interface PageHeader {
   readonly scrolled?: boolean;
 }
 
+/** Back to a named source page: the title shown next to the chevron and the action that goes there. */
+export interface BackAction {
+  readonly title: string;
+  readonly onPress: () => void;
+}
+
 /**
- * Leading back item for a modal hosting a single-item `PageStack` (Queue, Bot decision; orchestrator decision 2):
- * the stack has no previous page, so the system back button cannot appear. Shows a chevron plus the source root
- * title (`Inbox` / `Bots`) and keeps the board's screen-reader label `Back to <source>`.
+ * Leading back item for pages the system back button cannot serve: a modal hosting a single-item `PageStack` (Queue,
+ * Bot decision; orchestrator decision 2) has no previous page, and in-tab back (Spaces `My computers`) stays inside
+ * one stack item. Shows a chevron plus the source title and keeps the board's screen-reader label `Back to <source>`.
  */
-export function modalBackItem(
-  sourceTitle: string,
-  onPress: () => void,
-  testID?: string,
-): PageHeaderButton {
+export function backItem(back: BackAction, testID?: string): PageHeaderButton {
   return {
     kind: "button",
     icon: "chevron-back",
-    title: sourceTitle,
-    accessibilityLabel: `Back to ${sourceTitle}`,
-    onPress,
+    title: back.title,
+    accessibilityLabel: `Back to ${back.title}`,
+    onPress: back.onPress,
     ...(testID !== undefined && { testID }),
+  };
+}
+
+/** Trailing Settings gear of the root tab pages (Inbox, Spaces) that opens the Settings sheet. */
+export function settingsHeaderItem(onPress: () => void, testID: string): PageHeaderButton {
+  return {
+    kind: "button",
+    icon: "settings-outline",
+    accessibilityLabel: "Settings",
+    onPress,
+    testID,
   };
 }

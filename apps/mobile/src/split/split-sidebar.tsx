@@ -1,14 +1,14 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
+import type { BackAction } from "../page-header/page-header.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Icon } from "../ui/index.ts";
-import { SidebarSearchResults } from "./sidebar-search-results.tsx";
-import { searchSidebar } from "./sidebar-search.ts";
+import { JumpSearchLayout, useJumpSearch } from "./jump-search.tsx";
 
 // iPad sidebar column (IPadSplit) under the pinned native bar the shell declares over it (SIGO-663, decision 0125 §6):
 // the jump search is the bar's system search field, the Inbox list (with the Bots section scrolling inside it) is the
@@ -32,7 +32,7 @@ export function SplitSidebar({
   readonly spacesOpen: boolean;
   readonly onSpacesOpen: (open: boolean) => void;
   /** Back from an opened computer or device confirmation in the docked Spaces section. */
-  readonly spacesBack?: { readonly title: string; readonly onPress: () => void } | undefined;
+  readonly spacesBack?: BackAction | undefined;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -41,77 +41,60 @@ export function SplitSidebar({
   readonly onOpenComputer: (computer: { id: string; name: string }) => void;
 }) {
   const colors = useThemeColors();
-  const [query, setQuery] = useState("");
-  usePageHeader({
-    search: {
-      placeholder: "Jump to terminal or Space",
-      onChangeText: setQuery,
-      onCancel: () => setQuery(""),
-    },
-  });
-  const searching = query.trim() !== "";
+  const jump = useJumpSearch("Jump to terminal or Space");
+  usePageHeader({ search: jump.search });
   return (
-    <>
-      {/* Results come first so they are the bar's tracked ScrollView while searching. */}
-      {searching && (
-        <SidebarSearchResults
-          result={searchSidebar(inboxes, query)}
-          onOpenTerminal={(reference, title, place) => {
-            setQuery("");
-            onOpenTerminal(reference, title, place);
-          }}
-          onOpenComputer={(computer) => {
-            setQuery("");
-            onSpacesOpen(true);
-            onOpenComputer(computer);
-          }}
-        />
-      )}
-      {/* The column stays mounted while searching so Inbox filters and opened computers keep their state. */}
-      <View style={searching ? styles.hidden : styles.fill}>
-        <View style={styles.fill}>{inbox}</View>
-        <View testID="sidebar-spaces" style={styles.docked}>
-          <View style={[styles.spacesHeader, { borderTopColor: colors.line }]}>
-            {spacesBack !== undefined && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={spacesBack.title}
-                testID="sidebar-spaces-back"
-                hitSlop={8}
-                onPress={spacesBack.onPress}
-                style={styles.back}
-              >
-                <Icon accessible={false} name="chevron-back" size={16} color={colors.accent} />
-                <Text className="text-body text-accent">{spacesBack.title}</Text>
-              </Pressable>
-            )}
+    <JumpSearchLayout
+      jump={jump}
+      inboxes={inboxes}
+      onOpenTerminal={onOpenTerminal}
+      onOpenComputer={(computer) => {
+        onSpacesOpen(true);
+        onOpenComputer(computer);
+      }}
+    >
+      <View style={styles.fill}>{inbox}</View>
+      <View testID="sidebar-spaces" style={styles.docked}>
+        <View style={[styles.spacesHeader, { borderTopColor: colors.line }]}>
+          {spacesBack !== undefined && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Spaces"
-              accessibilityState={{ expanded: spacesOpen }}
-              testID="sidebar-spaces-toggle"
-              onPress={() => onSpacesOpen(!spacesOpen)}
-              style={styles.toggle}
+              accessibilityLabel={`Back to ${spacesBack.title}`}
+              testID="sidebar-spaces-back"
+              hitSlop={8}
+              onPress={spacesBack.onPress}
+              style={styles.back}
             >
-              <Text className="flex-1 text-title-lg font-semibold text-fg">Spaces</Text>
-              <Icon
-                accessible={false}
-                name={spacesOpen ? "chevron-down" : "chevron-up"}
-                size={14}
-                color={colors.fgMuted}
-              />
+              <Icon accessible={false} name="chevron-back" size={16} color={colors.accent} />
+              <Text className="text-body text-accent">{spacesBack.title}</Text>
             </Pressable>
-          </View>
-          {/* Spaces in the iPad sidebar scrolls independently. */}
-          <View
-            className="bg-surface-grouped"
-            style={spacesOpen ? styles.spacesContent : styles.hidden}
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Spaces"
+            accessibilityState={{ expanded: spacesOpen }}
+            testID="sidebar-spaces-toggle"
+            onPress={() => onSpacesOpen(!spacesOpen)}
+            style={styles.toggle}
           >
-            {spaces}
-          </View>
+            <Text className="flex-1 text-title-lg font-semibold text-fg">Spaces</Text>
+            <Icon
+              accessible={false}
+              name={spacesOpen ? "chevron-down" : "chevron-up"}
+              size={14}
+              color={colors.fgMuted}
+            />
+          </Pressable>
+        </View>
+        {/* Spaces in the iPad sidebar scrolls independently. */}
+        <View
+          className="bg-surface-grouped"
+          style={spacesOpen ? styles.spacesContent : styles.hidden}
+        >
+          {spaces}
         </View>
       </View>
-    </>
+    </JumpSearchLayout>
   );
 }
 

@@ -173,8 +173,6 @@ export function SettingsScreen({
           <FormScrollView
             className="bg-surface-grouped"
             contentContainerClassName="p-4 gap-6"
-            // System insets cover the pinned bar and drive the large-title collapse.
-            contentInsetAdjustmentBehavior="automatic"
             {...scrollProps}
           >
             <SettingsGroup caption="Account">

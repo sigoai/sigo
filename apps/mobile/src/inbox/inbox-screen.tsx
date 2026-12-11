@@ -350,9 +350,6 @@ export function InboxScreen({
     <>
       <ScrollView
         {...(showNoComputerGuide && { className: "bg-surface-grouped" })}
-        // System insets cover the pinned bar, status bar, and tab bar; also drive large-title collapse and
-        // status-bar scroll-to-top.
-        contentInsetAdjustmentBehavior="automatic"
         {...scrollProps}
         contentContainerStyle={{ paddingBottom: (sidebar ? tabInset : 0) + 24 }}
         testID="inbox-screen"
