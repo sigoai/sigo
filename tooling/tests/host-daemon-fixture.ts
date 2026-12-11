@@ -18,7 +18,7 @@ export function runSigo(env: NodeJS.ProcessEnv, ...args: string[]) {
   return runSigoWithInput(env, "", ...args);
 }
 
-/** Like `runSigo`, writing `input` to stdin (e.g. a token for `sigo login --token`). */
+/** Like `runSigo`, writing `input` to stdin (e.g. a token for `sigo computer link --token`). */
 export function runSigoWithInput(env: NodeJS.ProcessEnv, input: string, ...args: string[]) {
   const { code, output } = runSigoCapture(env, args, input);
   return { code, output };
@@ -97,11 +97,15 @@ export function runLogin(
   command: "login" | "unlink" = "login",
   timeout?: number,
 ) {
-  const child = spawn(compiledSigo(), command === "unlink" ? [command, "--yes"] : [command], {
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout,
-  });
+  const child = spawn(
+    compiledSigo(),
+    command === "unlink" ? [command, "--yes"] : ["computer", "link", "--device-code"],
+    {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout,
+    },
+  );
   let output = "";
   const verification = new Promise<URL>((resolve, reject) => {
     child.once("error", reject);

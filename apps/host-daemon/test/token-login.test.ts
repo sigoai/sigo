@@ -10,7 +10,7 @@ import { generatePersonalAccessToken } from "@sigo/accounts/contract";
 import { ACCOUNT_ENVIRONMENTS_PATH } from "@sigo/relay/contract";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-// `sigo login --token` / `SIGO_TOKEN` against a scripted Service stub that records every request, so the CLI's input
+// `sigo computer link --token` / `SIGO_TOKEN` against a scripted Service stub that records every request, so the CLI's input
 // handling (flag, env, stdin, precedence) and its no-network guarantee for malformed tokens are visible from outside.
 // The Miniflare seam for the same command lives in tooling/tests/token-login.spec.ts.
 
@@ -85,16 +85,20 @@ function runLogin(
   { env = {}, stdin }: { env?: Record<string, string>; stdin?: string } = {},
 ) {
   const { SIGO_TOKEN: _inherited, ...inherited } = process.env;
-  const child = spawn(process.execPath, ["--conditions=@sigo/source", main, "login", ...args], {
-    env: {
-      ...inherited,
-      HOME: root,
-      SIGO_STATE_DIR: join(root, "state"),
-      SIGO_SERVICE_ORIGIN: service,
-      ...env,
+  const child = spawn(
+    process.execPath,
+    ["--conditions=@sigo/source", main, "computer", "link", ...args],
+    {
+      env: {
+        ...inherited,
+        HOME: root,
+        SIGO_STATE_DIR: join(root, "state"),
+        SIGO_SERVICE_ORIGIN: service,
+        ...env,
+      },
+      stdio: ["pipe", "pipe", "pipe"],
     },
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  );
   let stdout = "";
   let stderr = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));

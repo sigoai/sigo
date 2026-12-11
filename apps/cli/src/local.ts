@@ -50,7 +50,7 @@ async function localStatus(context: CliContext, live: boolean): Promise<void> {
     : "Computer service is not running.";
   const accountText =
     state.kind === "not_linked"
-      ? "This computer is not linked to an account. Run sigo login to sign in."
+      ? "This computer is not linked to an account. Run sigo computer link to link your account."
       : state.kind === "unlinked"
         ? unlinkedNotice(state.link.service, trustedDevices)
         : `This computer is linked to an account (${state.link.service}). ${trustedDevices} trusted ${trustedDevices === 1 ? "device" : "devices"}.`;

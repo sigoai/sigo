@@ -133,8 +133,8 @@ function EnvironmentList({ service }: { service: URL }) {
       {list.length >= quota && (
         <Alert className="text-status-attention">
           <AlertDescription>
-            Computer limit reached ({list.length} / {quota}). Running sigo login on a new computer
-            will not link it.
+            Computer limit reached ({list.length} / {quota}). Running sigo computer link
+            --device-code on a new computer will not link it.
           </AlertDescription>
         </Alert>
       )}
@@ -197,7 +197,8 @@ export function MyComputersPage({
         <EnvironmentList service={service} />
         <p className="m-0 text-body-sm text-fg-subtle">
           Install Sigo on a computer and sign in as {name}; it will appear here automatically. On
-          servers without a GUI, run <code className="font-mono text-fg-muted">sigo login</code>.
+          servers without a GUI, run{" "}
+          <code className="font-mono text-fg-muted">sigo computer link --device-code</code>.
         </p>
         <DeleteAccountSection
           service={service}

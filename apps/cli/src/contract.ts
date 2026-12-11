@@ -7,6 +7,8 @@ import {
 import { coreReportSchema, hostDaemonHolderSchema } from "@sigo/environment/contract";
 import { z } from "zod";
 
+const account = z.strictObject({ id: z.string(), name: z.string(), email: z.string() });
+
 const envelope = { schemaVersion: z.literal(1) };
 const status = {
   holder: hostDaemonHolderSchema.nullable(),
@@ -44,8 +46,17 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
   z.strictObject({
     ...envelope,
     type: z.literal("login"),
-    account: z.strictObject({ id: z.string(), name: z.string(), email: z.string() }),
+    account,
   }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("whoami"),
+    account,
+    service: z.url(),
+    source: z.enum(["stored", "environment"]),
+  }),
+  z.strictObject({ ...envelope, type: z.literal("logout") }),
+  z.strictObject({ ...envelope, type: z.literal("computer_link"), account }),
   z.strictObject({ ...envelope, type: z.literal("unlink") }),
   z.strictObject({ ...envelope, type: z.literal("open"), url: z.url() }),
   z.strictObject({

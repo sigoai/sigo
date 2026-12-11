@@ -3,7 +3,7 @@
 # Web · My computers (WebEnvironments)
 
 - Source: [WebEnvironments.dc.html](../WebEnvironments.dc.html)
-- Source hash: `sha256:9321a1c7d88ace10`
+- Source hash: `sha256:074311b0762ffb93`
 - Page title: Sigo environments
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -75,7 +75,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button aria-label=“Remove {{e.name}}” type=“button” “Remove”
   - p
     - “Install Sigo on a computer and sign in as alex-chen; it will appear here automatically. On servers without a GUI, run”
-    - code “sigo login”
+    - code “sigo computer link --device-code”
     - “.”
 - if `{{confirming}}`
   - div role=“alertdialog” aria-modal=“true”
@@ -98,7 +98,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove {{e.name}}”
 - “Remove”
 - “Install Sigo on a computer and sign in as alex-chen; it will appear here automatically. On servers without a GUI, run”
-- “sigo login”
+- “sigo computer link --device-code”
 - “.”
 - “Remove home-mini?”
 - “It leaves My computers and frees a slot. To add it back, sign in on that computer again.”

@@ -194,7 +194,7 @@ function Computers() {
       <p className="m-0 px-3 text-body-sm text-fg-subtle">
         Install Sigo on another computer and sign in to the same account, and it appears here
         automatically. Servers without a GUI run{" "}
-        <code className="font-mono text-fg-muted">sigo login</code>.
+        <code className="font-mono text-fg-muted">sigo computer link --device-code</code>.
       </p>
     </SettingsSection>
   );

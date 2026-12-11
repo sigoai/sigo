@@ -32,8 +32,8 @@ import {
 import { loadEnvironmentId } from "./environment-identity.ts";
 import { loadRelayIdentity } from "./relay-identity.ts";
 
-// `sigo login`: exchange a device code (RFC 8628) for a one-time Account session, register an EnvironmentLink using the
-// Environment identity key, then sign out. `sigo login --token` registers with a Personal access token instead and never
+// `sigo computer link --device-code`: exchange a device code (RFC 8628) for a one-time Account session, register an EnvironmentLink using the
+// Environment identity key, then sign out. `sigo computer link --token` registers with a Personal access token instead and never
 // signs out. The Environment stores no Account credentials locally, only which Service and Account it is linked to.
 
 export interface LinkedAccount {
@@ -252,6 +252,14 @@ async function registerEnvironmentLink(
     new TextEncoder().encode(environmentLinkMessage(service.origin, account.id, environmentId)),
   );
   return withAccountLinkMutation<LinkOutcome>(options.stateDirectory, signal, async () => {
+    const current = loadAccountLink(options.stateDirectory);
+    if (
+      current &&
+      !current.unlinkedAt &&
+      (current.service !== service.origin || current.accountId !== account.id)
+    ) {
+      return { kind: "environment_taken", reason: "other_account", account };
+    }
     const response = await request(service, ACCOUNT_ENVIRONMENTS_PATH, {
       bearer,
       body: JSON.stringify({
@@ -373,7 +381,7 @@ export interface TokenLoginOptions {
 }
 
 /**
- * `sigo login --token` / `SIGO_TOKEN`: link this Environment with a Personal access token instead of a Device code.
+ * `sigo computer link --token` / `SIGO_TOKEN`: link this Environment with a Personal access token instead of a Device code.
  * Validates format and checksum locally first (no request for a malformed token), reads the Account and token expiry
  * from get-session, then registers the EnvironmentLink. There is no sign-out: a token is not a session, and the token
  * keeps working for the caller's other automation.

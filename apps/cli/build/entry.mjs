@@ -21,6 +21,7 @@ async function stageWorkbench() {
 }
 
 process.exitCode = await runCli(process.argv.slice(2), {
+  accountKeychain: Bun.secrets,
   chatCommand: [process.execPath, "chat"],
   openBotStore: openBunSqliteStore,
   stageWorkbench,

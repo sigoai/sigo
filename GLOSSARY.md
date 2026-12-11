@@ -66,7 +66,7 @@ A short code shown simultaneously on a pending new device and on the approving s
 _Avoid_: Verify code, OTP, pairing code
 
 **Device code**:
-The short login code displayed by `sigo login` on a headless server to link that environment to an account. Distinct from a `Verification code`.
+The short login code displayed by `sigo computer link --device-code` on a headless server to link that environment to an account. Distinct from a `Verification code`.
 
 **Add-device code**:
 A one-time QR code displayed locally on an environment that lets a scanning device complete account sign-in and device trust in one step without a separate verification code. User-facing UI entries use the label **Add phone**.

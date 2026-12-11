@@ -81,10 +81,10 @@ export function AccessTokensIntro() {
 }
 
 const USAGE = [
-  { title: "Link a computer without a browser", code: "sigo login --token <token>" },
+  { title: "Link a computer without a browser", code: "sigo computer link --token <token>" },
   {
     title: "Or set it in the environment for scripts and CI",
-    code: "SIGO_TOKEN=<token> sigo login",
+    code: "SIGO_TOKEN=<token> sigo computer link",
   },
   { title: "Call the Sigo API", code: "Authorization: Bearer <token>" },
 ] as const;
@@ -236,8 +236,8 @@ export function AccessTokenList({
         Send a token as{" "}
         <code className="font-mono text-caption text-fg-muted">Authorization: Bearer</code>, or link
         a computer with{" "}
-        <code className="font-mono text-caption text-fg-muted">sigo login --token</code>. Expired
-        tokens stop working but stay here until you delete them.
+        <code className="font-mono text-caption text-fg-muted">sigo computer link --token</code>.
+        Expired tokens stop working but stay here until you delete them.
       </p>
     </SettingsSection>
   );
