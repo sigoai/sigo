@@ -1146,7 +1146,21 @@ export class CanvasStage implements ShellStageObserver {
       if (!tab.presented || !geometry || !paneRects) continue;
       for (const [pane, rect] of paneRects) {
         const chrome = this.#paneChrome.get(key, pane);
-        if (chrome && !this.#leaves.get(key, pane)?.hidden) titleBars.push({ rect, chrome });
+        const leaf = this.#leaves.get(key, pane);
+        if (!chrome || leaf?.hidden) continue;
+        const titleBar: SurfaceTitleBar = {
+          rect,
+          chrome,
+          ...(chrome.status === "active" &&
+            leaf && {
+              placeActiveStatus(left: number) {
+                const offset = `${left}px`;
+                if (leaf.style.getPropertyValue("--pane-active-status-x") !== offset)
+                  leaf.style.setProperty("--pane-active-status-x", offset);
+              },
+            }),
+        };
+        titleBars.push(titleBar);
       }
       if (!this.#shellMotionActive)
         for (const divider of geometry.dividers) {

@@ -376,10 +376,14 @@
   position: relative;
   z-index: 2;
 }
+/* Use the canvas layout's glyph box so browser font metrics cannot shift the spinner into the painted text. */
 .workbench-stage[data-canvas-chrome]
   [data-slot="pane-card-head"]
   [data-slot="status-dot"][data-tone="active"] {
-  position: relative;
+  position: absolute;
+  inset-block: 0;
+  left: var(--pane-active-status-x);
+  margin-block: auto;
   z-index: 2;
 }
 /* Pane drag-to-rearrange (Decision 0082, PaneCard board): global grabbing cursor while dragging,

@@ -183,7 +183,19 @@ async function checkPanes(page: Page, core: Core, terminals: { ask: string; plai
   const firstFrame = await inboxSpinner.getAttribute("data-frame");
   await expect(inboxSpinner).not.toHaveAttribute("data-frame", firstFrame ?? "");
   // The pane header shows the same spinner, lifted above the canvas title bar, which leaves the In progress glyph box empty.
-  await expect(plain.locator('[data-slot="status-spinner"]')).toBeVisible();
+  const paneSpinner = plain.locator('[data-slot="status-spinner"]');
+  await expect(paneSpinner).toBeVisible();
+  await expect(page.locator("[data-canvas-chrome]")).toBeVisible();
+  const x = (await paneSpinner.boundingBox())?.x;
+  expect(x).toBeDefined();
+  // Browser font metrics can differ from canvas Inter. Changing hidden DOM text widths must leave the spinner anchored to the painted title.
+  const fontOverride = await page.addStyleTag({
+    content: '[data-slot="pane-title"] { font-size: 2em }',
+  });
+  expect((await paneSpinner.boundingBox())?.x).toBe(x);
+  await fontOverride.evaluate((style) => {
+    style.parentNode?.removeChild(style);
+  });
   await expect(plain.locator('[data-slot="status-ping"]')).toHaveCount(0);
   await activeGroup.getByRole("button", { name: "In progress 1" }).click();
   await expect(inboxSpinner).toHaveCount(0);

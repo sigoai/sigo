@@ -7,11 +7,11 @@ import {
   layoutPaneChrome,
   type ChromeColor,
   type ChromePaint,
-  type ChromePrimitive,
   type ChromeTextMeasure,
   type ChromeTokens,
   type ChromeVector,
   type PaneChrome,
+  type PaneChromeLayout,
 } from "./chrome.ts";
 import type {
   SurfaceChromeDraw,
@@ -32,6 +32,8 @@ interface Rect {
 export interface SurfaceTitleBar {
   readonly rect: Rect;
   readonly chrome: PaneChrome;
+  /** Position the DOM spinner in its reserved glyph box (CSS px from the card's left edge). */
+  readonly placeActiveStatus?: (left: number) => void;
 }
 
 /** A split divider on the stage: its gap rect (CSS px), split axis (`row` splits side by side: a vertical line), and accent opacity (0-1). */
@@ -120,7 +122,7 @@ function engineMeasure(engine: ChromeTextEngine): ChromeTextMeasure {
 export class ChromePainter {
   #engine: ChromeTextEngine | undefined;
   #measure: ChromeTextMeasure | undefined;
-  readonly #layouts = new Map<string, readonly ChromePrimitive[]>();
+  readonly #layouts = new Map<string, PaneChromeLayout>();
   readonly #icons = new Map<string, number>();
   #tokens: ChromeTokens | undefined;
   #stale = false;
@@ -152,14 +154,14 @@ export class ChromePainter {
     tokens: ChromeTokens,
     width: number,
     measure: ChromeTextMeasure,
-  ): readonly ChromePrimitive[] {
+  ): PaneChromeLayout {
     const key = JSON.stringify([chrome, width]);
     const known = this.#layouts.get(key);
     if (known) return known;
-    const primitives = layoutPaneChrome(chrome, tokens, width, measure);
+    const layout = layoutPaneChrome(chrome, tokens, width, measure);
     if (this.#layouts.size > 512) this.#layouts.clear();
-    this.#layouts.set(key, primitives);
-    return primitives;
+    this.#layouts.set(key, layout);
+    return layout;
   }
 
   #icon(vector: ChromeVector, icons: SurfaceChromeFrame["icons"][number][]): number {
@@ -205,9 +207,11 @@ export class ChromePainter {
     };
     // Title bars wait for the text engine (it loads with the renderer module, before any surface draws).
     const titleBars = measure ? (layout.titleBars ?? []) : [];
-    for (const { rect: card, chrome } of titleBars) {
+    for (const { rect: card, chrome, placeActiveStatus } of titleBars) {
       if (!measure) break;
-      for (const primitive of this.#layout(chrome, tokens, card.width, measure)) {
+      const { primitives, activeStatusX } = this.#layout(chrome, tokens, card.width, measure);
+      if (activeStatusX !== undefined) placeActiveStatus?.(activeStatusX);
+      for (const primitive of primitives) {
         const x = card.x + primitive.x;
         if (primitive.kind === "rect") {
           rect(

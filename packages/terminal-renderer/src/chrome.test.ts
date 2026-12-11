@@ -82,12 +82,15 @@ function chrome(overrides: Partial<PaneChrome> = {}): PaneChrome {
   };
 }
 
+const primitivesFor = (pane: PaneChrome, width = 400) =>
+  layoutPaneChrome(pane, TOKENS, width, MEASURE).primitives;
+
 const texts = (primitives: readonly ChromePrimitive[]) =>
   primitives.filter((primitive) => primitive.kind === "text");
 
 describe("layoutPaneChrome", () => {
   test("draws the backdrop with curved top corners and the bottom rule from tokens", () => {
-    const [backdrop, rule] = layoutPaneChrome(chrome(), TOKENS, 400, MEASURE);
+    const [backdrop, rule] = primitivesFor(chrome());
     expect(backdrop).toEqual({
       kind: "rect",
       x: 0,
@@ -105,12 +108,12 @@ describe("layoutPaneChrome", () => {
       height: 1,
       fill: color(3),
     });
-    const [dim] = layoutPaneChrome(chrome({ focused: false }), TOKENS, 400, MEASURE);
+    const [dim] = primitivesFor(chrome({ focused: false }));
     expect(dim).toMatchObject({ fill: color(2) });
   });
 
   test("places mark, title, subtitle, status dot, and menu like the PaneCard header", () => {
-    const primitives = layoutPaneChrome(chrome({ status: "done" }), TOKENS, 400, MEASURE);
+    const primitives = primitivesFor(chrome({ status: "done" }));
     expect(primitives).toContainEqual({
       kind: "icon",
       vector: MARK,
@@ -156,44 +159,39 @@ describe("layoutPaneChrome", () => {
     });
   });
 
-  test("In progress reserves the status glyph box but leaves the spinner to the DOM title bar", () => {
-    const active = layoutPaneChrome(chrome(), TOKENS, 400, MEASURE);
-    const done = layoutPaneChrome(chrome({ status: "done" }), TOKENS, 400, MEASURE);
-    expect(
-      active.some((primitive) => primitive.kind === "rect" && primitive.fill === color(12)),
-    ).toBe(false);
-    // Same layout otherwise: the title and subtitle keep room for the glyph box.
-    expect(texts(active)).toEqual(texts(done));
+  test.each([
+    [400, 180],
+    [200, 144],
+    [128, 72],
+  ])("anchors the In progress spinner after the painted text at width %i", (width, statusX) => {
+    const active = layoutPaneChrome(chrome(), TOKENS, width, MEASURE);
+    const done = layoutPaneChrome(chrome({ status: "done" }), TOKENS, width, MEASURE);
+    expect(active.activeStatusX).toBe(statusX);
+    expect(done.activeStatusX).toBeUndefined();
+    expect(active.primitives).not.toContainEqual(
+      expect.objectContaining({ kind: "rect", fill: TOKENS.colors.active }),
+    );
+    expect(texts(active.primitives)).toEqual(texts(done.primitives));
   });
 
   test("narrow cards ellipsize the subtitle before the title", () => {
     // Room for the title button: 200 - 8 - 24 - 8 (gap to trailing) - 38 - 8 - 16 = 98 -> title 35, gap 8, subtitle 55.
-    let [title, subtitle] = texts(layoutPaneChrome(chrome(), TOKENS, 200, MEASURE));
+    let [title, subtitle] = texts(primitivesFor(chrome(), 200));
     expect(title).toMatchObject({ text: "build" });
     expect(subtitle).toMatchObject({ text: "claude…", clipRight: 81 + 55 });
     // Room 26: the subtitle has no room left and the title itself ellipsizes.
-    [title, subtitle] = texts(layoutPaneChrome(chrome(), TOKENS, 128, MEASURE));
+    [title, subtitle] = texts(primitivesFor(chrome(), 128));
     expect(title).toMatchObject({ text: "bu…", clipRight: 38 + 26 });
     expect(subtitle).toBeUndefined();
   });
 
   test("exited and offline cards mute the title and swap the status glyph; idle shows none", () => {
-    const exited = layoutPaneChrome(
-      chrome({ status: "exited", muted: true }),
-      TOKENS,
-      400,
-      MEASURE,
-    );
+    const exited = primitivesFor(chrome({ status: "exited", muted: true }));
     expect(texts(exited)[0]).toMatchObject({ color: color(5) });
     expect(exited).toContainEqual(
       expect.objectContaining({ kind: "icon", x: 38 + 134 + 8, y: 9.5, size: 12, tint: color(15) }),
     );
-    const offline = layoutPaneChrome(
-      chrome({ status: "offline", muted: true }),
-      TOKENS,
-      400,
-      MEASURE,
-    );
+    const offline = primitivesFor(chrome({ status: "offline", muted: true }));
     expect(offline).toContainEqual({
       kind: "rect",
       x: 38 + 134 + 8,
@@ -204,16 +202,13 @@ describe("layoutPaneChrome", () => {
       stroke: color(16),
       strokeWidth: 1,
     });
-    const idle = layoutPaneChrome(chrome({ status: "idle" }), TOKENS, 400, MEASURE);
+    const idle = primitivesFor(chrome({ status: "idle" }));
     expect(idle.filter((primitive) => primitive.kind === "rect")).toHaveLength(2);
   });
 
   test("trailing caption sits before the menu and monochrome marks take their tone", () => {
-    const primitives = layoutPaneChrome(
+    const primitives = primitivesFor(
       chrome({ caption: "Opening…", icon: { vector: MARK, tone: "strong" } }),
-      TOKENS,
-      400,
-      MEASURE,
     );
     // Menu box starts at 368; 6px gap; caption 8 chars x 7 = 56 wide.
     expect(
@@ -229,12 +224,7 @@ describe("layoutPaneChrome", () => {
   });
 
   test("grid size stays out of the painted title bar (screen readers only)", () => {
-    const primitives = layoutPaneChrome(
-      chrome({ grid: { cols: 80, rows: 24 } }),
-      TOKENS,
-      400,
-      MEASURE,
-    );
+    const primitives = primitivesFor(chrome({ grid: { cols: 80, rows: 24 } }));
     expect(texts(primitives).map((text) => text.kind === "text" && text.text)).toEqual([
       "build",
       "claude · main",
