@@ -475,6 +475,16 @@ describe("BotChatScreen (IOSBotChat)", () => {
         },
       });
     });
+    act(() => {
+      timeline.props.onScrollEndDrag();
+      timeline.props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 800 },
+          contentSize: { height: 1100 },
+          layoutMeasurement: { height: 300 },
+        },
+      });
+    });
     act(() => byTestId(root, "bot-jump-to-latest").props.onPress());
     expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
     expect(

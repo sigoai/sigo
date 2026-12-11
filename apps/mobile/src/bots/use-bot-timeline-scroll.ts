@@ -31,11 +31,11 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlashListRef<Item> | 
     setAtLatest(next);
   }
 
-  function onScrollBeginDrag(event: NativeSyntheticEvent<NativeScrollEvent>) {
+  function onUserScrollBegin(event: NativeSyntheticEvent<NativeScrollEvent>) {
     dragOffset.current = event.nativeEvent.contentOffset.y;
   }
 
-  function onScrollEndDrag() {
+  function onUserScrollEnd() {
     dragOffset.current = null;
   }
 
@@ -43,12 +43,11 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlashListRef<Item> | 
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const distance = contentSize.height - layoutMeasurement.height - contentOffset.y;
     const previous = dragOffset.current;
-    if (previous !== null) dragOffset.current = contentOffset.y;
-    if (previous !== null && contentOffset.y < previous && distance > BOTTOM_TOLERANCE) {
-      follow(false);
-    } else if (distance <= BOTTOM_TOLERANCE && (previous === null || contentOffset.y > previous)) {
-      follow(true);
-    }
+    // Layout changes and nested horizontal scrollers do not resume vertical following.
+    if (previous === null) return;
+    dragOffset.current = contentOffset.y;
+    if (contentOffset.y < previous && distance > BOTTOM_TOLERANCE) follow(false);
+    else if (contentOffset.y > previous && distance <= BOTTOM_TOLERANCE) follow(true);
   }
 
   function onContentSizeChange(_width: number, height: number) {
@@ -76,8 +75,8 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlashListRef<Item> | 
     atLatest,
     maintainVisibleContentPosition: atLatest ? FOLLOW_LATEST : KEEP_READING_POSITION,
     onScroll,
-    onScrollBeginDrag,
-    onScrollEndDrag,
+    onUserScrollBegin,
+    onUserScrollEnd,
     onContentSizeChange,
     jumpToLatest,
     scrollToItem,

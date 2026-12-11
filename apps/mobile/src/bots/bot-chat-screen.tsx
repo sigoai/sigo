@@ -605,8 +605,10 @@ const BotChatContent = memo(function BotChatContent({
           getItemType={(item) => item.kind}
           maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
           onScroll={timeline.onScroll}
-          onScrollBeginDrag={timeline.onScrollBeginDrag}
-          onScrollEndDrag={timeline.onScrollEndDrag}
+          onScrollBeginDrag={timeline.onUserScrollBegin}
+          onScrollEndDrag={timeline.onUserScrollEnd}
+          onMomentumScrollBegin={timeline.onUserScrollBegin}
+          onMomentumScrollEnd={timeline.onUserScrollEnd}
           onContentSizeChange={timeline.onContentSizeChange}
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
