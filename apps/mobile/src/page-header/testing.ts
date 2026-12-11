@@ -9,7 +9,7 @@ import type {
 } from "react-native-screens";
 import type { TestInstance } from "test-renderer";
 
-import type { PageHeaderPatch, PublishPageHeader } from "./page-header-slot.tsx";
+import type { PageHeaderPatch, PageHeaderSlots } from "./page-header-slot.tsx";
 
 /** `headerConfig` of the `ScreenStackItem` with `screenId` (default: the `PageStack` item `"page"`). */
 export function stackItemHeader(
@@ -77,12 +77,12 @@ export function headerSubviews(config: ScreenStackHeaderConfigProps, type: strin
 }
 
 /**
- * A `PageHeaderSlotProvider` `publish` that records each patch a page publishes into `published`, and `undefined`
- * when the page withdraws it (patch change or unmount).
+ * `PageHeaderSlotProvider` slots that record each patch a page publishes into `published`, and `undefined` when the
+ * page withdraws it (unmount, or an `undefined` patch).
  */
-export function publishInto(published: (PageHeaderPatch | undefined)[]): PublishPageHeader {
-  return (patch) => {
-    published.push(patch);
-    return () => published.push(undefined);
+export function publishInto(published: (PageHeaderPatch | undefined)[]): PageHeaderSlots {
+  return {
+    publish: (_slotId, patch) => published.push(patch),
+    withdraw: () => published.push(undefined),
   };
 }

@@ -1378,7 +1378,7 @@ describe("TerminalObserver 断线保帧", () => {
     const phone = createRoot({ textComponentTypes: ["Text"] });
     const render = (headerHidden: boolean) =>
       phone.render(
-        <PageHeaderSlotProvider publish={publishInto(published)}>
+        <PageHeaderSlotProvider slots={publishInto(published)}>
           <Harness
             environment={environment()}
             onAccessRequired={vi.fn()}
@@ -1410,7 +1410,7 @@ describe("TerminalObserver 断线保帧", () => {
     const tablet = createRoot({ textComponentTypes: ["Text"] });
     act(() =>
       tablet.render(
-        <PageHeaderSlotProvider publish={publishInto(published)}>
+        <PageHeaderSlotProvider slots={publishInto(published)}>
           <Harness
             environment={environment()}
             onAccessRequired={vi.fn()}

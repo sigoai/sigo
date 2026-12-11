@@ -5,52 +5,81 @@
 // the page only patches fields on top, before paint.
 //
 // Usage:
-// - Host: `const { header, publish } = usePageHeaderSlotHost(baseHeader)`, render the merged `header`, and wrap
-//   the page in `<PageHeaderSlotProvider publish={publish} barInset={...}>` (`publish={undefined}` = no bar).
+// - Host: `const { header, slots } = usePageHeaderSlotHost(baseHeader)`, render the merged `header`, and wrap
+//   the page in `<PageHeaderSlotProvider slots={slots} barInset={...}>` (`slots={undefined}` = no bar).
 // - Page: `const { hosted, barInset } = usePageHeader(patch)`, or `<PageHeaderDeclaration header={patch} />` from
 //   screens that return early before their hooks run. When `hosted` is false the page has no native bar (tests,
 //   the iPad split detail) and keeps drawing its in-content header.
-import { createContext, use, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, use, useId, useLayoutEffect, useState, type ReactNode } from "react";
 
 import type { PageHeader } from "./page-header.ts";
 
 /** Header fields a page overrides on top of its host's declaration; `undefined` publishes nothing. */
 export type PageHeaderPatch = Partial<PageHeader>;
 
-/** Applies `patch` to the host's bar and returns a cleanup that restores the host's own declaration. */
-export type PublishPageHeader = (patch: PageHeaderPatch) => () => void;
+/**
+ * The host's patch slots. Each publishing page owns one slot, keyed by a stable per-page id: re-publishing replaces
+ * the slot's patch in place, so a page that builds a new patch object every render keeps its merge position.
+ */
+export interface PageHeaderSlots {
+  /** Sets the patch of `slotId`, appending the slot on its first publish. */
+  readonly publish: (slotId: string, patch: PageHeaderPatch) => void;
+  /** Removes the slot, restoring the fields it overrode. */
+  readonly withdraw: (slotId: string) => void;
+}
 
-// Two contexts so the page only re-renders when the bar inset changes: `publish` is stable for the host's lifetime.
-const PublishContext = createContext<PublishPageHeader | undefined>(undefined);
+// Two contexts so the page only re-renders when the bar inset changes: `slots` is stable for the host's lifetime.
+const SlotsContext = createContext<PageHeaderSlots | undefined>(undefined);
 const BarInsetContext = createContext(0);
 
+interface Slot {
+  readonly id: string;
+  readonly patch: PageHeaderPatch;
+}
+
+/** Whether two patches set the same fields to the same values (by `Object.is`), so publishing would change nothing. */
+function samePatch(a: PageHeaderPatch, b: PageHeaderPatch): boolean {
+  const keys = Object.keys(a) as (keyof PageHeader)[];
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.hasOwn(b, key) && Object.is(a[key], b[key]))
+  );
+}
+
+function withSlot(slots: readonly Slot[], id: string, patch: PageHeaderPatch): readonly Slot[] {
+  const current = slots.find((slot) => slot.id === id);
+  if (current === undefined) return [...slots, { id, patch }];
+  if (samePatch(current.patch, patch)) return slots;
+  return slots.map((slot) => (slot === current ? { id, patch } : slot));
+}
+
+/** Applies the patches over a copy of `base`, later slots winning. */
+function mergeHeader(base: PageHeader, slots: readonly Slot[]): PageHeader {
+  const header: PageHeader = { ...base };
+  for (const { patch } of slots) Object.assign<PageHeader, PageHeaderPatch>(header, patch);
+  return header;
+}
+
 /**
- * Host side: merges the published patches into the host-declared header, in publish order. Several pages may share
- * one host (the iPad sidebar column: the home shell publishes the search field, Inbox its filter and Settings).
+ * Host side: merges the published patches into the host-declared header, in first-publish order. Several pages may
+ * share one host (the iPad sidebar column: the home shell publishes the search field, Inbox its filter and Settings).
  */
 export function usePageHeaderSlotHost(base: PageHeader | undefined): {
   readonly header: PageHeader | undefined;
-  readonly publish: PublishPageHeader;
+  readonly slots: PageHeaderSlots;
 } {
-  const [patches, setPatches] = useState<readonly PublishedPatch[]>([]);
-  const [publish] = useState<PublishPageHeader>(() => {
-    let next = 0;
-    return (patch: PageHeaderPatch) => {
-      const id = next++;
-      setPatches((current) => [...current, { id, patch }]);
-      return () => setPatches((current) => current.filter((entry) => entry.id !== id));
-    };
-  });
-  const header =
-    base === undefined || patches.length === 0
-      ? base
-      : (Object.assign({}, base, ...patches.map((entry) => entry.patch)) as PageHeader);
-  return { header, publish };
-}
-
-interface PublishedPatch {
-  readonly id: number;
-  readonly patch: PageHeaderPatch;
+  const [published, setPublished] = useState<readonly Slot[]>([]);
+  const [slots] = useState<PageHeaderSlots>(() => ({
+    publish: (slotId, patch) => setPublished((current) => withSlot(current, slotId, patch)),
+    withdraw: (slotId) =>
+      setPublished((current) =>
+        current.some((slot) => slot.id === slotId)
+          ? current.filter((slot) => slot.id !== slotId)
+          : current,
+      ),
+  }));
+  const header = base === undefined ? base : mergeHeader(base, published);
+  return { header, slots };
 }
 
 /**
@@ -58,34 +87,40 @@ interface PublishedPatch {
  * bar), in points; 0 when content is laid out below the bar or the bar is hidden.
  */
 export function PageHeaderSlotProvider({
-  publish,
+  slots,
   barInset = 0,
   children,
 }: {
-  readonly publish: PublishPageHeader | undefined;
+  /** `undefined`: the page has no native bar. */
+  readonly slots: PageHeaderSlots | undefined;
   readonly barInset?: number;
   readonly children: ReactNode;
 }) {
   return (
-    <PublishContext value={publish}>
+    <SlotsContext value={slots}>
       <BarInsetContext value={barInset}>{children}</BarInsetContext>
-    </PublishContext>
+    </SlotsContext>
   );
 }
 
 /**
- * Page side: publishes `patch` into the enclosing stack host's native bar before paint and withdraws it on unmount.
- * Returns whether a native bar hosts the page (otherwise the page draws its own header) and the bar inset to add
- * when scrolling a row to the top edge so the bar does not cover it.
+ * Page side: publishes `patch` into the enclosing stack host's native bar before paint and withdraws it on unmount
+ * (or when `patch` becomes `undefined`). Returns whether a native bar hosts the page (otherwise the page draws its
+ * own header) and the bar inset to add when scrolling a row to the top edge so the bar does not cover it.
  */
 export function usePageHeader(patch: PageHeaderPatch | undefined): {
   readonly hosted: boolean;
   readonly barInset: number;
 } {
-  const publish = use(PublishContext);
+  const slots = use(SlotsContext);
   const barInset = use(BarInsetContext);
-  useLayoutEffect(() => (patch === undefined ? undefined : publish?.(patch)), [publish, patch]);
-  return { hosted: publish !== undefined, barInset };
+  const slotId = useId();
+  useLayoutEffect(() => {
+    if (patch === undefined) slots?.withdraw(slotId);
+    else slots?.publish(slotId, patch);
+  }, [slots, slotId, patch]);
+  useLayoutEffect(() => () => slots?.withdraw(slotId), [slots, slotId]);
+  return { hosted: slots !== undefined, barInset };
 }
 
 /** Component form of `usePageHeader`, for screens that return early before their hooks would run. */

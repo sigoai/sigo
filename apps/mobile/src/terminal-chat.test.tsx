@@ -127,7 +127,7 @@ test("declares the Terminal native bar description to the stack host while mount
     titleView: "Chat · sigo · MacBook",
   };
   const renderer = await render(
-    <PageHeaderSlotProvider publish={publishInto(published)}>
+    <PageHeaderSlotProvider slots={publishInto(published)}>
       <TerminalChat
         environment={{} as EnvironmentConnection}
         reference={reference}

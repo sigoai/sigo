@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
-import { usePageHeader, type PageHeaderPatch } from "../page-header/page-header-slot.tsx";
+import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Icon } from "../ui/index.ts";
@@ -42,14 +42,13 @@ export function SplitSidebar({
 }) {
   const colors = useThemeColors();
   const [query, setQuery] = useState("");
-  const [search] = useState<PageHeaderPatch>(() => ({
+  usePageHeader({
     search: {
       placeholder: "Jump to terminal or Space",
       onChangeText: setQuery,
       onCancel: () => setQuery(""),
     },
-  }));
-  usePageHeader(search);
+  });
   const searching = query.trim() !== "";
   return (
     <>

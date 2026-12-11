@@ -33,7 +33,7 @@ export function PageStack({
   readonly screenId?: string;
   readonly children: ReactNode;
 }) {
-  const { header, publish } = usePageHeaderSlotHost(declared);
+  const { header, slots } = usePageHeaderSlotHost(declared);
   const headerConfig = useNativeHeaderConfig(header);
   const insets = useSafeAreaInsets();
   const platform = useMobilePlatform();
@@ -54,7 +54,7 @@ export function PageStack({
         onHeaderHeightChange={(event) => setBarHeight(event.nativeEvent.headerHeight)}
       >
         <PageHeaderSlotProvider
-          publish={declared === undefined ? undefined : publish}
+          slots={declared === undefined ? undefined : slots}
           barInset={barInset}
         >
           {declared === undefined ? (

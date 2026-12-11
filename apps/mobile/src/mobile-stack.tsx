@@ -112,7 +112,7 @@ function DetailItem({
 }) {
   // The host declares the bar from the first frame; the mounted page patches it (live terminal title, Bot name
   // capsule, `hidden` in landscape with the keyboard up) through `usePageHeader` (`page-header-slot.tsx`).
-  const { header, publish } = usePageHeaderSlotHost(screen.header);
+  const { header, slots } = usePageHeaderSlotHost(screen.header);
   const headerConfig = useNativeHeaderConfig(header);
   const platform = useMobilePlatform();
   const [barHeight, setBarHeight] = useState(0);
@@ -149,7 +149,7 @@ function DetailItem({
           keyboardVerticalOffset={keyboardOffset}
         >
           <PageHeaderSlotProvider
-            publish={header === undefined ? undefined : publish}
+            slots={header === undefined ? undefined : slots}
             barInset={barInset}
           >
             {screen.content}

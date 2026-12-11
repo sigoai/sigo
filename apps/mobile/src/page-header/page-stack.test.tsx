@@ -1,5 +1,5 @@
 // Stack hosts map a page's `PageHeader` to the native header config react-native-screens receives (SIGO-658).
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement, useState, type ReactElement } from "react";
 import { createRoot } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +30,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
 
 import { MobileScreenStack } from "../mobile-stack.tsx";
 import { PlatformContext, type MobilePlatform } from "../platform/theme/themeState.ts";
-import { PageHeaderDeclaration } from "./page-header-slot.tsx";
+import { PageHeaderDeclaration, usePageHeader, type PageHeaderPatch } from "./page-header-slot.tsx";
 import type { PageHeader } from "./page-header.ts";
 import { PageStack } from "./page-stack.tsx";
 import { barItem, headerSubviews, menuRows, stackItemHeader } from "./testing.ts";
@@ -329,6 +329,51 @@ describe("PageStack as a page header slot host (SIGO-663, iPad split columns)", 
     const withdrawn = stackItemHeader(renderer.container, "sidebar");
     expect(barItem(withdrawn, "Settings")).toBeUndefined();
     expect(headerSubviews(withdrawn, "ScreenStackHeaderSearchBarView")).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it("keeps each page's merge position when it re-publishes a fresh but equal patch", () => {
+    // The second page keeps one patch object across renders, as a memoized caller does.
+    const spaces: PageHeaderPatch = { title: "Spaces" };
+    const sidebar = (first: PageHeaderPatch) => (
+      <PlatformContext value="ios">
+        <PageStack screenId="sidebar" header={{ title: "Inbox", titleMode: "large" }}>
+          <PageHeaderDeclaration header={first} />
+          <PageHeaderDeclaration header={spaces} />
+        </PageStack>
+      </PlatformContext>
+    );
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() => renderer.render(sidebar({ title: "Bots" })));
+    expect(stackItemHeader(renderer.container, "sidebar").title).toBe("Spaces");
+
+    // A new object each render (the common caller shape) must not move the first page behind the second.
+    act(() => renderer.render(sidebar({ title: "Bots" })));
+    expect(stackItemHeader(renderer.container, "sidebar").title).toBe("Spaces");
+    act(() => renderer.render(sidebar({ title: "Bots", scrolled: true })));
+    expect(stackItemHeader(renderer.container, "sidebar")).toMatchObject({ title: "Spaces" });
+    act(() => renderer.unmount());
+  });
+
+  it("does not re-render the host when a page re-publishes equal content", () => {
+    let rerenderPage = () => {};
+    function Page() {
+      const [count, setCount] = useState(0);
+      rerenderPage = () => setCount(count + 1);
+      // A fresh object every render with unchanged field values.
+      usePageHeader({ title: "claude", scrolled: false });
+      return createElement("Page", { count });
+    }
+    const renderer = render(
+      <PageStack screenId="detail" header={{ title: "t1" }}>
+        <Page />
+      </PageStack>,
+    );
+    const before = stackItemHeader(renderer.container, "detail");
+    expect(before.title).toBe("claude");
+    act(() => rerenderPage());
+    expect(renderer.container.queryAll((node) => node.type === "Page")[0]?.props.count).toBe(1);
+    expect(stackItemHeader(renderer.container, "detail")).toBe(before);
     act(() => renderer.unmount());
   });
 });
