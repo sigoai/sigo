@@ -53,6 +53,23 @@ function installBrowserStubs() {
   Element.prototype.setPointerCapture ??= () => undefined;
   Element.prototype.releasePointerCapture ??= () => undefined;
 
+  // ProseMirror / Tiptap calls `getClientRects` on Range and Element nodes during selection updates; jsdom lacks layout rects.
+  const emptyRect = () => new DOMRect(0, 0, 0, 0);
+  const emptyRectList = (): DOMRectList => {
+    const list = [] as unknown as DOMRectList;
+    list.item = () => null;
+    return list;
+  };
+  if (typeof Range !== "undefined") {
+    Range.prototype.getClientRects ??= emptyRectList;
+    Range.prototype.getBoundingClientRect ??= emptyRect;
+  }
+  Element.prototype.getClientRects ??= emptyRectList;
+  if (typeof Text !== "undefined") {
+    (Text.prototype as unknown as { getClientRects?: () => DOMRectList }).getClientRects ??=
+      emptyRectList;
+  }
+
   // input-otp uses elementFromPoint to manage hidden input focus/scroll behavior; jsdom does not implement layout.
   if (!document.elementFromPoint) {
     document.elementFromPoint = () => null;

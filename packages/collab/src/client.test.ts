@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   clearAllCollabStorage,
   clearWorkspaceCollabStorage,
+  createCollabBindingExtensions,
+  hasLocalCollabDocument,
   openCollabDocument,
+  persistLocalCollabMarkdown,
 } from "./client.ts";
 import { formatTaskDescriptionRoomId } from "./schema.ts";
 
@@ -93,5 +96,44 @@ describe("@sigo/collab/client", () => {
     expect(session.caretProvider.awareness).toBe(session.awareness);
 
     await session.destroy();
+  });
+
+  it("seeds local Yjs state for client-created New Tasks, reports IndexedDB cache presence, and builds Tiptap binding extensions", async () => {
+    const workspaceId = "ws-new-task-1";
+    const roomId = formatTaskDescriptionRoomId("task-new-1");
+
+    expect(await hasLocalCollabDocument(workspaceId, roomId)).toBe(false);
+
+    await persistLocalCollabMarkdown(
+      workspaceId,
+      roomId,
+      "Initial overview\n\n- [ ] Verify Safari\n- [x] Verify Chrome",
+    );
+
+    expect(await hasLocalCollabDocument(workspaceId, roomId)).toBe(true);
+
+    const session = openCollabDocument({
+      workspaceId,
+      roomId,
+      serviceOrigin: "https://api.sigo.test",
+      getToken: () => "test-token",
+      online: false,
+      user: { name: "Leen", color: "var(--label-violet)" },
+    });
+    await session.localReady;
+
+    expect(session.getMarkdown()).toContain("Initial overview");
+    expect(session.getMarkdown()).toContain("- [ ] Verify Safari");
+    expect(session.getMarkdown()).toContain("- [x] Verify Chrome");
+
+    const bindings = createCollabBindingExtensions({
+      session,
+      user: { name: "Leen", color: "var(--label-violet)" },
+    });
+    expect(bindings.map((ext) => ext.name)).toEqual(["collaboration", "collaborationCaret"]);
+
+    await session.destroy();
+    await clearWorkspaceCollabStorage(workspaceId);
+    expect(await hasLocalCollabDocument(workspaceId, roomId)).toBe(false);
   });
 });

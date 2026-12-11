@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  COLLAB_ATTACHMENT_MAX_BYTES,
   COLLAB_MAX_STATE_BYTES,
   COLLAB_REVISION_IDLE_MS,
   COLLAB_ROOM_PROTOCOL,
@@ -10,6 +11,7 @@ import {
   formatCollabRoomObjectName,
   formatTaskDescriptionRoomId,
   getCollabProseMirrorSchema,
+  isAllowedCollabAttachmentMimeType,
   isWithinCollabSizeLimit,
   markdownToProseMirrorJson,
   markdownToYjsState,
@@ -17,6 +19,11 @@ import {
   parseCollabRoomObjectName,
   proseMirrorJsonToMarkdown,
   readCollabRoomRoute,
+  readWorkspaceAttachmentRoute,
+  workspaceAttachmentPath,
+  workspaceAttachmentR2Key,
+  workspaceAttachmentUploadPath,
+  workspaceAttachmentUploadResponseSchema,
   yjsStateToMarkdown,
 } from "./schema.ts";
 
@@ -80,6 +87,44 @@ describe("@sigo/collab/schema", () => {
       expect(COLLAB_ROOM_PROTOCOL).toBe("sigo-collab-room.v1");
       expect(isWithinCollabSizeLimit(512 * 1024)).toBe(true);
       expect(isWithinCollabSizeLimit(512 * 1024 + 1)).toBe(false);
+    });
+
+    it("formats and parses Workspace attachment upload/read routes and validates MIME types", () => {
+      expect(workspaceAttachmentUploadPath("ws-pay")).toBe("/v1/workspaces/ws-pay/attachments");
+      expect(workspaceAttachmentPath("ws-pay", "att-12345678")).toBe(
+        "/v1/workspaces/ws-pay/attachments/att-12345678",
+      );
+      expect(workspaceAttachmentR2Key("ws-pay", "att-12345678")).toBe(
+        "workspaces/ws-pay/attachments/att-12345678",
+      );
+      expect(readWorkspaceAttachmentRoute("/v1/workspaces/ws-pay/attachments")).toEqual({
+        workspaceId: "ws-pay",
+        mode: "upload",
+      });
+      expect(
+        readWorkspaceAttachmentRoute("/v1/workspaces/ws-pay/attachments/att-12345678"),
+      ).toEqual({
+        workspaceId: "ws-pay",
+        attachmentId: "att-12345678",
+        mode: "get",
+      });
+      expect(readWorkspaceAttachmentRoute("/v1/workspaces/ws-pay/rooms/foo")).toBeUndefined();
+      expect(isAllowedCollabAttachmentMimeType("image/png")).toBe(true);
+      expect(isAllowedCollabAttachmentMimeType("image/jpeg")).toBe(true);
+      expect(isAllowedCollabAttachmentMimeType("image/webp")).toBe(true);
+      expect(isAllowedCollabAttachmentMimeType("image/svg+xml")).toBe(false);
+      expect(isAllowedCollabAttachmentMimeType("text/html")).toBe(false);
+      expect(COLLAB_ATTACHMENT_MAX_BYTES).toBe(10 * 1024 * 1024);
+      expect(
+        workspaceAttachmentUploadResponseSchema.parse({
+          id: "att-12345678",
+          workspaceId: "ws-pay",
+          url: "/v1/workspaces/ws-pay/attachments/att-12345678",
+          contentType: "image/png",
+          byteLength: 1024,
+          filename: "trace.png",
+        }).id,
+      ).toBe("att-12345678");
     });
   });
 

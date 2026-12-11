@@ -15,6 +15,53 @@ export {
   type ActiveTaskSearchPalette,
   type HighlightSegment,
 } from "./task-command-search.tsx";
+export {
+  extractWorkspaceAttachmentPath,
+  fetchWorkspaceAttachmentObjectUrl,
+  pickCollabPresenceColor,
+  uploadWorkspaceAttachment,
+  validateAttachmentFile,
+  type UploadWorkspaceAttachmentOptions,
+} from "./task-attachments.ts";
+export {
+  TaskCollabDescriptionEditor,
+  type TaskCollabDescriptionEditorProps,
+  type TaskDescriptionHistoryPreview,
+} from "./task-collab-description-editor.tsx";
+export {
+  TaskAttachmentImage,
+  TaskAttachmentUploadCard,
+  withAuthenticatedCollabImages,
+  type PendingAttachmentUpload,
+  type TaskAttachmentImageProps,
+} from "./task-collab-image.tsx";
+export {
+  buildRevisionPreviewMeta,
+  formatRevisionAuthors,
+  formatRevisionTimestamp,
+  TaskDescriptionHistoryPanel,
+  type FormattedRevisionAuthors,
+  type TaskDescriptionHistoryPanelProps,
+} from "./task-description-history.tsx";
+export {
+  TaskDetailCollabShell,
+  type TaskDetailCollabShellProps,
+} from "./task-detail-collab-shell.tsx";
+export {
+  TaskRichDescriptionInput,
+  type TaskRichDescriptionInputProps,
+} from "./task-rich-description-input.tsx";
+export {
+  applySlashBlockItem,
+  filterSlashBlockItems,
+  findActiveSlashCommand,
+  SLASH_BLOCK_ITEMS,
+  TaskSlashMenu,
+  type ActiveSlashCommand,
+  type SlashBlockId,
+  type SlashBlockItem,
+  type TaskSlashMenuProps,
+} from "./task-slash-menu.tsx";
 export { TaskDeletedView, type TaskDeletedViewProps } from "./task-deleted-view.tsx";
 export {
   TaskDescriptionSection,

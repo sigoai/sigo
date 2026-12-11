@@ -1,3 +1,10 @@
+import {
+  clearWorkspaceCollabStorage,
+  hasLocalCollabDocument,
+  openCollabDocument,
+  persistLocalCollabMarkdown,
+} from "@sigo/collab/client";
+import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import {
@@ -7,6 +14,8 @@ import {
   parseDeletedTaskConflict,
   resolveTaskByIdentifier,
   restoreTaskOptimistically,
+  taskStatusesCollectionDescriptor,
+  tasksCollectionDescriptor,
   updateTaskOptimistically,
   type CreateTaskOptimisticallyHandle,
   type CreateTaskOptimisticallyInput,
@@ -96,11 +105,61 @@ export interface WorkspaceTasksContextValue {
   readonly undoLast: () => void;
   readonly showInfoToast: (message: string) => void;
   readonly dismissToast: () => void;
+  readonly getAuthToken: () => Promise<string>;
+  readonly setCollabRoomActive: (roomId: string, active: boolean) => void;
+  readonly queueNewTaskCollabSync: (
+    taskId: string,
+    descriptionMarkdown: string,
+    confirmed: Promise<TaskRow>,
+  ) => Promise<void>;
 }
 
 const WorkspaceTasksContext = createContext<WorkspaceTasksContextValue | null>(null);
 
 const TOAST_AUTO_DISMISS_MS = 7_000;
+const COLLAB_PREFETCH_MAX_OPEN_TASKS = 40;
+const COLLAB_PREFETCH_CONCURRENCY = 2;
+const COLLAB_PREFETCH_TIMEOUT_MS = 5_000;
+
+async function syncOneCollabRoom(options: {
+  readonly workspaceId: string;
+  readonly roomId: string;
+  readonly serviceOrigin: string;
+  readonly getToken: () => Promise<string>;
+  readonly signal: AbortSignal;
+}): Promise<boolean> {
+  if (options.signal.aborted) return false;
+  const docSession = openCollabDocument({
+    workspaceId: options.workspaceId,
+    roomId: options.roomId,
+    serviceOrigin: options.serviceOrigin,
+    getToken: options.getToken,
+    online: true,
+    reconnect: false,
+  });
+
+  try {
+    await docSession.localReady;
+    if (options.signal.aborted) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const syncedOrTimedOut = await Promise.race([
+      docSession.synced.then(() => true).catch(() => false),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), COLLAB_PREFETCH_TIMEOUT_MS);
+      }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+    if (!syncedOrTimedOut || options.signal.aborted) return false;
+    await docSession.flushPersistence();
+    // Yield briefly so our SyncStep2 update frame flushes cleanly to CollabRoom before socket close.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 60);
+    });
+    return true;
+  } finally {
+    await docSession.destroy();
+  }
+}
 
 /** Formats a server mutation rejection into clear, non-blocking toast copy (Decision 0124). */
 export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejection): string {
@@ -285,6 +344,10 @@ function ActiveWorkspaceTasksSyncProvider({
   const undoStackRef = useRef(createTaskUndoStack());
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastIdRef = useRef(1);
+  const activeCollabRoomsRef = useRef(new Set<string>());
+  const prefetchedCollabRoomsRef = useRef(new Set<string>());
+  const pendingNewTaskCollabIdsRef = useRef(new Set<string>());
+  const [collabSyncTrigger, setCollabSyncTrigger] = useState(0);
 
   const showToast = useEffectEvent((notice: Omit<TaskToastNotice, "id">) => {
     if (toastTimerRef.current !== null) {
@@ -312,6 +375,7 @@ function ActiveWorkspaceTasksSyncProvider({
 
   const handleRevoked = useEffectEvent((revokedWorkspaceId: string, reason: string) => {
     clearNewTaskDraft(serviceOrigin, revokedWorkspaceId);
+    void clearWorkspaceCollabStorage(revokedWorkspaceId);
     onAccessRevoked?.(reason);
   });
 
@@ -629,6 +693,177 @@ function ActiveWorkspaceTasksSyncProvider({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [canMutate, session]);
 
+  // Reset prefetch tracking when switching Workspaces.
+  useEffect(() => {
+    prefetchedCollabRoomsRef.current.clear();
+    activeCollabRoomsRef.current.clear();
+  }, [workspaceId]);
+
+  const getAuthToken = useEffectEvent(async (): Promise<string> => {
+    if (!service) return "";
+    return createSyncTokenProvider(service, bridge)();
+  });
+
+  const setCollabRoomActive = useEffectEvent((roomId: string, active: boolean) => {
+    if (active) {
+      activeCollabRoomsRef.current.add(roomId);
+      prefetchedCollabRoomsRef.current.add(roomId);
+    } else {
+      activeCollabRoomsRef.current.delete(roomId);
+    }
+  });
+
+  const queueNewTaskCollabSync = useEffectEvent(
+    async (
+      taskId: string,
+      descriptionMarkdown: string,
+      confirmed: Promise<TaskRow>,
+    ): Promise<void> => {
+      if (!workspace || descriptionMarkdown.trim().length === 0) return;
+      const roomId = formatTaskDescriptionRoomId(taskId);
+      const saved = await persistLocalCollabMarkdown(workspace.id, roomId, descriptionMarkdown);
+      if (!saved) return;
+      pendingNewTaskCollabIdsRef.current.add(taskId);
+      setCollabSyncTrigger((n) => n + 1);
+      void confirmed
+        .then(() => {
+          setCollabSyncTrigger((n) => n + 1);
+        })
+        .catch(() => {
+          pendingNewTaskCollabIdsRef.current.delete(taskId);
+        });
+    },
+  );
+
+  // Background prefetch of open Tasks' Yjs state + push of locally-created New Task Yjs docs (ADR-0060).
+  useEffect(() => {
+    if (
+      !workspaceId ||
+      !service ||
+      !session ||
+      sessionOverride ||
+      isOffline ||
+      activeState.syncStatus !== "synced"
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const activeWorkspaceId = workspaceId;
+    const activeServiceOrigin = service.origin;
+
+    async function runCollabPrefetch(): Promise<void> {
+      const tasksCollection = session!.getCollection(tasksCollectionDescriptor);
+      const statusesCollection = session!.getCollection(taskStatusesCollectionDescriptor);
+
+      const closedStatusIds = new Set<string>();
+      for (const status of statusesCollection.list()) {
+        if (status.category === "completed" || status.category === "canceled") {
+          closedStatusIds.add(status.id);
+        }
+      }
+
+      const confirmedTaskIds = new Set<string>();
+      const openTasks: TaskRow[] = [];
+      for (const task of tasksCollection.list()) {
+        if (task.deletedAt !== null || task.number === null) continue;
+        confirmedTaskIds.add(task.id);
+        if (!closedStatusIds.has(task.statusId)) {
+          openTasks.push(task);
+        }
+      }
+
+      // 1. Prioritize pushing client-created New Task Yjs docs once WorkspaceStore confirmed the Task.
+      const pendingUploadRooms: { readonly taskId: string; readonly roomId: string }[] = [];
+      for (const pendingTaskId of pendingNewTaskCollabIdsRef.current) {
+        if (!confirmedTaskIds.has(pendingTaskId)) continue;
+        const roomId = formatTaskDescriptionRoomId(pendingTaskId);
+        if (activeCollabRoomsRef.current.has(roomId)) {
+          // Active editor is already syncing this room directly.
+          pendingNewTaskCollabIdsRef.current.delete(pendingTaskId);
+          continue;
+        }
+        pendingUploadRooms.push({ taskId: pendingTaskId, roomId });
+      }
+
+      for (const item of pendingUploadRooms) {
+        if (controller.signal.aborted) return;
+        const ok = await syncOneCollabRoom({
+          workspaceId: activeWorkspaceId,
+          roomId: item.roomId,
+          serviceOrigin: activeServiceOrigin,
+          getToken: () => getAuthToken(),
+          signal: controller.signal,
+        });
+        if (ok) {
+          pendingNewTaskCollabIdsRef.current.delete(item.taskId);
+          prefetchedCollabRoomsRef.current.add(item.roomId);
+        }
+      }
+
+      // 2. Background prefetch open Tasks (capped to protect large-Workspace perf budgets).
+      if (openTasks.length > COLLAB_PREFETCH_MAX_OPEN_TASKS) return;
+
+      const roomsToPrefetch: string[] = [];
+      for (const task of openTasks) {
+        const roomId = formatTaskDescriptionRoomId(task.id);
+        if (
+          activeCollabRoomsRef.current.has(roomId) ||
+          prefetchedCollabRoomsRef.current.has(roomId)
+        ) {
+          continue;
+        }
+        roomsToPrefetch.push(roomId);
+      }
+
+      let cursor = 0;
+      async function worker(): Promise<void> {
+        while (!controller.signal.aborted && cursor < roomsToPrefetch.length) {
+          const roomId = roomsToPrefetch[cursor];
+          cursor += 1;
+          if (!roomId || activeCollabRoomsRef.current.has(roomId)) continue;
+          const alreadyCached = await hasLocalCollabDocument(activeWorkspaceId, roomId);
+          if (controller.signal.aborted) return;
+          if (alreadyCached) {
+            prefetchedCollabRoomsRef.current.add(roomId);
+            continue;
+          }
+          const ok = await syncOneCollabRoom({
+            workspaceId: activeWorkspaceId,
+            roomId,
+            serviceOrigin: activeServiceOrigin,
+            getToken: () => getAuthToken(),
+            signal: controller.signal,
+          });
+          if (ok) {
+            prefetchedCollabRoomsRef.current.add(roomId);
+          }
+        }
+      }
+
+      const workerCount = Math.min(COLLAB_PREFETCH_CONCURRENCY, roomsToPrefetch.length);
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    }
+
+    const timer = setTimeout(() => {
+      void runCollabPrefetch();
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    activeState.sessionSeq,
+    activeState.syncStatus,
+    collabSyncTrigger,
+    isOffline,
+    service,
+    session,
+    sessionOverride,
+    workspaceId,
+  ]);
+
   const value: WorkspaceTasksContextValue | null =
     workspace && session
       ? {
@@ -663,6 +898,9 @@ function ActiveWorkspaceTasksSyncProvider({
           undoLast,
           showInfoToast,
           dismissToast,
+          getAuthToken,
+          setCollabRoomActive,
+          queueNewTaskCollabSync,
         }
       : null;
 

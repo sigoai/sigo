@@ -3,6 +3,7 @@ import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { TaskAttachmentImage } from "./task-collab-image.tsx";
 import {
   parseInlineMarkdown,
   parseMarkdownBlocks,
@@ -10,13 +11,17 @@ import {
   type MarkdownBlock,
 } from "./task-markdown.ts";
 
-// Read-only Markdown Description section for SIGO-654 matching DeskTaskDetail (Decision 0075):
+// Read-only Markdown Description section matching DeskTaskDetail (Decision 0075):
 // renders paragraphs, headings, acceptance checklists (`- [ ]` / `- [x]`), lists, blockquotes,
-// and code blocks with NO visible "Description" heading. Replaced by Tiptap 3 + Yjs in SIGO-655.
+// code blocks, and Workspace attachment images with NO visible "Description" heading.
+// Used for historical revision previews and offline unprefetched closed Task fallback (SIGO-655).
 
 export interface TaskDescriptionSectionProps {
   readonly task: TaskRow;
   readonly readOnly: boolean;
+  readonly serviceOrigin?: string | undefined;
+  readonly getToken?: (() => Promise<string>) | undefined;
+  readonly embedded?: boolean | undefined;
 }
 
 function renderInlineTokens(tokens: readonly InlineMarkdownToken[]): ReactNode {
@@ -62,7 +67,14 @@ function renderInlineTokens(tokens: readonly InlineMarkdownToken[]): ReactNode {
   });
 }
 
-function renderBlock(block: MarkdownBlock, index: number): ReactNode {
+function renderBlock(
+  block: MarkdownBlock,
+  index: number,
+  imageOptions: {
+    readonly serviceOrigin: string;
+    readonly getToken: (() => Promise<string>) | undefined;
+  },
+): ReactNode {
   const key = `${block.kind}-${String(index)}`;
   switch (block.kind) {
     case "heading": {
@@ -151,11 +163,36 @@ function renderBlock(block: MarkdownBlock, index: number): ReactNode {
           <code>{block.code}</code>
         </pre>
       );
+    case "image":
+      return (
+        <TaskAttachmentImage
+          key={key}
+          src={block.src}
+          alt={block.alt}
+          serviceOrigin={imageOptions.serviceOrigin}
+          getToken={imageOptions.getToken}
+        />
+      );
   }
 }
 
-export function TaskDescriptionSection({ task }: TaskDescriptionSectionProps) {
+export function TaskDescriptionSection({
+  task,
+  serviceOrigin = "",
+  getToken,
+  embedded = false,
+}: TaskDescriptionSectionProps) {
   const blocks = parseMarkdownBlocks(task.descriptionMarkdown);
+  const content =
+    blocks.length > 0 ? (
+      blocks.map((block, index) => renderBlock(block, index, { serviceOrigin, getToken }))
+    ) : (
+      <p className="m-0 text-body text-fg-subtle">No description yet.</p>
+    );
+
+  if (embedded) {
+    return <div className="flex flex-col gap-2.5">{content}</div>;
+  }
 
   return (
     <section
@@ -163,11 +200,7 @@ export function TaskDescriptionSection({ task }: TaskDescriptionSectionProps) {
       data-slot="task-description"
       className="relative flex flex-col gap-2.5"
     >
-      {blocks.length > 0 ? (
-        blocks.map((block, index) => renderBlock(block, index))
-      ) : (
-        <p className="m-0 text-body text-fg-subtle">No description yet.</p>
-      )}
+      {content}
     </section>
   );
 }

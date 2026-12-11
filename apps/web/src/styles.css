@@ -8,6 +8,7 @@
 @import "./features/files/file-peek.css";
 @import "./features/files/file-pane.css";
 @import "./features/files/files-actions.css";
+@import "./features/tasks/task-collab-editor.css";
 
 /* Element-level global styles live in Tailwind's base layer (after preflight) so component utilities can override them;
    when unlayered, rules like `p { color }` override component color utilities (SIGO-145). */

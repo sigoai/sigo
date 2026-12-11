@@ -145,7 +145,20 @@ describe("NewTaskDialog", () => {
     );
 
     await user.type(screen.getByRole("textbox", { name: "Title" }), "Saved draft title");
-    await user.type(screen.getByRole("textbox", { name: "Description" }), "- [[ ] Verify checkout");
+    const descEditor = screen.getByRole("textbox", { name: "Description" });
+    fireEvent.paste(descEditor, {
+      clipboardData: {
+        files: [],
+        items: [],
+        getData: (type: string) => (type === "text/plain" ? "Verify checkout on Safari" : ""),
+      },
+    });
+
+    await waitFor(() => {
+      expect(readNewTaskDraft(origin, WORKSPACE.id)?.description).toContain(
+        "Verify checkout on Safari",
+      );
+    });
 
     // Close and reopen dialog.
     rerender(
@@ -173,9 +186,11 @@ describe("NewTaskDialog", () => {
 
     expect(screen.getByText("Draft restored")).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Saved draft title");
-    expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
-      "- [ ] Verify checkout",
-    );
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Description" })).toHaveTextContent(
+        "Verify checkout on Safari",
+      );
+    });
 
     await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.queryByText("Draft restored")).toBeNull();

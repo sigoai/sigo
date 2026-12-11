@@ -1,6 +1,7 @@
 import { accountSessionCleanup } from "@sigo/accounts/headless";
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
+import { clearAllCollabStorage, clearWorkspaceCollabStorage } from "@sigo/collab/client";
 import {
   createAccessLifecycle,
   createAccessScopeCoordinator,
@@ -86,6 +87,7 @@ async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<vo
     }
   }
   await Promise.allSettled([
+    clearAllCollabStorage(),
     ...trackedIds.map((workspaceId) =>
       deleteWorkspaceSyncReplica({ serviceOrigin: scope.origin, workspaceId }),
     ),
@@ -95,13 +97,16 @@ async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<vo
   ]);
 }
 
-/** Erases one Workspace's local Task IndexedDB replica and unsent New Task draft on removal or departure. */
+/** Erases one Workspace's local Task IndexedDB replica, Yjs docs, and unsent New Task draft on removal or departure. */
 export async function eraseWorkspaceTaskStorage(
   serviceOrigin: string,
   workspaceId: string,
 ): Promise<void> {
   clearNewTaskDraft(serviceOrigin, workspaceId);
-  await deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId });
+  await Promise.allSettled([
+    deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId }),
+    clearWorkspaceCollabStorage(workspaceId),
+  ]);
 }
 
 export const webAccess = createAccessScopeCoordinator((scope, affected) =>

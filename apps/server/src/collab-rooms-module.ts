@@ -1,4 +1,4 @@
-import { formatCollabRoomObjectName } from "@sigo/collab/schema";
+import { formatCollabRoomObjectName, workspaceAttachmentR2Prefix } from "@sigo/collab/schema";
 import {
   COLLAB_REVISIONS_MIGRATIONS,
   CollabRevisionStore,
@@ -128,6 +128,21 @@ export function createCollabRoomsWorkspaceModule(deps: {
         );
         const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
         await revisions.purgeAllRevisions();
+        if (cloudStorage) {
+          const prefix = workspaceAttachmentR2Prefix(ctx.workspaceId);
+          let cursor: string | undefined;
+          for (;;) {
+            const listed = await cloudStorage.list({
+              prefix,
+              ...(cursor !== undefined && { cursor }),
+            });
+            if (listed.objects.length > 0) {
+              await cloudStorage.delete(listed.objects.map((object) => object.key));
+            }
+            if (!listed.truncated || !listed.cursor) break;
+            cursor = listed.cursor;
+          }
+        }
       },
     },
   };

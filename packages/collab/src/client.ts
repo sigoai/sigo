@@ -1,5 +1,15 @@
-import type { JSONContent } from "@tiptap/core";
-import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
+import type { AnyExtension, JSONContent } from "@tiptap/core";
+import { Collaboration } from "@tiptap/extension-collaboration";
+import {
+  CollaborationCaret,
+  type CollaborationCaretOptions,
+} from "@tiptap/extension-collaboration-caret";
+import type { DecorationAttrs } from "@tiptap/pm/view";
+import {
+  prosemirrorJSONToYXmlFragment,
+  ySyncPluginKey,
+  yXmlFragmentToProsemirrorJSON,
+} from "@tiptap/y-tiptap";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
@@ -11,6 +21,7 @@ import {
   clearWorkspaceCollabStorage,
   deleteCollabDocumentStorage,
   getDefaultCollabPersistence,
+  hasLocalCollabDocument,
   type CollabPersistencePort,
 } from "./client-persistence.ts";
 import {
@@ -22,6 +33,7 @@ import {
   collabWireMessageSchema,
   getCollabProseMirrorSchema,
   markdownToProseMirrorJson,
+  markdownToYjsState,
   proseMirrorJsonToMarkdown,
   type CollabErrorCode,
   type CollabRevisionDetail,
@@ -40,6 +52,7 @@ export {
   clearWorkspaceCollabStorage,
   createIndexedDbCollabPersistence,
   deleteCollabDocumentStorage,
+  hasLocalCollabDocument,
   type CollabPersistencePort,
 } from "./client-persistence.ts";
 
@@ -197,7 +210,13 @@ function defaultConnectWebSocket(
           return ws.readyState;
         },
         send(data) {
-          ws.send(data);
+          if (typeof data === "string" || data instanceof ArrayBuffer) {
+            ws.send(data);
+            return;
+          }
+          const copy = new Uint8Array(data.byteLength);
+          copy.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+          ws.send(copy);
         },
         close(code, reason) {
           ws.close(code, reason);
@@ -264,6 +283,10 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
 
   const doc = new Y.Doc();
   const fragment = doc.getXmlFragment(field);
+  const clientSessionId =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : String(doc.clientID);
   const awareness = new awarenessProtocol.Awareness(doc);
   clearInterval(
     (awareness as unknown as { _checkInterval?: ReturnType<typeof setInterval> })._checkInterval,
@@ -271,7 +294,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
 
   // Track only local edits (never remote sync updates or IndexedDB hydration).
   const undoManager = new Y.UndoManager(fragment, {
-    trackedOrigins: new Set([LOCAL_ORIGIN, null]),
+    trackedOrigins: new Set([LOCAL_ORIGIN, ySyncPluginKey, null]),
   });
 
   if (options.user) {
@@ -446,7 +469,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
         return;
       }
 
-      const wsUrl = `${toWebSocketOrigin(options.serviceOrigin)}${collabRoomPath(options.workspaceId, options.roomId)}`;
+      const wsUrl = `${toWebSocketOrigin(options.serviceOrigin)}${collabRoomPath(options.workspaceId, options.roomId)}?client=${encodeURIComponent(clientSessionId)}`;
       const ws = await connectWebSocket(wsUrl, [COLLAB_ROOM_PROTOCOL, token], {
         Authorization: `Bearer ${token}`,
       });
@@ -825,4 +848,112 @@ export async function restoreCollabRevision(
     throw new Error(`Failed to restore revision (${String(response.status)}).`);
   }
   return restoreRevisionResponseSchema.parse(await response.json());
+}
+
+export interface CollabBindingExtensionsOptions {
+  readonly session: CollabDocumentSession;
+  readonly field?: string | undefined;
+  readonly user?: CollabAwarenessUser | undefined;
+  readonly renderCaret?: CollaborationCaretOptions["render"] | undefined;
+  readonly renderSelection?: ((user: Record<string, unknown>) => DecorationAttrs) | undefined;
+}
+
+interface MinimalDomElement {
+  className: string;
+  textContent: string | null;
+  readonly style: { setProperty(name: string, value: string): void };
+  setAttribute(name: string, value: string): void;
+  appendChild(child: MinimalDomElement): void;
+}
+
+interface MinimalDomDocument {
+  createElement(tag: string): MinimalDomElement;
+}
+
+function defaultRenderCaret(
+  user: Record<string, unknown>,
+): ReturnType<CollaborationCaretOptions["render"]> {
+  const doc = Reflect.get(globalThis, "document") as MinimalDomDocument;
+  const name = typeof user["name"] === "string" ? user["name"].trim() : "";
+  const color =
+    typeof user["color"] === "string" && user["color"].trim().length > 0
+      ? user["color"]
+      : "var(--label-violet)";
+
+  const cursor = doc.createElement("span");
+  cursor.className = "sigo-collab-caret";
+  cursor.style.setProperty("--collab-caret-color", color);
+  if (name.length > 0) {
+    cursor.setAttribute("role", "img");
+    cursor.setAttribute("aria-label", `${name} is editing here`);
+    const label = doc.createElement("span");
+    label.className = "sigo-collab-caret-label";
+    label.setAttribute("aria-hidden", "true");
+    label.textContent = name;
+    cursor.appendChild(label);
+  }
+  return cursor as unknown as ReturnType<CollaborationCaretOptions["render"]>;
+}
+
+function defaultRenderSelection(user: Record<string, unknown>): DecorationAttrs {
+  const color =
+    typeof user["color"] === "string" && user["color"].trim().length > 0
+      ? user["color"]
+      : "var(--label-violet)";
+  return {
+    nodeName: "span",
+    class: "sigo-collab-selection",
+    style: `--collab-caret-color: ${color}`,
+  };
+}
+
+/**
+ * Builds the Tiptap `Collaboration` + `CollaborationCaret` extensions bound to a live
+ * `CollabDocumentSession` while keeping all Yjs / `@tiptap/y-tiptap` imports quarantined inside `@sigo/collab`.
+ */
+export function createCollabBindingExtensions(
+  options: CollabBindingExtensionsOptions,
+): AnyExtension[] {
+  const field = options.field ?? COLLAB_XML_FRAGMENT_NAME;
+  const caretUser = options.user
+    ? {
+        name: options.user.name,
+        color: options.user.color ?? "var(--label-violet)",
+        ...(options.user.accountId !== undefined && { accountId: options.user.accountId }),
+      }
+    : {};
+
+  return [
+    Collaboration.configure({
+      document: options.session.document,
+      field,
+      yUndoOptions: {
+        trackedOrigins: [ySyncPluginKey, LOCAL_ORIGIN, null],
+      },
+    }),
+    CollaborationCaret.configure({
+      provider: options.session.caretProvider,
+      user: caretUser,
+      render: options.renderCaret ?? defaultRenderCaret,
+      selectionRender: options.renderSelection ?? defaultRenderSelection,
+    }),
+  ];
+}
+
+/**
+ * Creates a client-owned Yjs document from markdown and persists it into IndexedDB for a newly
+ * created Task (online or offline, ADR-0060). Never used to overwrite existing remote rooms.
+ */
+export async function persistLocalCollabMarkdown(
+  workspaceId: string,
+  roomId: string,
+  markdown: string,
+  persistence: CollabPersistencePort = getDefaultCollabPersistence(),
+): Promise<boolean> {
+  if (markdown.trim().length === 0) return false;
+  const existing = await hasLocalCollabDocument(workspaceId, roomId, persistence);
+  if (existing) return true;
+  const state = markdownToYjsState(markdown);
+  await persistence.save(workspaceId, roomId, state);
+  return true;
 }

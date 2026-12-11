@@ -77,6 +77,8 @@ export interface TaskDetailViewProps {
   readonly renderHistoryPanel?:
     | ((props: { readonly task: TaskRow; readonly onClose: () => void }) => ReactNode)
     | undefined;
+  /** Optional callback fired when Description history opens or closes. */
+  readonly onHistoryOpenChange?: ((open: boolean) => void) | undefined;
 }
 
 function formatTaskRef(task: TaskRow, workspaceKey: string): string {
@@ -125,6 +127,7 @@ export function TaskDetailView({
   initialMenuOpen = false,
   renderDescription,
   renderHistoryPanel,
+  onHistoryOpenChange,
 }: TaskDetailViewProps) {
   const {
     workspace,
@@ -180,6 +183,11 @@ export function TaskDetailView({
       copyAbortRef.current = null;
     };
   }, [task.id]);
+
+  function updateHistoryOpen(nextOpen: boolean) {
+    setHistoryOpen(nextOpen);
+    onHistoryOpenChange?.(nextOpen);
+  }
 
   const now = fixedNow ?? clockNow;
   const statusById = new Map<string, TaskStatusRow>();
@@ -462,7 +470,7 @@ export function TaskDetailView({
             </DropdownMenuItem>
             {(renderHistoryPanel !== undefined || canMutate) && <DropdownMenuSeparator />}
             {renderHistoryPanel !== undefined && (
-              <DropdownMenuItem onSelect={() => setHistoryOpen((open) => !open)}>
+              <DropdownMenuItem onSelect={() => updateHistoryOpen(!historyOpen)}>
                 <span>{historyOpen ? "Hide description history" : "Show description history"}</span>
               </DropdownMenuItem>
             )}
@@ -530,7 +538,7 @@ export function TaskDetailView({
                 task,
                 readOnly: !canMutate,
                 historyOpen,
-                onCloseHistory: () => setHistoryOpen(false),
+                onCloseHistory: () => updateHistoryOpen(false),
               })
             ) : (
               <TaskDescriptionSection task={task} readOnly={!canMutate} />
@@ -558,7 +566,7 @@ export function TaskDetailView({
           (historyOpen && renderHistoryPanel ? (
             renderHistoryPanel({
               task,
-              onClose: () => setHistoryOpen(false),
+              onClose: () => updateHistoryOpen(false),
             })
           ) : (
             <TaskDetailPropertiesSidebar {...propertiesProps} />

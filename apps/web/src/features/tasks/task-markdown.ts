@@ -11,7 +11,8 @@ export type MarkdownBlock =
   | { readonly kind: "unordered-list"; readonly items: readonly string[] }
   | { readonly kind: "ordered-list"; readonly items: readonly string[] }
   | { readonly kind: "blockquote"; readonly text: string }
-  | { readonly kind: "code"; readonly language: string; readonly code: string };
+  | { readonly kind: "code"; readonly language: string; readonly code: string }
+  | { readonly kind: "image"; readonly alt: string; readonly src: string };
 
 export type InlineMarkdownToken =
   | { readonly kind: "text"; readonly text: string }
@@ -26,6 +27,7 @@ const UNORDERED_RE = /^[-*]\s+(.+)$/;
 const ORDERED_RE = /^\d+\.\s+(.+)$/;
 const BLOCKQUOTE_RE = /^>\s?(.*)$/;
 const FENCE_RE = /^```([A-Za-z0-9_-]*)\s*$/;
+const IMAGE_LINE_RE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
 
 function isSafeLinkHref(rawHref: string): boolean {
   try {
@@ -128,6 +130,17 @@ export function parseMarkdownBlocks(markdown: string): readonly MarkdownBlock[] 
       continue;
     }
 
+    const imageMatch = IMAGE_LINE_RE.exec(trimmed);
+    if (imageMatch) {
+      blocks.push({
+        kind: "image",
+        alt: imageMatch[1] ?? "",
+        src: imageMatch[2] ?? "",
+      });
+      i += 1;
+      continue;
+    }
+
     if (CHECKLIST_RE.test(trimmed)) {
       const items: { readonly checked: boolean; readonly text: string }[] = [];
       while (i < lines.length) {
@@ -188,7 +201,8 @@ export function parseMarkdownBlocks(markdown: string): readonly MarkdownBlock[] 
         CHECKLIST_RE.test(cur) ||
         UNORDERED_RE.test(cur) ||
         ORDERED_RE.test(cur) ||
-        BLOCKQUOTE_RE.test(cur)
+        BLOCKQUOTE_RE.test(cur) ||
+        IMAGE_LINE_RE.test(cur)
       ) {
         break;
       }

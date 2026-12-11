@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { NewTaskDialog } from "./new-task-dialog.tsx";
 import { TaskDeletedView } from "./task-deleted-view.tsx";
-import { TaskDetailView } from "./task-detail-view.tsx";
+import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
 import { TaskListView } from "./task-list-view.tsx";
 import {
   useOptionalWorkspaceTasksSession,
@@ -141,6 +141,8 @@ function WorkspaceTasksCardLoaded({
     createTask,
     restoreTask,
     resolveTaskIdentifier,
+    getAuthToken,
+    queueNewTaskCollabSync,
   } = useWorkspaceTasksSession();
   const statuses = useWorkspaceTaskStatuses(session);
   const tasks = useWorkspaceTasks(session);
@@ -275,7 +277,7 @@ function WorkspaceTasksCardLoaded({
     <>
       {selectedTaskKey ? (
         selectedTask ? (
-          <TaskDetailView task={selectedTask} onCloseTask={onCloseTask} />
+          <TaskDetailCollabShell task={selectedTask} onCloseTask={onCloseTask} />
         ) : activeResolution.kind === "deleted" ? (
           <TaskDeletedView
             workspaceName={workspace.name}
@@ -356,15 +358,21 @@ function WorkspaceTasksCardLoaded({
           serviceOrigin={serviceOrigin}
           statuses={statuses.items}
           members={members}
+          getToken={getAuthToken}
           initialTitle={newTaskInitialTitle}
           onCreate={(payload) => {
-            createTask({
+            // ADR-0060: never send descriptionMarkdown to WorkspaceStore on client create;
+            // persist initial Yjs doc locally in IndexedDB and sync to CollabRoom once confirmed/online.
+            const handle = createTask({
               title: payload.title,
               statusId: payload.statusId,
               priority: payload.priority,
               ownerId: payload.ownerId,
               dueDate: payload.dueDate,
             });
+            if (payload.description.trim().length > 0) {
+              void queueNewTaskCollabSync(handle.id, payload.description, handle.confirmed);
+            }
           }}
         />
       )}

@@ -4700,8 +4700,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, read-only markdown Description (collaborative editor in SIGO-655), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Copy branch name, Cancel Task, Delete Task). Post-v1 sections (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Copy branch name, Show description history, Cancel Task, Delete Task). Post-v1 sections (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -4726,8 +4726,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, read-only markdown Description (collaborative editor in SIGO-655), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Copy branch name, Cancel Task, Delete Task). Post-v1 sections (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Copy branch name, Show description history, Cancel Task, Delete Task). Post-v1 sections (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -4735,7 +4735,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "deleted|co-editing|owner-cleared|guest|history|slash|uploading",
+        "state": "deleted|owner-cleared|guest",
         "platform": "desktop",
         "width": "wide"
       },
@@ -4755,23 +4755,39 @@
           "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
           "ticket": "SIGO-647"
-        },
-        {
-          "state": {
-            "state": "co-editing|history|slash|uploading",
-            "platform": "desktop",
-            "width": "wide"
-          },
-          "what": "Real-time Yjs co-editing carets, Description history panel, `/` slash block insert menu, and pasted image uploads are not yet mounted in SIGO-654; TaskDetailView exposes renderDescription and renderHistoryPanel seams for them.",
-          "reason": "SIGO-654 delivers read-only markdown Description while SIGO-655 delivers the Tiptap 3 + Yjs collaborative editor, history panel, slash menu, and image uploads.",
-          "ticket": "SIGO-655"
         }
       ]
     },
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "deleted|co-editing|owner-cleared|guest|history|slash|uploading",
+        "state": "co-editing|history|slash|uploading",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "state": "co-editing|history|slash|uploading",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections on the surrounding detail frame are omitted.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
+          "ticket": "SIGO-647"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "deleted|owner-cleared|guest",
         "platform": "web",
         "width": "wide"
       },
@@ -4791,16 +4807,32 @@
           "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
           "ticket": "SIGO-647"
-        },
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "co-editing|history|slash|uploading",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
+      "status": "implemented",
+      "exceptions": [
         {
           "state": {
             "state": "co-editing|history|slash|uploading",
             "platform": "web",
             "width": "wide"
           },
-          "what": "Real-time Yjs co-editing carets, Description history panel, `/` slash block insert menu, and pasted image uploads are not yet mounted in SIGO-654; TaskDetailView exposes renderDescription and renderHistoryPanel seams for them.",
-          "reason": "SIGO-654 delivers read-only markdown Description while SIGO-655 delivers the Tiptap 3 + Yjs collaborative editor, history panel, slash menu, and image uploads.",
-          "ticket": "SIGO-655"
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections on the surrounding detail frame are omitted.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
+          "ticket": "SIGO-647"
         }
       ]
     },

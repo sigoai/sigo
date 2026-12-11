@@ -165,12 +165,12 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         expect(await workbenchLayer.count()).toBeGreaterThan(0);
       }
 
-      // Description renders markdown & checklist with NO visible "Description" heading.
+      // Description renders markdown & interactive checklist with NO visible "Description" heading.
       const descRegion = page.getByRole("region", { name: "Description" });
       await expect(descRegion).toContainText(
         "The pay button on the checkout page does not respond",
       );
-      await expect(descRegion.getByRole("img", { name: "Met", exact: true })).toBeVisible();
+      await expect(descRegion.getByRole("checkbox").first()).toBeChecked();
       await expect(descRegion.getByRole("heading", { name: "Description" })).toHaveCount(0);
 
       // Capture DeskTaskDetail `planned` (wide).

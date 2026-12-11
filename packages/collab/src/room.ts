@@ -72,6 +72,7 @@ export type RestoreCollabRevisionResult =
 const collabConnectionStateSchema = z.object({
   accountId: z.string().min(1),
   role: z.enum(["owner", "member", "guest"]),
+  clientSessionId: z.string().min(1).optional(),
 });
 
 type CollabConnectionState = z.infer<typeof collabConnectionStateSchema>;
@@ -244,8 +245,17 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
       this.pendingSeedMarkdown = admission.seedMarkdown;
     }
 
+    const requestUrl = new URL(request.url);
+    const rawClientSessionId = requestUrl.searchParams.get("client")?.trim();
+    const clientSessionId =
+      rawClientSessionId && rawClientSessionId.length <= 128 ? rawClientSessionId : undefined;
+
     const handoffId = crypto.randomUUID();
-    this.pendingHandoffs.set(handoffId, { accountId, role: admission.role });
+    this.pendingHandoffs.set(handoffId, {
+      accountId,
+      role: admission.role,
+      ...(clientSessionId !== undefined && { clientSessionId }),
+    });
     const headers = new Headers(request.headers);
     headers.set(COLLAB_HANDOFF_HEADER, handoffId);
 
@@ -303,7 +313,26 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
       ...(typeof prev === "object" && prev !== null ? prev : {}),
       accountId: handoff.accountId,
       role: handoff.role,
+      ...(handoff.clientSessionId !== undefined && { clientSessionId: handoff.clientSessionId }),
     }));
+    // Close any stale half-open socket left behind when the same client session reconnected after a network drop.
+    if (handoff.clientSessionId !== undefined) {
+      for (const existing of this.getConnections()) {
+        if (existing.id === connection.id) continue;
+        const existingState = readConnectionState(existing);
+        if (
+          existingState &&
+          existingState.accountId === handoff.accountId &&
+          existingState.clientSessionId === handoff.clientSessionId
+        ) {
+          try {
+            existing.close(1000, "reconnected");
+          } catch {
+            // Ignore close errors on already-closing sockets.
+          }
+        }
+      }
+    }
     void super.onConnect(connection, ctx);
   }
 

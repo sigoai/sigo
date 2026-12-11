@@ -29,6 +29,7 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
+import { TaskRichDescriptionInput } from "./task-rich-description-input.tsx";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "./task-undo-stack.ts";
 
 // New Task capture dialog matching DeskNewTask (`blank`, `filled`, `create-more`, `draft-restored`;
@@ -59,6 +60,8 @@ export interface NewTaskDialogProps {
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
   readonly onCreate: (payload: NewTaskSubmitPayload) => void;
+  /** Optional auth token provider enabling image paste/upload inside the New Task description editor. */
+  readonly getToken?: (() => Promise<string>) | undefined;
   /** Optional initial title (e.g. from `Cmd+K` `New Task "<query>"` fallback). */
   readonly initialTitle?: string | undefined;
   /** Optional fixture overrides for Gallery / design-review rendering. */
@@ -116,6 +119,7 @@ function NewTaskDialogBody({
   statuses,
   members,
   onCreate,
+  getToken,
   initialTitle,
   initialCreateMore = false,
   initialJustCreatedTitle,
@@ -143,6 +147,7 @@ function NewTaskDialogBody({
     initialJustCreatedTitle ?? null,
   );
   const [duePickerOpen, setDuePickerOpen] = useState(false);
+  const [editorResetCounter, setEditorResetCounter] = useState(0);
 
   function updateDraft(patch: Partial<NewTaskDraft>) {
     setDraft((previous) => {
@@ -159,6 +164,7 @@ function NewTaskDialogBody({
   function handleDiscard() {
     clearNewTaskDraft(serviceOrigin, workspace.id);
     setDraft(createBlankNewTaskDraft(defaultStatusId));
+    setEditorResetCounter((n) => n + 1);
     setDraftRestored(false);
     setJustCreatedTitle(null);
     titleRef.current?.focus();
@@ -179,6 +185,7 @@ function NewTaskDialogBody({
     });
     clearNewTaskDraft(serviceOrigin, workspace.id);
     setDraftRestored(false);
+    setEditorResetCounter((n) => n + 1);
     if (createMore) {
       setJustCreatedTitle(trimmedTitle);
       setDraft(createBlankNewTaskDraft(defaultStatusId));
@@ -258,13 +265,13 @@ function NewTaskDialogBody({
           onChange={(event) => updateDraft({ title: event.target.value })}
           className="h-7 w-full border-0 bg-transparent p-0 text-title-lg font-medium text-fg outline-none placeholder:text-fg-subtle"
         />
-        <textarea
-          aria-label="Description"
-          placeholder="Add description... use - [ ] for what done looks like"
+        <TaskRichDescriptionInput
           value={draft.description}
-          onChange={(event) => updateDraft({ description: event.target.value })}
-          rows={4}
-          className="min-h-24 w-full resize-none border-0 bg-transparent p-0 text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
+          onChange={(description) => updateDraft({ description })}
+          workspaceId={workspace.id}
+          serviceOrigin={serviceOrigin}
+          getToken={getToken}
+          resetCounter={editorResetCounter}
         />
         <div role="group" aria-label="Properties" className="flex flex-wrap items-center gap-1.5">
           <TaskStatusPicker

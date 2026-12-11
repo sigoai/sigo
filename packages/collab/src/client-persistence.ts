@@ -145,6 +145,16 @@ export async function deleteCollabDocumentStorage(
   await persistence.deleteDocument(workspaceId, roomId);
 }
 
+/** Reports whether this device already holds locally persisted Yjs state for `(workspaceId, roomId)`. */
+export async function hasLocalCollabDocument(
+  workspaceId: string,
+  roomId: string,
+  persistence: CollabPersistencePort = defaultPersistence,
+): Promise<boolean> {
+  const saved = await persistence.load(workspaceId, roomId);
+  return saved !== null && saved.byteLength > 0;
+}
+
 export function getDefaultCollabPersistence(): CollabPersistencePort {
   return defaultPersistence;
 }
