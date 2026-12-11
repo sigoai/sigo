@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { BOT_API_PATHS } from "@sigo/bots/contract";
 import {
@@ -36,6 +37,23 @@ export interface RuntimeWorkerOptions {
   readonly openBotStore: NonNullable<HostDaemonOptions["openBotStore"]>;
 }
 
+/** The Runtime projection supports Bot and coding plan lifecycle; terminal byte replay stays in the supervisor. */
+async function connectProjection(
+  projection: NonNullable<CoreSessions["projection"]>,
+  signal: AbortSignal,
+): Promise<void> {
+  let retry = 500;
+  while (!signal.aborted) {
+    try {
+      await projection.ensureReady(signal);
+      return;
+    } catch {
+      await delay(retry, undefined, { signal }).catch(() => undefined);
+      retry = Math.min(retry * 2, 10_000);
+    }
+  }
+}
+
 function publishPush(current: BotRuntime) {
   sendParent({
     type: "push",
@@ -55,6 +73,8 @@ export async function runRuntimeWorker(
   let loops: readonly Promise<unknown>[] = [];
   let sessions: CoreSessions | undefined;
   let shutdown: AbortController | undefined;
+  let projectionRefresh: AbortController | undefined;
+  let projecting: Promise<void> | undefined;
   let unsubscribePush: (() => void) | undefined;
   let livePreview: Promise<LivePreviewBroker> | undefined;
   let stateTimer: NodeJS.Timeout | undefined;
@@ -95,6 +115,14 @@ export async function runRuntimeWorker(
     sendParent(state);
   }
 
+  function refreshCoreProjection() {
+    const projection = sessions?.projection;
+    if (!projection) return;
+    projectionRefresh?.abort();
+    projectionRefresh = new AbortController();
+    projecting = connectProjection(projection, projectionRefresh.signal);
+  }
+
   async function activate() {
     if (runtime) return;
     const resolveProgram = await loadProgramResolver();
@@ -129,6 +157,7 @@ export async function runRuntimeWorker(
         if (!signal.aborted) console.error("Runtime loop failed.", error);
       }),
     );
+    refreshCoreProjection();
     unsubscribePush = current.botPushSource.subscribe(() => publishPush(current));
     publishPush(current);
     publishState(current);
@@ -144,8 +173,9 @@ export async function runRuntimeWorker(
     clearInterval(stateTimer);
     unsubscribePush?.();
     shutdown?.abort();
+    projectionRefresh?.abort();
     sessions?.close();
-    await Promise.allSettled(loops);
+    await Promise.allSettled([...loops, projecting]);
     await runtime?.close();
     runtime = undefined;
     (await livePreview?.catch(() => undefined))?.close();
@@ -172,6 +202,11 @@ export async function runRuntimeWorker(
     current: BotRuntime,
   ) {
     switch (request.url) {
+      case "/core-changed":
+        projectionRefresh?.abort();
+        sessions?.reset();
+        refreshCoreProjection();
+        return send(response, 200, {});
       case "/relay-ready":
         current.routinesRuntime.onRelayReady((frame) => sendParent({ type: "relay", frame }));
         current.botSnapshots.schedulePublish();

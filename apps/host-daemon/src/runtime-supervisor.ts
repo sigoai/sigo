@@ -36,6 +36,7 @@ export interface RuntimeSupervisor {
     readonly presenceSeq: number | null;
     readonly botsPublished: number;
   }>;
+  onCoreChanged(): void;
   onRelayReady(send: (frame: string) => void): void;
   onRelayFrame(frame: string): void;
   relayPreview(request: PreviewProxyRequest): Promise<PreviewProxyResponse>;
@@ -285,6 +286,7 @@ export function createRuntimeSupervisor(
     reportQuota: (subscriptionKey, resetsAt) =>
       notifyWorker("/quota", { subscriptionKey, resetsAt }),
     publishSnapshots: async () => runtimeSnapshotReplySchema.parse(await rpc("/publish-snapshots")),
+    onCoreChanged: () => notifyWorker("/core-changed"),
     onRelayReady(send) {
       relaySend = send;
       notifyWorker("/relay-ready");

@@ -642,6 +642,7 @@ async function runHostDaemon(
   function switchCore() {
     abortCoreStreams();
     coreSessions.reset();
+    runtimeSupervisor?.onCoreChanged();
     agents.refresh();
   }
   // Local environment runtime state (SIGO-165): exposed to desktop window and local browser via Local owner API.
