@@ -41,7 +41,6 @@ import type { WorkspaceInboxHandlers } from "./inbox/inbox-workspace-rows.tsx";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
 import { useLiveActivitySync } from "./live-activity.ts";
-import { PageStack } from "./page-header/page-stack.tsx";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";

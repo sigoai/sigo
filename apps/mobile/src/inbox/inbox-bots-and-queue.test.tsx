@@ -308,7 +308,7 @@ describe("MobileQueueScreen (IOSQueue)", () => {
     );
     const header = stackItemHeader(root.container);
     expect(header).toMatchObject({ hidden: false, title: "One by one", largeTitle: false });
-    const back = barItem(header, "Back");
+    const back = barItem(header, "Back to Inbox");
     expect(back).toMatchObject({ type: "button", title: "Inbox" });
     expect(header.headerLeftBarButtonItems).toEqual([back]);
     act(() => back?.type === "button" && back.onPress());

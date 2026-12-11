@@ -17,8 +17,9 @@ import { EnvironmentError } from "./environment-api.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
-import { PageHeaderSlotProvider } from "./page-header/page-header-slot.tsx";
+import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
+import { publishInto } from "./page-header/testing.ts";
 import { terminalFontSizeStore } from "./storage/preferences-storage.ts";
 import {
   openTerminalChannel,
@@ -1381,11 +1382,11 @@ describe("TerminalObserver 断线保帧", () => {
       }),
     );
     tools.open.mockClear();
-    const published: (PageHeader | undefined)[] = [];
+    const published: (PageHeaderPatch | undefined)[] = [];
     const phone = createRoot({ textComponentTypes: ["Text"] });
     const render = (headerHidden: boolean) =>
       phone.render(
-        <PageHeaderSlotProvider value={(next) => published.push(next)}>
+        <PageHeaderSlotProvider publish={publishInto(published)}>
           <Harness
             environment={environment()}
             onAccessRequired={vi.fn()}

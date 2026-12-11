@@ -12,6 +12,7 @@ import { useState } from "react";
 import { Modal, ScrollView, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
+import { modalBackItem } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { BotDecisionCard, Callout } from "../ui/index.ts";
@@ -172,16 +173,7 @@ export function BotDecisionScreen({
       <PageStack
         header={{
           title,
-          left: [
-            {
-              kind: "button",
-              icon: "chevron-back",
-              title: backTitle,
-              accessibilityLabel: `Back to ${backTitle}`,
-              testID: "bot-decision-screen-close",
-              onPress: onClose,
-            },
-          ],
+          left: [modalBackItem(backTitle, onClose, "bot-decision-screen-close")],
           ...(openTerminal && {
             right: [
               {

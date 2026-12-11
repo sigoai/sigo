@@ -31,7 +31,7 @@ import {
 
 import { EnvironmentError } from "../environment-api.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { usePublishPageHeader } from "../page-header/page-header-slot.tsx";
+import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
@@ -445,7 +445,7 @@ export function BotChatScreen({
   );
   // Pinned native bar (IOSBotChat, decision 0125): the narrow stack declares a visible standard bar with the system
   // back button from the first frame; this page adds the Bot name (also the next page's back title) and the capsule.
-  const { hosted, barInset } = usePublishPageHeader({
+  const { hosted, barInset } = usePageHeader({
     ...(bot && { title: bot.name }),
     ...(nameCapsule && { titleView: nameCapsule }),
     scrolled,

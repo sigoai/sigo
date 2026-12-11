@@ -99,14 +99,19 @@ export interface PageHeader {
 /**
  * Leading back item for a modal hosting a single-item `PageStack` (Queue, Bot decision; orchestrator decision 2):
  * the stack has no previous page, so the system back button cannot appear. Shows a chevron plus the source root
- * title (`Inbox` / `Bots`) and keeps the screen-reader label `Back`.
+ * title (`Inbox` / `Bots`) and keeps the board's screen-reader label `Back to <source>`.
  */
-export function modalBackItem(sourceTitle: string, onPress: () => void): PageHeaderButton {
+export function modalBackItem(
+  sourceTitle: string,
+  onPress: () => void,
+  testID?: string,
+): PageHeaderButton {
   return {
     kind: "button",
     icon: "chevron-back",
     title: sourceTitle,
-    accessibilityLabel: "Back",
+    accessibilityLabel: `Back to ${sourceTitle}`,
     onPress,
+    ...(testID !== undefined && { testID }),
   };
 }

@@ -110,15 +110,21 @@ function DetailItem({
   };
   readonly onDismiss: (key: string) => void;
 }) {
-  // The page may patch the declared bar (e.g. Bot chat name capsule); the host still declares it from the first frame.
+  // The host declares the bar from the first frame; the mounted page patches it (live terminal title, Bot name
+  // capsule, `hidden` in landscape with the keyboard up) through `usePageHeader` (`page-header-slot.tsx`).
   const { header, publish } = usePageHeaderSlotHost(screen.header);
   const headerConfig = useNativeHeaderConfig(header);
   const platform = useMobilePlatform();
   const [barHeight, setBarHeight] = useState(0);
-  const barInset =
-    platform === "ios" && header !== undefined && (header.contentBehindBar ?? true) ? barHeight : 0;
+  const barVisible = header !== undefined && header.hidden !== true;
+  const contentBehindBar = header?.contentBehindBar ?? true;
+  // iOS content behind a translucent bar scrolls under it, so pages offset scroll-to-row targets by its height.
+  const barInset = platform === "ios" && barVisible && contentBehindBar ? barHeight : 0;
+  // Content laid out below an opaque bar sits `barHeight` down the screen, but KeyboardAvoidingView measures its
+  // frame relative to its parent, so it needs the bar height as offset to avoid the keyboard fully.
+  const keyboardOffset = barVisible && !contentBehindBar ? barHeight : 0;
   // With a visible native bar the header (and the library SafeAreaView on iOS 26+) owns the top inset.
-  const contentInsetStyle = header === undefined ? insetStyle : { ...insetStyle, paddingTop: 0 };
+  const contentInsetStyle = barVisible ? { ...insetStyle, paddingTop: 0 } : insetStyle;
   return (
     <ScreenStackItem
       screenId={screen.key}
@@ -137,7 +143,11 @@ function DetailItem({
       onHeaderHeightChange={(event) => setBarHeight(event.nativeEvent.headerHeight)}
     >
       <View style={[styles.fill, canvasStyle, contentInsetStyle]}>
-        <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={styles.fill}
+          keyboardVerticalOffset={keyboardOffset}
+        >
           <PageHeaderSlotProvider
             publish={header === undefined ? undefined : publish}
             barInset={barInset}
