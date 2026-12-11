@@ -43,11 +43,11 @@ A workbench opened directly against the local environment on the same computerâ€
 _Avoid_: Local web, Companion page, localhost page
 
 **Host daemon**:
-The one long-running Sigo service on an environment, supervised by the operating system rather than by any app, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer. Quitting or updating the desktop app never stops it; user-facing copy describes its state as the computer's state (`This computer is online`) and never names the daemon.
+The one long-running Sigo service on an environment, supervised by the operating system, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer ([ADR-0062](./docs/adr/0062-os-managed-host-daemon.md)). Quitting or updating Desktop leaves it running. UI copy describes the Computer's state (`This computer is online`). CLI operations commands such as `sigo daemon ...` and `sigo doctor` may use the word daemon.
 _Avoid_: Companion, sigod, background service, agent (in this sense)
 
 **Sigo CLI**:
-The `sigo` command, an account-wide client for people and coding agents that reaches every computer on the account and its Workspaces, and also installs and manages this computer's Host daemon. It never replaces `hc`, which stays the single-core terminal primitive.
+The `sigo` command, an account-wide client for people and coding agents that reaches the account's Computers and Workspaces and installs and manages the local Host daemon ([ADR-0063](./docs/adr/0063-sigo-cli.md)). `hc` remains the single-core terminal primitive.
 _Avoid_: Companion CLI, sigo client
 
 **Local owner**:
@@ -55,7 +55,7 @@ The identity of a local workbench user on the host environment, proven by local 
 _Avoid_: Local device, admin, owner device
 
 **Agent context**:
-A Sigo CLI call whose process ancestry includes a coding agent (such as Claude Code or Codex) running in a `herdr-core` terminal, as opposed to a call a person typed, even in that same terminal. An agent context may read freely, but a write that reaches another computer, a deletion, or a device approval waits as a Request in the Inbox until a person approves it on any client.
+A Sigo CLI call whose process ancestry includes a coding agent (such as Claude Code or Codex) running in a `herdr-core` terminal ([ADR-0063](./docs/adr/0063-sigo-cli.md)). This includes commands a person invokes from within the coding agent. Authorized reads proceed, while a cross-Computer write, deletion, or device approval waits as a Request in the Inbox until a person approves it on any client.
 _Avoid_: Agent mode, sandbox, untrusted caller
 
 **New-device approval**:

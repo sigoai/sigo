@@ -1,0 +1,48 @@
+---
+status: accepted
+---
+
+# OS-Managed Host Daemon and Resumable Worker Upgrades
+
+Desktop currently runs the Environment service in an Electron utility process. Quitting or updating Desktop disconnects remote clients and interrupts Bots and routines on that Computer. A single process also couples failures and deployments across unrelated Environment capabilities. [ADR-0063](./0063-sigo-cli.md) defines the client and operations commands for the replacement.
+
+## Process and lifetime
+
+- **herdr-core** still owns PTYs, terminal lifecycle, and the core socket. Sigo connects to core through its existing interfaces and preserves the core selection and ownership rules from [ADR-0006](./0006-desktop-hosted-companion.md).
+- **Host daemon supervisor** owns the Environment instance lock, the listening endpoint, worker startup and restart, version selection, health checks, and rollback. It stays resident across worker upgrades. The lock allows one supervisor per state directory.
+- **Workers** isolate Access and Relay, terminal and related streams, runtime (Bots, routines, connectors, and model access), and the Workspace replica. Each worker can fail and restart independently. The Access worker remains the authority for device trust and sessions. One worker at a time owns each mutable store and the active Relay registration.
+- **Desktop, Web, mobile, and the Sigo CLI** are clients of the same Environment service. This retains the single service and Local owner / Trusted device split from [ADR-0014](./0014-one-environment-service-per-computer.md). Desktop keeps window and other native shell duties. **Quit Sigo** closes Desktop, and **Go offline** stops the Host daemon. Desktop updates coordinate hiding and restoring the windows, selected tab, and layout under [ADR-0051](./0051-desktop-auto-update.md) while the daemon and core stay online.
+
+macOS runs the supervisor as a LaunchAgent. Linux uses a `systemd --user` unit, with linger where service availability must outlast sign-out. Cloud environments run the same binary under systemd. v1 supports macOS and Linux on arm64 and x64. **The v1 Host daemon does not support Windows.**
+
+Service registration includes the Service identity and a hash of the canonical state directory in its identifier. Separate state directories can therefore run independently, including development, staging, and production. Desktop and the CLI can install and connect to the same service. `sigo daemon run` runs in the foreground without registering anything and is the entry point for development, CI, and end-to-end tests. LaunchAgent binaries must already be signed before Desktop switches to OS-hosted operation (SIGO-711).
+
+## Protocol and connection ownership
+
+All four clients share versioned oRPC contracts with Zod v4 validation at context contract entry points. Native local connections use WebSocket over a Unix-domain socket with mode `0600`. Connecting to this socket conveys Local owner authority. A local browser uses a loopback gateway that authenticates the local browser session before forwarding. Remote Web and mobile use the Relay and the existing Access authorization flow. Desktop uses the same contract as Web through its local connection.
+
+Both peers exchange `protocolVersion`, `appVersion`, and `features` in `hello`. They select their highest common protocol version and gate optional capabilities with features. An incompatible peer receives an explicit update instruction. There is no legacy protocol fallback. All streaming channels carry sequence numbers or offsets.
+
+## Runtime store and worker upgrade
+
+The supervisor selects executables from immutable version directories in a user-owned runtime store. Desktop's installer, Homebrew, and the standalone installer install a shim that resolves `current` in that store. `sigo update` is the single writer, including when an installer bootstraps the store. It verifies a signed release before staging it or changing `current`. If a local CLI finds an older daemon, it can trigger a hot upgrade. An incompatible remote daemon reports its version and how to request a remote update. Replacing Desktop cannot overwrite an executable in use by the daemon.
+
+For a daemon upgrade, the supervisor starts the candidate workers while the old generation remains active. Candidates initialize and pass health checks without taking active writer or Relay ownership. At cutover the supervisor drains in-flight writes and transfers the exclusive writer and Relay roles before directing new connections to the candidate. The old workers drain their remaining connections. The previous runtime and the ability to route back to it are retained until activation succeeds. Failed health checks or activation preserve or restore the old version and record the rollback. Store migrations must preserve a viable rollback path during this window.
+
+### Terminal stream handoff
+
+The Host daemon owns terminal byte sequence numbers and bounded, per-stream resume ring buffers. `herdr-core` has no byte-offset resume API and requires no change. The stream worker serves clients from this state. For hot upgrades, the supervisor retains the bounded buffer, cursor, and live core output subscription across stream worker generations. The stable reader assigns each chunk its sequence once and continues appending during cutover. The new stream worker subscribes at the recorded cursor and uses the same buffer for replay and live output, so switching workers creates neither a second reader nor a gap between replay and live delivery. The old worker drains or closes its client streams after new routing takes effect. Terminal bytes stay in local memory.
+
+Clients reconnect to the same logical stream with their last applied cursor, consume only later output, and keep their last rendered frame visible. If the cursor is outside the retained window or the stream has a new identity after a full daemon restart, the daemon returns a snapshot with a new cursor and the client applies later bytes once. During reconnect, clients queue input with bounded size and age and flush it in order when control is valid again. The client reports when a queue limit, expiry, or loss of control prevents delivery.
+
+A worker switch may rebuild WebSocket connections. Acceptance requires recovery before the two-second reconnect grace period expires, with no reconnect notice and no missing or duplicate stream output. Verify the switch under terminal output and input, verify rollback with an unhealthy candidate, and verify that a runtime worker crash leaves terminal and Relay activity intact (SIGO-686 and SIGO-692).
+
+## Desktop migration
+
+Convert the legacy Desktop-hosted service on the first upgrade. Import trusted-device state and the connector vault once, including the identity and vault key material required to preserve existing trust and decrypt credentials. Rebuild other local data. Stage and validate the import before marking it complete. Retries reuse the completed result or restart an incomplete import without duplicating records. Switch the Desktop client to the OS service only after successful import, with a single active owner for the Environment and Relay connection during takeover. Leave the legacy data available if the import fails.
+
+This supersedes [ADR-0006](./0006-desktop-hosted-companion.md) for process hosting, background lifetime, and the foreground CLI entry point. It also supersedes [ADR-0014](./0014-one-environment-service-per-computer.md) for Desktop process lifecycle ownership and the local transport implementation. Context ownership and Access boundaries remain as documented there.
+
+## Platform verification (SIGO-710)
+
+SIGO-710 determines the supported listener handoff on macOS and Linux and the macOS LaunchAgent registration method (direct plist or `SMAppService`). The handoff must keep new connections reachable during cutover. The registration decision must account for signing, background item prompts, the name shown in System Settings, and standalone CLI installation.
