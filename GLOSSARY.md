@@ -92,6 +92,10 @@ Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `C
 **Workbench scene**:
 The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
 
+**Scratch terminal**:
+The single kept-alive shell of a Files root that is summoned over the workbench and hidden again without changing the layout, shared by every trusted device of its environment. It is not a pane and stays out of Inbox and terminal lists until opened as a pane, when it becomes an ordinary terminal. User-facing UI calls it **Scratch**.
+_Avoid_: Quick terminal, Terminal panel, Popup terminal, Temp terminal
+
 **Space repository**:
 The Git repository containing a space's first terminal with a readable working directory (falling back to the space's initial folder), identified by target core and Git common directory. A space is not permanently bound to a repository; its repository follows the terminal's working directory.
 

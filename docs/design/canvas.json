@@ -796,6 +796,15 @@
       "w": 390,
       "h": 844,
       "title": "iOS · Join a Space"
+    },
+    "ScratchTerminal.dc.html": {
+      "x": 62000,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Scratch terminal",
+      "expand": "fill",
+      "is_interactive": true
     }
   },
   "createdOnFiles": {
@@ -978,19 +987,9 @@
     "FilePeek.dc.html",
     "FilePeekWide.dc.html",
     "TerminalPeek.dc.html",
-    "DeskPlans.dc.html",
-    "LimitNotice.dc.html",
-    "DeskCheckout.dc.html",
-    "DeskModels.dc.html",
-    "ModelNeededCard.dc.html",
-    "DeskDowngrade.dc.html",
-    "PlanBanner.dc.html",
-    "DeskSpaceTransfer.dc.html",
-    "IOSPaywall.dc.html",
-    "DeskAccessTokens.dc.html",
-    "WebSpaceJoin.dc.html",
     "DeskInboxSpaceItems.dc.html",
-    "IOSSpaceJoin.dc.html"
+    "IOSSpaceJoin.dc.html",
+    "ScratchTerminal.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"
