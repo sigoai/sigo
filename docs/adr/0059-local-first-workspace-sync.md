@@ -1,0 +1,48 @@
+---
+status: accepted
+---
+
+# Local-First Workspace Content in One Durable Object per Workspace
+
+Date: 2026-12-11. Decided by the owner. Applies to Tasks first; Projects, Documents, and Designs live in the same store and sync over the same channel. Revises [ADR-0003](./0003-drizzle-on-d1.md) for Workspace content.
+
+Task lists, filters, grouping, Kanban, and keyboard actions must respond with zero network latency and open with content already on screen, so each client keeps a local replica of a Workspace's content and queries it locally. Workspace content grows without bound (Tasks, events, Document and description revisions), while one D1 database is capped at 10 GB and serializes every write from every Workspace. So each Workspace's content lives in its own SQLite-backed Durable Object, `WorkspaceStore`, which is the single writer, the change log, and the WebSocket hub for that Workspace. D1 keeps the control plane only. Large bodies go to R2.
+
+## Split of data
+
+- **D1 (control plane, one database per deployment)**: Accounts, the Workspace registry (id, name, key, Owner, deleted state), key aliases, memberships and roles, invitations, invite links, access requests, ownership transfers, and plan counts. Workspace content never goes here.
+- **`WorkspaceStore` Durable Object (one per Workspace, in `sigo-relay`)**: Tasks, statuses, Task events, description revisions, and later labels, comments, Projects, Documents, and Designs; the per-Workspace `seq`, the Task number counter, the change log, and the idempotency record of applied mutations. It keeps a roster of members and roles pushed from D1.
+- **R2 (`sigo-cloud`)**: attachments and any revision body above a size threshold, under `workspaces/<id>/`.
+- **Client (IndexedDB)**: one replica per Workspace with its `seq` cursor and an outbox of unsent mutations.
+
+## Sync protocol
+
+- A client opens one hibernating WebSocket to each Workspace's `WorkspaceStore` through Relay ([ADR-0040](./0040-separate-api-and-relay-origins.md)). On connect it sends its `seq`; the object replies with the changes since then, or with a full snapshot (streamed) when the cursor is older than the retained window.
+- Mutations travel on the same socket as oRPC calls (contract-first per [ADR-0044](./0044-contract-first-orpc-for-workspace-apis.md), over oRPC's WebSocket hibernation adapter), each with a client-generated `mutationId`. The object applies a mutation in one SQLite transaction (content row, event, change log entry, `seq` + 1), acknowledges it with its `seq`, and broadcasts the change to every other socket. An HTTP route to the same handler serves clients without a socket.
+- Writes apply to the local replica first, enter a persisted outbox, and replay in order after reconnecting, so writes work offline. A replayed write the object rejects (access revoked, Task deleted) is reverted locally and reported in an undoable toast. Replays are idempotent by `mutationId`.
+- The replica holds every non-deleted Task row of the Workspace, descriptions and closed Tasks included. Description revisions and the Task timeline are fetched on demand and cached.
+
+## Membership and authority
+
+- D1 stays the authority for membership. Every membership or role change commits in D1 and then updates the object's roster before the API responds; a removal also closes the removed person's sockets, and their client deletes its replica of that Workspace.
+- The object checks the roster on every mutation: Guests read only, non-members are refused, and the socket handshake verifies the Account session.
+- Deleting a Workspace marks it in D1 and tells the object; the object refuses connections, and an alarm purges its storage with `deleteAll()` after 7 days unless the Workspace is restored.
+
+## Conflict policy
+
+- Scalar Task properties (title, status, priority, owner, due date, and later ones) are last-writer-wins per field, in the object's apply order. They do not carry the whole-row `version` check from [ADR-0045](./0045-workspace-identity-key-aliases-and-membership.md).
+- Rich text bodies (the Task description, later Documents and Project briefs) are not synced here. They are Yjs documents served by `CollabRoom` objects ([ADR-0060](./0060-yjs-collaborative-rich-text-in-room-objects.md)), which write a markdown snapshot back to this object.
+
+## Considered Options
+
+- **One shared D1 database with a change log and a notify-only Durable Object.** Rejected: one database caps every Workspace's content together at 10 GB, serializes all writes across Workspaces, and needs a second hop to notify clients.
+- **One D1 database per Workspace.** Rejected: Workers cannot bind databases created at runtime, so every query would go through the REST API.
+- **Postgres through Hyperdrive with a Postgres sync engine (Zero, ElectricSQL).** Rejected: adds an external database and breaks one-click self-hosting on a single Cloudflare account ([ADR-0002](./0002-accounts-and-relay-replace-invites.md)).
+- **Server-authoritative reads with optimistic mutations.** Rejected: every filter and view switch waits on the network, and nothing works offline.
+
+## Consequences
+
+- A Workspace is limited to one object's storage (10 GB) and write throughput, which is far above any single team's Task and Document volume; Workspaces scale out independently.
+- There is no server-side query across Workspaces. A cross-Workspace view (such as Tasks in `Inbox`) is computed on the client from its replicas, or each object pushes per-person summaries to D1.
+- Each object migrates its own schema on first access after a deploy, inside `blockConcurrencyWhile`; migrations must be forward-only and fast. Point-in-time recovery uses Durable Object SQLite's built-in 30-day restore.
+- Analytics and admin views read exported events, never live object storage.

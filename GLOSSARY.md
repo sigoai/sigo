@@ -258,6 +258,18 @@ _Avoid_: Promote to Owner, hand-off
 A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (a `- [ ]` checklist in it is the acceptance checklist), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), optional parent Task and sub-tasks, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Workspace Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-workspace-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
 
+**Task owner**:
+The Workspace member with the `Owner` or `Member` role who answers for a Task; Guests are never Task owners. A Task without one is unassigned. When the Task owner leaves the Workspace, the Task becomes unassigned.
+_Avoid_: Assignee
+
+**Description revision**:
+One saved version of a Task's description, attributed to its author, listed in `Show description history`. Consecutive edits by the same person within a few minutes form one revision.
+_Avoid_: Description version, edit (as a noun)
+
+**Deleted Task**:
+A Task removed from every list and kept in its Workspace's trash for 30 days, during which the person who deleted it or the Workspace Owner can restore it with the same number. Its number is never reused.
+_Avoid_: Archived Task, trashed Task
+
 **Project**:
 A goal on one Workspace that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project. Every Workspace member sees every Project, and **Project progress** is derived from its Tasks, never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
 _Avoid_: Epic, initiative, milestone, folder, area, Space (herdr-core's unit of tabs)
