@@ -85,6 +85,8 @@ export {
   type WorkspaceAlarmScheduler,
   type WorkspaceChangeInput,
   type WorkspaceContentModule,
+  type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
   type WorkspaceLifecycleHooks,

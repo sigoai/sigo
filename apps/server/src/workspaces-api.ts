@@ -12,6 +12,12 @@ import {
   type AccountServiceConfig,
   type RateLimitRule,
 } from "@sigo/accounts/server";
+import {
+  formatCollabRoomObjectName,
+  parseCollabRoomId,
+  readCollabRoomRoute,
+  type CollabRoomRouteMatch,
+} from "@sigo/collab/schema";
 import { renderWorkspaceInvitationEmail, type EmailSender } from "@sigo/notifications/email";
 import { sendAccountPush } from "@sigo/notifications/gateway";
 import {
@@ -31,6 +37,7 @@ import {
   type WorkspaceEntitlement,
 } from "@sigo/workspaces/server";
 
+import type { CollabRoom } from "./collab-room.ts";
 import type { Database } from "./database.ts";
 import {
   createWorkspaceStorePort,
@@ -355,6 +362,132 @@ async function handleResolveTaskApi(
   return notFound();
 }
 
+async function handleCollabRoomApi(
+  request: Request,
+  route: CollabRoomRouteMatch,
+  deps: {
+    accounts: AccountService;
+    config: AccountServiceConfig;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
+    collabRooms: DurableObjectNamespace<CollabRoom>;
+  },
+  cors: WebCors,
+): Promise<Response> {
+  const { accounts, config, workspaceStore, collabRooms } = deps;
+  const parsedRoom = parseCollabRoomId(route.roomId);
+  if (!parsedRoom) {
+    return route.mode === "ws"
+      ? new Response(null, { status: 404 })
+      : cors.apply(request, new Response(null, { status: 404 }));
+  }
+
+  const objectName = formatCollabRoomObjectName(route.workspaceId, route.roomId);
+
+  if (route.mode === "ws") {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response(null, { status: 426 });
+    }
+    const origin = request.headers.get("Origin");
+    if (
+      origin !== null &&
+      !isAllowedWebOrigin(config.webOrigin, origin) &&
+      origin !== MOBILE_APP_ORIGIN &&
+      origin !== DESKTOP_WORKBENCH_ORIGIN
+    ) {
+      return new Response(null, { status: 403 });
+    }
+    // ADR-0060: CollabRoom verifies the Account session itself and asks WorkspaceStore for role & body state.
+    return collabRooms.getByName(objectName).fetch(request);
+  }
+
+  if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
+    return Response.json(
+      { error: "rate_limited" },
+      {
+        status: 429,
+        headers: { ...cors.headers(request), "Cache-Control": "no-store", "Retry-After": "60" },
+      },
+    );
+  }
+
+  const token = bearerToken(request);
+  const accountId = token ? await authenticateSyncToken(accounts, token) : undefined;
+  if (!accountId) {
+    return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
+  }
+
+  const store = workspaceStore.getByName(route.workspaceId);
+  const admission = await store.getCollabAdmission(
+    route.workspaceId,
+    accountId,
+    parsedRoom.entityType,
+    parsedRoom.entityId,
+    parsedRoom.bodyKind,
+  );
+  if (!admission.allowed) {
+    return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
+  }
+
+  if (route.mode === "list_revisions" && request.method === "GET") {
+    const revisions = await store.listCollabRevisions(route.workspaceId, route.roomId);
+    return cors.apply(
+      request,
+      Response.json({ revisions }, { headers: { "Cache-Control": "no-store" } }),
+    );
+  }
+
+  if (route.mode === "get_revision" && request.method === "GET") {
+    const revision = await store.getCollabRevision(
+      route.workspaceId,
+      route.revisionId,
+      route.roomId,
+    );
+    if (!revision) {
+      return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Revision not found."));
+    }
+    return cors.apply(
+      request,
+      Response.json({ revision }, { headers: { "Cache-Control": "no-store" } }),
+    );
+  }
+
+  if (route.mode === "restore_revision" && request.method === "POST") {
+    if (admission.role === "guest") {
+      return cors.apply(
+        request,
+        Response.json(
+          { error: "guest_read_only", message: "Guests have read-only access." },
+          { status: 403, headers: { "Cache-Control": "no-store" } },
+        ),
+      );
+    }
+    const restored = await collabRooms.getByName(objectName).restoreRevision({
+      revisionId: route.revisionId,
+      actorAccountId: accountId,
+    });
+    if (!restored.ok) {
+      const status =
+        restored.code === "not_found" ? 404 : restored.code === "size_limit_exceeded" ? 413 : 400;
+      return cors.apply(
+        request,
+        Response.json(
+          { error: restored.code, message: restored.message },
+          { status, headers: { "Cache-Control": "no-store" } },
+        ),
+      );
+    }
+    return cors.apply(
+      request,
+      Response.json(
+        { revision: restored.revision, markdown: restored.markdown },
+        { headers: { "Cache-Control": "no-store" } },
+      ),
+    );
+  }
+
+  return cors.apply(request, new Response(null, { status: 405 }));
+}
+
 export async function handleWorkspacesApi(
   request: Request,
   deps: {
@@ -364,16 +497,28 @@ export async function handleWorkspacesApi(
     entitlement: WorkspaceEntitlement;
     email: EmailSender;
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
+    collabRooms: DurableObjectNamespace<CollabRoom>;
     expoAccessToken?: string | undefined;
   },
 ): Promise<Response> {
-  const { db, accounts, config, entitlement, email, workspaceStore, expoAccessToken } = deps;
+  const { db, accounts, config, entitlement, email, workspaceStore, collabRooms, expoAccessToken } =
+    deps;
   const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS") return cors.preflight(request, PREFLIGHT);
 
   const pathname = new URL(request.url).pathname;
   if (pathname === TASKS_RESOLVE_PATH) {
     return handleResolveTaskApi(request, { db, accounts, workspaceStore }, cors);
+  }
+
+  const roomRoute = readCollabRoomRoute(pathname);
+  if (roomRoute) {
+    return handleCollabRoomApi(
+      request,
+      roomRoute,
+      { accounts, config, workspaceStore, collabRooms },
+      cors,
+    );
   }
 
   const syncRoute = readWorkspaceSyncRoute(pathname);

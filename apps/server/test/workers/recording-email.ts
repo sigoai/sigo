@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { handleApiRequest, sweepApi, type ApiEnv, type RelayControlPort } from "../../src/api.ts";
 
-export { CloudEnvironmentDO, WorkspaceStore } from "../../src/api.ts";
+export { CloudEnvironmentDO, CollabRoom, WorkspaceStore } from "../../src/api.ts";
 
 // Test-only Worker entry: the official API Worker with a recording `EmailSender`, so API tests can read the emails a
 // route sent (recipient, subject, bodies, links) and switch delivery failures (`failed`, `rate_limited`) to exercise
