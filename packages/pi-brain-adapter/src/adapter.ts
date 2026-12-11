@@ -227,9 +227,8 @@ function extractAssistantText(message: Message | undefined): string {
 }
 
 function extractPartialLiveText(
-  docs: Readonly<Record<string, JsonObject>>,
+  generation: JsonValue | undefined,
 ): { attempt: number; text: string } | undefined {
-  const generation = docs["pi.live"]?.["generation"];
   if (!generation || typeof generation !== "object" || Array.isArray(generation)) return;
   const attempt = generation["attempt"];
   if (typeof attempt !== "number") return;
@@ -796,7 +795,7 @@ export async function createPiBrainAdapter(
     ): Promise<() => Promise<void>> {
       const conversation = await requireConversation(botId);
       const watch = await conversation.watch(BACKGROUND_CONTEXT);
-      let lastPartial = extractPartialLiveText(watch.value.docs);
+      let lastPartial = extractPartialLiveText(watch.value.docs["pi.live"]?.["generation"]);
       let replyAttempt = 0;
       const lastToolStatus = new Map<string, string>();
       for (const tool of extractLiveTools(watch.value.docs)) {
@@ -805,7 +804,7 @@ export async function createPiBrainAdapter(
 
       watch.start(async (call) => {
         if (call.kind !== "value") return;
-        const partial = extractPartialLiveText(call.value.docs);
+        const partial = extractPartialLiveText(call.value.docs["pi.live"]?.["generation"]);
         if (
           partial &&
           (partial.attempt !== lastPartial?.attempt || partial.text !== lastPartial.text)
@@ -844,10 +843,48 @@ export async function createPiBrainAdapter(
       };
     },
 
-    async abortBotTurns(botId: string): Promise<void> {
-      if (!botToConversationId.has(botId)) return;
-      const conversation = await requireConversation(botId);
-      await conversation.abort(BACKGROUND_CONTEXT);
+    async readLiveReply(botId: string, operationId: string): Promise<string | undefined> {
+      const conversationId = botToConversationId.get(botId);
+      if (conversationId === undefined) return undefined;
+      const live = await harness.snapshot(LiveDoc, conversationId, BACKGROUND_CONTEXT);
+      const firstInputId = live?.run?.inputs[0];
+      const partial = extractPartialLiveText(live?.generation);
+      if (firstInputId === undefined || !partial?.text) return undefined;
+
+      // The first input owns the reply. Additional inputs can steer the same Pi run.
+      const submission = await harness.submission(firstInputId, BACKGROUND_CONTEXT);
+      const record = await submission?.status(BACKGROUND_CONTEXT);
+      return record?.requestId === operationId ? partial.text : undefined;
+    },
+
+    async abortBotTurns(botIds: readonly string[]): Promise<void> {
+      const conversationIds = new Set(
+        botIds.map((botId) => botToConversationId.get(botId)).filter((id) => id !== undefined),
+      );
+      if (conversationIds.size === 0) return;
+
+      // Conversation.abort resumes the whole scheduler. Mark every interrupted Bot's tasks and
+      // withdraw its queued inputs while scheduling is still paused.
+      const { submissions, tasks } = await harness.inspect(BACKGROUND_CONTEXT);
+      for (const submission of submissions) {
+        if (submission.status === "queued" && conversationIds.has(submission.conversationId)) {
+          await harness.abortSubmission(submission.id, BACKGROUND_CONTEXT);
+        }
+      }
+      for (const { record } of tasks) {
+        if (conversationIds.has(record.conversationId)) {
+          await harness.abortTask(record.id, BACKGROUND_CONTEXT);
+        }
+      }
+
+      await Promise.all(
+        botIds
+          .filter((botId) => botToConversationId.has(botId))
+          .map(async (botId) => {
+            const conversation = await requireConversation(botId);
+            await conversation.abort(BACKGROUND_CONTEXT);
+          }),
+      );
     },
 
     async submitEvent(request: BrainSubmissionRequest): Promise<BrainSubmissionHandle> {

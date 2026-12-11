@@ -184,10 +184,11 @@ export interface BrainEnginePort {
   configureBotSession(botId: string, config: BrainBotConfig): Promise<void>;
   deleteBotSession(botId: string): Promise<void>;
   /**
-   * Abort every queued or running turn of a Bot's brain session without rerunning it. Called after a
-   * Companion restart so a turn cut off mid-answer never runs again on its own (ADR-0057).
+   * Cancel unfinished work for the interrupted Bots before resuming engine scheduling after restart.
    */
-  abortBotTurns?(botId: string): Promise<void>;
+  abortBotTurns?(botIds: readonly string[]): Promise<void>;
+  /** Read the durable partial reply for the operation that owns the current generation. */
+  readLiveReply?(botId: string, operationId: string): Promise<string | undefined>;
   submitEvent(request: BrainSubmissionRequest): Promise<BrainSubmissionHandle>;
   subscribeBotStream?(
     botId: string,
