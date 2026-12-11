@@ -1115,7 +1115,7 @@ export function TerminalObserver({
               if (connection.firstFrameReceived) setObservedGrid(metrics.current);
               if (resumeConfirmed && !connection.firstFrameReceived) {
                 connection.firstFrameReceived = true;
-                resumeKeys(event);
+                resumeKeys({ cols: event.cols, rows: event.rows });
                 retained.setUncertain(false);
                 setStatus("observing");
               }
