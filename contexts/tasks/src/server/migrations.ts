@@ -1,0 +1,73 @@
+import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
+
+// Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
+// Every table and index uses the `task_` prefix enforced by `@sigo/sqlite-store`.
+
+export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
+  namespace: "tasks",
+  prefix: "task_",
+  migrations: [
+    {
+      version: 1,
+      name: "create_task_items",
+      sql: `
+        CREATE TABLE task_items (
+          id TEXT PRIMARY KEY,
+          number INTEGER NOT NULL UNIQUE,
+          title TEXT NOT NULL,
+          created_by TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          deleted_at INTEGER
+        );
+
+        CREATE INDEX task_items_deleted_number_idx ON task_items (deleted_at, number);
+      `,
+    },
+    {
+      version: 2,
+      name: "expand_task_domain_tables",
+      sql: `
+        CREATE TABLE task_statuses (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          category TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          anchor TEXT,
+          is_default INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX task_statuses_category_pos_idx ON task_statuses (category, position);
+
+        ALTER TABLE task_items ADD COLUMN status_id TEXT NOT NULL DEFAULT 'status_planned';
+        ALTER TABLE task_items ADD COLUMN priority TEXT NOT NULL DEFAULT 'none';
+        ALTER TABLE task_items ADD COLUMN owner_id TEXT;
+        ALTER TABLE task_items ADD COLUMN due_date TEXT;
+        ALTER TABLE task_items ADD COLUMN description_markdown TEXT NOT NULL DEFAULT '';
+        ALTER TABLE task_items ADD COLUMN description_source TEXT NOT NULL DEFAULT 'client';
+        ALTER TABLE task_items ADD COLUMN project_id TEXT;
+        ALTER TABLE task_items ADD COLUMN parent_task_id TEXT;
+        ALTER TABLE task_items ADD COLUMN deleted_by TEXT;
+        ALTER TABLE task_items ADD COLUMN deleted_by_name TEXT;
+
+        CREATE INDEX task_items_owner_idx ON task_items (owner_id) WHERE deleted_at IS NULL;
+        CREATE INDEX task_items_deleted_at_idx ON task_items (deleted_at) WHERE deleted_at IS NOT NULL;
+
+        CREATE TABLE task_events (
+          id TEXT PRIMARY KEY,
+          task_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          actor_account_id TEXT,
+          actor_name TEXT,
+          from_value TEXT,
+          to_value TEXT,
+          note TEXT,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX task_events_task_created_idx ON task_events (task_id, created_at, id);
+      `,
+    },
+  ],
+};

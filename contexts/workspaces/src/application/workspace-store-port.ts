@@ -7,6 +7,7 @@ import type { WorkspaceRole } from "../contract.ts";
 export interface WorkspaceRosterMember {
   readonly accountId: string;
   readonly role: WorkspaceRole;
+  readonly name?: string | undefined;
 }
 
 export interface WorkspaceRosterSnapshot {

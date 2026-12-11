@@ -236,7 +236,11 @@ async function syncStoreSnapshot(
   action: "init" | "roster" | "deleted" | "restored",
 ): Promise<void> {
   if (!context.workspaceStore) return;
-  const snapshot = await readWorkspaceRosterSnapshot(context.db, workspaceId);
+  const snapshot = await readWorkspaceRosterSnapshot(
+    context.db,
+    workspaceId,
+    context.memberProfiles,
+  );
   if (!snapshot) return;
   switch (action) {
     case "init":
