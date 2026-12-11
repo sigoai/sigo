@@ -195,7 +195,7 @@ Ensures at most one Host daemon runs per `SIGO_STATE_DIR` ([ADR-0006](../adr/000
 - `POST /api/companion` reports the holder to Desktop and local Web. The route and holder fields are shared across versions.
 - Relay v1 keeps `/v1/environments/:id/companion` and the `Sigo relay v1 companion` signature domain prefix for interoperability with existing clients and self-hosted Relay.
 - Connection logs keep the `companion` scope and detail and the `companion_exited` code. The connection log UI shows these under Computer connection.
-- Workbench 94 benchmark JSON keeps the legacy Host daemon field names so comparisons can read existing reports.
+- Workbench 94 benchmark JSON keeps `companion`, `companionToCoreSockets`, `companionTotalUnixSockets`, `beforeCompanionMiB`, and `afterCompanionMiB` so comparisons can read existing reports.
 
 ## Cloud D1
 
