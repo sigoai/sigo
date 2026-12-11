@@ -249,6 +249,8 @@ async function handleImportMigration(
       };
     },
   );
+  // Assign the destination computer's first Ready coding plan when the migrated Bot has no model slot yet (ADR-0057).
+  options.modelAccess.pickModelForNewBot(botId);
   await options.bots.finalizeImportedBot(botId);
   options.botSnapshots.schedulePublish();
 

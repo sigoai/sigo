@@ -1,6 +1,8 @@
 import type { TerminalHistoryScrollBlock, TerminalView } from "@sigo/terminal-view";
 import { RECENT_SCROLLBACK_LINES } from "@sigo/terminal-vt/vt";
 
+import { withPassiveFocus } from "./local-vt/local-vt-link.ts";
+
 export type TerminalViewportMode = "fit" | "original";
 export type HistoryScrollAction =
   | "scroll-page-up"
@@ -240,7 +242,8 @@ export class TerminalViewport {
     this.#following = true;
     this.#terminal.scrollTo(0);
     this.#layout();
-    this.#viewport.focus({ preventScroll: true });
+    // Returning focus from the unmounting Jump to latest button is passive: never steal control while observing.
+    withPassiveFocus(() => this.#viewport.focus({ preventScroll: true }));
   }
 
   canScrollHistory(action: HistoryScrollAction): boolean {

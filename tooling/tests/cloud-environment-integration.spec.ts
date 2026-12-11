@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 import { startCompanion, type Companion } from "../../apps/companion/src/daemon.ts";
+import { createFakeCodingPlan } from "../../apps/companion/test/fake-coding-plan.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
 import {
@@ -27,6 +28,7 @@ import {
   botReadArchivePagePlaintextSchema,
   botReadSnapshotPlaintextSchema,
 } from "../../contexts/bots/src/contract.ts";
+import { createDefaultBotResponder } from "../../contexts/bots/src/testing/index.ts";
 import {
   createCloudEnvironment,
   deleteEncryptedMigrationBundle,
@@ -90,6 +92,7 @@ async function startCompanionLinkedToRelay(options: {
   });
   expect(linkOutcome.kind).toBe("linked");
 
+  const codingPlan = createFakeCodingPlan({ defaultResponder: createDefaultBotResponder() });
   const started = await startCompanion({
     host: "cli",
     port: 0,
@@ -97,6 +100,8 @@ async function startCompanionLinkedToRelay(options: {
     stateDirectory: stateDir,
     serviceOrigin: new URL(options.relayOrigin),
     coreSockets: [join(options.root, `${options.name}-missing-core.sock`)],
+    // Bots answer through a scripted coding plan, never an agent found on the test machine (ADR-0057).
+    modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
     snapshots: {
       ...(options.hotWindowSize !== undefined && { hotWindowSize: options.hotWindowSize }),
       ...(options.archivePageSize !== undefined && { archivePageSize: options.archivePageSize }),
@@ -168,6 +173,10 @@ async function startCompanionLinkedToRelay(options: {
       return res.json();
     },
   };
+
+  // Ensure host runtime discovery finishes before creating or migrating Bots so both Companions have a Ready coding plan.
+  const detectRes = await postOwner("/api/models/cli/detect", {});
+  expect(detectRes.status).toBe(200);
 
   return {
     companion,

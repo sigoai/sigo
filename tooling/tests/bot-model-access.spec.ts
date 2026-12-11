@@ -169,6 +169,10 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
   test("Sign in opens a terminal running the agent's login command and readiness follows its exit", async ({
     page,
   }) => {
+    test.skip(
+      !process.env.SIGO_TEST_HC,
+      "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary",
+    );
     const root = mkdtempSync("/tmp/sigo-sign-in-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
