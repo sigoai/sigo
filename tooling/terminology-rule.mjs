@@ -4,27 +4,32 @@
 // - `migrationTerminologyViolations` (SQL), run by tooling/check/terminology.mjs over D1 migrations after 0021.
 //
 // Blocked:
-// 1. UI copy (Web / Mobile / Desktop / notification and email templates): `Project(s)` for the local unit (now
-//    `Space`), `Pages`, and `Page` listed with Tasks / Designs (shared content, now `Document`).
+// 1. UI copy (Web / Mobile / Desktop, their gallery fixtures, notification and email templates): `Projects` for the
+//    local unit (now `Space`), `Pages`, and `Page` listed with Tasks / Designs (shared content, now `Document`).
+//    Singular `Project` stays free for future Task grouping (ADR-0056).
 // 2. `/v1/spaces` anywhere outside tests (the API is `/v1/workspaces` only).
 // 3. `space` / `space_*` D1 table, column, and index names in Drizzle schema files and in the workspaces context.
 // 4. `space` identifiers inside the shared-container code (the Workspace was renamed from Space).
 // 5. `workspace` identifiers outside the shared-container code (the workbench region was renamed to `workbench*`).
 //
-// Explicitly allowed: herdr-core protocol fields (`spaces[]`, `herdr.space`, `herdr.tab`), bots `*space_id` columns,
-// pnpm / cargo workspaces, macOS `NSWorkspace`, Multica workspaces (tooling is out of identifier scope), and test
-// fixtures (tests, gallery entries, and generated files are out of scope).
+// Explicitly allowed everywhere, including Workspace code: herdr-core protocol fields (`spaces[]`, `herdr.space`,
+// `herdr.tab`) and bots `*space_id` columns. Also allowed: pnpm / cargo workspaces, macOS `NSWorkspace`, Multica
+// workspaces (tooling is out of identifier scope), tests and generated files (out of scope), and gallery fixture
+// identifiers (gallery copy is still checked).
 import { relative, sep } from "node:path";
 
-/** herdr-core protocol fields keep the `space` name (ADR-0056 "not renamed"); listed for reviewers and tests. */
-export const HERDR_PROTOCOL_FIELDS = Object.freeze(["spaces", "herdr.space", "herdr.tab"]);
+/** herdr-core protocol fields keep the `space` name (ADR-0056 "not renamed"). */
+const HERDR_PROTOCOL_FIELDS = new Set(["spaces", "herdr.space", "herdr.tab"]);
+/** Dotted herdr fields removed from strings before D1 names are scanned. */
+const HERDR_DOTTED_FIELD = /\bherdr\.(?:space|tab)\b/g;
 
 /** Bots keep `*space_id` columns that point at herdr spaces (e.g. `active_space_id`, `terminal_space_id`). */
 const BOTS_SPACE_ID = /^[a-z0-9]+(?:_[a-z0-9]+)*_space_id$/;
 
 const SOURCE = /\.(?:ts|tsx|mts|cts|mjs|js|jsx)$/;
-const EXCLUDED =
-  /(?:\.test\.|\.spec\.|\/test\/|\/tests\/|\/testing\/|\.generated\.|\.gen\.|\/gallery\/|\/dev\/gallery\/)/;
+const EXCLUDED = /(?:\.test\.|\.spec\.|\/test\/|\/tests\/|\/testing\/|\.generated\.|\.gen\.)/;
+/** Gallery fixtures (web `src/gallery/`, mobile `src/dev/gallery/`): UI copy is checked, identifiers are not. */
+const GALLERY = /\/gallery\//;
 
 /** UI copy scope: product UI plus notification and email templates. */
 const UI_COPY_SCOPE =
@@ -71,8 +76,8 @@ const SPACE_IDENTIFIER_ALLOWLIST = new Set(["SpaceTile", "SpaceTileTone", "space
 
 const UI_COPY_RULES = [
   {
-    pattern: /\bProjects?\b/,
-    reason: "UI copy says `Project`; the local unit is a `Space` (ADR-0056).",
+    pattern: /\bProjects\b/,
+    reason: "UI copy says `Projects`; the local unit is a `Space` (ADR-0056).",
   },
   {
     pattern: /\bPages\b/,
@@ -94,8 +99,8 @@ const D1_SPACE_TOKEN = /(?<![A-Za-z0-9])(?:[a-z0-9]+_)*spaces?(?:_[a-z0-9]+)*(?!
 const DRIZZLE_SCHEMA =
   /^(?:apps\/[^/]+\/src|contexts\/[^/]+\/src(?:\/infrastructure)?)\/schema\.ts$/;
 
-/** First migration that uses Workspace names; later D1 migrations must not reintroduce `space` names. */
-export const FIRST_WORKSPACE_MIGRATION = 21;
+/** Last D1 migration that may still use `space` names (it performs the rename); later ones must not. */
+export const LAST_SPACE_HISTORY_MIGRATION = 21;
 
 export function repoPath(cwd, filename) {
   return relative(cwd, filename).split(sep).join("/");
@@ -114,7 +119,8 @@ export function identifierWords(name) {
 /** This module spells out the retired names it blocks. */
 const SELF = "tooling/terminology-rule.mjs";
 
-function inScope(path) {
+/** Return whether `path` (repo-relative) is checked by `sigo/terminology`. */
+export function inScope(path) {
   return SOURCE.test(path) && !EXCLUDED.test(path) && path !== SELF;
 }
 
@@ -126,16 +132,12 @@ function allowsWorkspaceIdentifiers(path) {
   return isWorkspaceHome(path) || WORKSPACE_CONSUMERS.some((pattern) => pattern.test(path));
 }
 
-/** Return whether `path` (repo-relative) is checked by `sigo/terminology`. */
-export function terminologyScope(path) {
-  return inScope(path);
-}
-
 /** Return a violation message for an identifier, or null when allowed. */
 export function identifierViolation(path, name) {
-  if (!inScope(path) || !IDENTIFIER_SCOPE.test(path)) return null;
+  if (!inScope(path) || GALLERY.test(path) || !IDENTIFIER_SCOPE.test(path)) return null;
   const words = identifierWords(name);
   if (isWorkspaceHome(path)) {
+    if (HERDR_PROTOCOL_FIELDS.has(name) || BOTS_SPACE_ID.test(name)) return null;
     if (SPACE_IDENTIFIER_ALLOWLIST.has(name)) return null;
     if (words.some((word) => word === "space" || word === "spaces")) {
       return `Identifier \`${name}\` uses \`space\` inside Workspace code; the shared container is a \`Workspace\` (ADR-0056).`;
@@ -162,8 +164,11 @@ export function stringViolation(path, text) {
   if (UI_COPY_SCOPE.test(path)) {
     for (const { pattern, reason } of UI_COPY_RULES) if (pattern.test(text)) return reason;
   }
-  if (DRIZZLE_SCHEMA.test(path) || path.startsWith("contexts/workspaces/")) {
-    const [token] = d1SpaceTokens(text);
+  const schema = DRIZZLE_SCHEMA.test(path);
+  if (schema || path.startsWith("contexts/workspaces/")) {
+    // Outside schema files a bare `spaces` string is the herdr layout field, not a table name.
+    if (!schema && HERDR_PROTOCOL_FIELDS.has(text)) return null;
+    const [token] = d1SpaceTokens(text.replace(HERDR_DOTTED_FIELD, ""));
     if (token) {
       return `D1 name \`${token}\` uses \`space\`; Workspace tables and columns use \`workspace\` (ADR-0056).`;
     }
@@ -174,7 +179,7 @@ export function stringViolation(path, text) {
 /** Return violation messages for a D1 migration file (`NNNN_name.sql`); migrations up to 0021 are history. */
 export function migrationTerminologyViolations(fileName, sql) {
   const match = /^(\d+)_.*\.sql$/.exec(fileName);
-  if (!match || Number(match[1]) <= FIRST_WORKSPACE_MIGRATION) return [];
+  if (!match || Number(match[1]) <= LAST_SPACE_HISTORY_MIGRATION) return [];
   const withoutComments = sql.replace(/--[^\n]*/g, "");
   return [...new Set(d1SpaceTokens(withoutComments))].map(
     (token) =>
@@ -186,7 +191,7 @@ export const terminologyRule = {
   meta: { schema: [], messages: { violation: "{{reason}}" } },
   create(context) {
     const path = repoPath(context.cwd, context.filename);
-    if (!terminologyScope(path)) return {};
+    if (!inScope(path)) return {};
     function checkName(node, name) {
       const reason = identifierViolation(path, name);
       if (reason) context.report({ node, messageId: "violation", data: { reason } });

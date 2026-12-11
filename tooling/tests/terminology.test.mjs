@@ -9,7 +9,6 @@ import { test } from "vitest";
 import { checkMigrationTerminology } from "../check/terminology.mjs";
 import plugin from "../oxlint-plugin-sigo.mjs";
 import {
-  HERDR_PROTOCOL_FIELDS,
   identifierViolation,
   identifierWords,
   migrationTerminologyViolations,
@@ -37,12 +36,11 @@ test("identifierWords splits camelCase, PascalCase, and SCREAMING_SNAKE names", 
   assert.deepEqual(identifierWords("spacer"), ["spacer"]);
 });
 
-test("UI copy blocks Project and Pages for the local unit and shared content (ADR-0056)", () => {
+test("UI copy blocks Projects and Pages for the local unit and shared content (ADR-0056)", () => {
   const ui = "apps/web/src/features/workbench/workbench-sidebar.tsx";
   for (const text of [
     "Projects",
-    "New Project",
-    "Project repository",
+    "Show in Projects",
     "A Workspace holds the Tasks, Pages and Designs you share",
     "You'll see every Task, Page, Design, and published evidence",
     "a link to a Task / Page / Design",
@@ -55,15 +53,20 @@ test("UI copy blocks Project and Pages for the local unit and shared content (AD
   for (const text of [
     "Spaces",
     "Space repository",
+    // Singular `Project` is reserved for future Task grouping (ADR-0056).
+    "New Project",
+    "Project repository",
     "Page not found",
     "Page up",
     "You'll see every Task, Document, Design, and published evidence",
   ]) {
     assert.equal(stringViolation(ui, text), null, text);
   }
-  // Tests and gallery fixtures are out of scope.
+  // Gallery fixtures render product UI, so their copy is checked; their identifiers are not.
+  assert.ok(stringViolation("apps/web/src/gallery/entries/x.tsx", "Projects"));
+  assert.ok(stringViolation("apps/mobile/src/dev/gallery/entries/x.tsx", "Pages"));
+  // Tests are out of scope.
   assert.equal(stringViolation("apps/web/src/features/workbench/x.test.tsx", "Projects"), null);
-  assert.equal(stringViolation("apps/web/src/gallery/entries/x.tsx", "Projects"), null);
 });
 
 test("/v1/spaces is blocked outside tests", () => {
@@ -92,6 +95,11 @@ test("D1 space names are blocked in Drizzle schema and the workspaces context; b
   ]) {
     assert.equal(stringViolation(schema, text), null, text);
   }
+  // herdr-core protocol fields pass inside Workspace code; D1 `spaces` stays blocked in schema files.
+  for (const text of ["herdr.space", "herdr.tab", "spaces", "read herdr.space and herdr.tab"]) {
+    assert.equal(stringViolation("contexts/workspaces/src/x.ts", text), null, text);
+  }
+  assert.ok(stringViolation("contexts/workspaces/src/x.ts", "herdr.space joins space_memberships"));
   // bots keeps herdr space ids in its own store.
   assert.equal(
     stringViolation("contexts/bots/src/infrastructure/bot-task-store.ts", "active_space_id"),
@@ -114,8 +122,11 @@ test("space identifiers are blocked inside Workspace code; herdr fields elsewher
   assert.equal(identifierViolation("apps/web/src/features/workspaces/x.tsx", "SpaceTile"), null);
   assert.equal(identifierViolation("contexts/workspaces/src/domain/x.ts", "namespace"), null);
   assert.equal(identifierViolation("contexts/workspaces/src/domain/x.ts", "spacer"), null);
+  // herdr-core protocol fields and bots *space_id keep `space` even inside Workspace code.
+  for (const name of ["spaces", "active_space_id", "terminal_space_id"]) {
+    assert.equal(identifierViolation("contexts/workspaces/src/x.ts", name), null, name);
+  }
   // herdr-core protocol fields keep `space` outside Workspace code.
-  assert.deepEqual([...HERDR_PROTOCOL_FIELDS], ["spaces", "herdr.space", "herdr.tab"]);
   for (const name of ["spaces", "space", "spaceId", "activeSpaceId"]) {
     assert.equal(
       identifierViolation("contexts/terminals/src/infrastructure/core-inbox.ts", name),
