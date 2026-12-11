@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
+import { evidenceDir, startCore } from "./core-fixture.ts";
 import { launchDesktop, quitDialogs } from "./desktop-fixture.ts";
 
 // Desktop in-app auto-update E2E (SIGO-542 + SIGO-545, ADR-0051): verifies anonymous manifest fetch
@@ -44,7 +45,7 @@ function manifestBody(version = "0.2.0", mode: "auto" | "manual" = "auto") {
  * `QuitGuard` -> IPC -> Settings UI and Sigo menu transitions without touching production code.
  */
 async function installUpdaterHarness(electron: ElectronApplication) {
-  await electron.evaluate(({ app: electronApp }, pkgPath) => {
+  await electron.evaluate(({ app: electronApp, BrowserWindow }, pkgPath) => {
     const { createRequire } = process.getBuiltinModule("node:module");
     const desktopRequire = createRequire(pkgPath);
     const updaterMod = desktopRequire("electron-updater") as {
@@ -68,6 +69,10 @@ async function installUpdaterHarness(electron: ElectronApplication) {
         isForceRunAfter: boolean | undefined;
         autoRunAppAfterInstall: boolean;
       }[],
+      installVisibility: [] as boolean[][],
+      failInstall: false,
+      // Simulate the native installer's process exit without waiting on the host GUI's quit path.
+      finishInstall: () => process.exit(0),
       lockReleased: 0,
       finishDownload: null as (() => void) | null,
       progressPercent: 45,
@@ -97,6 +102,9 @@ async function installUpdaterHarness(electron: ElectronApplication) {
         };
       });
     updater.quitAndInstall = (isSilent?: boolean, isForceRunAfter?: boolean) => {
+      state.installVisibility.push(
+        BrowserWindow.getAllWindows().map((window) => window.isVisible()),
+      );
       state.installCalls.push({
         isSilent,
         isForceRunAfter,
@@ -104,6 +112,8 @@ async function installUpdaterHarness(electron: ElectronApplication) {
       });
       if (isSilent) {
         electronApp.quit();
+      } else if (state.failInstall) {
+        updater.emit("error", new Error("Test update signature rejected"));
       }
     };
 
@@ -425,7 +435,9 @@ test("Desktop auto-updates transition through downloading progress, downloaded, 
 
   // Clicking Restart to update skips quit confirmation, releases single-instance lock, and invokes quitAndInstall(false, true).
   await secondUpdates.getByRole("button", { name: "Restart to update" }).click();
-  await expect(secondUpdates.getByText("Restarting to update...")).toBeVisible();
+  await expect(
+    secondWindow.getByRole("status").filter({ hasText: "Restarting to update Sigo…" }),
+  ).toBeVisible();
   await expect
     .poll(() =>
       app!.evaluate(() => {
@@ -454,6 +466,139 @@ test("Desktop auto-updates transition through downloading progress, downloaded, 
       ],
     });
   expect(await quitDialogs(app)).toHaveLength(0);
+});
+
+test("Desktop update restart hides connection notices through exit and restores the window after a failed install @desktop", async () => {
+  test.skip(
+    process.env.SIGO_TEST_DESKTOP !== "1" || !process.env.SIGO_TEST_HC,
+    "Requires a graphical session able to run Electron and an isolated hc core.",
+  );
+  test.skip(process.platform === "win32", "Windows remains in manual update mode.");
+  test.setTimeout(60_000);
+  root = mkdtempSync("/tmp/hbdu-restart-");
+
+  const mock = await startMockUpdateServer(() => ({
+    status: 200,
+    body: manifestBody("0.2.0", "auto"),
+  }));
+  const core = await startCore(join(root, "core"), "update-probe");
+  try {
+    const desktop = await launchDesktop(root, undefined, {
+      env: {
+        HC_SOCKET: core.socketPath,
+        SIGO_UPDATES_URL: mock.origin,
+        SIGO_TEST_APP_VERSION: "0.1.0",
+        SIGO_TEST_UPDATE_STARTUP_DELAY_MS: "60000",
+        ...(process.platform === "linux" && { APPIMAGE: "/tmp/Sigo-0.1.0.AppImage" }),
+      },
+    });
+    app = desktop;
+    await installUpdaterHarness(desktop);
+    const window = await desktop.firstWindow();
+    const terminal = window.getByRole("link", { name: "update-probe", exact: true });
+    await terminal.dispatchEvent("click");
+    const originalProbe = await core.probe();
+
+    const updates = window.getByRole("region", { name: "Updates" });
+    // Use the Settings link to keep the open workbench mounted throughout both restart attempts.
+    const settingsUrl = new URL(window.url());
+    settingsUrl.searchParams.set("settings", "general");
+    await window.goto(settingsUrl.href);
+    await updates.getByRole("button", { name: "Check for updates" }).dispatchEvent("click");
+    await expect(updates.getByText("Downloading update (45%)...")).toBeVisible();
+    await desktop.evaluate(() => {
+      const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as {
+        failInstall: boolean;
+        finishDownload: () => void;
+      };
+      harness.failInstall = true;
+      harness.finishDownload();
+    });
+
+    const restartButton = updates.getByRole("button", { name: "Restart to update" });
+    await restartButton.dispatchEvent("click");
+    await expect(updates.getByRole("alert")).toHaveText(
+      "Could not install the update. Please try again.",
+    );
+    await expect(restartButton).toBeEnabled();
+    expect(
+      await desktop.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().map((window) => window.isVisible()),
+      ),
+    ).toEqual([true]);
+    await window.screenshot({ path: join(evidenceDir("SIGO-680"), "install-failed.png") });
+    await window.getByRole("button", { name: "Close settings" }).dispatchEvent("click");
+    await expect(terminal).toBeVisible();
+
+    const shownConnectionNotices: string[] = [];
+    await window.exposeFunction("recordConnectionNotice", (text: string) => {
+      shownConnectionNotices.push(text);
+    });
+    await window.evaluate(() => {
+      const report = Reflect.get(window, "recordConnectionNotice") as (text: string) => void;
+      const notices =
+        '[role="alert"], [role="status"], [aria-live], [data-slot="desktop-core-lost"]';
+      const capture = () => {
+        for (const element of document.querySelectorAll(notices)) {
+          const text = element.textContent ?? "";
+          if (element.checkVisibility() && /connection (lost|closed)|reconnecting/i.test(text)) {
+            report(text);
+          }
+        }
+      };
+      new MutationObserver(capture).observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+      });
+    });
+    await desktop.evaluate(() => {
+      const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as { failInstall: boolean };
+      harness.failInstall = false;
+    });
+    const updateToast = window.locator("[data-sonner-toast]").filter({
+      hasText: "Could not install the update. Please try again.",
+    });
+    await expect(updateToast).toBeVisible();
+    await updateToast.getByRole("button", { name: "Restart to update" }).dispatchEvent("click");
+
+    const restarting = window.getByRole("status").filter({ hasText: "Restarting to update Sigo…" });
+    await expect(restarting).toBeVisible();
+    await expect(terminal).toBeHidden();
+    await expect
+      .poll(
+        () =>
+          desktop.evaluate(() => {
+            const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as {
+              installVisibility: boolean[][];
+            };
+            return harness.installVisibility;
+          }),
+        { timeout: 10_000 },
+      )
+      .toEqual([[false], [false]]);
+    await window.screenshot({ path: join(evidenceDir("SIGO-680"), "restarting.png") });
+    expect(await core.probe()).toMatchObject({ pid: originalProbe.pid, keys: originalProbe.keys });
+    const exited = desktop.waitForEvent("close");
+    await desktop.evaluate(() => {
+      const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as {
+        finishInstall: () => void;
+      };
+      setImmediate(harness.finishInstall);
+    });
+    await exited;
+    app = undefined;
+    expect(shownConnectionNotices).toEqual([]);
+  } finally {
+    const stillOpen = app;
+    app = undefined;
+    try {
+      await stillOpen?.close();
+    } finally {
+      await core.stop();
+    }
+  }
 });
 
 test("SIGO_DISABLE_AUTO_UPDATE=1 disables update checks and makes zero network requests @desktop", async () => {

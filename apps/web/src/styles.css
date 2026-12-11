@@ -767,6 +767,12 @@
     user-select: none;
   }
 }
+/* Conceal the mounted workbench and overlays portaled to body during an explicit update restart. */
+body:has(> [data-slot="desktop-update-restarting"])
+  > :not([data-slot="desktop-update-restarting"]) {
+  display: none;
+}
+
 /* macOS desktop window has no system title bar (hiddenInset): the sidebar top row, empty tab bar space, Files rail header, and top header drag the window,
    leaving room on the left of the header for traffic lights; interactive controls inside do not drag. */
 .window-drag {

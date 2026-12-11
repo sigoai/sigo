@@ -787,7 +787,15 @@ async function start() {
     adapter: createElectronUpdaterAdapter({
       allowUnpackaged: !app.isPackaged && resolvedUpdateOrigin?.isOverride === true,
     }),
-    quitForUpdate: (install) => quitGuard.quitForUpdate(install),
+    quitForUpdate: async (install) => {
+      try {
+        return await quitGuard.quitForUpdate(install);
+      } catch (error: unknown) {
+        if (!dev) void companion.resume().catch((error: unknown) => console.error(error));
+        if (!window) showWindow();
+        throw error;
+      }
+    },
     openExternal: (url) => shell.openExternal(url),
     onChange: (snapshot) => {
       syncUpdateMenu?.();
@@ -928,6 +936,7 @@ async function start() {
   }
 
   function showWindow() {
+    if (quitGuard.restartingForUpdate) return;
     if (!window) {
       openWindow();
       return;
@@ -936,6 +945,7 @@ async function start() {
     window.view.focus();
   }
   openJoinWindow = (targetUrl: string) => {
+    if (quitGuard.restartingForUpdate) return;
     if (!window) {
       openWindow(targetUrl);
       return;

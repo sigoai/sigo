@@ -245,6 +245,12 @@ export class CompanionHost {
     this.#setState({ state: "stopped" });
   }
 
+  /** Resume hosting after the app stays open following a failed update handoff. */
+  async resume(): Promise<void> {
+    this.#stopping = false;
+    await this.launch();
+  }
+
   // Request graceful stop first, then force-kill on timeout.
   async #halt(): Promise<void> {
     const child = this.#child;
