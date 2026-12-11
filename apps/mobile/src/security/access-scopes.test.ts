@@ -6,8 +6,6 @@ import { deleteItemAsync, setItemAsync } from "expo-secure-store";
 import { expect, it, vi } from "vitest";
 
 import { inboxSnapshotStorageKey } from "../storage/inbox-snapshot-cache.ts";
-import { lastTerminalStore } from "../storage/preferences-storage.ts";
-import { terminalLink } from "../terminal-link.ts";
 import {
   authorizeMobileEnvironment,
   authorizeMobileService,
@@ -100,29 +98,26 @@ it("clears protected memory and retries SQLite erasure before the closed Compute
   const cache = createTestQueryClient();
   const unbind = bindMobileAccessQueries(cache);
   const key = queryKeys.environment(remoteEnvironmentKey(target), "bots", "detail");
-  const link = terminalLink(new URL(target.origin), target.environmentId, {
-    environmentId: target.environmentId,
-    coreId: "c",
-    address: "t",
-  });
-  lastTerminalStore.setState(link.href);
+  const inboxCache = createMobileInboxSnapshotCache(target.origin);
+  await inboxCache.save(target.environmentId, sampleInbox(target.environmentId, "Protected task"));
+  const cacheKey = inboxSnapshotStorageKey(target);
   cache.setQueryData(key, "Protected conversation");
-  errors.remove = "sigo.last-terminal-link";
+  errors.remove = cacheKey;
 
   try {
     await clearMobileEnvironment(lease);
     expect(lease.signal.aborted).toBe(true);
-    expect(lastTerminalStore.getState()).toBeNull();
+    expect(inboxCache.load(target.environmentId)).toBeUndefined();
     expect(cache.getQueryData(key)).toBeUndefined();
     expect(resetBots).toHaveBeenCalledWith(cache, remoteEnvironmentKey(target));
-    await expect(authorizeMobileEnvironment(target)).rejects.toThrow("sigo.last-terminal-link");
+    await expect(authorizeMobileEnvironment(target)).rejects.toThrow("SQLite unavailable");
     expect(mobileAccess.lease(target).signal.aborted).toBe(true);
-    expect(sqlite.get("sigo.last-terminal-link")).toBe(link.href);
+    expect(sqlite.has(cacheKey)).toBe(true);
 
     errors.remove = "";
     await authorizeMobileEnvironment(target);
     expect(mobileAccess.lease(target).signal.aborted).toBe(false);
-    expect(sqlite.has("sigo.last-terminal-link")).toBe(false);
+    expect(sqlite.has(cacheKey)).toBe(false);
   } finally {
     errors.remove = "";
     unbind();

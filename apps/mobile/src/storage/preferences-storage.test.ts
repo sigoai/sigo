@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const { secure, sqlite, fail } = vi.hoisted(() => ({
   secure: new Map<string, string>(),
   sqlite: new Map<string, string>(),
-  fail: { write: "", remove: "" },
+  fail: { write: "", remove: "", sqliteRemove: "" },
 }));
 
 vi.mock("expo-secure-store", () => ({
@@ -21,7 +21,10 @@ vi.mock("expo-sqlite/kv-store", () => ({
       if (fail.write === key) throw new Error("SQLite unavailable");
       sqlite.set(key, value);
     },
-    removeItemSync: (key: string) => sqlite.delete(key),
+    removeItemSync: (key: string) => {
+      if (fail.sqliteRemove === key) throw new Error("SQLite unavailable");
+      sqlite.delete(key);
+    },
   },
 }));
 
@@ -33,11 +36,12 @@ beforeEach(() => {
   sqlite.clear();
   fail.write = "";
   fail.remove = "";
+  fail.sqliteRemove = "";
   vi.clearAllMocks();
   vi.resetModules();
 });
 
-it("synchronously exposes the five validated legacy preferences after migration", async () => {
+it("synchronously exposes the four validated legacy preferences and removes the retired last-terminal key after migration", async () => {
   const secrets = ["sigo.account", "sigo.device-key", "sigo.push-key", "sigo.snapshot-key"];
   for (const key of secrets) secure.set(key, "credential");
   secure.set("sigo.service", "https://sigo.example");
@@ -45,20 +49,23 @@ it("synchronously exposes the five validated legacy preferences after migration"
   secure.set("sigo.push-done-only-when-away", "0");
   secure.set("sigo.push-preference-pending", '{"https://sigo.example":["computer"]}');
   secure.set("sigo.bots-prefs", '{"pinned":["env:bot","env:bot"],"private":"credential"}');
+  const storage = await import("./preferences-storage.ts");
   const {
     migrateMobilePreferences,
     serviceChoiceStore,
-    lastTerminalStore,
     pushPreferenceStore,
     pendingPreferenceStore,
     botPreferencesStore,
-  } = await import("./preferences-storage.ts");
+  } = storage;
+  expect("lastTerminalStore" in storage).toBe(false);
+  expect("lastTerminalInScope" in storage).toBe(false);
+
   await migrateMobilePreferences();
   expect(serviceChoiceStore.getState()).toBe("https://sigo.example");
-  expect(lastTerminalStore.getState()).toBe(link);
   expect(pushPreferenceStore.getState()).toBe(false);
   expect(pendingPreferenceStore.getState()).toEqual({ "https://sigo.example": ["computer"] });
   expect(botPreferencesStore.getState()).toEqual({ muted: [], pinned: ["env:bot"] });
+  expect(sqlite.has("sigo.last-terminal-link")).toBe(false);
 
   const { getItemAsync, deleteItemAsync } = await import("expo-secure-store");
   expect([...secure.keys()]).toEqual(secrets);
@@ -79,60 +86,69 @@ it("keeps a newer SQLite value and removes invalid legacy preferences", async ()
   const {
     migrateMobilePreferences,
     serviceChoiceStore,
-    lastTerminalStore,
     pushPreferenceStore,
     pendingPreferenceStore,
     botPreferencesStore,
   } = await import("./preferences-storage.ts");
   await migrateMobilePreferences();
   expect(secure.size).toBe(0);
+  expect(sqlite.has("sigo.last-terminal-link")).toBe(false);
   expect(serviceChoiceStore.getState()).toBe("https://new.example");
-  expect(lastTerminalStore.getState()).toBeNull();
   expect(pushPreferenceStore.getState()).toBe(true);
   expect(pendingPreferenceStore.getState()).toEqual({});
   expect(botPreferencesStore.getState()).toEqual({ muted: [], pinned: [] });
 });
 
 it("retries a failed write or delete without losing legacy data or replaying a migrated choice", async () => {
-  const { migrateMobilePreferences, lastTerminalStore, serviceChoiceStore } =
+  const { migrateMobilePreferences, pushPreferenceStore, serviceChoiceStore } =
     await import("./preferences-storage.ts");
-  secure.set("sigo.last-terminal-link", link);
+  secure.set("sigo.push-done-only-when-away", "0");
   secure.set("sigo.service", "https://old.example");
-  fail.write = "sigo.last-terminal-link";
+  fail.write = "sigo.push-done-only-when-away";
   fail.remove = "sigo.service";
   await migrateMobilePreferences();
-  expect(lastTerminalStore.getState()).toBeNull();
+  expect(pushPreferenceStore.getState()).toBe(true);
   expect(serviceChoiceStore.getState()).toBe("https://old.example");
-  expect(secure.get("sigo.last-terminal-link")).toBe(link);
+  expect(secure.get("sigo.push-done-only-when-away")).toBe("0");
   expect(secure.get("sigo.service")).toBe("https://old.example");
 
   serviceChoiceStore.setState(null);
   fail.write = "";
   fail.remove = "";
   await migrateMobilePreferences();
-  expect(lastTerminalStore.getState()).toBe(link);
+  expect(pushPreferenceStore.getState()).toBe(false);
   expect(serviceChoiceStore.getState()).toBeNull();
   expect(secure.size).toBe(0);
 });
 
-it("rejects invalid SQLite service and link values and retains the last good values on write failure", async () => {
+it("rejects invalid SQLite service value and retains the last good value on write failure", async () => {
   sqlite.set("sigo.service", "https://user:non-secret-test@example.com");
-  sqlite.set("sigo.last-terminal-link", link.replace("terminal=t", "terminal="));
   const { loadServiceChoice, officialService, saveServiceChoice } =
     await import("../account/service-choice.ts");
-  const { lastTerminalStore } = await import("./preferences-storage.ts");
 
   expect(loadServiceChoice()).toEqual(officialService);
-  expect(lastTerminalStore.getState()).toBeNull();
   saveServiceChoice(new URL("https://sigo.example"));
-  lastTerminalStore.setState(link);
 
   fail.write = "sigo.service";
   expect(() => saveServiceChoice(new URL("https://other.example"))).toThrow("sigo.service");
   expect(loadServiceChoice()?.origin).toBe("https://sigo.example");
-  fail.write = "sigo.last-terminal-link";
-  expect(() => lastTerminalStore.setState(null)).toThrow("sigo.last-terminal-link");
-  expect(lastTerminalStore.getState()).toBe(link);
+});
+
+it("safely removes or ignores a leftover SQLite last-terminal key on upgraded devices", async () => {
+  sqlite.set("sigo.preferences-migrated", "true");
+  sqlite.set("sigo.last-terminal-link", link);
+  const { migrateMobilePreferences } = await import("./preferences-storage.ts");
+  await migrateMobilePreferences();
+  expect(sqlite.has("sigo.last-terminal-link")).toBe(false);
+
+  const { getItemAsync } = await import("expo-secure-store");
+  expect(getItemAsync).not.toHaveBeenCalled();
+
+  vi.resetModules();
+  sqlite.set("sigo.last-terminal-link", link);
+  fail.sqliteRemove = "sigo.last-terminal-link";
+  const next = await import("./preferences-storage.ts");
+  await expect(next.migrateMobilePreferences()).resolves.toBeUndefined();
 });
 
 it("remembers the view chosen per terminal across a restart, for the latest 100 terminals", async () => {
