@@ -13,11 +13,13 @@ import {
   createRegistry,
   defineDoc,
   defineExtension,
+  type EntryId,
   type Extension,
   Harness,
   hook,
   type JsonObject,
   LiveDoc,
+  type TaskId,
   ProviderDoc,
   section,
   type Wake,
@@ -794,6 +796,7 @@ export async function createPiBrainAdapter(
       const conversation = await requireConversation(botId);
       const watch = await conversation.watch(BACKGROUND_CONTEXT);
       let lastPartial = extractPartialLiveText(watch.value.docs["pi.live"]?.["generation"]);
+      let replyAttempt = 0;
       const lastToolStatus = new Map<string, string>();
       for (const tool of extractLiveTools(watch.value.docs)) {
         lastToolStatus.set(tool.callId, tool.status);
@@ -806,7 +809,14 @@ export async function createPiBrainAdapter(
           partial &&
           (partial.attempt !== lastPartial?.attempt || partial.text !== lastPartial.text)
         ) {
-          listener({ kind: "partial", botId, partId: "reply", ...partial });
+          if (partial.attempt !== lastPartial?.attempt) replyAttempt += 1;
+          listener({
+            kind: "partial",
+            botId,
+            partId: "reply",
+            text: partial.text,
+            attempt: replyAttempt,
+          });
         }
         lastPartial = partial;
         const tools = extractLiveTools(call.value.docs);
@@ -909,6 +919,7 @@ export async function createPiBrainAdapter(
         BACKGROUND_CONTEXT,
       );
 
+      let abortBoundary: EntryId | undefined;
       return {
         submissionId: String(submission.id),
         operationId: request.operationId,
@@ -933,16 +944,65 @@ export async function createPiBrainAdapter(
                 : typeof settled.detail === "string"
                   ? settled.detail
                   : JSON.stringify(settled.detail);
+            let partialText: string | undefined;
+            if (settled.reason === "aborted" && settled.entry !== undefined) {
+              const failure = await conversation.commit(async (tx) => {
+                const { runFailure } = await tx.doc(LiveDoc, conversation.id);
+                if (runFailure?.inputs.includes(submission.id)) {
+                  return { taskId: runFailure.taskId, first: runFailure.first };
+                }
+                return undefined;
+              }, BACKGROUND_CONTEXT);
+              if (failure) {
+                // Retry attempts can leave older aborted entries in the same generation task.
+                const query = { minEntryId: abortBoundary ?? failure.first ?? settled.entry };
+                let cursor: Awaited<ReturnType<Conversation["entries"]>>["next"];
+                do {
+                  const page = await conversation.entries(query, 32, cursor, BACKGROUND_CONTEXT);
+                  const assistant = page.items.find(
+                    (entry) =>
+                      entry.id !== abortBoundary &&
+                      entry.kind === AssistantEntry.kind &&
+                      entry.byTaskId === failure.taskId,
+                  )?.model?.[0];
+                  if (assistant) {
+                    if (assistant.role === "assistant" && assistant.stopReason === "aborted") {
+                      partialText = extractAssistantText(assistant);
+                    }
+                    break;
+                  }
+                  cursor = page.next;
+                } while (cursor);
+              }
+            }
             return {
               status: "unanswered",
               reason: settled.reason,
+              ...(partialText !== undefined && { partialText }),
               ...(detail !== undefined && { detail }),
             };
           }
           return { status: "done", answerText: "" };
         },
-        async abort(): Promise<string> {
-          return submission.abort(BACKGROUND_CONTEXT);
+        async abort(options?: { readonly queuedOnly?: boolean }): Promise<string> {
+          const result = await submission.abort(BACKGROUND_CONTEXT);
+          if (options?.queuedOnly || result !== "already_placed") return result;
+
+          // Match the owning generation before signalling it; a late Stop cannot abort a newer run.
+          let previous: TaskId | undefined;
+          while (true) {
+            const target = await conversation.commit(async (tx) => {
+              const { run } = await tx.doc(LiveDoc, conversation.id);
+              if (!run?.inputs.includes(submission.id)) return undefined;
+              return { taskId: run.taskId, lastEntry: await tx.latestEntryId(conversation.id) };
+            }, BACKGROUND_CONTEXT);
+            if (!target || target.taskId === previous) return "settled";
+            abortBoundary = target.lastEntry;
+            if ((await harness.abortTask(target.taskId, BACKGROUND_CONTEXT)) === "marked") {
+              return "aborted";
+            }
+            previous = target.taskId;
+          }
         },
       };
     },

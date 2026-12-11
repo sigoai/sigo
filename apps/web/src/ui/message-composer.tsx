@@ -1,8 +1,9 @@
-import { ArrowUp, Mic, Plus } from "lucide-react";
+import { ArrowUp, Mic, Plus, Square } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { cn } from "./lib/utils.ts";
+import { Spinner } from "./spinner.tsx";
 
 type MessageComposerProps = {
   /** Visually hidden label read by screen readers (e.g., "Message Iris"). */
@@ -14,6 +15,8 @@ type MessageComposerProps = {
   onValueChange?: (next: string) => void;
   /** Sends the trimmed draft; blank drafts are ignored. */
   onSend: (text: string) => void;
+  onStop?: (() => void) | undefined;
+  stopping?: boolean;
   /** Shows the leading "+" button (add attachment) only when provided. */
   onAttach?: () => void;
   /** Menu items for the leading "+" button, in place of a direct attachment action. */
@@ -39,6 +42,8 @@ function MessageComposer({
   value,
   onValueChange,
   onSend,
+  onStop,
+  stopping = false,
   onAttach,
   actions,
   onVoice,
@@ -130,20 +135,37 @@ function MessageComposer({
           <Mic aria-hidden="true" />
         </button>
       )}
-      <button
-        type="button"
-        aria-label="Send"
-        disabled={disabled || sendDisabled}
-        onClick={send}
-        className={cn(
-          "grid size-9 flex-none cursor-pointer place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover disabled:cursor-not-allowed",
-          sendDisabled
-            ? "bg-fill-faint text-fg-disabled"
-            : "bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:opacity-50",
-        )}
-      >
-        <ArrowUp aria-hidden="true" className="size-4" strokeWidth={2.25} />
-      </button>
+      {onStop && !draft.trim() ? (
+        <button
+          type="button"
+          aria-label={stopping ? "Stopping" : "Stop"}
+          title="Stop the Bot's turn"
+          disabled={disabled || stopping}
+          onClick={onStop}
+          className="grid size-8 flex-none cursor-pointer place-items-center self-center rounded-capsule border-0 bg-fill-primary text-fg-on-primary outline-none hover:bg-fill-primary/90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default"
+        >
+          {stopping ? (
+            <Spinner className="size-3.5" />
+          ) : (
+            <Square aria-hidden="true" className="size-3" fill="currentColor" strokeWidth={0} />
+          )}
+        </button>
+      ) : (
+        <button
+          type="button"
+          aria-label="Send"
+          disabled={disabled || sendDisabled}
+          onClick={send}
+          className={cn(
+            "grid size-9 flex-none cursor-pointer place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover disabled:cursor-not-allowed",
+            sendDisabled
+              ? "bg-fill-faint text-fg-disabled"
+              : "bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:opacity-50",
+          )}
+        >
+          <ArrowUp aria-hidden="true" className="size-4" strokeWidth={2.25} />
+        </button>
+      )}
     </div>
   );
 }

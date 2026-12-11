@@ -454,6 +454,7 @@ export function BotChatView({
     loadingEarlier,
     loadEarlierMessages,
     sendMessage,
+    stopTurn,
     markRead,
     updateBot,
     saveDocument,
@@ -574,6 +575,11 @@ export function BotChatView({
 
   function handleOpenTerminal(terminal: BotTerminalRef) {
     void openTerminal(terminal);
+  }
+
+  function handleStop() {
+    if (!activeTurn || stopTurn.isPending) return;
+    stopTurn.mutate(activeTurn.turnId, { onError: (error) => toast.error(error.message) });
   }
 
   function handleSend(text: string) {
@@ -873,6 +879,17 @@ export function BotChatView({
           )}
           {items.map((item) => {
             if (item.kind === "system_notice") {
+              if (item.code === "stopped") {
+                return (
+                  <p
+                    key={item.id}
+                    data-slot="bot-turn-stopped"
+                    className="m-0 text-caption text-fg-subtle"
+                  >
+                    {item.text}
+                  </p>
+                );
+              }
               return (
                 <div
                   key={item.id}
@@ -1178,6 +1195,12 @@ export function BotChatView({
                       : "Assign work, type / to invoke a skill, or say a settings change"
                 }
                 onSend={handleSend}
+                onStop={
+                  canReadLive && !replyingToCard && (activeTurn || stopTurn.isPending)
+                    ? handleStop
+                    : undefined
+                }
+                stopping={stopTurn.isPending}
               />
             </div>
           )}

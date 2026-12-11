@@ -104,14 +104,21 @@ export interface BrainSubmissionRequest {
 /** Terminal outcome of a submitted Bot brain turn. */
 export type BrainSubmissionOutcome =
   | { readonly status: "done"; readonly answerText: string; readonly answerId?: string }
-  | { readonly status: "unanswered"; readonly reason: string; readonly detail?: string };
+  | {
+      readonly status: "unanswered";
+      readonly reason: string;
+      readonly detail?: string;
+      /** Last reply text recovered from the generation's durable abort record. */
+      readonly partialText?: string;
+    };
 
 /** Handle returned when an event is durably admitted into the brain engine. */
 export interface BrainSubmissionHandle {
   readonly submissionId: string;
   readonly operationId: string;
   wait(): Promise<BrainSubmissionOutcome>;
-  abort(): Promise<string>;
+  /** Cancel the owning generation, or only withdraw the input if it is still queued. */
+  abort(options?: { readonly queuedOnly?: boolean }): Promise<string>;
 }
 
 /** Signal delivery payload waking a parked Bot tool task. */

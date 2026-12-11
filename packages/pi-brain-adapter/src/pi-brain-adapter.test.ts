@@ -859,6 +859,43 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
     await engine.close();
   });
 
+  test("aborts a placed provider request and returns its committed partial reply", async () => {
+    const faux = createFauxBrainProvider({
+      tokensPerSecond: 25,
+      defaultResponder: () => ({ kind: "text", text: "A partial reply. ".repeat(500) }),
+    });
+    const engine = await createPiBrainAdapter({
+      engineDbPath: join(createTempDir(), "pi-engine.sqlite"),
+      providerRegistry: createFauxProviderRegistry(faux),
+    });
+    try {
+      await engine.ensureBotSession("bot-stop", { model: faux.modelRef, sections: [] });
+      const partials: string[] = [];
+      const unsubscribe = await engine.subscribeBotStream?.("bot-stop", (event) => {
+        if (event.kind === "partial") partials.push(event.text);
+      });
+      try {
+        const handle = await engine.submitEvent({
+          botId: "bot-stop",
+          operationId: "stop-1",
+          content: "Start a long answer",
+        });
+        await expect.poll(() => partials.at(-1)).toContain("A partial");
+        await expect(handle.abort({ queuedOnly: true })).resolves.toBe("already_placed");
+        await expect(handle.abort()).resolves.toBe("aborted");
+        await expect(handle.wait()).resolves.toMatchObject({
+          status: "unanswered",
+          reason: "aborted",
+          partialText: expect.stringContaining("A partial"),
+        });
+      } finally {
+        await unsubscribe?.();
+      }
+    } finally {
+      await engine.close();
+    }
+  });
+
   test("streams partial updates, supports defaultResponder, and cleanly deletes bot sessions", async () => {
     const dir = createTempDir();
     const engineDbPath = join(dir, "pi-engine.sqlite");

@@ -324,6 +324,9 @@ describe("BotChatScreen (IOSBotChat)", () => {
   it("supports collapsed activity expansion with Correct on DelegatedAnswer, hold-to-dictate into draft without auto-sending, and iPad collapsible home column", async () => {
     const sendMessage = vi.fn(async () => undefined);
     const correctDelegated = vi.fn(async () => undefined);
+    const stopTurn = vi.fn(async () => {
+      throw new Error("Stop didn't take effect: the Bot is still working. Try again.");
+    });
     const bot = sampleBot("iris", { runtime: "cloud" });
     mockConvState.current = {
       state: {
@@ -394,6 +397,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn,
       answeringCardId: null,
       previewBusy: false,
       sendMessage,
@@ -425,22 +430,25 @@ describe("BotChatScreen (IOSBotChat)", () => {
     };
 
     const root = createRoot();
-    act(() =>
-      root.render(
-        <BotChatScreen
-          service={new URL("https://relay.example")}
-          environmentId="env-cloud"
-          environmentName="Cloud"
-          online
-          botId="iris"
-          active
-          tablet
-          now={3000}
-          onOpenTerminal={vi.fn()}
-          voiceBackend={voiceBackend}
-        />,
-      ),
-    );
+    const render = () =>
+      act(() =>
+        root.render(
+          <BotChatScreen
+            service={new URL("https://relay.example")}
+            environmentId="env-cloud"
+            environmentName="Cloud"
+            online
+            botId="iris"
+            active
+            tablet
+            now={3000}
+            onOpenTerminal={vi.fn()}
+            voiceBackend={voiceBackend}
+          />,
+        ),
+      );
+
+    render();
 
     const history = byTestId(root, "bot-msg-assistant-2");
     expect(
@@ -540,6 +548,21 @@ describe("BotChatScreen (IOSBotChat)", () => {
       ),
     ).toHaveLength(1);
 
+    expect(byTestId(root, "bot-chat-stop").props.accessibilityLabel).toBe("Stop");
+    await act(async () => byTestId(root, "bot-chat-stop").props.onPress());
+    expect(stopTurn).toHaveBeenCalledWith("t1");
+    expect(byTestId(root, "bot-chat-stop-notice").props.children).toMatch(
+      /Stop didn't take effect/,
+    );
+    mockConvState.current = { ...mockConvState.current, stopping: true };
+    render();
+    expect(byTestId(root, "bot-chat-stop").props).toMatchObject({
+      accessibilityLabel: "Stopping",
+      disabled: true,
+    });
+    mockConvState.current = { ...mockConvState.current, stopping: false };
+    render();
+
     // Expand collapsed activity and submit a correction on the DelegatedAnswer.
     act(() => byTestId(root, "bot-activity-toggle-act-1").props.onPress());
     act(() => byTestId(root, "bot-delegated-correct-del-1").props.onPress());
@@ -563,11 +586,35 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(byTestId(root, "bot-chat-input").props.value).toBe("Also open a task for Chrome");
     expect(byTestId(root, "bot-voice-transcribed-hint")).toBeDefined();
 
+    expect(root.container.queryAll((n) => n.props.testID === "bot-chat-stop")).toHaveLength(0);
+
     // Explicit Send submits the reviewed draft.
     await act(async () => {
       byTestId(root, "bot-chat-send").props.onPress();
     });
     expect(sendMessage).toHaveBeenCalledWith("Also open a task for Chrome");
+
+    mockConvState.current = {
+      ...mockConvState.current,
+      state: {
+        ...mockConvState.current.state,
+        activeTurn: null,
+        items: [
+          ...mockConvState.current.state.items,
+          {
+            kind: "system_notice",
+            id: "notice-2",
+            botId: "iris",
+            seq: 2,
+            code: "stopped",
+            text: "Stopped",
+            createdAt: 3000,
+          },
+        ],
+      },
+    };
+    render();
+    expect(byTestId(root, "bot-turn-stopped").props.children).toBe("Stopped");
 
     // On iPad, tapping top Bot name capsule toggles collapsible right-hand Bot home column.
     expect(root.container.queryAll((n) => n.props.testID === "ipad-bot-home-column")).toHaveLength(
@@ -641,6 +688,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
       answeringCardId: null,
       previewBusy: false,
       readOnlySource: "snapshot",
@@ -896,6 +945,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
       answeringCardId: null,
       previewBusy: false,
       sendMessage: vi.fn(async () => undefined),
@@ -1091,6 +1142,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
       answeringCardId: null,
       previewBusy: false,
       sendMessage: vi.fn(async () => undefined),
@@ -1231,6 +1284,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
       answeringCardId: null,
       previewBusy: false,
       sendMessage,

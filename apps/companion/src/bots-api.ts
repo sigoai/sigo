@@ -16,6 +16,7 @@ import {
   replyDecisionCardRequestSchema,
   saveBotDocumentRequestSchema,
   sendBotMessageRequestSchema,
+  stopBotTurnRequestSchema,
   updateBotPolicyRequestSchema,
   updateBotRequestSchema,
   updateBotTaskRequestSchema,
@@ -447,6 +448,11 @@ export const BOT_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [BOT_API_PATHS.message]: createBotScopeRoute((_req, res, options, body) =>
     handleMessage(res, options, body),
   ),
+  [BOT_API_PATHS.stop]: createBotScopeRoute(async (_req, res, options, body) => {
+    const parsed = stopBotTurnRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    return send(res, 200, await options.bots.stopTurn(parsed.data));
+  }),
   [BOT_API_PATHS.stream]: createBotScopeRoute(async (req, res, options, body, access) => {
     const parsed = botStreamRequestSchema.safeParse(body ?? {});
     if (!parsed.success) return reject(res, 400, "invalid_request");

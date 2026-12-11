@@ -22,6 +22,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -276,6 +277,7 @@ export function BotChatScreen({
     botId,
   });
   const [notice, setNotice] = useState<string | null>(null);
+  const [stopNotice, setStopNotice] = useState<string | null>(null);
   const [activePreview, setActivePreview] = useState<ActiveLivePreviewGrant | undefined>(undefined);
   const [diffState, setDiffState] = useState<{
     readonly visible: boolean;
@@ -351,10 +353,21 @@ export function BotChatScreen({
     state.decisionCards.map((card) => [card.id, card]),
   );
 
+  async function handleStop() {
+    if (!state.activeTurn || conv.stopping || readOnly) return;
+    setStopNotice(null);
+    try {
+      await conv.stopTurn(state.activeTurn.turnId);
+    } catch (error) {
+      if (error instanceof Error) setStopNotice(error.message);
+    }
+  }
+
   async function handleSend() {
     const trimmed = draft.trim();
     if (!trimmed || conv.sending || !online) return;
     setNotice(null);
+    setStopNotice(null);
     voice.clearTranscribedHint();
     setDraft("");
     try {
@@ -511,6 +524,7 @@ export function BotChatScreen({
   const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
   const canSend =
     !readOnly && !isQuotaExhausted && !modelNotReady && !conv.sending && draft.trim().length > 0;
+  const showStop = !readOnly && !draft.trim() && (state.activeTurn !== null || conv.stopping);
   const startersDisabled = readOnly || isQuotaExhausted || modelNotReady || conv.sending;
   const isFirstMessage = isBotFirstMessageState({
     items: state.items,
@@ -786,6 +800,13 @@ export function BotChatScreen({
                 </View>
               );
             }
+            if (item.code === "stopped") {
+              return (
+                <Text testID="bot-turn-stopped" className="text-caption text-fg-subtle">
+                  {item.text}
+                </Text>
+              );
+            }
             return (
               <View
                 accessibilityLabel={item.code === "created" ? "New" : "Notice"}
@@ -813,6 +834,11 @@ export function BotChatScreen({
 
         {/* Bottom composer, offline strip, or 100% quota lock card (Decision 0054) */}
         <View className="gap-1.5 px-3 pb-4 pt-2" testID="bot-chat-composer">
+          {stopNotice !== null && (
+            <Callout tone="warning" alert testID="bot-chat-stop-notice">
+              {stopNotice}
+            </Callout>
+          )}
           {isQuotaExhausted ? (
             <View
               testID="bot-chat-quota-lock-card"
@@ -946,27 +972,46 @@ export function BotChatScreen({
                   </View>
                 )}
 
-                {voice.phase !== "recording" && draft.trim().length > 0 && (
-                  <Pressable
-                    testID="bot-chat-send"
-                    accessibilityRole="button"
-                    accessibilityLabel="Send"
-                    accessibilityState={{ disabled: !canSend }}
-                    disabled={!canSend}
-                    onPress={() => void handleSend()}
-                    style={[
-                      styles.roundButton,
-                      { backgroundColor: canSend ? colors.accent : colors.fillStrong },
-                    ]}
-                  >
-                    <Icon
-                      accessible={false}
-                      name="arrow-up"
-                      size={18}
-                      color={canSend ? colors.fgOnAccent : colors.fgDisabled}
-                    />
-                  </Pressable>
-                )}
+                {voice.phase !== "recording" &&
+                  (showStop ? (
+                    <Pressable
+                      testID="bot-chat-stop"
+                      accessibilityRole="button"
+                      accessibilityLabel={conv.stopping ? "Stopping" : "Stop"}
+                      accessibilityState={{ disabled: conv.stopping, busy: conv.stopping }}
+                      disabled={conv.stopping}
+                      onPress={() => void handleStop()}
+                      className="h-[48px] w-[48px] shrink-0 items-center justify-center rounded-full bg-fill-regular active:opacity-60"
+                    >
+                      {conv.stopping ? (
+                        <ActivityIndicator color={colors.fg} />
+                      ) : (
+                        <Icon accessible={false} name="stop" size={16} color={colors.fg} />
+                      )}
+                    </Pressable>
+                  ) : (
+                    draft.trim().length > 0 && (
+                      <Pressable
+                        testID="bot-chat-send"
+                        accessibilityRole="button"
+                        accessibilityLabel="Send"
+                        accessibilityState={{ disabled: !canSend }}
+                        disabled={!canSend}
+                        onPress={() => void handleSend()}
+                        style={[
+                          styles.roundButton,
+                          { backgroundColor: canSend ? colors.accent : colors.fillStrong },
+                        ]}
+                      >
+                        <Icon
+                          accessible={false}
+                          name="arrow-up"
+                          size={18}
+                          color={canSend ? colors.fgOnAccent : colors.fgDisabled}
+                        />
+                      </Pressable>
+                    )
+                  ))}
 
                 <Pressable
                   testID="bot-chat-mic"

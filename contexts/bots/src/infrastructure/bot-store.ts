@@ -196,7 +196,7 @@ export type NewConversationItemInput =
   | {
       readonly kind: "system_notice";
       readonly id: string;
-      readonly code: "created" | "paused" | "resumed" | "migrated";
+      readonly code: Extract<BotConversationItem, { kind: "system_notice" }>["code"];
       readonly text: string;
       readonly createdAt: number;
     }
