@@ -167,7 +167,7 @@ describe("Host daemon CLI English copy", () => {
     );
     expect(second.output).not.toMatch(HAN);
 
-    const status = runMain(["status"]);
+    const status = await runMainAsync(["status"]);
     expect(status.code).toBe(0);
     expect(status.output).toContain(
       `Computer service is running: Desktop app (PID ${process.pid},`,

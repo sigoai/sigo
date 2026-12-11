@@ -228,7 +228,9 @@ test("a token that expires within 7 days prints a warning; a later expiry does n
     await closed;
   }
   const later = await startStub({ tokenExpiresAt: Date.now() + 30 * DAY_MS });
-  const quiet = await runLogin(later.service, ["--token", generatePersonalAccessToken()]);
+  const quiet = await runLogin(later.service, ["--token", generatePersonalAccessToken()], {
+    env: { SIGO_STATE_DIR: join(root, "later-state") },
+  });
   expect(quiet).toMatchObject({ code: 0 });
   expect(quiet.stderr).not.toContain("Warning");
 });
