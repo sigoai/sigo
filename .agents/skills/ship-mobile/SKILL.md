@@ -1,6 +1,6 @@
 ---
 name: ship-mobile
-description: Build Android APKs for device sideloading, run native iOS development builds on physical iPhones, sideload iOS `.ipa` files, and ship iOS builds to TestFlight for Sigo. Clearly distinguishes working local build paths from still-unconfigured store infrastructure (Play Store, App Store review).
+description: Build and upload Sigo iOS builds to TestFlight by default when invoked. Also supports Android APKs, iOS development builds, and device installation when explicitly requested.
 ---
 
 # Mobile Packaging, Device Installation & Distribution Readiness
@@ -146,6 +146,8 @@ Requires matching device UDID in the provisioning profile, valid development/ad-
 
 ### 4.3 TestFlight
 
+An explicit `$ship-mobile` invocation without a target authorizes building the current HEAD and uploading it to TestFlight. Run the release workflow immediately without asking for a second confirmation. If the operator specifies a different mobile task, follow that request. For an iOS build-only request, use `pnpm ship:ios --no-submit`.
+
 Follow [references/testflight.md](references/testflight.md) whenever shipping an iOS build to testers, running the first-credentials setup for a bundle, or debugging EAS signing and submit failures.
 
 ## 5. Push Notification Build Gaps
@@ -166,6 +168,6 @@ The EAS project ID lives in `apps/mobile/app.json` (`extra.eas.projectId`) and t
 
 ## 7. Boundaries
 
-- Submit to TestFlight only when the operator asks for a release; upload to Play Store or submit for App Store review only when explicitly authorized with credentials ready.
+- A standalone invocation or an explicit TestFlight release request authorizes TestFlight submission. Upload to Play Store or submit for App Store review only when explicitly authorized with credentials ready.
 - Never commit `apps/mobile/android`, `apps/mobile/ios`, `apps/mobile/credentials`, `.ipa` files, keystores, or signing keys.
 - Never wipe or overwrite a user's daily device app data without consent.
