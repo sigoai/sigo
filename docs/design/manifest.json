@@ -4164,14 +4164,7 @@
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Supports empty, populated, paused, offline, and quota-exhausted desaturated row states; live offline read-snapshot hydration and quota exhaustion ledger wiring land in SIGO-379",
-          "reason": "Stage 6 (SIGO-379) owns encrypted R2 read-snapshot offline browsing and Cloud quota enforcement",
-          "ticket": "SIGO-378"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSBotsList",
