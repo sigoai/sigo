@@ -3,7 +3,7 @@
 # Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Source: [ChatBlocks.dc.html](../ChatBlocks.dc.html)
-- Source hash: `sha256:34c80d1d0df40d59`
+- Source hash: `sha256:34b3a35c55d0c23c`
 - Page title: Component · Chat message blocks
 - Group: Shared components
 - Preview size: 640 × 580
@@ -147,7 +147,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div role=“note”
     - svg
     - “API error · Overloaded”
-    - “· Retrying in 8 s, attempt 2 of 10”
+    - “· Retrying in 8s, attempt 2 of 10”
     - “12:45”
   - div role=“note”
     - svg
@@ -162,7 +162,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “Explore”
       - “Find every record kind Claude Code writes to transcripts”
-      - “4 tools · 31 s”
+      - “4 tools · 31s”
     - p
       - “Search”
       - “"type":”
@@ -173,7 +173,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “Review”
       - “Check ChatThread against its board”
-      - “6 tools · 1 m 12 s”
+      - “6 tools · 1m 12s”
     - each `{{nested}}` as `n`
       - “{{n.label}}”
       - “{{n.summary}}”
@@ -198,7 +198,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “Review”
       - “Check ChatThread against its board”
-      - “Background · 6 tools · 1 m 12 s”
+      - “Background · 6 tools · 1m 12s”
     - p
       - “Finished at 12:48 ·”
       - a “Result below”
@@ -217,7 +217,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - div role=“note”
       - svg
       - “Review finished”
-      - “· in the background, 1 m 12 s”
+      - “· in the background, 1m 12s”
       - “12:48”
     - p “Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.”
   - p “Review confirms the gap I'm fixing. Interrupted comes next.”
@@ -244,7 +244,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “explorer”
       - “Map how rollouts record subagents”
-      - “14 tools · 41 s”
+      - “14 tools · 41s”
     - p “Replied to the main agent · 12:31”
   - section aria-label=“Subagent worker, running”
     - button aria-expanded=“false” type=“button”
@@ -252,7 +252,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “worker”
       - “Draft the Codex subagent adapter”
-      - “6 tools · 1 m 05 s”
+      - “6 tools · 1m 05s”
     - p
       - “exec”
       - “pnpm vitest run codex-rollout”
@@ -265,19 +265,19 @@ Only semantic elements, control flow (if / each) and component references are ke
     - svg
     - svg
     - “explorer replied”
-    - “after 41 s”
+    - “after 41s”
   - p “Child rollouts start with a thread_spawn record: parent thread, depth, role and nickname. The parent logs spawn, send and wait calls, so every row can name its agent.”
   - button aria-expanded=“false” type=“button”
     - svg
     - svg
     - “Stopped waiting for worker”
-    - “after 30 s”
+    - “after 30s”
   - p “The worker is still going. Writing the fixture while it finishes.”
   - button aria-expanded=“false” type=“button”
     - svg
     - svg
     - “Waiting for worker”
-    - “12 s”
+    - “12s”
 
 ## Copy
 
@@ -333,7 +333,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “12:44”
 - “Use danger for the dot, not the attention colour”
 - “API error · Overloaded”
-- “· Retrying in 8 s, attempt 2 of 10”
+- “· Retrying in 8s, attempt 2 of 10”
 - “12:45”
 - “/model”
 - “· Set model to Opus 5.5”
@@ -342,14 +342,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Subagent Explore, running”
 - “Explore”
 - “Find every record kind Claude Code writes to transcripts”
-- “4 tools · 31 s”
+- “4 tools · 31s”
 - “Search”
 - “"type":”
 - “in ~/.claude/projects”
 - “Subagent Review, done”
 - “Review”
 - “Check ChatThread against its board”
-- “6 tools · 1 m 12 s”
+- “6 tools · 1m 12s”
 - “3 more tools”
 - “Result”
 - “Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.”
@@ -359,7 +359,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Read”
 - “subagents/agent-a443.meta.json”
 - “Background subagent Review, done”
-- “Background · 6 tools · 1 m 12 s”
+- “Background · 6 tools · 1m 12s”
 - “Finished at 12:48 ·”
 - “Result below”
 - “Meanwhile, the failed state goes into”
@@ -368,7 +368,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “+4”
 - “−2”
 - “Review finished”
-- “· in the background, 1 m 12 s”
+- “· in the background, 1m 12s”
 - “12:48”
 - “Review confirms the gap I'm fixing. Interrupted comes next.”
 - “Find why tool rows lose their status after a reload, and fix it.”
@@ -382,24 +382,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Subagent explorer, done”
 - “explorer”
 - “Map how rollouts record subagents”
-- “14 tools · 41 s”
+- “14 tools · 41s”
 - “Replied to the main agent · 12:31”
 - “Subagent worker, running”
 - “worker”
 - “Draft the Codex subagent adapter”
-- “6 tools · 1 m 05 s”
+- “6 tools · 1m 05s”
 - “exec”
 - “pnpm vitest run codex-rollout”
 - “Sent to worker”
 - “Find child rollouts by parent_thread_id; never match by time”
 - “explorer replied”
-- “after 41 s”
+- “after 41s”
 - “Child rollouts start with a thread_spawn record: parent thread, depth, role and nickname. The parent logs spawn, send and wait calls, so every row can name its agent.”
 - “Stopped waiting for worker”
-- “after 30 s”
+- “after 30s”
 - “The worker is still going. Writing the fixture while it finishes.”
 - “Waiting for worker”
-- “12 s”
+- “12s”
 
 ### Script (default data and state-switched copy)
 

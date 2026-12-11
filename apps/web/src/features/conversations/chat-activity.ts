@@ -50,7 +50,8 @@ export function useChatActivity(
   // shortcut: hc's `since` marks when the agent entered `working`, so the time restarts after a request is answered;
   // count from the turn's first prompt if users read it as the whole turn.
   const since = enabled && reported?.state === "working" ? reported.since : null;
-  const now = useNow(since != null);
+  // The label counts seconds, so it needs the per-second clock (the default wakes only at minute boundaries).
+  const now = useNow(since != null, "second");
   if (since == null) return undefined;
   const tokens = turnTokens(entries);
   const elapsed = elapsedLabel(now - since);

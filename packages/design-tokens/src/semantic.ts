@@ -508,7 +508,7 @@ export const COLOR_TOKENS: Readonly<Record<ColorTokenName, ColorToken>> = {
   },
   "status-attention-ring": {
     usage:
-      "Low-saturation red ring around a pane card that needs you, focused or not. iOS follows the system red.",
+      "Low-saturation red ring around a pane card that needs you and is not focused. iOS follows the system red.",
     values: modes(
       [CARD_SCHEME.dark.needsRing, CARD_SCHEME.light.needsRing],
       [IOS_NEEDS_RING.dark, IOS_NEEDS_RING.light],

@@ -7,6 +7,10 @@ date: 2026-11-27
 
 # 0031 Chat view: request card
 
+> Partly superseded by [0116](./0116-chat-quiet-by-default.md) (2026-12-11): the card is neutral (`fill-faint`, hairline), its options are plain rows, and on desktop it drops `N more need you` and `Handle in terminal` while options are readable.
+
+> Partly superseded by [0117](./0117-chat-task-board-and-status-line.md) (2026-12-11): on desktop the question sits inside the composer, above its text field, instead of in a card above it.
+
 ## Background
 
 Board [MainChat](../MainChat.dc.html): when the claude card switches to chat, it shows the same conversation as the terminal view. The data source and boundaries are in [ADR-0012](../../adr/0012-chat-view-from-agent-transcripts.md). The `Terminal | Chat` switch in the card header is also clickable in MainCards.

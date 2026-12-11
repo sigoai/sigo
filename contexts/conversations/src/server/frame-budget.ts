@@ -21,8 +21,9 @@ export function fitEntry(
   entry: ConversationEntry,
   budget: number = FRAME_ENTRIES_BUDGET,
 ): ConversationEntry {
-  // A permission request has no free text to shorten; its question, options and kept hunks are bounded.
-  if (entryBytes(entry) <= budget || entry.kind === "permission") return entry;
+  // A permission request and a plan have no free text to shorten; their fields are bounded.
+  if (entryBytes(entry) <= budget || entry.kind === "permission" || entry.kind === "plan")
+    return entry;
   // Longest prefix that still fits, found by bisection and measured each time, since JSON escaping varies.
   let low = 0;
   let high = entry.text.length;

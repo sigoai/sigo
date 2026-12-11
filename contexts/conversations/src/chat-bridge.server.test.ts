@@ -98,11 +98,15 @@ const settings = (model: string, mode = "default"): ConversationConfigOption[] =
 ];
 
 const shape = (entries: readonly ConversationEntry[]) =>
-  entries.map((entry) => ({
-    kind: entry.kind,
-    text: entry.text,
-    ...("continues" in entry && entry.continues && { continues: true }),
-  }));
+  entries.map((entry) =>
+    entry.kind === "plan"
+      ? { kind: entry.kind, replace: entry.replace, tasks: entry.tasks }
+      : {
+          kind: entry.kind,
+          text: "text" in entry ? entry.text : undefined,
+          ...("continues" in entry && entry.continues && { continues: true }),
+        },
+  );
 
 describe("Chat bridge (S1, fake ACP agent)", () => {
   it("streams a message sent from Chat as the user turn, thinking and reply chunks", async () => {
@@ -127,6 +131,28 @@ describe("Chat bridge (S1, fake ACP agent)", () => {
     expect(b.screen()).toContain("› hello there");
     expect(b.screen()).toContain("You said: hello there.");
     expect(b.screen()).toContain("\x1b]7501;state=working:app=agy\x1b\\");
+  });
+
+  it("passes the agent's plan on whole each time it changes", async () => {
+    const b = await bridge();
+    const { feed, received } = await feedOf(b.socketPath);
+    expect(await feed.send?.("make a plan")).toBe("sent");
+    await vi.waitFor(() => expect(received).toHaveLength(4));
+    const task = (key: string, text: string, status: string) => ({ key, text, status });
+    expect(shape(received)).toEqual([
+      { kind: "user", text: "make a plan" },
+      {
+        kind: "plan",
+        replace: true,
+        tasks: [task("1", "Read the code", "in_progress"), task("2", "Write the fix", "pending")],
+      },
+      {
+        kind: "plan",
+        replace: true,
+        tasks: [task("1", "Read the code", "completed"), task("2", "Write the fix", "in_progress")],
+      },
+      { kind: "assistant", text: "Planned." },
+    ]);
   });
 
   it("takes a message typed in the terminal too, and shows it in every open Chat", async () => {

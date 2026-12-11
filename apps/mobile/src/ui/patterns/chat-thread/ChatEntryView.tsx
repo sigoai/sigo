@@ -1,6 +1,6 @@
 // One conversation entry at phone size (IOSChat board, decisions 0089, 0094, 0102).
 import { useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import type { IconName } from "../../foundation/iconName.ts";
@@ -12,6 +12,7 @@ import type { ChatEntry } from "./chatThreadTypes.ts";
 import { ChatToolRow } from "./ChatToolRow.tsx";
 
 type Notice = Extract<ChatEntry, { kind: "notice" }>;
+type PlanTask = Extract<ChatEntry, { kind: "plan" }>["tasks"][number];
 
 const NOTICE_ICONS: Record<Notice["tone"], IconName> = {
   done: "checkmark-circle-outline",
@@ -83,6 +84,44 @@ function Folded({ label, children }: { readonly label: string; readonly children
         <Text className="text-body text-fg-subtle">{label}</Text>
       </Pressable>
       {open && children}
+    </View>
+  );
+}
+
+/** One task of a plan row (decision 0117): a check when done, a spinner while in progress, a ring until then. */
+function PlanTaskRow({ task }: { readonly task: PlanTask }) {
+  const colors = useThemeColors();
+  const status =
+    task.status === "completed" ? ", done" : task.status === "in_progress" ? ", in progress" : "";
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${task.text}${status}`}
+      className="min-h-[28px] flex-row items-center gap-[9px]"
+    >
+      <View className="h-[14px] w-[14px] items-center justify-center">
+        {task.status === "in_progress" ? (
+          <ActivityIndicator size="small" color={colors[statusColor("active")]} />
+        ) : (
+          <Icon
+            name={task.status === "completed" ? "checkmark" : "ellipse-outline"}
+            size={13}
+            color={task.status === "completed" ? colors.fgSubtle : colors.line}
+          />
+        )}
+      </View>
+      <Text
+        numberOfLines={1}
+        className={
+          task.status === "completed"
+            ? "flex-1 text-body text-fg-subtle"
+            : task.status === "in_progress"
+              ? "flex-1 text-body font-medium text-fg"
+              : "flex-1 text-body text-fg-muted"
+        }
+      >
+        {task.text}
+      </Text>
     </View>
   );
 }
@@ -173,6 +212,38 @@ export function ChatEntryView({
           ))}
         </View>
       );
+    case "plan":
+      return (
+        <Folded label={entry.current ? `${entry.label} · ${entry.current}` : entry.label}>
+          <View>
+            {entry.tasks.map((task) => (
+              <PlanTaskRow key={task.key} task={task} />
+            ))}
+          </View>
+        </Folded>
+      );
+    case "changes": {
+      const count = entry.files.length;
+      return (
+        <Folded
+          label={`${count === 1 ? "1 file" : `${count} files`} changed · +${entry.added} −${entry.removed}`}
+        >
+          <View>
+            {entry.files.map((file) => (
+              <View key={file.path} className="h-[32px] flex-row items-center gap-[8px] pl-[20px]">
+                <Text numberOfLines={1} className="flex-1 font-mono text-label text-fg-muted">
+                  {file.path}
+                </Text>
+                <Text className="font-mono text-label">
+                  <Text className="text-fg-diff-added">{`+${file.added}`}</Text>{" "}
+                  <Text className="text-fg-diff-removed">{`−${file.removed}`}</Text>
+                </Text>
+              </View>
+            ))}
+          </View>
+        </Folded>
+      );
+    }
     case "checklist":
       return (
         <View className="gap-[6px]">

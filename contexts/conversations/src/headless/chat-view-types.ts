@@ -94,14 +94,40 @@ interface ChatSubagent {
   defaultExpanded?: boolean | undefined;
 }
 
+/** One task of the agent's plan; `text` names it, or reads "Task #3" when the record that named it is not loaded. */
+interface ChatPlanTask {
+  readonly key: string;
+  readonly text: string;
+  /** How it reads while the agent works on it ("Running pnpm check"), when the agent says. */
+  readonly active?: string | undefined;
+  readonly status: "pending" | "in_progress" | "completed";
+}
+
+/** One file a turn edited, with its line counts; `open` shows its changes in the file peek. */
+interface ChatChangedFile {
+  readonly path: string;
+  readonly added: number;
+  readonly removed: number;
+  readonly open?: ChatToolOpen | undefined;
+}
+
 /** Body text span: strings are plain text; `{ code }` is inline code (monospace, subtle background, `accent` text). */
 type ChatSpan = string | { code: string };
 
 type ChatEntry =
   /** Separator at conversation switches (`/clear`, resume), e.g., "New conversation · 10:12". */
   | { kind: "separator"; id: string; label: string; time?: string | undefined }
-  /** `time` (`HH:MM`) shows with Copy when the message is hovered or focused (decision 0102). */
-  | { kind: "user"; id: string; text: string; time?: string | undefined }
+  /**
+   * `time` (`HH:MM`) shows with Copy when the message is hovered or focused (decision 0102). `queued`: sent while the
+   * agent worked and not yet in its transcript, drawn dimmed with `Queued` (decision 0117).
+   */
+  | {
+      kind: "user";
+      id: string;
+      text: string;
+      time?: string | undefined;
+      queued?: boolean | undefined;
+    }
   | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
   /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
   /** `answer`: a finished turn's answer, which shows its time and Copy on hover; the steps of a turn do not (decision 0102). */
@@ -134,6 +160,27 @@ type ChatEntry =
   /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
   | { kind: "compaction"; id: string; text: string; time?: string | undefined }
   | { kind: "tools"; id: string; tools: readonly ChatTool[] }
+  /**
+   * The agent's task plan as a turn left it (decision 0117): "Completed 2 of 4 tasks" before a finished turn's answer;
+   * "Tasks 1/4" at the end of the turn still `running`, with the task in progress as `current`. Desktop pins the running
+   * turn's plan above the composer as the task board.
+   */
+  | {
+      kind: "plan";
+      id: string;
+      label: string;
+      current?: string | undefined;
+      running?: boolean | undefined;
+      tasks: readonly ChatPlanTask[];
+    }
+  /** The files a finished turn edited, after its last message (decision 0117): `2 files changed +18 −4`. */
+  | {
+      kind: "changes";
+      id: string;
+      files: readonly ChatChangedFile[];
+      added: number;
+      removed: number;
+    }
   /** List of completed items reported by the agent (ticket id + title). */
   | {
       kind: "checklist";
@@ -143,7 +190,9 @@ type ChatEntry =
     };
 
 export type {
+  ChatChangedFile,
   ChatEntry,
+  ChatPlanTask,
   ChatSpan,
   ChatSubagent,
   ChatSubagentStatus,

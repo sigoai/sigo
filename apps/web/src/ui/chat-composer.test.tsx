@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -156,6 +156,18 @@ describe("ChatComposer images", () => {
     fireEvent.paste(input, { clipboardData: { files: [png()] } });
     await finish(undefined);
     expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  test("clicking a thumbnail opens the image full size, and Esc closes it", async () => {
+    const { input, finish } = renderWithImages();
+    fireEvent.paste(input, { clipboardData: { files: [png()] } });
+    await finish("'/tmp/sigo-chat.png'");
+    fireEvent.click(screen.getByRole("button", { name: "Preview image 1" }));
+    const dialog = screen.getByRole("dialog", { name: "Pasted image 1" });
+    expect(within(dialog).getByRole("img", { name: "Pasted image 1, full size" })).toBeVisible();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("img", { name: "Pasted image 1" })).toBeVisible();
   });
 
   test("text and other files paste as usual", () => {
@@ -362,5 +374,27 @@ describe("ChatComposer agent settings (decision 0109)", () => {
   test("shows no selectors when the agent reports no settings", () => {
     render(<ChatComposer onSend={vi.fn()} settings={[]} onSetting={vi.fn()} />);
     expect(screen.queryByRole("button", { name: /:/ })).toBeNull();
+  });
+});
+
+describe("ChatComposer focus", () => {
+  test("a press anywhere in the box focuses the text, while its buttons keep their own press", async () => {
+    const { input } = renderComposer();
+    const box = input.closest<HTMLElement>("[data-slot='chat-composer']");
+    if (!box) throw new Error("composer box missing");
+    const toolbarGap = screen.getByRole("button", { name: "Send" }).parentElement;
+    if (!toolbarGap) throw new Error("toolbar missing");
+
+    expect(fireEvent.mouseDown(box)).toBe(false);
+    expect(input).toHaveFocus();
+
+    input.blur();
+    fireEvent.mouseDown(toolbarGap);
+    expect(input).toHaveFocus();
+
+    input.blur();
+    // A button's press is left alone: it is not cancelled and does not pull focus into the text.
+    expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Send" }))).toBe(true);
+    expect(input).not.toHaveFocus();
   });
 });

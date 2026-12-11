@@ -57,7 +57,7 @@ async function sendKey(
 export function useChatRequest(
   client: EnvironmentClient,
   entry: InboxEntry | undefined,
-  attention: { readonly since: number | null; readonly others: number } | undefined,
+  attention: { readonly since: number | null } | undefined,
   enabled: boolean,
   /** The conversation's waiting permission request, from a Chat bridge (`chatPermission`). */
   permission?: ChatPermission,
@@ -128,6 +128,23 @@ export function useChatRequest(
     return () => clearTimeout(timer);
   }, [settled]);
 
+  // Without a bridge's options the card offers bare keys; the terminal's last lines (as Quick reply shows them) say
+  // what they answer. shortcut: read once per request, so a prompt redrawn while waiting is not followed.
+  const [tail, setTail] = useState<{ readonly key: string; readonly lines: readonly string[] }>();
+  const peek = shown?.phase === "live" && !shown.card.permission ? shown.card : undefined;
+  useEffect(() => {
+    if (!peek) return;
+    const controller = new AbortController();
+    previewRequest(client, peek.request, controller.signal).then(
+      (preview) => {
+        if (!controller.signal.aborted && preview.status === "current")
+          setTail({ key: peek.key, lines: preview.tail });
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [peek, client]);
+
   const now = useNow(enabled && shown?.phase === "live" && attention?.since != null);
 
   function onKey(key: string) {
@@ -156,9 +173,9 @@ export function useChatRequest(
         options: shown.card.permission.options,
         tool: shown.card.permission.tool,
       }),
+      ...(!shown.card.permission && tail?.key === shown.card.key && { tail: tail.lines }),
       waitedSince: attention?.since ?? null,
       now,
-      others: attention?.others ?? 0,
       ...(shown.phase === "settled" && { settled: shown.settled }),
     },
     onKey,

@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:ebd4897ac8ca9d60`
+- Source hash: `sha256:4f4a7b3a23689ad4`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -21,6 +21,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `loadingOlder` | boolean | true / false | false |
 | `jumpToLatest` | boolean | true / false | false |
 | `activity` | enum | none / agents / collapsed | "none" |
+| `plan` | enum | none / open / folded / done | "none" |
 | `onTerminal` | data | — | — |
 | `bare` | data | — | — |
 
@@ -28,27 +29,33 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| requestMode=options / terminal, status=open, activity=none | desktop | implemented | 0 |
-| requestMode=options / terminal, status=open, activity=none | web | implemented | 0 |
+| requestMode=options / terminal, status=open, activity=none, plan=none | desktop | implemented | 0 |
+| requestMode=options / terminal, status=open, activity=none, plan=none | web | implemented | 0 |
 | status=loading / notStarted / unavailable / error | desktop | implemented | 0 |
 | jumpToLatest=true / false | desktop | implemented | 0 |
 | loadingOlder=true / false | desktop | implemented | 0 |
 | status=loading / notStarted / unavailable / error | web | implemented | 0 |
 | jumpToLatest=true / false | web | implemented | 0 |
 | loadingOlder=true / false | web | implemented | 0 |
-| activity=agents | desktop | partial | 0 |
-| activity=collapsed | desktop | not-started | 0 |
-| activity=agents | web | partial | 0 |
-| activity=collapsed | web | not-started | 0 |
+| activity=agents | desktop | implemented | 0 |
+| activity=collapsed | desktop | implemented | 0 |
+| activity=agents | web | implemented | 0 |
+| activity=collapsed | web | implemented | 0 |
+| status=open, activity=collapsed, plan=open | desktop | implemented | 0 |
+| status=open, activity=collapsed, plan=open | web | implemented | 0 |
+| status=open, activity=none, requestMode=options, plan=folded | desktop | implemented | 0 |
+| status=open, activity=none, requestMode=options, plan=folded | web | implemented | 0 |
+| status=open, activity=none, plan=done | desktop | implemented | 0 |
+| status=open, activity=none, plan=done | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| requestMode=options, status=open, activity=none | dark | `ChatThread/requestMode-options__status-open__activity-none.dark.png` |
-| requestMode=options, status=open, activity=none | light | `ChatThread/requestMode-options__status-open__activity-none.light.png` |
-| requestMode=terminal, status=open, activity=none | dark | `ChatThread/requestMode-terminal__status-open__activity-none.dark.png` |
-| requestMode=terminal, status=open, activity=none | light | `ChatThread/requestMode-terminal__status-open__activity-none.light.png` |
+| requestMode=options, status=open, activity=none, plan=none | dark | `ChatThread/requestMode-options__status-open__activity-none__plan-none.dark.png` |
+| requestMode=options, status=open, activity=none, plan=none | light | `ChatThread/requestMode-options__status-open__activity-none__plan-none.light.png` |
+| requestMode=terminal, status=open, activity=none, plan=none | dark | `ChatThread/requestMode-terminal__status-open__activity-none__plan-none.dark.png` |
+| requestMode=terminal, status=open, activity=none, plan=none | light | `ChatThread/requestMode-terminal__status-open__activity-none__plan-none.light.png` |
 | status=loading | dark | `ChatThread/status-loading.dark.png` |
 | status=loading | light | `ChatThread/status-loading.light.png` |
 | status=notStarted | dark | `ChatThread/status-notStarted.dark.png` |
@@ -69,6 +76,12 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | activity=agents | light | `ChatThread/activity-agents.light.png` |
 | activity=collapsed | dark | `ChatThread/activity-collapsed.dark.png` |
 | activity=collapsed | light | `ChatThread/activity-collapsed.light.png` |
+| status=open, activity=collapsed, plan=open | dark | `ChatThread/status-open__activity-collapsed__plan-open.dark.png` |
+| status=open, activity=collapsed, plan=open | light | `ChatThread/status-open__activity-collapsed__plan-open.light.png` |
+| requestMode=options, status=open, activity=none, plan=folded | dark | `ChatThread/requestMode-options__status-open__activity-none__plan-folded.dark.png` |
+| requestMode=options, status=open, activity=none, plan=folded | light | `ChatThread/requestMode-options__status-open__activity-none__plan-folded.light.png` |
+| status=open, activity=none, plan=done | dark | `ChatThread/status-open__activity-none__plan-done.dark.png` |
+| status=open, activity=none, plan=done | light | `ChatThread/status-open__activity-none__plan-done.light.png` |
 
 ## Shared components
 
@@ -76,7 +89,7 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-done`, `--surface-card`, `--surface-float`
+`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -103,7 +116,22 @@ Only semantic elements, control flow (if / each) and component references are ke
       - li
         - “{{k.id}}”
         - “{{k.name}}”
+  - if `{{planDone}}`
+    - button aria-expanded=“false” type=“button”
+      - svg
+      - svg
+      - “Completed 4 tasks”
   - p “Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.”
+  - if `{{planDone}}`
+    - button aria-expanded=“false” type=“button”
+      - svg
+      - svg
+      - “2 files changed”
+      - “+18”
+      - “−4”
+  - if `{{planOpen}}`
+    - “Queued”
+    - “Also add a CHANGELOG entry when you're done.”
   - if `{{jumpToLatest}}`
     - button type=“button”
       - svg
@@ -124,12 +152,32 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{isError}}`
         - button type=“button” “Try again”
       - button type=“button” “Open in terminal”
+- if `{{planOpen}}`
+  - section aria-label=“Tasks”
+    - button aria-expanded=“true” type=“button”
+      - “Tasks”
+      - “{{planCount}}”
+      - svg
+    - ul
+      - each `{{tasks}}` as `t`
+        - li aria-label=“{{t.label}}”
+          - svg
+          - svg
+          - svg
+          - “{{t.text}}”
+- if `{{planFolded}}`
+  - section aria-label=“Tasks”
+    - button aria-expanded=“false” type=“button”
+      - svg
+      - “Tasks {{planCount}}”
+      - “· {{curTask}}”
+      - svg
 - if `{{hasActivity}}`
   - section aria-label=“Running”
     - button aria-expanded=“{{activityOpenAttr}}” type=“button”
-      - “Working”
-      - “1 m 02 s · 3.2k tokens”
-      - “{{agentsLabel}}”
+      - svg
+      - “{{step}}”
+      - “1m 02s · {{agentsLabel}}”
       - svg
     - if `{{activityOpen}}`
       - each `{{agents}}` as `a`
@@ -138,12 +186,12 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{a.type}}”
           - “{{a.task}}”
           - “{{a.meta}}”
-- if `{{showRequest}}`
-  - component **RequestCard**
 - if `{{hasComposer}}`
+  - if `{{showRequest}}`
+    - component **RequestCard**
   - label
-    - “Message claude”
-    - textarea placeholder=“Message claude; sending takes control”
+    - “Message Claude Code”
+    - textarea placeholder=“{{placeholder}}”
   - button aria-label=“Add image or file” type=“button”
     - svg
   - button aria-label=“Send” type=“button” title=“Send (⏎) · New line (⇧⏎)”
@@ -162,22 +210,37 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “. Standards and Spec reviews are running in parallel.”
 - “Ran 1 command, read 1 file”
 - “All four sub-tickets are done:”
+- “Completed 4 tasks”
 - “Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.”
+- “2 files changed”
+- “+18”
+- “−4”
+- “Queued”
+- “Also add a CHANGELOG entry when you're done.”
 - “3 new messages”
 - “Loading conversation”
 - “Try again”
 - “Open in terminal”
+- “Tasks”
+- “Tasks {{planCount}}”
+- “· {{curTask}}”
 - “Running”
-- “Working”
-- “1 m 02 s · 3.2k tokens”
-- “Message claude”
-- “Message claude; sending takes control”
+- “1m 02s · {{agentsLabel}}”
+- “Message Claude Code”
 - “Add image or file”
 - “Send”
 - “Send (⏎) · New line (⇧⏎)”
 
 ### Script (default data and state-switched copy)
 
+- “Merge SIGO-19 to SIGO-22 into the integration branch”
+- “Run the Standards and Spec reviews”
+- “Running the Standards and Spec reviews”
+- “Run pnpm check”
+- “Tick SIGO-13 acceptance in the issue tracker”
+- “, done”
+- “, in progress”
+- “M”
 - “No conversation yet”
 - “Messages you send here start one in this terminal.”
 - “Chat isn't available for this terminal”
@@ -186,10 +249,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Reading the transcript failed. The terminal is unaffected.”
 - “Explore”
 - “Find every record kind Claude Code writes to transcripts”
+- “2m 14s · 18.4k tokens · 9 tools”
 - “Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools”
 - “Review”
 - “Check ChatThread against its board”
 - “Review, running 48 seconds, 6.1k tokens, 4 tools”
+- “Answer in the terminal to continue”
+- “Pick an option to continue”
+- “Message Claude Code”
+- “Working”
 - “SIGO-19”
 - “mobile forms”
 - “SIGO-20”

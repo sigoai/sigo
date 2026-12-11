@@ -3,7 +3,7 @@
 # Component · ChatToolRow chat tool row (ChatToolRow)
 
 - Source: [ChatToolRow.dc.html](../ChatToolRow.dc.html)
-- Source hash: `sha256:972b8d9f35ac3a6c`
+- Source hash: `sha256:c23c6cc1a8c01461`
 - Page title: Component · Chat tool row
 - Group: Shared components
 - Preview size: 640 × 360
@@ -134,7 +134,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Edit”
 - “Search”
 - “Thinking…”
-- “Thinking · 12 s”
+- “Thinking · 12s”
 - “WebFetch”
 - “lint ✓ · types ✓ · boundaries ✓ · 412 passed”
 - “Running · 14 s”

@@ -30,6 +30,8 @@ function renderBody(
         commands: vi.fn(async () => []),
         setConfig: vi.fn(),
         loadOlder: vi.fn(),
+        tasksFolded: undefined,
+        setTasksFolded: vi.fn(),
       }}
       onTerminal={onTerminal}
       onRetry={onRetry}
@@ -51,6 +53,8 @@ describe("PaneChatBody", () => {
           commands: vi.fn(async () => []),
           setConfig: vi.fn(),
           loadOlder: vi.fn(),
+          tasksFolded: undefined,
+          setTasksFolded: vi.fn(),
         }}
         agentName="agy"
         onTerminal={vi.fn()}
@@ -107,6 +111,8 @@ describe("PaneChatBody", () => {
           commands: vi.fn(async () => []),
           setConfig: vi.fn(),
           loadOlder: vi.fn(),
+          tasksFolded: undefined,
+          setTasksFolded: vi.fn(),
         }}
         onTerminal={vi.fn()}
         onRetry={vi.fn()}
@@ -136,6 +142,8 @@ describe("PaneChatBody", () => {
         commands: vi.fn(async () => []),
         setConfig: vi.fn(),
         loadOlder: vi.fn(),
+        tasksFolded: undefined,
+        setTasksFolded: vi.fn(),
       },
       onTerminal,
       onRetry: vi.fn(),
@@ -192,6 +200,8 @@ describe("PaneChatBody", () => {
             commands: vi.fn(async () => []),
             setConfig,
             loadOlder: vi.fn(),
+            tasksFolded: undefined,
+            setTasksFolded: vi.fn(),
           }}
           onTerminal={vi.fn()}
           onRetry={vi.fn()}
@@ -309,6 +319,8 @@ describe("PaneChatBody", () => {
           commands: vi.fn(async () => []),
           setConfig: vi.fn(),
           loadOlder: vi.fn(),
+          tasksFolded: undefined,
+          setTasksFolded: vi.fn(),
         }}
         onTerminal={vi.fn()}
         onRetry={vi.fn()}
