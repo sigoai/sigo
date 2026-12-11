@@ -201,7 +201,7 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
       setRecoveryGated: (gated) => ports.setRecoveryGated?.(gated),
       onFrame: (at) => ports.onFrame?.(at),
       expireHidden,
-      onDrop: ports.onConnectionEnd,
+      onDrop: () => ports.onConnectionEnd(),
       fileLinks: ports.fileLinks,
       remote:
         client.target.via === "relay"
