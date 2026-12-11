@@ -54,7 +54,7 @@ test.describe("Bots (SIGO-370)", () => {
   test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
   test.setTimeout(90_000);
 
-  test("Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete", async ({
+  test("Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete", async ({
     browser,
   }) => {
     const root = mkdtempSync("/tmp/sigo-bots-e2e-");
@@ -89,67 +89,74 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(emptyNewBot).toContainText("New Bot");
       await capturePair(pageA, "DeskShell__bots-empty");
 
-      // 2. Open DeskBotNew via command palette -> New Bot, verify dialog opens, then close and reopen via sidebar `+`.
+      // 2. Open DeskBotNew via command palette -> New Bot, verify simplified dialog & dismissal (Close + Esc), then reopen via sidebar `+`.
       let palette = await openPalette(pageA);
       await palette.getByRole("option", { name: /New Bot/ }).click();
       const dialog = pageA.locator('[data-slot="new-bot-dialog"]');
       await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+
+      // Legacy template chips, responsibility input, agent selector, import input, and Cancel must not exist.
+      await expect(dialog.getByRole("radiogroup", { name: "Templates" })).toHaveCount(0);
+      await expect(dialog.locator('[data-slot="bot-preset-chip"]')).toHaveCount(0);
+      await expect(dialog.getByLabel(/What it does/i)).toHaveCount(0);
+      await expect(dialog.locator('[data-slot="bot-agent-selector"]')).toHaveCount(0);
+      await expect(dialog.locator('[data-slot="bot-import-input"]')).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+
+      // Legacy terminology must not appear anywhere in the dialog.
+      await expect(dialog).not.toContainText(
+        /Cloud environment|Free trial|this month|free forever/i,
+      );
+
+      // Dismiss with header Close button, reopen via sidebar `+`, dismiss with Escape, reopen once more.
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await expect(dialog).toBeHidden();
+
+      await sidebarA.locator('[data-slot="bots-add-button"]').click();
+      await expect(dialog).toBeVisible();
+      await pageA.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
 
       await sidebarA.locator('[data-slot="bots-add-button"]').click();
       await expect(dialog).toBeVisible();
       await capturePair(pageA, "DeskBotNew__dialog");
 
-      // Verify all 4 preset chips exist and switch presets.
-      const presetChips = dialog.locator('[data-slot="bot-preset-chip"]');
-      await expect(presetChips).toHaveCount(4);
-      await expect(dialog.locator('[data-preset="issue-to-pr"]')).toHaveAttribute(
+      // Verify Runs on radiogroup accessibility and default Name + Create disabled when Name is empty.
+      const runsOn = dialog.getByRole("radiogroup", { name: "Runs on" });
+      await expect(runsOn).toBeVisible();
+      await expect(runsOn.getByRole("radio", { name: /Local/ })).toHaveAttribute(
         "aria-checked",
         "true",
       );
-      await dialog.locator('[data-preset="sentry-hotfix"]').click();
-      await expect(dialog.getByLabel("Name")).toHaveValue("Sentry on-call");
-      await dialog.locator('[data-preset="pr-acceptance"]').click();
-      await expect(dialog.getByLabel("Name")).toHaveValue("PR acceptance");
-      await dialog.locator('[data-preset="blank"]').click();
-      await expect(dialog.getByLabel("Name")).toHaveValue("");
-      await dialog.locator('[data-preset="issue-to-pr"]').click();
-      await expect(dialog.getByLabel("Name")).toHaveValue("Nova");
+      await expect(runsOn.getByRole("radio", { name: /Cloud computer/ })).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+      await expect(runsOn.getByRole("radio", { name: /Cloud computer/ })).toBeDisabled();
+      await expect(dialog).toContainText("Not on Free");
+      await expect(dialog.locator('[data-slot="new-bot-upgrade-link"]')).toHaveText(
+        "Upgrade to Pro",
+      );
+
+      const nameInput = dialog.getByLabel("Name");
+      await expect(nameInput).toHaveValue("Nova");
+      await expect(nameInput).toBeFocused();
+      await nameInput.fill("   ");
+      await expect(dialog.getByRole("button", { name: /^Create/ })).toBeDisabled();
 
       // Cycle halftone avatar and verify SVG path/tone updates without emoji.
       const avatarEl = dialog.locator('[data-slot="bot-avatar"]');
       const initialTone = await avatarEl.getAttribute("data-tone");
       const initialPath = await avatarEl.locator("path").getAttribute("d");
-      await dialog.locator('[data-slot="change-avatar-button"]').click();
+      await dialog.getByRole("button", { name: "Change avatar" }).click();
       const nextTone = await avatarEl.getAttribute("data-tone");
       const nextPath = await avatarEl.locator("path").getAttribute("d");
       expect(nextTone).not.toBe(initialTone);
       expect(nextPath).not.toBe(initialPath);
 
-      // Import SOUL.md, MEMORY.md, and AGENTS.md from local fixture files.
-      const importDir = join(root, "imports");
-      mkdirSync(importDir, { recursive: true });
-      const soulFile = join(importDir, "SOUL.md");
-      const memoryFile = join(importDir, "MEMORY.md");
-      const agentsFile = join(importDir, "AGENTS.md");
-      writeFileSync(
-        soulFile,
-        "# Imported Soul\nPrefer small, well-tested pull requests.\n",
-        "utf8",
-      );
-      writeFileSync(memoryFile, "# Memory\n- Baseline imported note.\n", "utf8");
-      writeFileSync(agentsFile, "Run pnpm check before opening a PR.\n", "utf8");
-
-      await dialog
-        .locator('[data-slot="bot-import-input"]')
-        .setInputFiles([soulFile, memoryFile, agentsFile]);
-      await expect(dialog.locator('[data-slot="bot-imported-files"]')).toContainText("SOUL.md");
-      await expect(dialog.locator('[data-slot="bot-imported-files"]')).toContainText("MEMORY.md");
-      await expect(dialog.locator('[data-slot="bot-imported-files"]')).toContainText("AGENTS.md");
-
       // Customize name and submit -> lands directly in the Bot's single continuous conversation.
-      await dialog.getByLabel("Name").fill("PR Shipper");
+      await nameInput.fill("PR Shipper");
+      await expect(dialog.getByRole("button", { name: /^Create/ })).toBeEnabled();
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
       await expect(pageA).toHaveURL(/\/computers\/[^/]+\/bots\/bot_[a-f0-9]+$/);
@@ -160,12 +167,7 @@ test.describe("Bots (SIGO-370)", () => {
       const botDir = join(root, "state", "bots", botId);
       expect(existsSync(join(botDir, "SOUL.md"))).toBe(true);
       expect(existsSync(join(botDir, "MEMORY.md"))).toBe(true);
-      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain(
-        "Prefer small, well-tested pull requests.",
-      );
-      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain(
-        "Run pnpm check before opening a PR.",
-      );
+      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain("# PR Shipper");
 
       // Sidebar now shows single-line Bot row with halftone avatar, name, tooltip preview, and zero unread dots.
       const botRowA = sidebarA.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
@@ -231,7 +233,7 @@ test.describe("Bots (SIGO-370)", () => {
       );
       await expect(startersGroup).toHaveCount(0);
       await expect(pageA.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
-        `Imported Soul received: "${firstStarterText}"`,
+        `PR Shipper received: "${firstStarterText}"`,
         { timeout: 15_000 },
       );
 
@@ -250,7 +252,7 @@ test.describe("Bots (SIGO-370)", () => {
         "Check the latest PR status.",
       );
       await expect(pageA.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
-        'Imported Soul received: "Check the latest PR status."',
+        'PR Shipper received: "Check the latest PR status."',
         { timeout: 15_000 },
       );
 

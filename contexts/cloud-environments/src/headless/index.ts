@@ -61,41 +61,145 @@ export function formatCloudEnvironmentStatusLabel(
   return "Hibernated";
 }
 
+export type NewBotUpgradeLabel = "Upgrade to Pro" | "Upgrade to Max";
+
+export interface NewBotLocalCardModel {
+  readonly title: string;
+  readonly description: string;
+  readonly note: string;
+  readonly locked: false;
+}
+
+export interface NewBotCloudCardModel {
+  readonly title: string;
+  readonly description: string;
+  readonly note: string;
+  readonly noteTone: "muted" | "subtle";
+  readonly locked: boolean;
+  readonly upgradeLabel?: NewBotUpgradeLabel | undefined;
+  readonly disabledReason?: string | undefined;
+}
+
 export interface NewBotRuntimeChoice {
   readonly defaultRuntime: "local" | "cloud";
   readonly cloudLocked: boolean;
   readonly cloudNote: string;
+  readonly local: NewBotLocalCardModel;
+  readonly cloud: NewBotCloudCardModel;
+}
+
+export interface ResolveNewBotRuntimeInput {
+  readonly hasOnlineLocal: boolean;
+  readonly computerName?: string | undefined;
+  readonly agentName?: string | undefined;
+  readonly agentDetected?: boolean | undefined;
+  readonly cloudUsage?: CloudUsageSummary | undefined;
+}
+
+function formatDailyAllowance(limitSeconds: number): string {
+  const safe = Math.max(0, limitSeconds);
+  const hours = safe / 3600;
+  if (Number.isInteger(hours)) {
+    return `${hours} h a day`;
+  }
+  const tenths = Math.round(hours * 10) / 10;
+  return `${tenths.toFixed(1)} h a day`;
+}
+
+function formatLocalCardNote(input: ResolveNewBotRuntimeInput): string {
+  const computer = input.computerName?.trim() || "This computer";
+  const status = input.hasOnlineLocal ? "online" : "offline";
+  const base = `${computer} ${status}`;
+  if (input.agentName === undefined && input.agentDetected === undefined) {
+    return base;
+  }
+  const agentLabel = input.agentName?.trim() || "Claude Code";
+  if (input.agentDetected === false) {
+    return `${base} · ${agentLabel} not installed`;
+  }
+  return `${base} · ${agentLabel}`;
+}
+
+function buildCloudCardModel(usage: CloudUsageSummary | undefined): NewBotCloudCardModel {
+  const baseDescription = "Keeps working while the computer sleeps";
+  if (!usage || usage.plan === "free") {
+    return {
+      title: "Cloud computer",
+      description: baseDescription,
+      note: "Not on Free",
+      noteTone: "subtle",
+      locked: true,
+      upgradeLabel: "Upgrade to Pro",
+      disabledReason: "Cloud computer is not included on Free.",
+    };
+  }
+
+  const description = `${baseDescription} · ${formatDailyAllowance(usage.limitSeconds)}`;
+  if (usage.exhausted) {
+    return {
+      title: "Cloud computer",
+      description,
+      note: "Today's cloud time used up",
+      noteTone: "subtle",
+      locked: true,
+      ...(usage.plan === "pro" && { upgradeLabel: "Upgrade to Max" as const }),
+      disabledReason: "Today's cloud computer time is used up.",
+    };
+  }
+
+  const planLabel = usage.plan === "max" ? "Max" : "Pro";
+  return {
+    title: "Cloud computer",
+    description,
+    note: `${planLabel} · ${formatRemainingQuota(usage.remainingSeconds)} today`,
+    noteTone: "muted",
+    locked: false,
+  };
 }
 
 /**
- * Computes default Bot creation runtime choice per ADR-0046 and Design Decision 0054:
+ * Computes default Bot creation runtime choice and complete Local / Cloud computer card models
+ * per DeskBotNew, ADR-0046, and Design Decision 0054:
  * - Online local computer exists -> default to local.
  * - All local computers offline & paid daily cloud quota available -> default to cloud.
- * - Free plan or today's cloud time exhausted -> lock cloud option.
+ * - Unsigned, Free plan, or today's cloud time exhausted -> lock cloud option.
  */
-export function resolveNewBotRuntimeChoice(input: {
-  readonly hasOnlineLocal: boolean;
-  readonly cloudUsage?: CloudUsageSummary | undefined;
-}): NewBotRuntimeChoice {
-  const usage = input.cloudUsage;
-  const isFree = usage?.plan === "free";
-  const cloudLocked = Boolean(usage && (isFree || usage.exhausted));
+export function resolveNewBotRuntimeChoice(input: ResolveNewBotRuntimeInput): NewBotRuntimeChoice {
+  const local: NewBotLocalCardModel = {
+    title: "Local",
+    description: "Pauses when the computer sleeps",
+    note: formatLocalCardNote(input),
+    locked: false,
+  };
+  const cloud = buildCloudCardModel(input.cloudUsage);
   const defaultRuntime: "local" | "cloud" =
-    !input.hasOnlineLocal && usage !== undefined && !cloudLocked ? "cloud" : "local";
+    !input.hasOnlineLocal && !cloud.locked ? "cloud" : "local";
 
-  let cloudNote = "Created automatically on first pick";
-  if (usage) {
-    if (isFree) {
-      cloudNote = "Not on Free";
-    } else if (cloudLocked) {
-      cloudNote = "Today's cloud time used up";
-    } else {
-      const planLabel = usage.plan === "max" ? "Max" : "Pro";
-      cloudNote = `${planLabel} · ${formatRemainingQuota(usage.remainingSeconds)} today`;
-    }
+  return {
+    defaultRuntime,
+    cloudLocked: cloud.locked,
+    cloudNote: cloud.note,
+    local,
+    cloud,
+  };
+}
+
+/**
+ * Returns the user-facing reason why Bot creation is disabled, or `undefined` when allowed.
+ * Local creation stays enabled even when the computer is offline or no local agent is installed.
+ */
+export function resolveNewBotCreateDisabledReason(input: {
+  readonly name: string;
+  readonly runtime: "local" | "cloud";
+  readonly choice: NewBotRuntimeChoice;
+}): string | undefined {
+  if (!input.name.trim()) {
+    return "Enter a name for this Bot.";
   }
-
-  return { defaultRuntime, cloudLocked, cloudNote };
+  if (input.runtime === "cloud" && input.choice.cloud.locked) {
+    return input.choice.cloud.disabledReason ?? "Cloud computer is unavailable.";
+  }
+  return undefined;
 }
 
 /**

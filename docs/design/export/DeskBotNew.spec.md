@@ -24,9 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | partial | 0 |
+| platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | implemented | 0 |
 | platform=desktop, step=firstMessage, env=local / cloudTrial | desktop | implemented | 0 |
-| platform=web, step=dialog, env=local | web | partial | 0 |
+| platform=web, step=dialog, env=local | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/DeskBotNew/`, 2×, not committed):
 
