@@ -472,7 +472,22 @@ test("a Files watch delivers missed filesystem events only once using the existi
     if (received?.op !== "watch.event") throw new Error("Missing first watch event");
     first.session.close();
     expect(watcher.activeRootCount()).toBe(1);
+    const witness = open();
+    witness.session.receive(encodeFilesFrame({ id: 3, op: "watch", root }));
+    await expect
+      .poll(() => witness.frames)
+      .toContainEqual(expect.objectContaining({ op: "watch.ok", id: 3 }));
     writeFileSync(join(repo, "missing.txt"), "during the transport drop");
+    await expect
+      .poll(() => witness.frames)
+      .toContainEqual(
+        expect.objectContaining({
+          op: "watch.event",
+          files: expect.arrayContaining([expect.objectContaining({ path: "missing.txt" })]),
+        }),
+      );
+    witness.session.close();
+
     const resumed = open();
     resumed.session.receive(
       encodeFilesFrame({
