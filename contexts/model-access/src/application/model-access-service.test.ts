@@ -273,4 +273,39 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       sqlite.close();
     }
   });
+
+  it("a Create menu refresh of host runtime discovery is what Bot settings read next", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-model-runtimes-"));
+    dirs.push(dir);
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
+    runNamespaceMigrations(sqlite, [MODEL_ACCESS_MIGRATIONS]);
+    const service = createModelAccessService({
+      sqlite,
+      environmentId: "env-4",
+      stateDirectory: dir,
+      loginShell: {
+        run: async () =>
+          [
+            "sigo-host-runtime:codex\t/opt/bin/codex\tready\tcodex-cli 1.0",
+            "sigo-host-runtime:opencode\t/opt/bin/opencode\tready\t0.9",
+          ].join("\n"),
+      },
+    });
+
+    try {
+      const runtimes = await service.refreshHostRuntimes();
+
+      expect(runtimes?.find((runtime) => runtime.id === "opencode")).toEqual({
+        id: "opencode",
+        status: "ready",
+        executablePath: "/opt/bin/opencode",
+      });
+      expect(
+        service.getOverview().detectedClis.find((agent) => agent.id === "codex"),
+      ).toMatchObject({ status: "ready", executablePath: "/opt/bin/codex" });
+    } finally {
+      service.close();
+      sqlite.close();
+    }
+  });
 });

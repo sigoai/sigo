@@ -15,6 +15,17 @@ export interface LoginShellPort {
   run(command: string): Promise<string | undefined>;
 }
 
+/** Every coding agent host runtime discovery looks for: the coding plans, plus agents only started in terminals. */
+export const HOST_RUNTIME_IDS = ["claude-code", "codex", "antigravity", "opencode"] as const;
+export type HostRuntimeId = (typeof HOST_RUNTIME_IDS)[number];
+
+/** One coding agent on the environment, as the Create menu and the Chat bridge read it. */
+export interface HostRuntime {
+  readonly id: HostRuntimeId;
+  readonly status: HostRuntimeStatus;
+  readonly executablePath?: string;
+}
+
 interface CodingAgentSpec {
   readonly id: CliSubscriptionKind;
   readonly displayName: string;
@@ -22,6 +33,12 @@ interface CodingAgentSpec {
   readonly binaries: readonly [string, ...string[]];
   /** The agent's own login status check, which exits 0 only when it is signed in. */
   readonly loginStatusArgs: string;
+}
+
+/** An agent the Create menu starts that is not a coding plan; found means ready, as it has no login status check. */
+interface TerminalAgentSpec {
+  readonly id: Exclude<HostRuntimeId, CliSubscriptionKind>;
+  readonly binaries: readonly [string, ...string[]];
 }
 
 const CODING_AGENTS: readonly CodingAgentSpec[] = [
@@ -39,6 +56,8 @@ const CODING_AGENTS: readonly CodingAgentSpec[] = [
     loginStatusArgs: "login --status",
   },
 ];
+
+const TERMINAL_AGENTS: readonly TerminalAgentSpec[] = [{ id: "opencode", binaries: ["opencode"] }];
 
 const PROBE_MARKER = "sigo-host-runtime:";
 
@@ -58,13 +77,14 @@ const POSIX_PROBE = [
   "  v=; s=not_found",
   '  if [ -n "$p" ]; then',
   '    v=$("$p" --version </dev/null 2>/dev/null | head -n 1 | tr -d "\\t\\r")',
-  '    if "$p" $status_args </dev/null >/dev/null 2>&1; then s=ready; else s=sign_in_required; fi',
+  '    if [ -z "$status_args" ] || "$p" $status_args </dev/null >/dev/null 2>&1; then s=ready; else s=sign_in_required; fi',
   "  fi",
   `  printf "${PROBE_MARKER}%s\\t%s\\t%s\\t%s\\n" "$id" "$p" "$s" "$v" >&4`,
   "}",
   ...CODING_AGENTS.map(
     (agent) => `probe ${agent.id} "${agent.loginStatusArgs}" ${agent.binaries.join(" ")}`,
   ),
+  ...TERMINAL_AGENTS.map((agent) => `probe ${agent.id} "" ${agent.binaries.join(" ")}`),
 ].join("\n");
 
 /**
@@ -100,19 +120,25 @@ export interface DiscoverHostRuntimesOptions {
   readonly now?: (() => number) | undefined;
 }
 
+/** One host runtime discovery probe: the coding plans Bots use, and every agent the Create menu starts. */
+export interface HostRuntimeProbe {
+  readonly codingPlans: DetectedCliAgent[];
+  readonly runtimes: readonly HostRuntime[];
+}
+
 /**
  * Host runtime discovery: resolve each coding agent's absolute path, version, and login status
- * through the environment's login shell. Resolves `undefined` when the login shell itself fails,
- * so the caller keeps its stored result instead of reporting every agent as not found.
+ * through the environment's login shell, in one probe. Resolves `undefined` when the login shell
+ * itself fails, so the caller keeps its stored result instead of reporting every agent as not found.
  */
-export async function discoverHostRuntimes(
+export async function probeHostRuntimes(
   options: DiscoverHostRuntimesOptions,
-): Promise<DetectedCliAgent[] | undefined> {
+): Promise<HostRuntimeProbe | undefined> {
   const output = await options.shell.run(HOST_RUNTIME_DISCOVERY_COMMAND);
   if (output === undefined) return undefined;
   const found = parseProbeLines(output);
   const updatedAt = (options.now ?? Date.now)();
-  return CODING_AGENTS.map((agent) => {
+  const codingPlans = CODING_AGENTS.map((agent): DetectedCliAgent => {
     const line = found.get(agent.id);
     const binary =
       agent.binaries.find((name) => line?.executablePath.endsWith(`/${name}`)) ?? agent.binaries[0];
@@ -129,6 +155,20 @@ export async function discoverHostRuntimes(
       updatedAt,
     };
   });
+  const runtimes = HOST_RUNTIME_IDS.map((id): HostRuntime => {
+    const line = found.get(id);
+    return line
+      ? { id, status: line.status, executablePath: line.executablePath }
+      : { id, status: "not_found" };
+  });
+  return { codingPlans, runtimes };
+}
+
+/** The coding plans from one host runtime discovery probe (see `probeHostRuntimes`). */
+export async function discoverHostRuntimes(
+  options: DiscoverHostRuntimesOptions,
+): Promise<DetectedCliAgent[] | undefined> {
+  return (await probeHostRuntimes(options))?.codingPlans;
 }
 
 /** Discovery result before the first successful probe: every coding agent `not_found`. */

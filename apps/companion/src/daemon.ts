@@ -137,7 +137,11 @@ import {
   FilesChannels,
   type FilesChannelsTestOverrides,
 } from "./files-channel.ts";
-import { createLocalLoginShell, loginShellCodingPlanLaunch } from "./host-login-shell.ts";
+import {
+  createLocalLoginShell,
+  localHostRuntimes,
+  loginShellCodingPlanLaunch,
+} from "./host-login-shell.ts";
 import {
   handleApi,
   handleLocalSession,
@@ -1031,6 +1035,11 @@ async function runCompanion(
     if (!botRuntime) throw new Error("Bot runtime is not loaded.");
     return botRuntime;
   }
+  // The Create menu and the Chat bridge read the host runtime discovery Bot settings read (ADR-0057).
+  const hostRuntimes = localHostRuntimes({
+    loginShell: options.modelAccess?.loginShell ?? createLocalLoginShell(),
+    modelAccess: () => botRuntime?.modelAccess,
+  });
   // Agent limits share ADR-0032's quota record with Bots (ADR-0053). Reading limits never loads the Bot runtime:
   // without it no Bot is running, so there is nothing to pause.
   const agentLimits = createAgentLimitsReader({
@@ -1253,6 +1262,7 @@ async function runCompanion(
         ...(options.chatBridgeCommand && {
           chatBridge: { command: options.chatBridgeCommand, folder: chatBridges },
         }),
+        hostRuntimes,
         agentLimits,
         origin,
         watchCore,

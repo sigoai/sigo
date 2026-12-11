@@ -28,7 +28,7 @@ export interface BridgeAgent {
   readonly app: string;
   /** Shown in the bridge's terminal view. */
   readonly name: string;
-  /** Starts the agent speaking ACP on stdio. */
+  /** Starts the agent speaking ACP on stdio. In `BRIDGE_AGENTS` it starts with the command name; see `bridgeAgentAt`. */
   readonly command: readonly string[];
   /**
    * Versions the bridge drives (ADR-0012 fail safe): `command` prints the agent's version; outside `from` (inclusive)
@@ -52,6 +52,19 @@ export const BRIDGE_AGENTS: Readonly<Record<string, BridgeAgent>> = {
     versions: { command: ["agy", "--version"], from: [1, 5, 0], below: [2, 0, 0] },
   },
 };
+
+/**
+ * The bridge agent started by `executable`, the absolute path host runtime discovery found in the login shell, for
+ * both the agent and its version check: the bridge never looks the command name up on its own PATH (ADR-0057).
+ */
+export function bridgeAgentAt(agent: BridgeAgent, executable: string): BridgeAgent {
+  const at = (command: readonly string[]) => [executable, ...command.slice(1)];
+  return {
+    ...agent,
+    command: at(agent.command),
+    ...(agent.versions && { versions: { ...agent.versions, command: at(agent.versions.command) } }),
+  };
+}
 
 /** Why a bridge serves no conversation to Chat. */
 export type BridgeUnavailable = Extract<
