@@ -618,4 +618,104 @@ describe("createTasksWorkspaceModule", () => {
       h.store.close();
     }
   });
+
+  it("exposes a task description bodyAdapter for CollabRoom seeding and markdown snapshot back-writes", async () => {
+    const h = createHarness();
+    try {
+      await h.kernel.applyRosterSnapshot(
+        {
+          workspaceId: "ws-1",
+          workspaceKey: "PAY",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [{ accountId: "owner-1", role: "owner", name: "Ada" }],
+        },
+        { init: true },
+      );
+
+      // Unknown task returns exists: false.
+      expect(h.kernel.getEntityBodyState("task", "missing", "description")).toEqual({
+        exists: false,
+        deleted: false,
+        seedMarkdown: null,
+      });
+
+      // Client-created task returns seedMarkdown: null (ADR-0060).
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-client-task",
+        type: CREATE_TASK_MUTATION,
+        payload: { id: "task-client", title: "Client task" },
+      });
+      expect(h.kernel.getEntityBodyState("task", "task-client", "description")).toEqual({
+        exists: true,
+        deleted: false,
+        seedMarkdown: null,
+      });
+
+      // Unsupported bodyKind fails closed.
+      expect(h.kernel.getEntityBodyState("task", "task-client", "other")).toEqual({
+        exists: false,
+        deleted: false,
+        seedMarkdown: null,
+      });
+
+      // Bot/API markdown-sourced task returns its seedMarkdown.
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-bot-task",
+        type: CREATE_TASK_MUTATION,
+        payload: {
+          id: "task-bot",
+          title: "Bot task",
+          descriptionSource: "markdown",
+          descriptionMarkdown: "# Spec\n\n- [ ] Ship",
+        },
+      });
+      expect(h.kernel.getEntityBodyState("task", "task-bot", "description")).toEqual({
+        exists: true,
+        deleted: false,
+        seedMarkdown: "# Spec\n\n- [ ] Ship",
+      });
+
+      // Markdown snapshot back-write updates the row and emits a Workspace sync delta.
+      const broadcastCountBefore = h.broadcasts.length;
+      const applied = await h.kernel.applyEntityBodySnapshot({
+        entityType: "task",
+        entityId: "task-client",
+        bodyKind: "description",
+        markdown: "Updated by CollabRoom",
+      });
+      expect(applied).toBe(true);
+      expect(h.broadcasts.length).toBeGreaterThan(broadcastCountBefore);
+      const lastChange = h.broadcasts.at(-1);
+      expect(lastChange).toEqual({
+        collection: TASKS_COLLECTION,
+        op: "upsert",
+        entityId: "task-client",
+      });
+      const pull = await h.kernel.pull({ accountId: "owner-1", sinceSeq: 1 });
+      expect(pull.mode).toBe("delta");
+      const snapshotChange = pull.mode === "delta" ? pull.changes.at(-1) : undefined;
+      expect(snapshotChange?.payload).toMatchObject({
+        id: "task-client",
+        descriptionMarkdown: "Updated by CollabRoom",
+      });
+
+      // Soft-deleted task reports deleted: true.
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-del-client",
+        type: DELETE_TASK_MUTATION,
+        payload: { id: "task-client" },
+      });
+      expect(h.kernel.getEntityBodyState("task", "task-client", "description")).toEqual({
+        exists: true,
+        deleted: true,
+        seedMarkdown: null,
+      });
+    } finally {
+      h.store.close();
+    }
+  });
 });

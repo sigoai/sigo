@@ -23,6 +23,8 @@ import {
   collabRoomPath,
   formatTaskDescriptionRoomId,
 } from "@sigo/collab/schema";
+import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
+import { CREATE_TASK_MUTATION } from "@sigo/tasks/contract";
 import {
   defineWorkspaceCollection,
   openWorkspaceSyncSession,
@@ -984,5 +986,51 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
       },
     });
     expect(missingRes.status).toBe(404);
+
+    // Production sigo-server wires createTasksWorkspaceModule() bodyAdapters to CollabRoom:
+    // Bot/API markdown-sourced Tasks seed once, and CollabRoom edits write snapshots back to the tasks collection.
+    const syncSession = openWorkspaceSyncSession({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => owner.sessionToken,
+      collections: TASK_SYNC_COLLECTIONS,
+      connectWebSocket: createMiniflareSyncConnector(service),
+      fetch: createMiniflareFetch(service),
+    });
+    await syncSession.ready;
+
+    const botTaskId = "task-prod-seeded-1";
+    await syncSession.mutate({
+      mutationId: "create-prod-seeded-1",
+      type: CREATE_TASK_MUTATION,
+      payload: {
+        id: botTaskId,
+        title: "Bot task in production WorkspaceStore",
+        descriptionSource: "markdown",
+        descriptionMarkdown: "# Production seed",
+      },
+    });
+
+    const prodRoom = openCollabDocument({
+      workspaceId: workspace.id,
+      roomId: formatTaskDescriptionRoomId(botTaskId),
+      serviceOrigin: service.origin.origin,
+      getToken: () => owner.sessionToken,
+      persistence: false,
+      connectWebSocket: createMiniflareCollabConnector(service),
+    });
+    try {
+      await prodRoom.synced;
+      await expect.poll(() => prodRoom.getMarkdown()).toBe("# Production seed");
+
+      prodRoom.appendParagraph("Edited through wired bodyAdapter");
+      const tasksCollection = syncSession.getCollection(tasksCollectionDescriptor);
+      await expect
+        .poll(() => tasksCollection.get(botTaskId)?.descriptionMarkdown, { timeout: 5_000 })
+        .toContain("Edited through wired bodyAdapter");
+    } finally {
+      await prodRoom.destroy();
+      syncSession.close();
+    }
   });
 });

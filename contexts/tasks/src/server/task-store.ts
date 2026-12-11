@@ -862,6 +862,36 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       [GET_DELETED_TASK_INFO_QUERY]: handleGetDeletedInfoQuery,
       [RESOLVE_TASK_BY_NUMBER_QUERY]: handleResolveByNumberQuery,
     },
+    bodyAdapters: [
+      {
+        entityType: "task",
+        getBodyState(tx, entityId, bodyKind) {
+          if (bodyKind !== "description") {
+            return { exists: false, deleted: false, seedMarkdown: null };
+          }
+          const row = readStoredTask(tx, entityId);
+          if (!row) {
+            return { exists: false, deleted: false, seedMarkdown: null };
+          }
+          return {
+            exists: true,
+            deleted: row.deleted_at !== null,
+            // ADR-0060: client-created Tasks never seed from markdown; only markdown-sourced Bot/API/import Tasks seed once.
+            seedMarkdown:
+              row.description_source === "markdown" && row.description_markdown.length > 0
+                ? row.description_markdown
+                : null,
+          };
+        },
+        applyBodyMarkdownSnapshot(ctx, input) {
+          if (input.bodyKind !== "description") return;
+          updateTaskDescriptionSnapshot(ctx, {
+            taskId: input.entityId,
+            descriptionMarkdown: input.markdown,
+          });
+        },
+      },
+    ],
     readSnapshot: (tx, workspaceKey) => {
       const statusRows = tx.all(
         `SELECT id, name, category, position, anchor, is_default
