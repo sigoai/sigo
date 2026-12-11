@@ -102,6 +102,8 @@ export interface ModelAccessService {
   }>;
   /** The last stored host runtime discovery result (no probe runs). */
   listCliDetections(): readonly DetectedCliAgent[];
+  /** Every host runtime the last probe in this process found, or `undefined` before one ran. */
+  latestHostRuntimes(): readonly HostRuntime[] | undefined;
   getOverview(botId?: string): ModelAccessOverviewResponse;
   /** The Bot's Model readiness on this environment (ADR-0057). */
   botModelReadiness(botId: string): ModelReadiness;
@@ -184,10 +186,12 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
 
   /** Concurrent callers (Bot runtime load, the Create menu) share one login shell probe. */
   let probing: Promise<HostRuntimeProbe | undefined> | undefined;
+  let latestRuntimes: readonly HostRuntime[] | undefined;
   function probe(): Promise<HostRuntimeProbe | undefined> {
     probing ??= probeHostRuntimes({ shell: options.loginShell, now: clock })
       .then((result) => {
         if (result) {
+          latestRuntimes = result.runtimes;
           store.saveCliDetections(result.codingPlans);
           readinessInputsChanged();
         }
@@ -382,6 +386,10 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
 
     listCliDetections() {
       return store.listCliDetections();
+    },
+
+    latestHostRuntimes() {
+      return latestRuntimes;
     },
 
     resolveBotModel({ botId, slot, registeredProviders }) {

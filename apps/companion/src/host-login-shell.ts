@@ -159,6 +159,9 @@ export function localHostRuntimes(options: {
       if (runtimes) latest = runtimes;
       return runtimes;
     },
+    latest() {
+      return options.modelAccess()?.latestHostRuntimes() ?? latest;
+    },
     executable(id) {
       const stored = options
         .modelAccess()

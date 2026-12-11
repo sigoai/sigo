@@ -242,6 +242,8 @@ export interface WorkbenchOptions {
 export interface LocalHostRuntimes {
   /** Run discovery again; undefined when the login shell fails. */
   refresh(): Promise<readonly HostRuntime[] | undefined>;
+  /** The latest discovery result without probing, or undefined before one ran. */
+  latest(): readonly HostRuntime[] | undefined;
   /** Absolute path of an agent from the latest discovery, if it found one. */
   executable(id: HostRuntimeId): string | undefined;
 }
@@ -699,10 +701,17 @@ async function agentAvailability(
     AbortSignal.timeout(10_000),
     ...(request.signal ? [request.signal] : []),
   ]);
+  const remembered = rememberedAvailability(coreSessions);
   try {
     const core = await coreSessions.find(target.data.coreId, signal);
     if (!core) return reject(404, "core_unavailable");
     // One host runtime discovery per computer (ADR-0057): this computer's is the one Bot settings read.
+    // It answers from the stored result at once and refreshes it in the background, throttled.
+    const stored = !core.machine ? hostRuntimes?.latest() : undefined;
+    if (hostRuntimes && stored) {
+      refreshInBackground(hostRuntimes);
+      return send(200, availabilityOf(stored));
+    }
     const runtimes = await untilAborted(
       !core.machine && hostRuntimes
         ? hostRuntimes.refresh()
@@ -712,13 +721,45 @@ async function agentAvailability(
       signal,
     );
     if (!access.active()) return reject(401, "session_required");
-    if (runtimes && !signal.aborted) return send(200, availabilityOf(runtimes));
+    if (runtimes && !signal.aborted) {
+      const availability = availabilityOf(runtimes);
+      remembered.set(target.data.coreId, availability);
+      return send(200, availability);
+    }
   } catch {
     if (!access.active()) return reject(401, "session_required");
   } finally {
     unwatch();
   }
+  // A remote machine that did not answer in time shows the agents it had last time.
+  const lastKnown = remembered.get(target.data.coreId);
+  if (lastKnown) return send(200, lastKnown);
   return reject(503, "agent_availability_unknown");
+}
+
+/** How often opening the Create menu may run this computer's discovery in the background. */
+const BACKGROUND_DISCOVERY_INTERVAL_MS = 30_000;
+const backgroundDiscoveryAt = new WeakMap<LocalHostRuntimes, number>();
+
+function refreshInBackground(hostRuntimes: LocalHostRuntimes): void {
+  const last = backgroundDiscoveryAt.get(hostRuntimes);
+  const now = Date.now();
+  if (last !== undefined && now - last < BACKGROUND_DISCOVERY_INTERVAL_MS) return;
+  backgroundDiscoveryAt.set(hostRuntimes, now);
+  // Best-effort: the next opening reads whatever this probe stored.
+  void hostRuntimes.refresh().catch(() => undefined);
+}
+
+/** Last availability each core answered with, so a slow remote machine does not show no agents. */
+const availabilityByCore = new WeakMap<CoreSessions, Map<string, AgentAvailability>>();
+
+function rememberedAvailability(coreSessions: CoreSessions): Map<string, AgentAvailability> {
+  let remembered = availabilityByCore.get(coreSessions);
+  if (!remembered) {
+    remembered = new Map();
+    availabilityByCore.set(coreSessions, remembered);
+  }
+  return remembered;
 }
 
 /** `work`, or undefined once `signal` aborts first. */

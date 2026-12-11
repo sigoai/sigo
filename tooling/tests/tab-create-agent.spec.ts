@@ -265,7 +265,7 @@ exec /bin/sleep 60
   }
 });
 
-test("Create menu keeps keyboard focus during checks and accepts a launch after a probe timeout", async ({
+test("Create menu keeps keyboard focus during checks and keeps the last known agents after a probe timeout", async ({
   page,
 }) => {
   test.skip(Boolean(process.env.SIGO_TEST_HC), "Uses controlled core probe replies.");
@@ -402,11 +402,18 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     expect((await readProjects(socket, { on: "remote" }))?.[0]?.tabs).toHaveLength(1);
     await page.keyboard.press("Escape");
 
+    // A probe that times out keeps the remote machine's last known agents instead of none.
     timedOut = true;
     await create.press("Enter");
-    const unknown = group.getByRole("menuitem", { name: "Codex Unable to check" });
-    await expect(unknown).toBeEnabled();
-    await unknown.press("Enter");
+    await expect(group.getByRole("menuitem")).toHaveText([
+      "Codex",
+      "Antigravity",
+      "Claude CodeNot installed",
+      "OpenCodeNot installed",
+    ]);
+    const codex = group.getByRole("menuitem", { name: "Codex", exact: true });
+    await expect(codex).toBeEnabled();
+    await codex.press("Enter");
     await expect
       .poll(async () => (await readProjects(socket, { on: "remote" }))?.[0]?.tabs.length)
       .toBe(2);

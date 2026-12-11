@@ -51,7 +51,8 @@ export function AgentCreateMenu({
       coreId,
     ),
     enabled: Boolean(client),
-    // Installed agents can change between openings of the Create menu; each opening refreshes host runtime discovery.
+    // Each opening asks again: Companion answers this computer from stored discovery (refreshing it in the
+    // background) and a remote machine from its last answer when the probe is slow.
     staleTime: 0,
     networkMode: "always",
     retry: false,
@@ -70,8 +71,9 @@ export function AgentCreateMenu({
       return agentAvailabilitySchema.parse(reply);
     },
   });
-  const checking = query.isFetching;
-  const availability = checking || query.isError ? undefined : query.data;
+  // The last known answer stays on screen while a new one loads or when it fails.
+  const availability = query.data;
+  const checking = query.isFetching && availability === undefined;
   const presets = AGENT_PRESETS.toSorted(
     (left, right) =>
       Number(availability?.[right] === "available") - Number(availability?.[left] === "available"),

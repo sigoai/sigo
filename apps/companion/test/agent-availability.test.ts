@@ -115,7 +115,7 @@ afterEach(() => {
 
 /** This computer's host runtime discovery, as the Bot runtime keeps it. */
 function localRuntimes(found: readonly HostRuntime[]): LocalHostRuntimes & { refreshes: number } {
-  let latest: readonly HostRuntime[] = [];
+  let latest: readonly HostRuntime[] | undefined;
   return {
     refreshes: 0,
     async refresh() {
@@ -123,7 +123,8 @@ function localRuntimes(found: readonly HostRuntime[]): LocalHostRuntimes & { ref
       latest = found;
       return found;
     },
-    executable: (id) => latest.find((runtime) => runtime.id === id)?.executablePath,
+    latest: () => latest,
+    executable: (id) => latest?.find((runtime) => runtime.id === id)?.executablePath,
   };
 }
 
@@ -205,12 +206,63 @@ test("the Create menu reports an unknown availability when the login shell fails
   const core = await startCore(() => undefined);
   const call = api(core.socket, {
     refresh: async () => undefined,
+    latest: () => undefined,
     executable: () => undefined,
   });
 
   const reply = await call(AGENT_AVAILABILITY_PATH, { coreId: "core-1" });
 
   expect(reply.status).toBe(503);
+});
+
+test("this computer's Create menu answers from stored discovery at once and refreshes it in the background, throttled", async () => {
+  const core = await startCore(() => undefined);
+  let refreshes = 0;
+  const call = api(core.socket, {
+    // A slow login shell: the probe never finishes while the menu is open.
+    refresh: () => {
+      refreshes += 1;
+      return new Promise(() => {});
+    },
+    latest: () => FOUND,
+    executable: () => undefined,
+  });
+
+  const first = await call(AGENT_AVAILABILITY_PATH, { coreId: "core-1" });
+  const second = await call(AGENT_AVAILABILITY_PATH, { coreId: "core-1" });
+
+  expect(first.status).toBe(200);
+  expect(await first.json()).toEqual({
+    claude: "missing",
+    codex: "available",
+    opencode: "missing",
+    antigravity: "available",
+  });
+  expect(second.status).toBe(200);
+  expect(refreshes).toBe(1);
+});
+
+test("a remote machine whose probe fails shows the last known agents instead of none", async () => {
+  let reachable = true;
+  const core = await startCore((argv) =>
+    reachable && argv[0] === "/bin/sh"
+      ? "sigo-host-runtime:codex\t/home/me/.local/bin/codex\tready\t1.0"
+      : undefined,
+  );
+  const call = api(core.socket, localRuntimes(FOUND));
+  const known = await call(AGENT_AVAILABILITY_PATH, { coreId: "machine-vps" });
+  expect(known.status).toBe(200);
+
+  reachable = false;
+  const reply = await call(AGENT_AVAILABILITY_PATH, { coreId: "machine-vps" });
+
+  expect(reply.status).toBe(200);
+  expect(await reply.json()).toEqual({
+    claude: "missing",
+    codex: "available",
+    opencode: "missing",
+    antigravity: "missing",
+  });
 });
 
 test("Antigravity starts as the Chat bridge on the absolute path host runtime discovery found", async () => {
