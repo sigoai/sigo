@@ -4,7 +4,7 @@ status: accepted
 
 # Workspaces Hold Documents and Designs, Bots Read and Suggest
 
-> [ADR-0036](./0036-personal-space-entitlement-and-service-split.md) revises the Workspace billing and write-access rules, including for Documents and Designs.
+> [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) revises the Workspace billing and write-access rules, including for Documents and Designs.
 
 Date: 2026-12-06. Decided by the owner. This ADR extends [ADR-0033](./0033-personal-accounts-and-boards.md): the Workspace stays the only shared container, and its contents grow from Tasks to Tasks, Documents, and Designs.
 

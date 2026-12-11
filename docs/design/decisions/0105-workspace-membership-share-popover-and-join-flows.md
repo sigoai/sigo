@@ -7,7 +7,7 @@ date: 2026-12-10
 
 # 0105 Workspace membership: top-bar share popover, Members page, invitation preview, Access requests, and Inbox items
 
-> 2026-12-10: the screens for [ADR-0052](../../adr/0052-space-membership-invitations-and-join-quota.md). This decision supersedes the Members page bullets of [0074](./0074-workspace-settings-dialog.md). Boards: `DeskWorkspaceShare`, `DeskWorkspaceMembers` (redrawn), `WebWorkspaceJoin`, `DeskWorkspaceNoAccess`, `DeskInboxWorkspaceItems`, `IOSWorkspaceJoin`, plus copy updates in `DeskWorkspaceGeneral`, `DeskWorkspaceTransfer`, `LimitNotice`, `DeskDowngrade`, and `DeskPlans`.
+> 2026-12-10: the screens for [ADR-0052](../../adr/0052-workspace-membership-invitations-and-join-quota.md). This decision supersedes the Members page bullets of [0074](./0074-workspace-settings-dialog.md). Boards: `DeskWorkspaceShare`, `DeskWorkspaceMembers` (redrawn), `WebWorkspaceJoin`, `DeskWorkspaceNoAccess`, `DeskInboxWorkspaceItems`, `IOSWorkspaceJoin`, plus copy updates in `DeskWorkspaceGeneral`, `DeskWorkspaceTransfer`, `LimitNotice`, `DeskDowngrade`, and `DeskPlans`.
 
 ## Background
 

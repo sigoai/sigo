@@ -7,7 +7,7 @@ date: 2026-12-09
 
 # 0087 New Workspace dialog with a suggested key, and Recently deleted in the Workspace switcher
 
-> 2026-12-09 (SIGO-475): designs for Workspace CRUD ([ADR-0044](../../adr/0044-contract-first-orpc-for-space-apis.md), [ADR-0045](../../adr/0045-space-identity-key-aliases-and-membership.md)). Boards: `DeskNewWorkspace`, `DeskWorkspaceBar` (`menu=recentlyDeleted`), `DeskTaskList` (`state=switcherDeleted`), `DeskWorkspaceGeneral`.
+> 2026-12-09 (SIGO-475): designs for Workspace CRUD ([ADR-0044](../../adr/0044-contract-first-orpc-for-workspace-apis.md), [ADR-0045](../../adr/0045-workspace-identity-key-aliases-and-membership.md)). Boards: `DeskNewWorkspace`, `DeskWorkspaceBar` (`menu=recentlyDeleted`), `DeskTaskList` (`state=switcherDeleted`), `DeskWorkspaceGeneral`.
 
 ## Background
 

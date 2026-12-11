@@ -12,7 +12,7 @@ Sigo is a consumer product, not team SaaS. Sigo charges people, never Workspaces
 
 ### Roles and permissions
 
-- Workspace roles are `Owner`, `Member`, and `Guest`. There is no `Admin`. Exactly one Owner ([ADR-0045](./0045-space-identity-key-aliases-and-membership.md)).
+- Workspace roles are `Owner`, `Member`, and `Guest`. There is no `Admin`. Exactly one Owner ([ADR-0045](./0045-workspace-identity-key-aliases-and-membership.md)).
 - Only the Owner removes people, changes roles, manages the Invite link, transfers ownership, and deletes the Workspace.
 - Members create, edit, delegate, comment, and review. When `Members can invite` (a per-Workspace switch, on by default) is on, Members also send invitations, approve Access requests, and revoke invitations they sent.
 - Guests see the whole Workspace, comment, and decide on review requests naming them. They never create or edit Tasks, Documents, or Designs, never delegate, and never add Bots. There is no per-item sharing: authorization stays "is an active member of this Workspace, with this role".
@@ -75,7 +75,7 @@ ADR-0046's lifecycle applies:
 
 ### API
 
-Contract-first oRPC procedures in the `workspaces` contract ([ADR-0044](./0044-contract-first-orpc-for-space-apis.md)):
+Contract-first oRPC procedures in the `workspaces` contract ([ADR-0044](./0044-contract-first-orpc-for-workspace-apis.md)):
 
 | Group           | Procedures                                                                                                                                                                                                               |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

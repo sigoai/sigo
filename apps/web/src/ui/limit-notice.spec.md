@@ -5,7 +5,7 @@ component: apps/web/src/ui/limit-notice.tsx#LimitNotice
 
 # LimitNotice
 
-The inline notice that appears where a plan limit blocks an action: creating a Workspace, joining another Workspace as a Member, creating a Bot, Routine, MCP server or Task, uploading, or opening older version history. Sigo charges people, never Workspaces: a Workspace has no member limit and guests are free on every plan. Board [LimitNotice](../../../../docs/design/LimitNotice.dc.html), [ADR-0046](../../../../docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md), [ADR-0052](../../../../docs/adr/0052-space-membership-invitations-and-join-quota.md).
+The inline notice that appears where a plan limit blocks an action: creating a Workspace, joining another Workspace as a Member, creating a Bot, Routine, MCP server or Task, uploading, or opening older version history. Sigo charges people, never Workspaces: a Workspace has no member limit and guests are free on every plan. Board [LimitNotice](../../../../docs/design/LimitNotice.dc.html), [ADR-0046](../../../../docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md), [ADR-0052](../../../../docs/adr/0052-workspace-membership-invitations-and-join-quota.md).
 
 ## Structure
 

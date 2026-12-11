@@ -4,9 +4,9 @@ status: accepted
 
 # Personal Accounts, with Workspaces as the Only Shared Container
 
-> **Membership revised 2026-12-10 by [ADR-0052](./0052-space-membership-invitations-and-join-quota.md).** Roles add `Guest`; invitations are addressed to emails; Invite links and Access requests exist; Members may invite when the Workspace allows it.
+> **Membership revised 2026-12-10 by [ADR-0052](./0052-workspace-membership-invitations-and-join-quota.md).** Roles add `Guest`; invitations are addressed to emails; Invite links and Access requests exist; Members may invite when the Workspace allows it.
 
-> [ADR-0036](./0036-personal-space-entitlement-and-service-split.md) revises the Workspace Owner and billing rules and replaces the SIGO-391 rescoping plan.
+> [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) revises the Workspace Owner and billing rules and replaces the SIGO-391 rescoping plan.
 
 > **Billing revised 2026-12-09 by [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md).** The platform allowance is gone: plans unlock features, and model access (Sigo's free model, your own key, or a coding plan) is separate from the plan.
 

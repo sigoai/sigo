@@ -4,7 +4,7 @@ status: superseded by ADR-0056
 
 # Space Is the Shared Container, Project Is the Local Workbench
 
-> [ADR-0036](./0036-personal-space-entitlement-and-service-split.md) adds the single-Owner rule and the paid entitlement for operating a Space.
+> [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) adds the single-Owner rule and the paid entitlement for operating a Space.
 
 Date: 2026-12-06. Decided by the owner. This ADR changes names, not structure. It amends [ADR-0033](./0033-personal-accounts-and-boards.md) and [ADR-0034](./0034-board-docs-and-designs.md).
 

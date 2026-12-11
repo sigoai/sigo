@@ -4,14 +4,14 @@ status: accepted
 
 # Feature Plans, Own Models, and One Billing Channel
 
-> **Revised 2026-12-10 by [ADR-0052](./0052-space-membership-invitations-and-join-quota.md).** Workspaces have no member or guest limits. A Free account owns 1 Workspace and joins at most 1 other Workspace as a Member, whatever the Owner's plan; joining as a Guest is never limited. The `Members per Workspace` and `Guests` rows and the Members freeze rule no longer apply.
+> **Revised 2026-12-10 by [ADR-0052](./0052-workspace-membership-invitations-and-join-quota.md).** Workspaces have no member or guest limits. A Free account owns 1 Workspace and joins at most 1 other Workspace as a Member, whatever the Owner's plan; joining as a Guest is never limited. The `Members per Workspace` and `Guests` rows and the Members freeze rule no longer apply.
 
 Date: 2026-12-09. Decided by the owner.
 
 This ADR replaces three earlier rules:
 
 - the **platform allowance** in [ADR-0033](./0033-personal-accounts-and-boards.md) and GLOSSARY (one pool covering hosted model usage and cloud runtime);
-- the paid **Workspace entitlement** in [ADR-0036](./0036-personal-space-entitlement-and-service-split.md);
+- the paid **Workspace entitlement** in [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md);
 - the metered cloud hours in [Design Decision 0054](../design/decisions/0054-cloud-environment-quota.md).
 
 ADR-0036's single Workspace Owner and its transfer lifecycle stay in force.
