@@ -165,7 +165,7 @@ vi.mock("./ui/index.ts", async () => {
 type ObserveEvent = ChannelEvent;
 
 function controlEvent(
-  owner: "self" | "other" = "self",
+  owner: "none" | "self" | "other" = "self",
   epoch = 1,
 ): Extract<ObserveEvent, { kind: "control" }> {
   return {
@@ -371,6 +371,71 @@ const flowCapture = (lines: string[], grid = { cols: 20, rows: 8 }) =>
   });
 
 describe("TerminalObserver 断线保帧", () => {
+  it("keeps the native parser and sends outage keys in order after a guarded resumed take", async () => {
+    const first = new TerminalStream();
+    const second = new TerminalStream();
+    vi.mocked(openTerminalChannel)
+      .mockImplementationOnce(openWith(() => first.events()))
+      .mockImplementationOnce(openWith(() => second.events()));
+    channel.take.mockResolvedValueOnce({ owner: "self", epoch: 4, viewers: [] });
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const env = environment();
+    const render = (reconnectToken: number) =>
+      act(() =>
+        renderer.render(
+          <Harness
+            environment={env}
+            onAccessRequired={vi.fn()}
+            reconnectToken={reconnectToken}
+            keyboardInput
+          />,
+        ),
+      );
+    try {
+      render(0);
+      await openTerminal(renderer);
+      layoutTerminal(renderer);
+      act(() => {
+        first.push({ kind: "resume_started", id: "stream", offset: 0, snapshot: true });
+        first.push(controlEvent("none"));
+        first.push(resizeEvent);
+        first.push(dataEvent);
+      });
+      await flush();
+      expect(writeTerminal).toHaveBeenCalledWith(btoa("hello"));
+
+      render(1);
+      await flush();
+      expect(vi.mocked(openTerminalChannel).mock.calls.at(-1)?.[4]).toEqual({
+        id: "stream",
+        offset: 5,
+      });
+      const terminal = byTestID(renderer, "native-terminal");
+      expect(terminal.props.readOnly).toBe(false);
+      act(() => {
+        terminal.props.onInput({ nativeEvent: { data: btoa("a") } });
+        terminal.props.onInput({ nativeEvent: { data: btoa("b") } });
+      });
+      expect(channel.input).not.toHaveBeenCalled();
+      act(() => {
+        second.push({ kind: "resume_started", id: "stream", offset: 5, snapshot: false });
+        second.push(controlEvent("none"));
+        second.push(resizeEvent);
+        second.push({ kind: "data", data: new TextEncoder().encode(" world") });
+      });
+      await flush();
+      expect(channel.take).toHaveBeenCalledWith({ cols: 20, rows: 8 }, true);
+      expect(channel.input).toHaveBeenCalledWith(4, Uint8Array.of(97, 98));
+      expect(writeTerminal).toHaveBeenCalledTimes(2);
+      expect(writeTerminal).toHaveBeenNthCalledWith(1, btoa("hello"));
+      expect(writeTerminal).toHaveBeenNthCalledWith(2, btoa(" world"));
+    } finally {
+      first.end();
+      second.end();
+      act(() => renderer.unmount());
+    }
+  });
+
   it("keeps the last frame quiet for three seconds, then shows one reconnect status and a delayed Retry", async () => {
     const stream = new TerminalStream();
     vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));

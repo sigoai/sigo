@@ -2,6 +2,7 @@ import {
   decodeFilesFrame,
   encodeFilesFrame,
   FILES_CHANNEL_VERSION,
+  FILES_RESUME_VERSION,
   FILES_CHUNK_BYTES,
   FILES_MAX_ACTIVE_CHANGES,
   FILES_MAX_ACTIVE_WATCHES,
@@ -18,6 +19,11 @@ import type { FilesAgentWriteTracker } from "./files-agent-write-tracker.ts";
 import type { FilesChangesTracker } from "./files-changes-tracker.ts";
 import type { FilesPathIndex } from "./files-path-index.ts";
 import type { FilesReader } from "./files-reader.ts";
+import type {
+  FilesReplayStreams,
+  FilesReplaySubscription,
+  FilesSubscription,
+} from "./files-replay.ts";
 import type { FilesWatcher } from "./local-worktree-watcher.ts";
 import type { RemoteFilesPoller } from "./remote-worktree-poller.ts";
 import { FilesServiceError } from "./worktree-source.ts";
@@ -40,6 +46,7 @@ export interface FilesChannelTransport {
 
 export interface FilesChannelSessionOptions {
   readonly reader: FilesReader;
+  readonly replay?: { streams: FilesReplayStreams; scope: string } | undefined;
   readonly watcher?: FilesWatcher | undefined;
   readonly changesTracker?: FilesChangesTracker | undefined;
   readonly remotePoller?: RemoteFilesPoller | undefined;
@@ -74,6 +81,8 @@ export function createFilesChannelSession(
     number,
     { readonly abort: AbortController; readonly unsubscribe: () => void }
   >();
+  const resumable = new Map<number, FilesReplaySubscription>();
+  const openPaths = new Map<string, readonly string[]>();
   const sessionClientId = Symbol("files-channel-session");
   let clientVisible = true;
   let ended = false;
@@ -105,6 +114,9 @@ export function createFilesChannelSession(
       changes.unsubscribe();
     }
     activeChanges.clear();
+    for (const stream of resumable.values())
+      stream.release(reason === undefined || reason === "backlog");
+    resumable.clear();
     options.remotePoller?.detachClient(sessionClientId);
     options.onClose?.();
     if (reason) {
@@ -117,8 +129,53 @@ export function createFilesChannelSession(
     }
   }
 
+  function startResumable(request: FilesSubscription): boolean {
+    const replay = options.replay;
+    if (!request.resume || !replay || !options.reader.getRoot(request.root)) return false;
+    const watches = request.op === "watch" ? activeWatches.size : activeChanges.size;
+    const max = request.op === "watch" ? maxActiveWatches : maxActiveChanges;
+    // The resumable wrapper has the same per-channel resource ceiling as a conventional subscription.
+    const inUse = [...resumable.values()].filter((entry) => entry.op === request.op).length;
+    if (watches + inUse >= max) {
+      sendFrame({
+        id: request.id,
+        op: "error",
+        code: "limit_exceeded",
+        message: "Too many active Files subscriptions.",
+      });
+      return true;
+    }
+    const attached = replay.streams.open(
+      replay.scope,
+      request,
+      (frame) => {
+        if (frame.op === "error")
+          queueMicrotask(() => {
+            const stream = resumable.get(request.id);
+            if (stream !== attached) return;
+            resumable.delete(request.id);
+            stream.release(false);
+          });
+        return sendFrame(frame);
+      },
+      (transport) =>
+        createFilesChannelSession({ ...options, replay: undefined, onClose: undefined, transport }),
+    );
+    if (ended) attached.release(false);
+    else {
+      resumable.set(request.id, attached);
+      attached.setControl({ id: 0, op: "visibility", visible: clientVisible });
+      const paths = openPaths.get(request.root);
+      if (paths) attached.setControl({ id: 0, op: "open_files", root: request.root, paths });
+    }
+    return true;
+  }
+
   async function startWatch(request: FilesWatchRequest): Promise<void> {
-    if (activeWatches.size >= maxActiveWatches) {
+    if (
+      activeWatches.size + [...resumable.values()].filter((entry) => entry.op === "watch").length >=
+      maxActiveWatches
+    ) {
       sendFrame({
         id: request.id,
         op: "error",
@@ -340,7 +397,11 @@ export function createFilesChannelSession(
   }
 
   function startChangesWatch(request: FilesChangesWatchRequest): void {
-    if (activeChanges.size >= maxActiveChanges) {
+    if (
+      activeChanges.size +
+        [...resumable.values()].filter((entry) => entry.op === "changes.watch").length >=
+      maxActiveChanges
+    ) {
       sendFrame({
         id: request.id,
         op: "error",
@@ -733,7 +794,7 @@ export function createFilesChannelSession(
       sendFrame({
         id: 0,
         op: "hello",
-        version: FILES_CHANNEL_VERSION,
+        version: options.replay ? FILES_RESUME_VERSION : FILES_CHANNEL_VERSION,
         maxFrameBytes: MAX_FILES_FRAME_BYTES,
         maxConcurrentOps,
       });
@@ -755,15 +816,28 @@ export function createFilesChannelSession(
       if (header.op === "visibility") {
         clientVisible = header.visible;
         options.remotePoller?.setClientVisibility(sessionClientId, header.visible);
+        for (const stream of resumable.values()) stream.setControl(header);
         return;
       }
 
       if (header.op === "open_files") {
         options.remotePoller?.setClientOpenFiles(sessionClientId, header.root, header.paths);
+        if (options.replay) {
+          if (!header.paths.length) openPaths.delete(header.root);
+          else if (openPaths.size < maxActiveWatches || openPaths.has(header.root))
+            openPaths.set(header.root, header.paths);
+          for (const stream of resumable.values())
+            if (stream.root === header.root) stream.setControl(header);
+        }
         return;
       }
 
       if (header.op === "cancel") {
+        const stream = resumable.get(header.targetId);
+        if (stream) {
+          resumable.delete(header.targetId);
+          stream.release(false);
+        }
         const target = activeOps.get(header.targetId);
         if (target) {
           target.abort();
@@ -786,19 +860,20 @@ export function createFilesChannelSession(
       if (
         activeOps.has(header.id) ||
         activeWatches.has(header.id) ||
-        activeChanges.has(header.id)
+        activeChanges.has(header.id) ||
+        resumable.has(header.id)
       ) {
         finish("protocol_error");
         return;
       }
 
       if (header.op === "watch") {
-        void startWatch(header);
+        if (!startResumable(header)) void startWatch(header);
         return;
       }
 
       if (header.op === "changes.watch") {
-        startChangesWatch(header);
+        if (!startResumable(header)) startChangesWatch(header);
         return;
       }
 

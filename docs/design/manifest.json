@@ -3113,7 +3113,17 @@
         "component": "apps/mobile/src/terminal-connection-banner.tsx#TerminalConnectionBanner"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "phase": "reconnecting"
+          },
+          "what": "An already expanded terminal key bar remains available during reconnecting",
+          "reason": "Direct keystrokes queue on the current terminal while its stream reconnects. The draft composer stays disabled.",
+          "ticket": "SIGO-686"
+        }
+      ]
     },
     {
       "board": "IOSStateLostControl",

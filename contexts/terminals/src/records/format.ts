@@ -28,6 +28,8 @@ import type { TerminalReference } from "../reference.ts";
 //                    to a program query (kitty graphics `ESC _ G ... ESC \` only), written to core as automatic input; receipted like input,
 //                    never replayed (SIGO-353)
 //   0x0c traced input: same fields as 0x06, requests a timestamped receipt (revision 3, local Dev HUD).
+//   0x0e resume mount: same mount fields as 0x01, then cursor-present u8 and (if present) stream ID str16 and byte offset f64.
+//   0x0f resume take: same fields as 0x04, refuses to displace another holder or take a replacement terminal.
 //   0x0d file_upload mountId u32, pasteId u32, epoch u32, total u32, offset u32, name str16, bytes (0..32 KiB)
 // Downstream:
 //   0x41 hello       version u16, maxRecordBytes u32 -- first record after the channel opens
@@ -46,6 +48,7 @@ import type { TerminalReference } from "../reference.ts";
 //                    per input and per image chunk (SIGO-300, SIGO-260)
 //   0x4a timestamped receipt: same fields as accepted 0x49, followed by core socket write time in epoch ms (f64).
 
+//   0x4c resume_started: mountId u32, stream ID str16, byte offset f64, snapshot u8. Subsequent output bytes advance the offset.
 //   0x4b file_uploaded mountId u32, pasteId u32, result u8, [received u32 when progress or path str16 when done].
 
 /**
@@ -56,8 +59,10 @@ import type { TerminalReference } from "../reference.ts";
  * - 2: upstream `cell` (0x0a) and `reply` (0x0b).
  * - 3: opt-in local input timing (0x0c upstream, 0x4a downstream).
  * - 4: file landing without PTY input (0x0d upstream, 0x4b downstream).
+ * - 5: opt-in resumable mounts and guarded takes.
  */
-export const TERMINAL_RECORDS_VERSION = 4;
+export const TERMINAL_RECORDS_VERSION = 5;
+export const TERMINAL_RECORDS_RESUME_VERSION = 5;
 export const TERMINAL_RECORDS_FILE_VERSION = 4;
 export const TERMINAL_RECORDS_TRACE_VERSION = 3;
 /** First revision that accepts upstream `cell` and `reply` records (SIGO-353). */
@@ -163,6 +168,12 @@ export type InputReceipt = { kind: "input_receipt"; mountId: number; seq: number
   | { result: "rejected"; reason: InputRejection }
 );
 
+/** Byte position in one daemon-owned terminal stream. */
+export interface TerminalResumeCursor {
+  id: string;
+  offset: number;
+}
+
 export type UpstreamRecord =
   | {
       kind: "mount";
@@ -171,10 +182,11 @@ export type UpstreamRecord =
       reference: TerminalReference;
       /** Initial screen only without core's recent history (native mobile terminal reuses the observe stream's first screen to save relay traffic). */
       screenOnly?: boolean;
+      resume?: { cursor?: TerminalResumeCursor };
     }
   | { kind: "unmount"; mountId: number }
   | { kind: "visibility"; mountId: number; visible: boolean }
-  | { kind: "take"; mountId: number; takeId: number; cols: number; rows: number }
+  | { kind: "take"; mountId: number; takeId: number; cols: number; rows: number; resume?: true }
   | { kind: "resize"; mountId: number; epoch: number; cols: number; rows: number }
   | { kind: "input"; mountId: number; epoch: number; seq: number; data: Uint8Array; trace?: true }
   | {
@@ -235,6 +247,7 @@ export type FileUploadStatus =
 export type DownstreamRecord =
   | { kind: "hello"; version: number; maxRecordBytes: number }
   | { kind: "mounted"; mountId: number }
+  | ({ kind: "resume_started"; mountId: number; snapshot: boolean } & TerminalResumeCursor)
   | { kind: "unmounted"; mountId: number; reason: UnmountReason }
   | { kind: "output"; mountId: number; data: Uint8Array }
   | { kind: "size"; mountId: number; cols: number; rows: number }

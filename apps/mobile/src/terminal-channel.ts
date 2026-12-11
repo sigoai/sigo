@@ -3,6 +3,7 @@ import {
   decodeDownstreamRecord,
   encodeTerminalRecord,
   TerminalRecordReader,
+  TERMINAL_RECORDS_RESUME_VERSION,
   type ChannelEndReason,
   type ControlHolder,
   type ControlRecord,
@@ -12,6 +13,7 @@ import {
   type TerminalGrid,
   type TerminalImageType,
   type TerminalReference,
+  type TerminalResumeCursor,
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
@@ -44,6 +46,7 @@ export interface ChannelControl {
 
 export type ChannelEvent =
   | ({ kind: "control" } & ChannelControl)
+  | ({ kind: "resume_started"; snapshot: boolean } & TerminalResumeCursor)
   | { kind: "resize"; cols: number; rows: number }
   | { kind: "data"; data: Uint8Array };
 
@@ -82,7 +85,7 @@ export interface TerminalChannel {
   /** Yields control, resize, and terminal byte events in order; returns when the channel ends normally, or throws `EnvironmentError` on terminal failure. Single-read only. */
   readonly events: AsyncGenerator<ChannelEvent, ChannelEndReason | undefined>;
   /** Take control with `grid`: resolves with the new control state when the receipt arrives, or rejects with `TakeRefused` on conflict/unavailable. */
-  take(grid: TerminalGrid): Promise<ChannelControl>;
+  take(grid: TerminalGrid, resume?: true): Promise<ChannelControl>;
   /**
    * Write bytes with `epoch` (chunked to the per-record limit and sent together). Resolves only when all chunks are written to the terminal;
    * rejects with `InputRejected` if any chunk is rejected (earlier chunks may have been written), or `ChannelClosed` if the channel closes first (bytes may or may not have arrived).
@@ -170,6 +173,7 @@ export async function openTerminalChannel(
   reference: TerminalReference,
   visible: boolean,
   signal: AbortSignal,
+  cursor?: TerminalResumeCursor,
 ): Promise<TerminalChannel> {
   const tunnel = await openObserveTunnel(environment, signal);
   const reader = new TerminalRecordReader(decodeDownstreamRecord);
@@ -234,10 +238,16 @@ export async function openTerminalChannel(
     return buffered.shift();
   }
 
-  // Mount immediately without waiting for hello: the Relay bridge starts forwarding only after returning 200, so hello may arrive early and be dropped (see SIGO-294 evidence); version is fixed by subprotocol.
   try {
-    // The bounded core history gives a reconnecting observer a window that can overlap its last capture.
-    await send({ kind: "mount", mountId: MOUNT_ID, visible, reference });
+    const hello = await nextRecord();
+    if (hello?.kind !== "hello") throw new ChannelClosed();
+    await send({
+      kind: "mount",
+      mountId: MOUNT_ID,
+      visible,
+      reference,
+      ...(hello.version >= TERMINAL_RECORDS_RESUME_VERSION && { resume: cursor ? { cursor } : {} }),
+    });
   } catch (error) {
     close();
     throw error;
@@ -253,6 +263,9 @@ export async function openTerminalChannel(
             return record.reason;
           case "hello":
           case "mounted":
+            break;
+          case "resume_started":
+            yield record;
             break;
           case "unmounted":
             throw unmountedError(record.reason);
@@ -301,11 +314,11 @@ export async function openTerminalChannel(
 
   return {
     events: events(),
-    async take(grid) {
+    async take(grid, resume) {
       const record = uplink.take(grid);
       const pending = deferred<ChannelControl>();
       if (record.kind === "take") takes.set(record.takeId, pending);
-      await send(record);
+      await send(resume ? { ...record, resume } : record);
       return pending.promise;
     },
     async input(epoch, bytes) {

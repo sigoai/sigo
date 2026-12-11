@@ -205,6 +205,11 @@ export function acceptWebSocket(
     parse();
   });
   socket.on("drain", wake);
+  socket.on("end", () => {
+    // A lost peer cannot send any more frames, even when the upgraded socket remains half-open.
+    finish();
+    socket.destroy();
+  });
   socket.on("close", finish);
   socket.on("error", () => socket.destroy());
   if (head.length) socket.emit("data", head);

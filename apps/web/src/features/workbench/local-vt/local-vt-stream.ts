@@ -5,6 +5,7 @@
 import type { TerminalRenderer } from "@sigo/terminal-renderer/client";
 import { mountTerminalView, type TerminalFileLink, type TerminalView } from "@sigo/terminal-view";
 import { HEADER } from "@sigo/terminal-vt/screen";
+import { reconnectInputNotice } from "@sigo/terminals/client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { isDevHudEnabled, latencyTracer } from "../../dev-hud/dev-hud-runtime.ts";
@@ -209,6 +210,10 @@ export class LocalVtStream {
     current?.dispose();
   }
 
+  get reconnecting(): boolean {
+    return this.#reconnecting && this.#mount !== undefined;
+  }
+
   /** First screen arrived and (when preparing) PTY matches pane size: tell mount policy it is ready to switch. */
   reportReady(): void {
     if (!this.#firstScreen || !this.#parts.ports.viewer.terminal) return;
@@ -318,6 +323,15 @@ export class LocalVtStream {
       case "tracedFrame":
         if (!this.#heldScreen) this.#latency?.published(event.frame, event.traces);
         return;
+      case "recovering":
+        this.#input.settlePastes();
+        this.#attention.reset();
+        this.#attention.beginRecovery();
+        this.#reconnecting = true;
+        this.#parts.ports.onDrop();
+        return;
+      case "reconnectInput":
+        return this.#parts.ports.setError(reconnectInputNotice[event.reason]);
       case "unsent":
         return this.#parts.ports.setError("Input was not sent.");
       case "unknown":

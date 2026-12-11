@@ -1,6 +1,12 @@
 import { z } from "zod";
 
 import { validateRelativePath } from "./paths.ts";
+import {
+  filesWatchResumeSchema,
+  filesWatchStartedSchema,
+  type FilesWatchResume,
+  type FilesWatchStarted,
+} from "./resume.ts";
 
 // Working-tree change wire schemas and throttling constants (ADR-0038, Decision 0081, SIGO-422).
 
@@ -107,12 +113,14 @@ export type FilesChangesWatchRequest = {
   readonly id: number;
   readonly op: "changes.watch";
   readonly root: string;
+  readonly resume?: FilesWatchResume | undefined;
 };
 
 export type FilesChangesWatchOkResponse = {
   readonly id: number;
   readonly op: "changes.watch.ok";
   readonly root: string;
+  readonly resume?: FilesWatchStarted | undefined;
 };
 
 export type FilesChangesEventResponse = {
@@ -127,6 +135,7 @@ export const filesChangesWatchRequestSchema: z.ZodType<FilesChangesWatchRequest>
   id: requestIdSchema,
   op: z.literal("changes.watch"),
   root: rootHandleSchema,
+  resume: filesWatchResumeSchema.optional(),
 });
 
 export const filesChangesWatchOkResponseSchema: z.ZodType<FilesChangesWatchOkResponse> =
@@ -134,6 +143,7 @@ export const filesChangesWatchOkResponseSchema: z.ZodType<FilesChangesWatchOkRes
     id: requestIdSchema,
     op: z.literal("changes.watch.ok"),
     root: rootHandleSchema,
+    resume: filesWatchStartedSchema.optional(),
   });
 
 export const filesChangesEventResponseSchema: z.ZodType<FilesChangesEventResponse> = z.strictObject(

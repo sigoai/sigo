@@ -9,8 +9,8 @@ import {
   localWorkbenchUrl,
   readLocalCredential,
 } from "@sigo/access/server";
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { describeHostDaemonHolder, environmentHello } from "@sigo/environment/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { checkAccountLink, loadAccountLink, type AccountLinkState } from "@sigo/environment/server";
 import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import { unlinkedNotice } from "@sigo/host-daemon/notices";

@@ -63,7 +63,10 @@ export class MountUplink<T> {
   }
 
   /** Combine take control and RESIZE into one record; assigns per-mount `takeId` sequentially if omitted. */
-  take(grid: TerminalGrid, takeId: number = this.#nextTakeId++): UpstreamRecord {
+  take(
+    grid: TerminalGrid,
+    takeId: number = this.#nextTakeId++,
+  ): Extract<UpstreamRecord, { kind: "take" }> {
     this.#takes.add(takeId);
     this.#latestTake = takeId;
     return { kind: "take", mountId: this.mountId, takeId, cols: grid.cols, rows: grid.rows };

@@ -7,18 +7,18 @@ import {
   type LocalCredential,
 } from "@sigo/access/server";
 import {
-  EnvironmentUpdateRequired,
-  environmentProtocolSession,
-  requestEnvironmentHello,
-  type EnvironmentProtocolSession,
-} from "@sigo/environment/client";
-import {
   ENVIRONMENT_HELLO_PATH,
   HOST_DAEMON_STATUS_PATH,
   environmentHello,
   hostDaemonStatusSchema,
   type HostDaemonHolder,
 } from "@sigo/environment/contract";
+import {
+  EnvironmentUpdateRequired,
+  environmentProtocolSession,
+  requestEnvironmentHello,
+  type EnvironmentProtocolSession,
+} from "@sigo/environment/protocol-session";
 import { z } from "zod";
 
 // Desktop main process acting as a local Host daemon client (ADR-0014): reads the local credential in the state directory to sign a one-time token,
