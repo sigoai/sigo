@@ -33,11 +33,11 @@ it("gives incoming links precedence and retains the restored terminal beneath a 
   });
 });
 
-it("resolves universal and custom-scheme Space join links", () => {
+it("resolves universal and custom-scheme Workspace join links", () => {
   expect(
     resolveMobileLaunch("https://sigo.sh/join/inv_token_1", false, service, stored.href),
   ).toEqual({
-    destination: { kind: "space_join", token: "inv_token_1", source: "invitation" },
+    destination: { kind: "workspace_join", token: "inv_token_1", source: "invitation" },
     fromLink: true,
   });
   expect(
@@ -49,7 +49,7 @@ it("resolves universal and custom-scheme Space join links", () => {
     ),
   ).toEqual({
     destination: {
-      kind: "space_join",
+      kind: "workspace_join",
       token: "lnk_reusable_9",
       source: "link",
       service,

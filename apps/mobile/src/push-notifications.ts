@@ -164,7 +164,7 @@ export async function enablePush(service: URL, environmentId: string, signal: Ab
     },
     signal,
   );
-  // Best-effort sync of the direct account push token so Space pushes work even if computers are later unlinked.
+  // Best-effort sync of the direct account push token so Workspace pushes work even if computers are later unlinked.
   void registerAccountPush(service, { signal }).catch(() => undefined);
   return "enabled";
 }
@@ -179,7 +179,7 @@ async function getOrCreateAccountPushDevice(): Promise<string> {
 
 /**
  * Registers this phone's Expo push token directly under the signed-in Account (ADR-0052) so mobile-only accounts
- * without linked computers still receive Space invitation and ownership transfer pushes.
+ * without linked computers still receive Workspace invitation and ownership transfer pushes.
  */
 export async function registerAccountPush(
   service: URL,
@@ -294,7 +294,7 @@ export async function decryptPush(data: unknown) {
   return { computer, content };
 }
 
-export function decodeSpacePush(
+export function decodeWorkspacePush(
   data: unknown,
 ): { readonly service: URL; readonly payload: WorkspacePushPayload } | undefined {
   const payload = findWorkspacePushPayload(data);

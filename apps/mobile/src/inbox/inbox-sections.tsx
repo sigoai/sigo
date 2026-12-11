@@ -3,28 +3,28 @@ import { Text, View } from "react-native";
 
 import { Inset } from "../ui/index.ts";
 import { GroupSection, InboxRows, type RowContext } from "./inbox-rows.tsx";
+import type { AccountInboxView } from "./inbox-view.ts";
 import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouCards,
   type WorkspaceInboxHandlers,
-} from "./inbox-space-rows.tsx";
-import type { AccountInboxView } from "./inbox-view.ts";
+} from "./inbox-workspace-rows.tsx";
 
-const EMPTY_SPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
-const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
+const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
+const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 export function InboxSections({
   view,
   context,
-  spaceItems = EMPTY_SPACE_ITEMS,
-  spaceNotifications = EMPTY_SPACE_NOTIFICATIONS,
-  spaceHandlers,
+  workspaceItems = EMPTY_WORKSPACE_ITEMS,
+  workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
+  workspaceHandlers,
 }: {
   view: AccountInboxView;
   context: RowContext;
-  spaceItems?: readonly WorkspaceInboxItem[] | undefined;
-  spaceNotifications?: readonly AccountNotification[] | undefined;
-  spaceHandlers?: WorkspaceInboxHandlers | undefined;
+  workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
+  workspaceNotifications?: readonly AccountNotification[] | undefined;
+  workspaceHandlers?: WorkspaceInboxHandlers | undefined;
 }) {
   const later = view.snoozed.length
     ? {
@@ -40,16 +40,19 @@ export function InboxSections({
           const isAttention = section.group === "attention";
           const isDone = section.group === "done";
           const extraCount = isAttention
-            ? spaceItems.length
+            ? workspaceItems.length
             : isDone
-              ? spaceNotifications.length
+              ? workspaceNotifications.length
               : 0;
           if (section.rows.length === 0 && extraCount === 0) return null;
           const beforeRows =
-            isAttention && spaceItems.length > 0 && spaceHandlers ? (
-              <WorkspaceInboxNeedsYouCards items={spaceItems} handlers={spaceHandlers} />
-            ) : isDone && spaceNotifications.length > 0 && spaceHandlers ? (
-              <WorkspaceInboxDoneRows notifications={spaceNotifications} handlers={spaceHandlers} />
+            isAttention && workspaceItems.length > 0 && workspaceHandlers ? (
+              <WorkspaceInboxNeedsYouCards items={workspaceItems} handlers={workspaceHandlers} />
+            ) : isDone && workspaceNotifications.length > 0 && workspaceHandlers ? (
+              <WorkspaceInboxDoneRows
+                notifications={workspaceNotifications}
+                handlers={workspaceHandlers}
+              />
             ) : undefined;
           return (
             <GroupSection

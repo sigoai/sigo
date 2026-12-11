@@ -63,11 +63,6 @@ import {
   mobileAccess,
   restoreMobileAccessFences,
 } from "./security/access-scopes.ts";
-import { WorkspaceJoinSheet } from "./spaces/space-join-sheet.tsx";
-import type {
-  MobileJoinViewerSummary,
-  MobileWorkspaceJoinTarget,
-} from "./spaces/space-join-state.ts";
 import { SplitShell } from "./split/split-shell.tsx";
 import {
   NoTerminalSelected,
@@ -94,6 +89,11 @@ import {
 import { TerminalObserver } from "./terminal-observer.tsx";
 import { Button, Callout, Card, FormScrollView, Header } from "./ui/index.ts";
 import { SheetPresenceProvider } from "./ui/infra/sheet-presence/SheetPresenceProvider.tsx";
+import { WorkspaceJoinSheet } from "./workspaces/workspace-join-sheet.tsx";
+import type {
+  MobileJoinViewerSummary,
+  MobileWorkspaceJoinTarget,
+} from "./workspaces/workspace-join-state.ts";
 
 function TerminalScreen({
   link,
@@ -365,20 +365,23 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   /** Expanded state of the Spaces section on wide windows (iPad); collapsing stops layout polling (SIGO-195 review A9). */
   const [spacesOpen, setSpacesOpen] = useState(true);
   const [verification, setVerification] = useState<InboxVerification>();
-  const [spaceJoin, setSpaceJoin] = useState<MobileWorkspaceJoinTarget | undefined>(
-    destination?.kind === "space_join"
+  const [workspaceJoin, setWorkspaceJoin] = useState<MobileWorkspaceJoinTarget | undefined>(
+    destination?.kind === "workspace_join"
       ? { kind: "token", token: destination.token, source: destination.source }
       : undefined,
   );
-  const [spaceJoinService, setSpaceJoinService] = useState<URL | undefined>(
-    destination?.kind === "space_join" ? destination.service : undefined,
+  const [workspaceJoinService, setWorkspaceJoinService] = useState<URL | undefined>(
+    destination?.kind === "workspace_join" ? destination.service : undefined,
   );
   /** Remembered token/target while switching accounts from IOSWorkspaceJoin `otherAccount` or `signedOut`. */
   const [pendingJoinAfterSignIn, setPendingJoinAfterSignIn] = useState<{
     readonly target: MobileWorkspaceJoinTarget;
     readonly service?: URL;
   }>();
-  const [activeSpace, setActiveSpace] = useState<{ readonly id: string; readonly name: string }>();
+  const [activeWorkspace, setActiveWorkspace] = useState<{
+    readonly id: string;
+    readonly name: string;
+  }>();
   const [viewerInfo, setViewerInfo] = useState<{
     readonly viewer?: MobileJoinViewerSummary;
     readonly signOut: () => Promise<void>;
@@ -386,7 +389,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   const push = usePushResponses(foreground.active, openPush);
   const serviceChoice = useServiceChoice();
   const service = serviceChoice.service;
-  const joinService = spaceJoinService ?? service;
+  const joinService = workspaceJoinService ?? service;
   /** Pairing screen: undefined when closed; code is the QR payload opened from the system camera via deep link. */
   const [pairing, setPairing] = useState<{ code?: AddDeviceCode } | undefined>(
     destination?.kind === "pair" ? { code: destination.code } : undefined,
@@ -409,7 +412,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
           setVerification(undefined);
           setViewed(undefined);
           setPaired(undefined);
-          setActiveSpace(undefined);
+          setActiveWorkspace(undefined);
         } else {
           setActiveBot((current) =>
             current?.ref.environmentId === scope.environmentId ? undefined : current,
@@ -473,23 +476,30 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   function handleSignedIn(nextSignedIn: boolean) {
     setSignedIn(nextSignedIn);
     if (nextSignedIn && pendingJoinAfterSignIn) {
-      setSpaceJoin(pendingJoinAfterSignIn.target);
-      setSpaceJoinService(pendingJoinAfterSignIn.service);
+      setWorkspaceJoin(pendingJoinAfterSignIn.target);
+      setWorkspaceJoinService(pendingJoinAfterSignIn.service);
       setPendingJoinAfterSignIn(undefined);
     }
   }
 
-  /** Tap notification: switch to the push's service, open Space sheet/Inbox, Bot conversation, or terminal verification. */
-  function openPush({ service: pushService, environmentId, target, reply, bot, space }: PushInbox) {
+  /** Tap notification: switch to the push's service, open Workspace join sheet/Inbox, Bot conversation, or terminal verification. */
+  function openPush({
+    service: pushService,
+    environmentId,
+    target,
+    reply,
+    bot,
+    workspace,
+  }: PushInbox) {
     if (service?.origin !== pushService.origin && !serviceChoice.choose(pushService)) return;
-    if (space) {
-      if (space.kind === "workspace_invitation") {
-        setSpaceJoinService(pushService);
-        setSpaceJoin({
+    if (workspace) {
+      if (workspace.kind === "workspace_invitation") {
+        setWorkspaceJoinService(pushService);
+        setWorkspaceJoin({
           kind: "invitationId",
-          invitationId: space.invitationId,
-          workspaceId: space.workspaceId,
-          workspaceName: space.workspaceName,
+          invitationId: workspace.invitationId,
+          workspaceId: workspace.workspaceId,
+          workspaceName: workspace.workspaceName,
         });
         return;
       }
@@ -520,12 +530,12 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       setActiveBot(undefined);
       setTab("inbox");
       setOverlay(true);
-    } else if (next?.kind === "space_join") {
+    } else if (next?.kind === "workspace_join") {
       if (next.service && service?.origin !== next.service.origin) {
         serviceChoice.choose(next.service);
       }
-      setSpaceJoinService(next.service ?? service);
-      setSpaceJoin({ kind: "token", token: next.token, source: next.source });
+      setWorkspaceJoinService(next.service ?? service);
+      setWorkspaceJoin({ kind: "token", token: next.token, source: next.source });
     } else if (next?.kind === "pair") {
       setPairing({ code: next.code });
     } else if (next?.kind === "terminal") {
@@ -614,16 +624,18 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       onChangeService={serviceChoice.choose}
       onSignedIn={handleSignedIn}
       onViewerChange={setViewerInfo}
-      activeSpace={activeSpace}
-      onSpaceJoined={(space) => setActiveSpace({ id: space.id, name: space.name })}
-      onOpenSpaceJoin={(nextTarget) => {
-        setSpaceJoinService(service);
-        setSpaceJoin(nextTarget);
+      activeWorkspace={activeWorkspace}
+      onWorkspaceJoined={(workspace) =>
+        setActiveWorkspace({ id: workspace.id, name: workspace.name })
+      }
+      onOpenWorkspaceJoin={(nextTarget) => {
+        setWorkspaceJoinService(service);
+        setWorkspaceJoin(nextTarget);
       }}
-      onActiveSpaceRemoved={(spaceName) => {
-        setActiveSpace(undefined);
-        setSpaceJoinService(service);
-        setSpaceJoin({ kind: "removed", workspaceName: spaceName });
+      onActiveWorkspaceRemoved={(workspaceName) => {
+        setActiveWorkspace(undefined);
+        setWorkspaceJoinService(service);
+        setWorkspaceJoin({ kind: "removed", workspaceName });
       }}
       onOpenBot={selectBot}
       onOpenTerminal={(reference, viaInbox, title, place) =>
@@ -778,18 +790,18 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
         {joinService && (
           <WorkspaceJoinSheet
             service={joinService}
-            target={spaceJoin}
+            target={workspaceJoin}
             viewer={viewerInfo?.viewer}
-            onClose={() => setSpaceJoin(undefined)}
-            onJoined={(space) => setActiveSpace({ id: space.id, name: space.name })}
+            onClose={() => setWorkspaceJoin(undefined)}
+            onJoined={(workspace) => setActiveWorkspace({ id: workspace.id, name: workspace.name })}
             onUseAnotherAccount={async () => {
-              if (spaceJoin) {
+              if (workspaceJoin) {
                 setPendingJoinAfterSignIn({
-                  target: spaceJoin,
-                  ...(spaceJoinService !== undefined && { service: spaceJoinService }),
+                  target: workspaceJoin,
+                  ...(workspaceJoinService !== undefined && { service: workspaceJoinService }),
                 });
               }
-              setSpaceJoin(undefined);
+              setWorkspaceJoin(undefined);
               await viewerInfo?.signOut();
             }}
             onGoToInbox={() => {
@@ -798,13 +810,13 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
               setOverlay(true);
             }}
             onRequestSignIn={() => {
-              if (spaceJoin) {
+              if (workspaceJoin) {
                 setPendingJoinAfterSignIn({
-                  target: spaceJoin,
-                  ...(spaceJoinService !== undefined && { service: spaceJoinService }),
+                  target: workspaceJoin,
+                  ...(workspaceJoinService !== undefined && { service: workspaceJoinService }),
                 });
               }
-              setSpaceJoin(undefined);
+              setWorkspaceJoin(undefined);
             }}
           />
         )}

@@ -5733,7 +5733,7 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/spaces/space-join-sheet.tsx#WorkspaceJoinSheet"
+        "component": "apps/mobile/src/workspaces/workspace-join-sheet.tsx#WorkspaceJoinSheet"
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented"
@@ -5747,7 +5747,7 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/inbox/inbox-space-rows.tsx#WorkspaceInboxNeedsYouCards"
+        "component": "apps/mobile/src/inbox/inbox-workspace-rows.tsx#WorkspaceInboxNeedsYouCards"
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented"

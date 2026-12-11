@@ -46,7 +46,7 @@ import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouCards,
   type WorkspaceInboxHandlers,
-} from "./inbox-space-rows.tsx";
+} from "./inbox-workspace-rows.tsx";
 
 function allText(root: ReturnType<typeof createRoot>): string {
   return root.container
@@ -76,7 +76,7 @@ function makeHandlers(): WorkspaceInboxHandlers {
   };
 }
 
-describe("IOSInbox Space items (spaceItems=true)", () => {
+describe("IOSInbox Workspace items (workspaceItems=true)", () => {
   it("renders invitation (Join/Decline) and access request (role + Approve/Decline) cards", async () => {
     const handlers = makeHandlers();
     const items: WorkspaceInboxItem[] = [
@@ -107,7 +107,7 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
 
     const text = allText(root);
     expect(text).toContain("Leen invited you to Payments");
-    expect(text).toContain("Space invitation · Member");
+    expect(text).toContain("Workspace invitation · Member");
     expect(text).toContain("Join");
     expect(text).toContain("Ken asked to join Design Crit");
     expect(text).toContain("Access request");
@@ -117,18 +117,20 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
 
     // Select Guest on the access request role menu and tap Approve.
     await act(async () => {
-      (byTestId(root, "inbox-space-role-req-1").props.onSelect as (role: string) => void)("guest");
+      (byTestId(root, "inbox-workspace-role-req-1").props.onSelect as (role: string) => void)(
+        "guest",
+      );
     });
     expect(allText(root)).toContain("Guest");
 
     await act(async () => {
-      (byTestId(root, "inbox-space-approve-req-1").props.onPress as () => void)();
+      (byTestId(root, "inbox-workspace-approve-req-1").props.onPress as () => void)();
     });
     expect(handlers.onApproveAccessRequest).toHaveBeenCalledWith(items[1], "guest");
 
     // Tap Join on invitation.
     await act(async () => {
-      (byTestId(root, "inbox-space-join-inv-1").props.onPress as () => void)();
+      (byTestId(root, "inbox-workspace-join-inv-1").props.onPress as () => void)();
     });
     expect(handlers.onAcceptInvitation).toHaveBeenCalledWith(items[0]);
     act(() => root.unmount());
@@ -154,7 +156,7 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
     expect(allText(root)).toContain("Upgrade to join");
 
     await act(async () => {
-      (byTestId(root, "inbox-space-join-inv-quota").props.onPress as () => void)();
+      (byTestId(root, "inbox-workspace-join-inv-quota").props.onPress as () => void)();
     });
     expect(handlers.onOpenInvitation).toHaveBeenCalledWith(item);
     expect(handlers.onAcceptInvitation).not.toHaveBeenCalled();
@@ -178,7 +180,7 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
     expect(allText(root)).toContain("You were removed from Payments");
 
     act(() => {
-      (byTestId(root, "inbox-space-notification-notif-1").props.onPress as () => void)();
+      (byTestId(root, "inbox-workspace-notification-notif-1").props.onPress as () => void)();
     });
     expect(handlers.onMarkNotificationRead).toHaveBeenCalledWith(notifications[0]);
     expect(handlers.onOpenRemoved).toHaveBeenCalledWith("Payments");

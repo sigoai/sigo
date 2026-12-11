@@ -30,7 +30,6 @@ import { InboxHeader } from "./inbox-header.tsx";
 import { InboxPushRegistration } from "./inbox-push-registration.tsx";
 import type { RowContext } from "./inbox-rows.tsx";
 import { InboxSections } from "./inbox-sections.tsx";
-import type { WorkspaceInboxHandlers } from "./inbox-space-rows.tsx";
 import {
   accountInboxView,
   connectionMessage,
@@ -41,6 +40,7 @@ import {
   type ComputerFilter,
   type DegradedComputer,
 } from "./inbox-view.ts";
+import type { WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
 import { QuickReply } from "./quick-reply.tsx";
 import { useVerification, type InboxVerification } from "./use-inbox-verification.ts";
 
@@ -78,8 +78,8 @@ export function useNow(): number {
 }
 
 const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
-const EMPTY_SPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
-const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
+const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
+const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 /** Account computer list loading and onboarding state for InboxScreen. */
 export interface InboxComputersState {
@@ -115,9 +115,9 @@ export function InboxScreen({
   onAnswerBotQuestion,
   onToggleMuteBot,
   onOpenQueue,
-  spaceItems = EMPTY_SPACE_ITEMS,
-  spaceNotifications = EMPTY_SPACE_NOTIFICATIONS,
-  spaceHandlers,
+  workspaceItems = EMPTY_WORKSPACE_ITEMS,
+  workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
+  workspaceHandlers,
 }: {
   service: URL;
   inboxes: readonly ComputerInbox[];
@@ -147,10 +147,10 @@ export function InboxScreen({
   ) => Promise<{ ok: boolean; reason?: string; answeredBy?: string }>;
   onToggleMuteBot?: ((environmentId: string, botId: string) => void) | undefined;
   onOpenQueue?: (() => void) | undefined;
-  /** Account-level Space invitations, Access requests, and ownership transfers (ADR-0052, IOSInbox spaceItems=true). */
-  spaceItems?: readonly WorkspaceInboxItem[] | undefined;
-  spaceNotifications?: readonly AccountNotification[] | undefined;
-  spaceHandlers?: WorkspaceInboxHandlers | undefined;
+  /** Account-level Workspace invitations, Access requests, and ownership transfers (ADR-0052, IOSInbox workspaceItems=true). */
+  workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
+  workspaceNotifications?: readonly AccountNotification[] | undefined;
+  workspaceHandlers?: WorkspaceInboxHandlers | undefined;
 }) {
   const tabInset = useHomeTabBottomInset();
   const [chosen, setFilter] = useState<ComputerFilter>({ kind: "all" });
@@ -190,16 +190,16 @@ export function InboxScreen({
   const botAttentionCount = filteredBotTasks.filter(
     (entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined,
   ).length;
-  const visibleSpaceItems = filter.kind === "all" ? spaceItems : EMPTY_SPACE_ITEMS;
-  const visibleSpaceNotifications =
-    filter.kind === "all" ? spaceNotifications : EMPTY_SPACE_NOTIFICATIONS;
+  const visibleWorkspaceItems = filter.kind === "all" ? workspaceItems : EMPTY_WORKSPACE_ITEMS;
+  const visibleWorkspaceNotifications =
+    filter.kind === "all" ? workspaceNotifications : EMPTY_WORKSPACE_NOTIFICATIONS;
   const totalAttentionCount = view.attention + botAttentionCount;
   const entries =
     view.sections.reduce((count, { rows }) => count + rows.length, 0) +
     view.snoozed.length +
     filteredBotTasks.length +
-    visibleSpaceItems.length +
-    visibleSpaceNotifications.length;
+    visibleWorkspaceItems.length +
+    visibleWorkspaceNotifications.length;
   const hasEntries = entries > 0 || view.offline.length > 0;
   function isConnected(reference: TerminalReference): boolean {
     return !!feed.connectionToken(reference.environmentId);
@@ -452,9 +452,9 @@ export function InboxScreen({
         <InboxSections
           view={view}
           context={context}
-          spaceItems={visibleSpaceItems}
-          spaceNotifications={visibleSpaceNotifications}
-          spaceHandlers={spaceHandlers}
+          workspaceItems={visibleWorkspaceItems}
+          workspaceNotifications={visibleWorkspaceNotifications}
+          workspaceHandlers={workspaceHandlers}
         />
         <InboxPushRegistration service={service} inboxes={inboxes} />
       </ScrollView>
