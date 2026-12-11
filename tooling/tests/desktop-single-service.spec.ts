@@ -21,8 +21,8 @@ import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts"
 test.setTimeout(120_000);
 
 const PROBE = "single-probe";
-/** Agent state reported by fixture t7 so this entry appears in Inbox. */
-const AGENT: FixtureAgent = { state: "done", createdMs: 1_000, statusMs: 2_000, turn: 1 };
+/** Needs you remains unread while its pane is visible, so the browser can exercise the explicit read action. */
+const AGENT: FixtureAgent = { state: "blocked", createdMs: 1_000, statusMs: 2_000, turn: 1 };
 
 function hex(text: string) {
   return Buffer.from(text).toString("hex");
@@ -139,6 +139,7 @@ test("desktop and local browser share one Host daemon for control arbitration an
 
     // Single writer for Inbox marks: marking read in browser is reflected as read when desktop queries via protocol.
     await expect.poll(() => probeRead(desktop), { timeout: 15_000 }).toBe(false);
+    await expect.poll(() => probeRead(page), { timeout: 15_000 }).toBe(false);
     const marked = await page.evaluate(
       async (entry) => {
         const response = await fetch("/api/inbox/mark", {
@@ -155,7 +156,6 @@ test("desktop and local browser share one Host daemon for control arbitration an
     expect(await probeRead(page)).toBe(true);
 
     // Type from each side once: Take control is arbitrated inside the same Host daemon.
-    // Note that typing transitions the entry from done to idle, and idle is already presented as read in Inbox, so mark verification runs before typing.
     // Desktop types first: input reaches the probe.
     await typeInto(desktop, path, "D");
     await expect
