@@ -114,7 +114,7 @@ export interface FilesReaderOptions {
   readonly resolveFileTarget?: ResolveFileTarget | undefined;
   /** Server-side authorization check for `root.open_file` (must verify active LayoutSnapshot file block or live terminal root). */
   readonly authorizeFilePanePath?: AuthorizeFilePanePath | undefined;
-  /** Optional resolver mapping a Space (Project repository) to a directory on the target core for empty tabs (SIGO-606). */
+  /** Optional resolver mapping a Space (its Space repository) to a directory on the target core for empty tabs (SIGO-606). */
   readonly resolveSpace?: ResolveSpaceLocation | undefined;
   readonly maxDirEntries?: number | undefined;
   readonly maxChainDepth?: number | undefined;
@@ -495,7 +495,7 @@ export function createFilesReader(options: FilesReaderOptions): FilesReader {
           ? await options.resolveSpace(target, opSignal)
           : undefined;
         if (!location) {
-          throw new FilesServiceError("root_not_found", "Project folder could not be found.");
+          throw new FilesServiceError("root_not_found", "Space folder could not be found.");
         }
         const targetSource = selectSourceForLocation(location);
         const resolved = await targetSource.resolveRoot(location.cwd, opSignal);

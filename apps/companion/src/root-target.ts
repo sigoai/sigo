@@ -129,7 +129,7 @@ export async function authorizeFilePaneTarget(
 }
 
 /**
- * Resolve a Space's canonical Project directory on `core` using the same `spacePlace` rule
+ * Resolve a Space's canonical Space folder on `core` using the same `spacePlace` rule
  * used by sidebar Spaces and `coreTerminalLauncher.spaceCwd`: first terminal in the Space with a
  * known cwd, falling back to `space.folder`.
  */

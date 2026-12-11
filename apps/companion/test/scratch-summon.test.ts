@@ -305,7 +305,7 @@ test("POST /api/scratch/summon supports authorized File pane targets and rejects
   expect(fileReceipt.root).toBe(realRepo);
   expect(fileReceipt.name).toBe("repo-a");
 
-  // Space target for the same Project repository reuses the exact same Scratch terminal.
+  // Space target for the same Space repository reuses the exact same Scratch terminal.
   const spaceRes = await call({
     target: {
       kind: "space",
@@ -340,7 +340,7 @@ test("POST /api/scratch/summon supports authorized File pane targets and rejects
   expect(relativeRes.status).toBe(400);
 });
 
-test("POST /api/scratch/summon resolves empty-tab Space targets from Project repository folder (SIGO-606)", async () => {
+test("POST /api/scratch/summon resolves empty-tab Space targets from Space repository folder (SIGO-606)", async () => {
   const { call, core, root } = await start();
   const repoDir = join(root, "empty-tab-repo");
   const subDir = join(repoDir, "packages", "web");

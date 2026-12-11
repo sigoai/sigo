@@ -192,7 +192,7 @@ export interface FilesChannelClient {
     target: FilesOpenFileRootTarget,
     options?: FilesRequestOptions,
   ): Promise<FilesOpenFileRootReply>;
-  /** Resolve a Space's Project repository on a target core into an opaque Files root handle (SIGO-606). */
+  /** Resolve a Space repository on a target core into an opaque Files root handle (SIGO-606). */
   openRootForSpace?(
     target: FilesOpenSpaceRootTarget,
     options?: FilesRequestOptions,
