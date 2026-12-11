@@ -17,7 +17,7 @@ Since 0118 every Mobile screen hid the native header and drew its own header row
 
 ### 1. One pinned native bar per screen
 
-- Every Mobile stack screen shows the system navigation bar: `react-native-screens` `ScreenStackHeaderConfig` on iOS and the Material 3 top app bar on Android. Content scrolls under the bar; the bar never scrolls away.
+- Every Mobile stack screen shows the system navigation bar: `react-native-screens` `ScreenStackHeaderConfig` on iOS and the Material 3 top app bar on Android. Content scrolls under the bar; the bar never scrolls away. On iOS 27 the bar never minimizes on scroll either (`UIBarMinimizationBehaviorNever`); `react-native-screens` 4.30.1 opts translucent bars into `Automatic` minimization, so Sigo patches it (`patches/react-native-screens@4.30.1.patch`).
 - The bar draws no background of its own. On iOS 26 and later it is transparent and the system layers Liquid Glass and the scroll edge effect over the content. The scroll edge effect keeps the system default (`automatic`): no explicit `soft` or `hard`, no custom blur, no shadow under the large title. Below iOS 26 the system's default opaque bar is used and content starts under it.
 - Bar controls are system bar button items (glass on iOS 26 and later). Menus from bar items are native menus (iOS `UIMenu`, Android dropdown menu).
 - Every main scroll container uses `contentInsetAdjustmentBehavior="automatic"`, so the system drives title collapse, the scroll edge effect, status-bar scroll-to-top and pull-to-refresh placement. Manual top padding from the safe area is removed on screens with a visible bar.
@@ -35,13 +35,13 @@ Since 0118 every Mobile screen hid the native header and drew its own header row
 - Bot chat, Bot decision, `One by one` (Mobile queue) and Terminal use a standard (not large) title bar with the system back button. The back button carries the source root's title (`Inbox`, `Bots`, `Spaces`) where space allows, and drops to the chevron alone otherwise.
 - Bot chat keeps the Bot title view (avatar, name, readiness) as the bar's title item that opens the Bot home sheet; the composer stays pinned at the bottom while messages scroll under the bar.
 - The Bot decision page draws no hairline under its bar; the card's top scrolls under it.
-- `One by one` keeps its title and progress dots in the bar and `Skip` as the trailing item; the old `Exit one by one` close button becomes the system back button to `Inbox`.
+- `One by one` keeps its title and progress dots in the bar and `Skip` as the trailing item; the old `Exit one by one` close button becomes the leading back item `‹ Inbox` (screen-reader label `Back to Inbox`). The queue and the Bot decision page stay full-screen modals hosting a single-item stack, so their back is a leading bar item built like the system back button rather than the system back button itself.
 - Terminal moves its title, location subtitle (`Terminal · <space> · <worktree>` with the view menu), pane indicator and actions (panes, `More`) into the bar. The terminal surface no longer paints a gradient behind the header; terminal rows scroll under the bar. The other-device typing note stays a content overlay below the bar.
 - Left-edge swipe-back is unchanged from 0118: `gestureEnabled={true}` and `fullScreenSwipeEnabled={false}`, so horizontal terminal panning still works.
 
 ### 4. Settings is a form sheet
 
-- Settings opens as a native `formSheet` over the presenting screen, with its own pinned bar: a large `Settings` title at rest that collapses inline when scrolled, and a native trailing `Done`. Swiping the sheet down also dismisses it. Android hardware back still treats Settings as the later-mounted overlay (0118 §2 priority).
+- Settings opens as a native `formSheet` over the presenting screen, with its own pinned bar: a large `Settings` title at rest that collapses inline when scrolled, and a native trailing `Done`. Swiping the sheet down also dismisses it. Android hardware back still closes Settings before anything underneath (0118 §2 priority): while the sheet's modal is open, Android delivers back to the modal's `onRequestClose`, not to the shell's back handler.
 
 ### 5. Android
 
