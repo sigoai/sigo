@@ -74,6 +74,7 @@ import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./
 import { meterClock, meterTerminal, type TerminalMeter } from "./terminal-metrics.ts";
 import {
   decodeObserverFrame,
+  decodeObserverGrid,
   projectObserverFrame,
   type ObserverFrame,
 } from "./terminal-observer-frame.ts";
@@ -115,6 +116,49 @@ interface TerminalSurface {
   viewportText(): Promise<string>;
   readObserverSnapshot?(): Promise<string | null>;
   focusObservedInput?(): Promise<boolean>;
+}
+
+const nativeResizeTimeoutMs = 5000;
+
+async function waitForObserverGrid(
+  surface: TerminalSurface,
+  grid: TerminalGrid,
+  signal: AbortSignal,
+) {
+  if (!surface.readObserverSnapshot || signal.aborted) return;
+  await new Promise<void>((resolve, reject) => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
+    let mismatched = false;
+    const timeout = setTimeout(
+      () => finish(new Error("Device cannot display the current terminal size.")),
+      nativeResizeTimeoutMs,
+    );
+    const abort = () => finish(new Error("Terminal connection closed."));
+    function finish(error?: Error) {
+      finished = true;
+      clearTimeout(timeout);
+      clearTimeout(retry);
+      signal.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else resolve();
+    }
+    async function check() {
+      let raw: string | null = null;
+      try {
+        raw = (await surface.readObserverSnapshot?.()) ?? null;
+      } catch {
+        // Older native views can reject an unsupported snapshot call.
+      }
+      if (finished) return;
+      const current = decodeObserverGrid(raw ?? null);
+      if (current) mismatched = !fitsGrid(current, grid);
+      if (!mismatched) finish();
+      else retry = setTimeout(() => void check(), 16);
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    void check();
+  });
 }
 
 async function readObserverFrame(surface: TerminalSurface, grid: TerminalGrid | undefined) {
@@ -845,7 +889,7 @@ export function TerminalObserver({
         const abort = () => done(new Error("Terminal connection closed."));
         const timeout = setTimeout(
           () => done(new Error("Device cannot display the current terminal size.")),
-          5000,
+          nativeResizeTimeoutMs,
         );
         signal.addEventListener("abort", abort, { once: true });
         waiting.current = (next) => {
@@ -873,6 +917,7 @@ export function TerminalObserver({
         if (currentVisible() !== opened) channel.setVisible(!opened);
         const replay = createTerminalReplay();
         let sourceGrid: TerminalGrid | undefined;
+        let parserGrid: TerminalGrid | undefined;
         let resetParser = attemptId !== 1;
         for await (const event of channel.events) {
           if (signal.aborted) return;
@@ -880,6 +925,7 @@ export function TerminalObserver({
             controlChanged(connection, event);
           } else if (event.kind === "resize") {
             sourceGrid = event;
+            if (!fitsGrid(parserGrid, event)) parserGrid = undefined;
             if (!resetParser) {
               await resize(event);
               if (signal.aborted) return;
@@ -892,9 +938,14 @@ export function TerminalObserver({
             if (data === undefined) continue;
             const surface = terminal.current;
             if (!surface) return;
-            if (resetParser) {
-              await resize(sourceGrid);
+            if (resetParser) await resize(sourceGrid);
+            if (!fitsGrid(parserGrid, sourceGrid)) {
+              // The view can report its new size before Ghostty resizes the parser.
+              await waitForObserverGrid(surface, sourceGrid, signal);
               if (signal.aborted || viewer.current !== connection) return;
+              parserGrid = sourceGrid;
+            }
+            if (resetParser) {
               // Replace the parser's scrollback with the fresh core replay.
               data = "\x1bc" + data;
               resetParser = false;

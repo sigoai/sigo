@@ -16,6 +16,7 @@ const grid = {
   cols: z.int().positive(),
   rows: z.int().positive(),
 };
+const observerHeader = z.object({ ...grid, layout: z.enum(["flow", "grid", "pending"]) });
 
 const observerFrame = z.object({
   layout: z.literal("flow"),
@@ -31,6 +32,21 @@ const observerCapture = z.discriminatedUnion("layout", [
 ]);
 
 export type ObserverFrame = z.infer<typeof observerFrame>;
+
+export function decodeObserverGrid(raw: string | null) {
+  if (raw === null) return undefined;
+  // Native writes the geometry before the retained history. Only parse the header for resize checks.
+  const prefix = raw.slice(0, 256);
+  const history = /,\s*"rowsInHistory"\s*:/.exec(prefix);
+  const header = history ? `${prefix.slice(0, history.index)}}` : prefix;
+  try {
+    const result = observerHeader.safeParse(JSON.parse(header));
+    return result.success ? result.data : undefined;
+  } catch {
+    // An unavailable capture leaves the layout callback as the size signal.
+    return undefined;
+  }
+}
 
 export function decodeObserverFrame(raw: string | null) {
   if (raw === null) return undefined;

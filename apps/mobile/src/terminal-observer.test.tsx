@@ -356,11 +356,10 @@ function toolsMenu(renderer: Root): TestInstance {
   return trailing as TestInstance;
 }
 
-const flowCapture = (lines: string[]) =>
+const flowCapture = (lines: string[], grid = { cols: 20, rows: 8 }) =>
   JSON.stringify({
     layout: "flow",
-    cols: 20,
-    rows: 8,
+    ...grid,
     rowsInHistory: lines.map((line) => ({
       wrapped: false,
       cells: Array.from(line, (text) => ({ text, columns: text === "界" ? 2 : 1, style: 0 })),
@@ -429,6 +428,115 @@ describe("TerminalObserver 断线保帧", () => {
     expect(channel.input).toHaveBeenCalledTimes(1);
     expect(channel.resize).not.toHaveBeenCalled();
     act(() => stream.end());
+    await flush();
+  });
+
+  it("waits for the native parser grid before writing the first replay", async () => {
+    const stream = new TerminalStream();
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const source = { cols: 100, rows: 24 };
+    let parserGrid = { cols: 20, rows: 5 };
+    let parsedAt: typeof parserGrid | undefined;
+    readObserverSnapshot.mockImplementation(async () =>
+      flowCapture(parsedAt ? ["late attach history"] : [], parserGrid),
+    );
+    writeTerminal.mockImplementation(async () => {
+      parsedAt = parserGrid;
+      return undefined;
+    });
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+
+    act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push({ kind: "resize", ...source });
+      stream.push(dataEvent);
+    });
+    await flush();
+    act(() =>
+      byTestID(renderer, "native-terminal").props.onResize({
+        nativeEvent: { ...source, cellWidth: 8, cellHeight: 16, pixel: 1 },
+      }),
+    );
+    await flush();
+    expect(parsedAt).toBeUndefined();
+
+    parserGrid = source;
+    await act(async () => {
+      await vi.waitFor(() => expect(parsedAt).toEqual({ cols: 100, rows: 24 }));
+    });
+    expect(textOf(byTestID(renderer, "terminal-flow-row"))).toBe("late attach history");
+    expect(channel.take).not.toHaveBeenCalled();
+    expect(channel.resize).not.toHaveBeenCalled();
+    act(() => stream.end());
+    await flush();
+  });
+
+  it("writes the reconnect replay on a matching grid-only capture", async () => {
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const env = environment();
+    const onAccessRequired = vi.fn();
+    const first = new TerminalStream();
+    const second = new TerminalStream();
+    let current = first;
+    const source = { cols: 100, rows: 24 };
+    let parserGrid = { cols: 20, rows: 8 };
+    let layout: "grid" | "pending" = "grid";
+    readObserverSnapshot.mockImplementation(async () => JSON.stringify({ ...parserGrid, layout }));
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => current.events()));
+    const render = (reconnectToken: number) =>
+      act(() =>
+        renderer.render(
+          <Harness
+            environment={env}
+            onAccessRequired={onAccessRequired}
+            reconnectToken={reconnectToken}
+          />,
+        ),
+      );
+    render(0);
+    await openTerminal(renderer);
+    act(() => {
+      first.push(resizeEvent);
+      first.push(dataEvent);
+      first.end();
+    });
+    await flush();
+    expect(writeTerminal).toHaveBeenCalledExactlyOnceWith(btoa("hello"));
+    writeTerminal.mockClear();
+
+    current = second;
+    parserGrid = { cols: 20, rows: 5 };
+    layout = "pending";
+    render(1);
+    act(() => {
+      second.push({ kind: "resize", ...source });
+      second.push(dataEvent);
+    });
+    await flush();
+    act(() =>
+      byTestID(renderer, "native-terminal").props.onResize({
+        nativeEvent: { ...source, cellWidth: 8, cellHeight: 16, pixel: 1 },
+      }),
+    );
+    await flush();
+    expect(writeTerminal).not.toHaveBeenCalled();
+
+    parserGrid = source;
+    layout = "grid";
+    await act(async () => {
+      await vi.waitFor(() =>
+        expect(writeTerminal).toHaveBeenCalledExactlyOnceWith(btoa("\x1bchello")),
+      );
+    });
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-flow"),
+    ).toHaveLength(0);
+    expect(byTestID(renderer, "terminal-composer").props.sendLabel).toBe("Send");
+    expect(mounts.count).toBe(1);
+    act(() => second.end());
     await flush();
   });
 
