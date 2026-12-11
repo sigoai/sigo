@@ -516,7 +516,11 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
   let local: LocalEnvironment | undefined;
   try {
     await seedSinglePaneSpace(core.socketPath);
-    local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+    local = await startLocalEnvironment({
+      root,
+      coreSocket: core.socketPath,
+      env: { SIGO_DAEMON_MANAGED: "1" },
+    });
     const { hostDaemon, origin, environmentId, env } = local;
     const pid = hostDaemon.pid;
     if (!pid) throw new Error("Missing supervisor PID.");
@@ -549,14 +553,12 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
     const before = await core.probe();
 
     stageWorkerRelease(root, "broken", false);
-    process.kill(pid, "SIGHUP");
     await expect.poll(hostDaemon.output).toContain("Runtime worker upgrade rolled back:");
     expect(hostDaemon.output().match(/Streams worker active/g)).toHaveLength(1);
     expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(1);
 
     stageWorkerRelease(root, "candidate");
     const disconnect = initial.disconnected();
-    process.kill(pid, "SIGHUP");
     await disconnect;
     const interruptedAt = performance.now();
     const cursor = { id: started.id, offset: initial.output(1).length };

@@ -84,6 +84,7 @@ export async function foreground(context: CliContext): Promise<void> {
           watchCurrent: process.env.SIGO_DAEMON_MANAGED === "1",
         },
       }),
+      adoptDesktopState: process.env.SIGO_DAEMON_MANAGED === "1",
       appVersion: cli.version,
       stateDirectory,
       chatBridgeCommand: runtime.chatCommand,

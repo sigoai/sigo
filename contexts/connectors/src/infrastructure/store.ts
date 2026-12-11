@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 
 import type { SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
 import { z } from "zod";
@@ -17,7 +19,12 @@ import {
   type FirstPartyConnectorId,
   type McpFrozenManifest,
 } from "../contract.ts";
-import type { ConnectorVault, EncryptedSecretEnvelope } from "./vault.ts";
+import {
+  createConnectorVault,
+  readVaultMasterKey,
+  type ConnectorVault,
+  type EncryptedSecretEnvelope,
+} from "./vault.ts";
 
 /** Plaintext credential payload stored envelope-encrypted inside `conn_connections`. */
 export interface StoredConnectionSecret {
@@ -207,6 +214,75 @@ export interface ConnectorStore {
 
 function buildAad(environmentId: string, connectionId: string, connectorId: string): string {
   return `sigo:conn:v1:${environmentId}:${connectionId}:${connectorId}`;
+}
+
+function decryptConnectionSecret(
+  vault: ConnectorVault,
+  row: z.infer<typeof connectionRowSchema>,
+): StoredConnectionSecret | undefined {
+  if (
+    row.key_version === null ||
+    row.wrapped_dek === null ||
+    row.dek_iv === null ||
+    row.dek_tag === null ||
+    row.secret_ciphertext === null ||
+    row.secret_iv === null ||
+    row.secret_tag === null
+  ) {
+    return undefined;
+  }
+  const plaintext = vault.decrypt(
+    {
+      keyVersion: row.key_version,
+      wrappedDek: row.wrapped_dek,
+      dekIv: row.dek_iv,
+      dekTag: row.dek_tag,
+      secretCiphertext: row.secret_ciphertext,
+      secretIv: row.secret_iv,
+      secretTag: row.secret_tag,
+    },
+    buildAad(row.environment_id, row.id, row.connector_id),
+  );
+  return storedConnectionSecretSchema.parse(JSON.parse(plaintext));
+}
+
+/** Validate encrypted connector credentials in place, without creating or replacing a vault key. */
+export function validateStoredConnectorVault(
+  stateDirectory: string,
+  databasePath: string,
+  environmentId: string | undefined,
+): void {
+  try {
+    const key = readVaultMasterKey(stateDirectory);
+    if (!existsSync(databasePath)) return;
+    using database = new DatabaseSync(databasePath, { readOnly: true });
+    if (
+      !database
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'conn_connections'")
+        .get()
+    )
+      return;
+    const rows = database
+      .prepare(`SELECT * FROM conn_connections WHERE key_version IS NOT NULL
+      OR wrapped_dek IS NOT NULL OR dek_iv IS NOT NULL OR dek_tag IS NOT NULL
+      OR secret_ciphertext IS NOT NULL OR secret_iv IS NOT NULL OR secret_tag IS NOT NULL`)
+      .iterate();
+    let vault: ConnectorVault | undefined;
+    for (const raw of rows) {
+      if (!key || !environmentId)
+        throw new Error("The connector vault key or Environment identity is missing.");
+      vault ??= createConnectorVault(key);
+      const row = connectionRowSchema.parse(raw);
+      if (
+        row.environment_id !== environmentId ||
+        row.key_version !== 1 ||
+        !decryptConnectionSecret(vault, row)
+      )
+        throw new Error("An encrypted connector record is incomplete.");
+    }
+  } catch {
+    throw new Error("Connector vault adoption failed. Restore the existing vault and try again.");
+  }
 }
 
 function parseManifestRow(raw: unknown): McpFrozenManifest {
@@ -439,30 +515,7 @@ export function createConnectorStore(options: ConnectorStoreOptions): ConnectorS
     );
     if (!raw) return undefined;
     const row = connectionRowSchema.parse(raw);
-    if (
-      row.key_version === null ||
-      row.wrapped_dek === null ||
-      row.dek_iv === null ||
-      row.dek_tag === null ||
-      row.secret_ciphertext === null ||
-      row.secret_iv === null ||
-      row.secret_tag === null
-    ) {
-      return undefined;
-    }
-    const plaintext = vault.decrypt(
-      {
-        keyVersion: row.key_version,
-        wrappedDek: row.wrapped_dek,
-        dekIv: row.dek_iv,
-        dekTag: row.dek_tag,
-        secretCiphertext: row.secret_ciphertext,
-        secretIv: row.secret_iv,
-        secretTag: row.secret_tag,
-      },
-      buildAad(environmentId, row.id, row.connector_id),
-    );
-    return storedConnectionSecretSchema.parse(JSON.parse(plaintext));
+    return decryptConnectionSecret(vault, row);
   }
 
   function markReauthRequired(

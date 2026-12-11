@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { mkdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -46,7 +47,7 @@ import {
 import { InboxMarks, Notifications, PUSH_REGISTRATION_CASCADE } from "@sigo/notifications/server";
 import { type CliTurnDeadlines, type CliSubprocessPort } from "@sigo/pi-brain-adapter";
 import { readRelayOrigin } from "@sigo/relay/contract";
-import { openNodeSqliteStore } from "@sigo/sqlite-store";
+import { assertPrivateStateDirectory, openNodeSqliteStore } from "@sigo/sqlite-store";
 import {
   AgentProjection,
   HandoffTracker,
@@ -75,6 +76,7 @@ import {
   ConversationsChannels,
   conversationsRecordTransport,
 } from "./conversations-channel.ts";
+import { adoptDesktopState } from "./desktop-adoption.ts";
 import {
   filesChannelRegistration,
   FilesChannels,
@@ -131,6 +133,8 @@ export interface HostDaemonOptions {
    */
   lazyBotRuntime?: boolean;
   stateDirectory: string;
+  /** Validate and adopt existing Desktop stores before an OS-managed daemon begins serving. */
+  adoptDesktopState?: boolean;
   /**
    * Runs the Chat bridge entry (`sigo chat`, ADR-0012); Host daemon appends the agent and the folder bridges listen in.
    * Omitted, the create menu launches Antigravity plain, without Chat.
@@ -273,11 +277,13 @@ function refuse(response: ServerResponse, status: number, error: string) {
  * Acquires the state directory's single-instance lock first, releasing it in `stop()` after closing local storage or on startup failure.
  */
 export async function startHostDaemon(options: HostDaemonOptions): Promise<HostDaemonStart> {
-  // Also ensures the state directory exists and is private.
-  const environmentId = loadEnvironmentId(options.stateDirectory);
+  await mkdir(options.stateDirectory, { recursive: true, mode: 0o700 });
+  assertPrivateStateDirectory(options.stateDirectory);
   const lock = await acquireInstanceLock(options.stateDirectory, options.host);
   if (lock.kind === "held") return { kind: "already_running", holder: lock.holder };
   try {
+    if (options.adoptDesktopState) await adoptDesktopState(options.stateDirectory);
+    const environmentId = loadEnvironmentId(options.stateDirectory);
     return { kind: "started", hostDaemon: await runHostDaemon(options, environmentId, lock.lock) };
   } catch (error: unknown) {
     lock.lock.release();

@@ -27,8 +27,8 @@ if (await maybeRunHostWorker(args, { openBotStore: openBunSqliteStore, version: 
   process.exit(0);
 
 process.exitCode = await runCli(args, {
-  compiledExecutable: process.execPath,
   accountKeychain: Bun.secrets,
+  compiledExecutable: process.execPath,
   chatCommand: [process.execPath, "chat"],
   openBotStore: openBunSqliteStore,
   stageWorkbench,
