@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
-import { ENVIRONMENT_RPC_PATH, type environmentRpcContract } from "@sigo/environment/contract";
+import { ENVIRONMENT_RPC_PATH } from "@sigo/environment/contract";
 import { expect, test } from "vitest";
 import { WebSocket } from "ws";
 
 import { startHostDaemon } from "../src/daemon.ts";
+import type { nativeProtocolContract } from "../src/native-protocol-contract.ts";
 import { environmentSocketPath } from "../src/protocol-client.ts";
 
 test("Unix socket negotiation is private, scoped to each connection, and gates status", async () => {
@@ -34,12 +35,15 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
           daemon: {
             protocolVersion: [1],
             appVersion: "2.0.0",
-            features: ["host-daemon-diagnostics"],
+            features: ["host-daemon-diagnostics", "owner-device-command"],
           },
           result: { kind: "compatible", protocolVersion: 1, features: [] },
         });
         await expect(peer.hello(compatible)).rejects.toMatchObject({ code: "CONFLICT" });
         await expect(peer.diagnostics(undefined)).rejects.toMatchObject({
+          code: "PRECONDITION_FAILED",
+        });
+        await expect(peer.ownerDevice({ action: "list" })).rejects.toMatchObject({
           code: "PRECONDITION_FAILED",
         });
         await expect(peer.status(undefined)).resolves.toMatchObject({
@@ -55,6 +59,17 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
         await expect(peer.diagnostics(undefined)).resolves.toEqual({
           core: { state: "unreachable", source: "explicit" },
           relay: "unconfigured",
+        });
+      });
+      await withPeer(path, async (peer) => {
+        await peer.hello({ ...compatible, features: ["owner-device-command"] });
+        await expect(peer.ownerDevice({ action: "policy", policy: "approve" })).resolves.toEqual({
+          kind: "applied",
+          policy: "approve",
+        });
+        await expect(peer.ownerDevice({ action: "list" })).resolves.toMatchObject({
+          kind: "devices",
+          state: { policy: "approve" },
         });
       });
       await withPeer(path, async (peer) => {
@@ -75,11 +90,11 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
 
 async function withPeer(
   path: string,
-  perform: (peer: ContractRouterClient<typeof environmentRpcContract>) => Promise<void>,
+  perform: (peer: ContractRouterClient<typeof nativeProtocolContract>) => Promise<void>,
 ) {
   const socket = new WebSocket(`ws+unix://${path}:${ENVIRONMENT_RPC_PATH}`);
   try {
-    const peer: ContractRouterClient<typeof environmentRpcContract> = createORPCClient(
+    const peer: ContractRouterClient<typeof nativeProtocolContract> = createORPCClient(
       new RPCLink({
         websocket: socket as unknown as globalThis.WebSocket,
       }),
