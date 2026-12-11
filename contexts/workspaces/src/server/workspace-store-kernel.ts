@@ -16,6 +16,7 @@ import {
   WORKSPACE_CHANGE_LOG_RETENTION_MS,
   WORKSPACE_MUTATION_RETENTION_MS,
   workspaceChangeOpSchema,
+  workspaceChangeRecordSchema,
   type WorkspaceChangeOp,
   type WorkspaceChangeRecord,
   type WorkspaceMutateOutput,
@@ -29,6 +30,7 @@ import {
 // room registry, alarm scheduling, and post-commit lifecycle hooks. Contains zero Task- or Collab-specific logic.
 
 const KERNEL_PURGE_ALARM_OWNER = "kernel:workspace_purge";
+const KERNEL_RETENTION_ALARM_OWNER = "kernel:retention_cleanup";
 
 export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
   namespace: "workspace-store",
@@ -90,6 +92,13 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
           owner TEXT PRIMARY KEY,
           scheduled_at INTEGER NOT NULL
         );
+      `,
+    },
+    {
+      version: 2,
+      name: "add_mutation_changes_json",
+      sql: `
+        ALTER TABLE ws_mutations ADD COLUMN changes_json TEXT NOT NULL DEFAULT '[]';
       `,
     },
   ],
@@ -290,7 +299,13 @@ export interface WorkspaceStoreKernelOptions {
 const metaValueRowSchema = z.object({ value: z.string() });
 const rosterRowSchema = z.object({ account_id: z.string(), role: workspaceRoleSchema });
 const counterRowSchema = z.object({ value: z.number().int() });
-const mutationRowSchema = z.object({ seq: z.number().int(), result_json: z.string() });
+const mutationRowSchema = z.object({
+  seq: z.number().int(),
+  result_json: z.string(),
+  changes_json: z.string(),
+});
+const changeRecordListSchema = z.array(workspaceChangeRecordSchema);
+const minCreatedAtRowSchema = z.object({ min_created_at: z.number().int().nullable() });
 const changeRowSchema = z.object({
   seq: z.number().int().positive(),
   collection: z.string(),
@@ -390,6 +405,59 @@ function setAlarmTx(tx: SqliteExecutor, owner: string, atMs: number): void {
 
 function deleteAlarmTx(tx: SqliteExecutor, owner: string): void {
   tx.run("DELETE FROM ws_alarms WHERE owner = ?", owner);
+}
+
+function sortSnapshotCollections(
+  collections: readonly WorkspaceSnapshotCollection[],
+): WorkspaceSnapshotCollection[] {
+  const open: WorkspaceSnapshotCollection[] = [];
+  const closed: WorkspaceSnapshotCollection[] = [];
+  for (const col of collections) {
+    if (col.phase === "closed") closed.push(col);
+    else open.push(col);
+  }
+  return [...open, ...closed];
+}
+
+function scheduleNextRetentionAlarmTx(
+  tx: SqliteExecutor,
+  changeLogRetentionMs: number,
+  mutationRetentionMs: number,
+): void {
+  const oldestChangeRow = tx.get("SELECT MIN(created_at) AS min_created_at FROM ws_changes");
+  const oldestChange = oldestChangeRow
+    ? minCreatedAtRowSchema.parse(oldestChangeRow).min_created_at
+    : null;
+  const oldestMutationRow = tx.get("SELECT MIN(created_at) AS min_created_at FROM ws_mutations");
+  const oldestMutation = oldestMutationRow
+    ? minCreatedAtRowSchema.parse(oldestMutationRow).min_created_at
+    : null;
+
+  let nextExpiry: number | null = null;
+  if (oldestChange !== null) {
+    nextExpiry = oldestChange + changeLogRetentionMs;
+  }
+  if (oldestMutation !== null) {
+    const mutationExpiry = oldestMutation + mutationRetentionMs;
+    nextExpiry = nextExpiry === null ? mutationExpiry : Math.min(nextExpiry, mutationExpiry);
+  }
+
+  if (nextExpiry !== null) {
+    setAlarmTx(tx, KERNEL_RETENTION_ALARM_OWNER, nextExpiry);
+  } else {
+    deleteAlarmTx(tx, KERNEL_RETENTION_ALARM_OWNER);
+  }
+}
+
+function pruneExpiredRetentionTx(
+  tx: SqliteExecutor,
+  now: number,
+  changeLogRetentionMs: number,
+  mutationRetentionMs: number,
+): void {
+  tx.run("DELETE FROM ws_changes WHERE created_at <= ?", now - changeLogRetentionMs);
+  tx.run("DELETE FROM ws_mutations WHERE created_at <= ?", now - mutationRetentionMs);
+  scheduleNextRetentionAlarmTx(tx, changeLogRetentionMs, mutationRetentionMs);
 }
 
 export class WorkspaceStoreKernel {
@@ -517,7 +585,10 @@ export class WorkspaceStoreKernel {
       if (mod.migrations) sets.push(mod.migrations);
     }
     try {
-      runNamespaceMigrations(this.store, sets, { now: this.now });
+      runNamespaceMigrations(this.store, sets, {
+        now: this.now,
+        allowUnregisteredObjects: this.store.driver === "durable-object",
+      });
       this.migrated = true;
     } catch (error) {
       this.migrationFailure = error instanceof Error ? error : new Error(String(error));
@@ -616,7 +687,12 @@ export class WorkspaceStoreKernel {
               deleteAlarmTx(tx, owner);
             },
           };
-          return fn(txCtx);
+          const out = fn(txCtx);
+          if (emittedChanges.length > 0) {
+            alarmTouched = true;
+            scheduleNextRetentionAlarmTx(tx, this.changeLogRetentionMs, this.mutationRetentionMs);
+          }
+          return out;
         });
         if (alarmTouched) await this.syncDurableAlarm();
         if (emittedChanges.length > 0) this.onBroadcastChanges?.(emittedChanges);
@@ -863,17 +939,20 @@ export class WorkspaceStoreKernel {
 
       // Idempotency check by mutationId.
       const existingRaw = tx.get(
-        "SELECT seq, result_json FROM ws_mutations WHERE mutation_id = ?",
+        "SELECT seq, result_json, changes_json FROM ws_mutations WHERE mutation_id = ?",
         input.mutationId,
       );
       if (existingRaw) {
         const existing = mutationRowSchema.parse(existingRaw);
+        const parsedChanges = changeRecordListSchema.safeParse(
+          JSON.parse(existing.changes_json) as unknown,
+        );
         return {
           output: {
             mutationId: input.mutationId,
             seq: existing.seq,
             result: JSON.parse(existing.result_json) as unknown,
-            changes: [] as WorkspaceChangeRecord[],
+            changes: parsedChanges.success ? parsedChanges.data : ([] as WorkspaceChangeRecord[]),
             deduplicated: true,
           },
           lifecycleEvents: [] as WorkspaceEntityLifecycleEvent[],
@@ -922,19 +1001,20 @@ export class WorkspaceStoreKernel {
       const seq = readIntMeta(tx, "seq", 0);
 
       tx.run(
-        `INSERT INTO ws_mutations (mutation_id, mutation_type, actor_account_id, seq, result_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO ws_mutations (mutation_id, mutation_type, actor_account_id, seq, result_json, changes_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         input.mutationId,
         input.type,
         input.accountId,
         seq,
         JSON.stringify(result ?? null),
+        JSON.stringify(emittedChanges),
         now,
       );
 
-      // Prune expired change log & mutation idempotency entries.
-      tx.run("DELETE FROM ws_changes WHERE created_at < ?", now - this.changeLogRetentionMs);
-      tx.run("DELETE FROM ws_mutations WHERE created_at < ?", now - this.mutationRetentionMs);
+      // Prune expired change log & mutation idempotency entries and schedule next retention alarm.
+      pruneExpiredRetentionTx(tx, now, this.changeLogRetentionMs, this.mutationRetentionMs);
+      alarmTouched = true;
 
       return {
         output: {
@@ -987,8 +1067,12 @@ export class WorkspaceStoreKernel {
       const role = rosterRowSchema.parse(memberRaw).role;
       const workspaceKey = readMeta(tx, "workspace_key") ?? "";
       const currentSeq = readIntMeta(tx, "seq", 0);
+      const retentionCutoff = this.now() - this.changeLogRetentionMs;
 
-      const minSeqRow = tx.get("SELECT MIN(seq) AS min_seq FROM ws_changes");
+      const minSeqRow = tx.get(
+        "SELECT MIN(seq) AS min_seq FROM ws_changes WHERE created_at > ?",
+        retentionCutoff,
+      );
       const minRetainedSeq = minSeqRow ? minSeqRowSchema.parse(minSeqRow).min_seq : null;
 
       const canServeDelta =
@@ -1001,9 +1085,10 @@ export class WorkspaceStoreKernel {
         const rows = tx.all(
           `SELECT seq, collection, op, entity_id, payload, actor_account_id, created_at
            FROM ws_changes
-           WHERE seq > ?
+           WHERE seq > ? AND created_at > ?
            ORDER BY seq ASC`,
           input.sinceSeq,
+          retentionCutoff,
         );
         const changes: WorkspaceChangeRecord[] = rows.map((raw) => {
           const parsed = changeRowSchema.parse(raw);
@@ -1038,7 +1123,7 @@ export class WorkspaceStoreKernel {
         seq: currentSeq,
         workspaceKey,
         role,
-        collections,
+        collections: sortSnapshotCollections(collections),
       };
     });
     return Promise.resolve(output);
@@ -1117,13 +1202,12 @@ export class WorkspaceStoreKernel {
       }
     }
 
-    if (dueRows.length > 0) {
-      this.store.transaction((tx) => {
-        for (const row of dueRows) {
-          deleteAlarmTx(tx, row.owner);
-        }
-      });
-    }
+    this.store.transaction((tx) => {
+      for (const row of dueRows) {
+        deleteAlarmTx(tx, row.owner);
+      }
+      pruneExpiredRetentionTx(tx, now, this.changeLogRetentionMs, this.mutationRetentionMs);
+    });
 
     const hookCtx = this.createHookContext(now);
     for (const mod of this.modules) {

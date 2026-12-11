@@ -115,11 +115,19 @@ export const workspaceChangeRecordSchema: z.ZodObject<{
 });
 export type WorkspaceChangeRecord = z.infer<typeof workspaceChangeRecordSchema>;
 
+export const workspaceSnapshotPhaseSchema: z.ZodEnum<{ open: "open"; closed: "closed" }> = z.enum([
+  "open",
+  "closed",
+]);
+export type WorkspaceSnapshotPhase = z.infer<typeof workspaceSnapshotPhaseSchema>;
+
 export const workspaceSnapshotCollectionSchema: z.ZodObject<{
   collection: z.ZodString;
+  phase: z.ZodOptional<typeof workspaceSnapshotPhaseSchema>;
   items: z.ZodArray<z.ZodUnknown>;
 }> = z.object({
   collection: z.string().min(1),
+  phase: workspaceSnapshotPhaseSchema.optional(),
   items: z.array(z.unknown()),
 });
 export type WorkspaceSnapshotCollection = z.infer<typeof workspaceSnapshotCollectionSchema>;
@@ -135,6 +143,7 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_chunk">;
       collection: z.ZodString;
+      phase: z.ZodOptional<typeof workspaceSnapshotPhaseSchema>;
       items: z.ZodArray<z.ZodUnknown>;
     }>,
     z.ZodObject<{
@@ -168,6 +177,7 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
   z.object({
     type: z.literal("snapshot_chunk"),
     collection: z.string().min(1),
+    phase: workspaceSnapshotPhaseSchema.optional(),
     items: z.array(z.unknown()),
   }),
   z.object({

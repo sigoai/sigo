@@ -8,10 +8,15 @@ import { z } from "zod";
 
 import { WORKSPACE_RESTORE_WINDOW_MS } from "../contract.ts";
 import {
+  WORKSPACE_CHANGE_LOG_RETENTION_MS,
+  WORKSPACE_MUTATION_RETENTION_MS,
+} from "../sync-contract.ts";
+import {
   WorkspaceStoreError,
   WorkspaceStoreKernel,
   type WorkspaceContentModule,
 } from "./workspace-store-kernel.ts";
+import { buildInitialSyncEvents } from "./workspace-sync-router.ts";
 
 const NOTE_MIGRATIONS: NamespaceMigrationSet = {
   namespace: "notes",
@@ -508,7 +513,7 @@ describe("WorkspaceStoreKernel", () => {
         }),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-      // 8. Workspace restored (cancels alarm).
+      // 8. Workspace restored (cancels workspace purge alarm while retention cleanup remains scheduled).
       await kernel.applyRosterSnapshot({
         workspaceId: "ws-1",
         workspaceKey: "PAY",
@@ -517,7 +522,10 @@ describe("WorkspaceStoreKernel", () => {
         members: [{ accountId: "owner-1", role: "owner" }],
       });
       expect(hookLog).toContain("workspace_restored:committed=true");
-      expect(scheduledAlarm).toBeNull();
+      expect(
+        store.get("SELECT owner FROM ws_alarms WHERE owner = 'kernel:workspace_purge'"),
+      ).toBeUndefined();
+      expect(scheduledAlarm).toBe(deletedAt + WORKSPACE_MUTATION_RETENTION_MS);
 
       // 9. Workspace deleted again and alarm expires -> onWorkspacePurged + onPurgeStorage.
       const deletedAt2 = currentTime + 1_000;
@@ -532,6 +540,191 @@ describe("WorkspaceStoreKernel", () => {
       await kernel.onAlarm();
       expect(hookLog).toContain("workspace_purged:rooms=1");
       expect(purgedStorage).toBe(true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("cleans up expired mutation idempotency records (7d) and change log rows (30d) via periodic alarms and falls back to open-before-closed snapshots", async () => {
+    const store = openNodeSqliteStore(":memory:");
+    try {
+      let currentTime = 1_700_000_000_000;
+      let scheduledAlarm: number | null = null;
+
+      const phasedModule: WorkspaceContentModule = {
+        name: "phased",
+        migrations: {
+          namespace: "phased",
+          prefix: "ph_",
+          migrations: [
+            {
+              version: 1,
+              name: "create_ph_items",
+              sql: `
+                CREATE TABLE ph_items (
+                  id TEXT PRIMARY KEY,
+                  number INTEGER NOT NULL UNIQUE,
+                  title TEXT NOT NULL,
+                  closed INTEGER NOT NULL DEFAULT 0
+                );
+              `,
+            },
+          ],
+        },
+        mutations: {
+          "phased.create": (ctx, rawPayload) => {
+            const payload = z
+              .object({ id: z.string(), title: z.string(), closed: z.boolean().default(false) })
+              .parse(rawPayload);
+            const number = ctx.nextCounter("ph_number");
+            ctx.tx.run(
+              "INSERT INTO ph_items (id, number, title, closed) VALUES (?, ?, ?, ?)",
+              payload.id,
+              number,
+              payload.title,
+              payload.closed ? 1 : 0,
+            );
+            const item = {
+              id: payload.id,
+              number,
+              title: payload.title,
+              closed: payload.closed,
+            };
+            ctx.emitChange({
+              collection: "phased",
+              op: "upsert",
+              entityId: item.id,
+              payload: item,
+            });
+            return { item };
+          },
+        },
+        // Intentionally return closed before open to verify the kernel & router sort open strictly first.
+        readSnapshot: (tx) => {
+          const rows = tx.all("SELECT id, number, title, closed FROM ph_items ORDER BY number ASC");
+          const closedItems = rows
+            .filter((row) => row["closed"] === 1)
+            .map((row) => ({
+              id: row["id"],
+              number: row["number"],
+              title: row["title"],
+              closed: true,
+            }));
+          const openItems = rows
+            .filter((row) => row["closed"] === 0)
+            .map((row) => ({
+              id: row["id"],
+              number: row["number"],
+              title: row["title"],
+              closed: false,
+            }));
+          return [
+            { collection: "phased", phase: "closed", items: closedItems },
+            { collection: "phased", phase: "open", items: openItems },
+          ];
+        },
+      };
+
+      const kernel = new WorkspaceStoreKernel({
+        store,
+        modules: [phasedModule],
+        now: () => currentTime,
+        alarmScheduler: {
+          setAlarm: async (atMs) => {
+            scheduledAlarm = atMs;
+          },
+          deleteAlarm: async () => {
+            scheduledAlarm = null;
+          },
+          getAlarm: async () => scheduledAlarm,
+        },
+      });
+
+      await kernel.applyRosterSnapshot(
+        {
+          workspaceId: "ws-ret",
+          workspaceKey: "RET",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [{ accountId: "owner-1", role: "owner" }],
+        },
+        { init: true },
+      );
+
+      // No mutations yet -> no retention alarm scheduled.
+      expect(scheduledAlarm).toBeNull();
+
+      // Create closed item #1 and open item #2 at t0.
+      const t0 = currentTime;
+      const first = await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "mut-closed-1",
+        type: "phased.create",
+        payload: { id: "c-1", title: "Closed 1", closed: true },
+      });
+      // Deduplicated replay also returns the original emitted changes so retries can confirm locally.
+      const replay = await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "mut-closed-1",
+        type: "phased.create",
+        payload: { id: "c-1", title: "Closed 1", closed: true },
+      });
+      expect(replay.deduplicated).toBe(true);
+      expect(replay.changes).toEqual(first.changes);
+
+      await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "mut-open-1",
+        type: "phased.create",
+        payload: { id: "o-1", title: "Open 1", closed: false },
+      });
+      await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "mut-open-2",
+        type: "phased.create",
+        payload: { id: "o-2", title: "Open 2", closed: false },
+      });
+
+      // Retention alarm is scheduled for the 7-day mutation expiry first.
+      expect(scheduledAlarm).toBe(t0 + WORKSPACE_MUTATION_RETENTION_MS);
+
+      // Advance to +7d and fire alarm: mutation idempotency records are pruned, change log stays retained,
+      // and next alarm is rescheduled for +30d change log expiry.
+      currentTime = t0 + WORKSPACE_MUTATION_RETENTION_MS;
+      await kernel.onAlarm();
+      expect(store.all("SELECT mutation_id FROM ws_mutations")).toEqual([]);
+      expect(store.all("SELECT seq FROM ws_changes")).toHaveLength(3);
+      expect(scheduledAlarm).toBe(t0 + WORKSPACE_CHANGE_LOG_RETENTION_MS);
+
+      // Still within 30d window -> client at seq 1 gets delta (seqs 2 & 3).
+      const deltaPull = await kernel.pull({ accountId: "owner-1", sinceSeq: 1 });
+      expect(deltaPull).toMatchObject({
+        mode: "delta",
+        changes: [expect.objectContaining({ seq: 2 }), expect.objectContaining({ seq: 3 })],
+      });
+
+      // Advance past 30d window: even BEFORE alarm fires, pull() falls back to full snapshot.
+      currentTime = t0 + WORKSPACE_CHANGE_LOG_RETENTION_MS + 1;
+      const preAlarmSnapshot = await kernel.pull({ accountId: "owner-1", sinceSeq: 1 });
+      expect(preAlarmSnapshot.mode).toBe("snapshot");
+
+      // Fire alarm at >30d: expired change log rows are deleted and alarm is cleared (idle store).
+      await kernel.onAlarm();
+      expect(store.all("SELECT seq FROM ws_changes")).toEqual([]);
+      expect(scheduledAlarm).toBeNull();
+
+      // Pull with stale cursor seq=1 now returns snapshot with open items strictly before closed items.
+      const snapshotPull = await kernel.pull({ accountId: "owner-1", sinceSeq: 1 });
+      expect(snapshotPull.mode).toBe("snapshot");
+      const events = buildInitialSyncEvents(snapshotPull, 1);
+      const chunks = events.filter((ev) => ev.type === "snapshot_chunk");
+      expect(
+        chunks.map((c) => ({ phase: c.phase, ids: c.items.map((i) => (i as { id: string }).id) })),
+      ).toEqual([
+        { phase: "open", ids: ["o-1"] },
+        { phase: "open", ids: ["o-2"] },
+        { phase: "closed", ids: ["c-1"] },
+      ]);
     } finally {
       store.close();
     }
