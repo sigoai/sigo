@@ -96,6 +96,13 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
     },
     {
       version: 2,
+      name: "add_ws_roster_display_name",
+      sql: `
+        ALTER TABLE ws_roster ADD COLUMN display_name TEXT;
+      `,
+    },
+    {
+      version: 3,
       name: "add_mutation_changes_json",
       sql: `
         ALTER TABLE ws_mutations ADD COLUMN changes_json TEXT NOT NULL DEFAULT '[]';
@@ -158,14 +165,23 @@ export interface WorkspaceAlarmScheduler {
   getAlarm(): Promise<number | null>;
 }
 
+export interface WorkspaceRosterMemberInfo {
+  readonly accountId: string;
+  readonly role: WorkspaceRole;
+  readonly name: string | null;
+}
+
 export interface WorkspaceMutationContext {
   readonly workspaceId: string;
   readonly workspaceKey: string;
   readonly actorAccountId: string;
   readonly actorRole: WorkspaceRole;
+  readonly actorName: string | null;
   readonly mutationId: string;
   readonly now: number;
   readonly tx: SqliteExecutor;
+  /** Reads an active Workspace member from the mirrored roster inside the current transaction. */
+  getMember(accountId: string): WorkspaceRosterMemberInfo | null;
   /** Allocates the next monotonic integer for `name` inside the current transaction (never reused). */
   nextCounter(name: string): number;
   /** Appends a change log row, bumps `seq`, and queues it for post-commit broadcast. */
@@ -223,7 +239,11 @@ export interface WorkspaceLifecycleHooks {
   ): void | Promise<void>;
   onMemberRemoved?(
     ctx: WorkspaceHookContext,
-    event: { readonly accountId: string; readonly previousRole: WorkspaceRole },
+    event: {
+      readonly accountId: string;
+      readonly previousRole: WorkspaceRole;
+      readonly previousName: string | null;
+    },
   ): void | Promise<void>;
   onMemberRoleChanged?(
     ctx: WorkspaceHookContext,
@@ -297,7 +317,11 @@ export interface WorkspaceStoreKernelOptions {
 }
 
 const metaValueRowSchema = z.object({ value: z.string() });
-const rosterRowSchema = z.object({ account_id: z.string(), role: workspaceRoleSchema });
+const rosterRowSchema = z.object({
+  account_id: z.string(),
+  role: workspaceRoleSchema,
+  display_name: z.string().nullable().optional(),
+});
 const counterRowSchema = z.object({ value: z.number().int() });
 const mutationRowSchema = z.object({
   seq: z.number().int(),
@@ -778,38 +802,62 @@ export class WorkspaceStoreKernel {
       const wasDeleted = previousDeletedAt !== undefined;
       const isDeleted = snapshot.deletedAt !== null;
 
-      const prevMembers = new Map<string, WorkspaceRole>();
-      for (const raw of tx.all("SELECT account_id, role FROM ws_roster")) {
+      const prevMembers = new Map<
+        string,
+        { readonly role: WorkspaceRole; readonly name: string | null }
+      >();
+      for (const raw of tx.all("SELECT account_id, role, display_name FROM ws_roster")) {
         const parsed = rosterRowSchema.parse(raw);
-        prevMembers.set(parsed.account_id, parsed.role);
+        prevMembers.set(parsed.account_id, {
+          role: parsed.role,
+          name: parsed.display_name ?? null,
+        });
       }
 
-      const nextMembers = new Map<string, WorkspaceRole>();
+      const nextMembers = new Map<
+        string,
+        { readonly role: WorkspaceRole; readonly name: string | null }
+      >();
       for (const member of snapshot.members) {
-        nextMembers.set(member.accountId, member.role);
+        const prevName = prevMembers.get(member.accountId)?.name ?? null;
+        nextMembers.set(member.accountId, {
+          role: member.role,
+          name: member.name ?? prevName,
+        });
       }
 
       const joined: Array<{ readonly accountId: string; readonly role: WorkspaceRole }> = [];
-      const removed: Array<{ readonly accountId: string; readonly previousRole: WorkspaceRole }> =
-        [];
+      const removed: Array<{
+        readonly accountId: string;
+        readonly previousRole: WorkspaceRole;
+        readonly previousName: string | null;
+      }> = [];
       const roleChanged: Array<{
         readonly accountId: string;
         readonly previousRole: WorkspaceRole;
         readonly nextRole: WorkspaceRole;
       }> = [];
 
-      for (const [accountId, role] of nextMembers) {
-        const previousRole = prevMembers.get(accountId);
-        if (previousRole === undefined) {
-          if (!isCold) joined.push({ accountId, role });
-        } else if (previousRole !== role) {
-          roleChanged.push({ accountId, previousRole, nextRole: role });
+      for (const [accountId, nextMember] of nextMembers) {
+        const previous = prevMembers.get(accountId);
+        if (previous === undefined) {
+          if (!isCold) joined.push({ accountId, role: nextMember.role });
+        } else if (previous.role !== nextMember.role) {
+          roleChanged.push({
+            accountId,
+            previousRole: previous.role,
+            nextRole: nextMember.role,
+          });
         }
       }
 
-      for (const [accountId, previousRole] of prevMembers) {
+      for (const [accountId, previous] of prevMembers) {
         if (!nextMembers.has(accountId)) {
-          removed.push({ accountId, previousRole });
+          removed.push({
+            accountId,
+            previousRole: previous.role,
+            previousName: previous.name,
+          });
         }
       }
 
@@ -825,11 +873,12 @@ export class WorkspaceStoreKernel {
       }
 
       tx.run("DELETE FROM ws_roster");
-      for (const [accountId, role] of nextMembers) {
+      for (const [accountId, member] of nextMembers) {
         tx.run(
-          "INSERT INTO ws_roster (account_id, role, updated_at) VALUES (?, ?, ?)",
+          "INSERT INTO ws_roster (account_id, role, display_name, updated_at) VALUES (?, ?, ?, ?)",
           accountId,
-          role,
+          member.role,
+          member.name,
           now,
         );
       }
@@ -852,7 +901,7 @@ export class WorkspaceStoreKernel {
 
     const hookCtx = this.createHookContext(now);
 
-    if (options?.init && diff.wasCold) {
+    if ((options?.init ?? true) && diff.wasCold && snapshot.deletedAt === null) {
       for (const mod of this.modules) {
         await mod.hooks?.onWorkspaceInitialized?.(hookCtx);
       }
@@ -893,10 +942,10 @@ export class WorkspaceStoreKernel {
     }
 
     if (diff.keyChanged) {
-      for (const [accountId, role] of diff.nextMembers) {
+      for (const [accountId, member] of diff.nextMembers) {
         this.onBroadcastRosterUpdated?.(accountId, {
           workspaceKey: snapshot.workspaceKey,
-          role,
+          role: member.role,
         });
       }
     }
@@ -926,13 +975,15 @@ export class WorkspaceStoreKernel {
         throw new WorkspaceStoreError("NOT_FOUND", "Workspace not found.");
       }
       const memberRaw = tx.get(
-        "SELECT account_id, role FROM ws_roster WHERE account_id = ?",
+        "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ?",
         input.accountId,
       );
       if (!memberRaw) {
         throw new WorkspaceStoreError("NOT_FOUND", "Workspace not found.");
       }
-      const actorRole = rosterRowSchema.parse(memberRaw).role;
+      const actorRow = rosterRowSchema.parse(memberRaw);
+      const actorRole = actorRow.role;
+      const actorName = actorRow.display_name ?? null;
       if (actorRole === "guest") {
         throw new WorkspaceStoreError("GUEST_READ_ONLY", "Guests have read-only access.");
       }
@@ -975,9 +1026,23 @@ export class WorkspaceStoreKernel {
         workspaceKey,
         actorAccountId: input.accountId,
         actorRole,
+        actorName,
         mutationId: input.mutationId,
         now,
         tx,
+        getMember: (targetAccountId) => {
+          const row = tx.get(
+            "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ?",
+            targetAccountId,
+          );
+          if (!row) return null;
+          const parsed = rosterRowSchema.parse(row);
+          return {
+            accountId: parsed.account_id,
+            role: parsed.role,
+            name: parsed.display_name ?? null,
+          };
+        },
         nextCounter: (name) => nextCounterTx(tx, name),
         emitChange: (change) => {
           const record = emitChangeTx(tx, input.accountId, now, change);
@@ -1156,18 +1221,22 @@ export class WorkspaceStoreKernel {
       );
     }
     const workspaceKey = readMeta(this.store, "workspace_key") ?? "";
-    const result = handler(
-      {
-        workspaceId,
-        workspaceKey,
-        actorAccountId: input.accountId,
-        actorRole,
-        now: this.now(),
-        store: this.store,
-      },
-      input.payload,
-    );
-    return Promise.resolve(result ?? null);
+    try {
+      const result = handler(
+        {
+          workspaceId,
+          workspaceKey,
+          actorAccountId: input.accountId,
+          actorRole,
+          now: this.now(),
+          store: this.store,
+        },
+        input.payload,
+      );
+      return Promise.resolve(result ?? null);
+    } catch (error) {
+      return Promise.reject(error);
+    }
   }
 
   /** Permanently purges the Workspace's DO storage after invoking `onWorkspacePurged` hooks. */
@@ -1180,6 +1249,7 @@ export class WorkspaceStoreKernel {
     }
     await this.onCloseAllSockets?.("workspace_purged");
     await this.onPurgeStorage?.();
+    this.migrated = false;
   }
 
   /** Handles scheduled alarms: Workspace 7-day purge and any content-module alarms. */

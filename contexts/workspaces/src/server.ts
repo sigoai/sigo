@@ -71,7 +71,9 @@ export {
 } from "./infrastructure/workspace-deletion-store.ts";
 export {
   findWorkspace,
+  findWorkspacesByKeyOrAlias,
   listWorkspaces,
+  type WorkspaceKeyMatch,
   type WorkspacesDatabase,
   type WriteContext,
 } from "./infrastructure/workspace-queries.ts";
@@ -92,6 +94,7 @@ export {
   type WorkspaceQueryHandler,
   type WorkspaceRoomRecord,
   type WorkspaceRoomRegistry,
+  type WorkspaceRosterMemberInfo,
   type WorkspaceStoreKernelOptions,
   type WorkspaceSystemTxContext,
 } from "./server/workspace-store-kernel.ts";

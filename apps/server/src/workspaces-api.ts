@@ -14,8 +14,15 @@ import {
 } from "@sigo/accounts/server";
 import { renderWorkspaceInvitationEmail, type EmailSender } from "@sigo/notifications/email";
 import { sendAccountPush } from "@sigo/notifications/gateway";
+import {
+  RESOLVE_TASK_BY_NUMBER_QUERY,
+  TASKS_RESOLVE_PATH,
+  parseTaskIdentifier,
+  resolveTaskByNumberResultSchema,
+} from "@sigo/tasks/contract";
 import { readWorkspaceSyncRoute, WORKSPACE_SYNC_PROTOCOL } from "@sigo/workspaces/contract";
 import {
+  findWorkspacesByKeyOrAlias,
   handleWorkspacesRequest,
   readWorkspaceRosterSnapshot,
   type SendInvitationEmail,
@@ -263,6 +270,91 @@ async function handleWorkspaceSyncApi(
   return cors.apply(request, new Response(response.body, { status: response.status, headers }));
 }
 
+async function handleResolveTaskApi(
+  request: Request,
+  deps: {
+    db: Database;
+    accounts: AccountService;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
+  },
+  cors: WebCors,
+): Promise<Response> {
+  if (request.method !== "GET") {
+    return cors.apply(request, new Response(null, { status: 405 }));
+  }
+  const { db, accounts, workspaceStore } = deps;
+  if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
+    return Response.json(
+      { error: "rate_limited" },
+      {
+        status: 429,
+        headers: { ...cors.headers(request), "Cache-Control": "no-store", "Retry-After": "60" },
+      },
+    );
+  }
+  const token = bearerToken(request);
+  const accountId = token ? await authenticateSyncToken(accounts, token) : undefined;
+  if (!accountId) {
+    return cors.apply(
+      request,
+      Response.json(
+        { error: "unauthorized" },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      ),
+    );
+  }
+
+  const notFound = (): Response =>
+    cors.apply(
+      request,
+      Response.json(
+        { error: "not_found" },
+        { status: 404, headers: { "Cache-Control": "no-store" } },
+      ),
+    );
+
+  const url = new URL(request.url);
+  const rawIdentifier = url.searchParams.get("identifier");
+  if (!rawIdentifier) return notFound();
+  const parsed = parseTaskIdentifier(rawIdentifier);
+  if (!parsed) return notFound();
+
+  const preferredWorkspaceId = url.searchParams.get("workspaceId") ?? undefined;
+  const candidates = await findWorkspacesByKeyOrAlias(
+    db,
+    accountId,
+    parsed.key,
+    preferredWorkspaceId,
+  );
+  if (candidates.length === 0) return notFound();
+
+  for (const candidate of candidates) {
+    try {
+      const rawJson = await workspaceStore.getByName(candidate.id).queryJson({
+        workspaceId: candidate.id,
+        accountId,
+        type: RESOLVE_TASK_BY_NUMBER_QUERY,
+        payloadJson: JSON.stringify({ number: parsed.number }),
+        expectedRosterVersion: candidate.rosterVersion,
+      });
+      const result = resolveTaskByNumberResultSchema.safeParse(JSON.parse(rawJson) as unknown);
+      if (result.success && result.data.found) {
+        return cors.apply(
+          request,
+          Response.json(result.data.resolved, {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+          }),
+        );
+      }
+    } catch {
+      // If membership changed concurrently or the Workspace became unavailable, keep checking other candidates or fall through to NOT_FOUND.
+    }
+  }
+
+  return notFound();
+}
+
 export async function handleWorkspacesApi(
   request: Request,
   deps: {
@@ -279,7 +371,12 @@ export async function handleWorkspacesApi(
   const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS") return cors.preflight(request, PREFLIGHT);
 
-  const syncRoute = readWorkspaceSyncRoute(new URL(request.url).pathname);
+  const pathname = new URL(request.url).pathname;
+  if (pathname === TASKS_RESOLVE_PATH) {
+    return handleResolveTaskApi(request, { db, accounts, workspaceStore }, cors);
+  }
+
+  const syncRoute = readWorkspaceSyncRoute(pathname);
   if (syncRoute) {
     return handleWorkspaceSyncApi(
       request,

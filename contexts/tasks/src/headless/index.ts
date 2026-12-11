@@ -4,20 +4,106 @@ import {
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
 
-import { tasksCollectionDescriptor } from "../client.ts";
-import type { TaskRow } from "../contract.ts";
+import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "../client.ts";
+import {
+  DEFAULT_TASK_STATUSES,
+  queryTasks,
+  type QueryTasksResult,
+  type TaskListFilters,
+  type TaskListScope,
+  type TaskRow,
+  type TaskStatusRow,
+} from "../contract.ts";
 
 export {
+  TASK_SYNC_COLLECTIONS,
   createTaskOptimistically,
   deleteTaskOptimistically,
+  getDeletedTaskInfo,
+  listTaskEvents,
+  parseDeletedTaskConflict,
+  resolveTaskByIdentifier,
+  restoreTaskOptimistically,
+  taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
+  updateTaskOptimistically,
   type CreateTaskOptimisticallyHandle,
   type CreateTaskOptimisticallyInput,
+  type ResolveTaskByIdentifierOptions,
+  type RestoreTaskOptimisticallyInput,
+  type UpdateTaskOptimisticallyHandle,
+  type UpdateTaskOptimisticallyInput,
 } from "../client.ts";
+
+export {
+  queryTasks,
+  searchTasks,
+  type QueryTasksOptions,
+  type QueryTasksResult,
+  type SearchTasksOptions,
+  type TaskCategoryGroup,
+  type TaskDueDateFilter,
+  type TaskListFilters,
+  type TaskListScope,
+  type TaskSearchHit,
+  type TaskSearchMatch,
+} from "../contract.ts";
 
 /** Live-updating list of Tasks in `session`, backed by `@sigo/workspaces`'s sync client. */
 export function useWorkspaceTasks(
   session: WorkspaceSyncSession,
 ): UseWorkspaceSyncCollectionResult<TaskRow> {
   return useWorkspaceSyncCollection(session, tasksCollectionDescriptor);
+}
+
+/** Live-updating list of Workspace statuses in `session`, falling back to the 8 default statuses while hydrating. */
+export function useWorkspaceTaskStatuses(
+  session: WorkspaceSyncSession,
+): UseWorkspaceSyncCollectionResult<TaskStatusRow> {
+  const result = useWorkspaceSyncCollection(session, taskStatusesCollectionDescriptor);
+  return {
+    items: result.items.length > 0 ? result.items : DEFAULT_TASK_STATUSES,
+    isReady: result.isReady,
+  };
+}
+
+export interface UseFilteredWorkspaceTasksOptions {
+  readonly scope?: TaskListScope | undefined;
+  readonly currentAccountId?: string | null | undefined;
+  readonly filters?: TaskListFilters | undefined;
+  readonly search?: string | undefined;
+  readonly now?: number | undefined;
+  readonly includeEmptyOpenGroups?: boolean | undefined;
+}
+
+export interface UseFilteredWorkspaceTasksResult extends QueryTasksResult {
+  readonly statuses: readonly TaskStatusRow[];
+  readonly isReady: boolean;
+}
+
+/**
+ * Subscribes to the Workspace's local Tasks & statuses collections and returns filtered,
+ * category-grouped, priority-sorted, and searched Tasks synchronously without spinners.
+ */
+export function useFilteredWorkspaceTasks(
+  session: WorkspaceSyncSession,
+  options: UseFilteredWorkspaceTasksOptions = {},
+): UseFilteredWorkspaceTasksResult {
+  const tasks = useWorkspaceTasks(session);
+  const statuses = useWorkspaceTaskStatuses(session);
+  const queried = queryTasks({
+    tasks: tasks.items,
+    statuses: statuses.items,
+    scope: options.scope,
+    currentAccountId: options.currentAccountId,
+    filters: options.filters,
+    search: options.search,
+    now: options.now,
+    includeEmptyOpenGroups: options.includeEmptyOpenGroups,
+  });
+  return {
+    ...queried,
+    statuses: statuses.items,
+    isReady: tasks.isReady && statuses.isReady,
+  };
 }

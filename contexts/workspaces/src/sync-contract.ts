@@ -74,6 +74,7 @@ export function readWorkspaceSyncRoute(pathname: string): WorkspaceSyncRouteMatc
 export const WORKSPACE_SYNC_ERROR_CODES: {
   readonly unauthorized: "UNAUTHORIZED";
   readonly notFound: "NOT_FOUND";
+  readonly forbidden: "FORBIDDEN";
   readonly guestReadOnly: "GUEST_READ_ONLY";
   readonly invalidMutation: "INVALID_MUTATION";
   readonly conflict: "CONFLICT";
@@ -81,6 +82,7 @@ export const WORKSPACE_SYNC_ERROR_CODES: {
 } = {
   unauthorized: "UNAUTHORIZED",
   notFound: "NOT_FOUND",
+  forbidden: "FORBIDDEN",
   guestReadOnly: "GUEST_READ_ONLY",
   invalidMutation: "INVALID_MUTATION",
   conflict: "CONFLICT",
@@ -290,6 +292,7 @@ export type WorkspaceQueryOutput = z.infer<typeof workspaceQueryOutputSchema>;
 export type WorkspaceSyncErrorMap = {
   readonly UNAUTHORIZED: ErrorMapItem<Schema<unknown, unknown>>;
   readonly NOT_FOUND: ErrorMapItem<Schema<unknown, unknown>>;
+  readonly FORBIDDEN: ErrorMapItem<Schema<unknown, unknown>>;
   readonly GUEST_READ_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
   readonly INVALID_MUTATION: ErrorMapItem<Schema<unknown, unknown>>;
   readonly CONFLICT: ErrorMapItem<Schema<unknown, unknown>>;
@@ -299,6 +302,7 @@ export type WorkspaceSyncErrorMap = {
 const syncBase = oc.errors({
   UNAUTHORIZED: { status: 401 },
   NOT_FOUND: { status: 404 },
+  FORBIDDEN: { status: 403 },
   GUEST_READ_ONLY: { status: 403 },
   INVALID_MUTATION: { status: 400 },
   CONFLICT: { status: 409 },

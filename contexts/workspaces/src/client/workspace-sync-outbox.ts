@@ -53,6 +53,7 @@ export interface WorkspaceClientMutateInput extends WorkspaceMutateInput {
 const syncErrorCodeSchema: z.ZodEnum<{
   UNAUTHORIZED: "UNAUTHORIZED";
   NOT_FOUND: "NOT_FOUND";
+  FORBIDDEN: "FORBIDDEN";
   GUEST_READ_ONLY: "GUEST_READ_ONLY";
   INVALID_MUTATION: "INVALID_MUTATION";
   CONFLICT: "CONFLICT";
@@ -60,6 +61,7 @@ const syncErrorCodeSchema: z.ZodEnum<{
 }> = z.enum([
   WORKSPACE_SYNC_ERROR_CODES.unauthorized,
   WORKSPACE_SYNC_ERROR_CODES.notFound,
+  WORKSPACE_SYNC_ERROR_CODES.forbidden,
   WORKSPACE_SYNC_ERROR_CODES.guestReadOnly,
   WORKSPACE_SYNC_ERROR_CODES.invalidMutation,
   WORKSPACE_SYNC_ERROR_CODES.conflict,
@@ -106,6 +108,7 @@ export class WorkspaceSyncMutationRejectedError extends NonRetriableError {
 }
 
 const PERMANENT_REJECTION_CODES = new Set<WorkspaceSyncErrorCode>([
+  WORKSPACE_SYNC_ERROR_CODES.forbidden,
   WORKSPACE_SYNC_ERROR_CODES.guestReadOnly,
   WORKSPACE_SYNC_ERROR_CODES.notFound,
   WORKSPACE_SYNC_ERROR_CODES.invalidMutation,

@@ -36,10 +36,12 @@ function mapStoreError(
         throw errors.UNAUTHORIZED({ message: error.message });
       case "NOT_FOUND":
         throw errors.NOT_FOUND({ message: error.message });
+      case "FORBIDDEN":
+        throw errors.FORBIDDEN({ message: error.message, data: error.data });
       case "GUEST_READ_ONLY":
         throw errors.GUEST_READ_ONLY({ message: error.message });
       case "INVALID_MUTATION":
-        throw errors.INVALID_MUTATION({ message: error.message });
+        throw errors.INVALID_MUTATION({ message: error.message, data: error.data });
       case "CONFLICT":
         throw errors.CONFLICT({ message: error.message, data: error.data });
       case "STORE_UNAVAILABLE":

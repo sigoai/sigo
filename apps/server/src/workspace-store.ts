@@ -1,6 +1,7 @@
 import { RPCHandler as FetchRPCHandler } from "@orpc/server/fetch";
 import { encodeHibernationRPCEvent, HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
+import { readAccountProfiles } from "@sigo/accounts/server";
 import { openDurableObjectSqliteStore, type DurableObjectSqliteStorage } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
 import {
@@ -216,7 +217,10 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
 
     if (!needsSync) return;
 
-    const snapshot = await readWorkspaceRosterSnapshot(openDatabase(this.env.DB), workspaceId);
+    const db = openDatabase(this.env.DB);
+    const snapshot = await readWorkspaceRosterSnapshot(db, workspaceId, (ids) =>
+      readAccountProfiles(db, ids),
+    );
     this.syncedD1InInstance = true;
     if (snapshot) {
       await this.kernel.applyRosterSnapshot(snapshot, { init: localVersion === 0 });
@@ -254,10 +258,31 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
 
   async syncRosterFromD1(workspaceId: string): Promise<boolean> {
     await this.ensureMigrated();
-    const snapshot = await readWorkspaceRosterSnapshot(openDatabase(this.env.DB), workspaceId);
+    const localVersion = this.kernel.getRosterVersion();
+    const db = openDatabase(this.env.DB);
+    const snapshot = await readWorkspaceRosterSnapshot(db, workspaceId, (ids) =>
+      readAccountProfiles(db, ids),
+    );
     this.syncedD1InInstance = true;
     if (!snapshot) return false;
-    return this.kernel.applyRosterSnapshot(snapshot);
+    return this.kernel.applyRosterSnapshot(snapshot, { init: localVersion === 0 });
+  }
+
+  /** Runs an on-demand module query (e.g. `tasks.resolveByNumber`) in-process from `sigo-server`, returning JSON. */
+  async queryJson(input: {
+    readonly workspaceId: string;
+    readonly accountId: string;
+    readonly type: string;
+    readonly payloadJson: string;
+    readonly expectedRosterVersion?: number | undefined;
+  }): Promise<string> {
+    await this.ensureReady(input.workspaceId, input.expectedRosterVersion);
+    const result = await this.kernel.query({
+      accountId: input.accountId,
+      type: input.type,
+      payload: JSON.parse(input.payloadJson) as unknown,
+    });
+    return JSON.stringify(result ?? null);
   }
 
   /** Query member role and canonical key for peer DOs (e.g. `CollabRoom` in SIGO-651). */
