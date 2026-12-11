@@ -126,6 +126,7 @@ export function TerminalFlowView({
                   <Text
                     allowFontScaling={false}
                     numberOfLines={1}
+                    ellipsizeMode="clip"
                     style={[
                       styles.glyph,
                       {
