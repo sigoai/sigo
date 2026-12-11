@@ -12,6 +12,7 @@ export {
 } from "./application/access.ts";
 export {
   SESSION_LIFETIME_SECONDS,
+  validateStoredDeviceTrust,
   type RevocationCascade,
 } from "./infrastructure/access-database.ts";
 export { accessSessionCookie } from "./infrastructure/access-session-cookie.ts";

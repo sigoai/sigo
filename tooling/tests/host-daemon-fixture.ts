@@ -41,8 +41,13 @@ export function runSigoCapture(env: NodeJS.ProcessEnv, args: readonly string[], 
 }
 
 /** Run `sigo daemon run` and wait for it to print its local listening origin. */
-export function runHostDaemon(env: NodeJS.ProcessEnv, startupTimeoutMs?: number, json = false) {
-  const child = spawn(compiledSigo(), ["daemon", "run", ...(json ? ["--json"] : [])], {
+export function runHostDaemon(
+  env: NodeJS.ProcessEnv,
+  startupTimeoutMs?: number,
+  json = false,
+  executable = compiledSigo(),
+) {
+  const child = spawn(executable, ["daemon", "run", ...(json ? ["--json"] : [])], {
     env,
     stdio: ["ignore", "pipe", "inherit"],
   });
