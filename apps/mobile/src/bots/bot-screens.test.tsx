@@ -387,7 +387,9 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(byTestId(root, "bot-chat-stop").props.accessibilityLabel).toBe("Stop");
     await act(async () => byTestId(root, "bot-chat-stop").props.onPress());
     expect(stopTurn).toHaveBeenCalledWith("t1");
-    expect(byTestId(root, "bot-chat-notice").props.children).toMatch(/Stop didn't take effect/);
+    expect(byTestId(root, "bot-chat-stop-notice").props.children).toMatch(
+      /Stop didn't take effect/,
+    );
     mockConvState.current = { ...mockConvState.current, stopping: true };
     render();
     expect(byTestId(root, "bot-chat-stop").props).toMatchObject({

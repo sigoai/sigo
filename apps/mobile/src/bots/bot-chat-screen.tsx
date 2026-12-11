@@ -260,6 +260,7 @@ export function BotChatScreen({
     botId,
   });
   const [notice, setNotice] = useState<string | null>(null);
+  const [stopNotice, setStopNotice] = useState<string | null>(null);
   const [activePreview, setActivePreview] = useState<ActiveLivePreviewGrant | undefined>(undefined);
   const [diffState, setDiffState] = useState<{
     readonly visible: boolean;
@@ -322,11 +323,11 @@ export function BotChatScreen({
 
   async function handleStop() {
     if (!state.activeTurn || conv.stopping || readOnly) return;
-    setNotice(null);
+    setStopNotice(null);
     try {
       await conv.stopTurn(state.activeTurn.turnId);
     } catch (error) {
-      if (error instanceof Error) setNotice(error.message);
+      if (error instanceof Error) setStopNotice(error.message);
     }
   }
 
@@ -334,6 +335,7 @@ export function BotChatScreen({
     const trimmed = draft.trim();
     if (!trimmed || conv.sending || !online) return;
     setNotice(null);
+    setStopNotice(null);
     voice.clearTranscribedHint();
     setDraft("");
     try {
@@ -762,6 +764,11 @@ export function BotChatScreen({
 
         {/* Bottom composer, offline strip, or 100% quota lock card (Decision 0054) */}
         <View className="gap-1.5 px-3 pb-4 pt-2" testID="bot-chat-composer">
+          {stopNotice !== null && (
+            <Callout tone="warning" alert testID="bot-chat-stop-notice">
+              {stopNotice}
+            </Callout>
+          )}
           {isQuotaExhausted ? (
             <View
               testID="bot-chat-quota-lock-card"
