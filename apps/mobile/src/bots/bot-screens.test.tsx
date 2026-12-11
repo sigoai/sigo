@@ -807,11 +807,11 @@ describe("BotChatScreen (IOSBotChat)", () => {
     act(() => root.unmount());
   });
 
-  it("supports selecting among multiple online local computers, closing, and resetting state on reopen", async () => {
+  it("keeps sheet free of extra computer selector chips, resolves the default online computer, closes, and resets state on reopen", async () => {
     const onClose = vi.fn();
     const onCreate = vi.fn(async () => undefined);
     const computers = [
-      { id: "local-1", name: "MacBook Pro", online: true },
+      { id: "local-1", name: "MacBook Pro", online: false },
       { id: "local-2", name: "Mac Studio", online: true },
     ];
     const root = createRoot();
@@ -827,8 +827,13 @@ describe("BotChatScreen (IOSBotChat)", () => {
       );
     });
 
-    // Multiple online local computers show selector chips and update the Local card note.
-    act(() => byTestId(root, "new-bot-env-local-2").props.onPress());
+    // No extra computer chips are rendered; the online computer is selected automatically.
+    expect(
+      root.container.queryAll((candidate) => candidate.props.testID === "new-bot-env-local-1"),
+    ).toHaveLength(0);
+    expect(
+      root.container.queryAll((candidate) => candidate.props.testID === "new-bot-env-local-2"),
+    ).toHaveLength(0);
     expect(JSON.stringify(byTestId(root, "new-bot-runtime-local-note").children)).toContain(
       "Mac Studio online",
     );

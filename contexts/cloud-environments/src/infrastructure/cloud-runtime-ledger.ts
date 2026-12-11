@@ -99,10 +99,22 @@ export async function setAccountPlan(
   },
   nowMs: number = Date.now(),
 ): Promise<AccountPlanRecord> {
-  const limitSeconds = input.dailyLimitSeconds ?? DEFAULT_PLAN_LIMITS_SECONDS[input.plan];
+  const limitSeconds = Math.max(
+    0,
+    input.dailyLimitSeconds ?? DEFAULT_PLAN_LIMITS_SECONDS[input.plan],
+  );
   const nowDate = new Date(nowMs);
   const day = currentDayKey(nowMs);
   const id = bucketId(input.accountId, day);
+  // Clear stale alert timestamps when a same-day plan change puts today's usage below threshold.
+  const warningNotifiedAt =
+    limitSeconds <= 0
+      ? null
+      : sql<Date | null>`CASE WHEN CAST(${cloudRuntimeBuckets.usedSeconds} AS REAL) / ${limitSeconds} < ${CLOUD_QUOTA_WARNING_RATIO} THEN NULL ELSE ${cloudRuntimeBuckets.warningNotifiedAt} END`;
+  const exhaustedAt =
+    limitSeconds <= 0
+      ? cloudRuntimeBuckets.exhaustedAt
+      : sql<Date | null>`CASE WHEN ${cloudRuntimeBuckets.usedSeconds} < ${limitSeconds} THEN NULL ELSE ${cloudRuntimeBuckets.exhaustedAt} END`;
 
   await db.batch([
     db
@@ -139,6 +151,8 @@ export async function setAccountPlan(
         set: {
           plan: input.plan,
           limitSeconds,
+          warningNotifiedAt,
+          exhaustedAt,
           updatedAt: nowDate,
         },
       }),

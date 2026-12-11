@@ -74,9 +74,9 @@ describe("cloud-environments headless helpers", () => {
       hasOnlineLocal: false,
       cloudUsage: usageFree,
     });
-    assert.equal(freeChoice.cloudLocked, true);
+    assert.equal(freeChoice.cloud.locked, true);
     assert.equal(freeChoice.defaultRuntime, "local");
-    assert.equal(freeChoice.cloudNote, "Not on Free");
+    assert.equal(freeChoice.cloud.note, "Not on Free");
 
     assert.equal(
       resolveNewBotRuntimeChoice({ hasOnlineLocal: true, cloudUsage: usagePro }).defaultRuntime,
@@ -87,23 +87,23 @@ describe("cloud-environments headless helpers", () => {
       cloudUsage: usagePro,
     });
     assert.equal(proOfflineChoice.defaultRuntime, "cloud");
-    assert.equal(proOfflineChoice.cloudLocked, false);
-    assert.equal(proOfflineChoice.cloudNote, "Pro · 12 min left today");
+    assert.equal(proOfflineChoice.cloud.locked, false);
+    assert.equal(proOfflineChoice.cloud.note, "Pro · 12 min left today");
 
     const maxOfflineChoice = resolveNewBotRuntimeChoice({
       hasOnlineLocal: false,
       cloudUsage: usageMax,
     });
     assert.equal(maxOfflineChoice.defaultRuntime, "cloud");
-    assert.equal(maxOfflineChoice.cloudNote, "Max · 3 h 12 min left today");
+    assert.equal(maxOfflineChoice.cloud.note, "Max · 3 h 12 min left today");
 
     const exhaustedChoice = resolveNewBotRuntimeChoice({
       hasOnlineLocal: false,
       cloudUsage: { ...usagePro, usedSeconds: 3600, remainingSeconds: 0, exhausted: true },
     });
-    assert.equal(exhaustedChoice.cloudLocked, true);
+    assert.equal(exhaustedChoice.cloud.locked, true);
     assert.equal(exhaustedChoice.defaultRuntime, "local");
-    assert.equal(exhaustedChoice.cloudNote, "Today's cloud time used up");
+    assert.equal(exhaustedChoice.cloud.note, "Today's cloud time used up");
   });
 
   test("derives complete Local and Cloud computer card models across the full runtime matrix", () => {

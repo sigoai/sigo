@@ -426,6 +426,9 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
   ],
 );
 
+/** Maximum character length for `SOUL.md` and `MEMORY.md` Bot documents. */
+export const MAX_BOT_DOCUMENT_CHARS = 256_000;
+
 /** Editable Bot document (`SOUL.md` or `MEMORY.md`) stored on disk inside the Bot directory. */
 export interface BotDocument {
   readonly kind: BotDocumentKind;
@@ -438,7 +441,7 @@ export interface BotDocument {
 export const botDocumentSchema: z.ZodType<BotDocument> = z.object({
   kind: botDocumentKindSchema,
   fileName: z.enum(["SOUL.md", "MEMORY.md"]),
-  content: z.string().max(256_000),
+  content: z.string().max(MAX_BOT_DOCUMENT_CHARS),
   updatedAt: z.number().int(),
   updatedBy: z.enum(["user", "bot"]),
 });
@@ -489,6 +492,23 @@ export const createBotRequestSchema: z.ZodType<CreateBotRequest> = z.object({
     })
     .optional(),
 });
+
+/** Build the minimal blank `CreateBotRequest` shared by Web and Mobile New Bot flows. */
+export function buildNewBotCreateRequest(input: {
+  readonly name: string;
+  readonly avatar: BotAvatar;
+  readonly runtime: BotRuntimeTarget;
+  readonly agentDriver?: BotAgentDriver | undefined;
+}): CreateBotRequest {
+  return {
+    name: input.name.trim(),
+    preset: "blank",
+    avatar: input.avatar,
+    responsibility: "",
+    runtime: input.runtime,
+    agentDriver: input.agentDriver ?? "claude-code",
+  };
+}
 
 export interface CreateBotResponse {
   readonly bot: BotSummary;
@@ -638,7 +658,7 @@ export interface SaveBotDocumentRequest {
 export const saveBotDocumentRequestSchema: z.ZodType<SaveBotDocumentRequest> = z.object({
   botId: botIdSchema,
   kind: botDocumentKindSchema,
-  content: z.string().max(256_000),
+  content: z.string().max(MAX_BOT_DOCUMENT_CHARS),
 });
 
 export interface SaveBotDocumentResponse {

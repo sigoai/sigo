@@ -1,7 +1,4 @@
-import type { BotDocumentKind } from "@sigo/bots/contract";
-
-/** Matches `botDocumentSchema` max content length in `@sigo/bots/contract`. */
-export const MAX_BOT_DOCUMENT_CHARS = 256_000;
+import { MAX_BOT_DOCUMENT_CHARS, type BotDocumentKind } from "@sigo/bots/contract";
 
 export interface BotMaterialFileInput {
   readonly name: string;
