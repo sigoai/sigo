@@ -77,12 +77,19 @@ export const accountIdSchema: z.ZodString = z.string().min(1).max(128);
 /** Non-owner Workspace roles that the Owner can assign via `members.setRole` (ADR-0052). */
 export const assignableWorkspaceRoleSchema: z.ZodEnum<{ member: "member"; guest: "guest" }> =
   z.enum(["member", "guest"]);
+/** Account plan tiers recognized by Workspace entitlement checks (ADR-0052). */
+export const workspacePlanTierSchema: z.ZodEnum<{ free: "free"; pro: "pro"; max: "max" }> = z.enum([
+  "free",
+  "pro",
+  "max",
+]);
 
 export type WorkspaceColor = z.infer<typeof workspaceColorSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 export type WorkspaceInviteRole = z.infer<typeof workspaceInviteRoleSchema>;
 export type AssignableWorkspaceRole = z.infer<typeof assignableWorkspaceRoleSchema>;
 export type WorkspaceMemberVia = z.infer<typeof workspaceMemberViaSchema>;
+export type WorkspacePlanTier = z.infer<typeof workspacePlanTierSchema>;
 
 /**
  * Workspace as seen by the requesting Account; timestamps are epoch milliseconds. `canInvite` is true when this Account may
