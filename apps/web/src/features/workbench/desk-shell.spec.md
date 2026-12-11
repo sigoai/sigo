@@ -58,7 +58,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 | `viewer`           | `WorkbenchTabStatus` (tab bar)       | Derived from live viewers and shown on demand at the right end of the tab bar                                             |
 | `filesToggle`      | Not implemented                      | Files rail toggle at the right end of the tab bar while the rail is closed (decision 0081); the Files rail is not started |
 | `sidebarCollapsed` | `DeskShell.sidebarCollapsed`         | Shows Space tile and name on the left of the top bar when collapsed                                                       |
-| `tabCreateOpen`    | `TabCreateMenu`                      | Dropdown open state for the current Space's tab bar                                                                     |
+| `tabCreateOpen`    | `TabCreateMenu`                      | Dropdown open state for the current Space's tab bar                                                                       |
 | `offlineMachine`   | `CoreLinkContext.computer`           | Passed via context from `workbench-page.tsx`                                                                              |
 | `offlineFor`       | `CoreLinkContext.computer.since`     | Code passes timestamp and formats copy in the component                                                                   |
 | `dimMain`          | `DeskShell.dimMain`                  | Sets `data-core="lost"` on the root to dim the main area                                                                  |

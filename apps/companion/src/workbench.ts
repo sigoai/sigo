@@ -819,10 +819,7 @@ type WorktreeTarget = {
   signal: AbortSignal;
 };
 
-function worktreeSpaceLookup(
-  { core, git, repositories, signal }: WorktreeTarget,
-  spaceId: string,
-) {
+function worktreeSpaceLookup({ core, git, repositories, signal }: WorktreeTarget, spaceId: string) {
   const place = (space: LayoutSpace) => spacePlace(space, repositories.cwds(core.coreId));
   const sourceSpace = (snapshot: VersionedLayout) =>
     snapshot.value?.spaces.find(({ id }) => id === spaceId);

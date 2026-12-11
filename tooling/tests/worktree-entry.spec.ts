@@ -664,9 +664,7 @@ for (const lostReceipt of [false, true]) {
         ({ folder }) => folder === repo.target("feature+retry"),
       );
       expect(spaces).toHaveLength(1);
-      expect(JSON.stringify(spaces[0]?.tabs)).toContain(
-        `"terminal":"${core.runs?.[0]?.address}"`,
-      );
+      expect(JSON.stringify(spaces[0]?.tabs)).toContain(`"terminal":"${core.runs?.[0]?.address}"`);
     } finally {
       try {
         await local?.dispose();
