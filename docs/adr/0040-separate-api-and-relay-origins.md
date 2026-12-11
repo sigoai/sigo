@@ -4,6 +4,8 @@ status: accepted
 
 # Separate API and Relay Origins
 
+> Clarified 2026-12-11 by [ADR-0059](./0059-local-first-workspace-sync.md) and [ADR-0060](./0060-yjs-collaborative-rich-text-in-room-objects.md): "every WebSocket URL is built from `relay`" covers environment transport only. Workspace content sync and collaboration rooms are API-origin WebSockets served by `sigo-server`, which owns Workspace data.
+
 Date: 2026-12-07. This replaces the "one public origin" rule in [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) and the single-Worker deployment in [ADR-0002](./0002-accounts-and-relay-replace-invites.md) item 1. The ownership split between `apps/server` and `apps/relay` in ADR-0036 stays; this ADR moves the public entry and redraws the line by traffic type.
 
 ## Context
