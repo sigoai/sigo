@@ -27,7 +27,6 @@ import {
   removeInboxSnapshot,
   saveInboxSnapshot,
 } from "../storage/inbox-snapshot-cache.ts";
-import { lastTerminalInScope, lastTerminalStore } from "../storage/preferences-storage.ts";
 import { terminalDrafts } from "../terminal-drafts.ts";
 
 const snapshotKeys = z.record(z.string(), z.string().regex(/^[A-Za-z0-9_-]{43}$/));
@@ -75,13 +74,6 @@ async function eraseKeys(scope: AccessScopeCleanup, affected: readonly RemoteAcc
     affected.flatMap(({ environmentId }) => legacyKey(environmentId) ?? []),
   );
   const results = await Promise.allSettled([
-    Promise.resolve().then(async () => {
-      const environmentId = lastTerminalInScope(scope);
-      if (!environmentId) return;
-      const name = legacyKey(environmentId);
-      if (name && !legacyNames.has(name)) await deleteItemAsync(name);
-      if (lastTerminalInScope(scope)) lastTerminalStore.clear({ failClosed: true });
-    }),
     Promise.resolve().then(() => {
       eraseInboxSnapshots(scope);
     }),

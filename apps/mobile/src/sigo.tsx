@@ -74,7 +74,6 @@ import {
 import { useSplitLayout } from "./split/use-split-layout.ts";
 import {
   chooseTerminalView,
-  lastTerminalStore,
   migrateMobilePreferences,
   terminalViewKey,
   terminalViewsStore,
@@ -281,14 +280,6 @@ function TerminalScreen({
   );
 }
 
-function saveLastTerminal(link: TerminalLink | undefined) {
-  try {
-    lastTerminalStore.setState(link?.href ?? null);
-  } catch {
-    // Keep the live terminal open when the app cannot save a restore point.
-  }
-}
-
 /** Inline quick reply inside the iPad split right pane (long-pressing Inbox in wide windows does not open a modal sheet). */
 function InlineReplyPanel({
   service,
@@ -348,7 +339,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
     readonly online: boolean;
   }>();
   const now = useNow();
-  /** Terminal title known at open time; deep links and cold-start restore lack a title and fall back to address. */
+  /** Terminal title known at open time; deep links lack a title and fall back to address. */
   const [linkTitle, setLinkTitle] = useState<string>();
   /** Working directory and computer name known at open time; header subtitle falls back to address · core when absent. */
   const [linkPlace, setLinkPlace] = useState<TerminalPlace>();
@@ -456,7 +447,6 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
     setOverlay(false);
     setVerification(undefined);
     push.dismiss();
-    saveLastTerminal(next);
   }
 
   function selectBot(ref: SelectedBotRef, environmentName: string, online: boolean) {
@@ -527,10 +517,6 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       selectLink(next.link);
     }
   });
-
-  useEffect(() => {
-    if (launch.fromLink && initialLink) saveLastTerminal(initialLink);
-  }, [launch.fromLink, initialLink]);
 
   useEffect(() => {
     const urls = Linking.addEventListener("url", ({ url }) => openIncoming(url));
@@ -835,25 +821,7 @@ function MobileStartup() {
     let incoming: string | undefined;
 
     function settle(url: string | null, notification: boolean) {
-      const launch = resolveMobileLaunch(
-        url,
-        notification,
-        loadServiceChoice(),
-        lastTerminalStore.getState(),
-      );
-      const fallback =
-        !launch.fromLink && launch.destination?.kind === "terminal"
-          ? launch.destination.link
-          : undefined;
-      setLaunch(
-        fallback &&
-          mobileAccess.isClosed({
-            origin: fallback.service.origin,
-            environmentId: fallback.environmentId,
-          })
-          ? { destination: undefined, fromLink: false }
-          : launch,
-      );
+      setLaunch(resolveMobileLaunch(url, notification, loadServiceChoice()));
     }
 
     const urls = Linking.addEventListener("url", ({ url }) => {
