@@ -21,6 +21,7 @@ import {
   type CoreSessions,
   type WorktreeCatalogTarget,
 } from "@sigo/environment/server";
+import { createLocalWorktreeSource, createMachineWorktreeSource } from "@sigo/files/server";
 import {
   AGENT_AVAILABILITY_PATH,
   agentAvailabilityTargetSchema,
@@ -64,13 +65,21 @@ import {
   diffInbox,
   FINISHED_TERMINAL_SCREEN_PATH,
   finishedTerminalScreenSchema,
+  SCRATCH_REMOVE_PATH,
+  SCRATCH_SUMMON_PATH,
+  scratchReferenceRequestSchema,
+  scratchSummonRequestSchema,
   terminalReferenceSchema,
   type ControlHolder,
+  type ScratchRemoveReceipt,
+  type ScratchSummonReceipt,
+  type ScratchSummonTarget,
   type TerminalRerunReceipt,
 } from "@sigo/terminals/contract";
 import {
   listTerminals,
   readFinishedTerminalScreen,
+  ScratchTerminals,
   type TerminalControl,
   TerminalUnavailable,
 } from "@sigo/terminals/server";
@@ -79,6 +88,12 @@ import { z } from "zod";
 import type { AgentLimitsReader } from "./agent-limits.ts";
 import { handleEnvironmentStream } from "./environment-stream.ts";
 import type { LayoutSubscription, LayoutWatchHub } from "./layout-watch.ts";
+import {
+  authorizeFilePaneTarget,
+  isValidAbsoluteFilePath,
+  parentDirectoryOfFile,
+  resolveSpaceCwd,
+} from "./root-target.ts";
 import type { TerminalReruns } from "./terminal-rerun.ts";
 
 export { TerminalReruns } from "./terminal-rerun.ts";
@@ -194,6 +209,8 @@ export interface WorkbenchOptions {
   environmentId: string;
   /** Reruns exited programs; shared across requests so concurrent requests for the same terminal coalesce. */
   reruns: TerminalReruns;
+  /** Per-root Scratch terminal coordinator; shared across requests so concurrent summons for the same root coalesce. */
+  scratches?: ScratchTerminals;
   /** When provided, attaches per-Space repository projections to layout read replies (ADR-0009); wired by both Desktop main process and Companion. */
   repositories?: WorkbenchRepositories;
   /** Shared hub pushing layout updates once per core; `/api/layout/watch` returns 501 when absent. */
@@ -511,6 +528,10 @@ export async function handleWorkbenchApi(
       return watchLayoutStream(request, options, access);
     case "/api/terminal/rerun":
       return rerun(request, options, access);
+    case SCRATCH_SUMMON_PATH:
+      return summonScratch(request, options, access);
+    case SCRATCH_REMOVE_PATH:
+      return removeScratch(request, options, access);
     case FINISHED_TERMINAL_SCREEN_PATH:
       return finishedScreen(request, options, access);
     default:
@@ -770,6 +791,18 @@ async function layout(
             result.snapshot,
           )
         : [];
+    // Pinning a Scratch terminal into the layout promotes it to an ordinary terminal atomically before responding (Decision 0113, SIGO-611).
+    if (
+      intent.kind === "split-pane" &&
+      !result.obsolete &&
+      result.snapshot.version > edit.data.version
+    ) {
+      await scratchCoordinator(options)
+        .clearScratchLabel(core, intent.terminal, AbortSignal.timeout(CLOSE_TIMEOUT_MS))
+        .catch(() => {
+          // Non-fatal cleanup: the terminal is already pinned in the committed layout, so failing to clear its label should not fail the split response.
+        });
+    }
     if (!access.active()) return reject(401, "session_required");
     if (!result.obsolete) options.layoutWatches?.notify(core.coreId, result.snapshot);
     return send(200, {
@@ -1408,6 +1441,151 @@ async function rerun(
     if (error instanceof TerminalUnavailable) return reject(404, "terminal_unavailable");
     return reject(503, "core_unavailable");
   }
+}
+
+const fallbackScratches = new WeakMap<CoreSessions, ScratchTerminals>();
+
+function scratchCoordinator(options: WorkbenchOptions): ScratchTerminals {
+  if (options.scratches) return options.scratches;
+  let coordinator = fallbackScratches.get(options.coreSessions);
+  if (!coordinator) {
+    coordinator = new ScratchTerminals(options.coreSessions, options.environmentId);
+    fallbackScratches.set(options.coreSessions, coordinator);
+  }
+  return coordinator;
+}
+
+const localScratchAuthSource = createLocalWorktreeSource();
+
+/** Shared auth, proof, control-permission, abort, and error mapping for Scratch workbench routes. */
+async function runScratchRequest<TInput, TResult extends object>(
+  request: WorkbenchRequest,
+  access: WorkbenchAccess,
+  schema: z.ZodType<TInput>,
+  run: (input: TInput, signal: AbortSignal) => Promise<TResult | Response>,
+): Promise<Response> {
+  if (!access.active()) return reject(401, "session_required");
+  const body = await request.json();
+  if (access.authorize("layout-edit", body)) return reject(403, "invalid_proof");
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) return reject(400, "invalid_request");
+  if (!access.mayControl()) return reject(403, "control_denied");
+  const controller = new AbortController();
+  const release = access.watch(controller);
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+  try {
+    const outcome = await run(parsed.data, signal);
+    if (!access.active()) return reject(401, "session_required");
+    return outcome instanceof Response ? outcome : send(200, outcome);
+  } catch (error) {
+    if (isWriteOutcomeUnknown(error)) {
+      return send(504, { error: "outcome_unknown", outcomeUnknown: true });
+    }
+    if (!access.active()) return reject(401, "session_required");
+    if (error instanceof TerminalUnavailable) return reject(404, "terminal_unavailable");
+    return reject(503, "core_unavailable");
+  } finally {
+    release();
+  }
+}
+
+async function resolveScratchTargetCore(
+  options: WorkbenchOptions,
+  environmentId: string,
+  coreId: string,
+  signal: AbortSignal,
+): Promise<CoreSession | undefined> {
+  if (environmentId !== options.environmentId) return undefined;
+  return options.coreSessions.find(coreId, signal);
+}
+
+async function resolveAuthRootPath(
+  coreSessions: CoreSessions,
+  targetCore: CoreSession,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<string> {
+  if (!targetCore.machine) {
+    return (await localScratchAuthSource.resolveRoot(cwd, signal)).rootPath;
+  }
+  const machineSource = createMachineWorktreeSource({
+    machineId: targetCore.machine.id,
+    resolveMachine: async (_id, opSignal) =>
+      (await coreSessions.find(targetCore.coreId, opSignal))?.machine,
+  });
+  // Fail closed: let resolveRoot reject so authorizeFilePaneTarget skips unresolvable terminals instead of trusting raw cwd.
+  return (await machineSource.resolveRoot(cwd, signal)).rootPath;
+}
+
+async function summonScratchTarget(
+  target: ScratchSummonTarget,
+  options: WorkbenchOptions,
+  signal: AbortSignal,
+): Promise<ScratchSummonReceipt | Response> {
+  if (target.kind === "terminal") {
+    return scratchCoordinator(options).summon(target.reference, signal);
+  }
+  if (target.kind === "file") {
+    if (!isValidAbsoluteFilePath(target.path)) return reject(400, "invalid_request");
+    const core = await resolveScratchTargetCore(
+      options,
+      target.environmentId,
+      target.coreId,
+      signal,
+    );
+    if (!core) return reject(404, "terminal_unavailable");
+    const authorization = await authorizeFilePaneTarget(
+      options.coreSessions,
+      options.environmentId,
+      target,
+      signal,
+      (targetCore, cwd, opSignal) =>
+        resolveAuthRootPath(options.coreSessions, targetCore, cwd, opSignal),
+    );
+    if (!authorization) return reject(403, "outside_root");
+    const parentDir = parentDirectoryOfFile(target.path, Boolean(core.machine));
+    return scratchCoordinator(options).summonForCwd(core, parentDir, signal);
+  }
+  const core = await resolveScratchTargetCore(options, target.environmentId, target.coreId, signal);
+  if (!core) return reject(404, "terminal_unavailable");
+  const cwd = await resolveSpaceCwd(
+    core,
+    target.spaceId,
+    signal,
+    options.repositories?.cwds(core.coreId),
+  );
+  if (!cwd) return reject(404, "terminal_unavailable");
+  return scratchCoordinator(options).summonForCwd(core, cwd, signal);
+}
+
+/** Summon or reuse the per-root Scratch terminal for the focused terminal, File pane, or Space (Decision 0113, SIGO-606). */
+function summonScratch(
+  request: WorkbenchRequest,
+  options: WorkbenchOptions,
+  access: WorkbenchAccess,
+): Promise<Response> {
+  return runScratchRequest(request, access, scratchSummonRequestSchema, (data, signal) => {
+    const target: ScratchSummonTarget =
+      "target" in data ? data.target : { kind: "terminal", reference: data.reference };
+    return summonScratchTarget(target, options, signal);
+  });
+}
+
+/** Remove an exited or active Scratch terminal from core (`terminal.kill` + `terminal.rm`; Decision 0113, SIGO-611). */
+function removeScratch(
+  request: WorkbenchRequest,
+  options: WorkbenchOptions,
+  access: WorkbenchAccess,
+): Promise<Response> {
+  return runScratchRequest(
+    request,
+    access,
+    scratchReferenceRequestSchema,
+    async ({ reference }, signal) => {
+      await scratchCoordinator(options).remove(reference, signal);
+      return { removed: true } satisfies ScratchRemoveReceipt;
+    },
+  );
 }
 
 /** Close an Inbox stream if its backlog exceeds this byte limit; clients restart from a fresh snapshot on reconnect. */

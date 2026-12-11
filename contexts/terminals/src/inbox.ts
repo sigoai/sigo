@@ -1,3 +1,4 @@
+import { SCRATCH_TERMINAL_LABEL } from "@sigo/environment/contract";
 import { z } from "zod";
 
 import { handoffSchema, type Handoff } from "./handoff.ts";
@@ -11,6 +12,8 @@ export const HERDR_SEEN_LABEL = "herdr.seen";
 
 /** Core terminal label attached to Bot-owned Run terminals so they stay out of raw terminal Inbox rows (Decision 0049). */
 export const BOT_OWNED_TERMINAL_LABEL = "sigo.bot";
+
+export { SCRATCH_TERMINAL_LABEL };
 
 /** Inbox groups: Needs you, Done, In progress, Idle, displayed in this order. */
 export const INBOX_GROUPS = ["attention", "done", "active", "idle"] as const;

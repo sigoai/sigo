@@ -138,7 +138,13 @@ export function usePeekInput({
   visible,
   enter,
 }: {
-  peek: { readonly focusRoot: RefObject<HTMLElement | null>; readonly ready: boolean } | undefined;
+  peek:
+    | {
+        readonly focusRoot: RefObject<HTMLElement | null>;
+        readonly ready: boolean;
+        readonly takeControlOnOpen?: boolean | undefined;
+      }
+    | undefined;
   viewport: RefObject<HTMLDivElement | null>;
   connection: RefObject<ViewerConnection | null>;
   canInput: boolean;
@@ -155,7 +161,11 @@ export function usePeekInput({
     canInput && Boolean(peek?.ready) && viewing,
   );
   const focusInput = useEffectEvent(() => {
-    if (peek?.focusRoot.current === document.activeElement) enter();
+    if (
+      peek?.focusRoot.current === document.activeElement ||
+      (peek?.takeControlOnOpen && viewport.current === document.activeElement)
+    )
+      enter();
   });
   useEffect(() => {
     if (peek?.ready && viewing && visible) focusInput();

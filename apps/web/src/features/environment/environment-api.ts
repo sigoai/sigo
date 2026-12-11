@@ -10,7 +10,13 @@ import { remoteEnvironmentKey } from "@sigo/state";
 import {
   FINISHED_TERMINAL_SCREEN_PATH,
   finishedTerminalScreenSchema,
+  SCRATCH_REMOVE_PATH,
+  SCRATCH_SUMMON_PATH,
+  scratchRemoveReceiptSchema,
+  scratchSummonReceiptSchema,
   terminalRerunReceiptSchema,
+  type ScratchSummonReceipt,
+  type ScratchSummonTarget,
   type TerminalReference,
 } from "@sigo/terminals/contract";
 import ky, { HTTPError, type KyInstance } from "ky";
@@ -343,6 +349,36 @@ export async function rerunTerminal(
     .post("/api/terminal/rerun", { json: { ...proof, reference }, ...(signal && { signal }) })
     .json();
   return terminalRerunReceiptSchema.parse(reply).address;
+}
+
+/** Summon or reuse the per-root Scratch terminal for the focused terminal, File pane, or Space. */
+export async function summonScratch(
+  client: EnvironmentClient,
+  targetOrReference: ScratchSummonTarget | TerminalReference,
+  signal?: AbortSignal,
+): Promise<ScratchSummonReceipt> {
+  const target: ScratchSummonTarget =
+    "kind" in targetOrReference
+      ? targetOrReference
+      : { kind: "terminal", reference: targetOrReference };
+  const { proof, lease } = await workbenchProof(client, "layout-edit", signal);
+  const reply = await lease.api
+    .post(SCRATCH_SUMMON_PATH, { json: { ...proof, target }, ...(signal && { signal }) })
+    .json();
+  return scratchSummonReceiptSchema.parse(reply);
+}
+
+/** Remove an exited Scratch terminal from core (`terminal.kill` + `terminal.rm`). */
+export async function removeScratch(
+  client: EnvironmentClient,
+  reference: TerminalReference,
+  signal?: AbortSignal,
+): Promise<void> {
+  const { proof, lease } = await workbenchProof(client, "layout-edit", signal);
+  const reply = await lease.api
+    .post(SCRATCH_REMOVE_PATH, { json: { ...proof, reference }, ...(signal && { signal }) })
+    .json();
+  scratchRemoveReceiptSchema.parse(reply);
 }
 
 export async function finishedTerminalScreen(

@@ -17,6 +17,7 @@ export {
   AnimatePresence,
   LayoutGroup,
   useAnimate,
+  useIsPresent,
   useMotionValue,
   useMotionValueEvent,
   useReducedMotion,

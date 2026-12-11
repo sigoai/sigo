@@ -90,6 +90,7 @@ export function useTerminalConnection(
   const session = useRef<TerminalSession | null>(null);
 
   const isPeek = Boolean(peek);
+  const peekTakeControlOnOpen = Boolean(peek?.takeControlOnOpen);
   const titleNow = useEffectEvent(() => title);
   const computerNameNow = useEffectEvent(() => computerName);
   const preparationAtMount = useEffectEvent(() => preparing);
@@ -140,6 +141,7 @@ export function useTerminalConnection(
           onOwnership: (owned) => reportOwnership(owned),
           onEnd: (retained) => reportPeekEnd(retained),
           onReady: () => reportPeekReady(),
+          ...(peekTakeControlOnOpen && { takeControlOnOpen: true }),
         },
       }),
       coreLost: () => coreLostNow(),
@@ -181,6 +183,7 @@ export function useTerminalConnection(
     coreId,
     address,
     isPeek,
+    peekTakeControlOnOpen,
     attempt,
     host,
     viewport,

@@ -18,11 +18,13 @@ import type { PaneConnection } from "./pane-chrome.tsx";
 import type { WorkbenchTerminalSession } from "./terminal-runtime/workbench-terminal-session.ts";
 import type { PanePosition } from "./workspace-position.ts";
 
-/** Peek stays passive until intentional input and retains the live frame on terminal exit. */
+/** Overlay session policy: Peek stays passive until input, whereas Scratch takes control on open (Decision 0113). */
 export interface PeekSessionPolicy {
   readonly onOwnership: (owned: boolean) => void;
   readonly onEnd: (retained: boolean) => void;
   readonly onReady: () => void;
+  /** When true (Scratch terminal), opening counts as attention and immediately takes control at the sheet size. */
+  readonly takeControlOnOpen?: boolean | undefined;
 }
 
 export type ViewStatus = PaneConnection;
@@ -164,6 +166,7 @@ export interface TerminalObserverProps {
     readonly ready: boolean;
     readonly onReady: () => void;
     readonly onGrid: (grid: TerminalGrid | undefined) => void;
+    readonly takeControlOnOpen?: boolean | undefined;
   };
   onConnectionEnd: () => void;
   /** Layout Pane: scroll position is persisted locally under this key; omitted in Terminal Peek. */

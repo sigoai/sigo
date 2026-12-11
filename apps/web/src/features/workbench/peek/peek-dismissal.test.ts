@@ -27,3 +27,14 @@ test("dismisses without restoring focus when clicking an external pane or contro
   expect(getPeekPointerDismissal(terminal, null, [])).toBe("close");
   expect(getPeekPointerDismissal(document.createElement("button"), null, [])).toBe("close");
 });
+
+test("keeps Peek open when clicking inside the Scratch sheet or its toggle button", () => {
+  const scratchSheet = document.createElement("section");
+  scratchSheet.dataset.scratchSheet = "";
+  const scratchInner = scratchSheet.appendChild(document.createElement("div"));
+  const toggleButton = document.createElement("button");
+  toggleButton.dataset.scratchToggle = "";
+
+  expect(getPeekPointerDismissal(scratchInner, null, [])).toBe("keep-open");
+  expect(getPeekPointerDismissal(toggleButton, null, [])).toBe("keep-open");
+});

@@ -151,6 +151,12 @@ export interface FilesOpenFileRootTarget {
   readonly path: string;
 }
 
+export interface FilesOpenSpaceRootTarget {
+  readonly environmentId: string;
+  readonly coreId: string;
+  readonly spaceId: string;
+}
+
 export interface FilesOpenFileRootReply {
   readonly root: FilesRootInfo;
   readonly relativePath: string;
@@ -186,6 +192,11 @@ export interface FilesChannelClient {
     target: FilesOpenFileRootTarget,
     options?: FilesRequestOptions,
   ): Promise<FilesOpenFileRootReply>;
+  /** Resolve a Space's Project repository on a target core into an opaque Files root handle (SIGO-606). */
+  openRootForSpace?(
+    target: FilesOpenSpaceRootTarget,
+    options?: FilesRequestOptions,
+  ): Promise<FilesRootInfo>;
   /** Resolve a clicked or hovered terminal output path on the target Environment (ADR-0038, SIGO-429). */
   resolveTerminalPath?(
     reference: TerminalReference,
@@ -1063,6 +1074,23 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
         throw new FilesClientError("protocol_error", "Unexpected response for root.open_file.");
       }
       return { root: reply.root, relativePath: reply.relativePath };
+    },
+
+    async openRootForSpace(target, requestOptions): Promise<FilesRootInfo> {
+      const reply = await enqueue(
+        (id) => ({
+          id,
+          op: "root.open_space",
+          environmentId: target.environmentId,
+          coreId: target.coreId,
+          spaceId: target.spaceId,
+        }),
+        requestOptions,
+      );
+      if (reply.op !== "root.open.ok") {
+        throw new FilesClientError("protocol_error", "Unexpected response for root.open_space.");
+      }
+      return reply.root;
     },
 
     async resolveTerminalPath(

@@ -509,3 +509,138 @@ test("同机隔离的真实 hc machine 在同名布局之间交接选中项和�
   };
   writeFileSync(info.outputPath("machine-pty.json"), JSON.stringify(report, null, 2));
 });
+
+test("real hc machine: summoning Scratch from a remote pane runs a sigo.scratch shell at the remote Git root (SIGO-606)", async ({
+  page,
+}) => {
+  const { socketPath, machine } = requireEnvironment();
+  test.setTimeout(180_000);
+  const stamp = `${Date.now()}`;
+  const repo = `/home/ubuntu/sigo-scratch-606-${stamp}`;
+  const nested = `${repo}/packages/app`;
+  const terminalAddresses: string[] = [];
+  try {
+    expect(
+      (await remoteExec(socketPath, machine, ["git", "init", "-q", "-b", "main", repo])).code,
+    ).toBe(0);
+    expect((await remoteExec(socketPath, machine, ["mkdir", "-p", nested])).code).toBe(0);
+    const opened = await coreRpc(socketPath, "terminal.run", {
+      argv: ["/bin/sh", "-l"],
+      on: machine,
+      cwd: nested,
+      no_parent: true,
+      no_notify: true,
+      labels: { "sigo.accept": "606" },
+    });
+    const remoteAddress = (opened.result as { address: string }).address;
+    const localAddress = remoteAddress.slice(remoteAddress.indexOf("/") + 1);
+    terminalAddresses.push(remoteAddress);
+
+    const before = await machineDoc(socketPath, machine);
+    expect(
+      (
+        await layoutRpc(socketPath, "doc.set", {
+          on: machine,
+          version: before.value ? before.version : 0,
+          value: {
+            spaces: [
+              {
+                id: "sp-scratch-606",
+                name: "Remote Scratch",
+                folder: repo,
+                tabs: [
+                  {
+                    id: "tb-scratch-606",
+                    name: "Remote Tab",
+                    root: {
+                      id: "p-scratch-606",
+                      type: "block",
+                      content: { terminal: localAddress },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      ).result,
+    ).toBeTruthy();
+
+    const localBefore = (await layoutRpc(socketPath, "doc.get")).result as {
+      version: number;
+      value: Loose | null;
+    };
+    if (localBefore.value) {
+      await layoutRpc(socketPath, "doc.set", {
+        version: localBefore.version,
+        value: { spaces: [] },
+      });
+    }
+
+    root = mkdtempSync("/tmp/sigo-real-machine-scratch-");
+    local = await startLocalEnvironment({ root, coreSocket: socketPath });
+    await local.signIn(page);
+    await page.goto(local.href);
+
+    await rowNamed(page, "Remote Scratch").click();
+    const remotePane = page.locator('[data-layout-pane="p-scratch-606"]');
+    await expect(remotePane).toBeVisible({ timeout: 15_000 });
+    await remotePane.click();
+    await expect(remotePane.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+
+    await page.keyboard.press("Control+Backquote");
+    const scratchSheet = page.locator("[data-scratch-sheet]");
+    await expect(scratchSheet).toBeVisible({ timeout: 15_000 });
+    await expect(
+      scratchSheet.getByRole("heading", { name: `Scratch · sigo-scratch-606-${stamp}` }),
+    ).toBeVisible();
+
+    const scratchLocalAddress = await scratchSheet.getAttribute("data-scratch-address");
+    expect(scratchLocalAddress).toBeTruthy();
+    if (!scratchLocalAddress) throw new Error("Missing remote Scratch address");
+    const scratchRemoteAddress = `${machine}/${scratchLocalAddress}`;
+    terminalAddresses.push(scratchRemoteAddress);
+
+    // Verify core created a `sigo.scratch` terminal on the remote machine target, not on local core.
+    const listed = (await coreRpc(socketPath, "terminal.list", { all: true })).result as {
+      terminals: Array<{ address: string; labels?: Record<string, string> }>;
+    };
+    const remoteScratch = listed.terminals.find((t) => t.address === scratchRemoteAddress);
+    expect(remoteScratch?.labels?.["sigo.scratch"]).toBe(repo);
+    expect(
+      listed.terminals.some((t) => !t.address.includes("/") && Boolean(t.labels?.["sigo.scratch"])),
+    ).toBe(false);
+
+    // Confirm commands execute inside the remote Git root on the target machine.
+    await expect(scratchSheet.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+    await page.keyboard.type('echo "REMOTE_SCRATCH""_606=$(pwd)"');
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(
+        async () => {
+          const reply = await coreRpc(socketPath, "terminal.read", {
+            terminal: scratchRemoteAddress,
+            lines: 50,
+          });
+          return (reply.result as { text: string }).text;
+        },
+        { timeout: 15_000 },
+      )
+      .toContain(`REMOTE_SCRATCH_606=${repo}`);
+  } finally {
+    for (const address of terminalAddresses) {
+      // Best-effort cleanup of test terminals that may already have exited or been removed.
+      await coreRpc(socketPath, "terminal.kill", { terminal: address }).catch(() => undefined);
+      await coreRpc(socketPath, "terminal.rm", { terminal: address }).catch(() => undefined);
+    }
+    const current = await machineDoc(socketPath, machine);
+    if (current.value) {
+      await layoutRpc(socketPath, "doc.set", {
+        on: machine,
+        version: current.version,
+        value: { spaces: [] },
+      });
+    }
+    await remoteExec(socketPath, machine, ["rm", "-rf", repo]);
+  }
+});

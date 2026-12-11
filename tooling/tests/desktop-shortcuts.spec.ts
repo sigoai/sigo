@@ -15,6 +15,7 @@ import {
 } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey, type Modifier } from "./desktop-keyboard.ts";
+import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 
 test("Repeated Desktop New Space shortcut creates only one Space @desktop", async () => {
   test.skip(
@@ -565,6 +566,357 @@ test("Stale native New terminal menu item cannot open new target after the focus
     await cleanUp(
       () => app?.close(),
       () => core?.stop(),
+      () => rmSync(temp, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("Desktop Ctrl+` toggles Scratch in unauthenticated Local workbench without menu interception or pane PTY resize @desktop", async () => {
+  test.skip(
+    !process.env.SIGO_TEST_HC || process.env.SIGO_TEST_DESKTOP !== "1",
+    "Requires an Electron GUI session and isolated hc.",
+  );
+  const temp = mkdtempSync("/tmp/sk-scratch-");
+  const root = join(temp, "core");
+  const socket = join(root, "herdr-core", "default.sock");
+  const apple = process.platform === "darwin";
+  const expectedHint = apple ? "⌃`" : "Ctrl+`";
+  const evidence = evidenceDir("SIGO-610");
+  const files = createFilesRepoFixture();
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  try {
+    core = await startCore(root, "scratch-desktop-probe", socket, { probeCwd: files.nestedDir });
+    expect(
+      (
+        await layoutRpc(socket, "doc.set", {
+          version: 0,
+          value: {
+            spaces: [
+              {
+                id: "scratch-desktop-space",
+                name: "Scratch Desktop",
+                folder: files.nestedDir,
+                tabs: [
+                  {
+                    id: "scratch-desktop-tab",
+                    name: "Main",
+                    root: { id: "main-pane", type: "block", content: { terminal: "t7" } },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      ).result,
+    ).toEqual({ version: 1 });
+
+    // Launch offline with no Account service so Desktop runs as an unauthenticated Local workbench.
+    app = await launchDesktop(root, undefined, { env: { HC_SOCKET: socket } });
+    const page = await app.firstWindow();
+    expect(page.url()).toMatch(/^sigo-local:\/\/workbench\//);
+
+    const mainPane = page.locator('[data-layout-pane="main-pane"]');
+    await expect(mainPane).toBeVisible();
+    const mainInput = mainPane.getByRole("textbox", { name: "Terminal input" });
+    await expect(mainInput).toBeAttached();
+    await mainPane.click();
+    await expect(mainInput).toBeFocused();
+    await expect(mainPane.getByRole("region", { name: "Terminal screen" })).toHaveAttribute(
+      "data-terminal-input-active",
+      "true",
+    );
+
+    // Wait for initial attention sizing and record baseline PTY grid, SIGWINCH count, PID, and keys.
+    await expect.poll(async () => (await core!.probe()).grid[0]).toBeGreaterThan(80);
+    await page.keyboard.type("A");
+    await expect.poll(async () => (await core!.probe()).keys).toContain("41");
+    const before = await core.probe();
+    const beforeWinches = before.winches ?? 0;
+
+    // Verify Electron's View menu registers Toggle Scratch as display-only (no native accelerator).
+    const readMenuItem = () =>
+      app!.evaluate(({ Menu }) => {
+        const item = Menu.getApplicationMenu()?.getMenuItemById("toggle-scratch");
+        return item
+          ? { label: item.label, enabled: item.enabled, accelerator: item.accelerator ?? "" }
+          : null;
+      });
+    await expect.poll(readMenuItem).toEqual({
+      label: `Toggle Scratch  ${expectedHint}`,
+      enabled: true,
+      accelerator: "",
+    });
+    const menuItem = await readMenuItem();
+
+    await app.evaluate(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0]?.webContents;
+      const events: Array<{ type: string; key: string; code: string; control: boolean }> = [];
+      contents?.on("before-input-event", (_event, input) => {
+        if (input.code === "Backquote" || input.key === "`") {
+          events.push({
+            type: input.type,
+            key: input.key,
+            code: input.code,
+            control: input.control,
+          });
+        }
+      });
+      Reflect.set(globalThis, "scratchNativeBackquoteEvents", events);
+    });
+
+    // Summon Scratch via the native Electron input path (Ctrl+`).
+    const scratchSheet = page.locator("[data-scratch-sheet]");
+    await nativeKey(app, "`", ["control"]);
+    await expect(scratchSheet).toBeVisible();
+    await expect(scratchSheet.getByRole("heading", { name: "Scratch · repo" })).toBeVisible();
+    await expect(scratchSheet.getByText("Observing")).toHaveCount(0);
+
+    const scratchInput = scratchSheet.getByRole("textbox", { name: "Terminal input" });
+    await expect(scratchInput).toBeFocused();
+    const scratchAddress = await scratchSheet.getAttribute("data-scratch-address");
+    expect(scratchAddress).toBeTruthy();
+    if (!scratchAddress) throw new Error("Missing scratch terminal address.");
+
+    // Verify immediate input delivery into Scratch and Git root cwd.
+    const readScreen = async (address: string) =>
+      z
+        .object({ text: z.string() })
+        .parse((await coreRpc(socket, "terminal.read", { terminal: address, lines: 50 })).result)
+        .text;
+    await page.keyboard.type("pwd && echo SIGO_DESKTOP_SCRATCH_610");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => readScreen(scratchAddress), { timeout: 10_000 })
+      .toContain("SIGO_DESKTOP_SCRATCH_610");
+    const scratchScreen = await readScreen(scratchAddress);
+    expect(scratchScreen).toContain(files.repoDir);
+    expect(scratchScreen).not.toContain(files.nestedDir);
+
+    // Main layout pane PTY size, SIGWINCH count, PID, and keys must stay completely unchanged.
+    const whileOpen = await core.probe();
+    expect(whileOpen.grid).toEqual(before.grid);
+    expect(whileOpen.winches ?? 0).toBe(beforeWinches);
+    expect(whileOpen.pid).toBe(before.pid);
+    expect(whileOpen.keys).toBe(before.keys);
+
+    // Toggle Scratch menu item stays enabled while Scratch is focused.
+    await expect.poll(readMenuItem).toMatchObject({ enabled: true });
+
+    await page.screenshot({ path: join(evidence, "desktop-scratch-open.png") });
+
+    // Hide Scratch via native Ctrl+` from inside Scratch's terminal input.
+    await nativeKey(app, "`", ["control"]);
+    await expect(scratchSheet).toBeHidden();
+    await expect(mainInput).toBeFocused();
+
+    await page.keyboard.type("B");
+    await expect.poll(async () => (await core!.probe()).keys).toContain("4142");
+    const afterHide = await core.probe();
+    expect(afterHide.grid).toEqual(before.grid);
+    expect(afterHide.winches ?? 0).toBe(beforeWinches);
+    expect(afterHide.pid).toBe(before.pid);
+
+    await page.screenshot({ path: join(evidence, "desktop-scratch-closed.png") });
+
+    // Clicking the Electron menu item toggles the same Scratch terminal cleanly.
+    await app.evaluate(({ Menu }) => {
+      Reflect.set(
+        globalThis,
+        "beforeOpenScratchMenuItem",
+        Menu.getApplicationMenu()?.getMenuItemById("toggle-scratch"),
+      );
+      const item = Menu.getApplicationMenu()?.getMenuItemById("toggle-scratch");
+      if (!item?.enabled) throw new Error("Toggle Scratch menu item must be enabled.");
+      item.click();
+    });
+    await expect(scratchSheet).toBeVisible();
+    await expect(scratchSheet).toHaveAttribute("data-scratch-address", scratchAddress);
+    await expect(scratchInput).toBeFocused();
+    await expect
+      .poll(() =>
+        app!.evaluate(({ Menu }) => {
+          const item = Menu.getApplicationMenu()?.getMenuItemById("toggle-scratch");
+          return (
+            Boolean(item?.enabled) && item !== Reflect.get(globalThis, "beforeOpenScratchMenuItem")
+          );
+        }),
+      )
+      .toBe(true);
+
+    await app.evaluate(({ Menu }) => {
+      const item = Menu.getApplicationMenu()?.getMenuItemById("toggle-scratch");
+      if (!item?.enabled) throw new Error("Toggle Scratch menu item must stay enabled.");
+      item.click();
+    });
+    await expect(scratchSheet).toBeHidden();
+
+    const afterMenuToggle = await core.probe();
+    expect(afterMenuToggle.grid).toEqual(before.grid);
+    expect(afterMenuToggle.winches ?? 0).toBe(beforeWinches);
+    expect(afterMenuToggle.pid).toBe(before.pid);
+
+    const beforeInputEvents = await app.evaluate(() =>
+      Reflect.get(globalThis, "scratchNativeBackquoteEvents"),
+    );
+    expect(beforeInputEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "keyDown", control: true }),
+        expect.objectContaining({ type: "keyUp", control: true }),
+      ]),
+    );
+
+    const versions = await app.evaluate(() => process.versions);
+    writeFileSync(
+      join(evidence, "desktop-scratch-probe.json"),
+      JSON.stringify(
+        {
+          versions,
+          menuItem,
+          beforeInputEvents,
+          scratchAddress,
+          probe: { before, whileOpen, afterHide, afterMenuToggle },
+        },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    await cleanUp(
+      () => app?.close(),
+      () => core?.stop(),
+      () => files.cleanup(),
+      () => rmSync(temp, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("Desktop Keyboard Settings can rebind Toggle Scratch with immediate effect @desktop", async () => {
+  test.skip(
+    !process.env.SIGO_TEST_HC || process.env.SIGO_TEST_DESKTOP !== "1",
+    "Requires an Electron GUI session and isolated hc.",
+  );
+  const temp = mkdtempSync("/tmp/sk-scratch-rebind-");
+  const root = join(temp, "core");
+  const socket = join(root, "herdr-core", "default.sock");
+  const apple = process.platform === "darwin";
+  const defaultHint = apple ? "⌃`" : "Ctrl+`";
+  const reboundHint = apple ? "⌃⇧Y" : "Ctrl+Shift+Y";
+  const evidence = evidenceDir("SIGO-610");
+  const files = createFilesRepoFixture();
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  try {
+    core = await startCore(root, "scratch-rebind-probe", socket, { probeCwd: files.nestedDir });
+    expect(
+      (
+        await layoutRpc(socket, "doc.set", {
+          version: 0,
+          value: {
+            spaces: [
+              {
+                id: "scratch-rebind-space",
+                name: "Scratch Rebind",
+                folder: files.nestedDir,
+                tabs: [
+                  {
+                    id: "scratch-rebind-tab",
+                    name: "Main",
+                    root: { id: "main-pane", type: "block", content: { terminal: "t7" } },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      ).result,
+    ).toEqual({ version: 1 });
+
+    app = await launchDesktop(root, undefined, { env: { HC_SOCKET: socket } });
+    const page = await app.firstWindow();
+    const mainPane = page.locator('[data-layout-pane="main-pane"]');
+    const mainInput = mainPane.getByRole("textbox", { name: "Terminal input" });
+    await expect(mainPane).toBeVisible();
+    await expect.poll(async () => (await core!.probe()).grid[0]).toBeGreaterThan(80);
+
+    // Open Keyboard shortcuts settings via Command palette.
+    await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
+    await page
+      .getByRole("dialog", { name: "Command palette" })
+      .getByRole("button", { name: "Keyboard shortcuts" })
+      .click();
+
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    const search = settings.getByRole("searchbox", { name: "Search actions, keys or scope" });
+    await search.fill("Toggle Scratch");
+
+    const row = settings.getByRole("listitem").filter({ hasText: "Toggle Scratch" });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText(defaultHint);
+
+    await row.getByRole("button", { name: "Edit the Toggle Scratch shortcut" }).click();
+    const editor = row.getByRole("region", { name: "Edit the Toggle Scratch shortcut" });
+    await expect(editor).toBeVisible();
+    await editor.getByLabel("Scope").selectOption("terminal");
+
+    const capture = editor.getByRole("button", { name: "Record combination" });
+    await capture.press("Enter");
+    await expect(capture).toHaveAttribute("aria-pressed", "true");
+    await nativeKey(app, "Y", ["control", "shift"]);
+    await expect(editor.getByRole("status")).toContainText(reboundHint);
+    await page.screenshot({ path: join(evidence, "desktop-scratch-rebind.png") });
+
+    await editor.getByRole("button", { name: "Save binding" }).press("Enter");
+    await expect(editor).toBeHidden();
+    await expect(row).toContainText(reboundHint);
+
+    // Close settings and focus the main terminal pane.
+    await settings.getByRole("button", { name: "Close settings" }).click();
+    await expect(settings).toBeHidden();
+    await mainPane.click();
+    await expect(mainInput).toBeFocused();
+
+    // Electron menu label updates immediately to the new binding.
+    await expect
+      .poll(() =>
+        app!.evaluate(
+          ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("toggle-scratch")?.label,
+        ),
+      )
+      .toBe(`Toggle Scratch  ${reboundHint}`);
+
+    const before = await core.probe();
+    const beforeWinches = before.winches ?? 0;
+    const scratchSheet = page.locator("[data-scratch-sheet]");
+
+    // Old default (Ctrl+`) no longer toggles Scratch.
+    await nativeKey(app, "`", ["control"]);
+    await expect(scratchSheet).toHaveCount(0);
+
+    // Rebound shortcut (Ctrl+Shift+Y) immediately opens Scratch without resizing the main pane.
+    await nativeKey(app, "Y", ["control", "shift"]);
+    await expect(scratchSheet).toBeVisible();
+    const scratchInput = scratchSheet.getByRole("textbox", { name: "Terminal input" });
+    await expect(scratchInput).toBeFocused();
+
+    const whileOpen = await core.probe();
+    expect(whileOpen.grid).toEqual(before.grid);
+    expect(whileOpen.winches ?? 0).toBe(beforeWinches);
+
+    // Rebound shortcut immediately hides Scratch from inside Scratch's terminal input.
+    await nativeKey(app, "Y", ["control", "shift"]);
+    await expect(scratchSheet).toBeHidden();
+    await expect(mainInput).toBeFocused();
+
+    const afterHide = await core.probe();
+    expect(afterHide.grid).toEqual(before.grid);
+    expect(afterHide.winches ?? 0).toBe(beforeWinches);
+  } finally {
+    await cleanUp(
+      () => app?.close(),
+      () => core?.stop(),
+      () => files.cleanup(),
       () => rmSync(temp, { recursive: true, force: true }),
     );
   }

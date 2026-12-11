@@ -475,6 +475,29 @@ export function createFilesChannelSession(
         }
         return;
       }
+      if (request.op === "root.open_space") {
+        if (!options.reader.openRootForSpace) {
+          sendFrame({
+            id: request.id,
+            op: "error",
+            code: "unavailable",
+            message: "Opening Files root by Space is not available.",
+          });
+          return;
+        }
+        const root = await options.reader.openRootForSpace(
+          {
+            environmentId: request.environmentId,
+            coreId: request.coreId,
+            spaceId: request.spaceId,
+          },
+          controller.signal,
+        );
+        if (!ended && !controller.signal.aborted) {
+          sendFrame({ id: request.id, op: "root.open.ok", root });
+        }
+        return;
+      }
       if (request.op === "terminal.resolve") {
         if (!options.reader.resolveTerminalPath) {
           sendFrame({

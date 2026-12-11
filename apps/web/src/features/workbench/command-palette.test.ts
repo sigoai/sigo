@@ -1,5 +1,6 @@
+import { SHORTCUT_ACTIONS } from "@sigo/keymap";
 import { NO_INBOX_MARK, type InboxEntry } from "@sigo/terminals/contract";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   filterPaletteRows,
@@ -8,6 +9,7 @@ import {
   spacePaletteRows,
   terminalPaletteRows,
 } from "./command-palette.ts";
+import { createShortcutConfiguration } from "./shortcut-configuration.ts";
 import { terminalSpaceKey } from "./terminal-spaces.ts";
 
 // Cmd+K row data (SIGO-106): Inbox entries + regular live terminals, Spaces, actions; queries split on whitespace, CJK matches by substring.
@@ -110,6 +112,105 @@ describe("终端行", () => {
       spaceNames: new Map(),
     });
     expect(rows.map(({ title }) => title)).toEqual(["zsh", "pnpm dev"]);
+  });
+
+  test("omits Scratch terminals from command palette terminal rows until scratch metadata is cleared (SIGO-605)", () => {
+    const withScratch = [
+      {
+        coreId: "core-1",
+        name: "main",
+        terminals: [
+          { address: "t1", name: "zsh", title: "", state: "live" as const },
+          {
+            address: "s1",
+            name: "scratch-shell",
+            title: "scratch",
+            state: "live" as const,
+            scratch: { root: "/repo/sigo" },
+          },
+        ],
+      },
+    ];
+    const hiddenRows = terminalPaletteRows({
+      environmentId,
+      computer: "MacBook Pro",
+      cores: withScratch,
+      entries: [
+        entry({
+          reference: { environmentId, coreId: "core-1", address: "s1" },
+          title: "Stale scratch entry",
+        }),
+      ],
+      spaceNames: new Map(),
+    });
+    expect(hiddenRows.map(({ reference }) => reference.address)).toEqual(["t1"]);
+
+    const promoted = [
+      {
+        coreId: "core-1",
+        name: "main",
+        terminals: [
+          { address: "t1", name: "zsh", title: "", state: "live" as const },
+          {
+            address: "s1",
+            name: "scratch-shell",
+            title: "scratch",
+            state: "live" as const,
+          },
+        ],
+      },
+    ];
+    const promotedRows = terminalPaletteRows({
+      environmentId,
+      computer: "MacBook Pro",
+      cores: promoted,
+      entries: [],
+      spaceNames: new Map(),
+    });
+    expect(promotedRows.map(({ reference }) => reference.address)).toEqual(["t1", "s1"]);
+  });
+});
+
+describe("Toggle Scratch command (SIGO-605)", () => {
+  test("matches Toggle Scratch when searching scratch and resolves its platform shortcut hint", () => {
+    const [label, target, condition] = SHORTCUT_ACTIONS["toggle-scratch"];
+    const ua = vi.spyOn(navigator, "userAgent", "get");
+    try {
+      ua.mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+      const macConfig = createShortcutConfiguration(false, ["toggle-scratch"], []);
+      const macBindings = macConfig.labels("toggle-scratch");
+      expect(macBindings).toEqual(["⌃`"]);
+
+      ua.mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+      const linuxConfig = createShortcutConfiguration(false, ["toggle-scratch"], []);
+      const linuxBindings = linuxConfig.labels("toggle-scratch");
+      expect(linuxBindings).toEqual(["Ctrl+`"]);
+
+      const matched = filterPaletteRows(
+        [
+          {
+            id: "toggle-scratch",
+            label,
+            bindings: macBindings,
+            searchText: ["toggle-scratch", label, target, condition, ...macBindings]
+              .join(" ")
+              .toLowerCase(),
+          },
+          {
+            id: "new-tab",
+            label: SHORTCUT_ACTIONS["new-tab"][0],
+            bindings: [],
+            searchText: "new-tab new tab",
+          },
+        ],
+        "scratch",
+      );
+      expect(matched).toHaveLength(1);
+      expect(matched[0]?.id).toBe("toggle-scratch");
+      expect(matched[0]?.label).toBe("Toggle Scratch");
+    } finally {
+      ua.mockRestore();
+    }
   });
 });
 

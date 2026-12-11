@@ -31,12 +31,13 @@ function focusedScope(element: Element | null, isTerminalInput: boolean): Scope 
   if (!document.hasFocus() || document.hidden) return "outside";
   if (
     element?.closest(
-      "[role=dialog]:not(.terminal-peek), [role=menu], [role=alertdialog], [data-terminal-search], [inert], [hidden]",
+      '[role=dialog]:not(.terminal-peek):not(.scratch-sheet):not([data-slot="file-peek"]), [role=menu], [role=alertdialog], [data-terminal-search], [inert], [hidden]',
     )
   )
     return "local";
   if (isTerminalInput) return "terminal";
-  if (element?.matches(".terminal-peek")) return "workbench";
+  if (element?.matches('.terminal-peek, .scratch-sheet, [data-slot="file-peek"]'))
+    return "workbench";
   if (
     element?.closest(
       "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]",

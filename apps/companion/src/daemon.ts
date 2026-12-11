@@ -94,6 +94,7 @@ import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store"
 import {
   AgentProjection,
   HandoffTracker,
+  ScratchTerminals,
   listTerminals,
   loadProgramResolver,
   readTerminalTail,
@@ -919,6 +920,7 @@ async function runCompanion(
     },
   });
   const reruns = new TerminalReruns(coreSessions, environmentId);
+  const scratches = new ScratchTerminals(coreSessions, environmentId);
   // Terminal data channels (SIGO-284, ADR-0028): binary WebSocket on local listener multiplexing multiple Terminals.
   const dataChannels = new TerminalDataChannels({
     terminalControl,
@@ -1228,6 +1230,7 @@ async function runCompanion(
         coreSessions,
         terminalControl,
         reruns,
+        scratches,
         layoutWatches,
         environmentId,
         repositories,

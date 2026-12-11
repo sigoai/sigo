@@ -1,5 +1,6 @@
 import {
   launchedWithChat,
+  scratchMetadataFromLabels,
   type DirectoryFreshness,
   type LocalCoreStatus,
 } from "@sigo/environment/contract";
@@ -38,15 +39,20 @@ const coreTerminalSchema = z.object({
   name: z.string().nullable().optional(),
   title: z.string().optional(),
   state: z.enum(["live", "finished"]),
+  pid: z.number().int().positive().nullish(),
   cwd: z.string().max(4096).optional(),
   argv: z.array(z.string()).optional(),
   foreground: z
-    .object({ cwd: z.string().max(4096).optional(), argv: z.array(z.string()).optional() })
+    .object({
+      pid: z.number().int().positive().nullish(),
+      cwd: z.string().max(4096).optional(),
+      argv: z.array(z.string()).optional(),
+    })
     .nullish(),
   status: z.object({ app: z.string().optional() }).nullish(),
+  labels: z.record(z.string(), z.string()).optional(),
   exit_code: z.number().int().nullish(),
   finished_ms: z.number().int().nonnegative().nullish(),
-  labels: z.record(z.string(), z.string()).optional(),
 });
 
 const coreTerminalListSchema = z.object({
@@ -63,15 +69,24 @@ function projectCoreDirectory(
   // Program resolution matches herdr-app: agent-reported app wins, then foreground process argv, then launch command.
   const terminals = listed.success
     ? listed.data.terminals?.map(
-        ({ foreground, argv, status, exit_code, finished_ms, labels, ...terminal }) => {
+        ({ pid, foreground, argv, status, labels, exit_code, finished_ms, ...terminal }) => {
           const cwd = foreground?.cwd ?? terminal.cwd;
           const running = foreground?.argv?.length ? foreground.argv : (argv ?? []);
+          const program = programOf?.(status?.app, running);
+          const scratch = scratchMetadataFromLabels(labels, {
+            state: terminal.state,
+            pid,
+            argv,
+            foreground,
+            program,
+          });
           return Object.assign(
             terminal,
             terminal.title !== undefined ? { title: shownTitle(terminal.title) } : {},
             cwd ? { cwd } : {},
-            programOf ? { program: programOf(status?.app, running) } : {},
+            program ? { program } : {},
             launchedWithChat(labels) ? { chatHook: true } : {},
+            scratch ? { scratch } : {},
             terminal.state === "finished" ? { exitCode: exit_code ?? null } : {},
             terminal.state === "finished" && finished_ms != null ? { finishedAt: finished_ms } : {},
           );
