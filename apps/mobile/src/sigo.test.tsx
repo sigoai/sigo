@@ -58,7 +58,11 @@ vi.mock("react-native", () => ({
     getInitialURL: vi.fn(async () => null),
   },
   Platform: { OS: "ios" },
-  StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
+  StyleSheet: {
+    absoluteFill: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 },
+    create: <T,>(styles: T) => styles,
+    hairlineWidth: 1,
+  },
   Text: "Text",
   View: "View",
   useWindowDimensions: () => ({ width: mocks.splitLayout.split ? 1024 : 390, height: 844 }),
@@ -71,6 +75,7 @@ vi.mock("react-native-gesture-handler", () => ({
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaProvider: "SafeAreaProvider",
   SafeAreaView: "SafeAreaView",
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 
 vi.mock("expo-notifications", () => ({
@@ -293,6 +298,14 @@ function botChat(renderer: ReturnType<typeof createRoot>) {
   return renderer.container.queryAll((el) => el.type === "MockBotChatScreen")[0];
 }
 
+function screenStacks(renderer: ReturnType<typeof createRoot>) {
+  return renderer.container.queryAll((el) => el.type === "ScreenStack");
+}
+
+function screenStackItems(renderer: ReturnType<typeof createRoot>) {
+  return renderer.container.queryAll((el) => el.type === "ScreenStackItem");
+}
+
 function dispatchBack(): boolean {
   let handled = false;
   act(() => {
@@ -490,9 +503,11 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => renderer.unmount());
   });
 
-  it("preserves active terminal and bot selection across narrow <-> iPad split breakpoint changes", () => {
+  it("preserves active terminal, draft, and bot selection across narrow <-> iPad split breakpoint changes", () => {
     const { renderer, rerender } = renderShell();
     const ref = { environmentId: "env-1", coreId: "core-1", address: "t-split" };
+    const link = terminalLink(SERVICE, "env-1", ref);
+    const target = terminalDraftTargetFromLink(link);
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
         ref,
@@ -500,25 +515,165 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
         "Split Term",
       ),
     );
+    terminalDrafts.set(target, "terminal", "keep across resize");
+    expect(screenStacks(renderer)).toHaveLength(1);
     expect(terminalObserver(renderer)?.props.tablet).toBe(false);
-    expect(mocks.observerMounts).toBe(1);
 
-    // Resize to iPad split: same Terminal stays mounted without remounting, tablet=true, selected highlighted.
+    // Resize to iPad split: switches to side-by-side SplitShell without ScreenStack, keeps terminal + draft + selection.
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
+    expect(screenStacks(renderer)).toHaveLength(0);
     expect(terminalObserver(renderer)?.props.tablet).toBe(true);
     expect(accountHome(renderer).props.selected).toEqual(ref);
-    expect(mocks.observerMounts).toBe(1);
-    expect(mocks.observerUnmounts).toBe(0);
+    expect(terminalDrafts.get(target, "terminal")).toBe("keep across resize");
     expect(findAllText(renderer).join(" ")).not.toContain("Back to terminal");
 
-    // Resize back to narrow: same Terminal stays active and phone back button returns.
+    // Resize back to narrow: restores native ScreenStack with the same active terminal and draft intact.
     mocks.splitLayout = { split: false };
     rerender();
+    expect(screenStacks(renderer)).toHaveLength(1);
+    expect(screenStackItems(renderer)).toHaveLength(2);
     expect(terminalObserver(renderer)?.props.tablet).toBe(false);
-    expect(mocks.observerMounts).toBe(1);
-    expect(mocks.observerUnmounts).toBe(0);
+    expect(terminalObserver(renderer)?.props.title).toBe("Split Term");
+    expect(terminalDrafts.get(target, "terminal")).toBe("keep across resize");
     expect(findAllText(renderer).join(" ")).not.toContain("Back to terminal");
+    act(() => renderer.unmount());
+  });
+});
+
+describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () => {
+  it("renders narrow stack items inside native ScreenStack with hidden native headers and left-edge-only swipe-back", () => {
+    const { renderer } = renderShell();
+    expect(screenStacks(renderer)).toHaveLength(1);
+    expect(screenStackItems(renderer)).toHaveLength(1);
+
+    const rootItem = screenStackItems(renderer)[0]!;
+    expect(rootItem.props.screenId).toBe("root");
+    expect(rootItem.props.activityState).toBe(2);
+    expect(rootItem.props.headerConfig).toEqual({ hidden: true });
+    expect(rootItem.props.gestureEnabled).toBe(false);
+    expect(rootItem.props.fullScreenSwipeEnabled).toBe(false);
+
+    // Push Bot, then Terminal on top of Bot: 3 native ScreenStackItems mounted simultaneously.
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
+    act(() =>
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+        { environmentId: "env-1", botId: "bot-1" },
+        "MacBook",
+        true,
+      ),
+    );
+    expect(screenStackItems(renderer)).toHaveLength(2);
+
+    const ref = { environmentId: "env-1", coreId: "core-1", address: "t-wide" };
+    act(() =>
+      (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Wide Term"),
+    );
+    const items = screenStackItems(renderer);
+    expect(items).toHaveLength(3);
+
+    const botItem = items[1]!;
+    const terminalItem = items[2]!;
+    for (const detailItem of [botItem, terminalItem]) {
+      expect(detailItem.props.activityState).toBe(2);
+      expect(detailItem.props.stackPresentation).toBe("push");
+      expect(detailItem.props.stackAnimation).toBe("default");
+      expect(detailItem.props.headerConfig).toEqual({ hidden: true });
+      expect(detailItem.props.gestureEnabled).toBe(true);
+      // Explicitly false so iOS 26+ does not steal horizontal wide-terminal panning.
+      expect(detailItem.props.fullScreenSwipeEnabled).toBe(false);
+      expect(detailItem.props.hideKeyboardOnSwipe).toBe(true);
+    }
+
+    // Underlying Bot screen must stay visibly laid out inside its ScreenStackItem (no display: "none")
+    // so interactive swipe-back reveals it underneath the sliding Terminal.
+    const hiddenViews = botItem.queryAll(
+      (el) =>
+        el.type === "View" &&
+        (el.props.style as { display?: string } | undefined)?.display === "none",
+    );
+    expect(hiddenViews).toHaveLength(0);
+
+    act(() => renderer.unmount());
+  });
+
+  it("commits Pop on native onDismissed, preserves draft on unmount, and ignores duplicate dismiss events", () => {
+    const { renderer } = renderShell();
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
+    act(() =>
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+        { environmentId: "env-1", botId: "bot-1" },
+        "MacBook",
+        true,
+      ),
+    );
+    const ref = { environmentId: "env-1", coreId: "core-1", address: "t-swipe" };
+    const link = terminalLink(SERVICE, "env-1", ref);
+    const target = terminalDraftTargetFromLink(link);
+    act(() =>
+      (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Swipe Term"),
+    );
+    terminalDrafts.set(target, "terminal", "unsent swipe draft");
+
+    const terminalItem = screenStackItems(renderer)[2]!;
+    const dismissTerminal = terminalItem.props.onDismissed as () => void;
+    expect(typeof dismissTerminal).toBe("function");
+
+    // Native left-edge swipe completes -> onDismissed unmounts Terminal and reveals Bot without remounting Bot.
+    act(() => dismissTerminal());
+    expect(screenStackItems(renderer)).toHaveLength(2);
+    expect(terminalObserver(renderer)).toBeUndefined();
+    expect(mocks.observerUnmounts).toBe(1);
+    expect(botChat(renderer)?.props.active).toBe(true);
+    expect(mocks.botMounts).toBe(1);
+    expect(mocks.botUnmounts).toBe(0);
+    expect(terminalDrafts.get(target, "terminal")).toBe("unsent swipe draft");
+
+    // Duplicate onDismissed for the already-popped terminal key must NOT double-pop the Bot screen underneath.
+    act(() => dismissTerminal());
+    expect(screenStackItems(renderer)).toHaveLength(2);
+    expect(botChat(renderer)).toBeDefined();
+
+    // Now JS back button pops Bot, and a subsequent late native onDismissed for Bot is also a safe no-op.
+    const botItem = screenStackItems(renderer)[1]!;
+    const dismissBot = botItem.props.onDismissed as () => void;
+    act(() => (botChat(renderer)?.props.onBack as () => void)());
+    expect(screenStackItems(renderer)).toHaveLength(1);
+    expect(botChat(renderer)).toBeUndefined();
+    expect(mocks.botUnmounts).toBe(1);
+    act(() => dismissBot());
+    expect(screenStackItems(renderer)).toHaveLength(1);
+    expect(accountHome(renderer).props.tab).toBe("bots");
+    act(() => renderer.unmount());
+  });
+
+  it("preserves active Bot conversation across narrow <-> iPad split breakpoint transitions without ScreenStack on iPad", () => {
+    const { renderer, rerender } = renderShell();
+    const botRef = { environmentId: "env-1", botId: "bot-42" };
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
+    act(() =>
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+        botRef,
+        "MacBook",
+        true,
+      ),
+    );
+    expect(screenStacks(renderer)).toHaveLength(1);
+    expect(botChat(renderer)?.props.tablet).toBe(false);
+
+    mocks.splitLayout = { split: true, sidebarWidth: 340 };
+    rerender();
+    expect(screenStacks(renderer)).toHaveLength(0);
+    expect(botChat(renderer)?.props.tablet).toBe(true);
+    expect(botChat(renderer)?.props.botId).toBe("bot-42");
+    expect(accountHome(renderer).props.selectedBot).toEqual(botRef);
+
+    mocks.splitLayout = { split: false };
+    rerender();
+    expect(screenStacks(renderer)).toHaveLength(1);
+    expect(screenStackItems(renderer)).toHaveLength(2);
+    expect(botChat(renderer)?.props.tablet).toBe(false);
+    expect(botChat(renderer)?.props.botId).toBe("bot-42");
     act(() => renderer.unmount());
   });
 });
