@@ -58,7 +58,7 @@ describe("diagnostic log merging and shell formatting (Spec A2 / Standards H3)",
       [3_000, "local_core"],
     ]);
     expect(formatCoreLogSummary(merged[1]!)).toBe("Terminal Host disconnected · Retry #1");
-    expect(formatCoreLogSummary(merged[2]!)).toBe("Companion exited · Retry #1");
+    expect(formatCoreLogSummary(merged[2]!)).toBe("Computer service stopped · Retry #1");
     expect(formatCoreLogSummary(merged[3]!)).toBe("/tmp/core/default.sock · Timed out · Retry #2");
   });
 });
