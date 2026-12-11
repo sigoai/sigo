@@ -5,6 +5,8 @@ import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
+import { PageHeaderSlotProvider } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import { terminalDrafts } from "./terminal-drafts.ts";
 
@@ -116,6 +118,33 @@ function screen() {
     />,
   );
 }
+
+test("declares the Terminal native bar description to the stack host while mounted (SIGO-661)", async () => {
+  const published: (PageHeader | undefined)[] = [];
+  const header: PageHeader = {
+    title: "claude",
+    contentBehindBar: false,
+    titleView: "Chat · sigo · MacBook",
+  };
+  const renderer = await render(
+    <PageHeaderSlotProvider value={(next) => published.push(next)}>
+      <TerminalChat
+        environment={{} as EnvironmentConnection}
+        reference={reference}
+        draftTarget={defaultDraftTarget}
+        active
+        header={null}
+        pageHeader={header}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />
+    </PageHeaderSlotProvider>,
+  );
+  expect(published.at(-1)).toBe(header);
+  await act(async () => renderer.unmount());
+  // Unmounting (switching to the terminal view or popping) hands the bar back to the host's fallback.
+  expect(published.at(-1)).toBeUndefined();
+});
 
 test("agent-reported Claude Code has a Chat source, Codex only with Sigo's Chat hook", () => {
   expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true }, false)).toBe(true);

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
+import type { PageHeader } from "../page-header/page-header.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import {
   EmptyState,
@@ -15,6 +16,8 @@ import {
 // More menu, and "another device recently typed" notice. For an agent terminal with Chat, the title is the view switch (decision 0095):
 // the subtitle starts with the current view and a chevron, and tapping it opens a Terminal / Chat menu. Pane indicators are omitted.
 // Phone header is centered; iPad right pane is left-aligned with no back button (left sidebar remains visible).
+// Phone (SIGO-661, design decision 0125): the bar is native; `terminalPageHeader` describes it and only the title view
+// (`TerminalHeaderTitle`) is drawn by JS. `TerminalDetailHeader` remains for the iPad right pane (SIGO-663).
 
 // oxlint-disable-next-line sigo/derive-from-schema -- Viewport layout mode is a split-breakpoint concept, unrelated to Access DeviceKind.
 export type TerminalDetailLayout = "phone" | "tablet";
@@ -73,20 +76,23 @@ function BackButton({
   );
 }
 
-export function TerminalDetailHeader({
+type TerminalViewSwitch = NonNullable<TerminalDetailHeaderProps["view"]>;
+
+/** Title + place subtitle; for a terminal with Chat it is the Terminal / Chat view switch (decision 0095). */
+export function TerminalHeaderTitle({
   layout,
   title,
   subtitle,
-  onBack,
-  backLabel,
-  trailing,
-  notice,
   view,
-}: TerminalDetailHeaderProps) {
+}: {
+  readonly layout: TerminalDetailLayout;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly view?: TerminalViewSwitch | undefined;
+}) {
   const colors = useThemeColors();
-  const phone = layout === "phone";
   const titles = (
-    <View style={phone ? styles.centeredTitles : styles.startTitles}>
+    <View style={layout === "phone" ? styles.centeredTitles : styles.startTitles}>
       <Text
         accessibilityRole="header"
         numberOfLines={1}
@@ -105,26 +111,72 @@ export function TerminalDetailHeader({
       </View>
     </View>
   );
+  if (!view) return titles;
+  return (
+    <View style={styles.menu}>
+      <Menu
+        title="View"
+        options={VIEW_OPTIONS}
+        value={view.current}
+        onSelect={view.onSelect}
+        testID="terminal-view-menu"
+        accessibilityLabel={`${title}, ${VIEW_LABEL[view.current]} view. Switch view`}
+      >
+        {titles}
+      </Menu>
+    </View>
+  );
+}
+
+/**
+ * Phone Terminal native bar (IOSTerminal): standard title, system back button, title + place subtitle (and view
+ * switch) as the title view, content laid out below the bar so the PTY grid is measured once. Declared by the shell
+ * for the first frame and refined by the terminal screens (observer adds `More`).
+ */
+export function terminalPageHeader({
+  title,
+  subtitle,
+  view,
+  hidden = false,
+  right,
+}: {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly view?: TerminalViewSwitch | undefined;
+  /** Landscape with the keyboard up: the bar hides so the terminal keeps its rows. */
+  readonly hidden?: boolean;
+  readonly right?: PageHeader["right"];
+}): PageHeader {
+  return {
+    title,
+    contentBehindBar: false,
+    titleView: (
+      <View style={styles.barTitle}>
+        <TerminalHeaderTitle layout="phone" title={title} subtitle={subtitle} view={view} />
+      </View>
+    ),
+    ...(hidden && { hidden: true }),
+    ...(right !== undefined && right.length > 0 && { right }),
+  };
+}
+
+export function TerminalDetailHeader({
+  layout,
+  title,
+  subtitle,
+  onBack,
+  backLabel,
+  trailing,
+  notice,
+  view,
+}: TerminalDetailHeaderProps) {
+  const colors = useThemeColors();
+  const phone = layout === "phone";
   return (
     <View style={{ backgroundColor: colors.surfaceTerminal }} testID="terminal-detail-header">
       <View style={phone ? styles.phoneRow : styles.tabletRow}>
         {phone ? onBack && <BackButton onPress={onBack} label={backLabel} /> : null}
-        {view ? (
-          <View style={styles.menu}>
-            <Menu
-              title="View"
-              options={VIEW_OPTIONS}
-              value={view.current}
-              onSelect={view.onSelect}
-              testID="terminal-view-menu"
-              accessibilityLabel={`${title}, ${VIEW_LABEL[view.current]} view. Switch view`}
-            >
-              {titles}
-            </Menu>
-          </View>
-        ) : (
-          titles
-        )}
+        <TerminalHeaderTitle layout={layout} title={title} subtitle={subtitle} view={view} />
         <View style={phone ? styles.trailing : undefined}>{trailing}</View>
       </View>
       {notice !== undefined && (
@@ -173,6 +225,8 @@ const styles = StyleSheet.create({
   },
   subtitle: { flexDirection: "row", alignItems: "center", gap: 3, maxWidth: "100%" },
   menu: { flex: 1, minWidth: 0 },
+  // Native title views size to their content; cap the width so long titles truncate between the bar items.
+  barTitle: { maxWidth: 240 },
   startTitles: { flex: 1, minWidth: 0, alignItems: "flex-start" },
   trailing: { minWidth: 44, alignItems: "flex-end" },
   centeredNotice: { alignItems: "center", paddingBottom: 8, paddingHorizontal: 16 },

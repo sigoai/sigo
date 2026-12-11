@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
 import { useNativeHeaderConfig } from "./page-header/native-header-config.tsx";
+import { PageHeaderSlotProvider, usePageHeaderSlot } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 
@@ -17,7 +18,10 @@ import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 export interface MobileStackEntry {
   readonly key: string;
   readonly content: ReactNode;
-  /** Native bar for this pushed page; omit to keep the bar hidden (page draws its own header). */
+  /**
+   * First-frame native bar for this pushed page; omit to keep the bar hidden (page draws its own header). The page
+   * can refine it once mounted through `usePageHeader` / `PageHeaderDeclaration` (`page-header-slot.tsx`).
+   */
   readonly header?: PageHeader | undefined;
 }
 
@@ -105,10 +109,15 @@ function DetailItem({
   };
   readonly onDismiss: (key: string) => void;
 }) {
-  const headerConfig = useNativeHeaderConfig(screen.header);
+  const slot = usePageHeaderSlot(screen.header);
+  const headerConfig = useNativeHeaderConfig(slot.header);
+  const barVisible = slot.header !== undefined && slot.header.hidden !== true;
+  const contentBelowBar = barVisible && slot.header?.contentBehindBar === false;
+  // Content laid out below an opaque bar sits `headerHeight` down the screen, but KeyboardAvoidingView measures its
+  // frame relative to its parent, so it needs the bar height as offset to avoid the keyboard fully.
+  const [headerHeight, setHeaderHeight] = useState(0);
   // With a visible native bar the header (and the library SafeAreaView on iOS 26+) owns the top inset.
-  const contentInsetStyle =
-    screen.header === undefined ? insetStyle : { ...insetStyle, paddingTop: 0 };
+  const contentInsetStyle = barVisible ? { ...insetStyle, paddingTop: 0 } : insetStyle;
   return (
     <ScreenStackItem
       screenId={screen.key}
@@ -123,11 +132,16 @@ function DetailItem({
       // to true and would otherwise compete with horizontal panning in wide terminals.
       fullScreenSwipeEnabled={false}
       hideKeyboardOnSwipe
+      onHeaderHeightChange={(event) => setHeaderHeight(event.nativeEvent.headerHeight)}
       onDismissed={() => onDismiss(screen.key)}
     >
       <View style={[styles.fill, canvasStyle, contentInsetStyle]}>
-        <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-          {screen.content}
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={styles.fill}
+          keyboardVerticalOffset={contentBelowBar ? headerHeight : 0}
+        >
+          <PageHeaderSlotProvider value={slot.publish}>{screen.content}</PageHeaderSlotProvider>
         </KeyboardAvoidingView>
       </View>
     </ScreenStackItem>

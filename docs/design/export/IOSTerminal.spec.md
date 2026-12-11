@@ -31,8 +31,8 @@ Manifest records (`docs/design/manifest.json`):
 | prompt=jump / unavailable, pinch=false, scroll=top | ios | not-started | 0 |
 | interrupted=resume / shellOnly, pinch=false, scroll=top | ios | not-started | 0 |
 | pinch=true, scroll=top | ios | partial | 1 |
-| mode=observe / control, scroll=scrolled | ios | not-started | 0 |
-| mode=observe, scroll=scrolled | android | not-started | 0 |
+| mode=observe / control, scroll=scrolled | ios | partial | 0 |
+| mode=observe, scroll=scrolled | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 

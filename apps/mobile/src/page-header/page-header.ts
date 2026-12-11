@@ -86,6 +86,26 @@ export interface PageHeader {
    * (measured layouts such as the terminal viewport that must not resize under the bar).
    */
   readonly contentBehindBar?: boolean;
+  /**
+   * Temporarily hides the bar while keeping `title` as the next page's back title (e.g. Terminal in landscape with
+   * the keyboard up). Only toggle it on pushed pages: in modal stacks a visibility change remounts the content.
+   */
+  readonly hidden?: boolean;
   /** Android: content is scrolled past the top, so the top app bar shows its elevated state. See `usePageScrolled`. */
   readonly scrolled?: boolean;
+}
+
+/**
+ * Leading back item for a modal hosting a single-item `PageStack` (Queue, Bot decision; orchestrator decision 2):
+ * the stack has no previous page, so the system back button cannot appear. Shows a chevron plus the source root
+ * title (`Inbox` / `Bots`) and keeps the screen-reader label `Back`.
+ */
+export function modalBackItem(sourceTitle: string, onPress: () => void): PageHeaderButton {
+  return {
+    kind: "button",
+    icon: "chevron-back",
+    title: sourceTitle,
+    accessibilityLabel: "Back",
+    onPress,
+  };
 }

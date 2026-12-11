@@ -10,8 +10,7 @@ import {
 } from "@sigo/bots/contract";
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import {
   LivePreviewModal,
@@ -20,13 +19,14 @@ import {
   type ActiveLivePreviewGrant,
 } from "../bots/live-preview-sheet.tsx";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
+import { modalBackItem, type PageHeader } from "../page-header/page-header.ts";
+import { PageStack } from "../page-header/page-stack.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import {
   BotAvatar,
   BotDecisionCard,
   Button,
   Callout,
-  GlassIconButton,
   Icon,
   RequestCard,
   InitialTile,
@@ -177,273 +177,279 @@ export function MobileQueueScreen({
     }
   }
 
+  const progress =
+    totalCount > 0 ? (
+      <View
+        testID="queue-progress"
+        accessibilityRole="progressbar"
+        accessibilityLabel="Triage progress"
+        className="flex-row items-center gap-1"
+      >
+        {[...Array(totalCount).keys()].map((slot) => (
+          <View
+            key={slot}
+            style={[
+              styles.dot,
+              {
+                width: slot === handledCount && !isDone ? 18 : 6,
+                backgroundColor:
+                  isDone || slot < handledCount
+                    ? colors.statusDone
+                    : slot === handledCount
+                      ? colors.statusAttention
+                      : colors.fillStrong,
+              },
+            ]}
+          />
+        ))}
+      </View>
+    ) : null;
+
+  // Native pinned bar (IOSQueue, design decision 0125): the queue stays a full-screen Modal (orchestrator
+  // decision 2) hosting a single-item native stack, so `Exit one by one` becomes the leading `‹ Inbox` back item.
+  const header: PageHeader = {
+    title: "One by one",
+    left: [modalBackItem("Inbox", onClose)],
+    ...(!isDone &&
+      orderedRemaining.length > 1 && {
+        right: [
+          {
+            kind: "button",
+            title: "Skip",
+            accessibilityLabel: "Skip",
+            testID: "queue-skip-button",
+            onPress: skipCurrent,
+          },
+        ],
+      }),
+    titleView: (
+      <View className="items-center gap-1">
+        <Text accessibilityRole="header" className="text-body font-semibold text-fg">
+          One by one
+        </Text>
+        {progress}
+      </View>
+    ),
+  };
+
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <SafeAreaView className="flex-1 bg-surface-grouped" testID="mobile-queue-screen">
-        {/* Header matching IOSQueue */}
-        <View
-          style={[styles.header, { borderBottomColor: colors.lineHair }]}
-          className="flex-row items-center gap-2 px-4 py-2.5"
-        >
-          <GlassIconButton
-            name="close"
-            accessibilityLabel="Exit one by one"
-            testID="queue-exit-button"
-            onPress={onClose}
-          />
-          <View className="flex-1 items-center gap-1">
-            <Text className="text-body font-semibold text-fg">One by one</Text>
-            {totalCount > 0 && (
-              <View
-                testID="queue-progress"
-                accessibilityRole="progressbar"
-                accessibilityLabel="Triage progress"
-                className="flex-row items-center gap-1"
-              >
-                {[...Array(totalCount).keys()].map((slot) => (
-                  <View
-                    key={slot}
-                    style={[
-                      styles.dot,
-                      {
-                        width: slot === handledCount && !isDone ? 18 : 6,
-                        backgroundColor:
-                          isDone || slot < handledCount
-                            ? colors.statusDone
-                            : slot === handledCount
-                              ? colors.statusAttention
-                              : colors.fillStrong,
-                      },
-                    ]}
-                  />
-                ))}
-              </View>
-            )}
-          </View>
-          {!isDone && orderedRemaining.length > 1 ? (
-            <Pressable
-              testID="queue-skip-button"
-              accessibilityRole="button"
-              onPress={skipCurrent}
-              className="min-h-[44px] justify-center px-2"
+      <PageStack header={header}>
+        <View className="flex-1 bg-surface-grouped" testID="mobile-queue-screen">
+          {isDone ? (
+            <View
+              testID="queue-done-panel"
+              className="flex-1 items-center justify-center gap-3 px-6"
             >
-              <Text className="text-body font-medium text-accent">Skip</Text>
-            </Pressable>
-          ) : (
-            <View className="w-[44px]" />
-          )}
-        </View>
-
-        {isDone ? (
-          <View testID="queue-done-panel" className="flex-1 items-center justify-center gap-3 px-6">
-            <View className="h-14 w-14 items-center justify-center rounded-full bg-status-done-dim">
-              <Icon accessible={false} name="checkmark" size={26} color={colors.statusDone} />
-            </View>
-            <Text className="text-title-lg font-semibold text-fg">All done</Text>
-            <Text className="text-center text-body text-fg-muted">
-              {`Replied to ${handledCount} ${handledCount === 1 ? "request" : "requests"}; agents have resumed.`}
-            </Text>
-            <View className="mt-2">
-              <Button variant="primary" testID="queue-back-inbox" onPress={onClose}>
-                Back to Inbox
-              </Button>
-            </View>
-          </View>
-        ) : (
-          <ScrollView contentContainerClassName="gap-3 p-4 pb-10">
-            {notice !== null && (
-              <Callout tone="warning" alert testID="queue-notice">
-                {notice}
-              </Callout>
-            )}
-
-            {current.kind === "bot_task" && current.entry.pendingCard ? (
-              <View className="gap-2.5" testID={`queue-bot-item-${current.entry.taskId}`}>
-                <View className="flex-row items-center gap-2 px-1">
-                  <BotAvatar
-                    seed={current.entry.botAvatar.seed}
-                    tone={current.entry.botAvatar.tone}
-                    size="sm"
-                  />
-                  <Text className="text-body font-semibold text-fg">{current.entry.botName}</Text>
-                  <Text className="font-mono text-caption text-fg-subtle">
-                    {`#${current.entry.taskNumber}`}
-                  </Text>
-                </View>
-                <BotDecisionCard
-                  card={current.entry.pendingCard}
-                  currentDeviceLabel={mobileDeviceLabel().name}
-                  timeLabel={`waiting ${formatBotRelativeTime(current.entry.since, now)}`}
-                  pending={busy}
-                  onAnswer={(answer) => void handleAnswerBot(current, answer)}
-                  {...(onReplyBotCard && {
-                    onReply: (text) => void onReplyBotCard(current.entry, text),
-                  })}
-                  {...(current.entry.terminalRef && {
-                    onOpenTerminal: () => {
-                      onClose();
-                      onOpenTerminal(current.entry.terminalRef!, current.entry.title);
-                    },
-                  })}
-                  {...(current.entry.pendingCard.kind === "delivery" &&
-                    current.entry.pendingCard.payload.proofId &&
-                    onOpenBotPreview && {
-                      onOpenPreview: () => {
-                        const proofId =
-                          current.entry.pendingCard?.kind === "delivery"
-                            ? current.entry.pendingCard.payload.proofId
-                            : undefined;
-                        if (!proofId) return;
-                        void onOpenBotPreview(current.entry, proofId, false).then((res) => {
-                          if (res.ok) {
-                            setActivePreview({
-                              environmentId: current.entry.environmentId,
-                              grant: res,
-                            });
-                          } else setNotice(res.note ?? "Live preview is not ready.");
-                        });
-                      },
-                      onWakePreview: () => {
-                        const proofId =
-                          current.entry.pendingCard?.kind === "delivery"
-                            ? current.entry.pendingCard.payload.proofId
-                            : undefined;
-                        if (!proofId) return;
-                        void onOpenBotPreview(current.entry, proofId, true).then((res) => {
-                          if (res.ok) {
-                            setActivePreview({
-                              environmentId: current.entry.environmentId,
-                              grant: res,
-                            });
-                          } else setNotice(res.note ?? "Live preview is not ready.");
-                        });
-                      },
-                    })}
-                  {...(current.entry.pendingCard.kind === "delivery" &&
-                    current.entry.pendingCard.payload.proofId &&
-                    onFetchBotDiff && {
-                      onOpenFileDiff: (filePath) => {
-                        const proofId =
-                          current.entry.pendingCard?.kind === "delivery"
-                            ? current.entry.pendingCard.payload.proofId
-                            : undefined;
-                        if (!proofId) return;
-                        setDiffState({
-                          visible: true,
-                          loading: true,
-                          ...(filePath !== undefined && { initialFilePath: filePath }),
-                        });
-                        void onFetchBotDiff(current.entry, proofId, filePath)
-                          .then((data) =>
-                            setDiffState({
-                              visible: true,
-                              loading: false,
-                              data,
-                              ...(filePath !== undefined && { initialFilePath: filePath }),
-                            }),
-                          )
-                          .catch(() =>
-                            setDiffState({
-                              visible: true,
-                              loading: false,
-                              error: "Could not load diff.",
-                            }),
-                          );
-                      },
-                    })}
-                  {...(current.entry.pendingCard.kind === "delivery" &&
-                    current.entry.pendingCard.payload.media &&
-                    current.entry.pendingCard.payload.media.length > 0 && {
-                      onOpenMedia: (mediaId) => {
-                        const card = current.entry.pendingCard;
-                        if (card?.kind === "delivery" && card.payload.media) {
-                          setMediaState({
-                            title: card.payload.title,
-                            media: card.payload.media,
-                            initialMediaId: mediaId,
-                          });
-                        }
-                      },
-                    })}
-                />
+              <View className="h-14 w-14 items-center justify-center rounded-full bg-status-done-dim">
+                <Icon accessible={false} name="checkmark" size={26} color={colors.statusDone} />
               </View>
-            ) : current.kind === "terminal" ? (
-              <View
-                testID={`queue-terminal-item-${current.entry.reference.address}`}
-                className="gap-3 rounded-card border border-line-hair bg-surface-card p-4"
-              >
-                <View className="flex-row items-center gap-2.5">
-                  <InitialTile
-                    letter={tileLetter(current.entry)}
-                    tone={initialTileTone(tileName(current.entry))}
-                  />
-                  <View className="min-w-0 flex-1">
-                    <Text numberOfLines={1} className="text-title font-semibold text-fg">
-                      {current.entry.title}
-                    </Text>
-                    <Text numberOfLines={1} className="text-caption text-fg-subtle">
-                      {current.entry.agent ?? "terminal"}
+              <Text className="text-title-lg font-semibold text-fg">All done</Text>
+              <Text className="text-center text-body text-fg-muted">
+                {`Replied to ${handledCount} ${handledCount === 1 ? "request" : "requests"}; agents have resumed.`}
+              </Text>
+              <View className="mt-2">
+                <Button variant="primary" testID="queue-back-inbox" onPress={onClose}>
+                  Back to Inbox
+                </Button>
+              </View>
+            </View>
+          ) : (
+            <ScrollView
+              contentInsetAdjustmentBehavior="automatic"
+              contentContainerClassName="gap-3 p-4 pb-10"
+            >
+              {notice !== null && (
+                <Callout tone="warning" alert testID="queue-notice">
+                  {notice}
+                </Callout>
+              )}
+
+              {current.kind === "bot_task" && current.entry.pendingCard ? (
+                <View className="gap-2.5" testID={`queue-bot-item-${current.entry.taskId}`}>
+                  <View className="flex-row items-center gap-2 px-1">
+                    <BotAvatar
+                      seed={current.entry.botAvatar.seed}
+                      tone={current.entry.botAvatar.tone}
+                      size="sm"
+                    />
+                    <Text className="text-body font-semibold text-fg">{current.entry.botName}</Text>
+                    <Text className="font-mono text-caption text-fg-subtle">
+                      {`#${current.entry.taskNumber}`}
                     </Text>
                   </View>
+                  <BotDecisionCard
+                    card={current.entry.pendingCard}
+                    currentDeviceLabel={mobileDeviceLabel().name}
+                    timeLabel={`waiting ${formatBotRelativeTime(current.entry.since, now)}`}
+                    pending={busy}
+                    onAnswer={(answer) => void handleAnswerBot(current, answer)}
+                    {...(onReplyBotCard && {
+                      onReply: (text) => void onReplyBotCard(current.entry, text),
+                    })}
+                    {...(current.entry.terminalRef && {
+                      onOpenTerminal: () => {
+                        onClose();
+                        onOpenTerminal(current.entry.terminalRef!, current.entry.title);
+                      },
+                    })}
+                    {...(current.entry.pendingCard.kind === "delivery" &&
+                      current.entry.pendingCard.payload.proofId &&
+                      onOpenBotPreview && {
+                        onOpenPreview: () => {
+                          const proofId =
+                            current.entry.pendingCard?.kind === "delivery"
+                              ? current.entry.pendingCard.payload.proofId
+                              : undefined;
+                          if (!proofId) return;
+                          void onOpenBotPreview(current.entry, proofId, false).then((res) => {
+                            if (res.ok) {
+                              setActivePreview({
+                                environmentId: current.entry.environmentId,
+                                grant: res,
+                              });
+                            } else setNotice(res.note ?? "Live preview is not ready.");
+                          });
+                        },
+                        onWakePreview: () => {
+                          const proofId =
+                            current.entry.pendingCard?.kind === "delivery"
+                              ? current.entry.pendingCard.payload.proofId
+                              : undefined;
+                          if (!proofId) return;
+                          void onOpenBotPreview(current.entry, proofId, true).then((res) => {
+                            if (res.ok) {
+                              setActivePreview({
+                                environmentId: current.entry.environmentId,
+                                grant: res,
+                              });
+                            } else setNotice(res.note ?? "Live preview is not ready.");
+                          });
+                        },
+                      })}
+                    {...(current.entry.pendingCard.kind === "delivery" &&
+                      current.entry.pendingCard.payload.proofId &&
+                      onFetchBotDiff && {
+                        onOpenFileDiff: (filePath) => {
+                          const proofId =
+                            current.entry.pendingCard?.kind === "delivery"
+                              ? current.entry.pendingCard.payload.proofId
+                              : undefined;
+                          if (!proofId) return;
+                          setDiffState({
+                            visible: true,
+                            loading: true,
+                            ...(filePath !== undefined && { initialFilePath: filePath }),
+                          });
+                          void onFetchBotDiff(current.entry, proofId, filePath)
+                            .then((data) =>
+                              setDiffState({
+                                visible: true,
+                                loading: false,
+                                data,
+                                ...(filePath !== undefined && { initialFilePath: filePath }),
+                              }),
+                            )
+                            .catch(() =>
+                              setDiffState({
+                                visible: true,
+                                loading: false,
+                                error: "Could not load diff.",
+                              }),
+                            );
+                        },
+                      })}
+                    {...(current.entry.pendingCard.kind === "delivery" &&
+                      current.entry.pendingCard.payload.media &&
+                      current.entry.pendingCard.payload.media.length > 0 && {
+                        onOpenMedia: (mediaId) => {
+                          const card = current.entry.pendingCard;
+                          if (card?.kind === "delivery" && card.payload.media) {
+                            setMediaState({
+                              title: card.payload.title,
+                              media: card.payload.media,
+                              initialMediaId: mediaId,
+                            });
+                          }
+                        },
+                      })}
+                  />
                 </View>
-                <RequestCard
-                  waitedSince={current.entry.since}
-                  now={now}
-                  question={current.entry.message ?? "Waiting for your reply"}
-                  others={Math.max(0, orderedRemaining.length - 1)}
-                  onKey={(key) => {
-                    if (!onTerminalKey) {
+              ) : current.kind === "terminal" ? (
+                <View
+                  testID={`queue-terminal-item-${current.entry.reference.address}`}
+                  className="gap-3 rounded-card border border-line-hair bg-surface-card p-4"
+                >
+                  <View className="flex-row items-center gap-2.5">
+                    <InitialTile
+                      letter={tileLetter(current.entry)}
+                      tone={initialTileTone(tileName(current.entry))}
+                    />
+                    <View className="min-w-0 flex-1">
+                      <Text numberOfLines={1} className="text-title font-semibold text-fg">
+                        {current.entry.title}
+                      </Text>
+                      <Text numberOfLines={1} className="text-caption text-fg-subtle">
+                        {current.entry.agent ?? "terminal"}
+                      </Text>
+                    </View>
+                  </View>
+                  <RequestCard
+                    waitedSince={current.entry.since}
+                    now={now}
+                    question={current.entry.message ?? "Waiting for your reply"}
+                    others={Math.max(0, orderedRemaining.length - 1)}
+                    onKey={(key) => {
+                      if (!onTerminalKey) {
+                        onClose();
+                        onOpenTerminal(current.entry.reference, current.entry.title);
+                        return;
+                      }
+                      void onTerminalKey(current.entry, key).then(() => markHandled(current.id));
+                    }}
+                    onTerminal={() => {
                       onClose();
                       onOpenTerminal(current.entry.reference, current.entry.title);
-                      return;
-                    }
-                    void onTerminalKey(current.entry, key).then(() => markHandled(current.id));
-                  }}
-                  onTerminal={() => {
-                    onClose();
-                    onOpenTerminal(current.entry.reference, current.entry.title);
-                  }}
-                  onInbox={onClose}
-                />
-              </View>
-            ) : null}
+                    }}
+                    onInbox={onClose}
+                  />
+                </View>
+              ) : null}
 
-            <Text className="pt-2 text-center text-caption text-fg-subtle">
-              Advances to the next after reply · swipe left or right just skips
-            </Text>
-          </ScrollView>
-        )}
+              <Text className="pt-2 text-center text-caption text-fg-subtle">
+                Advances to the next after reply · swipe left or right just skips
+              </Text>
+            </ScrollView>
+          )}
 
-        <LivePreviewModal
-          service={service}
-          environmentId={activePreview?.environmentId}
-          grant={activePreview?.grant}
-          onClose={() => setActivePreview(undefined)}
-        />
-        <ProofDiffModal
-          visible={diffState.visible}
-          loading={diffState.loading}
-          data={diffState.data}
-          initialFilePath={diffState.initialFilePath}
-          error={diffState.error}
-          onClose={() => setDiffState({ visible: false, loading: false })}
-        />
-        <ProofMediaModal
-          visible={mediaState !== undefined}
-          title={mediaState?.title ?? ""}
-          media={mediaState?.media ?? []}
-          initialMediaId={mediaState?.initialMediaId}
-          onClose={() => setMediaState(undefined)}
-        />
-      </SafeAreaView>
+          <LivePreviewModal
+            service={service}
+            environmentId={activePreview?.environmentId}
+            grant={activePreview?.grant}
+            onClose={() => setActivePreview(undefined)}
+          />
+          <ProofDiffModal
+            visible={diffState.visible}
+            loading={diffState.loading}
+            data={diffState.data}
+            initialFilePath={diffState.initialFilePath}
+            error={diffState.error}
+            onClose={() => setDiffState({ visible: false, loading: false })}
+          />
+          <ProofMediaModal
+            visible={mediaState !== undefined}
+            title={mediaState?.title ?? ""}
+            media={mediaState?.media ?? []}
+            initialMediaId={mediaState?.initialMediaId}
+            onClose={() => setMediaState(undefined)}
+          />
+        </View>
+      </PageStack>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
   dot: {
     height: 6,
     borderRadius: 3,

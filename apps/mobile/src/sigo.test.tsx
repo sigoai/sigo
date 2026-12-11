@@ -241,6 +241,7 @@ vi.mock("./terminal-chat.tsx", () => ({
   },
 }));
 
+import { headerSubviews, stackItemHeader } from "./page-header/testing.ts";
 import { MobileScreen } from "./sigo.tsx";
 import { botDrafts, terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalLink } from "./terminal-link.ts";
@@ -306,6 +307,12 @@ function screenStackItems(renderer: ReturnType<typeof createRoot>) {
   return renderer.container.queryAll((el) => el.type === "ScreenStackItem");
 }
 
+/** System back button / swipe-back on the top pushed page: native pop reported through `onDismissed`. */
+function nativeBack(renderer: ReturnType<typeof createRoot>) {
+  const top = screenStackItems(renderer).at(-1);
+  act(() => (top?.props.onDismissed as () => void)());
+}
+
 function dispatchBack(): boolean {
   let handled = false;
   act(() => {
@@ -359,11 +366,12 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 
     expect(mocks.observerMounts).toBe(1);
     expect(mocks.observerUnmounts).toBe(0);
-    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Spaces");
+    // Terminal uses the system back button, titled by the root item ("Spaces").
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Spaces" });
     terminalDrafts.set(target, "terminal", "git status");
 
     // Pop back: TerminalScreen unmounts completely, Home returns to Spaces without any Back to terminal bar.
-    act(() => (terminalObserver(renderer)?.props.onBack as () => void)());
+    nativeBack(renderer);
     expect(terminalObserver(renderer)).toBeUndefined();
     expect(mocks.observerUnmounts).toBe(1);
     expect(accountHome(renderer).props.tab).toBe("spaces");
@@ -405,7 +413,6 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
       (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Agent"),
     );
     expect(botChat(renderer)?.props.active).toBe(false);
-    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Bot");
     expect(mocks.observerMounts).toBe(1);
 
     // Hardware back pops Terminal -> unmounts Terminal and reactivates BotChatScreen without remounting it.
@@ -488,7 +495,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
       for (const listener of mocks.urlListeners) listener({ url: incoming.href });
     });
     expect(terminalObserver(renderer)?.props.title).toBe("t-new");
-    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Inbox");
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Inbox" });
 
     // Incoming Bot push replaces stack and sets root tab to Bots.
     act(() =>
@@ -582,11 +589,13 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
 
     const botItem = items[1]!;
     const terminalItem = items[2]!;
+    expect(botItem.props.headerConfig).toEqual({ hidden: true });
+    // Terminal declares a visible standard native bar from its first frame (SIGO-661).
+    expect(terminalItem.props.headerConfig).toMatchObject({ hidden: false, title: "Wide Term" });
     for (const detailItem of [botItem, terminalItem]) {
       expect(detailItem.props.activityState).toBe(2);
       expect(detailItem.props.stackPresentation).toBe("push");
       expect(detailItem.props.stackAnimation).toBe("default");
-      expect(detailItem.props.headerConfig).toEqual({ hidden: true });
       expect(detailItem.props.gestureEnabled).toBe(true);
       // Explicitly false so iOS 26+ does not steal horizontal wide-terminal panning.
       expect(detailItem.props.fullScreenSwipeEnabled).toBe(false);
@@ -708,17 +717,16 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     );
     expect(botChat(renderer)?.props.backLabel).toBe("Back to Inbox");
 
-    // Push a terminal on top of the Bot -> Terminal says "Back to Bot", while underlying Bot still says "Back to Inbox".
+    // Push a terminal on top of the Bot (system back to the Bot); the underlying Bot still says "Back to Inbox".
     const ref = { environmentId: "env-1", coreId: "core-1", address: "t-same" };
     act(() =>
       (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Same Term"),
     );
-    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Bot");
     expect(botChat(renderer)?.props.backLabel).toBe("Back to Inbox");
 
     // Capture the first terminal's native onDismissed, pop it, then immediately re-push the exact same terminal.
     const firstDismiss = screenStackItems(renderer)[2]!.props.onDismissed as () => void;
-    act(() => (terminalObserver(renderer)?.props.onBack as () => void)());
+    expect(dispatchBack()).toBe(true);
     expect(terminalObserver(renderer)).toBeUndefined();
 
     act(() =>
@@ -732,7 +740,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(screenStackItems(renderer)).toHaveLength(3);
 
     // Pop back to Inbox, switch to Bots tab, and open a Bot -> backLabel must say "Back to Bots".
-    act(() => (terminalObserver(renderer)?.props.onBack as () => void)());
+    nativeBack(renderer);
     act(() => (botChat(renderer)?.props.onBack as () => void)());
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
     act(() =>
@@ -743,6 +751,75 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
       ),
     );
     expect(botChat(renderer)?.props.backLabel).toBe("Back to Bots");
+    act(() => renderer.unmount());
+  });
+});
+
+describe("Terminal native pinned bar (SIGO-661)", () => {
+  function openFromInbox(renderer: ReturnType<typeof createRoot>, address: string) {
+    act(() =>
+      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
+        { environmentId: "env-1", coreId: "core-1", address },
+        true,
+        "claude",
+        { folder: "sigo", computer: "MacBook" },
+      ),
+    );
+    return `terminal:${address}`;
+  }
+
+  function terminalItemHeader(renderer: ReturnType<typeof createRoot>) {
+    const item = screenStackItems(renderer)[1];
+    if (!item) throw new Error("Terminal stack item missing");
+    return stackItemHeader(renderer.container, item.props.screenId as string);
+  }
+
+  function centerText(renderer: ReturnType<typeof createRoot>) {
+    const center = headerSubviews(terminalItemHeader(renderer), "ScreenStackHeaderCenterView")[0];
+    const title = createRoot({ textComponentTypes: ["Text"] });
+    act(() => title.render((center?.props as { children: never }).children));
+    const text = findAllText(title).join("");
+    act(() => title.unmount());
+    return text;
+  }
+
+  it("declares a standard bar laid out above the terminal from the first frame, with the system back to Inbox", () => {
+    const { renderer } = renderShell();
+    openFromInbox(renderer, "t-bar");
+    const header = terminalItemHeader(renderer);
+    expect(header).toMatchObject({ hidden: false, title: "claude", largeTitle: false });
+    // Content laid out below the bar so the PTY grid is measured once, never under a translucent bar.
+    expect(header.translucent).toBe(false);
+    // System back button (titled by the root item "Inbox"), not a custom leading item.
+    expect(header.headerLeftBarButtonItems).toBeUndefined();
+    expect(header.hideBackButton).toBeUndefined();
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toEqual({
+      hidden: true,
+      title: "Inbox",
+    });
+    expect(centerText(renderer)).toContain("sigo · MacBook");
+    // The observer gets the same description to extend with More; it no longer draws a back button.
+    expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
+      title: "claude",
+      contentBehindBar: false,
+    });
+    act(() => renderer.unmount());
+  });
+
+  it("hands Chat view the header with the view switch and no in-content header on phone", () => {
+    mocks.projectionChatAvailable = true;
+    const { renderer } = renderShell();
+    openFromInbox(renderer, "t-chat-bar");
+    const chat = terminalChat(renderer);
+    expect(chat?.props.header).toBeNull();
+    const pageHeader = chat?.props.pageHeader as { title: string; titleView: unknown };
+    expect(pageHeader.title).toBe("claude");
+    const title = createRoot({ textComponentTypes: ["Text"] });
+    act(() => title.render(pageHeader.titleView as never));
+    expect(
+      title.container.queryAll((node) => node.props.testID === "terminal-view-menu"),
+    ).toHaveLength(1);
+    act(() => title.unmount());
     act(() => renderer.unmount());
   });
 });

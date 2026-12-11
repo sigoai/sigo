@@ -32,6 +32,8 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import { filesClientFor } from "./files-channel.ts";
 import { sendCardReply } from "./inbox/card-reply.ts";
 import { useNow } from "./inbox/inbox-screen.tsx";
+import { usePageHeader } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
 import {
   CLIPBOARD_FAILURES,
   type TerminalClipboardOperation,
@@ -106,6 +108,7 @@ export function TerminalChat({
   cwd,
   active,
   header,
+  pageHeader,
   onTerminal,
   onInbox,
   onViewing,
@@ -118,12 +121,16 @@ export function TerminalChat({
   readonly cwd?: string | null | undefined;
   /** In the foreground: the conversation and Inbox are followed only then. */
   readonly active: boolean;
+  /** In-content header (iPad right pane); null on phone, where the native bar shows `pageHeader`. */
   readonly header: ReactNode;
+  /** Phone native bar description (title, place subtitle, view switch), declared to the stack host while mounted. */
+  readonly pageHeader?: PageHeader | undefined;
   readonly onTerminal: () => void;
   readonly onInbox: () => void;
   /** Reading this terminal's conversation counts as viewing it, like the terminal view's live frame. */
   readonly onViewing?: ((viewing: boolean) => void) | undefined;
 }) {
+  usePageHeader(pageHeader);
   const client = active ? conversationsClientFor(environment) : undefined;
   const state = useConversation(client, reference);
   const { entry, others } = useTerminalInbox(environment, reference, active);

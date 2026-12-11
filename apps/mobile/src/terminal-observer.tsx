@@ -44,6 +44,8 @@ import {
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
+import { usePageHeader } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
 import { useElevations } from "./platform/theme/elevation.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import {
@@ -83,7 +85,7 @@ import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts"
 import { holderLabel, TerminalOtherInput } from "./terminal-other-input.tsx";
 import { createTerminalReplay } from "./terminal-replay.ts";
 import { TerminalSystemPaste } from "./terminal-system-paste.tsx";
-import { TerminalToolsMenu } from "./terminal-tools-menu.tsx";
+import { TerminalToolsMenu, useTerminalTools } from "./terminal-tools-menu.tsx";
 import { TerminalViewportScroll } from "./terminal-viewport-scroll.tsx";
 import { viewportSize } from "./terminal-viewport.ts";
 import {
@@ -253,8 +255,7 @@ export function TerminalObserver({
   onViewing,
   onRetry,
   reconnectToken = 0,
-  onBack,
-  backLabel,
+  pageHeader,
   onSpaces,
   tablet = false,
   headerHidden = false,
@@ -292,15 +293,16 @@ export function TerminalObserver({
   onRetry: () => void;
   /** Incremented on each user reconnect to trigger stream reattachment without changing key, keeping the previous frame in the native view. */
   reconnectToken?: number | undefined;
-  /** Phone header back action popping the navigation stack; omitted on iPad where the sidebar stays visible. */
-  onBack?: (() => void) | undefined;
-  /** Accessible label for the phone header back button. */
-  backLabel?: string | undefined;
+  /**
+   * Phone native bar (title, place subtitle, view switch) from the shell; the observer adds `More` and declares it to
+   * the stack host. The system back button pops; omitted on iPad, which keeps the in-content header.
+   */
+  pageHeader?: PageHeader | undefined;
   /** Phone recovery action "Back to Spaces" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
   /** iPad right pane: left-aligned header with no back button. */
   tablet?: boolean;
-  /** Collapse the header in phone landscape while the keyboard is open to preserve terminal height. */
+  /** Phone landscape with the keyboard open: the bar is hidden (see `pageHeader.hidden`) and More moves to a compact row. */
   headerHidden?: boolean;
   /**
    * Direct key input in the terminal view after taking control (iPad split view): native expo-libghostty encodes
@@ -336,6 +338,8 @@ export function TerminalObserver({
   useEffect(() => {
     if (!visible) clipboard.current?.cancel();
   }, [visible]);
+  // Leaving the terminal (system back, swipe-back, Back to Spaces) cancels a pending paste.
+  useEffect(() => () => clipboard.current?.cancel(), []);
   const metrics = useRef<GridMetrics | undefined>(undefined);
   const bounds = useRef<{ width: number; height: number }>(undefined);
   const waiting = useRef<((metrics: GridMetrics) => void) | undefined>(undefined);
@@ -1211,22 +1215,40 @@ export function TerminalObserver({
       (composerNotice ?? keyBar)
     );
 
-  const toolsMenu = (
-    <TerminalToolsMenu
-      address={link.reference.address}
-      coreId={link.reference.coreId}
-      href={link.href}
-      folder={place?.folder}
-      computer={place?.computer}
-      canRead={canRead}
-      canToggleHistory={
-        status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true)
-      }
-      historyOn={scrollHistory}
-      onReadScreen={() => void readScreen()}
-      onToggleHistory={() => setScrollHistory((current) => !current)}
-    />
-  );
+  const tools = useTerminalTools({
+    address: link.reference.address,
+    coreId: link.reference.coreId,
+    href: link.href,
+    folder: place?.folder,
+    computer: place?.computer,
+    canRead,
+    canToggleHistory:
+      status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true),
+    historyOn: scrollHistory,
+    onReadScreen: () => void readScreen(),
+    onToggleHistory: () => setScrollHistory((current) => !current),
+  });
+  const notice =
+    !failed && otherInput ? (
+      <Tag tone="neutral">{`${holderLabel(otherInput.holder)} just typed`}</Tag>
+    ) : undefined;
+  // Phone: the native bar shows title, view switch, and `More`; the system back button pops (design decision 0125).
+  const nativeBar =
+    pageHeader === undefined
+      ? undefined
+      : {
+          ...pageHeader,
+          right: [
+            {
+              kind: "button" as const,
+              icon: "ellipsis-horizontal" as const,
+              accessibilityLabel: "More",
+              testID: `${tools.testID}-button`,
+              onPress: tools.open,
+            },
+          ],
+        };
+  usePageHeader(nativeBar);
 
   return (
     <View style={styles.observer}>
@@ -1235,35 +1257,30 @@ export function TerminalObserver({
         accessibilityElementsHidden={readingText}
         importantForAccessibility={readingText ? "no-hide-descendants" : "auto"}
       >
-        {headerHidden ? (
-          // Landscape + keyboard collapses title and back button while keeping "More" so screen text, history, and copy stay reachable.
-          <View style={[styles.compactHeader, { backgroundColor: colors.surfaceTerminal }]}>
-            {toolsMenu}
-          </View>
-        ) : (
+        {tablet ? (
           <TerminalDetailHeader
-            layout={tablet ? "tablet" : "phone"}
+            layout="tablet"
             title={title}
             subtitle={subtitle}
-            backLabel={backLabel}
-            onBack={
-              tablet
-                ? undefined
-                : onBack &&
-                  (() => {
-                    clipboard.current?.cancel();
-                    onBack();
-                  })
-            }
-            trailing={toolsMenu}
+            trailing={<TerminalToolsMenu tools={tools} />}
             view={view}
-            notice={
-              !failed && otherInput ? (
-                <Tag tone="neutral">{`${holderLabel(otherInput.holder)} just typed`}</Tag>
-              ) : undefined
-            }
+            notice={notice}
           />
+        ) : headerHidden ? (
+          // Landscape + keyboard hides the native bar while keeping "More" so screen text, history, and copy stay reachable.
+          <View style={[styles.compactHeader, { backgroundColor: colors.surfaceTerminal }]}>
+            <TerminalToolsMenu tools={tools} />
+          </View>
+        ) : (
+          (notice !== undefined || tools.feedback !== null) && (
+            // Content below the native bar: "X just typed" and copy feedback (IOSTerminal note row).
+            <View style={styles.noticeRow}>
+              {notice}
+              {tools.feedback}
+            </View>
+          )
         )}
+        {tools.sheet}
         {hint !== undefined && (
           <View style={styles.hint}>
             <Text className="text-label text-fg-muted">{hint}</Text>

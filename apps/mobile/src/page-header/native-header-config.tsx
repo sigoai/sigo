@@ -1,6 +1,6 @@
 // Maps a platform-neutral `PageHeader` to react-native-screens `ScreenStackHeaderConfig` props (design decision 0125).
 // Stack hosts (`PageStack`, `MobileScreenStack`) are the only callers; pages describe headers, never native props.
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   SearchBar,
   ScreenStackHeaderCenterView,
@@ -86,6 +86,17 @@ function AndroidBarItem({ item }: { readonly item: PageHeaderItem }) {
         {...(item.disabled === true && { disabled: true })}
         {...(item.kind === "button" && item.testID !== undefined && { testID: item.testID })}
       />
+    ) : item.kind === "button" ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item.accessibilityLabel}
+        onPress={item.onPress}
+        {...(item.disabled === true && { disabled: true })}
+        {...(item.testID !== undefined && { testID: item.testID })}
+        style={styles.textButton}
+      >
+        <Text className="text-body font-semibold text-accent">{item.title}</Text>
+      </Pressable>
     ) : (
       <Text className="text-body font-semibold text-fg">{item.title}</Text>
     );
@@ -183,6 +194,7 @@ export function nativeHeaderConfig(
   header: PageHeader,
   env: NativeHeaderEnvironment,
 ): ScreenStackHeaderConfigProps {
+  if (header.hidden === true) return hiddenHeaderConfig(header.title);
   const shared: ScreenStackHeaderConfigProps = {
     hidden: false,
     title: header.title,
@@ -230,4 +242,5 @@ export function useNativeHeaderConfig(
 
 const styles = StyleSheet.create({
   items: { flexDirection: "row", alignItems: "center", gap: 4 },
+  textButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 12 },
 });

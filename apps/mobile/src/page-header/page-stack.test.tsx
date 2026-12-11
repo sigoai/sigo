@@ -30,6 +30,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
 
 import { MobileScreenStack } from "../mobile-stack.tsx";
 import { PlatformContext, type MobilePlatform } from "../platform/theme/themeState.ts";
+import { PageHeaderDeclaration } from "./page-header-slot.tsx";
 import type { PageHeader } from "./page-header.ts";
 import { PageStack } from "./page-stack.tsx";
 import { barItem, headerSubviews, menuRows, stackItemHeader } from "./testing.ts";
@@ -149,6 +150,38 @@ describe("PageStack native header mapping", () => {
   });
 });
 
+describe("Android text bar items", () => {
+  it("renders a text-only button as a pressable with its testID", () => {
+    const skip = vi.fn();
+    const renderer = page(
+      {
+        title: "One by one",
+        right: [
+          {
+            kind: "button",
+            title: "Skip",
+            accessibilityLabel: "Skip",
+            testID: "skip",
+            onPress: skip,
+          },
+        ],
+      },
+      "android",
+    );
+    const right = headerSubviews(
+      stackItemHeader(renderer.container),
+      "ScreenStackHeaderRightView",
+    )[0];
+    const items = render(right as ReactElement, "android");
+    const button = items.container.queryAll((node) => node.props.testID === "skip")[0];
+    expect(button?.props.accessibilityLabel).toBe("Skip");
+    act(() => (button?.props.onPress as () => void)());
+    expect(skip).toHaveBeenCalledTimes(1);
+    act(() => items.unmount());
+    act(() => renderer.unmount());
+  });
+});
+
 describe("MobileScreenStack detail headers", () => {
   it("shows a native bar for detail entries with a header and drops their manual top inset", () => {
     const renderer = render(
@@ -179,6 +212,80 @@ describe("MobileScreenStack detail headers", () => {
     expect(insetOf("BotChat").paddingTop).toBe(0);
     expect(insetOf("Terminal").paddingTop).toBe(47);
     expect(insetOf("Home").paddingTop).toBe(0);
+    act(() => renderer.unmount());
+  });
+});
+
+describe("MobileScreenStack page-declared headers", () => {
+  function stack(content: ReactElement, header?: PageHeader) {
+    return render(
+      <MobileScreenStack
+        root={createElement("Home")}
+        rootTitle="Inbox"
+        rootSafeArea={false}
+        screens={[{ key: "terminal:1", content, header }]}
+        onDismiss={vi.fn()}
+      />,
+    );
+  }
+
+  it("lets the pushed page refine the first-frame header the shell declared", () => {
+    const renderer = stack(
+      <>
+        <PageHeaderDeclaration
+          header={{
+            title: "claude",
+            contentBehindBar: false,
+            right: [
+              {
+                kind: "button",
+                icon: "ellipsis-horizontal",
+                accessibilityLabel: "More",
+                onPress: vi.fn(),
+              },
+            ],
+          }}
+        />
+        {createElement("Terminal")}
+      </>,
+      { title: "t1", contentBehindBar: false },
+    );
+    const header = stackItemHeader(renderer.container, "terminal:1");
+    expect(header).toMatchObject({ hidden: false, title: "claude", translucent: false });
+    expect(barItem(header, "More")).toBeDefined();
+    act(() => renderer.unmount());
+  });
+
+  it("hides the bar and restores the status bar inset when the page declares a hidden header", () => {
+    const renderer = stack(
+      <>
+        <PageHeaderDeclaration header={{ title: "t1", hidden: true }} />
+        {createElement("Terminal")}
+      </>,
+      { title: "t1", contentBehindBar: false },
+    );
+    expect(stackItemHeader(renderer.container, "terminal:1")).toEqual({
+      hidden: true,
+      title: "t1",
+    });
+    const terminal = renderer.container.queryAll((node) => node.type === "Terminal")[0];
+    const inset = (terminal?.parent?.parent?.props.style as unknown[])[2] as { paddingTop: number };
+    expect(inset.paddingTop).toBe(47);
+    act(() => renderer.unmount());
+  });
+
+  it("offsets keyboard avoidance by the bar height when content is laid out below the bar", () => {
+    const renderer = stack(createElement("Terminal"), { title: "t1", contentBehindBar: false });
+    const item = renderer.container.queryAll(
+      (node) => node.type === "ScreenStackItem" && node.props.screenId === "terminal:1",
+    )[0];
+    act(() =>
+      (item?.props.onHeaderHeightChange as (event: unknown) => void)({
+        nativeEvent: { headerHeight: 103 },
+      }),
+    );
+    const avoiding = renderer.container.queryAll((node) => node.type === "KeyboardAvoidingView");
+    expect(avoiding.at(-1)?.props.keyboardVerticalOffset).toBe(103);
     act(() => renderer.unmount());
   });
 });

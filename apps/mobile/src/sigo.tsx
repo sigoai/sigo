@@ -75,6 +75,7 @@ import {
   type MobileNavigationState,
 } from "./mobile-navigation.ts";
 import { MobileScreenStack, type MobileStackEntry } from "./mobile-stack.tsx";
+import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
 import {
@@ -87,6 +88,7 @@ import { SplitShell } from "./split/split-shell.tsx";
 import {
   NoTerminalSelected,
   TerminalDetailHeader,
+  terminalPageHeader,
   type TerminalView,
 } from "./split/terminal-detail-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
@@ -125,8 +127,6 @@ function TerminalScreen({
   tablet,
   headerHidden,
   visible,
-  backLabel,
-  onBack,
   onInbox,
   onSpaces,
   onViewing,
@@ -139,14 +139,11 @@ function TerminalScreen({
   resume: number;
   networkEpoch: number;
   fromInbox: boolean;
-  /** iPad split layout: left-aligned header with no back button. */
+  /** iPad split layout: in-content left-aligned header with no back button. Phone uses the native bar. */
   tablet: boolean;
-  /** Hide header in phone landscape when the keyboard is shown. */
+  /** Hide the phone bar in landscape when the keyboard is shown. */
   headerHidden: boolean;
   visible: boolean;
-  backLabel: string;
-  /** Phone header back action: pops the detail stack to the originating screen. */
-  onBack: () => void;
   /** Chat view RequestCard "N more" jump: clears the detail stack and switches to Inbox. */
   onInbox: () => void;
   /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Spaces. */
@@ -197,16 +194,15 @@ function TerminalScreen({
   }
 
   const accessRefusal = refusal ?? projection.state.refusal;
-  if (accessRefusal)
+  if (accessRefusal) {
+    const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
     return (
       <View style={styles.screen}>
-        <TerminalDetailHeader
-          layout={tablet ? "tablet" : "phone"}
-          title={title}
-          subtitle={terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId)}
-          backLabel={backLabel}
-          onBack={tablet ? undefined : onBack}
-        />
+        {tablet ? (
+          <TerminalDetailHeader layout="tablet" title={title} subtitle={subtitle} />
+        ) : (
+          <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
+        )}
         <FormScrollView contentContainerClassName="p-4 gap-3">
           <Callout tone="destructive" alert testID="terminal-refused">
             {refusalMessages[accessRefusal]}
@@ -222,6 +218,7 @@ function TerminalScreen({
         </FormScrollView>
       </View>
     );
+  }
 
   // An agent terminal with Chat opens in Chat (decision 0034); the title switches views (decision 0095). Without a Chat
   // source (another program, or the agent exited) the terminal view shows.
@@ -238,6 +235,16 @@ function TerminalScreen({
   const viewTitle =
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
+  const subtitle = terminalPlaceSubtitle(shownPlace, link.reference.address, link.reference.coreId);
+  // Phone: native bar described here and published by the view (the observer adds `More`). iPad: in-content header.
+  const pageHeader = tablet
+    ? undefined
+    : terminalPageHeader({
+        title: viewTitle,
+        subtitle,
+        view: viewSwitch,
+        hidden: headerHidden,
+      });
   if (view === "chat")
     return (
       <TerminalChat
@@ -249,21 +256,16 @@ function TerminalScreen({
         onTerminal={() => chooseTerminalView(link.reference, "terminal")}
         onInbox={onInbox}
         onViewing={onViewing}
+        pageHeader={pageHeader}
         header={
-          headerHidden ? null : (
+          tablet ? (
             <TerminalDetailHeader
-              layout={tablet ? "tablet" : "phone"}
+              layout="tablet"
               title={viewTitle}
-              subtitle={terminalPlaceSubtitle(
-                shownPlace,
-                link.reference.address,
-                link.reference.coreId,
-              )}
-              backLabel={backLabel}
-              onBack={tablet ? undefined : onBack}
+              subtitle={subtitle}
               view={viewSwitch}
             />
-          )
+          ) : null
         }
       />
     );
@@ -289,8 +291,7 @@ function TerminalScreen({
           latestPaste.current = paste;
         },
       }}
-      onBack={onBack}
-      backLabel={backLabel}
+      pageHeader={pageHeader}
       onSpaces={onSpaces}
       onViewing={onViewing}
       tablet={tablet}
@@ -725,8 +726,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         tablet={layout.split}
         headerHidden={!layout.split && width > height && keyboardVisible}
         visible={entryVisible}
-        backLabel={entryBackLabel}
-        onBack={popDetail}
         onInbox={goToInbox}
         onSpaces={goToSpaces}
         keyboardInput={layout.split && entryVisible}
@@ -747,7 +746,21 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     : nav.stack.flatMap((entry, index) => {
         const isTop = index === nav.stack.length - 1;
         const content = renderDetailContent(entry, index, isTop, isTop);
-        return content ? [{ key: entry.key, content }] : [];
+        if (!content) return [];
+        // Terminal declares its native bar from the first frame so the PTY viewport is measured below it once
+        // (SIGO-661); the terminal screen refines it with the live title, view switch, and More.
+        const header =
+          entry.kind === "terminal"
+            ? terminalPageHeader({
+                title: entry.title ?? entry.link.reference.address,
+                subtitle: terminalPlaceSubtitle(
+                  entry.place,
+                  entry.link.reference.address,
+                  entry.link.reference.coreId,
+                ),
+              })
+            : undefined;
+        return [{ key: entry.key, content, header }];
       });
 
   const workspaceJoinOverlay = joinService ? (

@@ -2611,6 +2611,11 @@
           "what": "The input bar's left side provides system paste; images insert their path directly into the terminal, text goes into the draft. iOS uses UIPasteControl, Android uses a paste key to read the system clipboard. Light/dark reference PNGs for the observe / control states are still missing",
           "reason": "ADR-0027 requires the user to trigger native paste and to submit the inserted path themselves. This ticket only implements paste. The system control appearance is decided by the platform; the four rows lacking reference screenshots keep a comparison gap.",
           "ticket": "SIGO-270"
+        },
+        {
+          "what": "The native bar carries the system back button (back title from the previous page), the title button with the place subtitle and the Terminal | Chat view menu, and More; the pane dots and panes button are not in the bar",
+          "reason": "The phone terminal page has no pane map yet (same gap as the in-content header it replaces); the terminal is laid out below an opaque-layout bar so the PTY grid is measured once instead of scrolling under it",
+          "ticket": "SIGO-661"
         }
       ]
     },
@@ -2811,7 +2816,7 @@
         "component": "apps/mobile/src/inbox/mobile-queue-screen.tsx#MobileQueueScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
+      "status": "implemented",
       "legacyDeviations": [
         {
           "what": "Queue covers Bot Question (inline quick options), Guardrail/Delivery ('View' opens full-screen inspection), and terminal Attention requests with skip and completion summary",
@@ -2826,8 +2831,11 @@
         "scroll": "scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/mobile-queue-screen.tsx#MobileQueueScreen"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChanges",
@@ -4072,8 +4080,18 @@
         "scroll": "scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "The native bar carries the system back button (back title from the previous page), the title button with the place subtitle and the Terminal | Chat view menu, and More; the pane dots and panes button are not in the bar",
+          "reason": "The phone terminal page has no pane map yet (same gap as the in-content header it replaces); the terminal is laid out below an opaque-layout bar so the PTY grid is measured once instead of scrolling under it",
+          "ticket": "SIGO-661"
+        }
+      ]
     },
     {
       "board": "IOSTerminal",
@@ -4082,8 +4100,18 @@
         "scroll": "scrolled"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "The native bar carries the system back button (back title from the previous page), the title button with the place subtitle and the Terminal | Chat view menu, and More; the pane dots and panes button are not in the bar",
+          "reason": "The phone terminal page has no pane map yet (same gap as the in-content header it replaces); the terminal is laid out below an opaque-layout bar so the PTY grid is measured once instead of scrolling under it",
+          "ticket": "SIGO-661"
+        }
+      ]
     },
     {
       "board": "IOSChanges",
