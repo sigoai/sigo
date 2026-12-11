@@ -96,6 +96,7 @@ export {
 export {
   checkAccountLink,
   loadAccountLink,
+  markAccountLinkUnlinked,
   readAccountLinkSnapshot,
   readAccountLinkStatus,
   type AccountLink,

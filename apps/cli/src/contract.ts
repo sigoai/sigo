@@ -39,6 +39,16 @@ const doctorCheckSchema = z.discriminatedUnion("status", [
 ]);
 export type DoctorCheck = z.infer<typeof doctorCheckSchema>;
 
+const computer = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  local: z.boolean(),
+  online: z.boolean(),
+  latencyMs: z.number().int().nonnegative().nullable(),
+  linkedAt: z.iso.datetime(),
+  lastSeenAt: z.iso.datetime().nullable(),
+});
+
 export const cliOutputSchema = z.discriminatedUnion("type", [
   z.strictObject({
     ...envelope,
@@ -51,6 +61,7 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
         "account_mismatch",
         "computer_offline",
         "approval_required",
+        "remote_write_disabled",
       ]),
       message: z.string(),
       next: z.string(),
@@ -84,6 +95,20 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ ...envelope, type: z.literal("logout") }),
   z.strictObject({ ...envelope, type: z.literal("computer_link"), account }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("computer_list"),
+    computers: z.array(computer),
+    quota: z.number().int().nonnegative(),
+  }),
+  z.strictObject({ ...envelope, type: z.literal("computer_view"), computer }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("computer_rename"),
+    id: z.string(),
+    name: z.string(),
+  }),
+  z.strictObject({ ...envelope, type: z.literal("computer_unlink"), id: z.string() }),
   z.strictObject({ ...envelope, type: z.literal("unlink") }),
   z.strictObject({ ...envelope, type: z.literal("open"), url: z.url() }),
   z.strictObject({

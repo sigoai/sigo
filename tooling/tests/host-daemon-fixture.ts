@@ -144,10 +144,13 @@ export function runStatus(env: NodeJS.ProcessEnv) {
   return runSigo(env, "status");
 }
 
-/** Run `sigo devices ...`. */
+/** Run `sigo device ...`. */
 export function runDevices(env: NodeJS.ProcessEnv, ...args: string[]) {
   const [action, setting] = args;
-  const destructive =
-    action === "revoke" || action === "deny" || (action === "approval" && setting === "off");
-  return runSigo(env, "devices", ...args, ...(destructive ? ["--yes"] : []));
+  const requiresConfirmation =
+    action === "approve" ||
+    action === "revoke" ||
+    action === "deny" ||
+    (action === "approval" && setting === "off");
+  return runSigo(env, "device", ...args, ...(requiresConfirmation ? ["--yes"] : []));
 }

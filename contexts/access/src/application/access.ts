@@ -273,8 +273,11 @@ export class Access {
   }
 
   /** Approve locally with the same transaction semantics as a TrustedDevice approval. */
-  approveLocal(deviceId: string): boolean {
-    return this.#store.approve(deviceId);
+  approveLocal(deviceId: string, expected?: Pick<PendingApproval, "code" | "expiresAt">): boolean {
+    if (!expected) return this.#store.approve(deviceId);
+    const pending = this.#store.pendingApprovalLink(deviceId);
+    if (pending?.code !== expected.code || pending.expiresAt !== expected.expiresAt) return false;
+    return this.#store.approve(deviceId, pending.sessionDigest);
   }
 
   /** Deny locally: marks the request denied and records the device in the revocation table. */

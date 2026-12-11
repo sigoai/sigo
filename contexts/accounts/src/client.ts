@@ -233,6 +233,27 @@ export class AccountApi {
     throw new AccountRequestError("Could not remove the computer.", response.status);
   }
 
+  /** Rename the linked Computer selected from `readEnvironments`. */
+  async renameEnvironment(
+    environmentId: string,
+    generation: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<"renamed" | "link_changed"> {
+    const response = await this.#authorized(
+      new URL(accountEnvironmentPath(environmentId), this.service),
+      {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+        ifMatch: environmentLinkETag(generation),
+        signal,
+      },
+    );
+    if (response.status === 204) return "renamed";
+    if (response.status === 412) return "link_changed";
+    throw new AccountRequestError("Could not rename the computer.", response.status);
+  }
+
   /** Account JWT (15 minutes): Relay checks it to admit tunnels; proves account identity only and cannot serve as an AccessSession. */
   async readAccountToken(signal?: AbortSignal): Promise<string> {
     const response = await this.#authorized(this.#auth("/token"), { signal });

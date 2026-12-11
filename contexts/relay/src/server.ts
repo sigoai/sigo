@@ -7,6 +7,7 @@ export {
   linkEnvironment,
   listAccountEnvironments,
   listEnvironmentLinks,
+  renameEnvironment,
   MAX_ENVIRONMENTS,
   unlinkAccountEnvironments,
   type AccountEnvironment,

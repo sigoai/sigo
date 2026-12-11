@@ -182,18 +182,32 @@ export class AccessStore {
       .flatMap((row) => pendingApproval(row) ?? []);
   }
 
-  pendingApprovalLink(deviceId: string): { sessionDigest: string; link?: GrantLink } | undefined {
+  pendingApprovalLink(deviceId: string):
+    | {
+        sessionDigest: string;
+        code: string;
+        expiresAt: number;
+        link?: GrantLink;
+      }
+    | undefined {
     const row = this.#db
       .prepare(`
-      SELECT p.session_digest, l.service, l.account_id, l.generation
+      SELECT p.session_digest, p.code, p.expires_at, l.service, l.account_id, l.generation
       FROM pending_approvals p LEFT JOIN pending_approval_links l USING (session_digest)
       WHERE p.device_id = ? AND p.denied_at IS NULL AND p.expires_at > ?
     `)
       .get(deviceId, Date.now());
-    if (typeof row?.session_digest !== "string") return undefined;
+    if (
+      typeof row?.session_digest !== "string" ||
+      typeof row.code !== "string" ||
+      typeof row.expires_at !== "number"
+    )
+      return undefined;
     const { service, account_id, generation } = row;
     return {
       sessionDigest: row.session_digest,
+      code: row.code,
+      expiresAt: row.expires_at,
       ...(typeof service === "string" &&
         typeof account_id === "string" && {
           link: {

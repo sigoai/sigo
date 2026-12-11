@@ -12,7 +12,13 @@ Run `sigo --help` to see the commands, or `sigo COMMAND --help` for arguments an
 
 On Linux without Secret Service, Sigo reports when it saves a credential in a mode-0600 plaintext file under a private state directory. Other processes under your OS user, administrators, and backups may read the file. If no browser is available on the machine, use `sigo login --no-browser` with a browser that can reach the printed loopback address, such as through SSH local port forwarding. The Device code flow can link a headless Computer from a phone without forwarding a port.
 
-`sigo logout` clears the stored CLI credential. The Computer keeps its account link. Run `sigo unlink` to remove that link. If the signed-in account and the Computer link differ, sign in with the linked account or unlink it before linking another account.
+`sigo logout` clears the stored CLI credential. The Computer keeps its account link. If the signed-in account and the Computer link differ, sign in with the linked account or use `sigo unlink` to remove the local link by confirming a Device code for that account.
+
+## Computers and devices
+
+`sigo computer list` shows the account's linked Computers and their Relay online status. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
+
+Cross-Computer rename and unlink are disabled by default. To enable these account-level writes for a command, set `SIGO_ALLOW_REMOTE_WRITES=1`. Device management requires local access to the Computer. `sigo device list` shows trusted devices, pending requests, and revoked or denied devices. Match the verification code on the requesting device before using `sigo device approve <device>`. `sigo device revoke <device>` ends the device's active sessions and blocks its access. The previous `sigo devices` spelling remains available as an alias.
 
 ## Manage the Host daemon
 
@@ -38,19 +44,20 @@ Every command, including help, accepts `--json`. Standard output then contains a
 
 Prompts, warnings, and device-code progress go to stderr. Human output is the default for both terminals and pipes. Human output honors `NO_COLOR` and uses `PAGER` (default `less`) only when both stdin and stdout are terminals and the output exceeds a screen. Set `PAGER` to an empty value to disable paging.
 
-`sigo unlink`, `sigo devices revoke`, `sigo devices deny`, and `sigo devices approval off` ask for confirmation in a terminal and require `--yes` without one. Unlinking still requires confirming a Device code for the linked account. Match a pending device's verification code before using `sigo devices approve`. `--yes` cannot approve an Inbox Request.
+`sigo computer unlink`, `sigo unlink`, `sigo device approve`, `sigo device revoke`, `sigo device deny`, and `sigo device approval off` ask for confirmation in a terminal and require `--yes` without one. `--yes` cannot approve an Inbox Request.
 
 ## Exit codes
 
-| Status | Error code          | Meaning                                                              |
-| -----: | ------------------- | -------------------------------------------------------------------- |
-|      0 |                     | Success                                                              |
-|      1 | `failed`            | An operation failed                                                  |
-|      2 | `usage`             | Invalid command, argument, configuration, or missing confirmation    |
-|      3 | `sign_in_required`  | A valid account credential is required                               |
-|      4 | `account_mismatch`  | The credential belongs to a different account from the Computer link |
-|      5 | `computer_offline`  | A required Host daemon is offline                                    |
-|      6 | `approval_required` | The operation is awaiting Inbox approval                             |
+| Status | Error code              | Meaning                                                              |
+| -----: | ----------------------- | -------------------------------------------------------------------- |
+|      0 |                         | Success                                                              |
+|      1 | `failed`                | An operation failed                                                  |
+|      2 | `usage`                 | Invalid command, argument, configuration, or missing confirmation    |
+|      3 | `sign_in_required`      | A valid account credential is required                               |
+|      4 | `account_mismatch`      | The credential belongs to a different account from the Computer link |
+|      5 | `computer_offline`      | A required Host daemon is offline                                    |
+|      6 | `approval_required`     | The operation is awaiting Inbox approval                             |
+|      7 | `remote_write_disabled` | Cross-Computer writes are disabled                                   |
 
 The Chat bridge preserves terminal signal exits (such as 130 for SIGINT). It reports an agent session failure with status 1.
 
