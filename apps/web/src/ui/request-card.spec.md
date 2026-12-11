@@ -10,7 +10,7 @@ The question an agent is blocked on, shown inside the Chat composer above its te
 ## Structure
 
 - Root: `section aria-label="Waiting for reply"`, no frame of its own: the composer draws it and separates the question from its text field with a `line-hair` rule. Vertical gap 8.
-- Header (12 / 16, 4px inset): a ring-and-dot icon and the wait label (`Waiting for reply · 4 min`, computed from `waitedSince` and `now`), both `fg-muted`, the label weight 500. Desktop shows no count of other waiting terminals: the sidebar and Inbox count them (0116).
+- Header (12 / 16, 4px inset): an icon of a dot inside a ring and the wait label (`Waiting for reply · 4 min`, computed from `waitedSince` and `now`), both `fg-muted`, the label weight 500. Desktop shows no count of other waiting terminals: the sidebar and Inbox count them (0116).
 - Question: 14 / 22, weight 500, 4px inset.
 - `options` mode: one 32px row per option (`radius-row`, transparent, `fill-hover` on hover): a `›` slot, the key in a 20px keycap (`radius-inner`, `fill-regular`, mono 11px `fg-muted`), then the truncated option text at 14px. The focused row has `fill-hover` and the `›` (`fg-muted`, weight 600): focus, never a recommendation.
 - Keys mode (no `options`): the terminal's last lines on `surface-terminal`, then keycap buttons `1` `2` `3` `⏎` `esc`, the hint `Keys go directly to the terminal` (12 / 16, `fg-subtle`), and `Open in terminal` on the right (capsule text button, `accent`, 12px weight 500).
