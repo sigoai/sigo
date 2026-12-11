@@ -15,7 +15,12 @@ import {
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { streamBots, type BotApiTransport } from "./client.ts";
+import {
+  createBotConversationStore,
+  runBotStream,
+  streamBots,
+  type BotApiTransport,
+} from "./client.ts";
 import {
   BOT_CONVERSATION_STARTERS,
   BOT_PRESETS,
@@ -24,6 +29,7 @@ import {
   DEFAULT_NEW_BOT_NAME,
   MAX_BOT_DOCUMENT_CHARS,
   botHalftonePath,
+  botReplyText,
   buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
   formatBotCreatedNotice,
@@ -242,6 +248,213 @@ describe("@sigo/bots contract helpers", () => {
 });
 
 describe("@sigo/bots server vertical slice", () => {
+  test("streams append-only UTF-16 deltas and replaces a retried reply for both subscribers", async () => {
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const stub = createStubBrainEngine();
+    const service = createBotService({
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      store: createBotStore(sqlite, files),
+      files,
+      engine: stub.engine,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    });
+
+    const abort = new AbortController();
+    const readers: Promise<void>[] = [];
+    try {
+      const { bot } = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      const events: BotStreamEvent[] = [];
+      let corruptNextDelta = false;
+      const connect = (dropDelta = false) => {
+        const client = createBotConversationStore(bot.id);
+        let unsubscribe: (() => void) | undefined;
+        const encoder = new TextEncoder();
+        readers.push(
+          runBotStream(
+            {
+              postJson: async () => null,
+              async openStream() {
+                return new Response(
+                  new ReadableStream<Uint8Array>({
+                    start(controller) {
+                      const push = (event: BotStreamEvent) =>
+                        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+                      push({
+                        kind: "snapshot",
+                        environmentId: service.environmentId,
+                        revision: service.getRevision(),
+                        bots: service.listBots(),
+                        conversation: service.getBot(bot.id),
+                      });
+                      unsubscribe = service.subscribe((event) => {
+                        if (!dropDelta) events.push(event);
+                        if (dropDelta && corruptNextDelta && event.kind === "part_delta") {
+                          corruptNextDelta = false;
+                          push({ ...event, offset: event.offset + 1 });
+                        } else {
+                          push(event);
+                        }
+                      });
+                    },
+                    cancel() {
+                      unsubscribe?.();
+                    },
+                  }),
+                );
+              },
+            },
+            {
+              signal: abort.signal,
+              botId: bot.id,
+              onEvent: client.apply,
+              onDisconnect: client.disconnect,
+            },
+          ),
+        );
+        return client;
+      };
+      const early = connect();
+      await expect.poll(() => early.getState().online).toBe(true);
+
+      await service.sendMessage({ botId: bot.id, operationId: "stream-1", text: "Hello" });
+      const partId = "reply";
+      const partial = (attempt: number, text: string) =>
+        stub.emitStream({ kind: "partial", botId: bot.id, partId, attempt, text });
+      partial(1, "A😀");
+      const late = connect(true);
+      await expect.poll(() => late.getState().online).toBe(true);
+      expect(late.getState().view.activeTurn).toMatchObject({
+        parts: expect.arrayContaining([{ id: partId, kind: "text", text: "A😀" }]),
+      });
+
+      expect(late.getState().view.activeTurn?.parts).toContainEqual({
+        kind: "status",
+        id: "status",
+        status: "thinking",
+      });
+      partial(1, "A😀 draft");
+      await expect
+        .poll(() => botReplyText(late.getState().view.activeTurn?.parts ?? []))
+        .toBe("A😀 draft");
+      partial(1, "A😀 draft");
+      corruptNextDelta = true;
+      partial(2, "A😀 draft again");
+      partial(2, "Answer");
+      expect(
+        events.flatMap((event) =>
+          event.kind === "part_reset"
+            ? ["reset"]
+            : event.kind === "part_delta"
+              ? [[event.offset, event.delta]]
+              : [],
+        ),
+      ).toEqual([
+        [0, "A😀"],
+        [3, " draft"],
+        "reset",
+        [0, "A😀 draft again"],
+        "reset",
+        [0, "Answer"],
+      ]);
+      await expect.poll(() => late.getState().online).toBe(false);
+      await expect.poll(() => late.getState().online).toBe(true);
+      expect(early.getState().view.activeTurn).toEqual(late.getState().view.activeTurn);
+      expect(botReplyText(late.getState().view.activeTurn?.parts ?? [])).toBe("Answer");
+
+      stub.submissions[0]?.deferred.resolve({ status: "done", answerText: "Answer complete." });
+      await service.waitForTurnIdle(bot.id);
+      const final = service.getBot(bot.id);
+      for (const client of [early, late]) {
+        await expect.poll(() => client.getState().view.activeTurn).toBeNull();
+        expect(client.getState().view.items).toEqual(final?.items);
+      }
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "part_completed",
+          part: { id: partId, kind: "text", text: "Answer complete." },
+        }),
+      );
+      expect(final?.items.at(-1)).toMatchObject({
+        kind: "assistant_message",
+        parts: [{ id: partId, kind: "text", text: "Answer complete." }],
+      });
+    } finally {
+      abort.abort();
+      await Promise.all(readers);
+      await service.close();
+      sqlite.close();
+    }
+  });
+
+  test("migrates a legacy SQLite reply to parts without changing the conversation", async () => {
+    const dir = createTempDir();
+    const dbPath = join(dir, "bots.sqlite");
+    const sqlite = openNodeSqliteStore(dbPath);
+    runNamespaceMigrations(sqlite, [
+      {
+        ...BOT_MIGRATIONS,
+        migrations: BOT_MIGRATIONS.migrations.slice(0, 3),
+      },
+    ]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const service = createBotService({
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      store: createBotStore(sqlite, files),
+      files,
+      engine: createStubBrainEngine().engine,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    });
+    const legacyText = 'History "quoted"\nこんにちは 👋';
+    let botId: string;
+    try {
+      const created = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      botId = created.bot.id;
+      const reply = created.items.find(({ kind }) => kind === "assistant_message");
+      if (!reply) throw new Error("Expected an opening reply.");
+      const { parts: _parts, ...item } = reply;
+      sqlite.run(
+        "UPDATE bot_conversation_items SET payload_json = ? WHERE bot_id = ? AND seq = ?",
+        JSON.stringify({ ...item, text: legacyText }),
+        botId,
+        reply.seq,
+      );
+    } finally {
+      await service.close();
+      sqlite.close();
+    }
+
+    const reopened = openNodeSqliteStore(dbPath);
+    try {
+      runNamespaceMigrations(reopened, [BOT_MIGRATIONS]);
+      runNamespaceMigrations(reopened, [BOT_MIGRATIONS]);
+      const items = createBotStore(reopened, files).listItems(botId);
+      expect(items.map(({ kind }) => kind)).toEqual(["system_notice", "assistant_message"]);
+      expect(items[1]).toMatchObject({
+        parts: [{ id: "reply", kind: "text", text: legacyText }],
+      });
+      const row = reopened.get(
+        "SELECT payload_json FROM bot_conversation_items WHERE bot_id = ? AND kind = 'assistant_message'",
+        botId,
+      );
+      expect(JSON.parse(String(row?.["payload_json"]))).not.toHaveProperty("text");
+    } finally {
+      reopened.close();
+    }
+  });
+
   test("creates a Bot with imported SOUL/MEMORY/AGENTS, streams messages, steers interjections, records memory receipts, syncs read state, and deletes cleanly", async () => {
     const dir = createTempDir();
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
@@ -296,7 +509,9 @@ describe("@sigo/bots server vertical slice", () => {
         "Just created · running on MacBook Pro",
       );
       expect(created.items[1]?.kind).toBe("assistant_message");
-      expect(created.items[1]?.kind === "assistant_message" && created.items[1].text).toBe(
+      expect(
+        created.items[1]?.kind === "assistant_message" && botReplyText(created.items[1].parts),
+      ).toBe(
         "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
       );
       expect(isBotFirstMessageState({ items: created.items })).toBe(true);
@@ -323,12 +538,14 @@ describe("@sigo/bots server vertical slice", () => {
       stub.emitStream({
         kind: "partial",
         botId: created.bot.id,
+        partId: "reply",
+        attempt: 1,
         text: "Investigating Safari click...",
       });
-      expect(service.getBot(created.bot.id)?.activeTurn?.partialText).toBe(
+      expect(botReplyText(service.getBot(created.bot.id)?.activeTurn?.parts ?? [])).toBe(
         "Investigating Safari click...",
       );
-      expect(events.some((e) => e.kind === "turn_delta")).toBe(true);
+      expect(events.some((e) => e.kind === "part_delta")).toBe(true);
 
       // Interject while active turn is still running.
       nowMs += 2_000;
@@ -378,12 +595,12 @@ describe("@sigo/bots server vertical slice", () => {
 
       // Both submissions settle on the same steered answer entry (same answerId -> single assistant message!).
       nowMs += 4_000;
-      stub.submissions[0]?.deferred.resolve({
+      stub.submissions[1]?.deferred.resolve({
         status: "done",
         answerText: "Fixed Safari pay button and saved your rule to MEMORY.md.",
         answerId: "entry-42",
       });
-      stub.submissions[1]?.deferred.resolve({
+      stub.submissions[0]?.deferred.resolve({
         status: "done",
         answerText: "Fixed Safari pay button and saved your rule to MEMORY.md.",
         answerId: "entry-42",
@@ -393,6 +610,13 @@ describe("@sigo/bots server vertical slice", () => {
       const loaded = service.getBot(created.bot.id);
       expect(loaded).toBeDefined();
       expect(loaded?.activeTurn).toBeNull();
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "turn_finished",
+          turnId: send1.turnId,
+          status: "done",
+        }),
+      );
       // Bot reply makes conversation unread until explicitly marked read.
       expect(loaded?.bot.unread).toBe(true);
       expect(loaded?.bot.memoryNoteCount).toBe(2);
@@ -410,7 +634,8 @@ describe("@sigo/bots server vertical slice", () => {
       const replyItems =
         loaded?.items.filter(
           (item) =>
-            item.kind === "assistant_message" && item.text.includes("Fixed Safari pay button"),
+            item.kind === "assistant_message" &&
+            botReplyText(item.parts).includes("Fixed Safari pay button"),
         ) ?? [];
       expect(replyItems).toHaveLength(1);
 
@@ -685,7 +910,13 @@ describe("@sigo/bots server vertical slice", () => {
         botId: "bot_1",
         seq: 2,
         turnId: "t1",
-        text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+        parts: [
+          {
+            id: "reply",
+            kind: "text",
+            text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+          },
+        ],
         createdAt: 1000,
       },
     ];
@@ -711,10 +942,8 @@ describe("@sigo/bots server vertical slice", () => {
         items: baseItems,
         activeTurn: {
           turnId: "t2",
-          status: "streaming",
-          partialText: "",
+          parts: [],
           startedAt: 2000,
-          updatedAt: 2000,
         },
       }),
     ).toBe(false);

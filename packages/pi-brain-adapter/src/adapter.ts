@@ -223,15 +223,18 @@ function extractAssistantText(message: Message | undefined): string {
   return message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 }
 
-function extractPartialLiveText(docs: Readonly<Record<string, JsonObject>>): string {
-  const live = docs["pi.live"];
-  if (!live || typeof live !== "object" || Array.isArray(live)) return "";
-  const generation = live["generation"];
-  if (!generation || typeof generation !== "object" || Array.isArray(generation)) return "";
+function extractPartialLiveText(
+  docs: Readonly<Record<string, JsonObject>>,
+): { attempt: number; text: string } | undefined {
+  const generation = docs["pi.live"]?.["generation"];
+  if (!generation || typeof generation !== "object" || Array.isArray(generation)) return;
+  const attempt = generation["attempt"];
+  if (typeof attempt !== "number") return;
   const message = generation["message"];
-  if (!message || typeof message !== "object" || Array.isArray(message)) return "";
+  if (!message || typeof message !== "object" || Array.isArray(message))
+    return { attempt, text: "" };
   const content = message["content"];
-  if (!Array.isArray(content)) return "";
+  if (!Array.isArray(content)) return { attempt, text: "" };
   const parts: string[] = [];
   for (const block of content) {
     if (
@@ -244,7 +247,7 @@ function extractPartialLiveText(docs: Readonly<Record<string, JsonObject>>): str
       parts.push(block["text"]);
     }
   }
-  return parts.join("\n");
+  return { attempt, text: parts.join("\n") };
 }
 
 function extractLiveTools(docs: Readonly<Record<string, JsonObject>>): Array<{
@@ -799,12 +802,13 @@ export async function createPiBrainAdapter(
       watch.start(async (call) => {
         if (call.kind !== "value") return;
         const partial = extractPartialLiveText(call.value.docs);
-        if (partial.length > 0 && partial !== lastPartial) {
-          lastPartial = partial;
-          listener({ kind: "partial", botId, text: partial });
-        } else if (partial.length === 0) {
-          lastPartial = "";
+        if (
+          partial &&
+          (partial.attempt !== lastPartial?.attempt || partial.text !== lastPartial.text)
+        ) {
+          listener({ kind: "partial", botId, partId: "reply", ...partial });
         }
+        lastPartial = partial;
         const tools = extractLiveTools(call.value.docs);
         for (const tool of tools) {
           if (lastToolStatus.get(tool.callId) !== tool.status) {

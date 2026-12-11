@@ -311,6 +311,45 @@ export const botActivityEntrySchema: z.ZodType<BotActivityEntry> = z.discriminat
   }),
 ]);
 
+const botReplyPartIdSchema = z.string().min(1).max(128);
+
+export type BotReplyPart =
+  | { readonly kind: "text"; readonly id: string; readonly text: string }
+  | {
+      readonly kind: "activity";
+      readonly id: string;
+      readonly entries: readonly BotActivityEntry[];
+    }
+  | {
+      readonly kind: "status";
+      readonly id: string;
+      readonly status: "thinking" | "tool";
+      readonly toolName?: string | undefined;
+    };
+
+export const botReplyPartSchema: z.ZodType<BotReplyPart> = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("text"),
+    id: botReplyPartIdSchema,
+    text: z.string(),
+  }),
+  z.object({
+    kind: z.literal("activity"),
+    id: botReplyPartIdSchema,
+    entries: z.array(botActivityEntrySchema).readonly(),
+  }),
+  z.object({
+    kind: z.literal("status"),
+    id: botReplyPartIdSchema,
+    status: z.enum(["thinking", "tool"]),
+    toolName: z.string().min(1).max(128).optional(),
+  }),
+]);
+
+export function botReplyText(parts: readonly BotReplyPart[]): string {
+  return parts.flatMap((part) => (part.kind === "text" ? [part.text] : [])).join("\n");
+}
+
 /** Normalized item in a Bot's single continuous BotConversation (persisted in `bot_conversation_items`). */
 export type BotConversationItem =
   | {
@@ -332,7 +371,7 @@ export type BotConversationItem =
       readonly botId: string;
       readonly seq: number;
       readonly turnId: string;
-      readonly text: string;
+      readonly parts: readonly BotReplyPart[];
       readonly durationMs?: number | undefined;
       readonly createdAt: number;
     }
@@ -389,7 +428,7 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       botId: botIdSchema,
       seq: z.number().int().positive(),
       turnId: z.string().min(1).max(128),
-      text: z.string(),
+      parts: z.array(botReplyPartSchema),
       durationMs: z.number().int().nonnegative().optional(),
       createdAt: z.number().int(),
     }),
@@ -464,13 +503,13 @@ export const botDocumentSchema: z.ZodType<BotDocument> = z.object({
 export interface ActiveBotTurn {
   readonly turnId: string;
   readonly startedAt: number;
-  readonly partialText: string;
+  readonly parts: readonly BotReplyPart[];
 }
 
 export const activeBotTurnSchema: z.ZodType<ActiveBotTurn> = z.object({
   turnId: z.string().min(1).max(128),
   startedAt: z.number().int(),
-  partialText: z.string(),
+  parts: z.array(botReplyPartSchema),
 });
 
 // ---- Request & Response Wire Schemas ----
@@ -1064,6 +1103,20 @@ export const botStreamRequestSchema: z.ZodType<BotStreamRequest> = z.object({
   botId: botIdSchema.optional(),
 });
 
+const botPartEventTargetSchema = {
+  revision: z.number().int().nonnegative(),
+  botId: botIdSchema,
+  turnId: z.string().min(1).max(128),
+};
+
+interface BotPartEventTarget {
+  readonly revision: number;
+  readonly botId: string;
+  readonly turnId: string;
+}
+
+const botTurnFinishedStatuses = ["done", "stopped", "interrupted", "failed"] as const;
+
 /** NDJSON stream events emitted by Companion `/api/bots/stream`. */
 export type BotStreamEvent =
   | {
@@ -1084,19 +1137,31 @@ export type BotStreamEvent =
       readonly botId: string;
       readonly item: BotConversationItem;
     }
-  | {
-      readonly kind: "turn_delta";
-      readonly revision: number;
-      readonly botId: string;
-      readonly turnId: string;
-      readonly text: string;
-    }
+  | (BotPartEventTarget & {
+      readonly kind: "part_started";
+      readonly startedAt: number;
+      readonly part: BotReplyPart;
+    })
+  | (BotPartEventTarget & {
+      readonly kind: "part_delta";
+      readonly partId: string;
+      readonly offset: number;
+      readonly delta: string;
+    })
+  | (BotPartEventTarget & {
+      readonly kind: "part_reset";
+      readonly partId: string;
+    })
+  | (BotPartEventTarget & {
+      readonly kind: "part_completed";
+      readonly part: BotReplyPart;
+    })
   | {
       readonly kind: "turn_finished";
       readonly revision: number;
       readonly botId: string;
       readonly turnId: string;
-      readonly status: BotTurnTerminalStatus;
+      readonly status: (typeof botTurnFinishedStatuses)[number];
       readonly bot: BotSummary;
     }
   | {
@@ -1172,18 +1237,34 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     item: botConversationItemSchema,
   }),
   z.object({
-    kind: z.literal("turn_delta"),
-    revision: z.number().int().nonnegative(),
-    botId: botIdSchema,
-    turnId: z.string().min(1).max(128),
-    text: z.string(),
+    kind: z.literal("part_started"),
+    ...botPartEventTargetSchema,
+    startedAt: z.number().int(),
+    part: botReplyPartSchema,
+  }),
+  z.object({
+    kind: z.literal("part_delta"),
+    ...botPartEventTargetSchema,
+    partId: botReplyPartIdSchema,
+    offset: z.number().int().nonnegative(),
+    delta: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("part_reset"),
+    ...botPartEventTargetSchema,
+    partId: botReplyPartIdSchema,
+  }),
+  z.object({
+    kind: z.literal("part_completed"),
+    ...botPartEventTargetSchema,
+    part: botReplyPartSchema,
   }),
   z.object({
     kind: z.literal("turn_finished"),
     revision: z.number().int().nonnegative(),
     botId: botIdSchema,
     turnId: z.string().min(1).max(128),
-    status: z.enum(BOT_TURN_TERMINAL_STATUSES),
+    status: z.enum(botTurnFinishedStatuses),
     bot: botSummarySchema,
   }),
   z.object({
@@ -1352,6 +1433,28 @@ export const botReadArchivePageRefSchema: z.ZodType<BotReadArchivePageRef> = z.o
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
+// Encrypted history can outlive the Companion that created it. Normalize it on read.
+const legacyAssistantMessageSchema = z
+  .strictObject({
+    kind: z.literal("assistant_message"),
+    id: z.string().min(1).max(128),
+    botId: botIdSchema,
+    seq: z.number().int().positive(),
+    turnId: z.string().min(1).max(128),
+    text: z.string(),
+    durationMs: z.number().int().nonnegative().optional(),
+    createdAt: z.number().int(),
+  })
+  .transform(({ text, ...item }): BotConversationItem => ({
+    ...item,
+    parts: [{ id: "reply", kind: "text", text }],
+  }));
+
+const encryptedBotConversationItemSchema = z.union([
+  botConversationItemSchema,
+  legacyAssistantMessageSchema,
+]);
+
 export interface BotReadArchivePagePlaintext {
   readonly version: 1;
   readonly environmentId: string;
@@ -1369,7 +1472,7 @@ export const botReadArchivePagePlaintextSchema: z.ZodType<BotReadArchivePagePlai
   pageId: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/),
   fromSeq: z.number().int().positive(),
   toSeq: z.number().int().positive(),
-  items: z.array(botConversationItemSchema),
+  items: z.array(encryptedBotConversationItemSchema),
 });
 
 export interface BotReadSnapshotPlaintext {
@@ -1393,7 +1496,7 @@ export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext>
   environmentName: z.string().min(1).max(128),
   updatedAt: z.number().int().nonnegative(),
   bot: botSummarySchema,
-  items: z.array(botConversationItemSchema),
+  items: z.array(encryptedBotConversationItemSchema),
   archivePages: z.array(botReadArchivePageRefSchema),
   documents: z.array(botDocumentSchema),
   tasks: z.array(botTaskSchema),
@@ -1432,7 +1535,7 @@ export const botCoreMigrationDataSchema: z.ZodType<BotCoreMigrationData> = z.obj
   nextTaskNumber: z.number().int().positive(),
   soul: z.string().max(256_000),
   memory: z.string().max(256_000),
-  items: z.array(botConversationItemSchema),
+  items: z.array(encryptedBotConversationItemSchema),
   tasks: z.array(botTaskSchema),
   decisionCards: z.array(botDecisionCardViewSchema),
   delegatedAnswers: z.array(botDelegatedAnswerSchema),

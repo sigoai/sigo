@@ -9,7 +9,12 @@ import {
   sendBotMessage,
   type BotApiTransport,
 } from "@sigo/bots/client";
-import { BOT_API_PATHS, type BotDecisionCardView, type GetBotResponse } from "@sigo/bots/contract";
+import {
+  botReplyText,
+  BOT_API_PATHS,
+  type BotDecisionCardView,
+  type GetBotResponse,
+} from "@sigo/bots/contract";
 import {
   detectCliAgents,
   updateModelSlots,
@@ -396,7 +401,9 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     const detail = await getBot(env.transport, botId);
     expect(detail.activeTurn).toBeNull();
     expect(
-      detail.items.some((item) => item.kind === "assistant_message" && item.text === "Thinking"),
+      detail.items.some(
+        (item) => item.kind === "assistant_message" && botReplyText(item.parts) === "Thinking",
+      ),
     ).toBe(false);
   });
 
@@ -422,7 +429,8 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     await expect
       .poll(async () =>
         (await getBot(env.transport, botId)).items.some(
-          (item) => item.kind === "assistant_message" && item.text === "Second try worked.",
+          (item) =>
+            item.kind === "assistant_message" && botReplyText(item.parts) === "Second try worked.",
         ),
       )
       .toBe(true);
@@ -496,7 +504,8 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     await expect
       .poll(async () =>
         (await getBot(second.transport, botId)).items.some(
-          (item) => item.kind === "assistant_message" && item.text === "Fresh answer.",
+          (item) =>
+            item.kind === "assistant_message" && botReplyText(item.parts) === "Fresh answer.",
         ),
       )
       .toBe(true);
@@ -632,7 +641,9 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     const detail = await getBot(env.transport, botId);
     expect(detail.activeTurn).toBeNull();
     expect(
-      detail.items.some((item) => item.kind === "assistant_message" && item.text === "Thinking"),
+      detail.items.some(
+        (item) => item.kind === "assistant_message" && botReplyText(item.parts) === "Thinking",
+      ),
     ).toBe(false);
   });
 });

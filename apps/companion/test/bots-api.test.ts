@@ -14,6 +14,7 @@ import {
   updateBot,
   type BotApiTransport,
 } from "@sigo/bots/client";
+import { botReplyText } from "@sigo/bots/contract";
 import type { BotStreamEvent } from "@sigo/bots/contract";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
@@ -221,7 +222,7 @@ describe("Companion Bots API & Pi brain integration", () => {
           (e) =>
             e.kind === "conversation_item" &&
             e.item.kind === "assistant_message" &&
-            e.item.text.includes("Saved your Vitest preference"),
+            botReplyText(e.item.parts).includes("Saved your Vitest preference"),
         ),
       )
       .toBe(true);
@@ -274,7 +275,7 @@ describe("Companion Bots API & Pi brain integration", () => {
           (e) =>
             e.kind === "conversation_item" &&
             e.item.kind === "assistant_message" &&
-            e.item.text.includes("Steered cleanly: focusing only on Safari."),
+            botReplyText(e.item.parts).includes("Steered cleanly: focusing only on Safari."),
         ),
       )
       .toBe(true);
@@ -318,7 +319,7 @@ describe("Companion Bots API & Pi brain integration", () => {
       loadedAfterRestart.items.some(
         (item) =>
           item.kind === "assistant_message" &&
-          item.text.includes("Steered cleanly: focusing only on Safari."),
+          botReplyText(item.parts).includes("Steered cleanly: focusing only on Safari."),
       ),
     ).toBe(true);
 

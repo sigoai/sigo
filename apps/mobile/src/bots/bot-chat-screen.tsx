@@ -15,6 +15,7 @@ import {
   type BotProofMedia,
   type GetProofDiffResponse,
   BOT_MODEL_NOT_READY_STATUS,
+  botReplyText,
 } from "@sigo/bots/contract";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
@@ -592,7 +593,7 @@ export function BotChatScreen({
             if (item.kind === "assistant_message") {
               return (
                 <View key={item.id} testID={`bot-msg-assistant-${item.seq}`} className="gap-1">
-                  <Text className="text-body text-fg">{item.text}</Text>
+                  <Text className="text-body text-fg">{botReplyText(item.parts)}</Text>
                 </View>
               );
             }
@@ -730,7 +731,7 @@ export function BotChatScreen({
           {state.activeTurn !== null && (
             <View testID="bot-chat-streaming" className="gap-1">
               <Text className="text-body text-fg">
-                {state.activeTurn.partialText || "Working…"}
+                {botReplyText(state.activeTurn.parts) || "Working…"}
               </Text>
             </View>
           )}
