@@ -197,6 +197,53 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     assert.equal(day2Usage.warning80, false);
     assert.equal(day2Usage.exhausted, false);
     assert.equal(day2Usage.resetsAt, "2026-12-13T00:00:00.000Z");
+
+    // Same-day Pro -> Max upgrade re-arms 80% warning and 100% exhaustion thresholds on today's bucket.
+    const upgradeDayMs = Date.UTC(2026, 11, 13, 10, 0, 0);
+    await setAccountPlan(db, { accountId: account.accountId, plan: "pro" }, upgradeDayMs);
+    const proExhausted = await recordRuntimeUsage(db, {
+      settlementId: "upgrade-pro-100",
+      accountId: account.accountId,
+      environmentId: env.id,
+      seconds: 3600,
+      nowMs: upgradeDayMs,
+    });
+    assert.equal(proExhausted.justReachedWarning80, true);
+    assert.equal(proExhausted.justExhausted, true);
+    assert.equal(proExhausted.usage.exhausted, true);
+
+    await setAccountPlan(db, { accountId: account.accountId, plan: "max" }, upgradeDayMs + 60_000);
+    const afterUpgrade = await getCloudUsage(db, account.accountId, upgradeDayMs + 60_000);
+    assert.equal(afterUpgrade.plan, "max");
+    assert.equal(afterUpgrade.usedSeconds, 3600);
+    assert.equal(afterUpgrade.limitSeconds, 14_400);
+    assert.equal(afterUpgrade.warning80, false);
+    assert.equal(afterUpgrade.exhausted, false);
+
+    // Reaching 80% of Max (11_520s = 3600 + 7920) fires justReachedWarning80 again.
+    const maxAt80 = await recordRuntimeUsage(db, {
+      settlementId: "upgrade-max-80",
+      accountId: account.accountId,
+      environmentId: env.id,
+      seconds: 7920,
+      nowMs: upgradeDayMs + 120_000,
+    });
+    assert.equal(maxAt80.justReachedWarning80, true);
+    assert.equal(maxAt80.justExhausted, false);
+    assert.equal(maxAt80.usage.warning80, true);
+    assert.equal(maxAt80.usage.exhausted, false);
+
+    // Reaching 100% of Max (14_400s = 11_520 + 2880) fires justExhausted again.
+    const maxAt100 = await recordRuntimeUsage(db, {
+      settlementId: "upgrade-max-100",
+      accountId: account.accountId,
+      environmentId: env.id,
+      seconds: 2880,
+      nowMs: upgradeDayMs + 180_000,
+    });
+    assert.equal(maxAt100.justReachedWarning80, false);
+    assert.equal(maxAt100.justExhausted, true);
+    assert.equal(maxAt100.usage.exhausted, true);
   });
 
   test("coalesces concurrent boots, persists R2 DirectoryBackup on hibernate, and wakes on DO onWake alarm", async () => {

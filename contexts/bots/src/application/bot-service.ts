@@ -627,11 +627,7 @@ export function createBotService(options: BotServiceOptions): BotService {
 
     const openingTurnId = `turn_${randomUUID().slice(0, 12)}`;
     const createdNoticeText = formatBotCreatedNotice(runtime, options.environmentName);
-    const openingText = buildOpeningAssistantMessage({
-      name: input.name,
-      preset: input.preset,
-      responsibility,
-    });
+    const openingText = buildOpeningAssistantMessage(input.name);
 
     const { bot, items } = options.store.sqlite.transaction((tx) => {
       options.store.insertBot(

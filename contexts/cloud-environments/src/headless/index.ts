@@ -82,8 +82,6 @@ export interface NewBotCloudCardModel {
 
 export interface NewBotRuntimeChoice {
   readonly defaultRuntime: "local" | "cloud";
-  readonly cloudLocked: boolean;
-  readonly cloudNote: string;
   readonly local: NewBotLocalCardModel;
   readonly cloud: NewBotCloudCardModel;
 }
@@ -177,8 +175,6 @@ export function resolveNewBotRuntimeChoice(input: ResolveNewBotRuntimeInput): Ne
 
   return {
     defaultRuntime,
-    cloudLocked: cloud.locked,
-    cloudNote: cloud.note,
     local,
     cloud,
   };

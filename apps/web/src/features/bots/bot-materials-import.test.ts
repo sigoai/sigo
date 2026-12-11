@@ -1,10 +1,10 @@
+import { MAX_BOT_DOCUMENT_CHARS } from "@sigo/bots/contract";
 import { describe, expect, test } from "vitest";
 
 import {
   classifyBotMaterialFileName,
   formatBotMaterialImportRejection,
   formatBotMaterialImportSuccess,
-  MAX_BOT_DOCUMENT_CHARS,
   prepareBotMaterialImports,
   type BotMaterialFileInput,
 } from "./bot-materials-import.ts";

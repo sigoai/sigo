@@ -20,7 +20,11 @@ import {
   BOT_CONVERSATION_STARTERS,
   BOT_PRESETS,
   DEFAULT_GUARDRAILS_SUMMARY,
+  DEFAULT_NEW_BOT_AVATAR,
+  DEFAULT_NEW_BOT_NAME,
+  MAX_BOT_DOCUMENT_CHARS,
   botHalftonePath,
+  buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
   formatBotCreatedNotice,
   formatWorkedDuration,
@@ -627,13 +631,41 @@ describe("@sigo/bots server vertical slice", () => {
     expect(formatBotCreatedNotice("cloud", "MacBook Pro")).toBe(
       "Just created · running on the cloud computer",
     );
+    expect(buildOpeningAssistantMessage("Nova")).toBe(
+      "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+    );
+    expect(MAX_BOT_DOCUMENT_CHARS).toBe(256_000);
+    expect(DEFAULT_NEW_BOT_NAME).toBe("Nova");
+    expect(DEFAULT_NEW_BOT_AVATAR).toEqual({ seed: 5, tone: 5 });
+    const builtDefault = buildNewBotCreateRequest({
+      name: "  Nova  ",
+      avatar: DEFAULT_NEW_BOT_AVATAR,
+      runtime: "local",
+    });
+    expect(builtDefault).toEqual({
+      name: "Nova",
+      preset: "blank",
+      avatar: { seed: 5, tone: 5 },
+      responsibility: "",
+      runtime: "local",
+      agentDriver: "claude-code",
+    });
+    expect("imports" in builtDefault).toBe(false);
     expect(
-      buildOpeningAssistantMessage({
-        name: "Nova",
-        preset: "issue-to-pr",
-        responsibility: "Fixes issues",
+      buildNewBotCreateRequest({
+        name: "Shipper",
+        avatar: { seed: 2, tone: 3 },
+        runtime: "cloud",
+        agentDriver: "codex",
       }),
-    ).toBe("I am Nova. What should I take on? Pick a starter, or just tell me in your own words.");
+    ).toEqual({
+      name: "Shipper",
+      preset: "blank",
+      avatar: { seed: 2, tone: 3 },
+      responsibility: "",
+      runtime: "cloud",
+      agentDriver: "codex",
+    });
 
     const baseItems: BotConversationItem[] = [
       {

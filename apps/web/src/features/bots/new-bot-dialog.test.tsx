@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { buildNewBotCreateRequest } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { resolveNewBotRuntimeChoice } from "@sigo/cloud-environments/headless";
 import "@testing-library/jest-dom/vitest";
@@ -6,7 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { buildNewBotCreateRequest, NewBotDialogView } from "./new-bot-dialog.tsx";
+import { NewBotDialogView, toBotAgentDriver } from "./new-bot-dialog.tsx";
 
 afterEach(() => cleanup());
 
@@ -57,16 +58,16 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
       <NewBotDialogView
         open
         onOpenChange={vi.fn()}
-        name="Nova"
-        onNameChange={vi.fn()}
-        avatar={{ seed: 5, tone: 5 }}
-        onSwapAvatar={vi.fn()}
-        runtime="local"
-        onRuntimeChange={vi.fn()}
+        draft={{
+          name: "Nova",
+          avatar: { seed: 5, tone: 5 },
+          runtime: "local",
+          onNameChange: vi.fn(),
+          onSwapAvatar: vi.fn(),
+          onRuntimeChange: vi.fn(),
+        }}
         runtimeChoice={choice}
-        submitting={false}
-        isApplePlatform
-        onSubmit={vi.fn()}
+        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
       />,
     );
 
@@ -80,8 +81,8 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
     expect(dialog.querySelector('[data-slot="bot-import-input"]')).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
 
-    // Forbidden legacy copy must never appear.
-    expect(dialog.textContent).not.toMatch(/Cloud environment|Free trial|this month|free forever/i);
+    // Forbidden legacy and GLOSSARY-violating copy must never appear (including screen-reader copy).
+    expect(dialog.textContent).not.toMatch(/environment|Free trial|this month|free forever/i);
 
     // Core DeskBotNew controls & copy.
     const nameInput = screen.getByLabelText("Name");
@@ -119,16 +120,16 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
       <NewBotDialogView
         open
         onOpenChange={vi.fn()}
-        name="   "
-        onNameChange={vi.fn()}
-        avatar={{ seed: 5, tone: 5 }}
-        onSwapAvatar={vi.fn()}
-        runtime="local"
-        onRuntimeChange={vi.fn()}
+        draft={{
+          name: "   ",
+          avatar: { seed: 5, tone: 5 },
+          runtime: "local",
+          onNameChange: vi.fn(),
+          onSwapAvatar: vi.fn(),
+          onRuntimeChange: vi.fn(),
+        }}
         runtimeChoice={choice}
-        submitting={false}
-        isApplePlatform
-        onSubmit={onSubmit}
+        submit={{ pending: false, isApplePlatform: true, onSubmit }}
       />,
     );
 
@@ -138,16 +139,16 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
       <NewBotDialogView
         open
         onOpenChange={vi.fn()}
-        name="Nova"
-        onNameChange={vi.fn()}
-        avatar={{ seed: 5, tone: 5 }}
-        onSwapAvatar={vi.fn()}
-        runtime="local"
-        onRuntimeChange={vi.fn()}
+        draft={{
+          name: "Nova",
+          avatar: { seed: 5, tone: 5 },
+          runtime: "local",
+          onNameChange: vi.fn(),
+          onSwapAvatar: vi.fn(),
+          onRuntimeChange: vi.fn(),
+        }}
         runtimeChoice={choice}
-        submitting={false}
-        isApplePlatform
-        onSubmit={onSubmit}
+        submit={{ pending: false, isApplePlatform: true, onSubmit }}
       />,
     );
 
@@ -165,16 +166,16 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
       <NewBotDialogView
         open
         onOpenChange={vi.fn()}
-        name="Nova"
-        onNameChange={vi.fn()}
-        avatar={{ seed: 5, tone: 5 }}
-        onSwapAvatar={vi.fn()}
-        runtime="local"
-        onRuntimeChange={vi.fn()}
+        draft={{
+          name: "Nova",
+          avatar: { seed: 5, tone: 5 },
+          runtime: "local",
+          onNameChange: vi.fn(),
+          onSwapAvatar: vi.fn(),
+          onRuntimeChange: vi.fn(),
+        }}
         runtimeChoice={choice}
-        submitting={false}
-        isApplePlatform={false}
-        onSubmit={onSubmit}
+        submit={{ pending: false, isApplePlatform: false, onSubmit }}
       />,
     );
     expect(screen.getByRole("button", { name: /Create/ })).toHaveTextContent("Ctrl+⏎");
@@ -197,16 +198,16 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
       <NewBotDialogView
         open
         onOpenChange={onOpenChange}
-        name="Nova"
-        onNameChange={vi.fn()}
-        avatar={{ seed: 5, tone: 5 }}
-        onSwapAvatar={vi.fn()}
-        runtime="local"
-        onRuntimeChange={vi.fn()}
+        draft={{
+          name: "Nova",
+          avatar: { seed: 5, tone: 5 },
+          runtime: "local",
+          onNameChange: vi.fn(),
+          onSwapAvatar: vi.fn(),
+          onRuntimeChange: vi.fn(),
+        }}
         runtimeChoice={choice}
-        submitting={false}
-        isApplePlatform
-        onSubmit={vi.fn()}
+        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
         renderUpgradeLink={(label) => (
           <a
             href="#plan"
@@ -251,16 +252,16 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
       <NewBotDialogView
         open
         onOpenChange={vi.fn()}
-        name="Nova"
-        onNameChange={vi.fn()}
-        avatar={{ seed: 5, tone: 5 }}
-        onSwapAvatar={vi.fn()}
-        runtime="cloud"
-        onRuntimeChange={vi.fn()}
+        draft={{
+          name: "Nova",
+          avatar: { seed: 5, tone: 5 },
+          runtime: "cloud",
+          onNameChange: vi.fn(),
+          onSwapAvatar: vi.fn(),
+          onRuntimeChange: vi.fn(),
+        }}
         runtimeChoice={exhaustedChoice}
-        submitting={false}
-        isApplePlatform
-        onSubmit={vi.fn()}
+        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
       />,
     );
 
@@ -272,16 +273,16 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
       <NewBotDialogView
         open
         onOpenChange={vi.fn()}
-        name="Nova"
-        onNameChange={vi.fn()}
-        avatar={{ seed: 5, tone: 5 }}
-        onSwapAvatar={vi.fn()}
-        runtime="local"
-        onRuntimeChange={vi.fn()}
+        draft={{
+          name: "Nova",
+          avatar: { seed: 5, tone: 5 },
+          runtime: "local",
+          onNameChange: vi.fn(),
+          onSwapAvatar: vi.fn(),
+          onRuntimeChange: vi.fn(),
+        }}
         runtimeChoice={exhaustedChoice}
-        submitting={false}
-        isApplePlatform
-        onSubmit={vi.fn()}
+        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
       />,
     );
 
@@ -302,16 +303,16 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
       <NewBotDialogView
         open
         onOpenChange={vi.fn()}
-        name="Nova"
-        onNameChange={vi.fn()}
-        avatar={{ seed: 5, tone: 5 }}
-        onSwapAvatar={vi.fn()}
-        runtime="local"
-        onRuntimeChange={vi.fn()}
+        draft={{
+          name: "Nova",
+          avatar: { seed: 5, tone: 5 },
+          runtime: "local",
+          onNameChange: vi.fn(),
+          onSwapAvatar: vi.fn(),
+          onRuntimeChange: vi.fn(),
+        }}
         runtimeChoice={freeChoice}
-        submitting={false}
-        isApplePlatform
-        onSubmit={vi.fn()}
+        submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn() }}
         renderUpgradeLink={(label) => (
           <a href="#plan" data-slot="new-bot-upgrade-link">
             {label}
@@ -330,13 +331,13 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
   });
 });
 
-describe("buildNewBotCreateRequest", () => {
-  test("sends blank preset, empty responsibility, no imports, and recommended detected agent driver or claude-code fallback", () => {
+describe("New Bot request builder mapping", () => {
+  test("maps recommended coding CLI choices to Bot agent drivers with blank CreateBotRequest", () => {
     const withCodex = buildNewBotCreateRequest({
       name: "  Nova  ",
       avatar: { seed: 5, tone: 5 },
       runtime: "local",
-      recommendedChoice: "codex",
+      agentDriver: toBotAgentDriver("codex"),
     });
     expect(withCodex).toEqual({
       name: "Nova",
@@ -352,8 +353,7 @@ describe("buildNewBotCreateRequest", () => {
       name: "Nova",
       avatar: { seed: 5, tone: 5 },
       runtime: "cloud",
-      recommendedChoice: "claude-code",
-      targetEnvironmentId: "env_cloud_1",
+      agentDriver: toBotAgentDriver("claude-code"),
     });
     expect(fallbackClaude).toEqual({
       name: "Nova",
@@ -362,7 +362,6 @@ describe("buildNewBotCreateRequest", () => {
       responsibility: "",
       runtime: "cloud",
       agentDriver: "claude-code",
-      targetEnvironmentId: "env_cloud_1",
     });
   });
 });

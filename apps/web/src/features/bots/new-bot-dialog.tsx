@@ -1,9 +1,11 @@
 import {
+  DEFAULT_NEW_BOT_AVATAR,
+  DEFAULT_NEW_BOT_NAME,
+  buildNewBotCreateRequest,
   nextBotAvatar,
   type BotAgentDriver,
   type BotAvatar,
   type BotRuntimeTarget,
-  type CreateBotRequest,
 } from "@sigo/bots/contract";
 import {
   resolveNewBotCreateDisabledReason,
@@ -35,49 +37,31 @@ import { botLink } from "./bot-links.ts";
 import { useCreateBotMutation } from "./bots-api.ts";
 import { useModelAccessOverview } from "./model-access-api.ts";
 
-const DEFAULT_NEW_BOT_NAME = "Nova";
-const DEFAULT_NEW_BOT_AVATAR: BotAvatar = { seed: 5, tone: 5 };
-
-function toBotAgentDriver(choice: CodingCliChoice): BotAgentDriver {
+export function toBotAgentDriver(choice: CodingCliChoice): BotAgentDriver {
   if (choice === "codex") return "codex";
   if (choice === "opencode") return "opencode";
   return "claude-code";
 }
 
-/** Build the minimal `CreateBotRequest` emitted by the DeskBotNew dialog. */
-export function buildNewBotCreateRequest(input: {
+export interface NewBotDraftProps {
   readonly name: string;
   readonly avatar: BotAvatar;
   readonly runtime: BotRuntimeTarget;
-  readonly recommendedChoice: CodingCliChoice;
-  readonly targetEnvironmentId?: string | undefined;
-}): CreateBotRequest {
-  return {
-    name: input.name.trim(),
-    preset: "blank",
-    avatar: input.avatar,
-    responsibility: "",
-    runtime: input.runtime,
-    agentDriver: toBotAgentDriver(input.recommendedChoice),
-    ...(input.targetEnvironmentId !== undefined && {
-      targetEnvironmentId: input.targetEnvironmentId,
-    }),
-  };
+  readonly onNameChange: (name: string) => void;
+  readonly onSwapAvatar: () => void;
+  readonly onRuntimeChange: (runtime: BotRuntimeTarget) => void;
 }
 
 export interface NewBotDialogViewProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly name: string;
-  readonly onNameChange: (name: string) => void;
-  readonly avatar: BotAvatar;
-  readonly onSwapAvatar: () => void;
-  readonly runtime: BotRuntimeTarget;
-  readonly onRuntimeChange: (runtime: BotRuntimeTarget) => void;
+  readonly draft: NewBotDraftProps;
   readonly runtimeChoice: NewBotRuntimeChoice;
-  readonly submitting: boolean;
-  readonly isApplePlatform: boolean;
-  readonly onSubmit: () => void;
+  readonly submit: {
+    readonly pending: boolean;
+    readonly isApplePlatform: boolean;
+    readonly onSubmit: () => void;
+  };
   readonly renderUpgradeLink?: ((label: NewBotUpgradeLabel) => ReactNode) | undefined;
 }
 
@@ -89,37 +73,30 @@ export interface NewBotDialogViewProps {
 export function NewBotDialogView({
   open,
   onOpenChange,
-  name,
-  onNameChange,
-  avatar,
-  onSwapAvatar,
-  runtime,
-  onRuntimeChange,
+  draft,
   runtimeChoice,
-  submitting,
-  isApplePlatform,
-  onSubmit,
+  submit,
   renderUpgradeLink,
 }: NewBotDialogViewProps) {
   const cloudLabelId = useId();
   const cloudDescId = useId();
   const disabledReason = resolveNewBotCreateDisabledReason({
-    name,
-    runtime,
+    name: draft.name,
+    runtime: draft.runtime,
     choice: runtimeChoice,
   });
-  const createDisabled = submitting || disabledReason !== undefined;
+  const createDisabled = submit.pending || disabledReason !== undefined;
   const { local, cloud } = runtimeChoice;
 
   function onDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (
       event.key === "Enter" &&
-      (isApplePlatform ? event.metaKey : event.ctrlKey) &&
+      (submit.isApplePlatform ? event.metaKey : event.ctrlKey) &&
       !event.nativeEvent.isComposing
     ) {
       event.preventDefault();
       if (!createDisabled) {
-        onSubmit();
+        submit.onSubmit();
       }
     }
   }
@@ -136,7 +113,7 @@ export function NewBotDialogView({
         <DialogHeader className="mb-0 flex flex-row items-center gap-3 pt-4.5 pr-4 pb-1 pl-5.5 text-left">
           <DialogTitle className="flex-1 text-title font-semibold text-fg">New Bot</DialogTitle>
           <DialogDescription className="sr-only">
-            Create a new Bot with a name, halftone avatar, and runtime environment.
+            Create a new Bot with a name, halftone avatar, and computer.
           </DialogDescription>
           <button
             type="button"
@@ -152,13 +129,13 @@ export function NewBotDialogView({
           {/* Halftone avatar + Name */}
           <div className="flex items-center gap-3">
             <div className="relative flex-none">
-              <BotAvatarView seed={avatar.seed} tone={avatar.tone} size="md" />
+              <BotAvatarView seed={draft.avatar.seed} tone={draft.avatar.tone} size="md" />
               <button
                 type="button"
                 aria-label="Change avatar"
                 title="Change avatar"
                 data-slot="change-avatar-button"
-                onClick={onSwapAvatar}
+                onClick={draft.onSwapAvatar}
                 className="absolute -right-1.5 -bottom-1 grid size-5.5 cursor-pointer place-items-center rounded-capsule border-0 bg-surface-popover text-fg-muted shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
               >
                 <RotateCw aria-hidden="true" className="size-2.75" />
@@ -168,11 +145,11 @@ export function NewBotDialogView({
               <span className="text-label text-fg-muted">Name</span>
               <input
                 type="text"
-                value={name}
-                onChange={(event) => onNameChange(event.target.value)}
+                value={draft.name}
+                onChange={(event) => draft.onNameChange(event.target.value)}
                 placeholder="Name your Bot"
                 autoFocus
-                className="h-8.5 w-full rounded-capsule border-0 bg-fill-regular px-3.5 text-body text-fg outline-none placeholder:text-fg-subtle"
+                className="h-8.5 w-full rounded-capsule border border-transparent bg-fill-regular px-3.5 text-body text-fg transition-colors outline-none placeholder:text-fg-subtle focus-visible:border-line-well-focus"
               />
             </label>
           </div>
@@ -184,12 +161,12 @@ export function NewBotDialogView({
               <button
                 type="button"
                 role="radio"
-                aria-checked={runtime === "local"}
+                aria-checked={draft.runtime === "local"}
                 data-slot="bot-runtime-local-option"
-                onClick={() => onRuntimeChange("local")}
+                onClick={() => draft.onRuntimeChange("local")}
                 className={cn(
                   "flex cursor-pointer flex-col gap-0.5 rounded-card border-0 px-3.5 py-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-                  runtime === "local"
+                  draft.runtime === "local"
                     ? "bg-fill-selected text-fg ring-2 ring-accent"
                     : "bg-fill-regular text-fg hover:bg-fill-hover",
                 )}
@@ -208,7 +185,7 @@ export function NewBotDialogView({
               <div
                 className={cn(
                   "relative flex flex-col gap-0.5 rounded-card px-3.5 py-3 text-left transition-colors",
-                  runtime === "cloud"
+                  draft.runtime === "cloud"
                     ? "bg-fill-selected text-fg ring-2 ring-accent"
                     : cloud.locked
                       ? "bg-fill-regular text-fg-muted"
@@ -218,14 +195,14 @@ export function NewBotDialogView({
                 <button
                   type="button"
                   role="radio"
-                  aria-checked={runtime === "cloud"}
+                  aria-checked={draft.runtime === "cloud"}
                   aria-disabled={cloud.locked}
                   disabled={cloud.locked}
                   aria-labelledby={cloudLabelId}
                   aria-describedby={cloudDescId}
                   data-slot="bot-runtime-cloud-option"
                   data-exhausted={cloud.locked ? "true" : "false"}
-                  onClick={() => onRuntimeChange("cloud")}
+                  onClick={() => draft.onRuntimeChange("cloud")}
                   className="absolute inset-0 z-10 cursor-pointer rounded-card border-0 bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default"
                 />
                 <span className="flex items-center gap-2">
@@ -268,12 +245,12 @@ export function NewBotDialogView({
             variant="accent"
             size="regular"
             disabled={createDisabled}
-            onClick={onSubmit}
+            onClick={submit.onSubmit}
             className="h-8 gap-1.5 px-4 font-semibold"
           >
-            <span>{submitting ? "Creating…" : "Create"}</span>
+            <span>{submit.pending ? "Creating…" : "Create"}</span>
             <kbd className="font-sans text-caption font-normal opacity-75">
-              {isApplePlatform ? "⌘⏎" : "Ctrl+⏎"}
+              {submit.isApplePlatform ? "⌘⏎" : "Ctrl+⏎"}
             </kbd>
           </Button>
         </footer>
@@ -368,13 +345,15 @@ export function NewBotDialog({
     }
 
     createBot.mutate(
-      buildNewBotCreateRequest({
-        name,
-        avatar,
-        runtime,
-        recommendedChoice,
-        targetEnvironmentId,
-      }),
+      {
+        ...buildNewBotCreateRequest({
+          name,
+          avatar,
+          runtime,
+          agentDriver: toBotAgentDriver(recommendedChoice),
+        }),
+        ...(targetEnvironmentId !== undefined && { targetEnvironmentId }),
+      },
       {
         onSuccess(created) {
           onOpenChange(false);
@@ -392,16 +371,20 @@ export function NewBotDialog({
     <NewBotDialogView
       open={open}
       onOpenChange={onOpenChange}
-      name={name}
-      onNameChange={setName}
-      avatar={avatar}
-      onSwapAvatar={() => setAvatar((current) => nextBotAvatar(current))}
-      runtime={runtime}
-      onRuntimeChange={setSelectedRuntime}
+      draft={{
+        name,
+        avatar,
+        runtime,
+        onNameChange: setName,
+        onSwapAvatar: () => setAvatar((current) => nextBotAvatar(current)),
+        onRuntimeChange: setSelectedRuntime,
+      }}
       runtimeChoice={runtimeChoice}
-      submitting={submitting}
-      isApplePlatform={isApple}
-      onSubmit={() => void submit()}
+      submit={{
+        pending: submitting,
+        isApplePlatform: isApple,
+        onSubmit: () => void submit(),
+      }}
       renderUpgradeLink={(label) => (
         <Link
           {...settingsLink("plan")}

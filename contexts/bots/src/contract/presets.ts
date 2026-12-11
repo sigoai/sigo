@@ -173,6 +173,12 @@ export function countMemoryNotes(markdown: string): number {
   return count;
 }
 
+/** Default Bot name pre-filled in the single-screen New Bot creation flow (DeskBotNew). */
+export const DEFAULT_NEW_BOT_NAME = "Nova";
+
+/** Default Bot halftone avatar pre-filled in the single-screen New Bot creation flow (DeskBotNew). */
+export const DEFAULT_NEW_BOT_AVATAR: BotAvatar = { seed: 5, tone: 5 };
+
 /** Fixed starter prompts shown in a newly created Bot's first message (DeskBotNew board). */
 export const BOT_CONVERSATION_STARTERS: readonly string[] = [
   "Take issues assigned to me and open PRs with evidence",
@@ -195,10 +201,6 @@ export function formatBotCreatedNotice(
 }
 
 /** Build the Bot's opening greeting in its single continuous conversation (DeskBotNew board, Decision 0052). */
-export function buildOpeningAssistantMessage(options: {
-  readonly name: string;
-  readonly preset?: BotPresetId | undefined;
-  readonly responsibility?: string | undefined;
-}): string {
-  return `I am ${options.name}. What should I take on? Pick a starter, or just tell me in your own words.`;
+export function buildOpeningAssistantMessage(name: string): string {
+  return `I am ${name}. What should I take on? Pick a starter, or just tell me in your own words.`;
 }
