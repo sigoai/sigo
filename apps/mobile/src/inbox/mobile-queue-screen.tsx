@@ -1,12 +1,10 @@
 // Mobile "Handle one by one" Queue Mode screen (board IOSQueue; Decision 0053 & 0057).
 // Includes both BotTasks (DecisionCards) and terminal Needs you entries sequentially.
 // Swipe left/right ONLY skips; Guardrail and Delivery cards require explicit button approval after inspection.
-import {
-  formatBotRelativeTime,
-  type BotDecisionAnswer,
-  type BotProofMedia,
-  type BotTaskInboxEntry,
-  type GetProofDiffResponse,
+import type {
+  BotDecisionAnswer,
+  BotTaskInboxEntry,
+  GetProofDiffResponse,
 } from "@sigo/bots/contract";
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
@@ -18,48 +16,17 @@ import {
   ProofMediaModal,
   type ActiveLivePreviewGrant,
 } from "../bots/live-preview-sheet.tsx";
-import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { backItem, type PageHeader } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
+import { Button, Callout, Icon } from "../ui/index.ts";
 import {
-  BotAvatar,
-  BotDecisionCard,
-  Button,
-  Callout,
-  Icon,
-  RequestCard,
-  InitialTile,
-  initialTileTone,
-} from "../ui/index.ts";
-import { tileLetter, tileName } from "./inbox-view.ts";
-
-export type MobileQueueItem =
-  | { readonly kind: "bot_task"; readonly id: string; readonly entry: BotTaskInboxEntry }
-  | { readonly kind: "terminal"; readonly id: string; readonly entry: InboxEntry };
-
-/** Builds the ordered sequential triage queue combining Bot tasks and terminal Needs you entries. */
-export function buildMobileQueueItems(
-  botTasks: readonly BotTaskInboxEntry[],
-  terminalEntries: readonly InboxEntry[],
-): readonly MobileQueueItem[] {
-  return [
-    ...botTasks
-      .filter((entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined)
-      .map((entry) => ({
-        kind: "bot_task" as const,
-        id: `bot:${entry.taskId}:${entry.pendingCard?.id ?? ""}`,
-        entry,
-      })),
-    ...terminalEntries
-      .filter((entry) => entry.group === "attention" && !entry.mark.muted)
-      .map((entry) => ({
-        kind: "terminal" as const,
-        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.address}`,
-        entry,
-      })),
-  ];
-}
+  QueueBotItem,
+  QueueTerminalItem,
+  buildMobileQueueItems,
+  type MobileQueueItem,
+  type QueueMediaRequest,
+} from "./mobile-queue-items.tsx";
 
 export function MobileQueueScreen({
   visible,
@@ -114,14 +81,7 @@ export function MobileQueueScreen({
     readonly initialFilePath?: string | undefined;
     readonly error?: string | undefined;
   }>({ visible: false, loading: false });
-  const [mediaState, setMediaState] = useState<
-    | {
-        readonly title: string;
-        readonly media: readonly BotProofMedia[];
-        readonly initialMediaId?: string | undefined;
-      }
-    | undefined
-  >(undefined);
+  const [mediaState, setMediaState] = useState<QueueMediaRequest>();
 
   if (!visible) return null;
 
@@ -175,6 +135,27 @@ export function MobileQueueScreen({
     } finally {
       setBusy(false);
     }
+  }
+
+  function openPreview(entry: BotTaskInboxEntry, proofId: string, wake: boolean) {
+    void onOpenBotPreview?.(entry, proofId, wake).then((res) => {
+      if (res.ok) setActivePreview({ environmentId: entry.environmentId, grant: res });
+      else setNotice(res.note ?? "Live preview is not ready.");
+    });
+  }
+
+  function openFileDiff(entry: BotTaskInboxEntry, proofId: string, filePath?: string) {
+    if (!onFetchBotDiff) return;
+    const initial = filePath !== undefined ? { initialFilePath: filePath } : {};
+    setDiffState({ visible: true, loading: true, ...initial });
+    void onFetchBotDiff(entry, proofId, filePath)
+      .then((data) => setDiffState({ visible: true, loading: false, data, ...initial }))
+      .catch(() => setDiffState({ visible: true, loading: false, error: "Could not load diff." }));
+  }
+
+  function openTerminal(reference: TerminalReference, title: string) {
+    onClose();
+    onOpenTerminal(reference, title);
   }
 
   const progress =
@@ -265,156 +246,42 @@ export function MobileQueueScreen({
                 </Callout>
               )}
 
-              {current.kind === "bot_task" && current.entry.pendingCard ? (
-                <View className="gap-2.5" testID={`queue-bot-item-${current.entry.taskId}`}>
-                  <View className="flex-row items-center gap-2 px-1">
-                    <BotAvatar
-                      seed={current.entry.botAvatar.seed}
-                      tone={current.entry.botAvatar.tone}
-                      size="sm"
-                    />
-                    <Text className="text-body font-semibold text-fg">{current.entry.botName}</Text>
-                    <Text className="font-mono text-caption text-fg-subtle">
-                      {`#${current.entry.taskNumber}`}
-                    </Text>
-                  </View>
-                  <BotDecisionCard
-                    card={current.entry.pendingCard}
-                    currentDeviceLabel={mobileDeviceLabel().name}
-                    timeLabel={`waiting ${formatBotRelativeTime(current.entry.since, now)}`}
-                    pending={busy}
-                    onAnswer={(answer) => void handleAnswerBot(current, answer)}
-                    {...(onReplyBotCard && {
-                      onReply: (text) => void onReplyBotCard(current.entry, text),
-                    })}
-                    {...(current.entry.terminalRef && {
-                      onOpenTerminal: () => {
-                        onClose();
-                        onOpenTerminal(current.entry.terminalRef!, current.entry.title);
-                      },
-                    })}
-                    {...(current.entry.pendingCard.kind === "delivery" &&
-                      current.entry.pendingCard.payload.proofId &&
-                      onOpenBotPreview && {
-                        onOpenPreview: () => {
-                          const proofId =
-                            current.entry.pendingCard?.kind === "delivery"
-                              ? current.entry.pendingCard.payload.proofId
-                              : undefined;
-                          if (!proofId) return;
-                          void onOpenBotPreview(current.entry, proofId, false).then((res) => {
-                            if (res.ok) {
-                              setActivePreview({
-                                environmentId: current.entry.environmentId,
-                                grant: res,
-                              });
-                            } else setNotice(res.note ?? "Live preview is not ready.");
-                          });
-                        },
-                        onWakePreview: () => {
-                          const proofId =
-                            current.entry.pendingCard?.kind === "delivery"
-                              ? current.entry.pendingCard.payload.proofId
-                              : undefined;
-                          if (!proofId) return;
-                          void onOpenBotPreview(current.entry, proofId, true).then((res) => {
-                            if (res.ok) {
-                              setActivePreview({
-                                environmentId: current.entry.environmentId,
-                                grant: res,
-                              });
-                            } else setNotice(res.note ?? "Live preview is not ready.");
-                          });
-                        },
-                      })}
-                    {...(current.entry.pendingCard.kind === "delivery" &&
-                      current.entry.pendingCard.payload.proofId &&
-                      onFetchBotDiff && {
-                        onOpenFileDiff: (filePath) => {
-                          const proofId =
-                            current.entry.pendingCard?.kind === "delivery"
-                              ? current.entry.pendingCard.payload.proofId
-                              : undefined;
-                          if (!proofId) return;
-                          setDiffState({
-                            visible: true,
-                            loading: true,
-                            ...(filePath !== undefined && { initialFilePath: filePath }),
-                          });
-                          void onFetchBotDiff(current.entry, proofId, filePath)
-                            .then((data) =>
-                              setDiffState({
-                                visible: true,
-                                loading: false,
-                                data,
-                                ...(filePath !== undefined && { initialFilePath: filePath }),
-                              }),
-                            )
-                            .catch(() =>
-                              setDiffState({
-                                visible: true,
-                                loading: false,
-                                error: "Could not load diff.",
-                              }),
-                            );
-                        },
-                      })}
-                    {...(current.entry.pendingCard.kind === "delivery" &&
-                      current.entry.pendingCard.payload.media &&
-                      current.entry.pendingCard.payload.media.length > 0 && {
-                        onOpenMedia: (mediaId) => {
-                          const card = current.entry.pendingCard;
-                          if (card?.kind === "delivery" && card.payload.media) {
-                            setMediaState({
-                              title: card.payload.title,
-                              media: card.payload.media,
-                              initialMediaId: mediaId,
-                            });
-                          }
-                        },
-                      })}
-                  />
-                </View>
-              ) : current.kind === "terminal" ? (
-                <View
-                  testID={`queue-terminal-item-${current.entry.reference.address}`}
-                  className="gap-3 rounded-card border border-line-hair bg-surface-card p-4"
-                >
-                  <View className="flex-row items-center gap-2.5">
-                    <InitialTile
-                      letter={tileLetter(current.entry)}
-                      tone={initialTileTone(tileName(current.entry))}
-                    />
-                    <View className="min-w-0 flex-1">
-                      <Text numberOfLines={1} className="text-title font-semibold text-fg">
-                        {current.entry.title}
-                      </Text>
-                      <Text numberOfLines={1} className="text-caption text-fg-subtle">
-                        {current.entry.agent ?? "terminal"}
-                      </Text>
-                    </View>
-                  </View>
-                  <RequestCard
-                    waitedSince={current.entry.since}
-                    now={now}
-                    question={current.entry.message ?? "Waiting for your reply"}
-                    others={Math.max(0, orderedRemaining.length - 1)}
-                    onKey={(key) => {
-                      if (!onTerminalKey) {
-                        onClose();
-                        onOpenTerminal(current.entry.reference, current.entry.title);
-                        return;
-                      }
-                      void onTerminalKey(current.entry, key).then(() => markHandled(current.id));
-                    }}
-                    onTerminal={() => {
-                      onClose();
-                      onOpenTerminal(current.entry.reference, current.entry.title);
-                    }}
-                    onInbox={onClose}
-                  />
-                </View>
-              ) : null}
+              {current.kind === "bot_task" ? (
+                <QueueBotItem
+                  entry={current.entry}
+                  now={now}
+                  busy={busy}
+                  onAnswer={(answer) => void handleAnswerBot(current, answer)}
+                  {...(onReplyBotCard && {
+                    onReply: (text: string) => void onReplyBotCard(current.entry, text),
+                  })}
+                  onOpenTerminal={(reference) => openTerminal(reference, current.entry.title)}
+                  {...(onOpenBotPreview && {
+                    onOpenPreview: (proofId: string, wake: boolean) =>
+                      openPreview(current.entry, proofId, wake),
+                  })}
+                  {...(onFetchBotDiff && {
+                    onOpenFileDiff: (proofId: string, filePath?: string) =>
+                      openFileDiff(current.entry, proofId, filePath),
+                  })}
+                  onOpenMedia={setMediaState}
+                />
+              ) : (
+                <QueueTerminalItem
+                  entry={current.entry}
+                  now={now}
+                  others={Math.max(0, orderedRemaining.length - 1)}
+                  onKey={(key) => {
+                    if (!onTerminalKey) {
+                      openTerminal(current.entry.reference, current.entry.title);
+                      return;
+                    }
+                    void onTerminalKey(current.entry, key).then(() => markHandled(current.id));
+                  }}
+                  onOpenTerminal={() => openTerminal(current.entry.reference, current.entry.title)}
+                  onInbox={onClose}
+                />
+              )}
 
               <Text className="pt-2 text-center text-caption text-fg-subtle">
                 Advances to the next after reply · swipe left or right just skips
