@@ -162,20 +162,22 @@ diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
 diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
 --- a/src/terminal/Terminal.zig
 +++ b/src/terminal/Terminal.zig
-@@ -52,6 +52,12 @@
- 
+@@ -53,6 +53,14 @@
  /// Where the tabstops are.
  tabstops: Tabstops,
-+
+ 
 +/// Reading metadata derived from operations already decoded by the parser.
 +observer_cursor_moved: bool = false,
 +observer_seed: enum { absent, unknown, codex } = .absent,
++/// Source mode tracked independently of the renderer's timeout.
++observer_synchronized_output: bool = false,
 +observer_inline_newline: bool = false,
 +observer_editor_top: ?size.CellCountInt = null,
- 
++
  /// The size of the terminal.
  rows: size.CellCountInt,
-@@ -381,6 +387,9 @@
+ cols: size.CellCountInt,
+@@ -381,6 +389,9 @@
  /// slower per-codepoint path. They're less common and this is optimized
  /// for the aforementioned cases.
  pub fn printSlice(self: *Terminal, cps: []const u32) !void {
@@ -185,7 +187,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      var i: usize = 0;
      while (i < cps.len) {
          // Try the fast-path print first. This will return the number of
-@@ -880,6 +889,9 @@
+@@ -880,6 +891,9 @@
  }
  
  pub fn print(self: *Terminal, c: u21) !void {
@@ -195,7 +197,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // log.debug("print={x} y={} x={}", .{ c, self.screens.active.cursor.y, self.screens.active.cursor.x });
  
      // If we're not on the main display, do nothing for now
-@@ -1483,6 +1495,96 @@
+@@ -1483,6 +1497,101 @@
  pub fn linefeed(self: *Terminal) !void {
      try self.index();
      if (self.modes.get(.linefeed)) self.carriageReturn();
@@ -217,7 +219,12 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
 +    }
 +}
 +
-+pub fn observeSynchronizedUpdate(self: *Terminal) void {
++pub fn observeSynchronizedOutput(self: *Terminal, enabled: bool) void {
++    self.observer_synchronized_output = enabled;
++    self.resetObserverInlineRegion();
++}
++
++fn resetObserverInlineRegion(self: *Terminal) void {
 +    self.observer_editor_top = null;
 +    self.observer_inline_newline = false;
 +}
@@ -233,7 +240,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
 +fn inlineOutputRegion(self: *const Terminal) bool {
 +    const region = self.scrolling_region;
 +    return self.screens.active_key == .primary and
-+        self.modes.get(.synchronized_output) and
++        self.observer_synchronized_output and
 +        region.top == 0 and region.bottom < self.rows - 1 and
 +        region.left == 0 and region.right == self.cols - 1 and
 +        self.screens.active.cursor.y <= region.bottom;
@@ -256,7 +263,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
 +    } else if (self.observer_cursor_moved) {
 +        screen.observer_positioned = true;
 +        if (self.observer_seed != .unknown) {
-+            if (self.modes.get(.synchronized_output)) {
++            if (self.observer_synchronized_output) {
 +                if (!self.isInlineEditorWrite()) screen.observer_synchronized_repaint = true;
 +            } else {
 +                screen.observer_fixed = true;
@@ -292,7 +299,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
  }
  
  /// Backspace moves the cursor back a column (but not less than 0).
-@@ -1494,6 +1596,7 @@
+@@ -1494,6 +1603,7 @@
  /// move distance then it is internally adjusted to the maximum. If amount is
  /// 0, adjust it to 1.
  pub fn cursorUp(self: *Terminal, count_req: usize) void {
@@ -300,7 +307,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // Always resets pending wrap
      self.screens.active.cursor.pending_wrap = false;
  
-@@ -1512,6 +1615,7 @@
+@@ -1512,6 +1622,7 @@
  /// move distance then it is internally adjusted to the maximum. This sequence
  /// will not scroll the screen or scroll region. If amount is 0, adjust it to 1.
  pub fn cursorDown(self: *Terminal, count_req: usize) void {
@@ -308,7 +315,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // Always resets pending wrap
      self.screens.active.cursor.pending_wrap = false;
  
-@@ -1529,6 +1633,7 @@
+@@ -1529,6 +1640,7 @@
  /// This sequence will not scroll the screen or scroll region. If amount is
  /// 0, adjust it to 1.
  pub fn cursorRight(self: *Terminal, count_req: usize) void {
@@ -316,7 +323,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // Always resets pending wrap
      self.screens.active.cursor.pending_wrap = false;
  
-@@ -1690,6 +1795,9 @@
+@@ -1690,6 +1802,9 @@
      self.modes.set(.origin, saved.origin);
      self.screens.active.cursor.pending_wrap = saved.pending_wrap;
      self.screens.active.cursor.protected = saved.protected;
@@ -326,7 +333,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      self.screens.active.cursorAbsolute(
          @min(saved.x, self.cols - 1),
          @min(saved.y, self.rows - 1),
-@@ -2123,6 +2231,12 @@
+@@ -2123,6 +2238,12 @@
      const x = @min(params.x_max, col +| params.x_offset) -| 1;
      const y = @min(params.y_max, row +| params.y_offset) -| 1;
  
@@ -339,7 +346,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // If the y is unchanged then this is fast pointer math
      if (y == self.screens.active.cursor.y) {
          if (x > self.screens.active.cursor.x) {
-@@ -2158,6 +2272,7 @@
+@@ -2158,6 +2279,7 @@
  
      self.scrolling_region.top = @intCast(top - 1);
      self.scrolling_region.bottom = @intCast(bottom - 1);
@@ -347,7 +354,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      self.setCursorPos(1, 1);
  }
  
-@@ -3119,6 +3234,15 @@
+@@ -3119,6 +3241,15 @@
      // not currently set.
      const protected = self.screens.active.protected_mode == .iso or protected_req;
  
@@ -355,7 +362,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
 +    // positioned write can establish a new fixed screen independently.
 +    if (!protected and (mode == .complete or mode == .scroll_complete)) {
 +        self.screens.active.resetObserverLayout();
-+        self.observeSynchronizedUpdate();
++        self.resetObserverInlineRegion();
 +        self.observer_cursor_moved = self.screens.active.cursor.x != 0 or
 +            self.screens.active.cursor.y != 0;
 +    }
@@ -363,23 +370,23 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      switch (mode) {
          .scroll_complete => {
              self.screens.active.scrollClear() catch |err| {
-@@ -3650,7 +3774,9 @@
+@@ -3650,7 +3781,9 @@
      // Mark our terminal as dirty to redraw the grid.
      self.flags.dirty.clear = true;
  
 -    // Finalize the switch
 +    // Finalize the switch. A partially assembled layout belongs to its screen.
 +    self.observer_cursor_moved = false;
-+    self.observeSynchronizedUpdate();
++    self.resetObserverInlineRegion();
      self.screens.switchTo(key);
  
      return old;
-@@ -3789,6 +3915,9 @@
+@@ -3789,6 +3922,9 @@
      // Rest our basic state
      self.modes.reset();
      self.flags = .{};
 +    self.observer_cursor_moved = false;
-+    self.observeSynchronizedUpdate();
++    self.observeSynchronizedOutput(false);
 +    self.observer_seed = .absent;
      self.tabstops.reset(TABSTOP_INTERVAL);
      self.previous_char = null;
@@ -399,7 +406,7 @@ diff --git a/src/terminal/observer_snapshot.zig b/src/terminal/observer_snapshot
 new file mode 100644
 --- /dev/null
 +++ b/src/terminal/observer_snapshot.zig
-@@ -0,0 +1,354 @@
+@@ -0,0 +1,380 @@
 +const std = @import("std");
 +const options = @import("terminal_options");
 +const Terminal = @import("Terminal.zig");
@@ -428,7 +435,10 @@ new file mode 100644
 +    const has_transcript = screen.observer_transcript_start != null and
 +        screen.observer_transcript_end != null and !screen.observer_transcript_end.?.garbage;
 +    const pending = terminal.modes.get(.synchronized_output);
-+    const fixed = terminal.observer_seed == .unknown or screen.observer_fixed or
++    // The renderer can time out while the source is still painting. Keep the
++    // native grid available until the source completes its update.
++    const fixed = terminal.observer_synchronized_output or terminal.observer_seed == .unknown or
++        screen.observer_fixed or
 +        screen.observer_synchronized_repaint or (screen.observer_positioned and !has_transcript) or
 +        terminal.screens.active_key != .primary or
 +        terminal.flags.mouse_event != .none or
@@ -694,6 +704,29 @@ new file mode 100644
 +    try expectLayout(&terminal, "flow");
 +}
 +
++test "mobile snapshot resumes inline flow after the renderer watchdog expires" {
++    const alloc = std.testing.allocator;
++    var terminal = try Terminal.init(alloc, .{ .cols = 20, .rows = 8 });
++    defer terminal.deinit(alloc);
++    var stream = terminal.vtStream();
++    defer stream.deinit();
++
++    stream.nextSlice("\x18\x1b[!p\x1b[H\x1b[2Jolder history\x1b]7501;state=done:app=codex\x07");
++    try expectLayout(&terminal, "flow");
++    stream.nextSlice("\x1b[?2026h\x1b[1;5r\x1b[2;1H");
++    try expectLayout(&terminal, "pending");
++
++    // The embedded renderer can time out before the next source bytes arrive.
++    terminal.modes.set(.synchronized_output, false);
++    stream.nextSlice("\r\nnew output\x1b[r\x1b[6;3Heditor");
++    try expectLayout(&terminal, "grid");
++    stream.nextSlice("\x1b[?2026l");
++    try expectLayout(&terminal, "flow");
++
++    stream.nextSlice("\x1b[4;9Hstandalone repaint");
++    try expectLayout(&terminal, "grid");
++}
++
 +fn expectLayout(terminal: *const Terminal, expected: []const u8) !void {
 +    const alloc = std.testing.allocator;
 +    const bytes = try capture(alloc, terminal, 14);
@@ -845,27 +878,7 @@ diff --git a/src/terminal/stream.zig b/src/terminal/stream.zig
                      2 => decrqm: {
                          const ansi_mode = ansi: {
                              switch (input.intermediates.len) {
-@@ -2046,6 +2049,9 @@
- 
-                     for (input.params) |mode_int| {
-                         if (modes.modeFromInt(mode_int, ansi_mode)) |mode| {
-+                            if (@hasDecl(Handler, "observerSynchronizedUpdate")) {
-+                                if (mode == .synchronized_output) self.handler.observerSynchronizedUpdate();
-+                            }
-                             self.handler.vt(.set_mode, .{ .mode = mode });
-                         } else {
-                             logUnsupportedOnce("unimplemented mode: {}", .{mode_int}, mode_int);
-@@ -2067,6 +2073,9 @@
- 
-                     for (input.params) |mode_int| {
-                         if (modes.modeFromInt(mode_int, ansi_mode)) |mode| {
-+                            if (@hasDecl(Handler, "observerSynchronizedUpdate")) {
-+                                if (mode == .synchronized_output) self.handler.observerSynchronizedUpdate();
-+                            }
-                             self.handler.vt(.reset_mode, .{ .mode = mode });
-                         } else {
-                             logUnsupportedOnce("unimplemented mode: {}", .{mode_int}, mode_int);
-@@ -2300,6 +2309,10 @@
+@@ -2300,6 +2303,10 @@
                      });
                  },
  
@@ -879,25 +892,31 @@ diff --git a/src/terminal/stream.zig b/src/terminal/stream.zig
 diff --git a/src/terminal/stream_terminal.zig b/src/terminal/stream_terminal.zig
 --- a/src/terminal/stream_terminal.zig
 +++ b/src/terminal/stream_terminal.zig
-@@ -120,6 +120,18 @@
- 
-     pub fn deinit(self: *Handler) void {
+@@ -122,6 +122,14 @@
          self.apc_handler.deinit();
-+    }
-+
-+    pub fn observerSynchronizedUpdate(self: *Handler) void {
-+        self.terminal.observeSynchronizedUpdate();
-+    }
-+
+     }
+ 
 +    pub fn observerSeedReset(self: *Handler) void {
 +        self.terminal.observeSeedReset();
 +    }
 +
 +    pub fn observerAgentReport(self: *Handler, data: []const u8) void {
 +        self.terminal.observeAgentReport(data);
-     }
- 
++    }
++
      pub fn vt(
+         self: *Handler,
+         comptime action: Action.Tag,
+@@ -555,7 +563,8 @@
+                 if (enabled) .@"132_cols" else .@"80_cols",
+             ),
+ 
+-            .synchronized_output,
++            .synchronized_output => self.terminal.observeSynchronizedOutput(enabled),
++
+             .linefeed,
+             .in_band_size_reports,
+             .focus_event,
 diff --git a/src/termio/Termio.zig b/src/termio/Termio.zig
 --- a/src/termio/Termio.zig
 +++ b/src/termio/Termio.zig
@@ -949,26 +968,22 @@ diff --git a/src/termio/stream_handler.zig b/src/termio/stream_handler.zig
          self.termio_mailbox.send(msg, self.renderer_state.mutex);
          self.termio_messaged = true;
      }
-@@ -170,6 +180,18 @@
-             );
-         };
+@@ -172,6 +182,14 @@
          _ = self.renderer_mailbox.push(msg, .{ .forever = {} });
-+    }
-+
-+    pub fn observerSynchronizedUpdate(self: *StreamHandler) void {
-+        self.terminal.observeSynchronizedUpdate();
-+    }
-+
+     }
+ 
 +    pub fn observerSeedReset(self: *StreamHandler) void {
 +        self.terminal.observeSeedReset();
 +    }
 +
 +    pub fn observerAgentReport(self: *StreamHandler, data: []const u8) void {
 +        self.terminal.observeAgentReport(data);
-     }
- 
++    }
++
      pub fn vt(
-@@ -608,6 +630,7 @@
+         self: *StreamHandler,
+         comptime action: Stream.Action.Tag,
+@@ -608,6 +626,7 @@
          // Small optimization: call index instead of linefeed because they're
          // identical and this avoids one layer of function call overhead.
          try self.terminal.index();
@@ -976,3 +991,11 @@ diff --git a/src/termio/stream_handler.zig b/src/termio/stream_handler.zig
      }
  
      pub inline fn reverseIndex(self: *StreamHandler) !void {
+@@ -762,6 +781,7 @@
+             // We need to start a timer to prevent the emulator being hung
+             // forever.
+             .synchronized_output => {
++                self.terminal.observeSynchronizedOutput(enabled);
+                 if (enabled) self.messageWriter(.{ .start_synchronized_output = {} });
+             },
+ 
