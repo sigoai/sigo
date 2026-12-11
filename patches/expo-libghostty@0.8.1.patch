@@ -11,10 +11,37 @@ index c5c700bbda611a29be103f11ff8417ef5beac542..80433d3c85ff995afa8cf3070b6f6a11
      versionCode 7
      versionName "0.8.1"
 diff --git a/android/src/main/cpp/ghostty_jni.cpp b/android/src/main/cpp/ghostty_jni.cpp
-index b9c118ee074ba100136c20cc6fd5896b15c4bb33..df3a11e188031bb5eace2cb6b455a1adf76bd78b 100644
+index b9c118ee074ba100136c20cc6fd5896b15c4bb33..7ba41d4ec57f47b2ce71566dfeaf5f37c5862493 100644
 --- a/android/src/main/cpp/ghostty_jni.cpp
 +++ b/android/src/main/cpp/ghostty_jni.cpp
-@@ -688,19 +688,14 @@ Java_expo_modules_libghostty_GhosttyVt_nativeClearSelection(JNIEnv*, jobject, jl
+@@ -295,6 +295,26 @@ Java_expo_modules_libghostty_GhosttyVt_nativeWrite(
+   return out;
+ }
+ 
++JNIEXPORT jbyteArray JNICALL
++Java_expo_modules_libghostty_GhosttyVt_nativeObserverSnapshot(
++    JNIEnv* env, jobject, jlong handle, jfloat fontSizeDp) {
++  auto* session = fromHandle(handle);
++  if (session == nullptr) return nullptr;
++
++  uint8_t* bytes = nullptr;
++  size_t len = 0;
++  if (sigo_ghostty_terminal_observer_snapshot(session->term, fontSizeDp, &bytes, &len) !=
++      GHOSTTY_SUCCESS) return nullptr;
++
++  const auto size = static_cast<jsize>(len);
++  jbyteArray snapshot = env->NewByteArray(size);
++  if (snapshot != nullptr) {
++    env->SetByteArrayRegion(snapshot, 0, size, reinterpret_cast<const jbyte*>(bytes));
++  }
++  ghostty_free(nullptr, bytes, len + 1);
++  return snapshot;
++}
++
+ JNIEXPORT void JNICALL
+ Java_expo_modules_libghostty_GhosttyVt_nativeResize(
+     JNIEnv*, jobject, jlong handle, jint cols, jint rows, jint cellWidthPx, jint cellHeightPx) {
+@@ -688,19 +708,14 @@ Java_expo_modules_libghostty_GhosttyVt_nativeClearSelection(JNIEnv*, jobject, jl
    markRenderDirtyFull(session);
  }
  
@@ -37,7 +64,7 @@ index b9c118ee074ba100136c20cc6fd5896b15c4bb33..df3a11e188031bb5eace2cb6b455a1ad
  
    size_t needed = 0;
    GhosttyResult result =
-@@ -721,6 +716,33 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSelectionText(
+@@ -721,6 +736,33 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSelectionText(
    return out;
  }
  
@@ -72,10 +99,10 @@ index b9c118ee074ba100136c20cc6fd5896b15c4bb33..df3a11e188031bb5eace2cb6b455a1ad
  Java_expo_modules_libghostty_GhosttyVt_nativeIsPasteSafe(
      JNIEnv* env, jobject, jbyteArray data) {
 diff --git a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt
-index 1516400296a26128222f73aa35b79104d5a12fb0..8c2f49b0cfc67e9add36af78fcac84c50ab965f9 100644
+index 1516400296a26128222f73aa35b79104d5a12fb0..55946c9aa93d8e1c94407ba0a1e4882afd45ae91 100644
 --- a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt
 +++ b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt
-@@ -12,7 +12,15 @@ class ExpoLibghosttyModule : Module() {
+@@ -12,7 +12,27 @@ class ExpoLibghosttyModule : Module() {
      Name("ExpoLibghostty")
  
      View(ExpoLibghosttyView::class) {
@@ -86,6 +113,18 @@ index 1516400296a26128222f73aa35b79104d5a12fb0..8c2f49b0cfc67e9add36af78fcac84c5
 +        view.setReadOnly(value ?: false)
 +      }
 +
++      Prop("allowTerminalReplies") { view: ExpoLibghosttyView, allowed: Boolean? ->
++        view.setAllowTerminalReplies(allowed ?: false)
++      }
++
++      AsyncFunction("readObserverSnapshot") { view: ExpoLibghosttyView ->
++        view.readObserverSnapshot()
++      }
++
++      AsyncFunction("focusObservedInput") { view: ExpoLibghosttyView ->
++        view.focusObservedInput()
++      }
++
 +      AsyncFunction("viewportText") { view: ExpoLibghosttyView ->
 +        view.viewportText()
 +      }
@@ -93,7 +132,7 @@ index 1516400296a26128222f73aa35b79104d5a12fb0..8c2f49b0cfc67e9add36af78fcac84c5
        // Base font size in dp (default 14); applied live, the grid reflows.
        Prop("fontSize") { view: ExpoLibghosttyView, size: Float ->
 diff --git a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt
-index 2d3ed62314e39fd1ade0fa5d3d007d414c948600..f4f6d58ae60e63c205746af4d561865595166483 100644
+index 2d3ed62314e39fd1ade0fa5d3d007d414c948600..6ff429789dbaad806089b810d3c06b2797de6893 100644
 --- a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt
 +++ b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt
 @@ -29,8 +29,10 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
@@ -109,7 +148,7 @@ index 2d3ed62314e39fd1ade0fa5d3d007d414c948600..f4f6d58ae60e63c205746af4d5618655
      }
    }
  
-@@ -55,8 +57,15 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
+@@ -55,8 +57,23 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
      }
    }
  
@@ -117,6 +156,14 @@ index 2d3ed62314e39fd1ade0fa5d3d007d414c948600..f4f6d58ae60e63c205746af4d5618655
 +    terminal.readOnly = value
 +    terminal.isFocusable = !value
 +  }
++
++  fun setAllowTerminalReplies(allowed: Boolean) {
++    terminal.allowTerminalReplies = allowed
++  }
++
++  fun readObserverSnapshot(): String? = terminal.readObserverSnapshot()
++
++  fun focusObservedInput(): Boolean = terminal.focusObservedInput()
 +
 +  fun viewportText(): String = terminal.viewportText()
 +
@@ -126,29 +173,43 @@ index 2d3ed62314e39fd1ade0fa5d3d007d414c948600..f4f6d58ae60e63c205746af4d5618655
      accessoryBar.visibility = if (imeVisible) VISIBLE else GONE
      // Edge-to-edge windows don't resize for the keyboard — it just covers us.
      // Pad our bottom by the covered amount so the bar sits above the IME and
+@@ -93,7 +110,8 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
+   )
+ 
+   /** Feed PTY output (terminal.output on the wire) into the grid. */
+-  fun write(data: ByteArray) = terminal.write(data)
++  fun write(data: ByteArray): String? =
++    terminal.write(data)?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+ 
+   /** Mark the underlying PTY as exited (terminal.exit on the wire). */
+   fun finish(exitCode: Int) = terminal.finish(exitCode)
 diff --git a/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt b/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt
-index 9d6ad1671c843b7cd75e08639906a9065b984210..dcabfc24900d5d7a791765049de3b2fe283e1383 100644
+index 9d6ad1671c843b7cd75e08639906a9065b984210..4da96eba9e8b661645fb55d27123d96c9e87547e 100644
 --- a/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt
 +++ b/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt
-@@ -47,7 +47,8 @@ import kotlin.math.roundToInt
+@@ -47,7 +47,9 @@ import kotlin.math.roundToInt
   */
  internal class GhosttyTerminalView(context: Context) : View(context) {
    var onInputBytes: ((ByteArray) -> Unit)? = null
 -  var onGridResize: ((cols: Int, rows: Int) -> Unit)? = null
 +  var onGridResize: ((cols: Int, rows: Int, cellWidth: Float, cellHeight: Int) -> Unit)? = null
 +  var readOnly = false
++  var allowTerminalReplies = false
  
    /** Sticky-modifier source for accessory-bar keys and IME text (optional). */
    var accessoryBar: TerminalAccessoryBar? = null
-@@ -193,6 +194,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+@@ -193,9 +195,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
            clearSelection()
            return true
          }
-+        if (readOnly) return true
-         requestFocus()
-         context.getSystemService(InputMethodManager::class.java)
-           ?.showSoftInput(this@GhosttyTerminalView, 0)
-@@ -260,6 +262,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+-        requestFocus()
+-        context.getSystemService(InputMethodManager::class.java)
+-          ?.showSoftInput(this@GhosttyTerminalView, 0)
++        focusObservedInput()
+         return true
+       }
+ 
+@@ -260,6 +260,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
      context,
      object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
@@ -156,16 +217,36 @@ index 9d6ad1671c843b7cd75e08639906a9065b984210..dcabfc24900d5d7a791765049de3b2fe
          pinchScale = 1f
          pinchLastScale = 1f
          return true
-@@ -339,7 +342,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
-   fun write(data: ByteArray) {
-     if (handle == 0L) return
+@@ -335,15 +336,22 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+ 
+   // ── Session I/O ──
+ 
+-  /** Feed PTY output into the grid. */
+-  fun write(data: ByteArray) {
+-    if (handle == 0L) return
++  /** Feed PTY output into the grid and return any allowed parser reply to the transport. */
++  fun write(data: ByteArray): ByteArray? {
++    if (handle == 0L) return null
      val response = GhosttyVt.nativeWrite(handle, data)
 -    if (response != null && response.isNotEmpty() && !finished) {
-+    if (response != null && response.isNotEmpty() && !finished && !readOnly) {
-       onInputBytes?.invoke(response)
-     }
+-      onInputBytes?.invoke(response)
+-    }
      holdBlinkSolid()
-@@ -368,7 +371,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+     scheduleFrame()
++    return if (allowTerminalReplies && !finished) response else null
++  }
++
++  fun readObserverSnapshot(): String? =
++    GhosttyVt.nativeObserverSnapshot(handle, fontSizeDp)?.toString(Charsets.UTF_8)
++
++  fun focusObservedInput(): Boolean {
++    if (readOnly || handle == 0L || finished || !requestFocus()) return false
++    context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
++    return true
+   }
+ 
+   /** Mark the underlying PTY as exited: stop forwarding input. */
+@@ -368,7 +376,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
    }
  
    private fun sendBytes(bytes: ByteArray) {
@@ -174,7 +255,7 @@ index 9d6ad1671c843b7cd75e08639906a9065b984210..dcabfc24900d5d7a791765049de3b2fe
        if (selectionMode) clearSelection()
        // Typing while scrolled into history jumps back to the live view.
        if (handle != 0L && scrollbarOffset + scrollbarLen < scrollbarTotal) {
-@@ -449,15 +452,15 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+@@ -449,15 +457,15 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
  
    private fun updateGridGeometry(force: Boolean) {
      if (width <= 0 || height <= 0 || handle == 0L) return
@@ -193,7 +274,7 @@ index 9d6ad1671c843b7cd75e08639906a9065b984210..dcabfc24900d5d7a791765049de3b2fe
      }
      scheduleFrame()
    }
-@@ -585,7 +588,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+@@ -585,7 +593,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
    }
  
    private fun pasteFromClipboard() {
@@ -202,7 +283,7 @@ index 9d6ad1671c843b7cd75e08639906a9065b984210..dcabfc24900d5d7a791765049de3b2fe
      val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
      val clip = clipboard.primaryClip?.takeIf { it.itemCount > 0 } ?: return
      val text = clip.getItemAt(0).coerceToText(context)?.toString()
-@@ -620,7 +623,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+@@ -620,7 +628,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
        object : ActionMode.Callback2() {
          override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
            menu.add(Menu.NONE, MENU_COPY, 0, android.R.string.copy)
@@ -211,7 +292,7 @@ index 9d6ad1671c843b7cd75e08639906a9065b984210..dcabfc24900d5d7a791765049de3b2fe
            menu.add(Menu.NONE, MENU_SELECT_ALL, 2, android.R.string.selectAll)
            return true
          }
-@@ -1011,9 +1014,13 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+@@ -1011,9 +1019,13 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
      return gestureDetector.onTouchEvent(event) || super.onTouchEvent(event)
    }
  
@@ -227,7 +308,7 @@ index 9d6ad1671c843b7cd75e08639906a9065b984210..dcabfc24900d5d7a791765049de3b2fe
      // Visible-password + no-suggestions keeps IMEs in send-as-you-type mode
      // (no autocorrect batching) while still allowing CJK composition.
      outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
-@@ -1034,7 +1041,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+@@ -1034,7 +1046,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
    }
  
    internal fun handleKeyEvent(event: KeyEvent): Boolean {
@@ -237,10 +318,19 @@ index 9d6ad1671c843b7cd75e08639906a9065b984210..dcabfc24900d5d7a791765049de3b2fe
      if (event.action == KeyEvent.ACTION_MULTIPLE && event.characters != null) {
        sendText(event.characters)
 diff --git a/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt b/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
-index 8cfe86e9277f7a773b1749be2dbd9f9921354ae7..964ae77056d87e1b2ad8b243a0324558272a6edf 100644
+index 8cfe86e9277f7a773b1749be2dbd9f9921354ae7..e52ea1a4dd8efa4d7f88e6779fb6b65c05866a5c 100644
 --- a/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
 +++ b/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
-@@ -90,6 +90,7 @@ internal object GhosttyVt {
+@@ -24,6 +24,8 @@ internal object GhosttyVt {
+    */
+   external fun nativeWrite(handle: Long, data: ByteArray): ByteArray?
+ 
++  external fun nativeObserverSnapshot(handle: Long, fontSizeDp: Float): ByteArray?
++
+   external fun nativeResize(handle: Long, cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int)
+ 
+   /**
+@@ -90,6 +92,7 @@ internal object GhosttyVt {
  
    /** Active selection as UTF-8 (plain, unwrapped, trimmed), or null if none. */
    external fun nativeSelectionText(handle: Long): ByteArray?

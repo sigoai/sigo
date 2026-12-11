@@ -29,7 +29,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { fromByteArray } from "react-native-quick-base64";
+import { fromByteArray, toByteArray } from "react-native-quick-base64";
 
 import { EnvironmentError } from "./environment-api.ts";
 import {
@@ -99,7 +99,7 @@ interface GridMetrics extends TerminalGrid {
 }
 
 interface TerminalSurface {
-  write(data: string): Promise<void>;
+  write(data: string): Promise<string | null | void>;
   viewportText(): Promise<string>;
   readObserverSnapshot?(): Promise<string | null>;
   focusObservedInput?(): Promise<boolean>;
@@ -620,6 +620,20 @@ export function TerminalObserver({
     }
   }
 
+  const sendTerminalReply = useEffectEvent((connection: Viewer, reply: string) => {
+    const { channel, heldEpoch } = connection;
+    if (
+      viewer.current !== connection ||
+      !channel ||
+      heldEpoch === undefined ||
+      inputBlocked ||
+      !writable(connection)
+    )
+      return;
+    // A parser query reply belongs to this epoch. Keep the stream draining so
+    // it can receive the receipt, and never replay a reply after loss of control.
+    void channel.input(heldEpoch, toByteArray(reply)).catch(() => undefined);
+  });
   const controlChanged = useEffectEvent(receiveControl);
   // Observing stream tracks only the terminal address: reopening the same terminal may pass a new link object,
   // which must not trigger a reconnect or drop the take-control ack and in-flight send (SIGO-202 A3).
@@ -836,7 +850,8 @@ export function TerminalObserver({
             // Preserve byte order and cap each bridge write at 48 KiB.
             for (let offset = 0; offset < data.length; offset += 65536) {
               if (signal.aborted || viewer.current !== connection) return;
-              await surface.write(data.slice(offset, offset + 65536));
+              const reply = await surface.write(data.slice(offset, offset + 65536));
+              if (reply) sendTerminalReply(connection, reply);
             }
             const frame = writable(connection)
               ? undefined

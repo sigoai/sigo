@@ -2342,6 +2342,34 @@
       ]
     },
     {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "observe",
+        "prompt": "none",
+        "interrupted": "none",
+        "pinch": "false"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "mode": "observe",
+            "prompt": "none",
+            "interrupted": "none",
+            "pinch": "false"
+          },
+          "what": "Confirmed flowing output uses the measured phone columns. Fixed layouts retain horizontal navigation",
+          "reason": "Decision 0112 specifies local wrapping for flowing output while keeping the original PTY grid.",
+          "ticket": "SIGO-619"
+        }
+      ]
+    },
+    {
       "board": "IOSChat",
       "state": {
         "requestMode": "options|terminal",

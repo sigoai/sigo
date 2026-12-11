@@ -19,7 +19,8 @@ import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.
 import { TerminalObserver } from "./terminal-observer.tsx";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
-const { readObserverSnapshot, openURL } = vi.hoisted(() => ({
+const { readObserverSnapshot, openURL, writeTerminal } = vi.hoisted(() => ({
+  writeTerminal: vi.fn<() => Promise<string | undefined>>(),
   readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
   openURL: vi.fn(async (_url: string) => undefined),
 }));
@@ -46,7 +47,7 @@ vi.mock("expo", async () => {
         useImperativeHandle(
           ref,
           () => ({
-            write: async () => undefined,
+            write: writeTerminal,
             viewportText: async () => "",
             readObserverSnapshot,
           }),
@@ -336,9 +337,59 @@ describe("TerminalObserver 断线保帧", () => {
     mounts.count = 0;
     readObserverSnapshot.mockReset().mockResolvedValue(null);
     openURL.mockClear();
+    writeTerminal.mockReset().mockResolvedValue(undefined);
     for (const fn of Object.values(channel)) fn.mockClear();
     channel.take.mockReset();
     vi.mocked(openTerminalChannel).mockReset();
+  });
+
+  it("sends parser replies only in the held input epoch", async () => {
+    const reply = new TextEncoder().encode("\u001b[1;1R");
+    const encodedReply = Buffer.from(reply).toString("base64");
+    writeTerminal.mockResolvedValue(encodedReply);
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    channel.take.mockImplementation(async () => {
+      const taken = controlEvent("self", 2);
+      stream.push(taken);
+      return taken;
+    });
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push(resizeEvent);
+      stream.push(dataEvent);
+    });
+    await flush();
+    expect(channel.take).not.toHaveBeenCalled();
+    expect(channel.input).not.toHaveBeenCalled();
+
+    act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
+    await flush();
+    expect(channel.take).toHaveBeenCalledTimes(1);
+    expect(channel.input).toHaveBeenCalledExactlyOnceWith(
+      2,
+      new TextEncoder().encode("kept draft\r"),
+    );
+
+    act(() => stream.push(dataEvent));
+    await flush();
+    expect(channel.input).toHaveBeenCalledTimes(2);
+    expect(channel.input).toHaveBeenLastCalledWith(2, reply);
+
+    act(() => {
+      stream.push(controlEvent("other", 3));
+      stream.push(dataEvent);
+    });
+    await flush();
+    expect(channel.take).toHaveBeenCalledTimes(1);
+    expect(channel.input).toHaveBeenCalledTimes(2);
+    expect(channel.resize).not.toHaveBeenCalled();
+    act(() => stream.end());
+    await flush();
   });
 
   it("projects flowing output at the phone width and reads logical lines without taking control", async () => {

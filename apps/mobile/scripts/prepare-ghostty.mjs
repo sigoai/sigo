@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 
 import { iosProjectProblem, podsStale } from "./ios-native.mjs";
+import { prepareAndroidGhostty } from "./prepare-android-ghostty.mjs";
 import { prepareIosGhostty } from "./prepare-ios-ghostty.mjs";
 
 const require = createRequire(import.meta.url);
@@ -14,9 +15,7 @@ if (platform === "ios") {
   await prepareIosGhostty(root);
   checkIosProject();
 } else if (platform === "android") {
-  execFileSync(process.execPath, [join(root, "scripts", "download-android-libs.mjs")], {
-    stdio: "inherit",
-  });
+  await prepareAndroidGhostty(root);
 } else {
   throw new Error("Pass ios or android.");
 }
