@@ -1,52 +1,52 @@
 import { environmentTakenReasonSchema } from "@sigo/relay/contract";
 import { z } from "zod";
 
-// Cross-process Environment shapes: Companion single-instance lock holder, Desktop's hosting state for Companion, and core source/candidates.
-// Companion, Desktop main process, and Web renderer derive types from here, while each side still safeParses as external input.
+// Cross-process Environment shapes: Host daemon single-instance lock holder, Desktop's hosting state for Host daemon, and core source/candidates.
+// Host daemon, Desktop main process, and Web renderer derive types from here, while each side still safeParses as external input.
 
-/** Who is hosting Companion; Companion only records this and does not change behavior based on it. */
-export const companionHostKindSchema: z.ZodEnum<{ desktop: "desktop"; cli: "cli" }> = z.enum([
+/** The application hosting the daemon. The value is recorded for display. */
+export const hostDaemonLauncherSchema: z.ZodEnum<{ desktop: "desktop"; cli: "cli" }> = z.enum([
   "desktop",
   "cli",
 ]);
-export type CompanionHostKind = z.infer<typeof companionHostKindSchema>;
+export type HostDaemonLauncher = z.infer<typeof hostDaemonLauncherSchema>;
 
-/** Running Companion instance (holder of the single-instance lock): host, PID, and start time in ms. */
-export const companionHolderSchema: z.ZodObject<{
-  host: typeof companionHostKindSchema;
+/** Running Host daemon instance (holder of the single-instance lock): host, PID, and start time in ms. */
+export const hostDaemonHolderSchema: z.ZodObject<{
+  host: typeof hostDaemonLauncherSchema;
   pid: z.ZodNumber;
   startedAt: z.ZodNumber;
 }> = z.object({
-  host: companionHostKindSchema,
+  host: hostDaemonLauncherSchema,
   pid: z.number().int().positive(),
   startedAt: z.number().int().nonnegative(),
 });
-export type CompanionHolder = z.infer<typeof companionHolderSchema>;
+export type HostDaemonHolder = z.infer<typeof hostDaemonHolderSchema>;
 
 /**
- * Desktop's hosting state for Companion. `restarting` covers starting up and waiting for backoff restart after an unexpected exit;
- * `external` means another Companion (typically CLI sigo) already serves the state directory: Desktop connects as a client via
+ * Desktop's hosting state for Host daemon. `restarting` covers starting up and waiting for backoff restart after an unexpected exit;
+ * `external` means another Host daemon (typically CLI sigo) already serves the state directory: Desktop connects as a client via
  * local credentials without managing its lifecycle, and takes over hosting after it exits.
  */
-export const companionHostStateSchema: z.ZodDiscriminatedUnion<
+export const hostDaemonStateSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{
       state: z.ZodEnum<{ running: "running"; restarting: "restarting"; stopped: "stopped" }>;
     }>,
-    z.ZodObject<{ state: z.ZodLiteral<"external">; holder: typeof companionHolderSchema }>,
+    z.ZodObject<{ state: z.ZodLiteral<"external">; holder: typeof hostDaemonHolderSchema }>,
   ],
   "state"
 > = z.discriminatedUnion("state", [
   z.object({ state: z.enum(["running", "restarting", "stopped"]) }),
-  z.object({ state: z.literal("external"), holder: companionHolderSchema }),
+  z.object({ state: z.literal("external"), holder: hostDaemonHolderSchema }),
 ]);
-export type CompanionHostState = z.infer<typeof companionHostStateSchema>;
+export type HostDaemonState = z.infer<typeof hostDaemonStateSchema>;
 
 /**
- * Display copy for a Companion holder: `headline` is a single-line status (tray, settings heading),
+ * Display copy for a Host daemon holder: `headline` is a single-line status (tray, settings heading),
  * and `detail` includes the PID and start time (`sigo status`, startup refusal, settings details).
  */
-export function describeCompanionHolder({ host, pid, startedAt }: CompanionHolder): {
+export function describeHostDaemonHolder({ host, pid, startedAt }: HostDaemonHolder): {
   headline: string;
   detail: string;
 } {
@@ -54,7 +54,7 @@ export function describeCompanionHolder({ host, pid, startedAt }: CompanionHolde
   const detailPlace = host === "desktop" ? "Desktop app" : "CLI";
   const since = new Date(startedAt).toLocaleString("en-US", { hour12: false });
   return {
-    headline: `Companion running via ${headlinePlace}`,
+    headline: `Computer service running via ${headlinePlace}`,
     detail: `${detailPlace} (PID ${pid}, since ${since})`,
   };
 }
@@ -334,7 +334,7 @@ export const accountLinkRequestSchema: z.ZodObject<{
   bearer: z.ZodOptional<z.ZodString>;
 }> = z.object({
   service: z.string().max(2048),
-  /** Caller's existing Account session token: Companion uses it once for registration without persisting or signing it out (session remains caller-owned). */
+  /** Caller's existing Account session token: Host daemon uses it once for registration without persisting or signing it out (session remains caller-owned). */
   bearer: z.string().min(1).max(4096).optional(),
 });
 
@@ -439,16 +439,17 @@ export const localEnvironmentSchema: z.ZodObject<{ id: z.ZodString; name: z.ZodS
 export type LocalEnvironment = z.infer<typeof localEnvironmentSchema>;
 
 /**
- * Local Environment runtime status endpoints (SIGO-165, ADR-0014): core selection, connection log, and Companion status.
+ * Local Environment runtime status endpoints (SIGO-165, ADR-0014): core selection, connection log, and Host daemon status.
  * All are `POST` and open to Local owner only (Desktop window, local browser); Trusted devices calling through Relay get 403 `owner_only`.
  */
 export const CORE_STATE_PATH = "/api/core";
 export const CORE_SELECT_PATH = "/api/core/select";
 export const CORE_LOG_PATH = "/api/core/log";
 export const CORE_POWER_PATH = "/api/core/power";
-export const COMPANION_STATUS_PATH = "/api/companion";
+// Existing Desktop and Web clients use this route to discover the current local holder.
+export const HOST_DAEMON_STATUS_PATH = "/api/companion";
 
-/** System sleep/resume event reported by Desktop main process to Companion (SIGO-257). */
+/** System sleep/resume event reported by Desktop main process to Host daemon (SIGO-257). */
 export const corePowerEventKindSchema: z.ZodEnum<{ suspend: "suspend"; resume: "resume" }> = z.enum(
   ["suspend", "resume"],
 );
@@ -501,7 +502,7 @@ export type CoreSelectOutcome = z.infer<typeof coreSelectOutcomeSchema>;
 export const coreSelectReplySchema: z.ZodObject<{ outcome: typeof coreSelectOutcomeSchema }> =
   z.object({ outcome: coreSelectOutcomeSchema });
 
-/** Fault scope in the connection log: distinguishes local core, Companion, terminal host, machine target, and pane. */
+/** Fault scope in connection logs. Existing readers use `companion` for the Host daemon. */
 export const coreLogScopeSchema: z.ZodEnum<{
   local_core: "local_core";
   companion: "companion";
@@ -583,13 +584,13 @@ export const coreLogEntrySchema: z.ZodObject<{
 });
 export type CoreLogEntry = z.infer<typeof coreLogEntrySchema>;
 
-/** `POST /api/core/log`: chronological connection records since this Companion started. */
+/** `POST /api/core/log`: chronological connection records since this Host daemon started. */
 export const coreLogSchema: z.ZodObject<{ entries: z.ZodArray<typeof coreLogEntrySchema> }> =
   z.object({ entries: z.array(coreLogEntrySchema) });
 
-/** `POST /api/companion`: who is running the active Companion (Desktop-hosted or CLI), PID, and start time. */
-export const companionStatusSchema: typeof companionHolderSchema = companionHolderSchema;
-export type CompanionStatus = CompanionHolder;
+/** `POST /api/companion`: who is running the active Host daemon (Desktop-hosted or CLI), PID, and start time. */
+export const hostDaemonStatusSchema: typeof hostDaemonHolderSchema = hostDaemonHolderSchema;
+export type HostDaemonStatus = HostDaemonHolder;
 
 export {
   applyEnvironmentStreamEvent,

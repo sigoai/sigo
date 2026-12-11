@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startCompanion } from "../../apps/companion/src/daemon.ts";
+import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import type { FilesWatchEvent } from "../../contexts/files/src/contract.ts";
 import {
@@ -82,16 +82,16 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
     const core = await startCore(join(root, "c"), "files-watch-proto", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
       coreSockets: [core.socketPath],
     });
-    if (started.kind !== "started") throw new Error("Failed to start in-process Companion.");
-    const { companion } = started;
+    if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
+    const { hostDaemon } = started;
     try {
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
       const repoRef = await findTerminalReference(
         () =>
@@ -105,7 +105,7 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
 
       // Open two independent clients (loopback WebSocket + Desktop MessagePort) watching the same root.
       const wsOpened = await openLoopbackFilesChannel(origin, cookie);
-      const portOpened = openPortFilesChannel(companion, cookie);
+      const portOpened = openPortFilesChannel(hostDaemon, cookie);
       expect(wsOpened.status).toBe(200);
       expect(portOpened.status).toBe(200);
       if (!wsOpened.channel || !portOpened.channel) {
@@ -247,14 +247,14 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
         portOpened.channel.close();
       }
     } finally {
-      await companion.stop();
+      await hostDaemon.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  test("node_modules-scale ignored directory batch writes produce zero push events and no sustained Companion CPU spike", async () => {
+  test("node_modules-scale ignored directory batch writes produce zero push events and no sustained Host daemon CPU spike", async () => {
     const root = mkdtempSync("/tmp/sf-nm-");
     const stateDirectory = join(root, "state");
     const fixture = createFilesRepoFixture("sigo-watch-nm-");
@@ -268,16 +268,16 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
     const core = await startCore(join(root, "c"), "files-watch-nm", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
       coreSockets: [core.socketPath],
     });
-    if (started.kind !== "started") throw new Error("Failed to start in-process Companion.");
-    const { companion } = started;
+    if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
+    const { hostDaemon } = started;
     try {
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
       const repoRef = await findTerminalReference(
         () =>
@@ -314,7 +314,7 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
           }
         }
 
-        // Measure Companion idle CPU after the write burst completes to confirm no sustained spike.
+        // Measure Host daemon idle CPU after the write burst completes to confirm no sustained spike.
         await sleep(200);
         const idleCpuStart = process.cpuUsage();
         await sleep(500);
@@ -337,7 +337,7 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
         opened.channel.close();
       }
     } finally {
-      await companion.stop();
+      await hostDaemon.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });

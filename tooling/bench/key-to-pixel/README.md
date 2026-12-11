@@ -64,12 +64,12 @@ SIGO-346。合成按键送到 DOM 焦点所在的元素，Sigo 只从窗格的�
 `sigo-target.ts` 一条命令跑完整轮：
 
 1. 临时目录起隔离 core（`HOME`、XDG 目录和 `HC_SOCKET` 都指向 `/tmp/sigo-k2p-*`，不读也不写日常 core），一个 Tab 左右两格：左边干净 `zsh -f`（回显目标），右边刷屏终端（只在刷屏轮开始写，`tooling/tests/flood.py`，默认 25 MiB/s ≈ 26 MB/s）。
-2. 用本 worktree 的生产构建起 Companion（临时 `SIGO_STATE_DIR`），有头 Chromium（与 clickbench 相同的 GPU 参数）打开工作台，窗口经 CDP 钉到主显示器 `200,120`、`1280×860`。
+2. Start the Host daemon from this worktree's production build with a temporary `SIGO_STATE_DIR`. Open the workbench in headed Chromium with the clickbench GPU flags. Use CDP to place its 1280 by 860 window at `200,120` on the primary display.
 3. 经 CDP 点左格画布（不动系统鼠标），核对 DOM 焦点在左格的终端输入框，再经 CDP 按一次键确认回显到了 PTY；ROI 取左格屏幕区域内缩 4pt，刷屏格不进 ROI。
-4. 按轮调用 `cli.ts run --terminal sigo|sigo-flood --pid <Chromium>`，每轮结束打印 DOM 焦点、命中数和 p50/p95/p99，刷屏轮另报实测 MB/s；结束时关浏览器、停 Companion 和 core、删临时目录。
+4. Run `cli.ts run --terminal sigo|sigo-flood --pid <Chromium>` for each round. Each round reports DOM focus, hit count, and p50/p95/p99. Flood rounds also report measured MB/s. Close the browser, stop the Host daemon and core, and delete the temporary directory when finished.
 
 ```sh
-pnpm build                                                        # 生产构建（Companion + Web）
+pnpm build                                                        # Production build for the Host daemon and Web
 node tooling/bench/key-to-pixel/sigo-target.ts --check             # 无头自检：隔离 core、焦点、CDP 回显、刷屏速率，不注入系统按键
 node tooling/bench/key-to-pixel/sigo-target.ts --select-input-source com.apple.keylayout.ABC
 # 输出 .scratch/key-to-pixel/runs/sigo-idle.json 与 sigo-flood.json

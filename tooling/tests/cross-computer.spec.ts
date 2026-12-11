@@ -8,7 +8,6 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { installChannelGate, type ChannelGate } from "./channel-gate.ts";
-import { runCompanion, runDevices, runLogin } from "./companion-fixture.ts";
 import {
   captureScreen,
   cleanUp,
@@ -27,6 +26,7 @@ import {
   randomToken,
   type TestDevice,
 } from "./environment-client.ts";
+import { runHostDaemon, runDevices, runLogin } from "./host-daemon-fixture.ts";
 import { kitten, kittyProbe, magentaArea, magentaPng } from "./kitty-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -35,7 +35,7 @@ import { referenceFrame } from "./space-switch-timing.ts";
 
 // F6b (SIGO-114): Create a Space and terminal on another computer. Layout intents are sent to that computer over Relay's end-to-end encrypted tunnel,
 // executed only after its Access verifies this device is trusted; untrusted, pending-approval, and revoked devices are always rejected with no extra terminals in core.
-// F6a (SIGO-112): Cross-computer read-only aggregation. Companion and the desktop main process use the same repository projection component, and layout reads over Relay go only to trusted devices;
+// F6a (SIGO-112): Cross-computer read-only aggregation. Host daemon and the desktop main process use the same repository projection component, and layout reads over Relay go only to trusted devices;
 // after signing into an Account on desktop, the renderer uses Web's Relay client (SIGO-167) to read other computers' directories, layouts (with repo projections), and Inbox under the Account.
 // The sidebar groups by computer, and the "All computers" filter scopes Inbox, Spaces, and Cmd+K to a single computer.
 // Expected values come from independent sources: the test creates git repos itself, runs terminals and reports agent state with hc, and writes core's layout document directly.
@@ -357,7 +357,7 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
     const gammaTerminal = gamma?.tabs[0]?.root.children[0]?.content?.terminal;
     expect(gammaTerminal).toMatch(/^t\d+$/);
     expect(core.terminals()).toContain(gammaTerminal);
-    // A new Space has no repository: terminal opens in the Environment user's home directory (Companion's HOME).
+    // A new Space has no repository: terminal opens in the Environment user's home directory (Host daemon's HOME).
     expect(core.get(gammaTerminal!).cwd).toBe(root);
 
     const worktree = join(coreRoot, "beta-feat");
@@ -451,7 +451,7 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
   });
 });
 
-test.describe("Web 经 Companion 的仓库投影", () => {
+test.describe("Web repository projection through the Host daemon", () => {
   let linked: LinkedEnvironment | undefined;
   let core: ReturnType<typeof isolatedCore> | undefined;
   let root: string | undefined;
@@ -564,7 +564,7 @@ test.describe("桌面汇总账号下的电脑", () => {
   let site: AccountSite | undefined;
   let root: string | undefined;
   let app: ElectronApplication | undefined;
-  let companion: ReturnType<typeof runCompanion> | undefined;
+  let hostDaemon: ReturnType<typeof runHostDaemon> | undefined;
   let browserLocal: LocalEnvironment | undefined;
   const cores: ReturnType<typeof isolatedCore>[] = [];
 
@@ -573,14 +573,14 @@ test.describe("桌面汇总账号下的电脑", () => {
     await cleanUp(
       () => app?.close(),
       () => browserLocal?.dispose(),
-      () => companion?.stop(),
+      () => hostDaemon?.stop(),
       () => site?.dispose(),
       ...cores.splice(0).map((core) => () => core.stop()),
     );
     if (root) rmSync(root, { recursive: true, force: true });
     app = undefined;
     browserLocal = undefined;
-    companion = undefined;
+    hostDaemon = undefined;
     site = undefined;
     root = undefined;
   });
@@ -590,7 +590,7 @@ test.describe("桌面汇总账号下的电脑", () => {
 
   /**
    * Two computers linked to the same GitHub Account: local (desktop) core with an agent needing you in Space "alpha";
-   * another computer with a separate state dir and core, repo beta in Space "beta" with an agent, running Companion after `sigo login` to the same Account.
+   * another computer with a separate state dir and core, repo beta in Space "beta" with an agent, running Host daemon after `sigo login` to the same Account.
    * When `approval` is set, that computer turns on "Require approval for new devices" first.
    */
   async function twoComputers(
@@ -680,8 +680,8 @@ test.describe("桌面汇总账号下的电脑", () => {
       .prepare("UPDATE environment_links SET name = 'vps-tokyo'")
       .run();
     if (options.approval) expect(runDevices(env, "approval", "on").code).toBe(0);
-    companion = runCompanion(env);
-    await companion.origin;
+    hostDaemon = runHostDaemon(env);
+    await hostDaemon.origin;
     return {
       localRoot,
       local,
@@ -1179,7 +1179,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       .filter({ hasText: "beta" })
       .locator('[data-slot="status-dot"]')
       .first();
-    await companion?.stop();
+    await hostDaemon?.stop();
     // The retained remote scene can still open until the browser sees the disconnect.
     await expect(remoteStatus).toHaveAttribute("title", "Offline", { timeout: 45_000 });
     await page.goForward();
@@ -1189,8 +1189,8 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(title).toHaveAttribute("aria-label", "alpha tabs");
     await expect(input).toBeFocused();
     expect(await page.evaluate(() => history.length)).toBe(count);
-    companion = runCompanion(remote.env);
-    await companion.origin;
+    hostDaemon = runHostDaemon(remote.env);
+    await hostDaemon.origin;
     await expect(remoteStatus).toHaveAttribute("title", "Online", { timeout: 45_000 });
     await failure.getByRole("button", { name: "Retry" }).click();
     await expect(page).toHaveURL(remoteHref, { timeout: 20_000 });
@@ -1303,7 +1303,7 @@ test.describe("桌面汇总账号下的电脑", () => {
         .poll(async () => (await readProbe(join(localRoot, "scene.sock"))).keys)
         .toBe("61");
       expect((await readProbe(join(remote.root, "scene.sock"))).keys).toBe("");
-      await companion?.stop();
+      await hostDaemon?.stop();
       await row("beta-agent").click();
       const failure = page.getByRole("alert").filter({ hasText: "Retry" });
       await expect(failure).toBeVisible({ timeout: 20_000 });
@@ -1316,8 +1316,8 @@ test.describe("桌面汇总账号下的电脑", () => {
         .locator('[data-slot="status-dot"]')
         .first();
       await expect(remoteDot).toHaveAttribute("title", "Offline", { timeout: 45_000 });
-      companion = runCompanion(remote.env);
-      await companion.origin;
+      hostDaemon = runHostDaemon(remote.env);
+      await hostDaemon.origin;
       await expect(remoteDot).toHaveAttribute("title", "Online", { timeout: 45_000 });
       const selectionFrames = await page.evaluateHandle(() => {
         const frames = new Set<string>();
@@ -1558,7 +1558,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await gate.wait();
     await page.keyboard.press("q");
     expect(await keys(remote.root)).toBe("");
-    await companion?.stop();
+    await hostDaemon?.stop();
     await expect(page.getByRole("alert").filter({ hasText: "Retry" })).toBeVisible({
       timeout: 20_000,
     });
@@ -1707,7 +1707,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(pane).toContainText("beta · main", { timeout: 30_000 });
 
     // Remote goes offline: group header switches to offline dot while already-loaded Spaces stay listed; main-area pane keeps last frame and shows lost bar.
-    await companion?.stop();
+    await hostDaemon?.stop();
     await expect(group(spaces, 1).locator('[data-slot="status-dot"]').first()).toHaveAttribute(
       "title",
       "Offline",
@@ -1809,9 +1809,9 @@ test.describe("桌面汇总账号下的电脑", () => {
     // That computer treats desktop as a newly connected device via Account: self-reported kind is "computer" (not browser guessed from User-Agent), pending confirmation.
     const notice =
       /New device connected: (.+) \(computer\) just connected to this computer through your account\./.exec(
-        companion?.output() ?? "",
+        hostDaemon?.output() ?? "",
       );
-    expect(notice, companion?.output()).not.toBeNull();
+    expect(notice, hostDaemon?.output()).not.toBeNull();
     expect(notice?.[1]).not.toMatch(/Chrome|Electron|browser/i);
     expect(runDevices(remote.env).output).toMatch(
       /computer {2}Account sign-in.*New device, unconfirmed/,

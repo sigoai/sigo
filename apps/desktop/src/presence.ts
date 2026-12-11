@@ -26,7 +26,7 @@ function awayIn(state: IdleState) {
  * overrides explicit lock/unlock events. On resume, re-checks the current idle state: sleep without
  * a lock screen produces no unlock event, and idle state stays active. Reports the initial idle
  * state at startup (the machine may already be idle or locked), then fires only when away flips.
- * Optional `onPower` is notified on every `suspend`/`resume` so Companion can pause heartbeats and
+ * Optional `onPower` is notified on every `suspend`/`resume` so Host daemon can pause heartbeats and
  * proactively re-verify the local core on wake.
  */
 export function trackPresence(

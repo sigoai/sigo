@@ -69,7 +69,7 @@ export interface InboxMarksOptions {
 
 /**
  * Environment-side Inbox marks (read, snooze, mute), stored in `inbox_marks` inside `notifications.sqlite`.
- * At most one row per (terminal, mark kind); new marks overwrite prior ones. Companion is the sole writer (ADR-0014),
+ * At most one row per (terminal, mark kind); new marks overwrite prior ones. Host daemon is the sole writer (ADR-0014),
  * so both the local workbench and trusted devices read/write through it and see the same marks; writes notify subscribers directly without external process discovery.
  */
 export class InboxMarks {

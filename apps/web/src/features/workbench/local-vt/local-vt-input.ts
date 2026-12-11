@@ -2,7 +2,7 @@
 // using the current mode in SAB, then written directly to the data channel; when lacking input ownership, take control first
 // and queue subsequent bytes in the channel worker after the ack (ADR-0016 revision).
 // Mouse reporting is encoded only when this client holds control (SIGO-288); image paste is handed off whole to the data channel,
-// and Companion writes the path by generation after saving to disk (ADR-0027).
+// and Host daemon writes the path by generation after saving to disk (ADR-0027).
 import type { TerminalInput, TerminalMouseEvent } from "@sigo/terminal-view";
 import {
   checkTerminalImageSize,
@@ -65,10 +65,10 @@ export interface InputPorts {
 
 export class LocalVtInput {
   readonly #ports: InputPorts;
-  /** Pending image pastes awaiting result from Companion. */
+  /** Pending image pastes awaiting result from Host daemon. */
   readonly #pastes = new Map<number, (result: PasteResult | "unknown") => void>();
   readonly #files = new Map<number, (status: FileUploadStatus) => void>();
-  /** Pending guarded text pastes awaiting receipt from Companion (SIGO-431). */
+  /** Pending guarded text pastes awaiting receipt from Host daemon (SIGO-431). */
   readonly #guarded = new Map<
     number,
     {
@@ -423,13 +423,13 @@ export class LocalVtInput {
     };
   };
 
-  /** Companion/worker settled a guarded paste input. */
+  /** Host daemon/worker settled a guarded paste input. */
   guardedSettled(guardedId: number, result: "accepted" | "aborted" | "unknown"): void {
     this.#guarded.get(guardedId)?.resolve(result);
     this.#guarded.delete(guardedId);
   }
 
-  /** Companion returned a result for an image paste. */
+  /** Host daemon returned a result for an image paste. */
   pasted(pasteId: number, result: PasteResult | "unknown"): void {
     this.#pastes.get(pasteId)?.(result);
     this.#pastes.delete(pasteId);

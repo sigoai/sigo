@@ -1,6 +1,7 @@
 import { readEnvironmentPreviewPath } from "@sigo/cloud-environments/contract";
 import { isRelayId } from "@sigo/relay/contract";
 
+// The Host daemon uses the existing `companion` route on Relay v1.
 export type Route =
   | { role: "browser" | "companion"; id: string }
   | { role: "tunnel"; id: string; tunnelId: string };

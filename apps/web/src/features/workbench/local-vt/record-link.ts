@@ -1,5 +1,5 @@
 // Transport for the data channel worker (ADR-0028, SIGO-289): same record format across different shell transports --
-// browser and unmanaged Companion desktop use Companion loopback WebSocket; Desktop-hosted Companion uses a MessagePort passed from the main process
+// browser and unmanaged Host daemon desktop use Host daemon loopback WebSocket; Desktop-hosted Host daemon uses a MessagePort passed from the main process
 // (port protocol in `@sigo/terminals/contract` record-port); remote environments via Relay use an end-to-end encrypted tunnel (SIGO-293).
 // Every transport guarantees `close` fires at most once.
 import { openStreamThroughRelay, type RelayStreamTunnel } from "@sigo/relay/client";
@@ -25,7 +25,7 @@ export interface RecordLinkEvents {
   close(): void;
 }
 
-/** Companion loopback WebSocket (`ws://<host>/api/terminal/records`, with same-origin cookie or Desktop main process injecting it during handshake). */
+/** Host daemon loopback WebSocket (`ws://<host>/api/terminal/records`, with same-origin cookie or Desktop main process injecting it during handshake). */
 export function openSocketLink(url: string, events: RecordLinkEvents): RecordLink {
   const socket = new WebSocket(url, TERMINAL_RECORDS_PROTOCOL);
   socket.binaryType = "arraybuffer";
@@ -54,8 +54,8 @@ function isBytes(value: unknown): value is Uint8Array {
 }
 
 /**
- * MessagePort passed from the main process (peer is hosted Companion): opens immediately on connect. Sends ack after processing downstream bytes
- * (immediately once `RECORD_PORT_ACK_BYTES` accumulates, otherwise after the current turn), which Companion uses for backpressure.
+ * MessagePort passed from the main process (peer is hosted Host daemon): opens immediately on connect. Sends ack after processing downstream bytes
+ * (immediately once `RECORD_PORT_ACK_BYTES` accumulates, otherwise after the current turn), which Host daemon uses for backpressure.
  */
 export function openPortLink(port: MessagePort, events: RecordLinkEvents): RecordLink {
   let closed = false;
@@ -88,7 +88,7 @@ export function openPortLink(port: MessagePort, events: RecordLinkEvents): Recor
     if (unacked >= RECORD_PORT_ACK_BYTES) flush();
     else flushing ??= setTimeout(flush, 0);
   });
-  // Electron's close event on MessagePort: peer closed or its process exited (hosted Companion restarted).
+  // Electron's close event on MessagePort: peer closed or its process exited (hosted Host daemon restarted).
   port.addEventListener("close", finish);
   port.start();
   queueMicrotask(() => {
@@ -102,7 +102,7 @@ export function openPortLink(port: MessagePort, events: RecordLinkEvents): Recor
   };
 }
 
-/** Remote environment via Relay (SIGO-293): opens once tunnel handshake finishes and Companion attaches to the local data channel (200 response). */
+/** Remote environment via Relay (SIGO-293): opens once tunnel handshake finishes and Host daemon attaches to the local data channel (200 response). */
 export interface RelayLinkOffer {
   /** Relay origin from Service discovery (ADR-0040). */
   readonly relay: string;

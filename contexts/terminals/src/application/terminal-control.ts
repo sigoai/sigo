@@ -66,7 +66,7 @@ export interface TerminalTarget {
 export interface TerminalControlOptions {
   /**
    * Called when a party opens an observe stream for a terminal; `viewer` is its identity in the presence projection
-   * (Companion only clears handoffs pointing to it when a device opens it, not when the Local owner does).
+   * (Host daemon only clears handoffs pointing to it when a device opens it, not when the Local owner does).
    */
   onObserve?: (target: TerminalTarget, viewer: ControlHolder) => void;
   /** Underlying channel opener (tests substitute a fake core); defaults to the environment's core sessions. */

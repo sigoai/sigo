@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  countCompanionCoreUnixSockets,
+  countHostDaemonCoreUnixSockets,
   parseFootprintBytesOutput,
   parsePsPidMetrics,
   resolveDesktopProcessMap,
@@ -11,20 +11,20 @@ import {
 } from "./metrics.ts";
 
 describe("metrics", () => {
-  it("resolves Electron Main, Renderer, GPU, and Sigo Companion UtilityProcess PIDs", () => {
+  it("resolves Electron Main, Renderer, GPU, and Sigo Host daemon UtilityProcess PIDs", () => {
     const map = resolveDesktopProcessMap([
       { pid: 1001, type: "Browser" },
       { pid: 1002, type: "GPU" },
       { pid: 1003, type: "Tab" },
       { pid: 1004, type: "Utility", serviceName: "Network Service" },
-      { pid: 1005, type: "Utility", serviceName: "Sigo Companion", name: "Sigo Companion" },
+      { pid: 1005, type: "Utility", serviceName: "Sigo Host daemon", name: "Sigo Host daemon" },
     ]);
 
     expect(map).toEqual({
       mainPid: 1001,
       rendererPid: 1003,
       gpuPid: 1002,
-      companionPid: 1005,
+      hostDaemonPid: 1005,
       allClientPids: [1001, 1003, 1002, 1005],
     });
 
@@ -34,7 +34,7 @@ describe("metrics", () => {
         { pid: 1002, type: "GPU" },
         { pid: 1003, type: "Tab" },
       ]),
-    ).toThrow(/Companion/i);
+    ).toThrow(/Host daemon/i);
   });
 
   it("parses ps CPU/RSS and macOS footprint Physical footprint bytes across multiple PIDs", () => {
@@ -81,7 +81,7 @@ describe("metrics", () => {
     });
   });
 
-  it("counts Companion Unix domain sockets connected to local herdr-core via macOS peer PCB pointers", () => {
+  it("counts Host daemon Unix domain sockets connected to local herdr-core via macOS peer PCB pointers", () => {
     const sockPath = "/private/tmp/sigo-wb94/host/herdr-core/default.sock";
     const lsofOutput = [
       "p2000",
@@ -106,9 +106,9 @@ describe("metrics", () => {
       "n->0x9999",
     ].join("\n");
 
-    const counts = countCompanionCoreUnixSockets({
+    const counts = countHostDaemonCoreUnixSockets({
       lsofOutput,
-      companionPid: 1005,
+      hostDaemonPid: 1005,
       corePid: 2000,
       socketPaths: ["/tmp/sigo-wb94/host/herdr-core/default.sock", sockPath],
     });
@@ -149,7 +149,7 @@ describe("metrics", () => {
         mainPid: 1001,
         rendererPid: 1003,
         gpuPid: 1002,
-        companionPid: 1005,
+        hostDaemonPid: 1005,
         allClientPids: [1001, 1003, 1002, 1005],
       },
     );

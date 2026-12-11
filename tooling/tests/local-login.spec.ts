@@ -5,8 +5,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, signInAs, startAccountSite } from "./account-fixture.ts";
-import { runCompanion, runLogin } from "./companion-fixture.ts";
 import { captureScreen, cleanUp, startCore } from "./core-fixture.ts";
+import { runHostDaemon, runLogin } from "./host-daemon-fixture.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // SIGO-163: Local workbench page signs in to an Account, opens another computer under that Account
@@ -17,7 +17,7 @@ import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts"
 
 test.setTimeout(180_000);
 
-function companionEnv(root: string, name: string, socket: string, service?: URL) {
+function hostDaemonEnv(root: string, name: string, socket: string, service?: URL) {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: root,
@@ -34,12 +34,12 @@ function companionEnv(root: string, name: string, socket: string, service?: URL)
   return env;
 }
 
-async function printedUrl(companion: ReturnType<typeof runCompanion>) {
-  const origin = await companion.origin;
+async function printedUrl(hostDaemon: ReturnType<typeof runHostDaemon>) {
+  const origin = await hostDaemon.origin;
   let url: URL | undefined;
   await expect
     .poll(() => {
-      const match = new RegExp(`^(${origin}/\\?token=\\S+)$`, "m").exec(companion.output());
+      const match = new RegExp(`^(${origin}/\\?token=\\S+)$`, "m").exec(hostDaemon.output());
       url = match?.[1] ? new URL(match[1]) : undefined;
       return url;
     })
@@ -62,9 +62,9 @@ test("local page signs in, opens remote computer over relay, keeps local direct,
   const service = site.service.origin;
   const local = await startCore(join(root, "core-a"), "local-probe");
   const remote = await startCore(join(root, "core-b"), "remote-probe");
-  const companionA = runCompanion(companionEnv(root, "state-a", local.socketPath));
-  const envB = companionEnv(root, "state-b", remote.socketPath, service);
-  let companionB: ReturnType<typeof runCompanion> | undefined;
+  const hostDaemonA = runHostDaemon(hostDaemonEnv(root, "state-a", local.socketPath));
+  const envB = hostDaemonEnv(root, "state-b", remote.socketPath, service);
+  let hostDaemonB: ReturnType<typeof runHostDaemon> | undefined;
   const hosted = await browser.newPage();
   try {
     // Outbound browser connections: local computer must only use same-origin `/api`, and Relay WebSocket must only open to the other computer.
@@ -78,7 +78,7 @@ test("local page signs in, opens remote computer over relay, keeps local direct,
     });
 
     // 1. Open the local page (this computer is not linked to an Account yet; query includes target Service), then sign in from "Account and devices".
-    const url = await printedUrl(companionA);
+    const url = await printedUrl(hostDaemonA);
     url.searchParams.set("service", service.origin);
     await page.goto(url.href);
     await expect(page.getByRole("navigation", { name: "Bots, Spaces and Inbox" })).toBeVisible({
@@ -100,15 +100,15 @@ test("local page signs in, opens remote computer over relay, keeps local direct,
     const bearer = await pageBearer(page, service);
     expect(bearer).toBeTruthy();
 
-    // 2. Link the second computer via `sigo login` and start Companion.
+    // 2. Link the second computer via `sigo login` and start Host daemon.
     await signInAs(hosted, site.service, bearer!);
     const login = runLogin(envB);
     await hosted.goto((await login.verification).href);
     await hosted.getByRole("button", { name: "Confirm sign-in" }).click();
     const linked = await login.exit;
     expect(linked.code, linked.output).toBe(0);
-    companionB = runCompanion(envB);
-    await companionB.origin;
+    hostDaemonB = runHostDaemon(envB);
+    await hostDaemonB.origin;
     const environments = async () => {
       const response = await site.service.fetch("/v1/account/environments", {
         headers: { Authorization: `Bearer ${bearer}` },
@@ -168,8 +168,8 @@ test("local page signs in, opens remote computer over relay, keeps local direct,
   } finally {
     await cleanUp(
       () => hosted.close(),
-      () => companionA.stop(),
-      async () => companionB?.stop(),
+      () => hostDaemonA.stop(),
+      async () => hostDaemonB?.stop(),
       () => local.stop(),
       () => remote.stop(),
       () => site.dispose(),

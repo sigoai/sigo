@@ -21,7 +21,7 @@ import {
 // Local core selection: General settings card ("Connected to local herdr-core" and "Change", or
 // unreachable state with "Find again" and "Choose core") and "Use another socket" on
 // DeskStateCoreLost (see desktop-core-lost.tsx). Shared between Desktop and local browser:
-// candidates come from the local Companion scan (`/api/core`); once selected, Companion persists
+// candidates come from the local Host daemon scan (`/api/core`); once selected, Host daemon persists
 // the choice and switches to the new core without restarting the process, and the page reloads.
 
 export function sourceSockets(core: CoreState) {

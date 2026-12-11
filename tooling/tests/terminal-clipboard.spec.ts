@@ -652,7 +652,7 @@ function gate<T>() {
   return { promise, resolve };
 }
 
-// Local render path (SIGO-288): image is sent over the data channel to Companion, which stages it in chunks.
+// Local render path (SIGO-288): image is sent over the data channel to Host daemon, which stages it in chunks.
 // A forwarder before the isolated core holds the first `terminal.put_chunk` (staging in progress); subsequent input,
 // pane switching, or terminal instance replacement must cancel the paste: staged file is cleaned up, path is not
 // written to any PTY, and subsequent keys still arrive normally.
@@ -715,7 +715,7 @@ for (const action of ["后续输入", "切换窗格", "终端实例替换"]) {
             })
             .toEqual(expect.any(Number));
         }
-        // After cancellation, Companion sends put_abort and core cleans up staging; path is not written, and neither "result unknown"
+        // After cancellation, Host daemon sends put_abort and core cleans up staging; path is not written, and neither "result unknown"
         // nor "could not finish uploading" (this is a cancel, not an upload failure) is shown.
         await expect.poll(files).toEqual([]);
         await expect(

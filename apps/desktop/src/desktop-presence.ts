@@ -10,7 +10,7 @@ const IDLE_POLL_MS = 15_000;
 /**
  * Connects powerMonitor lock-screen, suspend, resume events and periodic idle polling to
  * {@link trackPresence}: idle longer than HANDOFF_IDLE_MS counts as away; also forwards system
- * suspend/resume via `onPower` so Companion can re-verify the local core session.
+ * suspend/resume via `onPower` so Host daemon can re-verify the local core session.
  * Reports the initial state on startup, then only fires on away-state transitions. Returns a cleanup function.
  */
 export function watchPresence(

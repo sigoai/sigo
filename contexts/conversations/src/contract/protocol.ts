@@ -115,7 +115,7 @@ const configValueSchema: z.ZodString = z.string().min(1).max(256);
 
 /**
  * A setting the agent supplies, shown as one selector in the composer: a Chat bridge's agent reports it (ACP
- * `configOptions`, SIGO-512); for Claude Code and Codex, Companion reads it from what the agent keeps (decision 0114).
+ * `configOptions`, SIGO-512); for Claude Code and Codex, Host daemon reads it from what the agent keeps (decision 0114).
  * `value` is the current choice; `category` (model, thought level, mode...) is for presentation only. `label` is what
  * the selector shows when it says more than the choice's name (`Opus 5.5` for Opus); `note` ends the menu; `more` is a
  * last item that runs an agent command in the terminal, for choices the menu does not list. A `danger` choice comes
@@ -504,7 +504,7 @@ const responseOps = new Set<string>(
 
 /**
  * A well-formed message whose `op` this side does not know: the other side is newer. Each side answers or skips it
- * instead of ending the channel, so a newer client still works with an older Companion and the other way round. A
+ * instead of ending the channel, so a newer client still works with an older Host daemon and the other way round. A
  * known op that fails its schema stays a protocol error (fail closed).
  */
 function decodeUnknownOp(

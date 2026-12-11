@@ -5,7 +5,6 @@ import { expect, test } from "@playwright/test";
 
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
-import { runDevices } from "./companion-fixture.ts";
 import {
   FAKE_CLAUDE,
   FAKE_CLAUDE_SESSION_ID,
@@ -13,6 +12,7 @@ import {
 } from "./conversations-channel.ts";
 import { startCore } from "./core-fixture.ts";
 import { createDevice, proveDevice } from "./environment-client.ts";
+import { runDevices } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
 
 // Chat channel over the Relay stream tunnel (ADR-0012, SIGO-490): a Trusted device with the observe purpose gets the
@@ -55,7 +55,7 @@ test("Chat channel over Relay: trusted observe device reads entries, others are 
       (await openRelayConversationsChannel(linked.target, null, session, wrongProof)).status,
     ).toBe(502);
 
-    const origin = await linked.companion.origin;
+    const origin = await linked.hostDaemon.origin;
     const credential = readLocalCredential(join(root, "state"));
     if (!credential) throw new Error("Missing local credential.");
     const redeemed = await fetch(new URL("/api/local/session", origin), {

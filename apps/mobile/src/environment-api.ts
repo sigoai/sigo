@@ -114,7 +114,7 @@ export async function* subscribeEnvironment(
   yield* readEnvironmentStreamEvents(text());
 }
 
-/** Shared layout and repository projection for a core; stale projections from older Companions are discarded (SIGO-201). */
+/** Shared layout and repository projection for a core; stale projections from older Host daemons are discarded (SIGO-201). */
 export async function listLayout(
   environment: EnvironmentConnection,
   coreId: string,

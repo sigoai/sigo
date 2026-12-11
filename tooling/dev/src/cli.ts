@@ -6,7 +6,6 @@ import { basename, join } from "node:path";
 import { loadEnvironmentId } from "@sigo/environment/server";
 
 import { DEV_USAGE, DevUsageError, parseDevArguments, type CoreChoice } from "./arguments.ts";
-import { DevCompanion } from "./companion-supervisor.ts";
 import {
   coreListening,
   dailyCoreSocket,
@@ -18,11 +17,12 @@ import {
 import { buildDesktop, startDevDesktop } from "./dev-desktop.ts";
 import { readEnvLocal } from "./dev-environment.ts";
 import { loadOrCreateDevSecret } from "./dev-secret.ts";
+import { DevHostDaemon } from "./host-daemon-supervisor.ts";
 import { registerInstance } from "./instances.ts";
 import { startViteDev } from "./vite-dev.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
 
-// `pnpm dev` (SIGO-161): connects to a core (daily core by default), starts this worktree's Companion (auto-restarts on source edits) and Vite (HMR),
+// `pnpm dev` (SIGO-161): connects to a core (daily core by default), starts this worktree's Host daemon (auto-restarts on source edits) and Vite (HMR),
 // and opens the browser as the Local owner. Ctrl+C cleans up only processes started by this instance; neither the daily core nor the shared dev core is stopped.
 
 /** Probe a port on loopback; closes and returns the bound port if available, or undefined if already in use. */
@@ -160,7 +160,7 @@ async function main(): Promise<number> {
   try {
     const vitePort = await freePort(5173);
     const pageOrigins = [`http://127.0.0.1:${vitePort}`, `http://localhost:${vitePort}`];
-    const companion = new DevCompanion(
+    const hostDaemon = new DevHostDaemon(
       {
         stateDirectory,
         coreSocket: core.socket,
@@ -172,13 +172,13 @@ async function main(): Promise<number> {
       // Agent mode: each worktree is its own computer in "My computers", named after the worktree.
       { computerName: parsed.agent ? instance : undefined },
     );
-    cleanups.push(() => companion.stop());
-    const ready = await companion.start();
-    const companionOrigin = `http://127.0.0.1:${ready.port}`;
+    cleanups.push(() => hostDaemon.stop());
+    const ready = await hostDaemon.start();
+    const hostDaemonOrigin = `http://127.0.0.1:${ready.port}`;
 
     const vite = await startViteDev({
       port: vitePort,
-      companionOrigin,
+      hostDaemonOrigin,
       environmentId: loadEnvironmentId(stateDirectory),
       instance,
       branch,
@@ -186,7 +186,7 @@ async function main(): Promise<number> {
     cleanups.push(() => vite.close());
 
     const page = `http://127.0.0.1:${vitePort}/`;
-    // Desktop window: connects to this instance's Companion and loads the page from this instance's Vite; closing the app leaves the browser and dev server running.
+    // Desktop window: connects to this instance's Host daemon and loads the page from this instance's Vite; closing the app leaves the browser and dev server running.
     const desktop = parsed.desktop
       ? startDevDesktop({
           ...(agentEnv && agentToken && { agent: { token: agentToken }, env: agentEnv }),
@@ -222,7 +222,7 @@ async function main(): Promise<number> {
       }),
     );
 
-    // Local owner: forward the single-use token issued by Companion onto the Vite URL so the page exchanges it for this instance's cookie.
+    // Local owner: forward the single-use token issued by Host daemon onto the Vite URL so the page exchanges it for this instance's cookie.
     const token = new URL(ready.localWorkbenchUrl).searchParams.get("token") ?? "";
     const entry = new URL(page);
     entry.searchParams.set("token", token);
@@ -230,10 +230,10 @@ async function main(): Promise<number> {
 Sigo dev instance ${instance} (branch ${branch})
   Page        ${page}
   Core        ${core.label}: ${core.socket}
-  Companion   ${companionOrigin} (state dir ${stateDirectory})${desktop ? `\n  Desktop     Electron pid ${desktop.pid} (loads Vite above, uses same Companion)` : ""}
+  Host daemon   ${hostDaemonOrigin} (state dir ${stateDirectory})${desktop ? `\n  Desktop     Electron pid ${desktop.pid} (loads Vite above, uses same Host daemon)` : ""}
   Local owner ${entry.href} (single-use, valid for 5 min)
 
-Edits under apps/web hot-reload; edits under Companion / contexts / packages restart Companion automatically. Press Ctrl+C to stop this instance.
+Edits under apps/web hot-reload; edits under Host daemon / contexts / packages restart Host daemon automatically. Press Ctrl+C to stop this instance.
 `);
     if (parsed.open) openInBrowser(entry.href);
     return await new Promise<number>(() => undefined);

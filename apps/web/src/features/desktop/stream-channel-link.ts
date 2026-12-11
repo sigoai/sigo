@@ -4,7 +4,7 @@ import type { DesktopWorkbench } from "./desktop-workbench.ts";
 
 // Desktop stream channel link negotiation (ADR-0038 Files, ADR-0012 Chat): mirrors `terminal-records.ts`.
 // Requests a channel link from the Electron main process, which replies asynchronously with a direct
-// MessagePort (when Companion is hosted) or Companion's loopback WebSocket URL.
+// MessagePort (when Host daemon is hosted) or Host daemon's loopback WebSocket URL.
 
 export type DesktopStreamLink =
   | { readonly kind: "port"; readonly port: MessagePort }

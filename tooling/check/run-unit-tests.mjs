@@ -150,7 +150,7 @@ function runtimeProfile() {
 
 const laneByTask = new Map([
   ["@sigo/web#test", "web"],
-  ["@sigo/companion#test", "integration"],
+  ["@sigo/host-daemon#test", "integration"],
   ["@sigo/desktop#test", "integration"],
   ["@sigo/dev#test", "integration"],
   ["@sigo/server#test", "integration"],

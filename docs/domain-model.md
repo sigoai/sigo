@@ -2,7 +2,7 @@
 
 > Criteria: consistent ubiquitous language, single authority per state, unidirectional dependencies, and clear aggregate transaction boundaries.
 > Changes from v1 to v2: `relay` returned to the context layer; `device` split into two models; `presence` demoted to a read model; `terminals` clarified as a projection rather than an aggregate; deployment mapping and consistency boundaries added.
-> Changes from v2 to v3: accounts and relay replace invite codes ([ADR-0002](./adr/0002-accounts-and-relay-replace-invites.md)). `accounts` is implemented with better-auth; `PairingInvite` is removed and replaced by `AccessPolicy`, `PendingApproval`, and `AddDeviceTicket`; Companion proves its identity to the relay with its environment key instead of shared secrets.
+> Changes from v2 to v3: accounts and relay replace invite codes ([ADR-0002](./adr/0002-accounts-and-relay-replace-invites.md)). `accounts` is implemented with better-auth; `PairingInvite` is removed and replaced by `AccessPolicy`, `PendingApproval`, and `AddDeviceTicket`; Host daemon proves its identity to the relay with its environment key instead of shared secrets.
 > Changes from v3 to v4: 24/7 Sigo Bots and zero-knowledge Cloud environments added ([ADR-0030](./adr/0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md), [ADR-0031](./adr/0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md), [ADR-0032](./adr/0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md)). Six contexts added (`bots`, `skills`, `routines`, `connectors`, `model-access`, `cloud-environments`) with four React-free foundation packages (`sqlite-store`, `decision-protocol`, `bot-tooling`, `pi-brain-adapter`); `terminals` retains zero-orchestration purity while `bots` owns Bot brain orchestration over `bots.sqlite` and disposable `pi-engine.sqlite`.
 
 ---
@@ -87,7 +87,7 @@ Agents with a shared-layout pane form top-level rows, with live sub-agents neste
 
 > `PresenceSnapshot` is a read model, not a context: the environment is the sole publisher and the cloud stores only ciphertext. Fields are metadata only (`environmentId`, `terminalAddress`, `state`, `kind`, `title`, `turn`, `reported`, `updatedAt`) and **never include terminal bytes**.
 
-> Initially, Companion ran the notifications context locally, stored device registrations and delivery records, and sent encrypted alerts directly to Expo. Starting in SIGO-81, the service exposes a notifications push gateway: linked Companions sync trusted-device tokens to the gateway (deleting on revocation) and submit sealed deliveries for the gateway to forward to Expo; unlinked Companions, services without a gateway, or explicit direct-Expo configs retain direct Expo delivery during transition. Inbox lists, relayed Inbox streams, and background alerts all read Companion's agent projection (`events.subscribe` snapshot + deltas, SIGO-71), overlaid with Inbox marks persisted in `notifications.sqlite` (read, snoozed, muted, SIGO-77; Companion is the sole writer and desktop windows read/write through it per ADR-0014); tapping an item still verifies live against core. Cloud `PresenceSnapshot` remains the target read model. Access revokes device trust first, Companion cleans up registrations, and restarts reconcile leftovers.
+> Initially, Host daemon ran the notifications context locally, stored device registrations and delivery records, and sent encrypted alerts directly to Expo. Starting in SIGO-81, the service exposes a notifications push gateway: linked Host daemons sync trusted-device tokens to the gateway (deleting on revocation) and submit sealed deliveries for the gateway to forward to Expo; unlinked Host daemons, services without a gateway, or explicit direct-Expo configs retain direct Expo delivery during transition. Inbox lists, relayed Inbox streams, and background alerts all read Host daemon's agent projection (`events.subscribe` snapshot + deltas, SIGO-71), overlaid with Inbox marks persisted in `notifications.sqlite` (read, snoozed, muted, SIGO-77; Host daemon is the sole writer and desktop windows read/write through it per ADR-0014); tapping an item still verifies live against core. Cloud `PresenceSnapshot` remains the target read model. Access revokes device trust first, Host daemon cleans up registrations, and restarts reconcile leftovers.
 
 > Target architecture ([ADR-0007](./adr/0007-agent-status-inbox.md)): Inbox marks, delivery deduplication, and request verification stay on the environment; push dispatch lives in the service's notifications gateway, which stores only push tokens and forwards sealed payloads, while Live Activities go straight from the official gateway to APNs. Self-hosted services forward through the official gateway using per-`(app installation × environment)` push credentials.
 
@@ -103,7 +103,7 @@ Agents with a shared-layout pane form top-level rows, with live sub-agents neste
 | **connectors**   | `Connection` (environment-scoped), `ConnectionGrant` (per-Bot), `McpFrozenManifest`                                                                                 | Credentials persist encrypted inside the Host daemon only (never in cloud); owner-added MCP manifests freeze on review and disable on schema drift; `external_send` tools always require a `Guardrail` `DecisionCard`                                                                                                  | `relay/contract`, `decision-protocol`, `bot-tooling`, `sqlite-store` |
 | **model-access** | `ModelCredential`, `CliSubscription`, `ModelSlotConfig`, `QuotaWindowState`                                                                                         | Credentials and CLI subscriptions are environment-scoped and never silently fall back across billing modes; subscription window exhaustion sets `QuotaWindowState(resetsAt)` and moves active tasks to `Waiting (quota)`                                                                                               | `bot-tooling`, `sqlite-store` (zero sibling context imports)         |
 
-> Deployment target ([ADR-0062](./adr/0062-os-managed-host-daemon.md)): the OS supervises one Host daemon per state directory. Workers isolate Access and Relay, streams, the runtime, and the Workspace replica. Desktop installs and connects to the service and owns its native shell and Desktop account session. The Electron-hosted Companion described in [ADR-0006](./adr/0006-desktop-hosted-companion.md) is the deployment being migrated.
+> Deployment target ([ADR-0062](./adr/0062-os-managed-host-daemon.md)): the OS supervises one Host daemon per state directory. Workers isolate Access and Relay, streams, the runtime, and the Workspace replica. Desktop installs and connects to the service and owns its native shell and Desktop account session. The Electron-hosted Host daemon described in [ADR-0006](./adr/0006-desktop-hosted-companion.md) is the deployment being migrated.
 >
 > Clients use one versioned contract with two identity classes ([ADR-0014](./adr/0014-one-environment-service-per-computer.md), [ADR-0062](./adr/0062-os-managed-host-daemon.md)). Local workbenches and the Sigo CLI connect as **Local owner** through the Unix socket or authenticated browser loopback. Remote clients connect over the Relay as **Trusted devices**. The Sigo CLI's account credential is independent of Environment trust. For cross-Computer access, the local Host daemon acquires device trust using its Environment key. It also classifies local CLI calls for **Agent context** and owns the Inbox approval gate for those calls ([ADR-0063](./adr/0063-sigo-cli.md)).
 
@@ -124,7 +124,7 @@ Cloud:        accounts ← relay ← notifications
 Environment:  relay/contract ← access ← environment
               environment/contract + terminals/contract + relay/contract ← bots
               relay/contract ← routines ; relay/contract ← connectors
-              (bots, skills, routines, connectors, model-access have zero sibling imports; wired solely in apps/companion)
+              (bots, skills, routines, connectors, model-access have zero sibling imports; wired solely in apps/host-daemon)
 Shared:       environment ← terminals ; terminals ← layout ; terminals/contract + environment/contract (+ environment/server in files/server) ← files ; terminals/contract ← conversations
 Bot packages: sqlite-store ← decision-protocol ← bot-tooling ← pi-brain-adapter (quarantines @earendil-works/pi-* & CLI SDKs)
 Protocol:     hc-rpc ← hc-transport ← environment/infrastructure
@@ -168,18 +168,18 @@ Acyclic. Only `/contract` may cross trust boundaries.
 
 Must stay within a single transaction / critical section:
 
-| Rule                                      | Boundary                                                                                                                                                      |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Enforce quota when linking an environment | Inside `relay`: single conditional D1 insert checking quota and inserting `EnvironmentLink` atomically                                                        |
-| Redeem grant / ticket at most once        | Inside `access`: record used `jti` + create `TrustedDevice` + create `AccessSession` (or `PendingApproval`) in one transaction                                |
-| Approve a pending device                  | Inside `access`: consume `PendingApproval` + create `TrustedDevice` + create `AccessSession` atomically                                                       |
-| Revoking a device revokes all sessions    | Single transaction inside `access`                                                                                                                            |
-| Layout writes                             | Client: `doc.set` with version CAS                                                                                                                            |
-| Space order                               | Derived identically by all clients; full order written at once, rejected as stale if ID set differs (SIGO-198)                                                |
-| Delivery deduplication                    | Inside `notifications`: `Delivery` unique key                                                                                                                 |
-| Settle `DecisionCard` / `SettingsCard`    | Inside `apps/companion` (`bots.sqlite`): CAS card status + mutate `BotTask`/`Routine`/`ConnectionGrant` + append receipt + enqueue `engine_outbox` atomically |
-| Brain tool domain writes                  | Inside `bots.sqlite`: idempotent commit keyed by `(botId, piToolCallId)` before returning result or `ToolPark` to `pi-durable`                                |
-| Cloud runtime lease & quota lock          | Inside `cloud-environments`: check/debit `CloudRuntimeLedger` + transition `CloudEnvironmentHost` atomically                                                  |
+| Rule                                      | Boundary                                                                                                                                                        |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enforce quota when linking an environment | Inside `relay`: single conditional D1 insert checking quota and inserting `EnvironmentLink` atomically                                                          |
+| Redeem grant / ticket at most once        | Inside `access`: record used `jti` + create `TrustedDevice` + create `AccessSession` (or `PendingApproval`) in one transaction                                  |
+| Approve a pending device                  | Inside `access`: consume `PendingApproval` + create `TrustedDevice` + create `AccessSession` atomically                                                         |
+| Revoking a device revokes all sessions    | Single transaction inside `access`                                                                                                                              |
+| Layout writes                             | Client: `doc.set` with version CAS                                                                                                                              |
+| Space order                               | Derived identically by all clients; full order written at once, rejected as stale if ID set differs (SIGO-198)                                                  |
+| Delivery deduplication                    | Inside `notifications`: `Delivery` unique key                                                                                                                   |
+| Settle `DecisionCard` / `SettingsCard`    | Inside `apps/host-daemon` (`bots.sqlite`): CAS card status + mutate `BotTask`/`Routine`/`ConnectionGrant` + append receipt + enqueue `engine_outbox` atomically |
+| Brain tool domain writes                  | Inside `bots.sqlite`: idempotent commit keyed by `(botId, piToolCallId)` before returning result or `ToolPark` to `pi-durable`                                  |
+| Cloud runtime lease & quota lock          | Inside `cloud-environments`: check/debit `CloudRuntimeLedger` + transition `CloudEnvironmentHost` atomically                                                    |
 
 Must be eventually consistent:
 
@@ -247,7 +247,7 @@ Must be eventually consistent:
 | `EnvironmentLink`          | Link between an account and an environment                                                                     | `relay`                           |
 | `TunnelAllocation`         | Transport resource reaching an environment                                                                     | Treating as a domain entity       |
 | `BootstrapGrant`           | Single-use Service credential for an Account, bound to a device public key and an Environment                  | Bare `token`                      |
-| `Host daemon`              | OS-managed Environment service                                                                                 | `Companion`                       |
+| `Host daemon`              | OS-managed Environment service                                                                                 | `Host daemon`                     |
 | `Sigo CLI`                 | Account-wide client and local Host daemon management commands                                                  | Confusing with `hc`               |
 | `Agent context`            | Local CLI call from within a coding agent's process ancestry                                                   | Treating as a trust boundary      |
 | `Bot`                      | Persistent teammate bound to one `Environment` (`Soul` + `BotMemory` + single `BotConversation`)               | `local bot` / `cloud bot`         |
@@ -267,7 +267,7 @@ Must be eventually consistent:
 ```
 apps/
   web/ desktop/ mobile/        Three client shells
-  companion/                   access · environment · bots · skills · routines · connectors · model-access · pi-brain-adapter · RelayConnector
+  host-daemon/                 access · environment · bots · skills · routines · connectors · model-access · pi-brain-adapter · RelayConnector
   relay/                       accounts · relay · notifications · cloud-environments (Worker + DO)
 
 contexts/

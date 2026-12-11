@@ -282,7 +282,7 @@ class Component extends DCLogic {
     const isOwner = viewer === 'owner';
     // Setting card content: repo (bind repo) / connect (connect services); not a state axis, set by the first guide message
     const item = this.props.item ?? 'repo';
-    // Failed card cause (decision 0122): task = a task Run gave up; model = the Bot model failed mid-turn (exit, first-event or idle timeout); interrupted = the turn was cut off by a Companion or computer restart
+    // Failed card cause (decision 0122): task = a task Run gave up; model = the Bot model failed mid-turn (exit, first-event or idle timeout); interrupted = the turn was cut off by a Host daemon or computer restart
     const cause = kind === 'failed' ? (this.props.cause ?? 'task') : 'task';
     const modelCause = cause !== 'task';
     const stale = state === 'stale';

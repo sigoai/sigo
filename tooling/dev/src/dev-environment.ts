@@ -4,7 +4,7 @@ import { parseEnv } from "node:util";
 
 // `pnpm dev:desktop --agent` (SIGO-538): the worktree's gitignored `.env.local` carries SIGO_TOKEN (and optionally
 // SIGO_SERVICE_ORIGIN). Values are read into a separate object, never into this process's environment, so only the
-// Electron main process receives the token; the Companion child and Vite never see it.
+// Electron main process receives the token; the Host daemon child and Vite never see it.
 
 /** Environment for agent mode: `<root>/.env.local` values overlaid by `env` (the shell wins); a missing file loads nothing. */
 export function readEnvLocal(root: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -30,10 +30,10 @@ export function withoutToken(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * Companion child environment: no SIGO_TOKEN, plus SIGO_COMPUTER_NAME when the dev runner names this computer (agent mode
+ * Host daemon child environment: no SIGO_TOKEN, plus SIGO_COMPUTER_NAME when the dev runner names this computer (agent mode
  * names it after the worktree). Built for the fork, so neither this process's nor the child's environment is mutated.
  */
-export function companionChildEnvironment(
+export function hostDaemonChildEnvironment(
   env: NodeJS.ProcessEnv,
   computerName: string | undefined,
 ): NodeJS.ProcessEnv {

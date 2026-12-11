@@ -6,7 +6,7 @@ export const MODEL_ACCESS_NAMESPACE = "model-access" as const;
 /** Required SQLite table/index/trigger prefix for `@sigo/model-access` in `bots.sqlite`. */
 export const MODEL_ACCESS_TABLE_PREFIX = "model_" as const;
 
-/** Companion HTTP API paths for `@sigo/model-access` (POST-only per ADR-0014). */
+/** Host daemon HTTP API paths for `@sigo/model-access` (POST-only per ADR-0014). */
 export const MODEL_ACCESS_API_PATHS: {
   readonly overview: "/api/models/overview";
   readonly detectCli: "/api/models/cli/detect";
@@ -37,7 +37,7 @@ export const MODEL_ACCESS_MODES = ["subscription_cli", "byok_api", "custom_https
 export type ModelAccessMode = (typeof MODEL_ACCESS_MODES)[number];
 export const modelAccessModeSchema: z.ZodType<ModelAccessMode> = z.enum(MODEL_ACCESS_MODES);
 
-/** Locally installed personal subscription coding CLIs detected by Companion. */
+/** Locally installed personal subscription coding CLIs detected by Host daemon. */
 export const CLI_SUBSCRIPTION_KINDS = ["claude-code", "codex", "antigravity"] as const;
 export type CliSubscriptionKind = (typeof CLI_SUBSCRIPTION_KINDS)[number];
 export const cliSubscriptionKindSchema: z.ZodType<CliSubscriptionKind> =

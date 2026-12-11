@@ -110,4 +110,4 @@ cat "$OUT"
 - Not verified for Codex: `/resume` from inside the TUI, `resume --last`, and other Codex versions.
 - Not verified for Claude Code: the resume picker, fork, and other versions.
 - Not verified for core: `records` sub-records, `progress`, `title`, the events stream, and the raw JSON-RPC `run` (the CLI was used).
-- Each probe used one machine, one account, and a few trivial prompts. None ran through Sigo, Companion, or the relay.
+- Each probe used one machine, one account, and a few trivial prompts. None ran through Sigo, Host daemon, or the relay.

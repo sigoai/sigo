@@ -4,7 +4,7 @@ import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { computerWorkbench, resolveWorkbench } from "./workbench-context.ts";
 
 // How the local computer connects depends only on the local environment connection dimension (ADR-0014):
-// both the desktop window and a local browser use same-origin `/api` (desktop forwards same-origin requests to Companion via the workbench protocol); Host only determines native shell capabilities and where account credentials come from.
+// both the desktop window and a local browser use same-origin `/api` (desktop forwards same-origin requests to Host daemon via the workbench protocol); Host only determines native shell capabilities and where account credentials come from.
 
 const LOCAL = "6f1c2b0a-5d3e-4f7a-9b8c-1d2e3f4a5b6c";
 

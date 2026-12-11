@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
-import { startCompanion, type Companion } from "../../apps/companion/src/daemon.ts";
-import { createFakeCodingPlan } from "../../apps/companion/test/fake-coding-plan.ts";
+import { startHostDaemon, type HostDaemon } from "../../apps/host-daemon/src/daemon.ts";
+import { createFakeCodingPlan } from "../../apps/host-daemon/test/fake-coding-plan.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
 import {
@@ -63,8 +63,8 @@ import {
 import { listSkills, saveSkill, type SkillApiTransport } from "../../contexts/skills/src/client.ts";
 import { startLocalService } from "./account-fixture.ts";
 
-interface CompanionHarness {
-  readonly companion: Companion;
+interface HostDaemonHarness {
+  readonly hostDaemon: HostDaemon;
   readonly environmentId: string;
   readonly botTransport: BotApiTransport;
   readonly skillTransport: SkillApiTransport;
@@ -75,14 +75,14 @@ interface CompanionHarness {
 
 const WEB_ASSETS_DIR = fileURLToPath(new URL("../../apps/web/dist", import.meta.url));
 
-async function startCompanionLinkedToRelay(options: {
+async function startHostDaemonLinkedToRelay(options: {
   readonly root: string;
   readonly name: string;
   readonly relayOrigin: string;
   readonly sessionToken: string;
   readonly hotWindowSize?: number | undefined;
   readonly archivePageSize?: number | undefined;
-}): Promise<CompanionHarness> {
+}): Promise<HostDaemonHarness> {
   const stateDir = join(options.root, options.name);
   const linkOutcome = await linkEnvironmentToAccount({
     service: new URL(options.relayOrigin),
@@ -93,7 +93,7 @@ async function startCompanionLinkedToRelay(options: {
   expect(linkOutcome.kind).toBe("linked");
 
   const codingPlan = createFakeCodingPlan({ defaultResponder: createDefaultBotResponder() });
-  const started = await startCompanion({
+  const started = await startHostDaemon({
     host: "cli",
     port: 0,
     webAssets: WEB_ASSETS_DIR,
@@ -108,13 +108,13 @@ async function startCompanionLinkedToRelay(options: {
       debounceMs: 10_000,
     },
   });
-  if (started.kind !== "started") throw new Error("Expected started companion.");
-  const { companion } = started;
+  if (started.kind !== "started") throw new Error("Expected the Host daemon to start.");
+  const { hostDaemon } = started;
 
-  const workbenchUrl = companion.localWorkbenchUrl();
+  const workbenchUrl = hostDaemon.localWorkbenchUrl();
   const origin = workbenchUrl.origin;
   const ownerToken = workbenchUrl.searchParams.get("token");
-  if (!ownerToken) throw new Error("Missing Companion owner token.");
+  if (!ownerToken) throw new Error("Missing Host daemon owner token.");
 
   const sessionRes = await fetch(new URL("/api/local/session", origin), {
     method: "POST",
@@ -123,7 +123,7 @@ async function startCompanionLinkedToRelay(options: {
   });
   expect(sessionRes.status).toBe(200);
   const rawCookie = sessionRes.headers.get("set-cookie");
-  if (!rawCookie) throw new Error("Missing Companion owner cookie.");
+  if (!rawCookie) throw new Error("Missing Host daemon owner cookie.");
   const cookie = rawCookie.split(";")[0]!;
 
   async function postOwner(path: string, body: unknown = {}) {
@@ -174,24 +174,24 @@ async function startCompanionLinkedToRelay(options: {
     },
   };
 
-  // Ensure host runtime discovery finishes before creating or migrating Bots so both Companions have a Ready coding plan.
+  // Ensure host runtime discovery finishes before creating or migrating Bots so both Host daemons have a Ready coding plan.
   const detectRes = await postOwner("/api/models/cli/detect", {});
   expect(detectRes.status).toBe(200);
 
   return {
-    companion,
-    environmentId: companion.environmentId,
+    hostDaemon,
+    environmentId: hostDaemon.environmentId,
     botTransport,
     skillTransport: jsonTransport,
     routineTransport: jsonTransport,
     postOwner,
     async close() {
-      await companion.stop();
+      await hostDaemon.stop();
     },
   };
 }
 
-test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-379)", () => {
+test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIGO-379)", () => {
   test.setTimeout(90_000);
 
   test("enforces zero plaintext in Relay D1/R2, zero container wakes on hibernated & quota-exhausted reads (including R2 cold archive pages), and full E2E encrypted Local <-> Cloud migration with atomic webhook repointing", async () => {
@@ -200,8 +200,8 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
       webOrigin: "http://127.0.0.1:5173",
       bindings: { SIGO_CLOUD_ADMIN_SECRET: TEST_CLOUD_ADMIN_SECRET },
     });
-    let localComp: CompanionHarness | undefined;
-    let cloudComp: CompanionHarness | undefined;
+    let localComp: HostDaemonHarness | undefined;
+    let cloudComp: HostDaemonHarness | undefined;
 
     try {
       const account = await createTestAccount(await service.d1());
@@ -210,7 +210,7 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
         bearerToken: account.sessionToken,
       };
 
-      localComp = await startCompanionLinkedToRelay({
+      localComp = await startHostDaemonLinkedToRelay({
         root,
         name: "MacBook Pro",
         relayOrigin: service.origin.origin,
@@ -218,7 +218,7 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
         hotWindowSize: 2,
         archivePageSize: 2,
       });
-      cloudComp = await startCompanionLinkedToRelay({
+      cloudComp = await startHostDaemonLinkedToRelay({
         root,
         name: "cloud-1",
         relayOrigin: service.origin.origin,
@@ -278,7 +278,7 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
         operationId: "op-3",
       });
 
-      // Publish E2E-encrypted snapshots from Companion -> REAL Miniflare Relay/R2/D1.
+      // Publish E2E-encrypted snapshots from Host daemon -> REAL Miniflare Relay/R2/D1.
       const pubRes = await publishBotSnapshots(cloudComp.botTransport);
       expect(pubRes.published).toBe(true);
       expect(pubRes.botsPublished).toBe(1);
@@ -542,7 +542,7 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
       expect(r2MigBody).not.toContain("SentryBot");
       expect(r2MigBody).not.toContain("sentry-triage");
 
-      // Fetch staged ciphertext back from R2 and import into destination Cloud Companion.
+      // Fetch staged ciphertext back from R2 and import into destination Cloud Host daemon.
       const fetchedStage = await fetchEncryptedMigrationBundle(
         cloudOptions,
         readyExport.migrationId,
@@ -603,7 +603,7 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
         await r2.get(`migrations/${account.accountId}/${readyExport.migrationId}.enc`),
       ).toBeNull();
 
-      // Prove external webhook URL `/wh/<SAME_TOKEN>` now seals and routes directly to Cloud Companion!
+      // Prove external webhook URL `/wh/<SAME_TOKEN>` now seals and routes directly to Cloud Host daemon!
       const webhookPayload = JSON.stringify({ event: "sentry.issue", issueId: "PAY-404" });
       const inboundRes = await service.fetch(`/wh/${externalWebhookToken}`, {
         method: "POST",
@@ -640,7 +640,7 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
           receivedAt,
         },
       });
-      // Confirm Relay sealed payload cannot be read in plaintext and ingest executes on Cloud Companion.
+      // Confirm Relay sealed payload cannot be read in plaintext and ingest executes on Cloud Host daemon.
       expect(sealedEnvelope.ciphertext).not.toContain("PAY-404");
       const ingested = await ingestSealedWebhook(cloudComp.routineTransport, {
         delivery: {

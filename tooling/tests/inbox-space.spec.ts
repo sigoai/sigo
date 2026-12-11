@@ -9,7 +9,7 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 
 // F4 (SIGO-102): Inbox row subtitle shows the terminal's Space name; a terminal needs a Pane to become a standalone entry.
 // Expectations come from an independent source: write core's herdr-app layout document directly and inspect the page without creating layout via UI.
-// Runs against the local page (Local owner, ADR-0014); Desktop uses the same Companion API and is not run separately.
+// Runs against the local page (Local owner, ADR-0014); Desktop uses the same Host daemon API and is not run separately.
 
 const hc = process.env.SIGO_TEST_HC;
 

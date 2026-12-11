@@ -48,9 +48,9 @@ import {
 
 /**
  * Target computer to open in the workbench and how to connect to it (ADR-0014):
- * - `local`: local computer, connecting to the local Companion via same-origin `/api` as the Local owner
+ * - `local`: local computer, connecting to the local Host daemon via same-origin `/api` as the Local owner
  *   without device proof. The local browser sends cookies directly over loopback; same-origin requests
- *   from the desktop window are forwarded to Companion over the workbench protocol (`sigo-local://`);
+ *   from the desktop window are forwarded to Host daemon over the workbench protocol (`sigo-local://`);
  * - `relay`: via the selected Service's Relay as a Trusted device; account credentials are provided by
  *   `account` (the browser requests the account Service directly; desktop delegates via the main process, SIGO-167).
  * Derived from route params and router context rather than reading constants from the address bar.

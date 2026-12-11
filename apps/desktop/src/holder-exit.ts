@@ -9,7 +9,7 @@ function alive(pid: number): boolean {
 }
 
 /**
- * Watches the single-instance lock holder (e.g. a CLI-started Companion) and invokes `onExit` once
+ * Watches the single-instance lock holder (e.g. a CLI-started Host daemon) and invokes `onExit` once
  * after it exits. The OS releases the lock when the holder process exits, allowing Desktop to take
  * over management. Returns a cancel function.
  */

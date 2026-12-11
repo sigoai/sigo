@@ -7,7 +7,7 @@ import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // SIGO-295: Local rendering requires SharedArrayBuffer, so the page must be crossOriginIsolated.
-// Safari/WebKit does not support COEP credentialless, so Companion loopback pages, hosted Web (_headers),
+// Safari/WebKit does not support COEP credentialless, so Host daemon loopback pages, hosted Web (_headers),
 // Electron, and the Vite dev server all use COEP require-corp + CORP.
 // This test runs on any engine; re-run on WebKit with:
 //   SIGO_TEST_BROWSER_NAME=webkit SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \

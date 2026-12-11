@@ -11,7 +11,7 @@ const MAX_BODY = 1024;
 
 /**
  * ENVIRONMENT_LINK_STATUS_PATH: lets an Environment locally query whether it is still linked to an Account.
- * Companion-only without CORS; answers whether the caller's known (environment, account) pair is still linked.
+ * Host daemon-only without CORS; answers whether the caller's known (environment, account) pair is still linked.
  */
 export async function handleEnvironmentLinkStatus(
   request: Request,

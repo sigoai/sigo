@@ -18,8 +18,8 @@ import {
 
 /**
  * Layout read reply: layout snapshot plus per-Space repository projections computed by the environment (indexed by Space ID, ADR-0009).
- * Environments without repository projection (older Companion) omit it and Space rows show names only.
- * `repositories` and `places` are relaxed to unknown on the wire and validated per entry so old Companion shapes
+ * Environments without repository projection (older Host daemon) omit it and Space rows show names only.
+ * `repositories` and `places` are relaxed to unknown on the wire and validated per entry so old Host daemon shapes
  * without commonDir/checkout (SIGO-198) or a single bad path never fail the whole layout read.
  * `pendingRepositories` lists Spaces whose place could not be resolved this tick (Terminal exited and folder unavailable),
  * telling the sidebar to defer writing back order.
@@ -44,7 +44,7 @@ export interface LayoutView extends VersionedLayout {
   repositories?: Record<string, RepositoryProjection>;
   /** First Terminal place per Space, computed alongside repositories for naming unnamed Spaces. */
   places?: Record<string, string>;
-  /** Companion user home directory, used solely to display home paths as `~`. */
+  /** Host daemon user home directory, used solely to display home paths as `~`. */
   home?: string;
   pendingRepositories?: string[];
 }
@@ -77,7 +77,7 @@ export function parseLayoutView(reply: unknown): LayoutView {
 
 /**
  * Display name for a Space in the layout view. Checkout path takes precedence over first Terminal place since worktree
- * directory names come from the checkout root while the Terminal may be in a subdirectory. Falls back to folder on older Companion.
+ * directory names come from the checkout root while the Terminal may be in a subdirectory. Falls back to folder on older Host daemon.
  */
 export function spaceName(
   space: LayoutSpace,
@@ -278,7 +278,7 @@ export function computerSpaces(
           const folder =
             typeof space.folder === "string" && space.folder.trim() ? space.folder : undefined;
           // Group strictly by the first Terminal's current place: `folder` is only the creation directory and must not
-          // masquerade as the current location if the Terminal moved away. Fall back to `folder` only for older Companion without `places`.
+          // masquerade as the current location if the Terminal moved away. Fall back to `folder` only for older Host daemon without `places`.
           const place = view?.places?.[space.id];
           const worktreeParent = repository ? undefined : inferWorktreeParent(place || folder);
           const row: ComputerSpace = {

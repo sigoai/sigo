@@ -6,11 +6,11 @@ import { expect, test, type ElectronApplication } from "@playwright/test";
 
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runLogin } from "./companion-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
+import { runLogin } from "./host-daemon-fixture.ts";
 
 // SIGO-66: Link this computer to an account with `sigo login` first, then launch desktop. Desktop has no account session, so "Account and devices" shows
-// "Linked to account; desktop signed out" with a sign-in button; managed Companion still connects to the relay via the environment link. Signing into the same account on desktop
+// "Linked to account; desktop signed out" with a sign-in button; managed Host daemon still connects to the relay via the environment link. Signing into the same account on desktop
 // reuses the existing EnvironmentLink: the server still has only one link and quota count stays unchanged.
 
 let site: AccountSite | undefined;
@@ -79,7 +79,7 @@ test("computer linked via sigo login shows signed-out notice on desktop and keep
     window.getByRole("region", { name: "Devices that can access this computer" }),
   ).toHaveCount(0);
 
-  // Companion still connects to relay while desktop is signed out.
+  // Host daemon still connects to relay while desktop is signed out.
   await page.getByRole("link", { name: "View my computers" }).click();
   const computers = page.getByRole("list", { name: "Computers" });
   await expect(computers.getByRole("listitem")).toHaveCount(1);

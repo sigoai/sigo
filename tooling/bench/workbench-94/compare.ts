@@ -156,7 +156,7 @@ export function renderWorkbench94ComparisonMarkdown(
     "",
     "## 1. Per-Workload Process CPU Comparison (Mean / Peak)",
     "",
-    "| Workload | Rate (Before / After) | Renderer CPU Mean (Before -> After / Delta) | Renderer CPU Peak (Before -> After) | GPU CPU Mean (Before -> After) | Companion CPU Mean (Before -> After) | Main CPU Mean (Before -> After) | Total Client CPU Mean (Before -> After / Delta) |",
+    "| Workload | Rate (Before / After) | Renderer CPU Mean (Before -> After / Delta) | Renderer CPU Peak (Before -> After) | GPU CPU Mean (Before -> After) | Host daemon CPU Mean (Before -> After) | Main CPU Mean (Before -> After) | Total Client CPU Mean (Before -> After / Delta) |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
 
@@ -172,7 +172,7 @@ export function renderWorkbench94ComparisonMarkdown(
     "",
     "## 2. Physical Footprint (MiB) & Persistent Unix Sockets",
     "",
-    "| Workload | Renderer Footprint (Before -> After / Delta) | GPU Footprint (Before -> After / Delta) | Companion Footprint (Before -> After / Delta) | Total Client Footprint (Before -> After / Delta) | Peak Total Footprint (Before -> After / Delta) | Companion -> Local Core Sockets (Before -> After / Delta) |",
+    "| Workload | Renderer Footprint (Before -> After / Delta) | GPU Footprint (Before -> After / Delta) | Host daemon Footprint (Before -> After / Delta) | Total Client Footprint (Before -> After / Delta) | Peak Total Footprint (Before -> After / Delta) | Host daemon -> Local Core Sockets (Before -> After / Delta) |",
     "| --- | --- | --- | --- | --- | --- | --- |",
   );
 
@@ -228,7 +228,7 @@ export function renderWorkbench94ComparisonMarkdown(
   if (attachPairs.length > 0) {
     lines.push(
       "",
-      "## Attach Channels per Mounted Terminal (Companion -> Local Core)",
+      "## Attach Channels per Mounted Terminal (Host daemon -> Local Core)",
       "",
       "| Workload | Open Channels, observe / active (Before -> After) | Terminals with > 1 Channel (Before -> After) | Mounted Terminals (Before -> After) | Channels per Mounted Terminal (Before -> After) |",
       "| --- | --- | --- | --- | --- |",

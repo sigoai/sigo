@@ -17,7 +17,7 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 const FAKE_AGENT = fileURLToPath(
   new URL("../../contexts/conversations/test/fixtures/fake-acp-agent.mjs", import.meta.url),
 );
-const SIGO_CLI = fileURLToPath(new URL("../../apps/companion/dist/main.js", import.meta.url));
+const SIGO_CLI = fileURLToPath(new URL("../../apps/host-daemon/dist/main.js", import.meta.url));
 
 test("Chat for a bridge terminal shows the agent's settings and commands, and stops its turns", async ({
   page,
@@ -43,7 +43,7 @@ test("Chat for a bridge terminal shows the agent's settings and commands, and st
   try {
     core("server", "start");
     coreStarted = true;
-    // The bridge starts the shim by its path, as Companion passes the one host runtime discovery found, so a real
+    // The bridge starts the shim by its path, as Host daemon passes the one host runtime discovery found, so a real
     // `agy` installed on this machine is never started.
     mkdirSync(join(root, "bin"));
     writeFileSync(

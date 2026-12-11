@@ -18,7 +18,7 @@ import {
 } from "./environment-identity.ts";
 import { scanLocalCoreSockets } from "./local-core-sockets.ts";
 
-// Core source: Local workbench, Desktop-managed Companion, and CLI Companion all resolve the core socket here.
+// Core source: Local workbench, Desktop-managed Host daemon, and CLI Host daemon all resolve the core socket here.
 // Order: explicit HC_SOCKET -> saved selection in state directory -> local scan. If a saved core is missing,
 // do not fall back to scanning; let the caller report unreachable and allow the user to choose another.
 

@@ -3,7 +3,7 @@
 //    when directory lags, panes keep exchanging I/O with no global disconnect banner; dropping one pane's stream in a dual-pane layout pauses only that pane while keeping its last frame,
 //    the other pane keeps working, and recovery gates input on the interrupted pane until a new first frame arrives and input control is acquired (verified via exact probe bytes).
 // 2. Trusted Web client via Relay subscribes to /api/environment/stream (preserving E2EE with zero plaintext leakage in Relay frames),
-//    distinguishing environment transport interruption (Companion stop/restart) from remote computer host core loss (Relay intact while core freezes/recovers).
+//    distinguishing environment transport interruption (Host daemon stop/restart) from remote computer host core loss (Relay intact while core freezes/recovers).
 // 3. Machine target drop isolation and recovery on relayed Web: only that Machine target pauses while local and other targets keep exchanging I/O.
 // 4. Revoking the Access session immediately terminates the /api/environment/stream subscription, old sessions can no longer read protected directories,
 //    and the client immediately detects authorization invalidation, clears the protected directory, and stops silent retries.
@@ -17,7 +17,6 @@ import {
   environmentStreamEventSchema,
 } from "../../contexts/environment/src/contract.ts";
 import { installApiProbe, pageAccessSession } from "./api-probe.ts";
-import { runDevices } from "./companion-fixture.ts";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import {
   captureScreen,
@@ -34,6 +33,7 @@ import {
   environmentStream,
   proveDevice,
 } from "./environment-client.ts";
+import { runDevices } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { waitForScene } from "./scene-fixture.ts";
@@ -334,7 +334,7 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
       })
       .toBe(1);
 
-    // 2. Remote computer host core loss (Relay and Companion stay connected while freezing and dropping Companion->core):
+    // 2. Remote computer host core loss (Relay and Host daemon stay connected while freezing and dropping Host daemon->core):
     //    Relayed Web should indicate local_core loss (not client_transport Relay disconnect) and automatically reattach after recovery.
     proxy.setFreezeControl(true);
     proxy.closeAllConnections();
@@ -373,8 +373,8 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
       })
       .toBe(1);
 
-    // 3. Environment transport interruption (stop remote Companion): should indicate client_transport (relay_disconnected) and recover after restart.
-    await linked.companion.stop();
+    // 3. Environment transport interruption (stop remote Host daemon): should indicate client_transport (relay_disconnected) and recover after restart.
+    await linked.hostDaemon.stop();
     const banner = page.locator(
       '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',
     );
@@ -387,7 +387,7 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
     await expect(page.locator('[data-slot="workbench-connection-banner"]')).toHaveCount(1);
     await page.screenshot({ path: join(evidenceDir("SIGO-679"), "web-reconnecting.png") });
 
-    await linked.restartCompanion();
+    await linked.restartHostDaemon();
     await expect(banner).toHaveCount(0, { timeout: 45_000 });
 
     await expect(pane.locator("canvas")).toHaveCount(1, { timeout: 15_000 });

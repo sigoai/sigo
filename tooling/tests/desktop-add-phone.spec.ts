@@ -8,9 +8,9 @@ import { addDeviceWithCode, AddDeviceRefused } from "../../contexts/access/src/c
 import { readAddDeviceLink } from "../../contexts/access/src/contract.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { nodePhone } from "./add-device-phone.ts";
-import { runDevices } from "./companion-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { createDevice } from "./environment-client.ts";
+import { runDevices } from "./host-daemon-fixture.ts";
 import { scanQrCode as scan } from "./qr-scan.ts";
 
 // Seam 2/3: Desktop "Add phone" (DeskAddPhone board). After desktop sign-in and clicking "Add phone",

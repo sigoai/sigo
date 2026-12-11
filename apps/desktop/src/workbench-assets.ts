@@ -1,4 +1,4 @@
-import { markLocalEnvironment, WebAssets } from "@sigo/companion/web-assets";
+import { markLocalEnvironment, WebAssets } from "@sigo/host-daemon/web-assets";
 
 import { workbenchHeaders } from "./workbench-headers.ts";
 
@@ -7,7 +7,7 @@ export interface WorkbenchAssetsOptions {
   relay?: URL;
   /**
    * Local environment id: written into the SPA shell's local environment marker, matching the
-   * Companion-hosted local page (ADR-0014), so Web knows a local Environment is connected without
+   * Host daemon-hosted local page (ADR-0014), so Web knows a local Environment is connected without
    * reading from a Host API.
    */
   environmentId?: string;

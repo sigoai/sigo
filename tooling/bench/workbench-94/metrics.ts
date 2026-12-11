@@ -15,7 +15,7 @@ export interface DesktopProcessMap {
   readonly mainPid: number;
   readonly rendererPid: number;
   readonly gpuPid: number;
-  readonly companionPid: number;
+  readonly hostDaemonPid: number;
   readonly allClientPids: readonly number[];
 }
 
@@ -108,24 +108,25 @@ export function resolveDesktopProcessMap(
   const main = entries.find((e) => e.type === "Browser");
   const renderer = entries.find((e) => e.type === "Tab");
   const gpu = entries.find((e) => e.type === "GPU");
-  const companion = entries.find(
+  const hostDaemon = entries.find(
     (e) =>
-      e.type === "Utility" && (e.serviceName === "Sigo Companion" || e.name === "Sigo Companion"),
+      e.type === "Utility" &&
+      (e.serviceName === "Sigo Host daemon" || e.name === "Sigo Host daemon"),
   );
 
   if (!main) throw new Error("Electron app.getAppMetrics() is missing Browser (Main) process.");
   if (!renderer) throw new Error("Electron app.getAppMetrics() is missing Tab (Renderer) process.");
   if (!gpu) throw new Error("Electron app.getAppMetrics() is missing GPU process.");
-  if (!companion) {
-    throw new Error("Electron app.getAppMetrics() is missing Sigo Companion UtilityProcess.");
+  if (!hostDaemon) {
+    throw new Error("Electron app.getAppMetrics() is missing Sigo Host daemon UtilityProcess.");
   }
 
   return {
     mainPid: main.pid,
     rendererPid: renderer.pid,
     gpuPid: gpu.pid,
-    companionPid: companion.pid,
-    allClientPids: [main.pid, renderer.pid, gpu.pid, companion.pid],
+    hostDaemonPid: hostDaemon.pid,
+    allClientPids: [main.pid, renderer.pid, gpu.pid, hostDaemon.pid],
   };
 }
 
@@ -207,12 +208,12 @@ interface LsofUnixEntry {
 }
 
 /**
- * Count open Unix domain sockets from Companion to local `herdr-core` using `lsof -U -a -p <companionPid>,<corePid> -Fpfdn`.
+ * Count open Unix domain sockets from Host daemon to local `herdr-core` using `lsof -U -a -p <hostDaemonPid>,<corePid> -Fpfdn`.
  * On macOS, unnamed client sockets report `n->0x<serverPcb>` rather than the socket file path, so we resolve peer PCBs from `corePid`.
  */
-export function countCompanionCoreUnixSockets(params: {
+export function countHostDaemonCoreUnixSockets(params: {
   readonly lsofOutput: string;
-  readonly companionPid: number;
+  readonly hostDaemonPid: number;
   readonly corePid: number;
   readonly socketPaths: readonly string[];
 }): UnixSocketCount {
@@ -251,7 +252,7 @@ export function countCompanionCoreUnixSockets(params: {
   commitEntry();
 
   const coreEntries = byPid.get(params.corePid) ?? [];
-  const companionEntries = byPid.get(params.companionPid) ?? [];
+  const hostDaemonEntries = byPid.get(params.hostDaemonPid) ?? [];
 
   const coreServerPcbs = new Set<string>();
   let coreBoundOrAcceptedSockets = 0;
@@ -262,18 +263,18 @@ export function countCompanionCoreUnixSockets(params: {
     }
   }
 
-  let companionToCoreSockets = 0;
-  for (const entry of companionEntries) {
+  let hostDaemonToCoreSockets = 0;
+  for (const entry of hostDaemonEntries) {
     if (pathSet.has(entry.name)) {
-      companionToCoreSockets += 1;
+      hostDaemonToCoreSockets += 1;
     } else if (entry.name.startsWith("->") && coreServerPcbs.has(entry.name.slice(2))) {
-      companionToCoreSockets += 1;
+      hostDaemonToCoreSockets += 1;
     }
   }
 
   return {
-    companionToCoreSockets,
-    companionTotalUnixSockets: companionEntries.length,
+    companionToCoreSockets: hostDaemonToCoreSockets,
+    companionTotalUnixSockets: hostDaemonEntries.length,
     coreBoundOrAcceptedSockets,
   };
 }
@@ -327,10 +328,10 @@ export function summarizeProcessResourceSamples(
     samples.map((s) => s.gpu),
     footprints.get(pids.gpuPid),
   );
-  const companion = summarizeSingleProcess(
-    pids.companionPid,
+  const hostDaemon = summarizeSingleProcess(
+    pids.hostDaemonPid,
     samples.map((s) => s.companion),
-    footprints.get(pids.companionPid),
+    footprints.get(pids.hostDaemonPid),
   );
 
   const totalCpu = summarizeCpuSamples(
@@ -349,19 +350,19 @@ export function summarizeProcessResourceSamples(
     main.physicalFootprintBytes +
     renderer.physicalFootprintBytes +
     gpu.physicalFootprintBytes +
-    companion.physicalFootprintBytes;
+    hostDaemon.physicalFootprintBytes;
   const totalPeakFootprintBytes =
     main.physicalFootprintPeakBytes +
     renderer.physicalFootprintPeakBytes +
     gpu.physicalFootprintPeakBytes +
-    companion.physicalFootprintPeakBytes;
+    hostDaemon.physicalFootprintPeakBytes;
 
   return {
     sampleCount: samples.length,
     main,
     renderer,
     gpu,
-    companion,
+    companion: hostDaemon,
     totalClient: {
       cpu: totalCpu,
       rssMeanMiB: totalRss.mean,

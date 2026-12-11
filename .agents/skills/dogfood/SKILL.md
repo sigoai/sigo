@@ -39,10 +39,10 @@ You may narrow scope to investigate a lead, but never silently expand platforms 
 
 Follow [docs/agents/acceptance.md](../../../docs/agents/acceptance.md) (temporary `HOME`, XDG dirs, explicit `HC_SOCKET`, temporary `SIGO_STATE_DIR`). Never touch the daily core or `~/.sigo`.
 
-- **Web**: run `pnpm install --frozen-lockfile && pnpm build`, then start the isolated core, probe, local account site, and Companion per `verify-web`. Drive the browser with Chromium/Playwright (or `ego-browser` if available).
+- **Web**: run `pnpm install --frozen-lockfile && pnpm build`, then start the isolated core, probe, local account site, and Host daemon per `verify-web`. Drive the browser with Chromium/Playwright (or `ego-browser` if available).
 - **Mobile**: start per `verify-mobile` and its platform reference doc. Never report simulator results as physical-device verification.
 
-Record `git rev-parse HEAD`, `hc --version`, Companion origin, core socket, terminal address, and browser/device/OS in `## Environment`.
+Record `git rev-parse HEAD`, `hc --version`, Host daemon origin, core socket, terminal address, and browser/device/OS in `## Environment`.
 
 ## 4. Exploratory Loop
 
@@ -101,7 +101,7 @@ Verdict: Pass
 
 - git HEAD: <40-char sha>
 - hc: 0.1.22
-- Companion: http://127.0.0.1:<port>
+- Host daemon: http://127.0.0.1:<port>
 - core socket: /tmp/sigo-accept.XXXXXX/herdr-core/core.sock
 - Platform: Web / Chromium <version>
 - Device: <browser or device>
@@ -130,7 +130,7 @@ Verdict: Pass
 
 ## 8. Cleanup
 
-Stop only this run's browser session, site/Companion PID, isolated core (`bash tooling/accept/isolated-core.sh down "$ROOT"`), and any mobile `adb reverse`/simulator you started. Never run `pkill hc` or touch `~/.sigo`.
+Stop only this run's browser session, site/Host daemon PID, isolated core (`bash tooling/accept/isolated-core.sh down "$ROOT"`), and any mobile `adb reverse`/simulator you started. Never run `pkill hc` or touch `~/.sigo`.
 
 ## 9. Filing Issues (Only When Authorized)
 

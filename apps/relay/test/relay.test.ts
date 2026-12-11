@@ -141,7 +141,7 @@ describe("Relay Worker", () => {
     const exp = Math.floor(Date.now() / 1_000) + 900;
     const token = await sign({ iss: SERVICE, aud: SERVICE, sub: owner, exp });
 
-    // Admission passed; with no Companion online the Environment answers 503.
+    // Admission passed; with no Host daemon online the Environment answers 503.
     assert.equal(await upgrade(worker, path, token), 503);
     assert.equal(await upgrade(worker, path, token, "https://evil.test"), 403);
     const stranger = await sign({ iss: SERVICE, aud: SERVICE, sub: randomUUID(), exp });

@@ -220,9 +220,9 @@ test.each([
 });
 
 test.each([
-  ["apps/companion/src/daemon.ts", "@sigo/companion", true],
-  ["apps/companion/src/stream-socket.ts", "@sigo/companion", true],
-  ["apps/companion/src/terminal-data-images.ts", "@sigo/companion", true],
+  ["apps/host-daemon/src/daemon.ts", "@sigo/host-daemon", true],
+  ["apps/host-daemon/src/stream-socket.ts", "@sigo/host-daemon", true],
+  ["apps/host-daemon/src/terminal-data-images.ts", "@sigo/host-daemon", true],
   ["apps/web/src/features/desktop/use-desktop-bridge.ts", "@sigo/web", false],
   ["apps/web/src/features/workbench/user-terminal-clipboard.ts", "@sigo/web", true],
   ["contexts/environment/src/infrastructure/local-core-sockets.ts", "@sigo/environment", true],

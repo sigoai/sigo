@@ -22,7 +22,7 @@ import { findEnvironmentLink, verifyEnvironmentRequest } from "@sigo/relay/serve
 
 import type { Database } from "./database.ts";
 
-// Push gateway entrypoint: called directly by Companion (bypassing the Relay, no CORS), verifies signature using the Environment
+// Push gateway entrypoint: called directly by Host daemon (bypassing the Relay, no CORS), verifies signature using the Environment
 // public key registered in EnvironmentLink before delegating to the notifications gateway. Unlinked environments or invalid signatures
 // always receive 401 without revealing the reason.
 
@@ -106,7 +106,7 @@ const PUSH_CREDENTIAL_IP_RATE_LIMIT: RateLimitRule = {
   windowSeconds: 60,
 };
 
-/** Self-hosted Companion forwards pushes with a push credential: gateway only validates and rate-limits by credential, regardless of origin server (SIGO-83). */
+/** Self-hosted Host daemon forwards pushes with a push credential: gateway only validates and rate-limits by credential, regardless of origin server (SIGO-83). */
 export async function handlePushCredentialRequest(
   request: Request,
   action: PushCredentialAction,

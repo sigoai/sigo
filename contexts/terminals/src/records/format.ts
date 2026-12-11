@@ -6,7 +6,7 @@ import type { TerminalReference } from "../reference.ts";
 //
 // A record = u32 LE length (byte count after it, including type) + u8 type + fields. Integers are always little-endian; string str16 = u16 LE byte count + UTF-8.
 // Strict decoding: truncation, oversized records, unknown types, or out-of-range fields throw `TerminalRecordError`; callers close the whole channel instead of skipping ahead.
-// Upstream (client -> Companion) and downstream (Companion -> client) type codes are separate; receiving a code from the opposite direction is treated as an unknown type.
+// Upstream (client -> Host daemon) and downstream (Host daemon -> client) type codes are separate; receiving a code from the opposite direction is treated as an unknown type.
 //
 // Upstream:
 //   0x01 mount       mountId u32, flags u8 (bit0 visible, bit1 screen-only without history), environmentId str16, coreId str16,
@@ -20,8 +20,8 @@ import type { TerminalReference } from "../reference.ts";
 //                    flags u8 (bit0 last chunk, bit1 bracketed paste), total u32, offset u32, bytes (1..32 KiB)
 //   0x08 paste_cancel mountId u32, pasteId u32 -- cancel an uncommitted image paste (pane switch, blur, etc., ADR-0027)
 //   0x09 budget      bytesPerSecond u32 (0 = unlimited) -- channel-level (no mountId): client declares the output rate cap for this channel,
-//                    and Companion defers forwarding terminal output accordingly (2 MB/s for relayed computers, ADR-0028 "Mount policy")
-//   0x0a cell        mountId u32, width u16, height u16 (1..65535 each) -- revision 2: this pane's cell size in device pixels; Companion
+//                    and Host daemon defers forwarding terminal output accordingly (2 MB/s for relayed computers, ADR-0028 "Mount policy")
+//   0x0a cell        mountId u32, width u16, height u16 (1..65535 each) -- revision 2: this pane's cell size in device pixels; Host daemon
 //                    reports it to core as FACTS on the mount's active stream (only while this mount holds a lease) so core can answer
 //                    pixel-size queries (CSI 14/16 t) (SIGO-353)
 //   0x0b reply       mountId u32, epoch u32, seq u32 (same sequence space as input), bytes (1..4 KiB) -- revision 2: the local VT's answer
@@ -40,7 +40,7 @@ import type { TerminalReference } from "../reference.ts";
 //                    holder = kind u8 (1 computer, 2 device) [device: name u16 byte length, 0xffff for null, + UTF-8]
 //   0x47 paste       mountId u32, pasteId u32, result u8 (1 written, 2 not written, 3 unsupported, 4 invalid format, 5 upload or disk write failed,
 //                    6 path returned by target machine cannot be pasted)
-//   0x48 end         reason u8 -- channel end reason, after which Companion closes the connection
+//   0x48 end         reason u8 -- channel end reason, after which Host daemon closes the connection
 //   0x49 input_receipt mountId u32, seq u32, result u8 (1 accepted, 2 rejected), reason u8 (0 when accepted; rejected: 1 stale epoch,
 //                    2 input control not held by this client, 3 cannot write to terminal, 4 mount no longer exists, 5 write issued but outcome unknown) -- exactly one receipt
 //                    per input and per image chunk (SIGO-300, SIGO-260)
@@ -49,9 +49,9 @@ import type { TerminalReference } from "../reference.ts";
 //   0x4b file_uploaded mountId u32, pasteId u32, result u8, [received u32 when progress or path str16 when done].
 
 /**
- * Record-set revision Companion announces in `hello` (SIGO-353). Revisions only add record types; framing never changes within a subprotocol.
- * A client sends records introduced by revision N only after `hello.version >= N`, and Companion accepts every revision up to its own,
- * so old clients on a new Companion and new clients on an old Companion both keep the channel (an unknown type still closes it).
+ * Record-set revision Host daemon announces in `hello` (SIGO-353). Revisions only add record types; framing never changes within a subprotocol.
+ * A client sends records introduced by revision N only after `hello.version >= N`, and Host daemon accepts every revision up to its own,
+ * so old clients on a new Host daemon and new clients on an old Host daemon both keep the channel (an unknown type still closes it).
  * - 1: initial set (0x01-0x09 up, 0x41-0x49 down).
  * - 2: upstream `cell` (0x0a) and `reply` (0x0b).
  * - 3: opt-in local input timing (0x0c upstream, 0x4a downstream).
@@ -67,7 +67,7 @@ export const TERMINAL_RECORDS_REPLY_VERSION = 2;
  * additive record types are negotiated in-band through `hello.version` instead, so this string stays `.v1`.
  */
 export const TERMINAL_RECORDS_PROTOCOL = "sigo.terminal-records.v1";
-/** Data channel on Companion's local listener (WebSocket upgrade). */
+/** Data channel on Host daemon's local listener (WebSocket upgrade). */
 export const TERMINAL_RECORDS_PATH = "/api/terminal/records";
 /** Content-Type header for terminal data-channel responses over the Relay streaming tunnel. */
 export const TERMINAL_RECORDS_CONTENT_TYPE = "application/vnd.sigo.terminal-records";
@@ -76,7 +76,7 @@ export const MAX_TERMINAL_RECORDS_MESSAGE_BYTES: number = 1024 * 1024;
 
 /**
  * History tiers for client-local terminal engines (ADR-0028): `recent` for visible and recently visited terminals, `background` for all other background mounts.
- * Companion asks core to replay the same tier of history lines based on mount visibility; `@sigo/terminal-vt` scrollback limits match this (verified by web tests).
+ * Host daemon asks core to replay the same tier of history lines based on mount visibility; `@sigo/terminal-vt` scrollback limits match this (verified by web tests).
  */
 export const TERMINAL_HISTORY_LINES: Readonly<{ recent: number; background: number }> = {
   recent: 10_000,

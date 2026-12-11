@@ -82,7 +82,7 @@ function parseOptions() {
 }
 
 function requireBuild() {
-  for (const path of ["apps/companion/dist/main.js", "apps/web/dist/index.html"]) {
+  for (const path of ["apps/host-daemon/dist/main.js", "apps/web/dist/index.html"]) {
     if (!existsSync(join(REPO, path)))
       throw new Error(`${path} is missing: run \`pnpm build\` in this worktree first.`);
   }

@@ -269,7 +269,7 @@ export type RevokedDevice = z.infer<typeof revokedDeviceSchema>;
 
 /**
  * `/api/access/devices`: full device state visible locally on the Environment (matching `sigo devices`).
- * No "current device": the Local owner is not a TrustedDevice. `online` comes from open connections in Companion.
+ * No "current device": the Local owner is not a TrustedDevice. `online` comes from open connections in Host daemon.
  */
 export const ownerDevicesSchema: z.ZodObject<{
   policy: typeof accessPolicySchema;

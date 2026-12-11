@@ -124,7 +124,7 @@ export interface BrainSignalRequest {
 /** Result of delivering a wake signal to a parked tool task. */
 export type BrainSignalResult = "delivered" | "duplicate" | "invalid" | "closed" | "not_found";
 
-/** Engine wake state used to schedule Companion timers or CloudEnvironmentDO alarms. */
+/** Engine wake state used to schedule Host daemon timers or CloudEnvironmentDO alarms. */
 export interface BrainWakeState {
   readonly active: boolean;
   readonly nextWakeAt?: number;
@@ -172,7 +172,7 @@ export interface BrainEnginePort {
   deleteBotSession(botId: string): Promise<void>;
   /**
    * Abort every queued or running turn of a Bot's brain session without rerunning it. Called after a
-   * Companion restart so a turn cut off mid-answer never runs again on its own (ADR-0057).
+   * Host daemon restart so a turn cut off mid-answer never runs again on its own (ADR-0057).
    */
   abortBotTurns?(botId: string): Promise<void>;
   submitEvent(request: BrainSubmissionRequest): Promise<BrainSubmissionHandle>;

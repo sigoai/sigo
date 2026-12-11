@@ -11,8 +11,8 @@ if (!output || Boolean(target) !== Boolean(addonPath)) {
     "Usage: bun tooling/accept/build-sigo-bun-spike.mjs OUTPUT [TARGET WATCHER_NODE]",
   );
 }
-const entry = join(root, "apps/companion/src/main.ts");
-const daemon = join(root, "apps/companion/src/daemon.ts");
+const entry = join(root, "apps/host-daemon/src/main.ts");
+const daemon = join(root, "apps/host-daemon/src/daemon.ts");
 const requireFiles = createRequire(join(root, "contexts/files/package.json"));
 const requireWatcher = createRequire(requireFiles.resolve("@parcel/watcher"));
 const wrapper = requireWatcher.resolve("./wrapper.js");

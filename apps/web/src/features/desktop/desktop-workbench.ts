@@ -18,10 +18,10 @@ import { z } from "zod";
 
 /**
  * Host interface (ADR-0014): `window.desktopWorkbench` exposed by Desktop preload. Contains only native
- * shell capabilities (title bar, menu shortcut interception, launch at login, Companion process lifecycle)
+ * shell capabilities (title bar, menu shortcut interception, launch at login, Host daemon process lifecycle)
  * and the Desktop Account session kept in the main process (PKCE + deep-link sign-in; the Account bearer
  * token never leaves the main process and is used to broker Relay credentials, grants, and "Add phone"
- * login handoffs). Environment capabilities all go through same-origin `/api` served by Companion; the
+ * login handoffs). Environment capabilities all go through same-origin `/api` served by Host daemon; the
  * local Environment ID comes from the page's local-environment meta tag.
  */
 export interface DesktopWorkbench {
@@ -34,7 +34,7 @@ export interface DesktopWorkbench {
   /**
    * Terminal data channel (ADR-0028, SIGO-289): `connect` requests a link from the main process, which
    * replies asynchronously via a `{sigo: "terminal-records-link"}` window message (carrying a MessagePort
-   * when Companion is managed). See `terminal-records.ts`.
+   * when Host daemon is managed). See `terminal-records.ts`.
    */
   terminalRecords?: { connect(): void };
   /**
@@ -103,16 +103,16 @@ export interface DesktopWorkbench {
   /**
    * One-time login handoff credential for "Add phone" (along with Service and Account display name); undefined
    * when signed out or when this computer is not linked to the Account. The ticket is requested from
-   * Companion API by the window, and the QR code is assembled in the renderer.
+   * Host daemon API by the window, and the QR code is assembled in the renderer.
    */
   addDeviceLogin: { issue(): Promise<unknown>; cancel(token: string): Promise<void> };
   /**
-   * Local Companion lifecycle callback (host-managed utility process) invoked when serving state changes;
-   * `serving` is unvalidated. Returns an unsubscribe function. Companion ownership status itself is read
+   * Local Host daemon lifecycle callback (host-managed utility process) invoked when serving state changes;
+   * `serving` is unvalidated. Returns an unsubscribe function. Host daemon ownership status itself is read
    * via the local `/api/companion` endpoint.
    */
-  onCompanionChange(listener: (serving: unknown) => void): () => void;
-  /** Sanitized exit/restart diagnostics for main-process-managed Companion and Terminal Host (fetched via IPC for the connection log dialog). */
+  onHostDaemonChange(listener: (serving: unknown) => void): () => void;
+  /** Sanitized exit/restart diagnostics for main-process-managed Host daemon and Terminal Host (fetched via IPC for the connection log dialog). */
   processLog?: () => Promise<unknown>;
   /** "Start Sigo in background on login": reads and updates the system login item. */
   loginItem: { state(): Promise<unknown>; set(openAtLogin: boolean): Promise<unknown> };
@@ -130,7 +130,7 @@ export interface DesktopWorkbench {
     openDownloadPage(): Promise<void>;
     onChange(listener: (snapshot: unknown) => void): () => void;
   };
-  /** Authenticated Live Preview window (Decision 0050): opens an isolated separate BrowserWindow with a one-time Companion grant. */
+  /** Authenticated Live Preview window (Decision 0050): opens an isolated separate BrowserWindow with a one-time Host daemon grant. */
   livePreview?: {
     open(input: {
       readonly title: string;

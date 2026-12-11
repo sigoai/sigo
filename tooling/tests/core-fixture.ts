@@ -386,7 +386,7 @@ export async function startCore(
     name: typeof terminal === "string" ? terminal : terminal.name,
     state: "live",
     ...(typeof terminal !== "string" && terminal.cwd && { cwd: terminal.cwd }),
-    // argv is fixture-only: terminal.list includes it so Companion identifies the program (tab title).
+    // argv is fixture-only: terminal.list includes it so Host daemon identifies the program (tab title).
     ...(typeof terminal !== "string" && terminal.argv && { argv: terminal.argv }),
   }));
   const probeTerminal: FixtureTerminal = {
@@ -601,7 +601,7 @@ export async function startCore(
   const fixture = createServer((socket) => {
     sockets.add(socket);
     const socketViewers = new Map<number, FixtureViewer>();
-    // Clients (e.g. Companion after a relay tunnel closes) may disconnect before a reply; write failure is not a fixture error.
+    // Clients (e.g. Host daemon after a relay tunnel closes) may disconnect before a reply; write failure is not a fixture error.
     socket.on("error", () => socket.destroy());
     socket.once("close", () => {
       sockets.delete(socket);
@@ -832,7 +832,7 @@ export async function startCore(
           reply({ address: terminal.address, state: terminal.state, labels });
           broadcastTerminalEvent("labels", located?.address ?? terminal.address, { labels });
         } else if (method === "events.subscribe") {
-          // Companion's shared live projection and Agent projection subscription: supports framed dedicated event channel (channel >= 1) with plain fallback.
+          // Host daemon's shared live projection and Agent projection subscription: supports framed dedicated event channel (channel >= 1) with plain fallback.
           // Document-only subscriptions (SIGO-196) return an empty terminal snapshot per core's rule, then emit a doc event on each doc.set.
           const docs = Array.isArray(params.docs) ? (params.docs as string[]) : [];
           const documentOnly = docs.length > 0;

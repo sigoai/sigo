@@ -359,7 +359,7 @@ export function TerminalObserver({
   const [lost, setLost] = useState<{ holder?: ControlHolder | undefined }>();
   const [operation, setOperation] = useState<Operation>();
   const [operationError, setOperationError] = useState("");
-  /** Reply rejected by Companion (control moved mid-send, SIGO-300): keep the draft, mark "Unsent", and offer Retry. */
+  /** Reply rejected by Host daemon (control moved mid-send, SIGO-300): keep the draft, mark "Unsent", and offer Retry. */
   const [draftRejected, setDraftRejected] = useState(false);
   const [preferredGrid, setPreferredGrid] = useState<TerminalGrid>();
   const [scrollHistory, setScrollHistory] = useState(false);
@@ -697,7 +697,7 @@ export function TerminalObserver({
       setReplyUnconfirmed(true);
     }
     try {
-      // Wait for Companion input ack (SIGO-300): only confirmed once written to the terminal; rejected writes (e.g. stale epoch) wrote zero bytes and hit InputRejected below.
+      // Wait for Host daemon input ack (SIGO-300): only confirmed once written to the terminal; rejected writes (e.g. stale epoch) wrote zero bytes and hit InputRejected below.
       if (command.kind === "data") await channel.input(epoch, command.bytes);
       else await channel.resize(epoch, command);
       if (viewer.current !== connection || connection.signal.aborted) return;
@@ -759,7 +759,7 @@ export function TerminalObserver({
   const currentReference = useEffectEvent(() => link.reference);
   const currentVisible = useEffectEvent(() => visible);
 
-  // Terminal view covered by Home or returned to foreground: report visibility to Companion (invisible mounts do not take control, ADR-0016 amendment).
+  // Terminal view covered by Home or returned to foreground: report visibility to Host daemon (invisible mounts do not take control, ADR-0016 amendment).
   useEffect(() => {
     viewer.current?.channel?.setVisible(visible);
   }, [visible]);
@@ -1016,7 +1016,7 @@ export function TerminalObserver({
         setOperation(undefined);
         setLastFrameAt(lastFrameAtRef.current);
         setStatus("disconnected");
-        // Companion closes the stream cleanly on revocation without a 401; re-probe join with credentials and route to the refusal screen only on actual denial.
+        // Host daemon closes the stream cleanly on revocation without a 401; re-probe join with credentials and route to the refusal screen only on actual denial.
         setConnectionProbe(true);
         try {
           await environment.join(AbortSignal.any([signal, AbortSignal.timeout(4_000)]));

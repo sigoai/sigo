@@ -1,4 +1,4 @@
-// Local workbench page (ADR-0014): the Companion-hosted SPA shell carries the local environment meta tag
+// Local workbench page (ADR-0014): the Host daemon-hosted SPA shell carries the local environment meta tag
 // (`<meta name="sigo-local-environment">`), which tells the browser it has a local environment connection.
 // Initial open carries a one-time token: exchanged at startup via same-origin `/api/local/session` for an HttpOnly
 // cookie, then stripped from the address bar via `history.replaceState`. Only called at the startup entry point.
@@ -8,7 +8,7 @@ import { readRelayOrigin } from "@sigo/relay/contract";
 import { takeSearchParam } from "../account/page-location.ts";
 
 const MARK = "sigo-local-environment";
-/** Service used by this computer written into the shell by Companion (linked Account Service or explicitly configured Relay); omitted if none. */
+/** Service used by this computer written into the shell by Host daemon (linked Account Service or explicitly configured Relay); omitted if none. */
 const SERVICE_MARK = "sigo-local-service";
 
 /** Environment ID in the local environment meta tag (unvalidated); undefined when not on a Local workbench page or during build-time prerender. */

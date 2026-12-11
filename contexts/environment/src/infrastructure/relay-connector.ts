@@ -5,12 +5,12 @@ import { accessSessionCookie } from "@sigo/access/server";
 import {
   joinBytes,
   MAX_RESPONSE_CHUNK,
-  openCompanionChannel,
+  openHostDaemonChannel,
   TunnelSocket,
   waitForTunnel,
 } from "@sigo/relay-tunnel";
 import {
-  companionChallengeMessage,
+  hostDaemonChallengeMessage,
   isRelayId,
   MAX_RELAY_LATENCY_MS,
   MAX_RELAY_REQUEST_BODY,
@@ -41,7 +41,7 @@ export interface RelayConnectorOptions {
   environmentId: string;
   identity: { publicKey: string; signingKey: CryptoKey };
   /**
-   * Companion's local listener. `tunnelKey` is attached in `X-Sigo-Tunnel` on every forwarded request so Companion
+   * Host daemon's local listener. `tunnelKey` is attached in `X-Sigo-Tunnel` on every forwarded request so Host daemon
    * recognizes it as the Trusted device path (sessions and proofs are verified by Access); direct local connections
    * only trust the Local owner (ADR-0014).
    */
@@ -52,7 +52,7 @@ export interface RelayConnectorOptions {
   heartbeatMs?: number | undefined;
   /** Max concurrent tunnels served by this connector (defaults to `MAX_TUNNELS`). */
   maxTunnels?: number | undefined;
-  /** Optional hook invoked once the Relay companion socket finishes challenge/proof handshake (`ready`). */
+  /** Optional hook invoked once the Relay control socket finishes challenge/proof handshake (`ready`). */
   onReady?: ((send: (frame: string) => void) => void) | undefined;
   /** Optional hook for non-tunnel control frames (such as `webhook:deliver ` sealed mailbox frames). Return true if handled. */
   onControlFrame?: ((frame: string, send: (frame: string) => void) => boolean) | undefined;
@@ -73,7 +73,7 @@ function readRequest(plaintext: Uint8Array<ArrayBuffer>): TunnelRequest | "too_l
     !("path" in raw) ||
     typeof raw.path !== "string" ||
     // Up to three lowercase path segments (e.g. `/api/account/link/status`, `/api/access/devices/revoke`):
-    // Local owner-only endpoints must still reach Companion so it returns 403 `owner_only` by identity rather than dropping in the tunnel.
+    // Local owner-only endpoints must still reach Host daemon so it returns 403 `owner_only` by identity rather than dropping in the tunnel.
     !/^\/api\/[a-z]+(?:\/[a-z]+){0,2}$/.test(raw.path) ||
     !("body" in raw) ||
     typeof raw.body !== "string" ||
@@ -128,7 +128,7 @@ async function answerChallenge(
   const signature = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
     signingKey,
-    encoder.encode(companionChallengeMessage(environmentId, nonce)),
+    encoder.encode(hostDaemonChallengeMessage(environmentId, nonce)),
   );
   return RELAY_PROOF + encodeBase64Url(signature);
 }
@@ -151,7 +151,7 @@ function deferred() {
 }
 
 /**
- * Companion outbound connector to Relay: answers the challenge with the Environment private key (replacing shared
+ * Host daemon outbound connector to Relay: answers the challenge with the Environment private key (replacing shared
  * connector secrets), reports round-trip latency on heartbeats, and opens an end-to-end encrypted tunnel per Relay
  * tunnel ID. Automatically reconnects with backoff after Relay disconnects or restarts, or when discovery fails.
  */
@@ -184,7 +184,7 @@ export async function runRelayConnector(
     const handshake = AbortSignal.any([connected, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
     try {
       await waitForTunnel(socket, handshake);
-      const channel = await openCompanionChannel(environmentId, identity.signingKey);
+      const channel = await openHostDaemonChannel(environmentId, identity.signingKey);
       await tunnel.send(channel.greeting, handshake);
       const {
         request: plaintext,
@@ -369,7 +369,7 @@ export async function runRelayConnector(
         await delay(HEARTBEAT_MS, undefined, { signal: connected });
       }
     } catch {
-      // Relay reconnection is independent of Companion's local listener.
+      // Relay reconnection is independent of Host daemon's local listener.
     } finally {
       disconnected.abort();
       socket.close();

@@ -28,7 +28,7 @@ async function list(service: TestService, account: TestAccount) {
   };
 }
 
-// Seam 1: Companion registers EnvironmentLink using an Account session, and Web lists Environments by Account.
+// Seam 1: Host daemon registers EnvironmentLink using an Account session, and Web lists Environments by Account.
 describe("账号下的环境", () => {
   let service: TestService | undefined;
   afterEach(async () => {

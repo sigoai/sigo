@@ -19,12 +19,12 @@ import {
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// SIGO-284: Companion local binary WebSocket data channel (ADR-0028). `sigo start` launches a real Companion,
+// SIGO-284: Host daemon local binary WebSocket data channel (ADR-0028). `sigo start` launches a real Host daemon,
 // and Node opens `/api/terminal/records` as Local owner to assert wire records and external PTY results:
 // - Handshake auth (cookie, Origin, subprotocol) works with the protocol fixture;
 // - Multiple terminals mounted on one channel match bytes written by programs to PTY byte-for-byte (real core; emit-bytes.py's own file copy is the independent ground truth);
 // - After one take+RESIZE record, input records are written to PTY in order (real core; probe.py's keys and grid).
-// Trusted device observe proof and immediate close on revocation are covered in apps/companion/test/terminal-data-channel.test.ts (real Access).
+// Trusted device observe proof and immediate close on revocation are covered in apps/host-daemon/test/terminal-data-channel.test.ts (real Access).
 
 test.setTimeout(120_000);
 

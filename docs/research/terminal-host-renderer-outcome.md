@@ -40,7 +40,7 @@ herdr-app was not measured and VS Code at 60Hz was not finished; see the tool's 
 Suggested follow-up tickets:
 
 - Publish a prebuilt Host package. Until then, on machines without Zig, the desktop, browser, and relay workbench cannot open a terminal.
-- Change the Companion control stream to attach without output.
+- Change the Host daemon control stream to attach without output.
 - During a flood, give echo priority when producing frames.
 - Make the workbench-contract timestamp case use the same time base.
 - OSC 52 write prompt and the scrollback find bar; both need a design board first.

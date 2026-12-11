@@ -87,7 +87,7 @@ export type ContractCaseId =
   | "handoff-report"
   | "oversized-body"
   | "core-choice"
-  | "companion-status"
+  | "host-daemon-status"
   | "owner-devices"
   | "owner-tickets"
   | "device-policy";

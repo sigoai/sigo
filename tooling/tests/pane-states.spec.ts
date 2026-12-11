@@ -16,9 +16,9 @@ import { openWorkbenchTerminal } from "./scene-fixture.ts";
 // G6a (SIGO-110): Pane error and disconnected states (DeskStatePanes design board).
 // - Process exited: probe exits with code 1 in an isolated real core and the Pane shows the exit code; after "Rerun", the new process has a different PID
 //   (read via `hc get`, independent of UI), and the layout Pane points to the new Terminal (read directly from core's herdr-app doc).
-//   Runs on Local workbench (Local owner, ADR-0014); Desktop shares the Companion API and is not duplicated here.
-// - Remote computer unreachable: open the computer via Relay, stop Companion, and verify the Pane keeps the dimmed last frame (text on xterm canvas) with an unreachable bar;
-//   restart Companion and click "Retry" to recover and reconnect to the same process. Because restarting Local workbench's Companion rotates local credentials
+//   Runs on Local workbench (Local owner, ADR-0014); Desktop shares the Host daemon API and is not duplicated here.
+// - Remote computer unreachable: open the computer via Relay, stop Host daemon, and verify the Pane keeps the dimmed last frame (text on xterm canvas) with an unreachable bar;
+//   restart Host daemon and click "Retry" to recover and reconnect to the same process. Because restarting Local workbench's Host daemon rotates local credentials
 //   (requiring a fresh `sigo open`), the unreachable bar is only meaningful over Relay and is tested there.
 // Take-control banners are verified alongside the takeover flow in control-holder.spec.
 
@@ -218,7 +218,7 @@ test("经中继：远端电脑失联时保留调暗的最后一帧，「重试�
     core.update("a");
     await expect.poll(readScreen).toContain("KEYS[61]");
 
-    await linked.companion.stop();
+    await linked.hostDaemon.stop();
     const bar = page.locator('[data-slot="pane-lost-bar"]');
     await expect(bar).toContainText(
       /(just went unreachable|unreachable for \d+ min) · this is the view from before it went offline; the agent keeps running/,
@@ -239,7 +239,7 @@ test("经中继：远端电脑失联时保留调暗的最后一帧，「重试�
     await expect(bar).toBeVisible();
     await expect.poll(readScreen).toContain("KEYS[61]");
 
-    await linked.restartCompanion();
+    await linked.restartHostDaemon();
     core.update("b");
     await retryUntilRecovered(bar, bar.getByRole("button", { name: "Retry" }));
     await expect(viewport).not.toHaveAttribute("data-lost");

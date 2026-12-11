@@ -5,7 +5,7 @@ import { z } from "zod";
 // - First frame is a full snapshot with `revision` / `generation`, followed sequentially by `delta` or `status` and `heartbeat`.
 // - When the client falls behind or reconnects, the server emits a new `snapshot` to converge.
 
-/** Connection state of the shared local core control session (determined by Companion and consumed by all clients). */
+/** Connection state of the shared local core control session (determined by Host daemon and consumed by all clients). */
 export const localCoreConnectionStateSchema: z.ZodEnum<{
   connecting: "connecting";
   connected: "connected";
@@ -301,13 +301,13 @@ export type MachineTargetStatus = z.infer<typeof machineTargetStatusSchema>;
 export const clientTransportScopeSchema: z.ZodEnum<{
   connected: "connected";
   reconnecting: "reconnecting";
-  companion_unavailable: "companion_unavailable";
+  host_daemon_unavailable: "host_daemon_unavailable";
   relay_disconnected: "relay_disconnected";
   unauthorized: "unauthorized";
 }> = z.enum([
   "connected",
   "reconnecting",
-  "companion_unavailable",
+  "host_daemon_unavailable",
   "relay_disconnected",
   "unauthorized",
 ]);

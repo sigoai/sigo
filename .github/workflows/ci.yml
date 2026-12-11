@@ -417,7 +417,7 @@ jobs:
     # Sharded by spec file; the guard script fails the shard when any test still skips for a missing isolated core
     # (SIGO-343). macOS on purpose: frame-by-frame and rendering specs need a real GPU (Metal/WebGPU).
     # One worker per runner: the hosted runner has 3 vCPUs and a paravirtual GPU, and every test already runs a
-    # browser, an isolated core, and a Companion.
+    # browser, an isolated core, and a Host daemon.
     needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core')
     runs-on: macos-15

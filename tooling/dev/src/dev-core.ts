@@ -54,7 +54,7 @@ export function devHome(env: NodeJS.ProcessEnv = process.env): DevHome {
 }
 
 /**
- * Variables inherited from outer terminals (herdr terminal, daily shell) that would redirect hc or Companion elsewhere.
+ * Variables inherited from outer terminals (herdr terminal, daily shell) that would redirect hc or Host daemon elsewhere.
  * Processes spawned by the dev entrypoint scrub these first before explicitly targeting the desired core.
  */
 const INHERITED_CORE_VARIABLES = [

@@ -9,17 +9,17 @@ import { Access } from "../../contexts/access/src/application/access.ts";
 import { addDeviceWithCode, AddDeviceRefused } from "../../contexts/access/src/client.ts";
 import type { AddDeviceCode } from "../../contexts/access/src/contract.ts";
 import { nodePhone } from "./add-device-phone.ts";
-import { runDevices } from "./companion-fixture.ts";
 import {
   createDevice,
   environmentRequest,
   proveDevice,
   type TestDevice,
 } from "./environment-client.ts";
+import { runDevices } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
-// Seam 2: "Add phone" QR code. Real Companion (linked to account via `sigo login`) + local Worker (no terminals, no core started).
-// Tickets are issued locally by the environment (same local store as Desktop via Companion), and one-time login handoff tokens are issued by the Account Service using the owner's session;
+// Seam 2: "Add phone" QR code. Real Host daemon (linked to account via `sigo login`) + local Worker (no terminals, no core started).
+// Tickets are issued locally by the environment (same local store as Desktop via Host daemon), and one-time login handoff tokens are issued by the Account Service using the owner's session;
 // the scanner side runs the real @sigo/access/client flow (shared with the mobile app) with a non-extractable P-256 device key.
 // Covers: one-step trust even with "require approval" on; single-use tickets; 5-minute expiration; refusing to connect when Service public key mismatches the QR code.
 
@@ -45,7 +45,7 @@ function fingerprint(pin: string) {
   return createHash("sha256").update(Buffer.from(pin, "base64url")).digest("base64url");
 }
 
-/** Environment-local AddDeviceTicket issuance (same Access instance Desktop calls via hosted Companion). */
+/** Environment-local AddDeviceTicket issuance (same Access instance Desktop calls via hosted Host daemon). */
 function issueTicket() {
   const access = new Access(join(root, "state"));
   try {
@@ -149,7 +149,7 @@ test("5 分钟后二维码失效", async () => {
   const code = await scanCode();
   const db = ticketRows();
   try {
-    // Companion's clock cannot be controlled directly: backdate this ticket's expiration into the past.
+    // Host daemon's clock cannot be controlled directly: backdate this ticket's expiration into the past.
     db.prepare("UPDATE add_device_tickets SET expires_at = ? WHERE redeemed_at IS NULL").run(
       Date.now() - 1,
     );

@@ -33,7 +33,7 @@ import {
 import { calibratedExitKey } from "./terminal-keyboard-fixture.ts";
 
 // Observing, Take control, and layout in the browser workbench. Browser-centric scenarios hit the Local workbench (`sigo start` local page + isolated core,
-// Local owner identity, ADR-0014); revocation, Relay access, and disconnect recovery use a real Companion linked to an account via `sigo login`,
+// Local owner identity, ADR-0014); revocation, Relay access, and disconnect recovery use a real Host daemon linked to an account via `sigo login`,
 // with the browser opening the computer through Relay's E2E-encrypted tunnel (same path as production).
 
 /** Open this computer via Relay as the account owner. */
@@ -50,7 +50,7 @@ async function openLocal(local: LocalEnvironment, page: Page, href = local.href)
 
 /**
  * `defer` registers a cleanup step that runs in fixture teardown, newest first. Playwright still runs fixture teardown after a
- * test times out, while a `finally` in a hung test body never runs, so Companion and core processes registered here cannot leak.
+ * test times out, while a `finally` in a hung test body never runs, so Host daemon and core processes registered here cannot leak.
  */
 const test = base.extend<{ defer: (step: () => unknown) => void }>({
   // oxlint-disable-next-line no-empty-pattern -- Playwright reads fixture dependencies from the destructuring pattern.
@@ -328,7 +328,7 @@ test("直接在终端里输入：中文候选回车和 Web 退出键不进终端
     await seedSinglePaneSpace(core.socketPath);
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const screen = await captureScreen(page);
-    // Input and Take control go over the data channel (in the Worker) to Companion (ADR-0028): Take control reads test-build instrumentation,
+    // Input and Take control go over the data channel (in the Worker) to Host daemon (ADR-0028): Take control reads test-build instrumentation,
     // while bytes reaching core are verified via fixture / probe.
     /** Take-control events sent by the page over the data channel, in send order. */
     const terminalRequests = async () =>
@@ -473,12 +473,12 @@ test("经中继：电脑失联时调暗并给「重试」，恢复后再输入�
     await expect.poll(screen).toContain("KEYS[61]");
 
     // Computer unreachable (SIGO-110): screen stays visible and dimmed with a "Retry" bar at the bottom; clicking "Retry" after recovery resumes observation.
-    await linked.companion.stop();
+    await linked.hostDaemon.stop();
     const lostBar = page.locator('[data-slot="pane-lost-bar"]');
     await expect(lostBar).toBeVisible({ timeout: 30_000 });
     await expect(reconnect).toHaveCount(0);
 
-    await linked.restartCompanion();
+    await linked.restartHostDaemon();
     core.update("d");
     await retryUntilRecovered(lostBar, lostBar.getByRole("button", { name: "Retry" }));
     await expect.poll(screen).toContain("KEYS[6164]");
@@ -1253,12 +1253,12 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
   try {
     core = await startCore(join(root, "core"), "relay-probe");
     await seedSinglePaneSpace(core.socketPath);
-    // Environment links to the account via `sigo login`; Companion answers Relay challenges using the environment key with no shared secret.
+    // Environment links to the account via `sigo login`; Host daemon answers Relay challenges using the environment key with no shared secret.
     linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
     const { site, owner: account } = linked;
     const { service } = site;
     await linked.signIn(page);
-    const localOrigin = await linked.companion.origin;
+    const localOrigin = await linked.hostDaemon.origin;
     async function environments() {
       const response = await fetch(new URL("/v1/account/environments", service.origin), {
         headers: { Authorization: `Bearer ${account.sessionToken}` },
@@ -1290,7 +1290,7 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
       if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/grant"))
         grantRequests++;
     });
-    // Verify the remote workbench does not fall back to Companion's local listener.
+    // Verify the remote workbench does not fall back to Host daemon's local listener.
     await page.route(`${localOrigin}/**`, (request) => request.abort());
 
     // Another trusted browser opens first as the control peer that will later revoke this page.

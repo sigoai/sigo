@@ -885,7 +885,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     );
     assert.equal(offlineRes.status, 503);
 
-    // Connect a Companion control WebSocket that answers RELAY_PREVIEW_REQUEST frames.
+    // Connect a Host daemon control WebSocket that answers RELAY_PREVIEW_REQUEST frames.
     const wsRes = await service.dispatchRelay(
       `/v1/environments/${env.id}/companion?key=${encodeURIComponent(env.publicKey)}`,
       {
@@ -897,11 +897,11 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
       },
     );
     assert.equal(wsRes.status, 101);
-    const companion = wsRes.webSocket;
-    assert.ok(companion);
+    const hostDaemon = wsRes.webSocket;
+    assert.ok(hostDaemon);
 
     const ready = new Promise<void>((resolve) => {
-      companion.addEventListener("message", (event) => {
+      hostDaemon.addEventListener("message", (event) => {
         const text = typeof event.data === "string" ? event.data : "";
         if (text.startsWith("challenge ")) {
           const nonce = text.slice("challenge ".length);
@@ -909,7 +909,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
             key: env.signingKey,
             dsaEncoding: "ieee-p1363",
           }).toString("base64url");
-          companion.send(`proof ${sig}`);
+          hostDaemon.send(`proof ${sig}`);
         } else if (text === "ready") {
           resolve();
         } else if (text.startsWith(RELAY_PREVIEW_REQUEST)) {
@@ -918,7 +918,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
             path: string;
           };
           if (req.path.startsWith("/preview/redeem")) {
-            companion.send(
+            hostDaemon.send(
               RELAY_PREVIEW_RESPONSE +
                 JSON.stringify({
                   requestId: req.requestId,
@@ -932,7 +932,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
                 }),
             );
           } else {
-            companion.send(
+            hostDaemon.send(
               RELAY_PREVIEW_RESPONSE +
                 JSON.stringify({
                   requestId: req.requestId,
@@ -948,7 +948,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
         }
       });
     });
-    companion.accept();
+    hostDaemon.accept();
     await ready;
 
     // 1. Redeem rewrites Location and Set-Cookie Path under /v1/environments/:id/preview/ with Secure flag.
@@ -978,6 +978,6 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     assert.ok(appRes.headers.get("content-security-policy")?.includes("sandbox"));
     assert.ok((await appRes.text()).includes("Remote Tunneled Preview"));
 
-    companion.close();
+    hostDaemon.close();
   });
 });

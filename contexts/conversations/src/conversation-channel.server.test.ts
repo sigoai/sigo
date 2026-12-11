@@ -584,7 +584,7 @@ describe("conversation channel", () => {
           data: Buffer.from("png").toString("base64"),
           last: true,
         });
-      // Companion checks the caller and the image, then hands it to the agent when there is one.
+      // Host daemon checks the caller and the image, then hands it to the agent when there is one.
       const saveImage: SessionOptions["saveImage"] = async (
         _reference,
         type,

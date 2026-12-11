@@ -76,7 +76,7 @@ export function chatUsage(
 
 /**
  * The Agent limits of the terminal's agent on its computer, while its Chat shows. Claude Code and Codex readings are
- * files Companion reads, so they are read again each minute; Antigravity's runs `agy`, so only when Chat opens.
+ * files Host daemon reads, so they are read again each minute; Antigravity's runs `agy`, so only when Chat opens.
  */
 export function useChatUsage(
   client: EnvironmentClient,

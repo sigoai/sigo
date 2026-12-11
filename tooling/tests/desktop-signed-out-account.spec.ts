@@ -99,7 +99,7 @@ test("desktop signed-out sidebar and Account phases: signedOut, signingIn, faile
   await expect(account).toContainText("Server");
   await expect(account).toContainText("Official · accounts and relay run on Sigo's service");
   await expect(dialog.getByRole("region", { name: "My computers" })).toHaveCount(0);
-  await expect(dialog.getByRole("region", { name: "Companion" })).toHaveCount(0);
+  await expect(dialog.getByRole("region", { name: "Host daemon" })).toHaveCount(0);
   await expect(
     dialog.getByRole("region", { name: "Devices that can access this computer" }),
   ).toHaveCount(0);

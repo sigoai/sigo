@@ -81,7 +81,7 @@ export class LocalVtAttention {
   /** Pending presize awaiting ack (background mount takeover, SIGO-299). */
   #presizeId: number | undefined;
   #settlePresize: (() => void) | undefined;
-  /** Presize acquired a suspended lease for this client: resize directly on later geometry changes (Companion only honors our suspended lease). */
+  /** Presize acquired a suspended lease for this client: resize directly on later geometry changes (Host daemon only honors our suspended lease). */
   #presized = false;
   /** Most recent PTY size requested per layout: skip duplicate sends for the same grid. */
   #requested: TerminalGrid | undefined;

@@ -70,7 +70,7 @@ export interface NotificationsOptions {
   gateway?: PushGatewayConfig | undefined;
 }
 
-/** Single Bot DecisionCard alert candidate produced by the host environment (Companion). */
+/** Single Bot DecisionCard alert candidate produced by the host environment (Host daemon). */
 export interface BotPushAlert {
   readonly key: string;
   readonly category: BotPushCategory;
@@ -116,7 +116,7 @@ export interface PushContext {
   away(): boolean;
   /** Up to `lines` trailing lines from the terminal screen; returns an empty array if unreadable. */
   tail(reference: TerminalReference, lines: number, signal: AbortSignal): Promise<string[]>;
-  /** Optional Bot alert and Live Activity source wired by Companion (SIGO-378). */
+  /** Optional Bot alert and Live Activity source wired by Host daemon (SIGO-378). */
   bots?: BotPushSource | undefined;
 }
 
@@ -873,7 +873,7 @@ export class Notifications {
       reply.kind === "ok" ? { service: service.origin, signature, at: now } : undefined;
   }
 
-  /** When the push loop stops (Companion exits), remove this computer's counts from the gateway. Best-effort; expired entries are ignored by the gateway anyway. */
+  /** When the push loop stops (Host daemon exits), remove this computer's counts from the gateway. Best-effort; expired entries are ignored by the gateway anyway. */
   async #retireLiveActivity() {
     await this.#credentials?.retireLiveActivity();
     const gateway = this.#gateway;

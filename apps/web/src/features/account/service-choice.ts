@@ -26,7 +26,7 @@ export const officialService: URL | undefined = readRelayOrigin(officialServiceO
 /**
  * Selected service from the URL: the root route already validates `?service=` (dropping invalid values).
  * When absent, the local workbench page uses the service configured for this computer (written into the shell
- * by Companion), and other pages fall back to the official service. Account route guards, loaders, and pages
+ * by Host daemon), and other pages fall back to the official service. Account route guards, loaders, and pages
  * read from here rather than reading the URL at module load time.
  */
 export function selectedService(search: { service?: string | undefined }): URL | undefined {

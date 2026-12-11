@@ -6,10 +6,10 @@ import {
   recordsHandshakeHeaders,
 } from "../src/records-handshake.ts";
 
-// When Companion is not managed by Desktop, the page's data channel worker connects directly to its
+// When Host daemon is not managed by Desktop, the page's data channel worker connects directly to its
 // loopback WebSocket (SIGO-289). The Local owner cookie stays in the main process: the main process
-// injects the cookie and the Origin recognized by Companion during the handshake, only for handshakes
-// from the workbench to the current Companion data channel.
+// injects the cookie and the Origin recognized by Host daemon during the handshake, only for handshakes
+// from the workbench to the current Host daemon data channel.
 
 const owner = { cookie: "sigo_local=abc", origin: new URL("http://127.0.0.1:4100") };
 const page = {
@@ -17,7 +17,7 @@ const page = {
   "Sec-WebSocket-Protocol": "sigo.terminal-records.v1",
 };
 
-test("工作台发往当前 Companion 数据通道的握手：补上本机主人 cookie 与 Companion 的 Origin，其余头原样", () => {
+test("adds the local owner cookie and Host daemon origin while forwarding other handshake headers unchanged", () => {
   expect(
     recordsHandshakeHeaders(
       {
@@ -46,7 +46,7 @@ test("别的端口、别的路径、带查询或账号、不是工作台发起�
     expect(recordsHandshakeHeaders({ url, requestHeaders: headers }, owner)).toBeUndefined();
 });
 
-test("workbench handshake to the Files channel injects local owner cookie and Companion Origin", () => {
+test("workbench handshake to the Files channel injects local owner cookie and Host daemon Origin", () => {
   expect(
     recordsHandshakeHeaders(
       {
@@ -66,7 +66,7 @@ test("workbench handshake to the Files channel injects local owner cookie and Co
   });
 });
 
-test("workbench handshake to the Chat channel injects local owner cookie and Companion Origin", () => {
+test("workbench handshake to the Chat channel injects local owner cookie and Host daemon Origin", () => {
   expect(
     recordsHandshakeHeaders(
       {

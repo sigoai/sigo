@@ -1,5 +1,5 @@
-// Data-channel worker (ADR-0028, SIGO-285): directly owns the data channel to Companion -- binary WebSocket in browser
-// (`/api/terminal/records`), MessagePort from main process on desktop with managed Companion (SIGO-289), or E2E encrypted tunnel
+// Data-channel worker (ADR-0028, SIGO-285): directly owns the data channel to Host daemon -- binary WebSocket in browser
+// (`/api/terminal/records`), MessagePort from main process on desktop with managed Host daemon (SIGO-289), or E2E encrypted tunnel
 // for remote computers via Relay (SIGO-293, one per computer, mounts routed by environmentId); transport is provided by main thread
 // per shell (`link` request), terminal bytes go straight from transport into the local terminal engine (parse worker pool) without passing through main thread.
 // Main thread only sends mount, take, resize, and encoded input; receives screen SAB, PTY size, and control state.
@@ -172,7 +172,7 @@ function connect(key: string, offer: RecordLinkOffer) {
     open() {
       if (route.link !== current || !current) return;
       route.open = true;
-      // Computer via Relay: declare this channel's output bandwidth cap first, enforced by Companion (ADR-0028 "Mount Policy").
+      // Computer via Relay: declare this channel's output bandwidth cap first, enforced by Host daemon (ADR-0028 "Mount Policy").
       if (offer.kind === "relay")
         current.send(
           encodeTerminalRecord({ kind: "budget", bytesPerSecond: REMOTE_BUDGET_BYTES_PER_SECOND }),
@@ -227,7 +227,7 @@ function forget(id: number) {
 }
 
 /**
- * Parse engine rebuilt this terminal after OOM or crash (blank, original size): remount stream on Companion to recover from a full screen (review B2).
+ * Parse engine rebuilt this terminal after OOM or crash (blank, original size): remount stream on Host daemon to recover from a full screen (review B2).
  * Restart first-screen and redraw checks for the new stream.
  */
 function restart(id: number) {
@@ -352,7 +352,7 @@ function receive(key: string, record: DownstreamRecord) {
         post({ t: "unmounted", mountId, reason });
       }
       if (reason === "terminal_ended" && finalScreens.has(mountId)) {
-        // Companion flushed the ordered output. Wait for the parser to publish it before unmounting.
+        // Host daemon flushed the ordered output. Wait for the parser to publish it before unmounting.
         void engine.flush().then(finish, finish);
       } else finish();
       return;

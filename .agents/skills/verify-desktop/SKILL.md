@@ -5,7 +5,7 @@ description: Launch or verify the Sigo Electron desktop workbench against an iso
 
 # Desktop Startup & Targeted Verification
 
-`apps/desktop` hosts the Web build via the custom `sigo-local://workbench/` protocol and forwards `/api/*` as the local owner to the single per-computer Companion running inside an Electron utility process (`Sigo Companion`, [ADR-0014](../../../docs/adr/0014-one-environment-service-per-computer.md)). If a CLI `sigo start` Companion is already running, Desktop connects to it instead of spawning a second instance. Remote computers use the Web relay client directly with device keys in Electron session partition `persist:sigo-workbench`.
+`apps/desktop` hosts the Web build via the custom `sigo-local://workbench/` protocol and forwards `/api/*` as the local owner to the single per-computer Host daemon running inside an Electron utility process (`Sigo Host daemon`, [ADR-0014](../../../docs/adr/0014-one-environment-service-per-computer.md)). If a CLI `sigo start` Host daemon is already running, Desktop connects to it instead of spawning a second instance. Remote computers use the Web relay client directly with device keys in Electron session partition `persist:sigo-workbench`.
 
 Shared isolation, evidence, and cleanup rules live in [docs/agents/acceptance.md](../../../docs/agents/acceptance.md).
 
@@ -96,7 +96,7 @@ SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" \
 pnpm build:test && SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" pnpm test:desktop:switch
 ```
 
-Additional focused suites: `desktop-companion.spec.ts` (account login + utility-process Companion lifecycle), `desktop-cli-companion.spec.ts` (single-instance CLI/Desktop handoff), `desktop-devices.spec.ts` (Account & Devices settings), `desktop-handoff.spec.ts` (powerMonitor lock/unlock handoff), and `spaces-by-computer.spec.ts` (multi-core sidebar grouping).
+Additional focused suites: `desktop-host-daemon.spec.ts` (account login + utility-process Host daemon lifecycle), `desktop-cli-host-daemon.spec.ts` (single-instance CLI/Desktop handoff), `desktop-devices.spec.ts` (Account & Devices settings), `desktop-handoff.spec.ts` (powerMonitor lock/unlock handoff), and `spaces-by-computer.spec.ts` (multi-core sidebar grouping).
 
 If `SIGO_TEST_DESKTOP=1` is omitted, desktop specs skip—never report skipped specs as passed.
 

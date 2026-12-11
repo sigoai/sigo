@@ -5,8 +5,8 @@ import { mergeDiagnosticLogs } from "../environment/use-local-environment.ts";
 import { formatCoreLogSummary } from "./desktop-core-lost.tsx";
 
 describe("diagnostic log merging and shell formatting (Spec A2 / Standards H3)", () => {
-  test("merges Companion logs with desktop Companion/TerminalHost diagnostic entries by timestamp", () => {
-    const companionEntries: CoreLogEntry[] = [
+  test("merges Host daemon logs with desktop Host daemon/TerminalHost diagnostic entries by timestamp", () => {
+    const hostDaemonEntries: CoreLogEntry[] = [
       {
         at: 1_000,
         kind: "connected",
@@ -50,7 +50,7 @@ describe("diagnostic log merging and shell formatting (Spec A2 / Standards H3)",
       },
     ];
 
-    const merged = mergeDiagnosticLogs(companionEntries, processEntries);
+    const merged = mergeDiagnosticLogs(hostDaemonEntries, processEntries);
     expect(merged.map((e) => [e.at, e.scope])).toEqual([
       [1_000, "local_core"],
       [2_000, "terminal_host"],

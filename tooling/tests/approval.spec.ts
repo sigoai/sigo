@@ -6,7 +6,6 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runCompanion, runDevices, runLogin } from "./companion-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
 import {
   commitGrant,
@@ -19,8 +18,9 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
+import { runHostDaemon, runDevices, runLogin } from "./host-daemon-fixture.ts";
 
-// Seam 2: real Companion (linked to account via `sigo login`) + isolated core (real core when SIGO_TEST_HC is set, otherwise protocol fixture)
+// Seam 2: real Host daemon (linked to account via `sigo login`) + isolated core (real core when SIGO_TEST_HC is set, otherwise protocol fixture)
 // + local Worker. Once the environment enables "New-device approval", account-signed grants only yield PendingApproval:
 // the new device and the approver (local CLI or trusted Web) derive the same verification code, and approval atomically creates TrustedDevice and AccessSession.
 // Expiration and denial block access; the toggle can only be changed locally or from a trusted device, not via a cloud-signed credential.
@@ -33,7 +33,7 @@ const TEN_MINUTES = 10 * 60 * 1000;
 let root: string;
 let site: AccountSite;
 let core: Awaited<ReturnType<typeof startCore>>;
-let companion: ReturnType<typeof runCompanion>;
+let hostDaemon: ReturnType<typeof runHostDaemon>;
 let env: NodeJS.ProcessEnv;
 let owner: TestAccount;
 let target: EnvironmentTarget;
@@ -72,7 +72,7 @@ function approvalStatus(session: string | null) {
   return environmentRequest(target, "/api/approval", {}, session);
 }
 
-/** Backdate a device's PendingApproval expiration into the past to simulate 10 minutes elapsed (Companion's clock cannot be controlled directly). */
+/** Backdate a device's PendingApproval expiration into the past to simulate 10 minutes elapsed (Host daemon's clock cannot be controlled directly). */
 function expireApprovals() {
   const db = new DatabaseSync(join(root, "state", "access.sqlite"));
   try {
@@ -112,8 +112,8 @@ test.beforeAll(async ({ browser }) => {
   const linked = await login.exit;
   expect(linked.code, linked.output).toBe(0);
 
-  companion = runCompanion({ ...env, HC_SOCKET: core.socketPath, SIGO_PORT: "0" });
-  await companion.origin;
+  hostDaemon = runHostDaemon({ ...env, HC_SOCKET: core.socketPath, SIGO_PORT: "0" });
+  await hostDaemon.origin;
   let environment: { id: string; name: string; publicKey: string } | undefined;
   await expect(async () => {
     const response = await site.service.fetch("/v1/account/environments", {
@@ -144,7 +144,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-  await Promise.all([companion?.stop(), site?.dispose(), core?.stop()]);
+  await Promise.all([hostDaemon?.stop(), site?.dispose(), core?.stop()]);
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
@@ -219,7 +219,7 @@ test("verification codes match on both sides; sigo devices approve creates Trust
 
   // Local environment daemon notice and CLI list show the same verification code.
   await expect
-    .poll(() => companion.output())
+    .poll(() => hostDaemon.output())
     .toContain(`Pixel 8 (phone) is requesting access to this computer. Verification code: ${code}`);
   const listed = runDevices(env);
   expect(listed.output).toMatch(new RegExp(`Pixel 8\\s+phone\\s+Verification code ${code}`));

@@ -13,9 +13,9 @@ import { cleanUp, seedSinglePaneSpace, startCore, type FixtureAgent } from "./co
 import { launchDesktop } from "./desktop-fixture.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
-// SIGO-162: One Environment service per computer (ADR-0014). The desktop window connects to Companion in the utility process via `sigo-local://`
-// and main-process loopback forwarding, while the local browser connects to the same Companion via its loopback page:
-// a single arbiter handles Take control, Observing, and Inbox marks. On unexpected Companion exit, the host restarts it with backoff and the page reconnects to the same terminal without reloading.
+// SIGO-162: One Environment service per computer (ADR-0014). The desktop window connects to Host daemon in the utility process via `sigo-local://`
+// and main-process loopback forwarding, while the local browser connects to the same Host daemon via its loopback page:
+// a single arbiter handles Take control, Observing, and Inbox marks. On unexpected Host daemon exit, the host restarts it with backoff and the page reconnects to the same terminal without reloading.
 // Assert external outcomes: UI text on both sides, probe keys, and `/api/inbox` read by each side over its own transport.
 
 test.setTimeout(120_000);
@@ -28,12 +28,12 @@ function hex(text: string) {
   return Buffer.from(text).toString("hex");
 }
 
-/** PIDs of desktop-managed Companion utility processes. */
-function companionPids(app: ElectronApplication) {
+/** PIDs of desktop-managed Host daemon utility processes. */
+function hostDaemonPids(app: ElectronApplication) {
   return app.evaluate(({ app: electronApp }) =>
     electronApp
       .getAppMetrics()
-      .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Companion")
+      .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon")
       .map((metric) => metric.pid),
   );
 }
@@ -103,7 +103,7 @@ async function probePath(page: Page) {
   return path!;
 }
 
-test("desktop and local browser share one Companion for control arbitration and consistent Inbox marks @desktop", async ({
+test("desktop and local browser share one Host daemon for control arbitration and consistent Inbox marks @desktop", async ({
   browser,
 }) => {
   test.skip(
@@ -123,9 +123,10 @@ test("desktop and local browser share one Companion for control arbitration and 
     const desktop = await app.firstWindow({ timeout: 10_000 });
     const path = await probePath(desktop);
 
-    // Local browser: read the local credential from the state dir like `sigo open`, issue a one-time token, and open the same Companion's local page.
+    // Local browser: read the local credential from the state dir like `sigo open`, issue a one-time token, and open the same Host daemon's local page.
     const credential = readLocalCredential(join(root, "state"));
-    if (!credential) throw new Error("Desktop-managed Companion did not write a local credential.");
+    if (!credential)
+      throw new Error("Desktop-managed Host daemon did not write a local credential.");
     const page = await context.newPage();
     const localUrl = localWorkbenchUrl(credential, issueLocalOwnerToken(credential));
     // Seed Web exit-key calibration per SIGO-228 first; otherwise terminal input ignores keystrokes.
@@ -153,14 +154,14 @@ test("desktop and local browser share one Companion for control arbitration and 
     await expect.poll(() => probeRead(desktop), { timeout: 15_000 }).toBe(true);
     expect(await probeRead(page)).toBe(true);
 
-    // Type from each side once: Take control is arbitrated inside the same Companion.
+    // Type from each side once: Take control is arbitrated inside the same Host daemon.
     // Note that typing transitions the entry from done to idle, and idle is already presented as read in Inbox, so mark verification runs before typing.
     // Desktop types first: input reaches the probe.
     await typeInto(desktop, path, "D");
     await expect
       .poll(async () => (await core.probe()).keys, { timeout: 15_000 })
       .toContain(hex("D"));
-    // Browser types next: the same Companion revokes desktop's input control, and desktop pane shows "Another pane just typed".
+    // Browser types next: the same Host daemon revokes desktop's input control, and desktop pane shows "Another pane just typed".
     await typeInto(page, path, "B");
     await expect
       .poll(async () => (await core.probe()).keys, { timeout: 15_000 })
@@ -202,7 +203,7 @@ async function desktopInboxIdentity(page: Page) {
   return inboxEntryIdentity(inboxEntrySchema.parse(entry));
 }
 
-test("killing Companion briefly disconnects then auto-reconnects to the same terminal without reloading the page, preserving layout and drafts @desktop", async () => {
+test("killing Host daemon briefly disconnects then auto-reconnects to the same terminal without reloading the page, preserving layout and drafts @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires a graphical session able to run Electron.",
@@ -226,12 +227,12 @@ test("killing Companion briefly disconnects then auto-reconnects to the same ter
     await expect(palette).toBeVisible();
     await palette.fill("single");
 
-    const [pid] = await companionPids(app);
-    if (!pid) throw new Error("No managed Companion process found.");
+    const [pid] = await hostDaemonPids(app);
+    if (!pid) throw new Error("No managed Host daemon process found.");
     process.kill(pid, "SIGKILL");
-    // Host restarts with backoff (1s initially): a new Companion process appears.
+    // Host restarts with backoff (1s initially): a new Host daemon process appears.
     await expect
-      .poll(async () => (await companionPids(app!)).filter((next) => next !== pid), {
+      .poll(async () => (await hostDaemonPids(app!)).filter((next) => next !== pid), {
         timeout: 20_000,
       })
       .toHaveLength(1);

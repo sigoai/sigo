@@ -61,9 +61,9 @@ What `react-doctor` covers beyond `pnpm check`:
 What `react-doctor` does **not** cover:
 
 - Type errors, package boundaries, React-free layering, or build failures.
-- Companion/core wire protocol, terminal byte ordering, PTY sizing, takeover generations, layout CAS, or browser E2E behavior.
+- Host daemon/core wire protocol, terminal byte ordering, PTY sizing, takeover generations, layout CAS, or browser E2E behavior.
 - Native mobile views, OS IME input, screen readers, or device rotation.
-- Non-React packages (`contexts/`, `packages/`, `apps/companion`).
+- Non-React packages (`contexts/`, `packages/`, `apps/host-daemon`).
 
 ## Rationale for Not Integrating
 

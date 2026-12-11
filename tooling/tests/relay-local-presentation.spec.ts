@@ -4,15 +4,15 @@ import { basename, join } from "node:path";
 
 import { expect, test, type Locator, type Page, type Worker } from "@playwright/test";
 
-import { runDevices } from "./companion-fixture.ts";
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
+import { runDevices } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
 import { decodePng } from "./png-pixels.ts";
 import { cdpSampler, type FrameSampler, type SampledFrame } from "./window-frames.ts";
 
 // SIGO-293 (ADR-0028 "Mount policy"): remote computers opened via Relay use the new local presentation path -- Relay forwards the same binary records end-to-end encrypted,
 // and remote core terminals mount per policy (all in active Space, 8 most recently visited, 2 MB/s per computer). Real isolated core + local Worker
-// (Account + Relay + hosted static site reading apps/web/dist and _headers) + real Companion linked to Account via `sigo login`.
+// (Account + Relay + hosted static site reading apps/web/dist and _headers) + real Host daemon linked to Account via `sigo login`.
 // Inspect switches frame-by-frame (CDP screencast): mounted switches complete on the same frame with 0 intermediate frames; unmounted keeps old frame until first screen arrives and switches on that frame.
 // Also verifies: static site cross-origin isolation, disconnecting least-recently-viewed stream at bandwidth cap, auto-recovery redrawing latest screen after disconnect, and clearing screen on revoke; records first-screen and echo timings.
 //   SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
@@ -536,7 +536,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
     }
     report.echoMs = { p50: quantile(echo, 0.5), p95: quantile(echo, 0.95), all: echo };
 
-    // 5. Bandwidth cap (review B9): worker declares 2 MB/s when opening Relay tunnel and Companion throttles forwarding accordingly. Visit C (3 MB/s flood)
+    // 5. Bandwidth cap (review B9): worker declares 2 MB/s when opening Relay tunnel and Host daemon throttles forwarding accordingly. Visit C (3 MB/s flood)
     // and return to A: C stays mounted in recently-visited (client no longer drops mounts on traffic), while current Space terminals stay mounted with normal echo.
     await spaceRow(page, "丙").click();
     await expect
@@ -575,7 +575,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
       all: floodEcho,
     };
 
-    // 6. Auto-recovery after disconnect: restart Companion (closing the data channel); screen stays intact and shows the latest content once reconnected (TICK keeps advancing).
+    // 6. Auto-recovery after disconnect: restart Host daemon (closing the data channel); screen stays intact and shows the latest content once reconnected (TICK keeps advancing).
     await tabOf(page, "甲一").click();
     await expect.poll(() => shownScene(page)).toBe("a1");
     const tickOf = (text: string | undefined) => Number(/TICK-(\d+)/.exec(text ?? "")?.[1] ?? -1);
@@ -596,7 +596,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
       }
     })();
     const restartAt = Date.now();
-    await linked.restartCompanion();
+    await linked.restartHostDaemon();
     await expect
       .poll(async () => tickOf(await paneText(page, "a1")), { timeout: 60_000 })
       .toBeGreaterThan(before + 5);
@@ -629,7 +629,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
     expect(device, listed.output).toBeTruthy();
     const commandAt = Date.now();
     const revoked = runDevices(linked.env, "revoke", device!);
-    // CLI process startup takes a few hundred ms; revoke commits before exit, so measure from exit to Companion push clearing the screen.
+    // CLI process startup takes a few hundred ms; revoke commits before exit, so measure from exit to Host daemon push clearing the screen.
     const revokedAt = Date.now();
     expect(revoked.code, revoked.output).toBe(0);
     await expect

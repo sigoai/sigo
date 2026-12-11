@@ -1,0 +1,200 @@
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { LocalOwnerAuth } from "@sigo/access/server";
+import { afterEach, expect, test } from "vitest";
+
+import {
+  HostDaemonClient,
+  HostDaemonUnavailable,
+  findServingHostDaemon,
+} from "../src/host-daemon-client.ts";
+
+// Desktop main process forwards to Host daemon over loopback (ADR-0014). Here we spin up a minimal
+// "Host daemon" with real LocalOwnerAuth: `/api/local/session` redeems tokens, `/api/echo` only
+// accepts the Local owner cookie, and `/api/stream` is an open-ended stream. Assertions check the
+// responses seen by the forwarder and connections seen by the server, without reading client internals.
+
+interface FakeHostDaemon {
+  server: Server;
+  origin: string;
+  /** Session value for each authenticated request (in arrival order). */
+  sessions: string[];
+  /** Number of times stream request connections closed. */
+  streamsClosed: number;
+}
+
+/** Single-instance lock holder reported by the fake Host daemon (CLI sigo). */
+const HOLDER = { host: "cli", pid: 4242, startedAt: 1_700_000_000_000 };
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).toReversed()) cleanup();
+});
+
+function stateDirectory() {
+  const directory = mkdtempSync(join(tmpdir(), "sigo-host-daemon-client-"));
+  cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+/** Start a Host daemon instance on `port` (0 for OS-assigned): writes fresh credentials to the state directory and invalidates old sessions. */
+async function startFake(directory: string, port = 0): Promise<FakeHostDaemon> {
+  const auth = new LocalOwnerAuth(directory);
+  const fake: FakeHostDaemon = {
+    server: createServer((request, response) => {
+      if (request.url === "/api/local/session") {
+        let body = "";
+        request.setEncoding("utf8");
+        request.on("data", (chunk: string) => (body += chunk));
+        request.on("end", () => {
+          const token: unknown = JSON.parse(body).token;
+          const session = auth.redeem(token);
+          if (!session) return response.writeHead(403).end();
+          response.writeHead(200, { "Set-Cookie": auth.setCookie(session) }).end("{}");
+        });
+        return;
+      }
+      const session = auth.session(request.headers.cookie);
+      if (!session || request.headers.origin !== fake.origin) {
+        request.resume();
+        response.writeHead(403, { "Content-Type": "application/json" });
+        return response.end(JSON.stringify({ error: "local_owner_required" }));
+      }
+      fake.sessions.push(session);
+      if (request.url === "/api/companion") {
+        request.resume();
+        response.writeHead(200, { "Content-Type": "application/json" });
+        return response.end(JSON.stringify(HOLDER));
+      }
+      if (request.url === "/api/stream") {
+        response.writeHead(200, { "Content-Type": "application/x-ndjson" });
+        response.write("first\n");
+        response.once("close", () => fake.streamsClosed++);
+        return;
+      }
+      request.pipe(response);
+    }),
+    origin: "",
+    sessions: [],
+    streamsClosed: 0,
+  };
+  fake.server.listen(port, "127.0.0.1");
+  await once(fake.server, "listening");
+  const address = fake.server.address();
+  if (!address || typeof address === "string") throw new Error("没有监听地址。");
+  fake.origin = `http://127.0.0.1:${address.port}`;
+  auth.publish(new URL(fake.origin));
+  cleanups.push(() => fake.server.close());
+  return fake;
+}
+
+async function stopFake(fake: FakeHostDaemon) {
+  fake.server.closeAllConnections();
+  fake.server.close();
+  await once(fake.server, "close");
+}
+
+function echo(client: ReturnType<HostDaemonClient["session"]>, text: string) {
+  return client.fetch({
+    method: "POST",
+    path: "/api/echo",
+    contentType: "text/plain",
+    body: new TextEncoder().encode(text),
+    signal: AbortSignal.timeout(5_000),
+  });
+}
+
+test("每个会话各兑换一次本机主人 cookie，之后的请求复用它", async () => {
+  const directory = stateDirectory();
+  const fake = await startFake(directory);
+  const client = new HostDaemonClient({ stateDirectory: directory });
+  const window = client.session();
+  const host = client.session();
+  for (const [session, text] of [
+    [window, "a"],
+    [window, "b"],
+    [host, "c"],
+  ] as const) {
+    const reply = await echo(session, text);
+    expect({ status: reply.status, body: await reply.text() }).toEqual({ status: 200, body: text });
+  }
+  const [first, second, third] = fake.sessions;
+  expect(first).toBe(second);
+  expect(third).not.toBe(first);
+});
+
+test("retries a refused connection after the Host daemon restarts on a different port", async () => {
+  const directory = stateDirectory();
+  const before = await startFake(directory);
+  const client = new HostDaemonClient({ stateDirectory: directory });
+  const window = client.session();
+  expect((await echo(window, "x")).status).toBe(200);
+  await stopFake(before);
+  const after = await startFake(directory);
+  const reply = await echo(window, "y");
+  expect({ status: reply.status, body: await reply.text() }).toEqual({ status: 200, body: "y" });
+  expect(after.sessions).toHaveLength(1);
+});
+
+test("exchanges credentials again after a same-port restart and sends the request once", async () => {
+  const directory = stateDirectory();
+  const before = await startFake(directory);
+  const port = Number(new URL(before.origin).port);
+  const client = new HostDaemonClient({ stateDirectory: directory });
+  const window = client.session();
+  expect((await echo(window, "x")).status).toBe(200);
+  await stopFake(before);
+  const after = await startFake(directory, port);
+  const reply = await echo(window, "y");
+  expect({ status: reply.status, body: await reply.text() }).toEqual({ status: 200, body: "y" });
+  expect(after.sessions).toHaveLength(1);
+});
+
+test("调用方取消回复流体：loopback 连接断开，服务端的流随之结束", async () => {
+  const directory = stateDirectory();
+  const fake = await startFake(directory);
+  const window = new HostDaemonClient({ stateDirectory: directory }).session();
+  const reply = await window.fetch({
+    method: "POST",
+    path: "/api/stream",
+    signal: new AbortController().signal,
+  });
+  const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
+  expect((await reader.read()).value).toBe("first\n");
+  await reader.cancel();
+  await expect.poll(() => fake.streamsClosed).toBe(1);
+});
+
+test("returns unavailable without sending a request when the Host daemon or credentials are missing", async () => {
+  const directory = stateDirectory();
+  const missing = new HostDaemonClient({ stateDirectory: directory }).session();
+  await expect(echo(missing, "x")).rejects.toBeInstanceOf(HostDaemonUnavailable);
+  const waiting = new HostDaemonClient({
+    stateDirectory: directory,
+    whenServing: (signal) =>
+      new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason)),
+      ),
+  }).session();
+  const pending = waiting.fetch({
+    method: "POST",
+    path: "/api/echo",
+    signal: AbortSignal.timeout(50),
+  });
+  await expect(pending).rejects.toThrow("timeout");
+});
+
+test("discovers the existing holder through local credentials and returns none when it cannot connect", async () => {
+  const directory = stateDirectory();
+  const signal = () => AbortSignal.timeout(5_000);
+  expect(await findServingHostDaemon(directory, signal())).toBeUndefined();
+  const fake = await startFake(directory);
+  expect(await findServingHostDaemon(directory, signal())).toEqual(HOLDER);
+  // Credentials file still lingers after stopping (left over from the previous run): unreachable, so still treat as none.
+  await stopFake(fake);
+  expect(await findServingHostDaemon(directory, signal())).toBeUndefined();
+});

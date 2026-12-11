@@ -29,7 +29,7 @@ test(
     const port = await freePort();
     const server = await startViteDev({
       port,
-      companionOrigin: "http://127.0.0.1:9",
+      hostDaemonOrigin: "http://127.0.0.1:9",
       environmentId: "env-test",
       instance: "test",
       branch: "test",

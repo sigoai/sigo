@@ -143,7 +143,7 @@ export interface BotServiceOptions {
   readonly toolPackNames?: readonly string[];
   readonly decisionRegistry?: DecisionKindRegistry;
   readonly runPort?: BotRunPort;
-  /** Optional extra system prompt sections contributed by sibling contexts via Companion (e.g., SkillCatalog). */
+  /** Optional extra system prompt sections contributed by sibling contexts via Host daemon (e.g., SkillCatalog). */
   readonly getPromptSections?: (bot: BotSummary) => readonly BrainPromptSection[];
   /** Optional lifecycle hook invoked after a Bot is created (e.g., bind preset OfficialSkill). */
   readonly onBotCreated?: (bot: BotSummary) => Promise<void> | void;
@@ -176,7 +176,7 @@ export interface BotServiceOptions {
   readonly onTurnStarted?: (record: BotTurnStartedRecord) => void;
   /** Called once for every Bot turn that leaves `running` (structured turn log). */
   readonly onTurnSettled?: (record: BotTurnSettledRecord) => void;
-  /** Model readiness of a Bot, computed by Companion from Model access (ADR-0057). */
+  /** Model readiness of a Bot, computed by Host daemon from Model access (ADR-0057). */
   readonly modelReadiness?: (botId: string) => BotModelReadiness;
   /**
    * Run host runtime discovery again before a send is refused for a Bot model that is not
@@ -499,7 +499,7 @@ export function createBotService(options: BotServiceOptions): BotService {
 
   /**
    * Restart reconciliation (ADR-0057): a turn still `running` in `bots.sqlite` was cut off by a
-   * Companion or computer restart. Mark it `interrupted`, open an `Error` card with Retry for user
+   * Host daemon or computer restart. Mark it `interrupted`, open an `Error` card with Retry for user
    * turns, and abort the engine's leftover work so nothing reruns on its own.
    */
   function reconcileInterruptedTurns(): Promise<void> {
@@ -537,7 +537,7 @@ export function createBotService(options: BotServiceOptions): BotService {
       turnMeta.set(turn.id, { kind: turn.kind, modelSlot: "brain", startedAt: turn.startedAt });
       recordTurnSettled(turn.botId, turn.id, "interrupted", finishedAt, {
         failureCode: "interrupted",
-        summary: "Companion restarted while the turn was running.",
+        summary: "The computer service restarted while the turn was running.",
       });
     }
     const abortBotTurns = options.engine.abortBotTurns?.bind(options.engine);

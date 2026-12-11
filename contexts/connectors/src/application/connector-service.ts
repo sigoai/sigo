@@ -68,7 +68,7 @@ export type ConnectorServiceErrorCode =
   | "manifest_changed_during_review"
   | "upstream_error";
 
-/** Typed domain error surfaced by `ConnectorService` for stable Companion HTTP error mapping. */
+/** Typed domain error surfaced by `ConnectorService` for stable Host daemon HTTP error mapping. */
 export class ConnectorServiceError extends Error {
   readonly code: ConnectorServiceErrorCode;
 
@@ -109,7 +109,7 @@ export interface ImportBotGrantsResult {
   readonly pendingReauthCount: number;
 }
 
-/** Application service for `@sigo/connectors` inside Companion (ADR-0030 / ADR-0031). */
+/** Application service for `@sigo/connectors` inside Host daemon (ADR-0030 / ADR-0031). */
 export interface ConnectorService {
   readonly environmentId: string;
   readonly store: ConnectorStore;

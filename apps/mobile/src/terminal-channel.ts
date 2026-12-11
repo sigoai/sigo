@@ -28,7 +28,7 @@ import { proveDevice } from "./environment/join.ts";
 // directly to the local data channel on the computer. One channel and one mount per terminal screen; raw bytes go straight to native
 // expo-libghostty without JSON / base64 encoding.
 // Take control and RESIZE share a single take record reconciled by takeId; input and resize carry the epoch from the receipt.
-// Each input and image chunk carries a sequence number and Companion acknowledges each chunk (SIGO-300): when rejected (e.g. stale epoch),
+// Each input and image chunk carries a sequence number and Host daemon acknowledges each chunk (SIGO-300): when rejected (e.g. stale epoch),
 // bytes are not written and `InputRejected` is raised to the caller while preserving the draft.
 // takeId, sequence numbers, and chunking are reconciled by `MountUplink` from `@sigo/terminals/client` (shared with Web's data channel worker).
 
@@ -56,7 +56,7 @@ export class TakeRefused extends Error {
   }
 }
 
-/** Input or image chunk rejected by Companion; bytes were not written to the terminal (SIGO-300). */
+/** Input or image chunk rejected by Host daemon; bytes were not written to the terminal (SIGO-300). */
 export class InputRejected extends Error {
   readonly reason: InputRejection;
   constructor(reason: InputRejection) {
@@ -65,7 +65,7 @@ export class InputRejected extends Error {
   }
 }
 
-/** Channel has ended (terminal screen closed, tunnel disconnected, or Companion closed the channel). */
+/** Channel has ended (terminal screen closed, tunnel disconnected, or Host daemon closed the channel). */
 export class ChannelClosed extends Error {
   constructor() {
     super("Terminal channel closed.");
@@ -90,9 +90,9 @@ export interface TerminalChannel {
   input(epoch: number, bytes: Uint8Array): Promise<void>;
   /** Resize while holding input ownership. */
   resize(epoch: number, grid: TerminalGrid): Promise<void>;
-  /** Terminal screen visibility (not visible when backgrounded or overlaid by home; Companion prevents taking control from hidden mounts). */
+  /** Terminal screen visibility (not visible when backgrounded or overlaid by home; Host daemon prevents taking control from hidden mounts). */
   setVisible(visible: boolean): void;
-  /** Paste an image with `epoch`: sends chunks and waits for Companion's result; sends cancel when `signal` aborts. */
+  /** Paste an image with `epoch`: sends chunks and waits for Host daemon's result; sends cancel when `signal` aborts. */
   pasteImage(epoch: number, image: TerminalImage, signal: AbortSignal): Promise<PasteResult>;
   close(): void;
 }
@@ -131,7 +131,7 @@ function unmountedError(reason: Extract<DownstreamRecord, { kind: "unmounted" }>
 
 /**
  * Open a streaming tunnel (the terminal records channel by default) with an observe proof-of-possession. When there is no AccessSession (first open, cold start, or expired session),
- * the challenge returns 401 or Companion cannot reach the local data channel, so join the environment and retry once;
+ * the challenge returns 401 or Host daemon cannot reach the local data channel, so join the environment and retry once;
  * genuine rejections like revocation throw 401 / `AccessRefused` during join.
  * Challenge retrieval and tunnel opening share the same session lease (bound to the issuing session) so concurrent joins on cold start do not invalidate the proof.
  */

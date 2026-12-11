@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { startCompanion } from "../../apps/companion/src/daemon.ts";
+import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   terminalDirectorySchema,
@@ -17,7 +17,7 @@ import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts"
 // Offline Files tree snapshot & auto-refresh E2E (ADR-0039, ADR-0012, Decision 0081, SIGO-426):
 // verifies IndexedDB persistence with zero file content fields, offline last-known tree & Git marks
 // aligned with DeskFiles `files=offline`, blocked file activation with zero requests + explanation,
-// automatic live refresh when Companion returns, and immediate clearing on logout.
+// automatic live refresh when Host daemon returns, and immediate clearing on logout.
 
 const STABLE_LOCAL_SECRET = "sigo-offline-test-local-secret-43-chars-000";
 
@@ -110,7 +110,7 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
     deviceScaleFactor: process.env.SIGO_CAPTURE_OFFLINE_DIR ? 2 : 1,
   });
 
-  test("keeps last known tree & Git marks when Companion stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Companion returns", async ({
+  test("keeps last known tree & Git marks when Host daemon stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Host daemon returns", async ({
     page,
   }) => {
     const root = mkdtempSync("/tmp/sf-off-");
@@ -120,16 +120,16 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       extraTerminals: [{ name: "repo-pane", cwd: fixture.nestedDir }],
     });
 
-    const firstStart = await startCompanion({
+    const firstStart = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
       localSecret: STABLE_LOCAL_SECRET,
       coreSockets: [core.socketPath],
     });
-    if (firstStart.kind !== "started") throw new Error("Failed to start initial Companion.");
-    let activeCompanion: typeof firstStart.companion | undefined = firstStart.companion;
-    const port = firstStart.companion.port;
+    if (firstStart.kind !== "started") throw new Error("Failed to start initial Host daemon.");
+    let activeHostDaemon: typeof firstStart.hostDaemon | undefined = firstStart.hostDaemon;
+    const port = firstStart.hostDaemon.port;
     const origin = `http://127.0.0.1:${port}`;
 
     try {
@@ -252,10 +252,10 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       }
       expect(JSON.stringify(snapshotsBeforeOffline)).not.toContain("Modified line");
 
-      // Stop Companion to take the computer offline!
+      // Stop Host daemon to take the computer offline!
       trackingOffline = true;
-      await activeCompanion.stop();
-      activeCompanion = undefined;
+      await activeHostDaemon.stop();
+      activeHostDaemon = undefined;
 
       // Offline notice matches DeskFiles `files=offline`.
       const offlineNotice = filesRail.locator('[data-slot="files-offline-notice"]');
@@ -306,7 +306,7 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       await expect(page.getByRole("dialog")).toHaveCount(0);
       expect(offlineFileReadOps).toEqual([]);
 
-      // Mutate files on disk while Companion is offline, then restore Companion on the exact same port!
+      // Mutate files on disk while Host daemon is offline, then restore Host daemon on the exact same port!
       writeFileSync(join(fixture.repoDir, "reconnected.ts"), "export const restored = true;\n");
       writeFileSync(
         join(fixture.repoDir, "src", "after-reconnect.ts"),
@@ -314,15 +314,15 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       );
 
       trackingOffline = false;
-      const restarted = await startCompanion({
+      const restarted = await startHostDaemon({
         host: "desktop",
         stateDirectory,
         port,
         localSecret: STABLE_LOCAL_SECRET,
         coreSockets: [core.socketPath],
       });
-      if (restarted.kind !== "started") throw new Error("Failed to restart Companion.");
-      activeCompanion = restarted.companion;
+      if (restarted.kind !== "started") throw new Error("Failed to restart Host daemon.");
+      activeHostDaemon = restarted.hostDaemon;
 
       // Without ANY manual user action, the offline banner clears and both root & expanded `src` refresh live!
       await expect(offlineNotice).toHaveCount(0, { timeout: 15_000 });
@@ -339,14 +339,14 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       await expect(peek).toBeVisible({ timeout: 10_000 });
       await expect(peek).toContainText("export const restored = true;");
     } finally {
-      await activeCompanion?.stop();
+      await activeHostDaemon?.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  test("reopening the Files rail while Companion is offline shows the persisted offline tree and blocks file opens", async ({
+  test("reopening the Files rail while Host daemon is offline shows the persisted offline tree and blocks file opens", async ({
     page,
   }) => {
     const root = mkdtempSync("/tmp/sf-off-reopen-");
@@ -356,16 +356,16 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       extraTerminals: [{ name: "repo-pane", cwd: fixture.nestedDir }],
     });
 
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
       localSecret: STABLE_LOCAL_SECRET,
       coreSockets: [core.socketPath],
     });
-    if (started.kind !== "started") throw new Error("Failed to start Companion.");
-    let activeCompanion: typeof started.companion | undefined = started.companion;
-    const origin = `http://127.0.0.1:${started.companion.port}`;
+    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
+    let activeHostDaemon: typeof started.hostDaemon | undefined = started.hostDaemon;
+    const origin = `http://127.0.0.1:${started.hostDaemon.port}`;
 
     try {
       const environmentId = await readLocalEnvironmentId(origin);
@@ -424,9 +424,9 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       await page.getByRole("button", { name: "Hide files" }).click();
       await expect(filesRail).toBeHidden();
 
-      // Stop Companion while the Files rail is closed, then wait for transport loss and reopen the rail.
-      await activeCompanion.stop();
-      activeCompanion = undefined;
+      // Stop Host daemon while the Files rail is closed, then wait for transport loss and reopen the rail.
+      await activeHostDaemon.stop();
+      activeHostDaemon = undefined;
       await expect(
         page.locator('[data-slot="workbench-connection-banner"][data-scope="client_transport"]'),
       ).toBeVisible({
@@ -447,7 +447,7 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       );
       await expect(page.getByRole("dialog")).toHaveCount(0);
     } finally {
-      await activeCompanion?.stop();
+      await activeHostDaemon?.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });

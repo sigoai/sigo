@@ -5,21 +5,21 @@ import { expect, test, type ElectronApplication } from "@playwright/test";
 
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runCompanion } from "./companion-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
+import { runHostDaemon } from "./host-daemon-fixture.ts";
 
-// SIGO-158 review S1: After desktop sign-in, the account is linked via the Companion API (same implementation
+// SIGO-158 review S1: After desktop sign-in, the account is linked via the Host daemon API (same implementation
 // as the local page and `sigo login`), instead of having the main process write the environment link directly and
 // send a host message to reconnect the managed subprocess to the relay. So in both modes where desktop does not
-// host Companion, Companion serving this computer still connects to the relay immediately after linking:
-// - CLI Companion already running (desktop is in external mode);
-// - `pnpm dev:desktop` (dev mode does not host Companion and loads from the dev server; simulated here using CLI Companion's local page).
+// host Host daemon, Host daemon serving this computer still connects to the relay immediately after linking:
+// - CLI Host daemon already running (desktop is in external mode);
+// - `pnpm dev:desktop` (dev mode does not host Host daemon and loads from the dev server; simulated here using CLI Host daemon's local page).
 // Observation point is "My computers" from the account service: `online` reflects the actual relay connection, not a desktop-side calculation.
 
 let site: AccountSite | undefined;
 let root: string | undefined;
 let app: ElectronApplication | undefined;
-let cli: ReturnType<typeof runCompanion> | undefined;
+let cli: ReturnType<typeof runHostDaemon> | undefined;
 
 test.afterEach(async () => {
   await app?.close();
@@ -32,7 +32,7 @@ test.afterEach(async () => {
   root = undefined;
 });
 
-/** Same isolated directories as the desktop fixture: CLI Companion and desktop share one state directory. */
+/** Same isolated directories as the desktop fixture: CLI Host daemon and desktop share one state directory. */
 function cliEnv(root: string, service: URL): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH,
@@ -62,13 +62,13 @@ async function startCli() {
   root = mkdtempSync("/tmp/hbar-");
   const github = fakeGitHub();
   site = await startAccountSite({ github });
-  cli = runCompanion(cliEnv(root, site.service.origin));
+  cli = runHostDaemon(cliEnv(root, site.service.origin));
   const origin = await cli.origin;
   return { root, github, site, origin };
 }
 
 for (const mode of ["external", "dev"] as const) {
-  test(`desktop without managed Companion (${mode === "external" ? "CLI running first" : "pnpm dev:desktop"}) links account on sign-in and connects Companion to relay immediately @desktop`, async () => {
+  test(`desktop without managed Host daemon (${mode === "external" ? "CLI running first" : "pnpm dev:desktop"}) links account on sign-in and connects Host daemon to relay immediately @desktop`, async () => {
     test.skip(
       process.env.SIGO_TEST_DESKTOP !== "1",
       "Requires a graphical session able to run Electron.",
@@ -90,7 +90,7 @@ for (const mode of ["external", "dev"] as const) {
     await signInDesktop(app, window, site.service, github);
     await expect(account).toContainText("Ada Lovelace");
     await expect(account.getByRole("alert")).toHaveCount(0);
-    // Connect on link: do not wait for CLI Companion restart or its reconnect cycle.
+    // Connect on link: do not wait for CLI Host daemon restart or its reconnect cycle.
     await expect
       .poll(async () => (await selfEnvironment(app!))?.online, { timeout: 15_000 })
       .toBe(true);

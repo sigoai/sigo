@@ -11,7 +11,7 @@
  * Trace points in pipeline order:
  * - `key`: keydown event occurred (DOM keydown `timeStamp`).
  * - `send`: the data channel worker sent the input record.
- * - `core`: the active core socket accepted the write on Companion. PTY receipt is independent.
+ * - `core`: the active core socket accepted the write on Host daemon. PTY receipt is independent.
  * - `echo`: first following output record reached the data channel worker (a proxy for echo).
  * - `paint`: first visible frame containing that output was submitted by the renderer.
  */
@@ -37,7 +37,7 @@ const ALL_HOPS: readonly LatencyHop[] = ["input", "uplink", "core", "round-trip"
 
 export interface LatencySample {
   readonly id: number;
-  /** The channel route. Older local Companions and Relay use round-trip when no core socket timestamp is available. */
+  /** The channel route. Older local Host daemons and Relay use round-trip when no core socket timestamp is available. */
   readonly path: "local" | "relay";
   readonly points: Readonly<Partial<Record<LatencyPoint, number>>>;
   readonly hops: Readonly<Partial<Record<LatencyHop, number>>>;

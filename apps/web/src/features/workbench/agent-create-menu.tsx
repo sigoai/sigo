@@ -51,7 +51,7 @@ export function AgentCreateMenu({
       coreId,
     ),
     enabled: Boolean(client),
-    // Each opening asks again: Companion answers this computer from stored discovery (refreshing it in the
+    // Each opening asks again: Host daemon answers this computer from stored discovery (refreshing it in the
     // background) and a remote machine from its last answer when the probe is slow.
     staleTime: 0,
     networkMode: "always",

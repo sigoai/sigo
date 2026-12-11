@@ -121,7 +121,7 @@ export function checkBoundary(root, file, specifier) {
   if (!Object.hasOwn(destination.manifest.exports ?? {}, entry ? `.${entry}` : ".")) {
     return "Use a declared package export.";
   }
-  // ADR-0031: zero horizontal imports among the five Environment Bot contexts; Companion is the sole composition root.
+  // ADR-0031: zero horizontal imports among the five Environment Bot contexts; Host daemon is the sole composition root.
   if (
     source.tier === "contexts" &&
     botEnvironmentContexts.has(source.name) &&
@@ -129,7 +129,7 @@ export function checkBoundary(root, file, specifier) {
     botEnvironmentContexts.has(name) &&
     name !== source.name
   ) {
-    return "Environment Bot contexts must not import one another; declare narrow ports and wire them in apps/companion (ADR-0031).";
+    return "Environment Bot contexts must not import one another; declare narrow ports and wire them in apps/host-daemon (ADR-0031).";
   }
   // ADR-0031: @sigo/cloud-environments depends unidirectionally only on @sigo/accounts/contract, @sigo/relay/contract, and foundation packages.
   if (
@@ -148,7 +148,7 @@ export function checkBoundary(root, file, specifier) {
     destination.tier === "contexts" &&
     name === "files"
   ) {
-    return "Other contexts must not depend on @sigo/files; only client shells and Companion may import it (ADR-0038).";
+    return "Other contexts must not depend on @sigo/files; only client shells and Host daemon may import it (ADR-0038).";
   }
   // ADR-0038: inside @sigo/files, only the server layer may import @sigo/environment/server (shared hardened Git runner & CoreMachineTarget port).
   if (
@@ -183,14 +183,14 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Client code may import the contract entry, not the server entry.";
   }
-  // One Environment service per computer (ADR-0014): the desktop main process holds no Environment state; the Environment service runs only in the Companion inside the utility process.
+  // One Environment service per computer (ADR-0014): the desktop main process holds no Environment state; the Environment service runs only in the Host daemon inside the utility process.
   if (
     source.tier === "apps" &&
     source.name === "desktop" &&
     environmentServices.has(specifier) &&
-    relative(source.path, file) !== join("src", "companion-process.ts")
+    relative(source.path, file) !== join("src", "host-daemon-process.ts")
   ) {
-    return "The desktop main process is a Companion client; environment services live in the Companion.";
+    return "The desktop main process is a Host daemon client; environment services live in the Host daemon.";
   }
   if (source.tier === "apps" && source.name === "desktop" && deviceClients.has(specifier)) {
     return "The desktop renderer opens other computers with the web relay client; the main process holds no device key or relay connection.";
@@ -199,7 +199,14 @@ export function checkBoundary(root, file, specifier) {
 }
 
 const clientApps = new Set(["web", "mobile"]);
-const serverApps = new Set(["companion", "desktop", "server", "relay", "self-host", "turbo-cache"]);
+const serverApps = new Set([
+  "host-daemon",
+  "desktop",
+  "server",
+  "relay",
+  "self-host",
+  "turbo-cache",
+]);
 const reactLibraries =
   /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/(?:react-query|query-core))(?:\/|$)/;
 const clientState = /^(?:zustand|@sigo\/state)(?:\/|$)/;
@@ -240,9 +247,9 @@ const botFoundationRank = new Map([
   ["pi-brain-adapter", 3],
 ]);
 
-/** Environment server entrypoints: in desktop, only the utility process entrypoint hosting Companion may use them. */
+/** Environment server entrypoints: in desktop, only the utility process entrypoint hosting Host daemon may use them. */
 const environmentServices = new Set([
-  "@sigo/companion/daemon",
+  "@sigo/host-daemon/daemon",
   "@sigo/environment/server",
   "@sigo/terminals/server",
   "@sigo/notifications/server",

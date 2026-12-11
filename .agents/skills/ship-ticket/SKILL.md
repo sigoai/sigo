@@ -88,7 +88,7 @@ Fill `.scratch/ticket/<ID>/evidence.md` (place screenshots/logs under the same d
 
 If the ticket changed design boards (`docs/design/*.dc.html` or `canvas.json`), publish the canvas after the change merges: follow the [design-board](../design-board/SKILL.md) skill's "Publish to the Canvas" steps, run `pnpm design:sync:record <version>`, and record the published canvas version in evidence (or mark it **Unverified (no canvas access)** when `canvasSync` reports `SIGO_DESIGN_CANVAS_URL` unset or the Artifact tool is unavailable).
 
-Stop all background shells, Metro, Companion, Electron, and isolated cores started by this session first (leftover processes fail closing audit and stall `hc wait`).
+Stop all background shells, Metro, Host daemon, Electron, and isolated cores started by this session first (leftover processes fail closing audit and stall `hc wait`).
 
 ```sh
 $T close <ID> --in-review          # default standalone close -> in_review with evidence

@@ -18,7 +18,7 @@ For each affected acceptance criterion, identify: triggering action, expected ou
 | Behavioral Impact                                         | Skill to Load & Run                                                       |
 | --------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Pure docs/config with no runtime behavior impact          | Run static/command checks only; mark product platforms `N/A`              |
-| Browser pages, account access, Companion browser flows    | [verify-web](../verify-web/SKILL.md)                                      |
+| Browser pages, account access, Host daemon browser flows  | [verify-web](../verify-web/SKILL.md)                                      |
 | Shared mobile flows                                       | [verify-mobile](../verify-mobile/SKILL.md) (cover both iOS & Android)     |
 | iOS-only or Android-only changes                          | `verify-mobile` with the matching platform reference doc                  |
 | Electron windows, menus, tray, shortcuts, local discovery | [verify-desktop](../verify-desktop/SKILL.md)                              |

@@ -171,7 +171,7 @@ export const terminalSchema: z.ZodObject<{
   /** Timestamp (ms) when the terminal finished; omitted if unknown. */
   finishedAt: z.number().int().nonnegative().nullable().optional(),
   /**
-   * Program running inside the terminal (identified by Companion from herdr-app's program table): used for display when the tab is unnamed. Omitted by older Companion versions.
+   * Program running inside the terminal (identified by Host daemon from herdr-app's program table): used for display when the tab is unnamed. Omitted by older Host daemon versions.
    */
   program: terminalProgramSchema.optional(),
   /** Sigo launched this Codex with its Chat hook, so Chat can follow it; a Codex typed into a terminal cannot be. */

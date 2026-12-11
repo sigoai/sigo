@@ -22,7 +22,7 @@ import { CorePicker, sourceSockets } from "./desktop-core.tsx";
 // DeskStateCoreLost board: when the local core disconnects, a floating card overlays the top of the
 // dimmed main area (input disabled), with actions, core-process guidance, and "View connection log".
 // The sidebar remains usable (account and settings entry points). Shared between Desktop and local
-// browser: candidates, core switching, and connection logs all come from the local Companion.
+// browser: candidates, core switching, and connection logs all come from the local Host daemon.
 
 function retryText({ retries, secondsLeft }: ReconnectSnapshot) {
   if (secondsLeft === undefined) return "Reconnecting…";

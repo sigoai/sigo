@@ -134,7 +134,7 @@ export function listAccountEnvironments(
     .orderBy(environmentLinks.linkedAt);
 }
 
-/** Look up a link by environment ID: owning account and registered environment public key. The Relay uses this to identify Companion's key and the browser's account. */
+/** Look up a link by environment ID: owning account and registered environment public key. The Relay uses this to identify Host daemon's key and the browser's account. */
 export async function findEnvironmentLink(
   db: RelayDatabase,
   environmentId: string,

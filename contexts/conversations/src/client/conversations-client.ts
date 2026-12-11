@@ -258,11 +258,11 @@ export function createConversationsClient(
 
   const receive = (data: string | Uint8Array): void => {
     const frame = decodeConversationsResponse(data);
-    // A newer Companion's message this client does not know is skipped, not a broken channel.
+    // A newer Host daemon's message this client does not know is skipped, not a broken channel.
     if (!frame)
       return isUnknownConversationsResponse(data) ? undefined : disconnect("protocol_error");
     if (frame.op === "unsupported") {
-      // An older Companion without this request: it settles as not available, never retried.
+      // An older Host daemon without this request: it settles as not available, never retried.
       if (frame.seq === undefined) return;
       sends.get(frame.seq)?.("unavailable");
       stops.get(frame.seq)?.("unavailable");

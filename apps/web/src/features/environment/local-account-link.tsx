@@ -15,7 +15,7 @@ import { useWorkbench } from "../workbench/workbench-context.ts";
 import { environmentKey, type EnvironmentClient } from "./environment-api.ts";
 
 // "This computer" section on the Local workbench page (SIGO-163): links this computer to the signed-in Account.
-// Companion uses the same device-code flow as `sigo login`. If the page is signed in to the same Service, the user
+// Host daemon uses the same device-code flow as `sigo login`. If the page is signed in to the same Service, the user
 // code can be approved directly here, or confirmed on another device via the confirmation URL. No dedicated design
 // board; follows the DeviceConfirm user-code styling and the Web "Account & devices" layout.
 
@@ -105,7 +105,8 @@ export function LocalAccountLink({ service }: { service: URL }) {
     return (
       <Alert variant="destructive">
         <AlertDescription>
-          Could not read this computer's account status. Confirm Companion is running and refresh.
+          Could not read this computer's account status. Check that this computer's service is
+          running, then refresh.
         </AlertDescription>
       </Alert>
     );

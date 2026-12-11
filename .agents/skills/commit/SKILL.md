@@ -82,7 +82,7 @@ Limitations:
 <optional body explaining why>
 ```
 
-Common types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `build`, `ci`. Common scopes: `web`, `mobile`, `desktop`, `companion`, `relay`, `worktree`, `docs`, `tooling` (omit scope if cross-cutting). Describe behavior rather than "update files". When referencing an issue or ticket, append it at the end of the subject (for example `(#42)` or `(SIGO-30)` for maintainer tickets).
+Common types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `build`, `ci`. Common scopes: `web`, `mobile`, `desktop`, `host-daemon`, `relay`, `worktree`, `docs`, `tooling` (omit scope if cross-cutting). Describe behavior rather than "update files". When referencing an issue or ticket, append it at the end of the subject (for example `(#42)` or `(SIGO-30)` for maintainer tickets).
 
 For multi-paragraph commit bodies, pipe via `git commit -F -` instead of complex shell quoting.
 

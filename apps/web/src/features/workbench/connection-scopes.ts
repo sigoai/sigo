@@ -5,15 +5,15 @@ import { isDirectoryStale } from "./directory-freshness.ts";
 import type { ViewStatus } from "./terminal-session-types.ts";
 
 // Unified classification of the four Web workbench connection scopes (SIGO-262):
-// 1. Client-to-environment transport (Companion unreachable / Relay disconnected / unauthorized)
-// 2. Local core (or remote computer host core) loss (only from Companion-pushed localCoreStatus or 503 core_unavailable)
+// 1. Client-to-environment transport (Host daemon unreachable / Relay disconnected / unauthorized)
+// 2. Local core (or remote computer host core) loss (only from Host daemon-pushed localCoreStatus or 503 core_unavailable)
 // 3. Machine target offline / identity mismatch (isolated per target in machine-target-status.ts)
 // 4. Single-pane terminal stream interruption (pauses only that pane and keeps the last frame without affecting other panes)
 
 export interface ConnectionScopesInput {
   readonly local: boolean;
   readonly desktop: boolean;
-  readonly companionServing: boolean;
+  readonly hostDaemonServing: boolean;
   readonly transportScope: ClientTransportScope;
   readonly coreUnavailable: boolean;
   readonly directory: TerminalDirectory | undefined;
@@ -22,11 +22,11 @@ export interface ConnectionScopesInput {
 export interface ResolvedConnectionScopes {
   /** Scope 1: client-to-environment transport state. */
   readonly transport: ClientTransportScope;
-  /** Whether client-to-environment transport is lost (Companion unreachable or Relay disconnected). */
+  /** Whether client-to-environment transport is lost (Host daemon unreachable or Relay disconnected). */
   readonly transportLost: boolean;
-  /** Scope 2 (local workbench): Companion is reachable but the local core is lost. */
+  /** Scope 2 (local workbench): Host daemon is reachable but the local core is lost. */
   readonly localCoreLost: boolean;
-  /** Scope 2 (Relay Web): Relay and remote Companion are reachable, but the host core on the remote computer is lost. */
+  /** Scope 2 (Relay Web): Relay and remote Host daemon are reachable, but the host core on the remote computer is lost. */
   readonly remoteCoreLost: boolean;
   /** Directory is awaiting sync (stale/syncing) while the session itself is healthy; panes stay usable. */
   readonly directoryStale: boolean;
@@ -37,10 +37,11 @@ export interface ResolvedConnectionScopes {
 }
 
 export function resolveConnectionScopes(input: ConnectionScopesInput): ResolvedConnectionScopes {
-  const { local, desktop, companionServing, transportScope, coreUnavailable, directory } = input;
+  const { local, desktop, hostDaemonServing, transportScope, coreUnavailable, directory } = input;
   const transport: ClientTransportScope =
-    desktop && local && !companionServing ? "companion_unavailable" : transportScope;
-  const transportLost = transport === "companion_unavailable" || transport === "relay_disconnected";
+    desktop && local && !hostDaemonServing ? "host_daemon_unavailable" : transportScope;
+  const transportLost =
+    transport === "host_daemon_unavailable" || transport === "relay_disconnected";
   const coreState = directory?.coreStatus?.state;
   const coreLost =
     !transportLost &&
@@ -49,7 +50,7 @@ export function resolveConnectionScopes(input: ConnectionScopesInput): ResolvedC
   const localCoreLost = local && coreLost;
   const remoteCoreLost = !local && coreLost;
   const directoryStale = !transportLost && !coreLost && isDirectoryStale(directory);
-  // On desktop when Companion exits, the native TerminalHost channel stays alive; on local browser when Companion disconnects, show the transport banner and per-pane stream state rather than misreporting core loss.
+  // On desktop when Host daemon exits, the native TerminalHost channel stays alive; on local browser when Host daemon disconnects, show the transport banner and per-pane stream state rather than misreporting core loss.
   const pausesPanes = coreLost || (!local && transport === "relay_disconnected");
   return {
     transport,

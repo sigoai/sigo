@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 
 import {
   applyEnvironmentStreamEvent,
-  companionStatusSchema,
+  hostDaemonStatusSchema,
   coreLogSchema,
   coreStateSchema,
   ENVIRONMENT_STREAM_PATH,
@@ -295,7 +295,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       // Trusted device without proof is rejected; Local owner is proven by transport and enters normally without proof.
       if (proofRequired) expect(await client.probe("/api/layout/watch", { coreId })).toBe(403);
 
-      // Companion's Inbox holds one layout subscription for Agent projection pane ownership (server-side count is only available on protocol fixture).
+      // Host daemon's Inbox holds one layout subscription for Agent projection pane ownership (server-side count is only available on protocol fixture).
       const canCountSubscribers = core.documentSubscribers?.() !== undefined;
       if (canCountSubscribers) await expect.poll(() => core.documentSubscribers?.()).toBe(1);
 
@@ -346,8 +346,8 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
 
       const missing = await client.request("/api/layout/watch", { coreId: "missing-core" });
       expect(missing.status).toBe(404);
-      // 501 only occurs when routed to an Environment without document notifications; real Companion always has watch, so this cannot be reproduced at the contract layer
-      // and is covered by handler tests in apps/companion/test/layout-watch.test.ts.
+      // 501 only occurs when routed to an Environment without document notifications; real Host daemon always has watch, so this cannot be reproduced at the contract layer
+      // and is covered by handler tests in apps/host-daemon/test/layout-watch.test.ts.
     },
   },
   {
@@ -483,11 +483,11 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
     },
   },
   {
-    id: "companion-status",
+    id: "host-daemon-status",
     title:
-      "Companion status is readable by Local owner and returns 403 owner_only for Trusted devices; removed onboarding routes return 404",
+      "Host daemon status is readable by Local owner and returns 403 owner_only for Trusted devices; removed onboarding routes return 404",
     async run({ env }) {
-      const client = await env.client("contract-companion-status");
+      const client = await env.client("contract-host-daemon-status");
       const status = await client.request("/api/companion");
       if (client.holder.kind !== "computer") {
         expect({ status: status.status, body: status.body }).toEqual({
@@ -497,7 +497,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
         return;
       }
       expect(status.status).toBe(200);
-      expect(companionStatusSchema.parse(status.body).pid).toBeGreaterThan(0);
+      expect(hostDaemonStatusSchema.parse(status.body).pid).toBeGreaterThan(0);
       for (const removed of ["/api/onboarding", "/api/onboarding/complete"]) {
         const reply = await client.request(removed);
         expect({ status: reply.status, body: reply.body }).toEqual({

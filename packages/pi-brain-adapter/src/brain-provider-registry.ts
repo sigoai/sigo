@@ -13,7 +13,7 @@ import {
   type SubscriptionCliProviderController,
 } from "./subscription-cli-provider.ts";
 
-/** Quota exhaustion notification surfaced to Companion from any registered brain provider. */
+/** Quota exhaustion notification surfaced to Host daemon from any registered brain provider. */
 export interface BrainQuotaExhaustedEvent {
   readonly provider: string;
   readonly modelId: string;

@@ -6,10 +6,10 @@ import { expect, test, type ElectronApplication, type Page } from "@playwright/t
 import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
-// SIGO-264: Desktop process isolation acceptance (real isolated core + Electron). Since ADR-0028, terminal screen and input use Companion's data channel
+// SIGO-264: Desktop process isolation acceptance (real isolated core + Electron). Since ADR-0028, terminal screen and input use Host daemon's data channel
 // (SIGO-295 removed the separate Terminal Host process), so the old "Host exits alone" case was removed with Host.
-// Companion exits alone: shows the client_transport (companion_unavailable) banner, never misreports local core lost,
-// and never dims the main area; while offline, panes pause input and typed keys never leak into the probe; once Companion auto-restarts, the banner clears, panes remount and resume input,
+// Host daemon exits alone: shows the client_transport (host_daemon_unavailable) banner, never misreports local core lost,
+// and never dims the main area; while offline, panes pause input and typed keys never leak into the probe; once Host daemon auto-restarts, the banner clears, panes remount and resume input,
 // and the real probe receives only post-recovery bytes with the same PID.
 
 const hc = process.env.SIGO_TEST_HC;
@@ -73,7 +73,7 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
     "Requires a graphical session able to run Electron and an isolated core (SIGO_TEST_HC).",
   );
   test.setTimeout(120_000);
-  const root = mkdtempSync("/tmp/sigo-iso-companion-");
+  const root = mkdtempSync("/tmp/sigo-iso-host-daemon-");
   const evidence = evidenceDir("SIGO-264");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let app: ElectronApplication | undefined;
@@ -88,7 +88,7 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
     await seedSpace(core.socketPath);
 
     app = await launchDesktop(root, noService, {
-      env: { SIGO_TEST_COMPANION_RESTART_MS: "6000" },
+      env: { SIGO_TEST_HOST_DAEMON_RESTART_MS: "6000" },
     });
     const page = await app.firstWindow({ timeout: 15_000 });
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -108,11 +108,11 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
       .toContain(hex("P1"));
     await expect(output).toContainText(`KEYS[${hex("P1")}]`, { timeout: 15_000 });
 
-    const [companionPidBefore] = await utilityPids(app, "Sigo Companion");
-    expect(companionPidBefore).toBeDefined();
+    const [hostDaemonPidBefore] = await utilityPids(app, "Sigo Host daemon");
+    expect(hostDaemonPidBefore).toBeDefined();
 
-    // 2. Kill only the Sigo Companion subprocess (isolated core stays running).
-    process.kill(companionPidBefore!, "SIGKILL");
+    // 2. Kill only the Sigo Host daemon subprocess (isolated core stays running).
+    process.kill(hostDaemonPidBefore!, "SIGKILL");
 
     const transportBanner = page.locator(
       '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',
@@ -126,22 +126,22 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
     await expect(page.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
     expect(await opacity(page, ".workbench-tree")).toBe("0.75");
 
-    // 3. While Companion is offline: data channel is disconnected, so typed keys do not reach the probe (no queuing, no replay after recovery).
+    // 3. While Host daemon is offline: data channel is disconnected, so typed keys do not reach the probe (no queuing, no replay after recovery).
     const keysWhileDown = (await core.probe()).keys;
     await page.keyboard.type("D2");
     await page.waitForTimeout(500);
     expect((await core.probe()).keys).toBe(keysWhileDown);
 
-    // Companion is still within its restart backoff window here; capture offline screenshot evidence.
+    // Host daemon is still within its restart backoff window here; capture offline screenshot evidence.
     await expect(transportBanner).toBeVisible();
-    await page.screenshot({ path: join(evidence, "desktop-companion-down.png") });
+    await page.screenshot({ path: join(evidence, "desktop-host-daemon-down.png") });
 
-    // 4. Companion auto-restarts: banner clears automatically, new Companion PID comes up, and panes remount with a fresh initial frame.
+    // 4. Host daemon auto-restarts: banner clears automatically, new Host daemon PID comes up, and panes remount with a fresh initial frame.
     await expect
       .poll(
         async () => {
-          const pids = await utilityPids(app!, "Sigo Companion");
-          return pids.length === 1 && pids[0] !== companionPidBefore;
+          const pids = await utilityPids(app!, "Sigo Host daemon");
+          return pids.length === 1 && pids[0] !== hostDaemonPidBefore;
         },
         { timeout: 20_000 },
       )
@@ -162,7 +162,7 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
     expect(finalProbe.pid).toBe(initialProbe.pid);
     expect(countOccurrences(finalProbe.keys, hex("D2"))).toBe(0);
     expect(countOccurrences(finalProbe.keys, hex("R3"))).toBe(1);
-    await page.screenshot({ path: join(evidence, "desktop-companion-recovered.png") });
+    await page.screenshot({ path: join(evidence, "desktop-host-daemon-recovered.png") });
   } finally {
     await cleanUp(
       () => app?.close(),

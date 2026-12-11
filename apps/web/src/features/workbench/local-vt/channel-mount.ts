@@ -1,20 +1,20 @@
 // Per-mount control, size, and input queuing in the data-channel worker (ADR-0016 rev, ADR-0028 "local-first size", SIGO-291).
 //
 // - Take control + RESIZE is sent as a single take record without waiting for a receipt; local engine reflows to the target size immediately without waiting for PTY.
-// - Control epoch is monotonically assigned by Companion and reconciled here by takeId: input and images before the receipt are queued and sent in order with the new epoch once taken;
+// - Control epoch is monotonically assigned by Host daemon and reconciled here by takeId: input and images before the receipt are queued and sent in order with the new epoch once taken;
 //   on conflict / unavailable, discard them (notify main thread unsent) and revert display to PTY size.
-// - Each input carries a sequence number and Companion acknowledges each one (SIGO-300). On stale epoch or not-held rejection, put the rejected item and any subsequent unacknowledged inputs
+// - Each input carries a sequence number and Host daemon acknowledges each one (SIGO-300). On stale epoch or not-held rejection, put the rejected item and any subsequent unacknowledged inputs
 //   back at the head of the queue, ask the main thread to take control again per ADR-0016, and resend once in order after the receipt arrives; if retaking fails or it is rejected again, report unsent.
 // - Resizing while held locally is also local-first: intermediate stale sizes reported before PTY catches up do not pull the display back.
 // - Do not send resize while another holder owns control (background mounting or pane changes do not count as attention); display tracks the holder's PTY size.
-// - If the take receipt does not arrive within `TAKE_RECEIPT_TIMEOUT_MS` (Companion stuck or half-open channel), stop waiting and report queued items unsent.
+// - If the take receipt does not arrive within `TAKE_RECEIPT_TIMEOUT_MS` (Host daemon stuck or half-open channel), stop waiting and report queued items unsent.
 // - Image chunks share the input sequence space and are acknowledged per chunk (review B6); when rejected, put the whole image back and resend once like input.
-// - After parse engine OOM or crash rebuild (terminal becomes blank): unmount and remount the same mountId so Companion replays a full screen;
+// - After parse engine OOM or crash rebuild (terminal becomes blank): unmount and remount the same mountId so Host daemon replays a full screen;
 //   late output and unmounted from the old stream are ignored, and if this client previously held control, ask the main thread to retake (review B2).
 // - Program query answers from the local VT (SIGO-353, kitty graphics only) go upstream only while this client holds input control (owner self, no take
-//   or retake pending) and only on a Companion that announced record revision 2; observers drop them. They share the input sequence space and are
+//   or retake pending) and only on a Host daemon that announced record revision 2; observers drop them. They share the input sequence space and are
 //   receipted, but a rejected or unknown answer is dropped, never replayed: it belongs to the query it followed, and the new holder answers later queries.
-// - Cell pixels go to Companion as a `cell` record (revision 2) whenever they change or the mount (re)opens; Companion reports them to core only under a lease.
+// - Cell pixels go to Host daemon as a `cell` record (revision 2) whenever they change or the mount (re)opens; Host daemon reports them to core only under a lease.
 // Epoch, takeId, seq, and chunking are reconciled by MountUplink in `@sigo/terminals/client` (shared with mobile).
 // Independent of transport and parse engine: effects go through ports so unit tests drive this directly.
 import { MountUplink } from "@sigo/terminals/client";
@@ -33,7 +33,7 @@ import {
 
 import type { FromChannel, ToChannel } from "./channel-protocol.ts";
 
-/** Timeout waiting for take receipt after sending take: Companion normally replies after openActive (a few hundred ms). */
+/** Timeout waiting for take receipt after sending take: Host daemon normally replies after openActive (a few hundred ms). */
 export const TAKE_RECEIPT_TIMEOUT_MS = 5000;
 
 const UPLOAD_WINDOW_BYTES = TERMINAL_IMAGE_CHUNK_BYTES * 8;
@@ -72,7 +72,7 @@ export interface ChannelMountPorts {
   /** Mount the local engine when size is first known. */
   mountEngine(grid: TerminalGrid): void;
   resizeEngine(grid: TerminalGrid): void;
-  /** Record-set revision this mount's Companion announced in `hello` (undefined until it arrives, SIGO-353). */
+  /** Record-set revision this mount's Host daemon announced in `hello` (undefined until it arrives, SIGO-353). */
   revision(): number | undefined;
 }
 
@@ -105,7 +105,7 @@ export class ChannelMount {
   #restarting = false;
   /** Held by this client before stream restart: ask main thread to retake once new stream control arrives. */
   #retakeAfterRestart = false;
-  /** Cell size in device pixels from the renderer, and the value last sent to Companion on the current stream. */
+  /** Cell size in device pixels from the renderer, and the value last sent to Host daemon on the current stream. */
   #cell: { width: number; height: number } | undefined;
   #sentCell: { width: number; height: number } | undefined;
   /** Outstanding traces waiting for the first output record after their send. */
@@ -141,7 +141,7 @@ export class ChannelMount {
     return this.#uplink.pendingTake !== undefined || this.#awaitingTake;
   }
 
-  /** Mount this terminal on Companion (a fresh stream on Companion knows no cell size yet, so it is sent again). */
+  /** Mount this terminal on Host daemon (a fresh stream on Host daemon knows no cell size yet, so it is sent again). */
   open() {
     this.#ports.send({
       kind: "mount",
@@ -153,12 +153,12 @@ export class ChannelMount {
     this.#sendCell();
   }
 
-  /** Companion's `hello` arrived on this mount's channel: send what its revision accepts. */
+  /** Host daemon's `hello` arrived on this mount's channel: send what its revision accepts. */
   negotiated() {
     this.#sendCell();
   }
 
-  /** Renderer cell size in device pixels (SIGO-304); reported to Companion for core's pixel-size answers (SIGO-353). */
+  /** Renderer cell size in device pixels (SIGO-304); reported to Host daemon for core's pixel-size answers (SIGO-353). */
   setCell(width: number, height: number) {
     this.#cell = { width, height };
     this.#sendCell();
@@ -166,7 +166,7 @@ export class ChannelMount {
 
   /**
    * The local VT answered a program query (SIGO-353). Sent only while this client holds input control with no take pending, on a revision-2
-   * Companion; otherwise dropped (observers never answer). Not retried on rejection.
+   * Host daemon; otherwise dropped (observers never answer). Not retried on rejection.
    */
   answer(data: Uint8Array) {
     if (!this.#accepts() || this.#owner !== "self" || this.#holding || this.#restarting) return;
@@ -186,7 +186,7 @@ export class ChannelMount {
     this.#ports.send({ kind: "cell", mountId: this.id, width: cell.width, height: cell.height });
   }
 
-  /** Terminal is blank after engine rebuild: unmount and remount the same mountId so Companion restarts from a full screen. */
+  /** Terminal is blank after engine rebuild: unmount and remount the same mountId so Host daemon restarts from a full screen. */
   restart() {
     this.#cancelFile();
     this.#restarting = true;
@@ -200,7 +200,7 @@ export class ChannelMount {
     return kind === "output" && !this.#restarting;
   }
 
-  /** Companion unmounted the mount; returns false if this is the old stream's reply during restart and the mount remains active. */
+  /** Host daemon unmounted the mount; returns false if this is the old stream's reply during restart and the mount remains active. */
   unmounted(): boolean {
     if (!this.#restarting) return true;
     this.#restarting = false;
@@ -269,7 +269,7 @@ export class ChannelMount {
   /** Returns whether the resize was sent (the pane's layout size now drives this terminal). */
   resize(grid: TerminalGrid): boolean {
     // Resizing without control requires taking control (main thread sends take). Exception for panes in background tabs: local terminal leases are suspended,
-    // so resize is sent anyway and Companion honors only the suspended local lease (ADR-0016 rev), ignoring it if another client holds control.
+    // so resize is sent anyway and Host daemon honors only the suspended local lease (ADR-0016 rev), ignoring it if another client holds control.
     const background = this.#owner === "none" && !this.#visible;
     if ((this.#owner !== "self" && !background) || this.#uplink.pendingTake !== undefined)
       return false;
@@ -399,13 +399,13 @@ export class ChannelMount {
     this.#ports.post({ t: "fileUploaded", mountId: this.id, pasteId, status });
   }
 
-  #cancelFile(result: "rejected" | "failed" = "rejected", notifyCompanion = true) {
+  #cancelFile(result: "rejected" | "failed" = "rejected", notifyHostDaemon = true) {
     const file = this.#file;
     if (!file) return;
     this.#file = undefined;
     clearTimeout(file.timer);
     const { pasteId } = file.request;
-    if (notifyCompanion) this.#ports.send({ kind: "paste_cancel", mountId: this.id, pasteId });
+    if (notifyHostDaemon) this.#ports.send({ kind: "paste_cancel", mountId: this.id, pasteId });
     this.#fileStatus(pasteId, { result });
   }
 
@@ -414,14 +414,14 @@ export class ChannelMount {
     const queued = this.#queue.findIndex(
       (item) => item.kind === "image" && item.image.pasteId === pasteId,
     );
-    // Still queued (waiting for take receipt): drop directly; already sent: tell Companion to cancel the uncommitted paste.
+    // Still queued (waiting for take receipt): drop directly; already sent: tell Host daemon to cancel the uncommitted paste.
     if (queued >= 0) {
       this.#queue.splice(queued, 1);
       this.#rejectPaste(pasteId);
     } else this.#ports.send({ kind: "paste_cancel", mountId: this.id, pasteId });
   }
 
-  /** Companion receipt for an input or image chunk. */
+  /** Host daemon receipt for an input or image chunk. */
   receipt(record: InputReceipt) {
     const answer = this.#uplink.receipt(record);
     // Already put back in queue with an earlier rejected item (or mount already ended): ignore this receipt.
@@ -596,7 +596,7 @@ export class ChannelMount {
     this.#ports.post({ t: "paste", mountId: this.id, pasteId, result: "rejected" });
   }
 
-  /** Send in chunks with current epoch; wait for Companion receipt per chunk. */
+  /** Send in chunks with current epoch; wait for Host daemon receipt per chunk. */
   #write(item: Sending) {
     const records =
       item.kind === "input"

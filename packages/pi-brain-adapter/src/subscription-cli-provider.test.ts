@@ -186,7 +186,7 @@ describe("personal subscription CLI brain providers & multi-provider registry", 
       await adapter.close();
     }
 
-    // Restart Companion (new registry + adapter instance): ephemeral cursor is gone -> re-seeds fresh CLI session!
+    // Restart Host daemon (new registry + adapter instance): ephemeral cursor is gone -> re-seeds fresh CLI session!
     const restartedRegistry = createBrainProviderRegistry();
     restartedRegistry.registerCliSubscriptionProviders({ subprocess: fakeSubprocess });
     const restarted = await createPiBrainAdapter({

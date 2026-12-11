@@ -777,7 +777,7 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
           issue: async () => undefined,
           cancel: async () => {},
         },
-        onCompanionChange: () => () => {},
+        onHostDaemonChange: () => () => {},
         loginItem: {
           state: async () => ({ openAtLogin: false }),
           set: async () => ({ openAtLogin: false }),

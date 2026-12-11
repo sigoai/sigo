@@ -17,7 +17,7 @@ import {
 import { proveDevice, type EnvironmentTarget, type TestDevice } from "./environment-client.ts";
 
 // Node-side terminal data channel client (ADR-0028, `/api/terminal/records`): acts as "another viewer" in acceptance tests,
-// mounting terminals, taking control, and sending input through the real Companion (since SIGO-295, take control goes exclusively over this channel).
+// mounting terminals, taking control, and sending input through the real Host daemon (since SIGO-295, take control goes exclusively over this channel).
 
 export interface RecordsChannel {
   records: DownstreamRecord[];

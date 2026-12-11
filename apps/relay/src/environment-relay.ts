@@ -24,7 +24,7 @@ import {
   RELAY_READY,
   type EnvironmentStatus,
 } from "@sigo/relay/contract";
-import { findEnvironmentLinkState, verifyCompanionChallenge } from "@sigo/relay/server";
+import { findEnvironmentLinkState, verifyHostDaemonChallenge } from "@sigo/relay/server";
 import { openDurableObjectSqliteStore, type DurableObjectSqliteStorage } from "@sigo/sqlite-store";
 import { DurableObject } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -33,7 +33,7 @@ import { z } from "zod";
 import { openDatabase } from "./database.ts";
 import { matchRoute } from "./routes.ts";
 
-/** Generation authorized by the public router. The router overwrites external values for browser and Companion. */
+/** Generation authorized by the public router. The router overwrites external values for browser and Host daemon. */
 export const ENVIRONMENT_LINK_HEADER = "X-Sigo-Environment-Link";
 
 /** Connections that do not answer the challenge within this deadline are closed. */
@@ -51,6 +51,7 @@ const connectionSchema = z.discriminatedUnion("role", [
     challengedAt: z.number(),
   }),
   z.object({
+    // Keep the legacy role so hibernating sockets can wake after a Relay deployment.
     role: z.literal("companion"),
     environmentId: z.string().optional(),
     linkGeneration: z.string().optional(),
@@ -99,10 +100,10 @@ function adaptStorage(storage: DurableObjectStorage): DurableObjectSqliteStorage
 }
 
 /**
- * One DO per Environment: holds the Companion connection, browser tunnels, online status,
+ * One DO per Environment: holds the Host daemon connection, browser tunnels, online status,
  * and the zero-knowledge `SealedWebhookMailbox` (X25519 ciphertext only, never plaintext).
  * Authorization (whether the Environment is registered, key matches, and Account owns it) is checked by the Worker against D1;
- * proof that the Companion holds the registered key happens here via challenge-response.
+ * proof that the Host daemon holds the registered key happens here via challenge-response.
  */
 export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
   private mailboxInstance: SealedWebhookMailbox | null = null;
@@ -148,7 +149,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     return result.value;
   }
 
-  private companion(): [WebSocket, Extract<Connection, { role: "companion" }>] | undefined {
+  private hostDaemon(): [WebSocket, Extract<Connection, { role: "companion" }>] | undefined {
     for (const [socket, connection] of this.connections())
       if (connection.role === "companion") return [socket, connection];
   }
@@ -204,7 +205,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     return link;
   }
 
-  private async deliverPendingToCompanion(
+  private async deliverPendingToHostDaemon(
     socket: WebSocket,
     environmentId: string,
     accountId: string,
@@ -219,17 +220,17 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       try {
         socket.send(RELAY_WEBHOOK_DELIVER + JSON.stringify(delivery));
       } catch {
-        // Companion socket closed mid-flush; remaining deliveries stay queued for next connect.
+        // Host daemon socket closed mid-flush; remaining deliveries stay queued for next connect.
         break;
       }
     }
   }
 
   async status(): Promise<EnvironmentStatus> {
-    const companion = this.companion();
+    const hostDaemon = this.hostDaemon();
     const lastSeenAt = (await this.ctx.storage.get<number>(LAST_SEEN_KEY)) ?? null;
-    return companion
-      ? { online: true, latencyMs: companion[1].latencyMs, lastSeenAt: Date.now() }
+    return hostDaemon
+      ? { online: true, latencyMs: hostDaemon[1].latencyMs, lastSeenAt: Date.now() }
       : { online: false, latencyMs: null, lastSeenAt };
   }
 
@@ -250,7 +251,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     });
   }
 
-  /** Queues an X25519-sealed webhook delivery and immediately pushes it if Companion is online. */
+  /** Queues an X25519-sealed webhook delivery and immediately pushes it if Host daemon is online. */
   enqueueWebhook(
     environmentId: string,
     accountId: string,
@@ -267,14 +268,14 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       const queuedCount = eligible.some(({ deliveryId }) => deliveryId === delivery.deliveryId)
         ? eligible.length
         : eligible.length + 1;
-      const companion = this.companion();
+      const hostDaemon = this.hostDaemon();
       let deliveredLive = false;
-      if (companion && matchesLinkGeneration(companion[1].linkGeneration, generation)) {
+      if (hostDaemon && matchesLinkGeneration(hostDaemon[1].linkGeneration, generation)) {
         try {
-          companion[0].send(RELAY_WEBHOOK_DELIVER + JSON.stringify(delivery));
+          hostDaemon[0].send(RELAY_WEBHOOK_DELIVER + JSON.stringify(delivery));
           deliveredLive = true;
         } catch {
-          // Leave queued in mailbox until Companion reconnects and drains.
+          // Leave queued in mailbox until Host daemon reconnects and drains.
         }
       }
       return { queuedCount, deliveredLive };
@@ -334,12 +335,12 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     return this.mailbox().purgeRoute(routeId);
   }
 
-  /** Forward an authenticated Live Preview HTTP request over the active Companion control socket. */
+  /** Forward an authenticated Live Preview HTTP request over the active Host daemon control socket. */
   async proxyPreview(
     input: Omit<PreviewProxyRequest, "requestId">,
   ): Promise<PreviewProxyResponse | null> {
-    const companion = this.companion();
-    if (!companion) return null;
+    const hostDaemon = this.hostDaemon();
+    if (!hostDaemon) return null;
     const requestId = crypto.randomUUID();
     const payload: PreviewProxyRequest = {
       requestId,
@@ -356,7 +357,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       }, 15_000);
       this.pendingPreviews.set(requestId, { resolve, timer });
       try {
-        companion[0].send(RELAY_PREVIEW_REQUEST + JSON.stringify(payload));
+        hostDaemon[0].send(RELAY_PREVIEW_REQUEST + JSON.stringify(payload));
       } catch {
         clearTimeout(timer);
         this.pendingPreviews.delete(requestId);
@@ -401,10 +402,10 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       return response;
     }
 
-    const companion = this.companion();
-    if (!companion) return new Response(null, { status: 503 });
-    const [companionSocket, { generation, linkGeneration: companionLink }] = companion;
-    if (!matchesLinkGeneration(companionLink, linkGeneration))
+    const hostDaemon = this.hostDaemon();
+    if (!hostDaemon) return new Response(null, { status: 503 });
+    const [hostDaemonSocket, { generation, linkGeneration: hostDaemonLink }] = hostDaemon;
+    if (!matchesLinkGeneration(hostDaemonLink, linkGeneration))
       return new Response(null, { status: 503 });
     if (route.role === "browser") {
       const browsers = this.connections().filter(
@@ -417,15 +418,15 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         [tunnelId],
       );
       try {
-        companionSocket.send(tunnelId);
+        hostDaemonSocket.send(tunnelId);
       } catch {
-        server.close(1011, "Companion unavailable");
+        server.close(1011, "Host daemon unavailable");
         return new Response(null, { status: 503 });
       }
       return response;
     }
 
-    // Tunnel IDs are sent only to a challenged Companion; possessing one connects to the waiting browser, and traffic remains protected by the end-to-end handshake.
+    // Tunnel IDs are sent only to a challenged Host daemon; possessing one connects to the waiting browser, and traffic remains protected by the end-to-end handshake.
     if (route.role !== "tunnel") return new Response(null, { status: 404 });
     const { tunnelId } = route;
     const sockets = this.ctx
@@ -451,14 +452,14 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
           socket.close(1008, "Invalid relay frame");
           return;
         }
-        await this.withCompanionMailbox(socket, connection, (environmentId, link) =>
+        await this.withHostDaemonMailbox(socket, connection, (environmentId, link) =>
           this.acknowledgeWebhook(environmentId, link.accountId, link.generation, deliveryId),
         );
         return;
       }
       if (message === RELAY_WEBHOOK_DRAIN) {
-        await this.withCompanionMailbox(socket, connection, (environmentId, link) =>
-          this.deliverPendingToCompanion(socket, environmentId, link.accountId, link.generation),
+        await this.withHostDaemonMailbox(socket, connection, (environmentId, link) =>
+          this.deliverPendingToHostDaemon(socket, environmentId, link.accountId, link.generation),
         );
         return;
       }
@@ -512,7 +513,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     }
   }
 
-  private withCompanionMailbox(
+  private withHostDaemonMailbox(
     socket: WebSocket,
     connection: Extract<Connection, { role: "companion" }>,
     operation: (
@@ -522,7 +523,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
   ) {
     return this.withAdmissionGate(async () => {
       const environmentId = connection.environmentId ?? this.ctx.id.name;
-      if (!environmentId || this.companion()?.[0] !== socket) return;
+      if (!environmentId || this.hostDaemon()?.[0] !== socket) return;
       const link = await this.activeMailboxLink(environmentId);
       if (!link || !matchesLinkGeneration(connection.linkGeneration, link.generation)) return;
       await operation(environmentId, link);
@@ -537,7 +538,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     const proven =
       typeof message === "string" &&
       message.startsWith(RELAY_PROOF) &&
-      (await verifyCompanionChallenge({
+      (await verifyHostDaemonChallenge({
         environmentId: connection.environmentId,
         publicKey: connection.publicKey,
         nonce: connection.nonce,
@@ -562,9 +563,10 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         socket.close(1008, "Computer unlinked");
         return;
       }
-      // A newly connected Companion supersedes the old connection and its tunnels.
+      // A newly connected Host daemon supersedes the old connection and its tunnels.
       for (const [other, previous] of this.connections())
-        if (other !== socket && previous.role === "companion") this.closeCompanion(other, previous);
+        if (other !== socket && previous.role === "companion")
+          this.closeHostDaemon(other, previous);
       socket.serializeAttachment({
         role: "companion",
         environmentId: connection.environmentId,
@@ -574,7 +576,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       } satisfies Connection);
       socket.send(RELAY_READY);
       await this.ctx.storage.put(LAST_SEEN_KEY, Date.now());
-      await this.deliverPendingToCompanion(
+      await this.deliverPendingToHostDaemon(
         socket,
         connection.environmentId,
         link.accountId,
@@ -583,11 +585,11 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     });
   }
 
-  private closeCompanion(
+  private closeHostDaemon(
     socket: WebSocket,
     connection: Extract<Connection, { role: "companion" }>,
   ) {
-    socket.close(1012, "Companion reconnected");
+    socket.close(1012, "Host daemon reconnected");
     this.closeGeneration(connection.generation, socket);
   }
 

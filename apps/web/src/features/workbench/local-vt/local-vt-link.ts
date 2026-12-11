@@ -11,7 +11,7 @@
 //   (reclaimed by another client), stage prepare handles fallback: keep the old screen and switch once the program finishes redrawing at the new size.
 // - Scrollback is read page-by-page from the parse worker (ScreenModel); search runs in libghostty inside the parse worker (local-search.ts, SIGO-287).
 // SIGO-288: mouse reporting (main-thread libghostty mouse encoder using SAB mode bits), OSC 8 hyperlinks, modifyOtherKeys,
-// image paste sent via the data channel to Companion to write to disk and insert path (ADR-0027). Not yet wired: predictive echo.
+// image paste sent via the data channel to Host daemon to write to disk and insert path (ADR-0027). Not yet wired: predictive echo.
 import type { TerminalRenderer } from "@sigo/terminal-renderer/client";
 import type { TerminalFileAction } from "@sigo/terminal-view";
 import type { ControlHolder, TerminalGrid, TerminalReference } from "@sigo/terminals/contract";

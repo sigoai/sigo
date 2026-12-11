@@ -102,7 +102,7 @@ test("Stop in Chat ends the agent's turn through core, keeps the PTY size, and s
     coreStarted = true;
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "bin", "stop-agent.py"), STOP_AGENT);
-    // Companion's state folder must stay private; the fake Codex's hook report goes inside it.
+    // Host daemon's state folder must stay private; the fake Codex's hook report goes inside it.
     mkdirSync(join(root, "state", "codex-chat"), { recursive: true, mode: 0o700 });
     const token = randomUUID();
     const sessions = {

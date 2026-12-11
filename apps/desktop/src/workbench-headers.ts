@@ -21,7 +21,7 @@ export const WORKBENCH_HEADERS: Readonly<Record<string, string>> = {
 /**
  * Cross-origin isolation (ADR-0028): the terminal screen is shared via SharedArrayBuffer between
  * the parser worker and renderer, so the page must be crossOriginIsolated. Same values as the
- * Companion loopback page and hosted Web (unified require-corp, SIGO-295); CSP only allows
+ * Host daemon loopback page and hosted Web (unified require-corp, SIGO-295); CSP only allows
  * same-origin resources, so require-corp does not block any existing loads.
  */
 export const CROSS_ORIGIN_ISOLATION_HEADERS: Readonly<Record<string, string>> = {
@@ -31,10 +31,10 @@ export const CROSS_ORIGIN_ISOLATION_HEADERS: Readonly<Record<string, string>> = 
 };
 
 /**
- * Loopback WebSocket source for the data channel (SIGO-289): when Companion is not managed by
+ * Loopback WebSocket source for the data channel (SIGO-289): when Host daemon is not managed by
  * Desktop (started from CLI or in dev mode), the page's data channel worker connects directly
  * to its local listener `ws://127.0.0.1:<port>/api/terminal/records`. The port changes when
- * Companion restarts, so allow by host; the main process injects the Local owner cookie during
+ * Host daemon restarts, so allow by host; the main process injects the Local owner cookie during
  * the handshake so the page never sees it (see `terminal-records.ts`).
  */
 export const RECORDS_CONNECT_SOURCE = "ws://127.0.0.1:*";

@@ -1,16 +1,16 @@
 // Local acceptance environment for the Account path (used by verify-mobile and verify-web skills):
-// local API and Relay Workers (each on its own port, ADR-0040), static Web site on its own port, fakeGitHub, and a real Companion
+// local API and Relay Workers (each on its own port, ADR-0040), static Web site on its own port, fakeGitHub, and a real Host daemon
 // linked to the same Account via `sigo login`. Does not hit real OAuth.
 //
 //   node tooling/tests/mobile-account-site.ts
 //
-// Environment variables: HC_SOCKET (isolated core, required), SIGO_STATE_DIR (Companion state dir, required),
+// Environment variables: HC_SOCKET (isolated core, required), SIGO_STATE_DIR (Host daemon state dir, required),
 // MOBILE_SERVICE_PORT (API port exposed to the App, default 8788), MOBILE_RELAY_PORT (Relay port the App learns from discovery,
 // default 8790), WEB_PORT (static Web port, default 8789), 0 picks a free port;
 // MOBILE_SITE_COMPUTER=none (skip pre-linking a computer to verify the "No computers yet" empty state, then confirm `sigo login` code on mobile);
 // MOBILE_SITE_SECOND_COMPUTER=<name> links a second computer (multi-computer Inbox aggregation), also requiring
-// MOBILE_SITE_SECOND_CORE (second isolated core socket) and MOBILE_SITE_SECOND_STATE (second Companion state dir);
-// `kill -USR1 <pid>` stops / restarts the second computer's Companion (or the primary Companion when no second computer is configured).
+// MOBILE_SITE_SECOND_CORE (second isolated core socket) and MOBILE_SITE_SECOND_STATE (second Host daemon state dir);
+// `kill -USR1 <pid>` stops / restarts the second computer's Host daemon (or the primary Host daemon when no second computer is configured).
 // When a computer is linked, also prints `ADD_PHONE sigo://add?...` matching Desktop's "Add phone" QR payload
 // (a host-issued ticket + one-time login handoff for the fake Account); inject via `xcrun simctl openurl` when the simulator
 // has no camera; `kill -USR2 <pid>` issues a fresh link. When building the App set
@@ -34,7 +34,7 @@ import { CookieJar, startService } from "../../apps/server/test/service.ts";
 import { Access } from "../../contexts/access/src/application/access.ts";
 import { addDeviceLink } from "../../contexts/access/src/contract.ts";
 import { loginEnvironment } from "../../contexts/environment/src/infrastructure/account-login.ts";
-import { runCompanion, runLogin } from "./companion-fixture.ts";
+import { runHostDaemon, runLogin } from "./host-daemon-fixture.ts";
 
 const MOBILE_ORIGIN = "sigo://";
 
@@ -123,7 +123,7 @@ function rewriteLocation(location: string | undefined) {
   return callback.href;
 }
 
-let stopCompanion: () => Promise<unknown> = async () => undefined;
+let stopHostDaemon: () => Promise<unknown> = async () => undefined;
 
 const proxy = createServer((incoming, outgoing) => {
   const forward = httpRequest(
@@ -145,7 +145,7 @@ const proxy = createServer((incoming, outgoing) => {
   forward.on("error", () => outgoing.destroy());
   incoming.pipe(forward);
 });
-// Forward WebSocket upgrades (Companion ingress, mobile tunnel) as raw bytes.
+// Forward WebSocket upgrades (Host daemon ingress, mobile tunnel) as raw bytes.
 proxy.on("upgrade", (incoming, socket, head) => {
   const upstream = connect(internal, "127.0.0.1", () => {
     let raw = `${incoming.method} ${incoming.url} HTTP/1.1\r\n`;
@@ -210,7 +210,7 @@ if (process.env.MOBILE_SITE_COMPUTER === "none") {
   await linkComputer();
 }
 
-/** Link via `sigo login` to the fake Account and start Companion so one online computer appears under "My computers". */
+/** Link via `sigo login` to the fake Account and start Host daemon so one online computer appears under "My computers". */
 async function linkComputer() {
   const bearer = await signInAsGitHubUser();
   const login = runLogin(env);
@@ -226,22 +226,22 @@ async function linkComputer() {
   const result = await login.exit;
   if (result.code !== 0) throw new Error(`sigo login failed:\n${result.output}`);
 
-  let primary: ReturnType<typeof runCompanion> | undefined;
+  let primary: ReturnType<typeof runHostDaemon> | undefined;
   async function startPrimary() {
-    primary = runCompanion({ ...env, HC_SOCKET: coreSocket, SIGO_PORT: "0" });
+    primary = runHostDaemon({ ...env, HC_SOCKET: coreSocket, SIGO_PORT: "0" });
     return primary.origin;
   }
-  const companionOrigin = await startPrimary();
+  const hostDaemonOrigin = await startPrimary();
   console.log(
-    `READY service=${front} relay=${service.relayOrigin.origin} web=${webEntry()} companion=${companionOrigin}`,
+    `READY service=${front} relay=${service.relayOrigin.origin} web=${webEntry()} host-daemon=${hostDaemonOrigin}`,
   );
-  stopCompanion = async () => {
+  stopHostDaemon = async () => {
     await primary?.stop();
   };
   // Benchmark script retrieves the fake Account session over parent-child IPC to avoid writing sessions to logs.
   if (process.env.MOBILE_SITE_BENCHMARK === "1") {
     if (!process.send) throw new Error("基准模式需要父进程 IPC。");
-    process.send({ service: front, webOrigin, origin: companionOrigin, bearer });
+    process.send({ service: front, webOrigin, origin: hostDaemonOrigin, bearer });
     return;
   }
   if (process.env.MOBILE_SITE_SECOND_COMPUTER) {
@@ -251,9 +251,11 @@ async function linkComputer() {
       if (primary) {
         const stopping = primary;
         primary = undefined;
-        void stopping.stop().then(() => console.log("COMPANION stopped"));
+        void stopping.stop().then(() => console.log("HOST_DAEMON stopped"));
       } else {
-        void startPrimary().then((origin) => console.log(`COMPANION started companion=${origin}`));
+        void startPrimary().then((origin) =>
+          console.log(`HOST_DAEMON started host-daemon=${origin}`),
+        );
       }
     });
   }
@@ -261,7 +263,7 @@ async function linkComputer() {
   process.on("SIGUSR2", () => void printAddPhoneLink(bearer));
 }
 
-/** Second computer: register under the given name on the same Account and start its own Companion; USR1 stops or restarts it (to test offline and recovery). */
+/** Second computer: register under the given name on the same Account and start its own Host daemon; USR1 stops or restarts it (to test offline and recovery). */
 async function linkSecondComputer(bearer: string) {
   const name = required("MOBILE_SITE_SECOND_COMPUTER");
   const secondEnv: NodeJS.ProcessEnv = {
@@ -293,14 +295,14 @@ async function linkSecondComputer(bearer: string) {
   await approve(code).catch(() => approve(code));
   const outcome = await login;
   if (outcome.kind !== "linked") throw new Error(`Second computer login failed: ${outcome.kind}`);
-  let second: ReturnType<typeof runCompanion> | undefined;
+  let second: ReturnType<typeof runHostDaemon> | undefined;
   async function start() {
-    second = runCompanion(secondEnv);
-    console.log(`SECOND started ${name} companion=${await second.origin}`);
+    second = runHostDaemon(secondEnv);
+    console.log(`SECOND started ${name} host-daemon=${await second.origin}`);
   }
   await start();
-  const stopFirst = stopCompanion;
-  stopCompanion = async () => {
+  const stopFirst = stopHostDaemon;
+  stopHostDaemon = async () => {
     await second?.stop();
     await stopFirst();
   };
@@ -348,7 +350,7 @@ async function printAddPhoneLink(bearer: string) {
 }
 
 async function stop() {
-  await stopCompanion();
+  await stopHostDaemon();
   proxy.close();
   web.close();
   await service.dispose();

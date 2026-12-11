@@ -5439,7 +5439,7 @@
         "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/files-offline.spec.ts#keeps last known tree & Git marks when Companion stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Companion returns"
+      "fixture": "e2e:tooling/tests/files-offline.spec.ts#keeps last known tree & Git marks when Host daemon stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Host daemon returns"
     },
     {
       "board": "DeskFiles",
@@ -5499,7 +5499,7 @@
         "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/files-offline.spec.ts#keeps last known tree & Git marks when Companion stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Companion returns"
+      "fixture": "e2e:tooling/tests/files-offline.spec.ts#keeps last known tree & Git marks when Host daemon stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Host daemon returns"
     },
     {
       "board": "DeskFiles",

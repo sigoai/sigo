@@ -5,13 +5,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { multiChunkPng, pastedPath, pasteImage } from "./clipboard-image-fixture.ts";
 import { pauseCoreChunk } from "./clipboard-machine-fixture.ts";
-import { runDevices } from "./companion-fixture.ts";
 import { cleanUp, coreRpc, evidenceDir, startCore } from "./core-fixture.ts";
+import { runDevices } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
 // ADR-0027 image paste over Relay (SIGO-300 / SIGO-293): a Trusted device browser opens a remote computer, splits the image into sequenced image records,
-// sends them over the same data channel through the Relay E2E encrypted tunnel to Companion, where core writes the file to disk and writes the path as one bracketed paste into the PTY.
-// Real isolated core + local Worker (Account + Relay) + real Companion linked to the Account via `sigo login`.
+// sends them over the same data channel through the Relay E2E encrypted tunnel to Host daemon, where core writes the file to disk and writes the path as one bracketed paste into the PTY.
+// Real isolated core + local Worker (Account + Relay) + real Host daemon linked to the Account via `sigo login`.
 //   SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
 //     --config tooling/tests/playwright.config.ts tooling/tests/relay-image-paste.spec.ts --project web
 

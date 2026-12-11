@@ -126,7 +126,7 @@ export interface TerminalInbox {
   entries: InboxEntry[];
   /** Fallback when no terminals in the Environment have reported: lists live terminals; null when entries are present. */
   fallback: InboxTerminal[] | null;
-  /** Handoff entry: attached only by desktop-hosted Companion after the user leaves the computer; not produced by the agent projection itself. */
+  /** Handoff entry: attached only by desktop-hosted Host daemon after the user leaves the computer; not produced by the agent projection itself. */
   handoff?: Handoff | undefined;
 }
 

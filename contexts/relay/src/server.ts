@@ -14,7 +14,7 @@ export {
   type RelayDatabase,
 } from "./infrastructure/environment-links.ts";
 export {
-  verifyCompanionChallenge,
+  verifyHostDaemonChallenge,
   verifyEnvironmentLinkProof,
   verifyEnvironmentRequest,
 } from "./infrastructure/link-proof.ts";

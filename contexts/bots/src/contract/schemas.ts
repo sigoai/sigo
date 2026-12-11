@@ -35,7 +35,7 @@ export const BOTS_NAMESPACE = "bots" as const;
 /** Required SQLite table/index/trigger prefix for `@sigo/bots` in `bots.sqlite`. */
 export const BOTS_TABLE_PREFIX = "bot_" as const;
 
-/** Companion HTTP API paths for the Bots vertical slice (POST-only per ADR-0014). */
+/** Host daemon HTTP API paths for the Bots vertical slice (POST-only per ADR-0014). */
 export const BOT_API_PATHS: {
   readonly list: "/api/bots";
   readonly create: "/api/bots/create";
@@ -431,7 +431,7 @@ export const MAX_BOT_DOCUMENT_CHARS = 256_000;
 
 /**
  * Terminal states of a Bot turn (ADR-0057): every turn leaves `running` for one of these.
- * `failed` = the Bot model could not answer; `interrupted` = Companion restarted mid-turn;
+ * `failed` = the Bot model could not answer; `interrupted` = Host daemon restarted mid-turn;
  * `unanswered` = superseded by steering or nothing to answer; `aborted` = stopped on purpose.
  */
 export const BOT_TURN_TERMINAL_STATUSES = [
@@ -529,7 +529,7 @@ export interface CreateBotResponse {
   readonly items: readonly BotConversationItem[];
   readonly documents: readonly BotDocument[];
   /**
-   * Model readiness right after create, once Companion picked the first `Ready` coding plan (or
+   * Model readiness right after create, once Host daemon picked the first `Ready` coding plan (or
    * none). Absent only when the Bot runtime has no Model readiness source.
    */
   readonly modelReadiness?: BotModelReadiness | undefined;
@@ -556,9 +556,9 @@ export const getBotRequestSchema: z.ZodType<GetBotRequest> = z.object({
 });
 
 /**
- * Model readiness of a Bot (ADR-0057, design decision 0122), computed by Companion and carried on
+ * Model readiness of a Bot (ADR-0057, design decision 0122), computed by Host daemon and carried on
  * the Bot view and stream. Mirrors `@sigo/model-access` `ModelReadiness`; the two contexts stay
- * import-free of each other (ADR-0031) and Companion wires them.
+ * import-free of each other (ADR-0031) and Host daemon wires them.
  */
 export const BOT_MODEL_READINESS_STATES = [
   "ready",
@@ -647,7 +647,7 @@ export interface BotModelNotReadyResponse {
 
 /**
  * Normalized `ModelAccessError` of a refused send. Mirrors `@sigo/model-access`
- * `NormalizedModelError` without importing it (ADR-0031); Companion fills it.
+ * `NormalizedModelError` without importing it (ADR-0031); Host daemon fills it.
  */
 export interface BotModelAccessError {
   readonly kind: string;
@@ -1064,7 +1064,7 @@ export const botStreamRequestSchema: z.ZodType<BotStreamRequest> = z.object({
   botId: botIdSchema.optional(),
 });
 
-/** NDJSON stream events emitted by Companion `/api/bots/stream`. */
+/** NDJSON stream events emitted by Host daemon `/api/bots/stream`. */
 export type BotStreamEvent =
   | {
       readonly kind: "snapshot";

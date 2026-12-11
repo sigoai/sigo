@@ -12,7 +12,7 @@ import { join, resolve } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startCompanion } from "../../apps/companion/src/daemon.ts";
+import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import { FilesClientError } from "../../contexts/files/src/client.ts";
 import {
@@ -210,18 +210,18 @@ test.describe("Remote machine Files protocol & UI (SIGO-427, fixture)", () => {
 
     const stateDirectory = join(root, "state");
     mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       port: 0,
       stateDirectory,
       coreSockets: [core.socketPath],
       files: { remotePollIntervalMs: 80 },
     });
-    if (started.kind !== "started") throw new Error("Failed to start in-process Companion.");
-    const { companion } = started;
+    if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
+    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const cookie = await mintLocalOwnerCookie(origin, stateDirectory);
       const ownerFetch = (path: string) =>
         fetch(new URL(path, origin), {
@@ -401,7 +401,7 @@ test.describe("Remote machine Files protocol & UI (SIGO-427, fixture)", () => {
       }
     } finally {
       await cleanUp(
-        () => companion.stop(),
+        () => hostDaemon.stop(),
         () => core.stop(),
         () => fixtureA.cleanup(),
         () => fixtureB.cleanup(),
@@ -556,7 +556,7 @@ exec /bin/sh -c "$1"
     const stateDirectory = join(base, "state");
     mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
 
-    let companion: Awaited<ReturnType<typeof startCompanion>> | undefined;
+    let hostDaemon: Awaited<ReturnType<typeof startHostDaemon>> | undefined;
     try {
       execFileSync(hc!, ["server", "start"], { env: remoteEnv, stdio: "pipe" });
       execFileSync(hc!, ["server", "start"], { env: hostEnv, stdio: "pipe" });
@@ -593,15 +593,15 @@ exec /bin/sh -c "$1"
         no_notify: true,
       });
 
-      companion = await startCompanion({
+      hostDaemon = await startHostDaemon({
         host: "desktop",
         port: 0,
         stateDirectory,
         coreSockets: [hostSock],
         files: { remotePollIntervalMs: 150 },
       });
-      if (companion.kind !== "started") throw new Error("Failed to start Companion.");
-      const running = companion.companion;
+      if (hostDaemon.kind !== "started") throw new Error("Failed to start Host daemon.");
+      const running = hostDaemon.hostDaemon;
       const origin = `http://127.0.0.1:${running.port}`;
       const cookie = await mintLocalOwnerCookie(origin, stateDirectory);
 
@@ -738,7 +738,7 @@ exec /bin/sh -c "$1"
       }
     } finally {
       await cleanUp(
-        () => (companion?.kind === "started" ? companion.companion.stop() : undefined),
+        () => (hostDaemon?.kind === "started" ? hostDaemon.hostDaemon.stop() : undefined),
         () => {
           try {
             execFileSync(hc!, ["server", "stop"], { env: hostEnv, stdio: "pipe" });

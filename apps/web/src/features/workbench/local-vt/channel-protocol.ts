@@ -34,8 +34,8 @@ const route = z.string().min(1).max(1024);
 export const LOCAL_SEARCH_LIMIT = 10_000;
 
 /**
- * Transport for a data channel (SIGO-289): loopback WebSocket URL in browser or unmanaged-Companion desktop,
- * MessagePort from main process in managed-Companion desktop; `unavailable` when Companion cannot be reached.
+ * Transport for a data channel (SIGO-289): loopback WebSocket URL in browser or unmanaged-Host daemon desktop,
+ * MessagePort from main process in managed-Host daemon desktop; `unavailable` when Host daemon cannot be reached.
  */
 export const recordLinkOfferSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("port"), port: z.instanceof(MessagePort) }),
@@ -80,7 +80,7 @@ export const toChannelSchema = z.discriminatedUnion("t", [
   }),
   z.strictObject({ t: z.literal("unmount"), mountId }),
   z.strictObject({ t: z.literal("visibility"), mountId, visible: z.boolean() }),
-  /** Pane gained keyboard focus: priority hint for local data-channel / parse workers only; sends no new protocol record to Companion (SIGO-323). */
+  /** Pane gained keyboard focus: priority hint for local data-channel / parse workers only; sends no new protocol record to Host daemon (SIGO-323). */
   z.strictObject({ t: z.literal("focus"), mountId }),
   /** Take control + RESIZE (without waiting for receipt); subsequent input queues in worker until epoch confirmation. */
   z.strictObject({ t: z.literal("take"), mountId, takeId: mountId, cols: size, rows: size }),
@@ -88,7 +88,7 @@ export const toChannelSchema = z.discriminatedUnion("t", [
   /** Presize left this pane at its current grid (already sized, or held elsewhere): capture its screen now. */
   z.strictObject({ t: z.literal("capture"), mountId }),
   /**
-   * Cell size in device pixels for kitty image geometry in the local VT (SIGO-304); also sent to Companion as a `cell` record so core can answer
+   * Cell size in device pixels for kitty image geometry in the local VT (SIGO-304); also sent to Host daemon as a `cell` record so core can answer
    * pixel-size queries while this client holds the terminal (SIGO-353).
    */
   z.strictObject({ t: z.literal("cell"), mountId, width: pixels, height: pixels }),
@@ -199,13 +199,13 @@ export const fromChannelSchema = z.discriminatedUnion("t", [
     viewers: z.array(controlHolderSchema),
   }),
   /**
-   * Input rejected by Companion for stale epoch or not held (SIGO-300): worker keeps them and asks main thread to retake per ADR-0016,
+   * Input rejected by Host daemon for stale epoch or not held (SIGO-300): worker keeps them and asks main thread to retake per ADR-0016,
    * resending in original order once receipt arrives; reply `dropUnsent` if unable to retake.
    */
   z.strictObject({ t: z.literal("retake"), mountId }),
   /** Input could not be sent (take rejected, rejected again after resend, unwritable). */
   z.strictObject({ t: z.literal("unsent"), mountId, bytes: z.number().int().min(0) }),
-  /** Input sent but receipt lost (in flight at unmount, or Companion reported lost receipt): outcome unknown, do not replay (SIGO-260). */
+  /** Input sent but receipt lost (in flight at unmount, or Host daemon reported lost receipt): outcome unknown, do not replay (SIGO-260). */
   z.strictObject({ t: z.literal("unknown"), mountId, bytes: z.number().int().min(0) }),
   /** Guarded paste receipt outcome (SIGO-431): never retried on stale_epoch/not_held so concurrent takeovers abort cleanly. */
   z.strictObject({
@@ -231,7 +231,7 @@ export const fromChannelSchema = z.discriminatedUnion("t", [
   }),
   z.strictObject({ t: z.literal("unmounted"), mountId, reason: z.enum(UNMOUNT_REASONS) }),
   z.strictObject({ t: z.literal("clipboard"), mountId, text: z.string() }),
-  /** Image paste result (Companion paste record; queued rejections are replied directly by worker as rejected). */
+  /** Image paste result (Host daemon paste record; queued rejections are replied directly by worker as rejected). */
   z.strictObject({
     t: z.literal("paste"),
     mountId,
@@ -282,7 +282,7 @@ export const fromChannelSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("redrawn"), mountId }),
   /** Whether the program redraws on SIGWINCH (learned from whether output follows PTY size changes; emitted only when conclusion changes, SIGO-296). */
   z.strictObject({ t: z.literal("winch"), mountId, redraws: z.boolean() }),
-  /** Whole channel for a computer ended (revoked, Companion stopped, disconnected): mounts on this transport end with it. */
+  /** Whole channel for a computer ended (revoked, Host daemon stopped, disconnected): mounts on this transport end with it. */
   z.strictObject({
     t: z.literal("end"),
     route,

@@ -196,8 +196,8 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
       expect(onlineBox).not.toBeNull();
       expect(onlineTabBarBox).not.toBeNull();
 
-      // Stop Companion to put the computer offline while preserving the loaded workbench layout.
-      await env.companion.stop();
+      // Stop Host daemon to put the computer offline while preserving the loaded workbench layout.
+      await env.hostDaemon.stop();
 
       await expect(toggle).toBeDisabled({ timeout: 15_000 });
       await expect(toggle).toHaveAttribute("aria-disabled", "true");
@@ -301,7 +301,7 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
       await page.keyboard.press("Enter");
       await expect.poll(readScratchScreen, { timeout: 10_000 }).toContain("SIGO_608_BEFORE_LOSS");
 
-      // Freeze and drop Companion -> core connections to trigger DeskStateCoreLost.
+      // Freeze and drop Host daemon -> core connections to trigger DeskStateCoreLost.
       await page.clock.install();
       proxy.setFreezeControl(true);
       proxy.closeAllConnections();

@@ -4,7 +4,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
 
-import { runDevices } from "./companion-fixture.ts";
 import {
   createDevice,
   environmentRequest,
@@ -12,6 +11,7 @@ import {
   proveGrant,
   type TestDevice,
 } from "./environment-client.ts";
+import { runDevices } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
 // Recovery path after revocation or denial (replaces legacy local invites): only `sigo devices restore` on the Environment host

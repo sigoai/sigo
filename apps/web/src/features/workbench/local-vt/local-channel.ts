@@ -48,7 +48,7 @@ export interface LocalMount {
   /** Take control + RESIZE (without waiting for ack, ADR-0016 revision); returns takeId. */
   take(cols: number, rows: number): number;
   /**
-   * Presize (SIGO-299): background mount takeover where Companion updates PTY size with a suspended lease, not counting as gaining attention.
+   * Presize (SIGO-299): background mount takeover where Host daemon updates PTY size with a suspended lease, not counting as gaining attention.
    * Uses the same record as take (mount is invisible at this moment), reconciles ack by takeId, and records telemetry separately.
    */
   presize(cols: number, rows: number): number;
@@ -101,14 +101,14 @@ export interface LocalChannel {
 
 /**
  * Whether this page can render terminals: the parse worker and renderer share the screen SAB, which requires cross-origin isolation (ADR-0028).
- * Companion loopback pages, Desktop shell, and hosted Web all serve COOP same-origin + COEP require-corp (also holds on Safari).
+ * Host daemon loopback pages, Desktop shell, and hosted Web all serve COOP same-origin + COEP require-corp (also holds on Safari).
  */
 export function localPresentationAvailable(): boolean {
   return typeof crossOriginIsolated === "boolean" && crossOriginIsolated;
 }
 
 /**
- * Data channel transport: Desktop asks the main process (direct MessagePort when hosting Companion, otherwise its loopback WebSocket);
+ * Data channel transport: Desktop asks the main process (direct MessagePort when hosting Host daemon, otherwise its loopback WebSocket);
  * browser uses same-origin WebSocket (cookies sent automatically).
  */
 async function recordLink(): Promise<RecordLinkOffer> {

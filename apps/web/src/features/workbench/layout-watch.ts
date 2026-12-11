@@ -83,7 +83,7 @@ async function consumeLayoutWatchStream(
 
 /**
  * Subscribe to layout changes across multiple cores on a computer (sharing a single `/api/layout/watch` connection to protect the browser's HTTP/1.1 6-connection pool):
- * - Single core keeps `{ coreId }` payload for older Companion compatibility;
+ * - Single core keeps `{ coreId }` payload for older Host daemon compatibility;
  * - Multiple cores merge into a `{ coreIds }` single stream and write back to each cache by `coreId`.
  */
 export function useLayoutLiveBatch(
@@ -179,7 +179,7 @@ export function useLayoutLiveBatch(
 
 /**
  * Subscribe to layout changes for one core on this computer (SIGO-196): receives the current snapshot first, then writes external or remote edits
- * into the layout cache immediately without waiting for polling. Automatically reconnects and catches up on disconnect; older Companion without
+ * into the layout cache immediately without waiting for polling. Automatically reconnects and catches up on disconnect; older Host daemon without
  * this route returns 404, and environments with the route but no document notifications return 501, both falling back to query polling.
  */
 export function useLayoutLive(

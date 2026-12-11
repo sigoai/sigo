@@ -552,7 +552,7 @@ export class EnvironmentProjectionStore {
       transportScope: coreUnavailable
         ? "connected"
         : this.#options.transport.via === "local"
-          ? "companion_unavailable"
+          ? "host_daemon_unavailable"
           : "relay_disconnected",
       coreUnavailable,
       error,

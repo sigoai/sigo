@@ -56,7 +56,7 @@ function gate() {
   return { promise, resolve };
 }
 
-/** Lets the real read reach Companion and holds browser delivery only after obtaining the response. */
+/** Lets the real read reach Host daemon and holds browser delivery only after obtaining the response. */
 async function holdLayout(page: Page) {
   const intercepted = gate();
   const release = gate();

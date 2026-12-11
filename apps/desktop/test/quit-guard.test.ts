@@ -76,7 +76,7 @@ describe("QuitGuard", () => {
     guard = undefined;
   });
 
-  test("quitForUpdate hides all visible windows before stopping Companion or starting the installer", async () => {
+  test("quitForUpdate hides all visible windows before stopping Host daemon or starting the installer", async () => {
     const order: string[] = [];
     const firstWindow = nativeWindow(true, order);
     const secondWindow = nativeWindow(true, order);
@@ -89,9 +89,9 @@ describe("QuitGuard", () => {
     guard = new QuitGuard({
       needsConfirmation: () => true,
       beforeExit: async () => {
-        order.push("companion-stop-start");
+        order.push("host-daemon-stop-start");
         await stopDone;
-        order.push("companion-stop-end");
+        order.push("host-daemon-stop-end");
       },
       beforeNormalQuit: () => {
         order.push("before-normal-quit");
@@ -134,8 +134,8 @@ describe("QuitGuard", () => {
     expect(order).toEqual([
       "hide-window",
       "hide-window",
-      "companion-stop-start",
-      "companion-stop-end",
+      "host-daemon-stop-start",
+      "host-daemon-stop-end",
       "release-lock",
       "quit-and-install",
     ]);
@@ -212,7 +212,7 @@ describe("QuitGuard", () => {
     guard = new QuitGuard({
       needsConfirmation: () => true,
       beforeExit: async () => {
-        order.push("companion-stop");
+        order.push("host-daemon-stop");
       },
       beforeNormalQuit,
     });
@@ -226,7 +226,7 @@ describe("QuitGuard", () => {
     expect(event.defaultPrevented).toBe(true);
 
     await vi.waitFor(() => expect(beforeNormalQuit).toHaveBeenCalledTimes(1));
-    expect(order).toEqual(["confirm-dialog", "companion-stop", "silent-install"]);
+    expect(order).toEqual(["confirm-dialog", "host-daemon-stop", "silent-install"]);
     expect(quitMock).not.toHaveBeenCalled();
   });
 

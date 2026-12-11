@@ -29,7 +29,7 @@ describe("四范围连接状态区分（SIGO-262）", () => {
       resolveConnectionScopes({
         local: true,
         desktop: false,
-        companionServing: true,
+        hostDaemonServing: true,
         transportScope: "connected",
         coreUnavailable: false,
         directory: stale,
@@ -45,38 +45,38 @@ describe("四范围连接状态区分（SIGO-262）", () => {
     });
   });
 
-  test("本机 Companion 不可达归类为 client_transport，绝不误判为本机 core 失联或调暗桌面原生窗格", () => {
+  test("local Host daemon loss is a client transport failure and keeps native panes undimmed", () => {
     const directory = makeDirectory();
-    // Desktop when Companion exits: native TerminalHost panes continue working without dimming the main area or pausing panes.
+    // Desktop when Host daemon exits: native TerminalHost panes continue working without dimming the main area or pausing panes.
     expect(
       resolveConnectionScopes({
         local: true,
         desktop: true,
-        companionServing: false,
+        hostDaemonServing: false,
         transportScope: "connected",
         coreUnavailable: false,
         directory,
       }),
     ).toMatchObject({
-      transport: "companion_unavailable",
+      transport: "host_daemon_unavailable",
       transportLost: true,
       localCoreLost: false,
       dimMain: false,
       pausesPanes: false,
     });
 
-    // Local browser when Companion is unreachable: report companion_unavailable without misclassifying as local core loss.
+    // Local browser when Host daemon is unreachable: report host_daemon_unavailable without misclassifying as local core loss.
     expect(
       resolveConnectionScopes({
         local: true,
         desktop: false,
-        companionServing: true,
-        transportScope: "companion_unavailable",
+        hostDaemonServing: true,
+        transportScope: "host_daemon_unavailable",
         coreUnavailable: false,
         directory,
       }),
     ).toMatchObject({
-      transport: "companion_unavailable",
+      transport: "host_daemon_unavailable",
       transportLost: true,
       localCoreLost: false,
       dimMain: false,
@@ -84,7 +84,7 @@ describe("四范围连接状态区分（SIGO-262）", () => {
     });
   });
 
-  test("本机 core 失联仅由 Companion 推送的 localCore 或 503 core_unavailable 触发", () => {
+  test("detects local core loss from a pushed status or a 503 core_unavailable", () => {
     const reconnecting = makeDirectory({
       freshness: "stale",
       coreStatus: {
@@ -100,7 +100,7 @@ describe("四范围连接状态区分（SIGO-262）", () => {
       resolveConnectionScopes({
         local: true,
         desktop: false,
-        companionServing: true,
+        hostDaemonServing: true,
         transportScope: "connected",
         coreUnavailable: false,
         directory: reconnecting,
@@ -114,12 +114,12 @@ describe("四范围连接状态区分（SIGO-262）", () => {
       pausesPanes: true,
     });
 
-    // On startup when Companion is reachable but explicitly returns 503 core_unavailable.
+    // On startup when Host daemon is reachable but explicitly returns 503 core_unavailable.
     expect(
       resolveConnectionScopes({
         local: true,
         desktop: true,
-        companionServing: true,
+        hostDaemonServing: true,
         transportScope: "connected",
         coreUnavailable: true,
         directory: undefined,
@@ -139,7 +139,7 @@ describe("四范围连接状态区分（SIGO-262）", () => {
       resolveConnectionScopes({
         local: false,
         desktop: false,
-        companionServing: true,
+        hostDaemonServing: true,
         transportScope: "relay_disconnected",
         coreUnavailable: false,
         directory: healthy,
@@ -153,7 +153,7 @@ describe("四范围连接状态区分（SIGO-262）", () => {
       pausesPanes: true,
     });
 
-    // Relay is healthy, but the remote Companion reports its local core is reconnecting.
+    // Relay is healthy, but the remote Host daemon reports its local core is reconnecting.
     const remoteCoreDown = makeDirectory({
       freshness: "stale",
       coreStatus: {
@@ -169,7 +169,7 @@ describe("四范围连接状态区分（SIGO-262）", () => {
       resolveConnectionScopes({
         local: false,
         desktop: false,
-        companionServing: true,
+        hostDaemonServing: true,
         transportScope: "connected",
         coreUnavailable: false,
         directory: remoteCoreDown,

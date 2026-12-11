@@ -85,10 +85,10 @@ export function relayEnvironmentPath(id: string) {
   return `/v1/environments/${id}`;
 }
 
-// ---- Companion connecting to EnvironmentRelay: the environment private key signs a one-time challenge issued by the Relay instead of using a shared connector secret. ----
+// ---- Host daemon connecting to EnvironmentRelay: the environment private key signs a one-time challenge issued by the Relay instead of using a shared connector secret. ----
 // Upgrade request: `/v1/environments/<id>/companion?key=<environment public key>`, subprotocol is only RELAY_PROTOCOL.
-// Relay -> Companion: `challenge <nonce>`; Companion -> Relay: `proof <signature>`; Relay -> Companion: `ready`.
-// Afterwards Companion reports round-trip time to the Relay on heartbeats: `latency <ms>`. Relay closes with 1008 on invalid signature.
+// Relay -> Host daemon: `challenge <nonce>`; Host daemon -> Relay: `proof <signature>`; Relay -> Host daemon: `ready`.
+// Afterwards Host daemon reports round-trip time to the Relay on heartbeats: `latency <ms>`. Relay closes with 1008 on invalid signature.
 
 export const RELAY_CHALLENGE = "challenge ";
 export const RELAY_PROOF = "proof ";
@@ -98,11 +98,12 @@ export const RELAY_LATENCY = "latency ";
 export const MAX_RELAY_LATENCY_MS = 60_000;
 
 /** Challenge signature payload: ECDSA P-256, SHA-256, P1363. Binds the environment and Relay-issued nonce so signatures cannot be reused across environments or replayed. */
-export function companionChallengeMessage(environmentId: string, nonce: string): string {
+// Keep the v1 proof domain byte-for-byte for existing daemons and self-hosted Relay.
+export function hostDaemonChallengeMessage(environmentId: string, nonce: string): string {
   return `Sigo relay v1 companion\0${environmentId}\0${nonce}`;
 }
 
-// ---- Environment-signed HTTP requests: when Companion calls a service directly without going through the Relay (e.g. push gateway), it signs the request with the environment private key. ----
+// ---- Environment-signed HTTP requests: when Host daemon calls a service directly without going through the Relay (e.g. push gateway), it signs the request with the environment private key. ----
 // `Authorization: Sigo-Environment <ms timestamp>.<signature>`; signature covers method, path (including environment id), timestamp, and body digest.
 // The service verifies using the public key registered in EnvironmentLink and rejects timestamps outside the allowed window.
 
@@ -129,7 +130,7 @@ export function isAccountToken(value: unknown): value is string {
   );
 }
 
-// ---- Environments under an account (EnvironmentLink): Companion registers using an account session; Web lists them by account. ----
+// ---- Environments under an account (EnvironmentLink): Host daemon registers using an account session; Web lists them by account. ----
 
 export const ACCOUNT_ENVIRONMENTS_PATH = "/v1/account/environments";
 export const MAX_ENVIRONMENT_NAME = 64;
@@ -256,7 +257,7 @@ export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
 
 /**
  * `GET ACCOUNT_ENVIRONMENTS_PATH`: the account's environment quota and linked environments (ordered by link time).
- * `online` indicates Companion is currently connected to the Relay; `latencyMs` is Companion-to-Relay round-trip time (null when offline);
+ * `online` indicates Host daemon is currently connected to the Relay; `latencyMs` is Host daemon-to-Relay round-trip time (null when offline);
  * `lastSeenAt` is the most recent time seen online on the Relay (null if never connected).
  * `publicKey` is the registered environment public key: devices use it to verify the environment signature in the end-to-end handshake (implicitly trusting the linked Service).
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
@@ -293,7 +294,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
 export type AccountEnvironments = z.infer<typeof accountEnvironmentsSchema>;
 
 /**
- * Local environment status check to see if it is still linked to its account (`sigo status`, Companion startup).
+ * Local environment status check to see if it is still linked to its account (`sigo status`, Host daemon startup).
  * Returns `linked: false` after account deletion or unlinking, and the environment reports that the account link was removed.
  * Only answers whether the caller-known environment and account remain paired without revealing ownership; unauthenticated, since an unlinked environment can no longer prove identity.
  */

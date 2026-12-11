@@ -188,7 +188,7 @@ export const filesDirEntrySchema: z.ZodType<FilesDirEntry> = z.strictObject({
   ignored: z.boolean().optional(),
 });
 
-// Upstream (client -> Companion) request frame headers.
+// Upstream (client -> Host daemon) request frame headers.
 export type FilesRootOpenRequest = {
   readonly id: number;
   readonly op: "root.open";
@@ -337,7 +337,7 @@ export const filesRequestHeaderSchema: z.ZodType<FilesRequestHeader> = z.discrim
   }),
 ]);
 
-// Downstream (Companion -> client) response frame headers.
+// Downstream (Host daemon -> client) response frame headers.
 export type FilesHelloResponse = {
   readonly id: 0;
   readonly op: "hello";

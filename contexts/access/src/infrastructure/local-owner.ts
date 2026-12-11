@@ -13,11 +13,11 @@ import { join } from "node:path";
 import { z } from "zod";
 
 // Local owner (ADR-0014): whoever can read the local credential in the state directory is the owner
-// of this Computer. Companion generates a fresh credential on each startup and writes it to a 0600
+// of this Computer. Host daemon generates a fresh credential on each startup and writes it to a 0600
 // file; `sigo start` / `sigo open` (and other local processes) read it to sign one-time tokens, and
 // browsers on the local page exchange the token for an HttpOnly, SameSite=Strict cookie. Session
 // values are signed by the current credential and become invalid when it rotates on restart; the
-// dev entrypoint (`pnpm dev`, SIGO-161) reuses the same credential across Companion auto-restarts so
+// dev entrypoint (`pnpm dev`, SIGO-161) reuses the same credential across Host daemon auto-restarts so
 // already-open pages do not need to re-exchange.
 
 /** Local credential filename (`$SIGO_STATE_DIR/local-credential.json`, mode 0600). */
@@ -26,7 +26,7 @@ export const LOCAL_CREDENTIAL_FILE = "local-credential.json";
 /** Lifetime of a one-time token. */
 export const LOCAL_TOKEN_TTL_MS: number = 5 * 60_000;
 
-/** Max-Age for the Local owner cookie; credentials rotate on Companion restarts, so sessions usually expire earlier. */
+/** Max-Age for the Local owner cookie; credentials rotate on Host daemon restarts, so sessions usually expire earlier. */
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
 const base64url = /^[A-Za-z0-9_-]+$/;
@@ -46,7 +46,7 @@ export interface LocalCredential {
 }
 
 /**
- * Read the local credential; returns undefined if the file is missing or invalid (Companion is not
+ * Read the local credential; returns undefined if the file is missing or invalid (Host daemon is not
  * running or has not finished writing it). Readable only by users who can access the state directory
  * (0600 file in a 0700 directory).
  */
@@ -55,7 +55,7 @@ export function readLocalCredential(stateDirectory: string): LocalCredential | u
   try {
     text = readFileSync(join(stateDirectory, LOCAL_CREDENTIAL_FILE), "utf8");
   } catch {
-    // Missing or unreadable: treat as Companion not running.
+    // Missing or unreadable: treat as Host daemon not running.
     return undefined;
   }
   let raw: unknown;
@@ -91,7 +91,7 @@ function sameMac(given: string, expected: string): boolean {
 
 /**
  * Sign a one-time token (`<expiresMs>.<nonce>.<HMAC>`) using the local credential. Any process able
- * to read the credential can sign one; Companion verifies the HMAC, expiry, and single-use semantics
+ * to read the credential can sign one; Host daemon verifies the HMAC, expiry, and single-use semantics
  * upon redemption.
  */
 export function issueLocalOwnerToken(
@@ -123,11 +123,11 @@ export function localOwnerCookieName(stateDirectory: string): string {
 }
 
 const tokenPattern = /^(\d{13})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
-/** Session value `<nonce>.<HMAC>`: signed by the current credential so Companion does not need to store individual sessions. */
+/** Session value `<nonce>.<HMAC>`: signed by the current credential so Host daemon does not need to store individual sessions. */
 const sessionPattern = /^([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
 
 /**
- * Local owner authentication inside the Companion process: holds the current credential, redeems
+ * Local owner authentication inside the Host daemon process: holds the current credential, redeems
  * one-time tokens, and issues and verifies resulting sessions. Generates a fresh credential on
  * construction (or accepts a reused secret from the dev entrypoint); `publish` writes it to the
  * state directory so other processes can sign tokens; `close` invalidates sessions and deletes the

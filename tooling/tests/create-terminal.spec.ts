@@ -1,6 +1,6 @@
 // Create terminal (ADR-0008, SIGO-111) against a real core: connect to an isolated core (temporary HOME/XDG, explicit HC_SOCKET),
 // verify the new terminal's cwd, process, labels, login shell PATH, and reclamation of the newly opened terminal if layout write fails.
-// Skipped when SIGO_TEST_HC is unset. Branch logic for placement, conflict replay, and worktree validation is in apps/companion/test/create-terminal*.test.ts.
+// Skipped when SIGO_TEST_HC is unset. Branch logic for placement, conflict replay, and worktree validation is in apps/host-daemon/test/create-terminal*.test.ts.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { coreTerminalLauncher } from "../../apps/companion/src/workbench.ts";
+import { coreTerminalLauncher } from "../../apps/host-daemon/src/workbench.ts";
 import { CoreSessions } from "../../contexts/environment/src/server.ts";
 import type { LayoutEdit, LayoutIntent } from "../../contexts/layout/src/contract.ts";
 import { layoutEditSchema, layoutIds } from "../../contexts/layout/src/contract.ts";

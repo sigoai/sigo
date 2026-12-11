@@ -25,9 +25,9 @@ it("keeps server, Worker and Desktop main builds free of client state runtimes",
     "apps/relay/dist/index.js",
     "apps/self-host/dist/index.js",
     "apps/turbo-cache/dist/index.js",
-    "apps/companion/dist/main.js",
+    "apps/host-daemon/dist/main.js",
     "apps/desktop/dist/main.js",
-    "apps/desktop/dist/companion-process.js",
+    "apps/desktop/dist/host-daemon-process.js",
     "apps/desktop/dist/preload.cjs",
   ].map((path) => resolve(path));
   for (const context of readdirSync("contexts")) {

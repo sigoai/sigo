@@ -187,7 +187,7 @@ export interface RelayStreamTunnel {
 export interface RelayStreamRequest {
   /** Registered stream route path (e.g. `/api/terminal/records`, `/api/files/channel`). */
   path: string;
-  /** Initial request body (e.g. JSON observe proof), passed by Companion into the local WebSocket handshake. */
+  /** Initial request body (e.g. JSON observe proof), passed by Host daemon into the local WebSocket handshake. */
   body: string;
   /** AccessSession for this computer, or null if not yet established. */
   session: string | null;
@@ -195,13 +195,13 @@ export interface RelayStreamRequest {
   maxMessageBytes?: number;
   /** Per-frame idle timeout in ms (defaults to `TUNNEL_IDLE_MS`). */
   idleTimeoutMs?: number;
-  /** Downstream framing mode matching the Companion route (defaults to `"raw"`). */
+  /** Downstream framing mode matching the Host daemon route (defaults to `"raw"`). */
   downstreamFraming?: StreamDownstreamFraming;
 }
 
 /**
  * Opens a bidirectional streaming tunnel over the Relay for any registered stream route.
- * A 200 response header means Companion connected to the local WebSocket channel; callers treat other statuses as failed to open.
+ * A 200 response header means Host daemon connected to the local WebSocket channel; callers treat other statuses as failed to open.
  */
 export async function openStreamThroughRelay(
   target: RelayTunnelTarget,

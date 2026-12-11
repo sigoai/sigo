@@ -6,7 +6,7 @@ import type { FromChannel } from "./channel-protocol.ts";
 
 // Per-mount control takeover and sizing in the data-channel worker (SIGO-291, ADR-0016 rev): take + RESIZE is sent as one record without waiting for a receipt,
 // and local display reflows immediately to the new size; inputs before epoch confirmation are queued and sent in order with the new epoch once confirmed.
-// Assertions only observe the mount's three external effects: upstream records sent to Companion, messages posted to main thread, and local engine grid.
+// Assertions only observe the mount's three external effects: upstream records sent to Host daemon, messages posted to main thread, and local engine grid.
 
 const other: ControlHolder = { kind: "device", name: "手机" };
 const REFERENCE = { environmentId: "env-1", coreId: "core-1", address: "t7" };
@@ -242,7 +242,7 @@ test("挂载结束时已发出未回执的输入结果未知（SIGO-260）：报
   expect(inputs()).toEqual(["1:ab"]);
 });
 
-test("Companion 回执写入结果未知（outcome_unknown）：报 unknown，不重新接管也不重发", () => {
+test("reports an unknown write outcome without taking control or resending", () => {
   const { mount, sent, posted, control, inputs } = setup();
   mount.size(80, 24);
   control("self", 1);
@@ -437,7 +437,7 @@ test("query answers across a handoff (SIGO-353): a rejected answer is dropped, n
   ]);
 });
 
-test("query answers and cell pixels wait for a revision-2 Companion (SIGO-353): an old Companion never sees records it would reject", () => {
+test("query answers and cell pixels wait for a revision-2 Host daemon (SIGO-353): an old Host daemon never sees records it would reject", () => {
   const { mount, sent, control, channel } = setup({ revision: undefined });
   mount.open();
   mount.setCell(18, 36);
@@ -445,13 +445,13 @@ test("query answers and cell pixels wait for a revision-2 Companion (SIGO-353): 
   mount.take(1, { cols: 80, rows: 24 });
   control("self", 1, { takeId: 1, take: "taken" });
   mount.answer(KITTY_OK);
-  // hello from a revision-1 Companion.
+  // hello from a revision-1 Host daemon.
   channel.revision = 1;
   mount.negotiated();
   mount.answer(KITTY_OK);
   expect(sent.filter((record) => record.kind === "cell" || record.kind === "reply")).toEqual([]);
 
-  // The same client on a revision-2 Companion: cell pixels go once per value and again for a fresh stream.
+  // The same client on a revision-2 Host daemon: cell pixels go once per value and again for a fresh stream.
   channel.revision = 2;
   mount.negotiated();
   mount.setCell(18, 36);
@@ -528,7 +528,7 @@ test("guarded input (SIGO-431): resolves accepted when held, aborts without reta
     { t: "guardedInput", mountId: 7, guardedId: 101, result: "accepted" },
   ]);
 
-  // Another device takes over right before Companion sees our next guarded input -> stale_epoch aborts WITHOUT retake or resend.
+  // Another device takes over right before Host daemon sees our next guarded input -> stale_epoch aborts WITHOUT retake or resend.
   mount.guardedInput(102, bytes("src/app.ts:10-12"));
   expect(inputs()).toEqual(["2:src/app.ts:4-8", "2:src/app.ts:10-12"]);
   receipt(2, "stale_epoch");
@@ -552,7 +552,7 @@ test("guarded input (SIGO-431): resolves accepted when held, aborts without reta
   });
 });
 
-test("an older Companion never receives a file upload record", () => {
+test("an older Host daemon never receives a file upload record", () => {
   const { mount, control, sent, posted } = setup({ revision: 3 });
   control("self", 5);
   mount.uploadFile({

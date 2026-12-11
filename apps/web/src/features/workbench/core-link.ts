@@ -2,11 +2,11 @@ import type { LocalCoreStatus } from "@sigo/environment/contract";
 import { createContext, use, useEffect, useState } from "react";
 
 // Connection state for workbench and terminal sources: classified across four scopes -- client-to-environment transport, local/remote core, machine target, and single pane (SIGO-262).
-// Local core reconnect backoff is maintained by Companion's LocalCoreManager and pushed via `/api/environment/stream`;
+// Local core reconnect backoff is maintained by Host daemon's LocalCoreManager and pushed via `/api/environment/stream`;
 // the client no longer runs an independent core backoff timer (the transitional core-reconnect.ts has been removed).
 
 export interface ReconnectSnapshot {
-  /** Core is lost and Companion is automatically reconnecting. */
+  /** Core is lost and Host daemon is automatically reconnecting. */
   lost: boolean;
   /** Number of automatic or manual retries since this disconnect. */
   retries: number;
@@ -43,9 +43,9 @@ export function useCoreLink(): CoreLink {
 }
 
 /**
- * Display Companion-pushed core auto-reconnect state and countdown (no longer runs a client-side core reconnect timer):
+ * Display Host daemon-pushed core auto-reconnect state and countdown (no longer runs a client-side core reconnect timer):
  * - When connected to `/api/environment/stream`, reads `coreStatus.attempt` / `coreStatus.nextRetryAt` directly;
- * - When Companion returns `503 core_unavailable` on startup, reads stream reconnect's `fallbackAttempt` / `fallbackNextRetryAt`;
+ * - When Host daemon returns `503 core_unavailable` on startup, reads stream reconnect's `fallbackAttempt` / `fallbackNextRetryAt`;
  * - Increments `recoveries` upon recovery to drive automatic reattachment of affected panes.
  */
 export function useCoreReconnect({

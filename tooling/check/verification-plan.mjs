@@ -16,7 +16,7 @@ const WEB_PROCESSES = [
   "@sigo/web",
   "@sigo/server",
   "@sigo/relay-worker",
-  "@sigo/companion",
+  "@sigo/host-daemon",
   "@sigo/self-host",
 ];
 
@@ -27,7 +27,7 @@ const DESIGN_INPUT =
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
-const CORE_INPUT = /^(?:apps\/(?:companion|relay)\/|apps\/web\/src\/features\/workbench\/)/;
+const CORE_INPUT = /^(?:apps\/(?:host-daemon|relay)\/|apps\/web\/src\/features\/workbench\/)/;
 const SEND_TO_TERMINAL = "apps/web/src/features/files/files-send-to-terminal.ts";
 const CORE_PACKAGES = [
   "@sigo/access",
@@ -46,9 +46,9 @@ const CORE_PACKAGES = [
 // Desktop embeds Web assets, so reverse workspace impact includes ordinary Web changes.
 const DESKTOP_INPUTS = [
   /^apps\/desktop\//,
-  /^apps\/companion\/(?:package\.json$|tsdown\.config\.)/,
-  /^apps\/companion\/src\/(?:api-context|daemon|http(?:-io)?|instance-lock|loopback|main|owner-(?:access|api)|web-assets|workbench)\./,
-  /^apps\/companion\/src\/(?:environment-stream|files-channel|stream-socket|terminal-data-[^/]+|terminal-image-[^/]+|terminal-records-socket|websocket-server)\./,
+  /^apps\/host-daemon\/(?:package\.json$|tsdown\.config\.)/,
+  /^apps\/host-daemon\/src\/(?:api-context|daemon|http(?:-io)?|instance-lock|loopback|main|owner-(?:access|api)|web-assets|workbench)\./,
+  /^apps\/host-daemon\/src\/(?:environment-stream|files-channel|stream-socket|terminal-data-[^/]+|terminal-image-[^/]+|terminal-records-socket|websocket-server)\./,
   /^apps\/web\/(?:package\.json$|vite\.config\.|src\/vite-env\.d\.ts$)/,
   /^apps\/web\/src\/features\/(?:desktop\/|(?:devices|settings)\/desktop-|settings\/clipboard-settings\.)/,
   /^apps\/web\/src\/features\/workbench\/(?:local-vt\/|(?:core-link|desktop-shortcuts|shortcuts|(?:user-|use-)?terminal-clipboard|use-terminal-(?:connection|keyboard-access))\.)/,

@@ -56,7 +56,7 @@ const SQLITE_BUSY = 5;
 const LINK_LOCK_WAIT_MS = 15_000;
 const LINK_LOCK_RETRY_MS = 25;
 
-/** Serialize remote link mutations and their local writes across CLI and Companion processes. */
+/** Serialize remote link mutations and their local writes across CLI and Host daemon processes. */
 export async function withAccountLinkMutation<T>(
   directory: string,
   signal: AbortSignal | undefined,

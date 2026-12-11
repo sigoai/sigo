@@ -9,8 +9,8 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 
 // SIGO-638: a Bot whose model is not Ready never gets a doomed turn (ADR-0057, decision 0122).
 // The header shows the readiness and a fix card sits in the composer position with Send disabled
-// for every readiness, `No model` included (Companion daemon tests cover the server refusing a
-// send that adds nothing), and New Bot shows the coding plan Companion picks automatically.
+// for every readiness, `No model` included (Host daemon tests cover the server refusing a
+// send that adds nothing), and New Bot shows the coding plan Host daemon picks automatically.
 
 const chatShot = (page: Page, model: string) =>
   recordDesignShot(page.locator('main[aria-label$=" session"]'), {
@@ -35,7 +35,7 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
     const root = mkdtempSync("/tmp/sigo-model-fix-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
-    // Companion's HOME is `root`; each login shell puts `fakeBin` on PATH, where the test
+    // Host daemon's HOME is `root`; each login shell puts `fakeBin` on PATH, where the test
     // installs and removes a stand-in Codex.
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
       writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);

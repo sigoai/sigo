@@ -42,13 +42,17 @@ import {
   createTerminalClipboard,
   terminalClipboardMode,
 } from "./clipboard-files.ts";
-import { CompanionClient, findServingCompanion, type OwnerSession } from "./companion-client.ts";
-import { CompanionEnvironment } from "./companion-environment.ts";
-import { CompanionHost } from "./companion-host.ts";
 import { parseWorkspaceJoinDeepLink, workspaceJoinWorkbenchUrl } from "./deep-links.ts";
 import { watchPresence } from "./desktop-presence.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
 import { externalLinkTarget } from "./external-links.ts";
+import {
+  HostDaemonClient,
+  findServingHostDaemon,
+  type OwnerSession,
+} from "./host-daemon-client.ts";
+import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
+import { HostDaemonManager } from "./host-daemon-manager.ts";
 import { openLocalFileInEditor, revealLocalFileInFolder } from "./local-file-actions.ts";
 import { launchedAtLogin, LoginItem } from "./login-item.ts";
 import { officialService } from "./official-service.ts";
@@ -89,8 +93,8 @@ const accountChannels = {
   cancelAddDeviceLogin: "account-cancel-add-device-login",
   changed: "account-changed",
 } as const;
-/** Companion lifecycle event (Host capability): pushed to the window when serving state changes so it reconnects terminal streams and re-reports focus. */
-const companionChangedChannel = "companion-changed";
+/** Host daemon lifecycle event (Host capability): pushed to the window when serving state changes so it reconnects terminal streams and re-reports focus. */
+const hostDaemonChangedChannel = "host-daemon-changed";
 const loginItemChannels = {
   state: "login-item-state",
   set: "login-item-set",
@@ -144,7 +148,7 @@ if (dev) {
 }
 
 // Agent mode (`pnpm dev:desktop --agent`, SIGO-538): unpackaged only. SIGO_TOKEN is read once into main-process memory and
-// removed from the environment so the Companion utility process and any other child never inherit it.
+// removed from the environment so the Host daemon utility process and any other child never inherit it.
 const agentLaunch = readAgentLaunch(process.argv, process.env, app.isPackaged);
 delete process.env["SIGO_TOKEN"];
 if (agentLaunch && !agentLaunch.ok) {
@@ -231,14 +235,14 @@ async function start() {
   const agentAccount = agent && (await agentSignIn(agent));
   if (agent && !agentAccount) return;
   const stateDirectory = process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
-  const companionRestartDelayMs = testRestartDelay("SIGO_TEST_COMPANION_RESTART_MS");
+  const hostDaemonRestartDelayMs = testRestartDelay("SIGO_TEST_HOST_DAEMON_RESTART_MS");
 
   // Current workbench window; declared early because host state callbacks may fire synchronously before a window opens.
   let window:
     | {
         view: BrowserWindow;
         lifetime: AbortController;
-        companion: OwnerSession;
+        hostDaemon: OwnerSession;
         terminalClipboard: ReturnType<typeof createTerminalClipboard>;
         screenshotRequests: Map<string, AbortController>;
       }
@@ -246,47 +250,47 @@ async function start() {
   // Tray is created once Account is ready; earlier state changes are picked up by its initial refresh.
   let tray: SigoTray | undefined;
   let trayRevision = 0;
-  // Tray status depends on both CompanionHost state and Account state; Account state is async, so apply only the latest refresh.
+  // Tray status depends on both HostDaemonManager state and Account state; Account state is async, so apply only the latest refresh.
   async function refreshTray() {
     if (!tray) return;
     const revision = ++trayRevision;
     try {
-      const status = trayStatus(companion.state, await account.state());
+      const status = trayStatus(hostDaemon.state, await account.state());
       if (revision === trayRevision) tray.show(status);
     } catch (error: unknown) {
       console.error(error);
     }
   }
-  // Structured diagnostic log for the desktop main process: records Companion exits and restart recoveries, merged with Companion logs via IPC.
+  // Structured diagnostic log for the desktop main process: records Host daemon exits and restart recoveries, merged with Host daemon logs via IPC.
   const processLog = new DesktopProcessLog();
 
-  // Companion stays resident in a utility process: remains online after closing the window, and is gracefully stopped when quitting the app.
-  const companion = new CompanionHost(
-    fileURLToPath(new URL("./companion-process.js", import.meta.url)),
+  // Host daemon stays resident in a utility process: remains online after closing the window, and is gracefully stopped when quitting the app.
+  const hostDaemon = new HostDaemonManager(
+    fileURLToPath(new URL("./host-daemon-process.js", import.meta.url)),
     {
       onStateChange: () => {
-        window?.view.webContents.send(companionChangedChannel, companion.serving);
+        window?.view.webContents.send(hostDaemonChangedChannel, hostDaemon.serving);
         void refreshTray();
-        // After Companion restarts or changes host, it forgets Desktop's away state: re-report the latest one (the window re-reports focus itself).
-        if (companion.serving && presence) reportPresence(presence);
+        // After Host daemon restarts or changes host, it forgets Desktop's away state: re-report the latest one (the window re-reports focus itself).
+        if (hostDaemon.serving && presence) reportPresence(presence);
       },
-      onDiagnostic: (event) => processLog.recordCompanion(event),
-      // CLI Companion already running: verify via local credentials in the state directory and connect directly without spawning a competing child process.
-      probe: (signal) => findServingCompanion(stateDirectory, signal),
-      ...(companionRestartDelayMs !== undefined && { restartDelayMs: companionRestartDelayMs }),
+      onDiagnostic: (event) => processLog.recordHostDaemon(event),
+      // CLI Host daemon already running: verify via local credentials in the state directory and connect directly without spawning a competing child process.
+      probe: (signal) => findServingHostDaemon(stateDirectory, signal),
+      ...(hostDaemonRestartDelayMs !== undefined && { restartDelayMs: hostDaemonRestartDelayMs }),
     },
   );
-  // One Environment service per computer (ADR-0014): the workbench window and main process are both Local owner clients of Companion, and the main process holds no Environment state.
-  // When a CLI Companion is already serving the same state directory, Desktop still connects to it via local credentials (external).
-  const companionClient = new CompanionClient({
+  // One Environment service per computer (ADR-0014): the workbench window and main process are both Local owner clients of Host daemon, and the main process holds no Environment state.
+  // When a CLI Host daemon is already serving the same state directory, Desktop still connects to it via local credentials (external).
+  const hostDaemonClient = new HostDaemonClient({
     stateDirectory,
-    // In dev mode, `pnpm dev` runs Companion on this state directory: connect directly without waiting for host state.
-    whenServing: (signal) => (dev ? Promise.resolve() : companion.whenServing(signal)),
+    // In dev mode, `pnpm dev` runs Host daemon on this state directory: connect directly without waiting for host state.
+    whenServing: (signal) => (dev ? Promise.resolve() : hostDaemon.whenServing(signal)),
   });
   /** Session for the main process's own requests (computer away state, clearing focus on window close, Environment id, Account linking). */
-  const hostSession = companionClient.session();
-  // Query Companion for Environment id and Account linking: the main process never reads or writes the Environment state directory directly (ADR-0014).
-  const environment = new CompanionEnvironment(hostSession);
+  const hostSession = hostDaemonClient.session();
+  // Query Host daemon for Environment id and Account linking: the main process never reads or writes the Environment state directory directly (ADR-0014).
+  const environment = new HostDaemonEnvironment(hostSession);
   async function hostRequest(path: string, json: unknown) {
     const response = await hostSession.fetch({
       method: "POST",
@@ -297,30 +301,30 @@ async function start() {
     });
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error(`Companion ${path} ${response.status}`);
+      throw new Error(`Host daemon ${path} ${response.status}`);
     }
     const body: unknown = await response.json();
     return body;
   }
-  /** Latest computer away state (from powerMonitor); re-reported after Companion restarts. */
+  /** Latest computer away state (from powerMonitor); re-reported after Host daemon restarts. */
   let presence: HandoffPresence | undefined;
   function reportPresence(report: HandoffPresence) {
     presence = report;
     hostRequest("/api/handoff/presence", report).catch((error: unknown) => console.error(error));
   }
-  /** Notify Companion of system suspend/resume so it pauses heartbeats and re-verifies the local core session immediately on wake (SIGO-257). */
+  /** Notify Host daemon of system suspend/resume so it pauses heartbeats and re-verifies the local core session immediately on wake (SIGO-257). */
   function reportCorePower(event: CorePowerEventKind, at: number) {
     hostRequest(CORE_POWER_PATH, { event, at }).catch((error: unknown) => console.error(error));
   }
-  // Do not host a second Companion in dev mode: it would race for the state directory with the dev runner's Companion (e.g. during dev Companion restarts).
-  if (!dev) void companion.launch();
+  // Do not host a second Host daemon in dev mode: it would race for the state directory with the dev runner's Host daemon (e.g. during dev Host daemon restarts).
+  if (!dev) void hostDaemon.launch();
   // Declared early so QuitGuard can apply a verified downloaded update silently on normal exit.
   let updates: DesktopUpdates | undefined;
-  // Unified quit paths (tray, app menu, Dock, Cmd+Q): confirm while online, stop Companion, and
+  // Unified quit paths (tray, app menu, Dock, Cmd+Q): confirm while online, stop Host daemon, and
   // silently apply a downloaded update on normal (non-shutdown) exit.
   const quitGuard = new QuitGuard({
     needsConfirmation: () => tray?.status.kind === "online",
-    beforeExit: () => companion.stop(),
+    beforeExit: () => hostDaemon.stop(),
     beforeNormalQuit: () => updates?.applyDownloadedUpdateOnQuit() ?? false,
   });
 
@@ -373,8 +377,8 @@ async function start() {
     void account.handleDeepLink(url);
   };
   for (const url of deepLinks.splice(0)) deliverDeepLink(url);
-  // The SPA shell includes the local environment marker (same format as Companion's hosted local page): the local Environment id is provided via the page, not a Host API.
-  // The id is fetched from Companion when first serving a page (waiting until Companion is serving), then remains constant.
+  // The SPA shell includes the local environment marker (same format as Host daemon's hosted local page): the local Environment id is provided via the page, not a Host API.
+  // The id is fetched from Host daemon when first serving a page (waiting until Host daemon is serving), then remains constant.
   function workbenchAssets() {
     if (assets) return assets;
     const built: Promise<WorkbenchAssets> = Promise.all([
@@ -417,16 +421,16 @@ async function start() {
   desktopSession.setPermissionCheckHandler((_contents, permission, origin) =>
     grantsWorkbenchPermission(permission, origin, isWorkbench),
   );
-  // Terminal data channel (ADR-0028, SIGO-289): directly to Companion via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
+  // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
   // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
   const records = new TerminalRecords({
-    openHosted: (port, cookie) => companion.openRecords(port, cookie),
-    openHostedFiles: (port, cookie) => companion.openFiles(port, cookie),
-    openHostedConversations: (port, cookie) => companion.openConversations(port, cookie),
+    openHosted: (port, cookie) => hostDaemon.openRecords(port, cookie),
+    openHostedFiles: (port, cookie) => hostDaemon.openFiles(port, cookie),
+    openHostedConversations: (port, cookie) => hostDaemon.openConversations(port, cookie),
     window: () =>
       window && {
         contents: window.view.webContents,
-        owner: window.companion,
+        owner: window.hostDaemon,
         lifetime: window.lifetime.signal,
       },
     relay: discoveredRelay,
@@ -446,12 +450,12 @@ async function start() {
       try {
         return await (await workbenchAssets()).serve(url.pathname);
       } catch (error: unknown) {
-        // Companion stayed unavailable: local Environment cannot be identified, so let the page reload and retry later.
+        // Host daemon stayed unavailable: local Environment cannot be identified, so let the page reload and retry later.
         console.error(error);
         return refuse(503);
       }
     }
-    // Local APIs are forwarded to Companion (ADR-0011, ADR-0014); other Environments are opened by the renderer via Relay.
+    // Local APIs are forwarded to Host daemon (ADR-0011, ADR-0014); other Environments are opened by the renderer via Relay.
     return serveWorkbenchApi(request, current);
   });
 
@@ -534,7 +538,7 @@ async function start() {
     if (!window) return;
     void records.connect({
       contents: window.view.webContents,
-      owner: window.companion,
+      owner: window.hostDaemon,
       lifetime: window.lifetime.signal,
     });
   });
@@ -548,7 +552,7 @@ async function start() {
     if (!window) return;
     void records.connectFiles({
       contents: window.view.webContents,
-      owner: window.companion,
+      owner: window.hostDaemon,
       lifetime: window.lifetime.signal,
     });
   });
@@ -562,7 +566,7 @@ async function start() {
     if (!window) return;
     void records.connectConversations({
       contents: window.view.webContents,
-      owner: window.companion,
+      owner: window.hostDaemon,
       lifetime: window.lifetime.signal,
     });
   });
@@ -665,7 +669,7 @@ async function start() {
     if (!parsed.success) return undefined;
     return account.cloudRequest(parsed.data);
   });
-  // One-time login handoff credential for "Add phone": the Account session stays in the main process (Host capability), while tickets are requested from Companion via API by the window.
+  // One-time login handoff credential for "Add phone": the Account session stays in the main process (Host capability), while tickets are requested from Host daemon via API by the window.
   // Returns undefined when signed out or when this Environment is not linked to an Account.
   ipcMain.handle(accountChannels.issueAddDeviceLogin, async (event) => {
     assertWorkbench(event);
@@ -686,7 +690,7 @@ async function start() {
   });
 
   // Handoff: the window reports the last focused Terminal via API; computer away state comes from powerMonitor and is reported by the main process via API.
-  // watchPresence reports once at startup using the actual idle/locked state, then only on transitions. Companion uses this to distinguish "Desktop present" from
+  // watchPresence reports once at startup using the actual idle/locked state, then only on transitions. Host daemon uses this to distinguish "Desktop present" from
   // "CLI host / unattended" and decide whether to push Done notifications (only notify when away from computer).
   const stopPresence = watchPresence(reportPresence, reportCorePower);
 
@@ -720,7 +724,7 @@ async function start() {
       allowedPrefix = isLoopback ? "/preview/" : target.pathname.replace(/\/redeem$/, "/");
     } else {
       const credential = readLocalCredential(stateDirectory);
-      if (!credential) throw new Error("Companion unavailable for Live Preview.");
+      if (!credential) throw new Error("This computer is unavailable for Live Preview.");
       allowedOrigin = credential.origin.origin;
       allowedPrefix = "/preview/";
       redeemUrl = `${allowedOrigin}/preview/redeem?grant=${encodeURIComponent(parsed.grantToken)}`;
@@ -750,7 +754,7 @@ async function start() {
       }
       const matchesAllowed =
         parsedNav.origin === allowedOrigin && parsedNav.pathname.startsWith(allowedPrefix);
-      // Companion's main loopback origin redirects `/preview/redeem` to its dedicated isolated loopback preview origin.
+      // Host daemon's main loopback origin redirects `/preview/redeem` to its dedicated isolated loopback preview origin.
       const matchesIsolatedLoopback =
         allowedPrefix === "/preview/" &&
         parsedNav.protocol === "http:" &&
@@ -791,7 +795,7 @@ async function start() {
       try {
         return await quitGuard.quitForUpdate(install);
       } catch (error: unknown) {
-        if (!dev) void companion.resume().catch((error: unknown) => console.error(error));
+        if (!dev) void hostDaemon.resume().catch((error: unknown) => console.error(error));
         if (!window) showWindow();
         throw error;
       }
@@ -902,7 +906,7 @@ async function start() {
     window = {
       view,
       lifetime,
-      companion: companionClient.session(),
+      hostDaemon: hostDaemonClient.session(),
       terminalClipboard,
       screenshotRequests: new Map(),
     };
@@ -962,7 +966,7 @@ async function start() {
     const link = findDeepLink(argv);
     if (link) receiveDeepLink(link);
   });
-  // Closing all windows does not quit: Companion stays online. Users on all platforms can reopen the window or quit from the tray (macOS menu bar), and macOS users can also reopen from the Dock.
+  // Closing all windows does not quit: Host daemon stays online. Users on all platforms can reopen the window or quit from the tray (macOS menu bar), and macOS users can also reopen from the Dock.
   app.on("window-all-closed", () => undefined);
   // Account state may take a moment from the Account service; initialize the tray as restarting, then refresh immediately with the actual status.
   tray = new SigoTray(
@@ -980,7 +984,7 @@ async function start() {
     powerMonitor.off("resume", onPowerResume);
     quitGuard.dispose();
   });
-  // Do not open a window on login launch: only Companion runs in the background; open the workbench later from the Dock or tray.
+  // Do not open a window on login launch: only Host daemon runs in the background; open the workbench later from the Dock or tray.
   if (pendingJoinUrl) {
     openWindow(pendingJoinUrl);
     pendingJoinUrl = undefined;

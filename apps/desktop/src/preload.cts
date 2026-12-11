@@ -3,7 +3,7 @@ const electron: typeof import("electron") = require("electron");
 
 // Host API (ADR-0014): exposes only native shell capabilities and the desktop Account session kept
 // in the main process. Environment capabilities (local Environment id, Terminals, devices, core
-// selection, etc.) are served by Companion via same-origin `/api`, never here. Values passed by the
+// selection, etc.) are served by Host daemon via same-origin `/api`, never here. Values passed by the
 // main process via additionalArguments are still validated as untrusted input in the renderer.
 function readArgument(prefix: string) {
   return process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length);
@@ -122,13 +122,13 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     cancel: (token: string): Promise<void> =>
       electron.ipcRenderer.invoke("account-cancel-add-device-login", token),
   },
-  // Companion lifecycle (host-managed): pushes `serving` when availability changes; detailed state is fetched via local `/api/companion`.
-  onCompanionChange: (listener: (serving: unknown) => void): (() => void) => {
+  // Host daemon lifecycle (host-managed): pushes `serving` when availability changes; detailed state is fetched via local `/api/companion`.
+  onHostDaemonChange: (listener: (serving: unknown) => void): (() => void) => {
     const notify = (_event: unknown, serving: unknown) => listener(serving);
-    electron.ipcRenderer.on("companion-changed", notify);
-    return () => electron.ipcRenderer.off("companion-changed", notify);
+    electron.ipcRenderer.on("host-daemon-changed", notify);
+    return () => electron.ipcRenderer.off("host-daemon-changed", notify);
   },
-  // Sanitized diagnostic logs for Companion and terminal Host child processes (merged with `/api/core/log` in the connection log dialog).
+  // Sanitized diagnostic logs for Host daemon and terminal Host child processes (merged with `/api/core/log` in the connection log dialog).
   processLog: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-process-log"),
   // Launch-at-login toggle: main process reads and writes OS login items.
   loginItem: {
@@ -161,7 +161,7 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
       return () => electron.ipcRenderer.off("desktop-updates-changed", notify);
     },
   },
-  // Authenticated Live Preview: opens a separate isolated BrowserWindow redeeming a one-time Companion grant (Decision 0050).
+  // Authenticated Live Preview: opens a separate isolated BrowserWindow redeeming a one-time Host daemon grant (Decision 0050).
   livePreview: {
     open: (input: { title: string; grantToken: string; redeemUrl?: string }): Promise<void> =>
       electron.ipcRenderer.invoke("desktop-open-live-preview", input),

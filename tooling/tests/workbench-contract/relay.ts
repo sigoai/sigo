@@ -3,7 +3,7 @@ import { startLinkedEnvironment } from "../linked-environment.ts";
 import { trustedDeviceClient, type WorkbenchTransport } from "./harness.ts";
 
 // Relay tunnel: real `sigo start` attached to an Account on the local Worker (Account + Relay); the device requests the Account to sign a grant and connects over the E2E encrypted tunnel,
-// taking the same path as hosted Web and mobile. The tunnel forwards requests as POSTs into Companion's loopback listener.
+// taking the same path as hosted Web and mobile. The tunnel forwards requests as POSTs into Host daemon's loopback listener.
 
 export const relayDevice: WorkbenchTransport = {
   name: "中继",

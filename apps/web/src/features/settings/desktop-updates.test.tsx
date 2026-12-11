@@ -83,7 +83,7 @@ function makeUpdatesBridge(initial: DesktopUpdateSnapshot) {
 describe("DesktopUpdatesSection", () => {
   test("is not rendered by DesktopGeneral in browser shells without a desktop host", async () => {
     renderWithHost(<DesktopGeneral />);
-    expect(await screen.findByRole("region", { name: "Companion" })).toBeVisible();
+    expect(await screen.findByRole("region", { name: "This computer" })).toBeVisible();
     expect(screen.queryByRole("region", { name: "Updates" })).toBeNull();
   });
 

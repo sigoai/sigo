@@ -25,7 +25,7 @@ export interface BotTurnFailureInput {
 }
 
 /**
- * Plain-words description of a failed Bot turn. Companion fills it from the coding plan
+ * Plain-words description of a failed Bot turn. Host daemon fills it from the coding plan
  * subprocess report (exit code, stderr tail, deadline) so the `Error` card states the cause.
  */
 export interface BotTurnFailureDescription {
@@ -91,7 +91,7 @@ export function engineFailureReason(reason: string): BotTurnFailureReason {
   return reason === "interrupted" ? "interrupted" : "model_error";
 }
 
-/** Fallback description when Companion supplied none (for example a provider error text). */
+/** Fallback description when Host daemon supplied none (for example a provider error text). */
 export function defaultTurnFailureDescription(
   input: BotTurnFailureInput,
 ): BotTurnFailureDescription {
@@ -127,7 +127,7 @@ export function modelFailureCardPayload(input: {
 }
 
 /**
- * `Error` card payload for a Routine turn cut off by a Companion or computer restart. There is no
+ * `Error` card payload for a Routine turn cut off by a Host daemon or computer restart. There is no
  * Retry: a Routine prompt is not stored, so the Routine runs again on its next trigger.
  */
 export function interruptedRoutineTurnCardPayload(input: {
@@ -146,7 +146,7 @@ export function interruptedRoutineTurnCardPayload(input: {
   };
 }
 
-/** `Error` card payload for a turn cut off by a Companion or computer restart (decision 0122). */
+/** `Error` card payload for a turn cut off by a Host daemon or computer restart (decision 0122). */
 export function interruptedTurnCardPayload(input: {
   readonly turnId: string;
   readonly botName: string;

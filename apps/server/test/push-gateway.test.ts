@@ -1,4 +1,4 @@
-// Push gateway local service fixture: the gateway inside a real Worker (Miniflare + committed migrations) forwards Companion's sealed deliveries
+// Push gateway local service fixture: the gateway inside a real Worker (Miniflare + committed migrations) forwards Host daemon's sealed deliveries
 // to a fake Expo; another Notifications instance pointing directly at Expo uses the same projection, and payloads reaching Expo on both paths are compared field by field.
 import { createDecipheriv, randomBytes, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
@@ -261,7 +261,7 @@ function sealedMessage() {
   };
 }
 
-/** Environment-signed gateway requests (calling the gateway directly outside Companion to verify gateway rejections). */
+/** Environment-signed gateway requests (calling the gateway directly outside Host daemon to verify gateway rejections). */
 async function signedRequest(
   service: TestService,
   environment: TestEnvironment,

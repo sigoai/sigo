@@ -14,8 +14,8 @@ import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./r
 // "My computers" (route `/`): WebEnvironments design board. The list is prefetched by the route loader,
 // falling back to route loading/error states when unavailable; it refreshes every 10 seconds and keeps
 // the previous list if a background refresh fails. Online status, latency, and last-seen time come from
-// the Relay: Companion comes online after connecting to EnvironmentRelay with the environment key, and
-// latency is the round-trip time from Companion to the Relay. Online computers show "Open ->", which
+// the Relay: Host daemon comes online after connecting to EnvironmentRelay with the environment key, and
+// latency is the round-trip time from Host daemon to the Relay. Online computers show "Open ->", which
 // issues a Service-signed grant and opens their terminals over E2E encryption. Offline computers offer "Remove" behind a
 // confirm dialog (decision 0103).
 

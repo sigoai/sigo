@@ -45,7 +45,7 @@ test("可见的终端不受名额限制；卸下后不再计入", () => {
   expect([...tiers.visibility(2, false)]).toEqual([[2, "background"]]);
 });
 
-test("引擎的回滚上限与 Companion 重放的档位行数一致", () => {
+test("renderer scrollback limits match the Host daemon replay tiers", () => {
   expect({ recent: RECENT_SCROLLBACK_LINES, background: BACKGROUND_SCROLLBACK_LINES }).toEqual(
     TERMINAL_HISTORY_LINES,
   );

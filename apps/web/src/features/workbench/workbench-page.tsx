@@ -46,9 +46,9 @@ import {
   DesktopRequiredUpdateBanner,
   useRequiredDesktopUpdate,
 } from "../desktop/desktop-update-prompts.tsx";
-import { useCompanionPresence } from "../desktop/use-companion-restarts.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopEnvironments } from "../desktop/use-desktop.ts";
+import { useHostDaemonPresence } from "../desktop/use-host-daemon-restarts.ts";
 import { ApprovalRequests, WaitingForApproval } from "../devices/approval-views.tsx";
 import { useDeviceNoticeCount } from "../devices/desktop-devices.tsx";
 import { NewDeviceNotices } from "../devices/device-views.tsx";
@@ -245,11 +245,11 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   // Environment query retains prior data when the computer is unreachable (disconnect or local core lost), so "had directory" matches what the main area shows.
   const data = environment.data;
   const directory = data?.kind === "directory" ? data.directory : undefined;
-  const companionPresence = useCompanionPresence();
+  const hostDaemonPresence = useHostDaemonPresence();
   const frameScopes = resolveConnectionScopes({
     local,
     desktop,
-    companionServing: companionPresence.serving,
+    hostDaemonServing: hostDaemonPresence.serving,
     transportScope: environment.transportScope,
     coreUnavailable: environment.coreUnavailable,
     directory,
@@ -838,13 +838,13 @@ function ComputerMain({
     if (routed && bot.page && !selection.navigating) selection.clear();
   }, [routed, bot.page, bot.botId, selection]);
   // Retain the last directory and keep the scene mounted throughout an interruption.
-  const companionPresence = useCompanionPresence();
+  const hostDaemonPresence = useHostDaemonPresence();
   const existingDirectory =
     environment.data?.kind === "directory" ? environment.data.directory : undefined;
   const scopes = resolveConnectionScopes({
     local,
     desktop,
-    companionServing: companionPresence.serving,
+    hostDaemonServing: hostDaemonPresence.serving,
     transportScope: environment.transportScope,
     coreUnavailable: environment.coreUnavailable,
     directory: existingDirectory,
@@ -907,10 +907,10 @@ function ComputerMain({
     fallbackNextRetryAt: environment.nextRetryAt,
     onRetry: environment.refetch,
   });
-  // Terminal data channels run through Companion (ADR-0028): when Companion restarts, local panes (desktop and local browser) increment recoveries to reattach.
+  // Terminal data channels run through Host daemon (ADR-0028): when Host daemon restarts, local panes (desktop and local browser) increment recoveries to reattach.
   // A remote computer's dropped transport is not counted: its data channels remount themselves and keep the old screen meanwhile,
   // whereas rotating the Pane key would throw that screen away (SIGO-354).
-  const recoveries = reconnect.snapshot.recoveries + (localCore ? companionPresence.restarts : 0);
+  const recoveries = reconnect.snapshot.recoveries + (localCore ? hostDaemonPresence.restarts : 0);
   const isTrusted = result?.kind === "directory" || result?.kind === "devices";
   const refusal = authorize.isError ? remoteRefusal(authorize.error) : undefined;
 

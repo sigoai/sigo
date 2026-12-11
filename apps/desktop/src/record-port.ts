@@ -1,15 +1,15 @@
 import { recordPortUpstreamSchema, type ChannelEndReason } from "@sigo/terminals/contract";
 
-// Data channel port on the managed Companion side (ADR-0028, SIGO-289): the main process gives
-// one end of a MessagePort to managed Companion and the other via preload to the page's data
+// Data channel port on the managed Host daemon side (ADR-0028, SIGO-289): the main process gives
+// one end of a MessagePort to managed Host daemon and the other via preload to the page's data
 // channel worker; terminal bytes travel only between these two ends without passing through the
 // main process. Adapts Electron's MessagePortMain into a data channel `RecordTransport`. Since the
 // port exposes no send buffer size, pending bytes are computed as (sent - client acked), matching
 // WebSocket backpressure semantics. Electron-free; unit tests use a stub port.
 
 /**
- * Transport expected by the data channel (structurally identical to Companion's `RecordTransport`;
- * the desktop main process does not depend on the Companion package except in `companion-process.ts`,
+ * Transport expected by the data channel (structurally identical to Host daemon's `RecordTransport`;
+ * the desktop main process does not depend on the Host daemon package except in `host-daemon-process.ts`,
  * which wires the two together).
  */
 export interface RecordTransport {
@@ -21,7 +21,7 @@ export interface RecordTransport {
   close(reason: ChannelEndReason): void;
 }
 
-/** Open data channel (structurally identical to Companion's `OpenChannel`). */
+/** Open data channel (structurally identical to Host daemon's `OpenChannel`). */
 export interface OpenChannel {
   receive(bytes: Uint8Array): void;
   close(): void;
@@ -38,7 +38,7 @@ export interface RecordPortEnd {
 
 /**
  * Open a data channel on the port: if `open` returns undefined (not a Local owner session or
- * Companion is stopping), close the port and return false. Thereafter closing either side closes
+ * Host daemon is stopping), close the port and return false. Thereafter closing either side closes
  * the other: client closes port -> data channel ends; data channel closes (after sending `end`) ->
  * port closes. Malformed messages or acks exceeding sent bytes are treated as protocol errors: end
  * the channel, close the port, and ignore subsequent messages.

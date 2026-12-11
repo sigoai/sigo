@@ -17,7 +17,7 @@ const directViewer = fileURLToPath(new URL("./direct-viewer.py", import.meta.url
 const hc = process.env.SIGO_TEST_HC;
 
 // Desktop terminals use the data channel (ADR-0028, SIGO-289): frames replay in local VT, while keys, paste, and resize
-// go directly through Companion's port.
+// go directly through Host daemon's port.
 // Probe keys, grid, and pid assertions remain unchanged.
 // Write the title as a literal: design-board manifest case registration (`design:check`) looks it up by exact title text.
 test("desktop discovers local core offline, edits layout and terminal, and restores same program after reopen @desktop", async () => {
@@ -95,7 +95,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         "deviceName",
         "titleBar",
         "shortcuts",
-        // Terminal data channel (ADR-0028, SIGO-289): needs a direct port or loopback address to Companion; data bypasses the main process.
+        // Terminal data channel (ADR-0028, SIGO-289): needs a direct port or loopback address to Host daemon; data bypasses the main process.
         "terminalRecords",
         // Files channel and local-only OS file actions (ADR-0038, decision 0081, SIGO-431).
         "filesChannel",
@@ -115,7 +115,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         "relay",
         "cloud",
         "addDeviceLogin",
-        "onCompanionChange",
+        "onHostDaemonChange",
         "processLog",
         "loginItem",
         "onLoginItemChange",

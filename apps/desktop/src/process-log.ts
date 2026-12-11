@@ -1,13 +1,13 @@
 import type { CoreLogEntry } from "@sigo/environment/contract";
 
 // Structured diagnostic log for the desktop main process (SIGO-255 Spec A2):
-// Records Companion exit/restart/recovery (the terminal data channel goes through Companion per
+// Records Host daemon exit/restart/recovery (the terminal data channel goes through Host daemon per
 // ADR-0028; there is no separate terminal Host process). Strict field allowlist; never logs
 // credentials, terminal contents, or user input bytes.
 
 const MAX_ENTRIES = 200;
 
-export type CompanionDiagnosticEvent =
+export type HostDaemonDiagnosticEvent =
   | { readonly kind: "exited"; readonly exitCode: number; readonly attempt: number }
   | { readonly kind: "holder_exited" }
   | { readonly kind: "running"; readonly attempt: number; readonly recovered: boolean };
@@ -26,7 +26,8 @@ export class DesktopProcessLog {
     this.#now = now;
   }
 
-  recordCompanion(event: CompanionDiagnosticEvent): void {
+  // Keep the scope, detail, and exit code understood by existing connection log readers.
+  recordHostDaemon(event: HostDaemonDiagnosticEvent): void {
     if (event.kind === "exited") {
       this.#push({
         at: this.#now(),

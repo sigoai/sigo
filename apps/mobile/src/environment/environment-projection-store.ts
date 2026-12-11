@@ -30,7 +30,7 @@ export interface MobileEnvironmentProjectionState {
   readonly waiting: WaitingApproval | undefined;
   readonly refusal: ComputerRefusal | undefined;
   readonly transport: ClientTransportScope;
-  /** Companion is reachable but the local core is unavailable (503 `core_unavailable`); attribute to `local_core` and keep retrying with backoff. */
+  /** Host daemon is reachable but the local core is unavailable (503 `core_unavailable`); attribute to `local_core` and keep retrying with backoff. */
   readonly coreUnavailable: boolean;
   readonly updatedAt: number;
   readonly disconnectedAt: number | undefined;

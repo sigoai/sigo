@@ -168,7 +168,7 @@ export interface TabPanelProps {
   splitPreview: SplitPreview | undefined;
   /** Layout cannot be edited (saving or unreadable). */
   disabled: boolean;
-  /** Pane drag-to-rearrange disabled for this computer (e.g. older Companion rejected `move-pane`). */
+  /** Pane drag-to-rearrange disabled for this computer (e.g. older Host daemon rejected `move-pane`). */
   dragDisabled?: boolean | undefined;
   repository: RepositoryProjection | undefined;
   /** Number of recoveries after local core disconnects: rotate key to remount Panes. */

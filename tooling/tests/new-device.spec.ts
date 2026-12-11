@@ -6,7 +6,6 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runCompanion, runDevices, runLogin } from "./companion-fixture.ts";
 import { captureScreen, startCore } from "./core-fixture.ts";
 import {
   createDevice,
@@ -16,8 +15,9 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
+import { runHostDaemon, runDevices, runLogin } from "./host-daemon-fixture.ts";
 
-// Seam 2: Real Companion (linked to account via `sigo login`) + isolated core (real core when SIGO_TEST_HC is set, else protocol fixture)
+// Seam 2: Real Host daemon (linked to account via `sigo login`) + isolated core (real core when SIGO_TEST_HC is set, else protocol fixture)
 // + local Worker. After a new device joins via an account-delegated grant, both the local environment and trusted Web see "new device connected";
 // both "Not me, revoke" and `sigo devices revoke` disconnect that device's session immediately and remove its push registration.
 
@@ -27,7 +27,7 @@ test.setTimeout(90_000);
 let root: string;
 let site: AccountSite;
 let core: Awaited<ReturnType<typeof startCore>>;
-let companion: ReturnType<typeof runCompanion>;
+let hostDaemon: ReturnType<typeof runHostDaemon>;
 let env: NodeJS.ProcessEnv;
 let owner: TestAccount;
 let target: EnvironmentTarget;
@@ -68,7 +68,7 @@ function newDeviceNotice(page: Page, name: string) {
 function pushRegistrations() {
   const db = new DatabaseSync(join(root, "state", "notifications.sqlite"), {
     readOnly: true,
-    // Companion's push loop may be writing: wait for lock release rather than failing.
+    // Host daemon's push loop may be writing: wait for lock release rather than failing.
     timeout: 5000,
   });
   try {
@@ -99,8 +99,8 @@ test.beforeAll(async ({ browser }) => {
   const linked = await login.exit;
   expect(linked.code, linked.output).toBe(0);
 
-  companion = runCompanion({ ...env, HC_SOCKET: core.socketPath, SIGO_PORT: "0" });
-  await companion.origin;
+  hostDaemon = runHostDaemon({ ...env, HC_SOCKET: core.socketPath, SIGO_PORT: "0" });
+  await hostDaemon.origin;
   let environment: { id: string; publicKey: string } | undefined;
   await expect(async () => {
     const response = await site.service.fetch("/v1/account/environments", {
@@ -130,7 +130,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-  await Promise.all([companion?.stop(), site?.dispose(), core?.stop()]);
+  await Promise.all([hostDaemon?.stop(), site?.dispose(), core?.stop()]);
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
@@ -155,7 +155,7 @@ test("new device triggers local and Web notices; Not me, revoke terminates sessi
   expect(pushRegistrations()).toBe(1);
 
   // Local daemon logs notice and revoke command.
-  await expect.poll(() => companion.output()).toContain("New device connected: Pixel 8");
+  await expect.poll(() => hostDaemon.output()).toContain("New device connected: Pixel 8");
 
   const notice = newDeviceNotice(trusted, "Pixel 8");
   await expect(notice).toBeVisible({ timeout: 15_000 });

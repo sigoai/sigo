@@ -52,7 +52,7 @@ export function isPathWithinRoot(path: string, root: string): boolean {
 /**
  * Whether a live Scratch terminal is running a foreground command distinct from the root shell.
  * Prefers server-derived `scratch.foregroundBusy` (which catches child shells and shell scripts),
- * falling back to `program.key !== "shell"` when talking to older Companion versions or minimal fixtures.
+ * falling back to `program.key !== "shell"` when talking to older Host daemon versions or minimal fixtures.
  */
 export function isScratchForegroundRunning(terminal: DirectoryTerminal | undefined): boolean {
   if (!terminal || terminal.state !== "live" || terminal.scratch === undefined) return false;

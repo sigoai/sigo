@@ -380,7 +380,7 @@ export async function handleCloudEnvironmentAction(
 
 /**
  * `PUT` / `GET /v1/environments/:id/bot-presence`:
- * - `PUT` (Companion, environment-signed): persists opaque environment-key-encrypted presence metadata.
+ * - `PUT` (Host daemon, environment-signed): persists opaque environment-key-encrypted presence metadata.
  * - `GET` (Trusted device, Account Bearer): serves cached ciphertext annotated with live `queuedCount`
  *   and cloud status WITHOUT waking `CloudEnvironmentDO`.
  */
@@ -468,7 +468,7 @@ export async function handleBotPresenceSnapshot(
 
 /**
  * `PUT` / `GET /v1/environments/:id/bots/:botId/read-snapshot`:
- * - `PUT` (Companion, environment-signed): stores opaque ciphertext blob in R2 and metadata in D1.
+ * - `PUT` (Host daemon, environment-signed): stores opaque ciphertext blob in R2 and metadata in D1.
  * - `GET` (Trusted device, Account Bearer): fetches encrypted blob directly from R2 WITHOUT waking
  *   a Hibernated or quota-locked `CloudEnvironmentDO`.
  */
@@ -580,7 +580,7 @@ export async function handleBotReadSnapshot(
 /**
  * `PUT` / `GET /v1/environments/:id/bots/:botId/read-snapshot/pages/:pageId`:
  * Generational R2 cold-archive pages for older Bot conversation history.
- * - `PUT` (Companion, environment-signed): stores opaque ciphertext page in R2.
+ * - `PUT` (Host daemon, environment-signed): stores opaque ciphertext page in R2.
  * - `GET` (Trusted device, Account Bearer): fetches encrypted page directly from R2 with ZERO wake.
  */
 export async function handleBotReadArchivePage(

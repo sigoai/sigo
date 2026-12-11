@@ -8,7 +8,7 @@ import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
-// SIGO-370 end-to-end verification against an isolated herdr-core and real Companion
+// SIGO-370 end-to-end verification against an isolated herdr-core and real Host daemon
 // (bots.sqlite + pi-engine.sqlite + on-disk SOUL.md/MEMORY.md).
 // Covers:
 // - DeskShell sidebar Bots empty state, single-line rows, Paused N folding, Hide from sidebar, and Cmd+K restore

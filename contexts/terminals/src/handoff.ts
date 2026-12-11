@@ -44,7 +44,7 @@ export const HANDOFF_PATHS: {
 
 /**
  * Local owner reports the last focused terminal (`POST /api/handoff/focus`, ADR-0014): null when no terminal is focused,
- * `since` is the focus start timestamp (ms). After Companion restarts, the client re-reports with the original `since` so the handoff outcome stays the same.
+ * `since` is the focus start timestamp (ms). After Host daemon restarts, the client re-reports with the original `since` so the handoff outcome stays the same.
  */
 export interface HandoffFocus {
   terminal: Pick<TerminalReference, "coreId" | "address"> | null;

@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 
 import { isLoopbackOrigin } from "@sigo/accounts/contract";
 
-import { loopbackFetch } from "./companion-client.ts";
+import { loopbackFetch } from "./host-daemon-client.ts";
 import {
   CROSS_ORIGIN_ISOLATION_HEADERS,
   IMAGE_SOURCE,

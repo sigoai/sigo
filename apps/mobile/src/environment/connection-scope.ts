@@ -11,8 +11,8 @@ import { machineStatusText } from "@sigo/layout/client";
 import type { MobileEnvironmentProjectionState } from "./environment-projection.ts";
 
 // Mobile four-scope failure classification (SIGO-263):
-// 1. Environment transport lost (relay disconnected / Companion offline / network down)
-// 2. Local core unreachable (from Companion projection's localCoreStatus)
+// 1. Environment transport lost (relay disconnected / Host daemon offline / network down)
+// 2. Local core unreachable (from Host daemon projection's localCoreStatus)
 // 3. Machine target offline / identity mismatch (affects only that target and its panes; local and other targets stay usable)
 // 4. Single-pane terminal stream interrupted (affects only that pane; other panes and directory stay usable)
 // When the directory is stale or syncing, keep the previous directory and let open terminals remain observable and interactive.

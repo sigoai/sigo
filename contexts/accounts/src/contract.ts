@@ -21,7 +21,7 @@ export const WEB_SIGN_IN_ORIGIN_PARAM = "origin";
 
 /**
  * Loopback origin (RFC 8252 §7.3): `http://127.0.0.1` or `http://localhost` on any port. Local workbench pages are hosted
- * by Companion on a loopback port (ADR-0014) that may vary per run, so validate by host without pinning a port. Accepts only canonical origin strings.
+ * by Host daemon on a loopback port (ADR-0014) that may vary per run, so validate by host without pinning a port. Accepts only canonical origin strings.
  */
 export function isLoopbackOrigin(origin: string): boolean {
   let url: URL;
@@ -578,7 +578,7 @@ export type DesktopAccountState =
        */
       link: "linked" | "quota_reached" | "environment_taken" | "key_changed" | "failed";
       quota?: number | undefined;
-      /** Account this Computer is linked to locally when `environment_taken`, if Companion knows its name. */
+      /** Account this Computer is linked to locally when `environment_taken`, if Host daemon knows its name. */
       linkedTo?: string | undefined;
       /**
        * `personal_access_token` when the session comes from a Personal access token (Desktop agent mode, SIGO-538): it cannot

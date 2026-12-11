@@ -14,7 +14,7 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 // via group header `+` is written to the selected core's layout. The Spaces section takes at most 45%
 // of the sidebar, scrolls independently, and can be collapsed. A second local page (another Local owner
 // session) sees the same layout and creates another Space using the same component. Desktop and local
-// browser connect to the same Companion API (ADR-0014); only the local workbench is tested here.
+// browser connect to the same Host daemon API (ADR-0014); only the local workbench is tested here.
 
 let local: LocalEnvironment | undefined;
 let root: string | undefined;

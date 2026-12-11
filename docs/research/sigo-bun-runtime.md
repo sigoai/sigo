@@ -32,7 +32,7 @@ Use Bun 1.4.5, Node 26, and the repository's `hc` release. Run the build and sto
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build:test --filter @sigo/companion...
+pnpm build:test --filter @sigo/host-daemon...
 pnpm exec vitest run --project sqlite-store
 bun node_modules/vitest/vitest.mjs run --project sqlite-store --pool threads
 

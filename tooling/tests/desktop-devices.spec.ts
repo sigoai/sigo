@@ -7,7 +7,6 @@ import { expect, test, type ElectronApplication, type Page } from "@playwright/t
 import { createEnvironment, link } from "../../apps/server/test/environments.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runDevices } from "./companion-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import {
   createDevice,
@@ -17,10 +16,11 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
+import { runDevices } from "./host-daemon-fixture.ts";
 
-// Seam 2/3: Desktop "Account and devices" page (DeskDevices board). After desktop sign-in, the managed Companion connects to the local Worker relay;
+// Seam 2/3: Desktop "Account and devices" page (DeskDevices board). After desktop sign-in, the managed Host daemon connects to the local Worker relay;
 // new devices are added by the test over the relay tunnel using account-signed grants. "It's me", revoke, approve, deny, and toggles on the page
-// are routed through the main process to the local Companion; the toggle only writes locally to the environment (verified independently with the local CLI), changing subsequent grant behavior.
+// are routed through the main process to the local Host daemon; the toggle only writes locally to the environment (verified independently with the local CLI), changing subsequent grant behavior.
 
 let site: AccountSite | undefined;
 let root: string | undefined;

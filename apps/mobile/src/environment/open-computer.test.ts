@@ -8,7 +8,7 @@ import { openComputer } from "./open-computer.ts";
 vi.mock("./device-key.ts", () => ({ loadOrCreateDevice: vi.fn(), loadDevice: vi.fn() }));
 vi.mock("./direct.ts", () => ({ directConnection: vi.fn() }));
 
-// Opening a computer (IOSStateApproval): the environment stub replies per Companion's HTTP contract:
+// Opening a computer (IOSStateApproval): the environment stub replies per Host daemon's HTTP contract:
 // while waiting for approval the token is not an AccessSession (/api/terminals 401) and `/api/approval` reports status;
 // calling join again replaces the request and verification code.
 

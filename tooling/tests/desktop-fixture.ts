@@ -123,7 +123,7 @@ export async function launchDesktop(
   await Promise.all(app.windows().map(reduceMotion));
   // Quitting while online requires confirmation (intercepted by before-quit), and Playwright's close() goes through app.quit():
   // allow the stub to choose "quit" before closing so the default cancel does not hang close().
-  // close() resolves once the main process is gone, but child processes (the utility-process Companion writing into the state
+  // close() resolves once the main process is gone, but child processes (the utility-process Host daemon writing into the state
   // directory) may still be exiting: wait for all of them so callers can remove the directory safely (SIGO-381).
   const close = app.close.bind(app);
   app.close = async () => {

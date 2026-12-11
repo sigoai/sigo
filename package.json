@@ -64,7 +64,7 @@
     "dev:open": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/inspect-cli.ts open",
     "dev:api": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/inspect-cli.ts api",
     "dev:core": "node tooling/dev/src/core-cli.ts",
-    "start": "pnpm --filter @sigo/companion start",
+    "start": "pnpm --filter @sigo/host-daemon start",
     "db:check": "pnpm --filter @sigo/server db:check"
   },
   "devDependencies": {

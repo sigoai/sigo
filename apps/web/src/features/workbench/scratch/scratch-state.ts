@@ -83,7 +83,7 @@ export interface ScratchConnectionState {
 /**
  * Derive Scratch's core-lost vs offline presentation from resolved connection scopes (Decision 0113, SIGO-608):
  * both local core loss and remote host core loss place an open Scratch sheet into core-lost state, while
- * transport loss (Companion unreachable or Relay disconnected) marks the entry offline.
+ * transport loss (Host daemon unreachable or Relay disconnected) marks the entry offline.
  */
 export function resolveScratchConnectionState(
   scopes: {

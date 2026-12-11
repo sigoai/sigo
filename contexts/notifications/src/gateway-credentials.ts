@@ -6,7 +6,7 @@ import { pushCredentialPath, type GatewayCredential, type LiveActivityReport } f
 import type { GatewayReply, PushGatewayClient } from "./push-gateway-client.ts";
 
 // Environment-side push credentials (ADR-0007, SIGO-83): the official app signed into a self-hosted service attaches a gateway-issued credential
-// inside its push registration, and Companion uses it to send sealed deliveries and Live Activity reports to the official gateway.
+// inside its push registration, and Host daemon uses it to send sealed deliveries and Live Activity reports to the official gateway.
 // All three credential invalidation paths converge here: delete at the gateway when a device is revoked or re-registered,
 // and stop using a credential when the gateway reports it invalid (app signed out or rotated).
 

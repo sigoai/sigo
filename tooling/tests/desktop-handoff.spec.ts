@@ -22,7 +22,7 @@ import {
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { openDeviceRecords } from "./records-channel.ts";
 
-// Handoff (SIGO-79): Desktop's managed Companion receives workbench focus and computer away state, and includes handoff entries in the relayed Inbox stream.
+// Handoff (SIGO-79): Desktop's managed Host daemon receives workbench focus and computer away state, and includes handoff entries in the relayed Inbox stream.
 // Screen lock is injected via powerMonitor lock-screen / unlock-screen events (without locking the real screen). On the phone side, a Node trusted device
 // subscribes to the Inbox stream and opens the view stream through the same tunnel and APIs as the mobile app.
 
@@ -50,8 +50,8 @@ test("desktop handoff: brief glance emits nothing; focusing over 30s then lockin
     const phone = await createDevice();
     const session = await linked.trust(phone, { name: "Ada 的 iPhone", kind: "phone" });
 
-    // Switch to desktop's managed Companion (same state directory, already linked to account): only it receives workbench focus.
-    await linked.companion.stop();
+    // Switch to desktop's managed Host daemon (same state directory, already linked to account): only it receives workbench focus.
+    await linked.hostDaemon.stop();
     app = await launchDesktop(root, linked.site.service.origin);
     const desktop = app;
     const target = linked.target;

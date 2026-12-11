@@ -25,7 +25,7 @@ export interface ComputerAccessSnapshot {
 
 /**
  * Open a computer (SIGO-263):
- * - Trusted devices subscribe to the Companion unified environment projection stream `POST /api/environment/stream` (snapshot + deltas),
+ * - Trusted devices subscribe to the Host daemon unified environment projection stream `POST /api/environment/stream` (snapshot + deltas),
  *   eliminating steady-state 5s polling of `/api/terminals`.
  * - When the computer requires approval for new devices, stays on the pending approval view and polls `/api/approval` every 2s while waiting.
  * - Background/foreground transitions (`enabled`) pause/resume the stream to save power, reconnecting on foreground or network recovery (`networkEpoch`).

@@ -20,7 +20,7 @@ export interface Workbench {
   readonly host: boolean;
   /** The computer shown in the main area. */
   readonly environmentId: string;
-  /** Whether the main area is local (opening this computer's Companion directly via local environment connection); always false on hosted Web. */
+  /** Whether the main area is local (opening this computer's Host daemon directly via local environment connection); always false on hosted Web. */
   readonly local: boolean;
   /** Local environment ID under a local environment connection; undefined when none exists (hosted Web). */
   readonly localEnvironmentId: string | undefined;

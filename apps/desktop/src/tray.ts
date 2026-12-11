@@ -1,9 +1,9 @@
 import { markCoverage, smallMarkDots } from "@sigo/brand";
 import { BRAND_ACCENT, parseColor } from "@sigo/design-tokens";
 import {
-  describeCompanionHolder,
-  type CompanionHolder,
-  type CompanionHostState,
+  describeHostDaemonHolder,
+  type HostDaemonHolder,
+  type HostDaemonState,
 } from "@sigo/environment/contract";
 import { Menu, nativeImage, Tray, type NativeImage } from "electron";
 
@@ -50,16 +50,16 @@ export function trayUpdateAction(
 }
 
 /**
- * Companion status shown on the first tray row. `online` means Companion is running and this
- * Environment is linked to the Account (phones can connect via Relay); `local_only` means Companion
+ * Host daemon status shown on the first tray row. `online` means Host daemon is running and this
+ * Environment is linked to the Account (phones can connect via Relay); `local_only` means Host daemon
  * is running without an Account link (no Account service configured, link failed, or quota full).
  */
 export type TrayStatus =
   | { kind: "online" | "local_only" | "signed_out" | "restarting" | "stopped" }
-  | { kind: "external"; holder: CompanionHolder };
+  | { kind: "external"; holder: HostDaemonHolder };
 
-/** Derives tray status from CompanionHost state and desktop Account state. External holder or restarting takes precedence over Account state. */
-export function trayStatus(host: CompanionHostState, account: DesktopAccountState): TrayStatus {
+/** Derives tray status from HostDaemonManager state and desktop Account state. External holder or restarting takes precedence over Account state. */
+export function trayStatus(host: HostDaemonState, account: DesktopAccountState): TrayStatus {
   switch (host.state) {
     case "external":
       return { kind: "external", holder: host.holder };
@@ -75,7 +75,7 @@ export function trayStatus(host: CompanionHostState, account: DesktopAccountStat
     case "signed_in":
       return { kind: account.link === "linked" ? "online" : "local_only" };
     case "signed_out":
-      // Environment linked via `sigo login`: Desktop has no session, but Companion still connects to Relay.
+      // Environment linked via `sigo login`: Desktop has no session, but Host daemon still connects to Relay.
       return { kind: account.linked ? "online" : "signed_out" };
     case "signing_in":
       return { kind: "signed_out" };
@@ -91,11 +91,11 @@ function statusLabel(status: TrayStatus): string {
     case "signed_out":
       return "Signed out";
     case "restarting":
-      return "Restarting Companion";
+      return "Restarting computer service";
     case "stopped":
-      return "Companion stopped";
+      return "Computer service stopped";
     case "external":
-      return describeCompanionHolder(status.holder).headline;
+      return describeHostDaemonHolder(status.holder).headline;
   }
 }
 
@@ -140,7 +140,7 @@ function trayIcon(): NativeImage {
 
 /**
  * System tray on all platforms (menu bar on macOS): first row is a disabled status item showing
- * Companion state, followed by "Open Sigo" and "Quit Sigo".
+ * Host daemon state, followed by "Open Sigo" and "Quit Sigo".
  * "Quit Sigo" only initiates quit; online confirmation is handled uniformly in main's before-quit
  * handler, just like the app menu, Dock, and Cmd+Q.
  */
