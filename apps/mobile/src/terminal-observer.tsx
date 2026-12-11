@@ -1,3 +1,4 @@
+import { useStore } from "@sigo/state/react";
 import {
   ImagePasteFailure,
   terminalImageNotice,
@@ -11,10 +12,9 @@ import {
 } from "@sigo/terminals/contract";
 import { requireNativeView } from "expo";
 import {
-  useCallback,
   useEffect,
   useEffectEvent,
-  useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type Dispatch,
@@ -32,8 +32,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { fromByteArray, toByteArray } from "react-native-quick-base64";
+import { GestureDetector, usePinchGesture } from "react-native-gesture-handler";
+import { fromByteArray } from "react-native-quick-base64";
 
 import { EnvironmentError } from "./environment-api.ts";
 import {
@@ -50,6 +50,11 @@ import {
   TerminalDetailHeader,
   type TerminalDetailHeaderProps,
 } from "./split/terminal-detail-header.tsx";
+import {
+  MAX_TERMINAL_FONT_SIZE,
+  MIN_TERMINAL_FONT_SIZE,
+  terminalFontSizeStore,
+} from "./storage/preferences-storage.ts";
 import {
   InputRejected,
   openTerminalChannel,
@@ -261,10 +266,10 @@ export function TerminalObserver({
   const terminal = useRef<TerminalSurface>(null);
   const flowView = useRef<TerminalFlowViewHandle>(null);
   const readingPosition = useRef<FlowReadingPosition>(undefined);
-  const getReadingPosition = useCallback(() => readingPosition.current, []);
-  const saveReadingPosition = useCallback((position: FlowReadingPosition) => {
+  const getReadingPosition = () => readingPosition.current;
+  const saveReadingPosition = (position: FlowReadingPosition) => {
     readingPosition.current = position;
-  }, []);
+  };
   const viewer = useRef<Viewer | undefined>(undefined);
   const attemptSeq = useRef(0);
   const clipboard = useRef<TerminalClipboardOperation | undefined>(undefined);
@@ -281,10 +286,9 @@ export function TerminalObserver({
   const [ready, setReady] = useState(false);
   const [viewport, setViewport] = useState(initialViewport);
   const [observedGrid, setObservedGrid] = useState<GridMetrics>();
-  const [fontScale, setFontScale] = useState(1);
-  const selectedFontScale = useRef(1);
-  const [zooming, setZooming] = useState(false);
-  const pinchStartPoints = useRef(0);
+  const fontSize = useStore(terminalFontSizeStore, (value) => value);
+  const [previewFontSize, setPreviewFontSize] = useState<number>();
+  const pinch = useRef<{ start: number; current: number }>(undefined);
   const [observerFrame, setObserverFrame] = useState<ObserverFrame>();
   const [status, setStatus] = useState<TerminalPaneStatus>("connecting");
   const [autoReconnect, setAutoReconnect] = useState(0);
@@ -376,65 +380,68 @@ export function TerminalObserver({
   const canRead = status === "observing" || lastFrameAt !== undefined;
   const controlling = status === "observing" && !inputBlocked && control?.writable;
   const flowColumns = preferredGrid?.cols;
-  const flow = useMemo(
-    () =>
-      observerFrame && flowColumns ? projectObserverFrame(observerFrame, flowColumns) : undefined,
-    [observerFrame, flowColumns],
-  );
+  const flow =
+    observerFrame && flowColumns ? projectObserverFrame(observerFrame, flowColumns) : undefined;
   const displayedFlow = controlling || scrollHistory ? undefined : flow;
   const colors = useThemeColors();
   const terminalElevation = useElevations();
   const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
 
-  const measureGridForConnection = useCallback((connection: Viewer | undefined) => {
+  // Match the measured native pitch to JetBrains Mono's 0.6em advance.
+  const baseFontPoints = observedGrid ? Math.round(observedGrid.cellWidth / 0.6) : undefined;
+  const fontScale =
+    baseFontPoints === undefined ? 1 : (previewFontSize ?? fontSize) / baseFontPoints;
+
+  function measureGridForConnection(connection: Viewer | undefined) {
     const frame = bounds.current;
     const cells = metrics.current;
-    const scale = selectedFontScale.current;
-    const cols = frame && cells ? Math.floor(frame.width / (cells.cellWidth * scale)) : 0;
-    const rows = frame && cells ? Math.floor(frame.height / (cells.cellHeight * scale)) : 0;
+    const cols = frame && cells ? Math.floor(frame.width / (cells.cellWidth * fontScale)) : 0;
+    const rows = frame && cells ? Math.floor(frame.height / (cells.cellHeight * fontScale)) : 0;
     const grid = cols > 0 && rows > 0 ? { cols, rows } : undefined;
     if (connection) {
       if (grid) connection.preferredGrid = grid;
       else delete connection.preferredGrid;
     }
     return grid;
-  }, []);
+  }
 
-  const measureGrid = useCallback(() => {
+  function measureGrid() {
     const grid = measureGridForConnection(viewer.current);
     setPreferredGrid((current) => (grid && fitsGrid(current, grid) ? current : grid));
-  }, [measureGridForConnection]);
+  }
 
-  // Match the measured terminal pitch to JetBrains Mono's 0.6em advance.
-  // Ghostty's internal point size need not be in React Native layout units.
-  const baseFontPoints = observedGrid ? Math.round(observedGrid.cellWidth / 0.6) : undefined;
-  const startZoom = useCallback(() => {
-    pinchStartPoints.current = (baseFontPoints ?? 0) * selectedFontScale.current;
-    setZooming(true);
-  }, [baseFontPoints]);
-  const updateZoom = useCallback(
-    (scale: number) => {
-      if (!baseFontPoints) return;
-      const points = Math.min(64, Math.max(4, Math.round(pinchStartPoints.current * scale)));
-      selectedFontScale.current = points / baseFontPoints;
-      setFontScale(selectedFontScale.current);
-      measureGrid();
+  const measureFontGrid = useEffectEvent(measureGrid);
+  const initializeConnectionGrid = useEffectEvent(measureGridForConnection);
+  useLayoutEffect(() => {
+    measureFontGrid();
+  }, [fontScale]);
+
+  const fontGesture = usePinchGesture({
+    enabled: baseFontPoints !== undefined,
+    runOnJS: true,
+    onActivate: () => {
+      const start = terminalFontSizeStore.getState();
+      pinch.current = { start, current: start };
+      setPreviewFontSize(start);
     },
-    [baseFontPoints, measureGrid],
-  );
-  const hasFontSize = baseFontPoints !== undefined;
-  const fontGesture = useMemo(
-    () =>
-      Gesture.Pinch()
-        .enabled(hasFontSize)
-        .runOnJS(true)
-        // oxlint-disable-next-line react-hooks-js/refs -- RNGH registers this callback for a native gesture event.
-        .onStart(startZoom)
-        // oxlint-disable-next-line react-hooks-js/refs -- The update callback runs on JS after native input.
-        .onUpdate(({ scale }) => updateZoom(scale))
-        .onFinalize(() => setZooming(false)),
-    [hasFontSize, startZoom, updateZoom],
-  );
+    onUpdate: ({ scale }) => {
+      const gesture = pinch.current;
+      if (!gesture) return;
+      gesture.current = Math.min(
+        MAX_TERMINAL_FONT_SIZE,
+        Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(gesture.start * scale)),
+      );
+      setPreviewFontSize(gesture.current);
+    },
+    onFinalize: ({ canceled }) => {
+      const gesture = pinch.current;
+      pinch.current = undefined;
+      setPreviewFontSize(undefined);
+      if (gesture && !canceled && gesture.start !== gesture.current) {
+        terminalFontSizeStore.setState(gesture.current);
+      }
+    },
+  });
 
   function syncControl(connection: Viewer) {
     if (connection.control)
@@ -670,20 +677,6 @@ export function TerminalObserver({
     }
   }
 
-  const sendTerminalReply = useEffectEvent((connection: Viewer, reply: string) => {
-    const { channel, heldEpoch } = connection;
-    if (
-      viewer.current !== connection ||
-      !channel ||
-      heldEpoch === undefined ||
-      inputBlocked ||
-      !writable(connection)
-    )
-      return;
-    // A parser query reply belongs to this epoch. Keep the stream draining so
-    // it can receive the receipt, and never replay a reply after loss of control.
-    void channel.input(heldEpoch, toByteArray(reply)).catch(() => undefined);
-  });
   const controlChanged = useEffectEvent(receiveControl);
   // Observing stream tracks only the terminal address: reopening the same terminal may pass a new link object,
   // which must not trigger a reconnect or drop the take-control ack and in-flight send (SIGO-202 A3).
@@ -728,7 +721,7 @@ export function TerminalObserver({
   function sendKeys(base64: string) {
     const connection = viewer.current;
     // While disconnected, reconnecting, awaiting the first frame, or blocked upstream, the stale frame is for inspection only: reject input and never buffer for replay.
-    if (inputBlocked || !connection || !connection.firstFrameReceived) return;
+    if (!keyboardInput || inputBlocked || !connection || !connection.firstFrameReceived) return;
     const bytes = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
     enqueueKeys(connection, bytes);
   }
@@ -823,7 +816,7 @@ export function TerminalObserver({
     const { signal } = controller;
     const attemptId = ++attemptSeq.current;
     const connection: Viewer = { attemptId, signal, firstFrameReceived: false };
-    measureGridForConnection(connection);
+    initializeConnectionGrid(connection);
     viewer.current = connection;
     const appState = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
@@ -910,8 +903,7 @@ export function TerminalObserver({
             // Preserve byte order and cap each bridge write at 48 KiB.
             for (let offset = 0; offset < data.length; offset += 49152) {
               if (signal.aborted || viewer.current !== connection) return;
-              const reply = await surface.write(btoa(data.slice(offset, offset + 49152)));
-              if (reply) sendTerminalReply(connection, reply);
+              await surface.write(btoa(data.slice(offset, offset + 49152)));
             }
             const frame = writable(connection)
               ? undefined
@@ -1006,7 +998,6 @@ export function TerminalObserver({
     environmentState?.phase,
     identityMismatch,
     link.href,
-    measureGridForConnection,
     ready,
     reconnectToken,
   ]);
@@ -1290,7 +1281,11 @@ export function TerminalObserver({
                 }}
                 covered={displayedFlow !== undefined}
               >
-                <ScrollView nestedScrollEnabled scrollEnabled={!scrollHistory}>
+                <ScrollView
+                  nestedScrollEnabled
+                  pinchGestureEnabled={false}
+                  scrollEnabled={!scrollHistory}
+                >
                   <View
                     style={{
                       width: viewport.width * fontScale,
@@ -1300,7 +1295,8 @@ export function TerminalObserver({
                     <NativeTerminal
                       // While disconnected or reconnecting, the stale frame is inspection-only and rejects input, including iPad hardware keyboard.
                       readOnly={!keyboardInput || sendDisabled}
-                      allowTerminalReplies={Boolean(controlling)}
+                      // Core answers terminal queries on behalf of mobile clients.
+                      allowTerminalReplies={false}
                       onInput={({ nativeEvent }) => sendKeys(nativeEvent.data)}
                       // Terminal palette follows theme via terminal-* tokens so dark/light switches recolor the native view in place.
                       theme={{
@@ -1341,6 +1337,7 @@ export function TerminalObserver({
                   ref={flowView}
                   getReadingPosition={getReadingPosition}
                   saveReadingPosition={saveReadingPosition}
+                  pixel={observedGrid.pixel}
                   flow={displayedFlow}
                   cellWidth={observedGrid.cellWidth * fontScale}
                   cellHeight={observedGrid.cellHeight * fontScale}
@@ -1368,7 +1365,7 @@ export function TerminalObserver({
                   className="bg-surface-terminal"
                 />
               )}
-              {zooming && baseFontPoints !== undefined && (
+              {previewFontSize !== undefined && (
                 <View pointerEvents="none" style={styles.zoomOverlay}>
                   <View
                     testID="terminal-font-size"
@@ -1376,7 +1373,7 @@ export function TerminalObserver({
                     style={{ boxShadow: terminalElevation.overlay }}
                   >
                     <Text className="text-headline font-semibold tabular-nums text-fg-on-tooltip">
-                      {`${Math.round(baseFontPoints * fontScale)} pt`}
+                      {`${previewFontSize} pt`}
                     </Text>
                     <Text className="text-caption text-fg-on-tooltip opacity-80">
                       This phone only

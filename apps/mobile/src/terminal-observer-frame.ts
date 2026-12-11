@@ -1,4 +1,5 @@
 import { projectFlowRows, type FlowGlyph, type FlowSourceRow } from "@sigo/terminal-vt/flow";
+import { encodeRgbColor } from "@sigo/terminal-vt/layout";
 import { z } from "zod";
 
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
@@ -43,7 +44,7 @@ export function decodeObserverFrame(raw: string | null) {
 }
 
 function packedColor(value: string | undefined): number {
-  return value === undefined ? 0 : 0x0200_0000 | Number.parseInt(value.slice(1), 16);
+  return value === undefined ? 0 : encodeRgbColor(Number.parseInt(value.slice(1), 16));
 }
 
 function addPlainLinks(line: FlowGlyph[], text: string): void {

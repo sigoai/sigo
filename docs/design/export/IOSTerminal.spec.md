@@ -29,7 +29,7 @@ Manifest records (`docs/design/manifest.json`):
 | mode=observe, prompt=none, interrupted=none, pinch=false | android | partial | 1 |
 | prompt=jump / unavailable, pinch=false | ios | not-started | 0 |
 | interrupted=resume / shellOnly, pinch=false | ios | not-started | 0 |
-| pinch=true | ios | not-started | 0 |
+| pinch=true | ios | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 

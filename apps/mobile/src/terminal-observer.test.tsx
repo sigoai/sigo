@@ -17,6 +17,7 @@ import { EnvironmentError } from "./environment-api.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
+import { terminalFontSizeStore } from "./storage/preferences-storage.ts";
 import {
   openTerminalChannel,
   TakeRefused,
@@ -28,12 +29,16 @@ import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.
 import { TerminalObserver } from "./terminal-observer.tsx";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
-const { readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(() => ({
-  writeTerminal: vi.fn<() => Promise<string | undefined>>(),
-  readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
-  openURL: vi.fn(async (_url: string) => undefined),
-  scrollToOffset: vi.fn(),
-}));
+const { previewLink, readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(
+  () => ({
+    previewLink:
+      vi.fn<(title: string, message: string, buttons: { onPress?: () => void }[]) => void>(),
+    writeTerminal: vi.fn<() => Promise<string | undefined>>(),
+    readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
+    openURL: vi.fn(async (_url: string) => undefined),
+    scrollToOffset: vi.fn(),
+  }),
+);
 
 vi.mock("react-native-reanimated", async () => {
   const { createReanimatedMock } = await import("./test/reanimated.ts");
@@ -41,19 +46,7 @@ vi.mock("react-native-reanimated", async () => {
 });
 
 vi.mock("react-native-gesture-handler", () => ({
-  Gesture: {
-    Pinch: () => {
-      const gesture = {
-        enabled: () => gesture,
-        runOnJS: () => gesture,
-        onStart: (callback: () => void) => Object.assign(gesture, { start: callback }),
-        onUpdate: (callback: (event: { scale: number }) => void) =>
-          Object.assign(gesture, { update: callback }),
-        onFinalize: (callback: () => void) => Object.assign(gesture, { finalize: callback }),
-      };
-      return gesture;
-    },
-  },
+  usePinchGesture: (gesture: unknown) => gesture,
   GestureDetector: "GestureDetector",
 }));
 
@@ -92,6 +85,7 @@ vi.mock("react-native", () => ({
     isReduceMotionEnabled: async () => true,
   },
   ActivityIndicator: "ActivityIndicator",
+  Alert: { alert: previewLink },
   AppState: {
     currentState: "active",
     addEventListener: () => ({ remove: () => undefined }),
@@ -376,8 +370,10 @@ const flowCapture = (lines: string[]) =>
 describe("TerminalObserver 断线保帧", () => {
   beforeEach(() => {
     mounts.count = 0;
+    terminalFontSizeStore.clear();
     readObserverSnapshot.mockReset().mockResolvedValue(null);
     openURL.mockClear();
+    previewLink.mockClear();
     scrollToOffset.mockClear();
     writeTerminal.mockReset().mockResolvedValue(undefined);
     for (const fn of Object.values(channel)) fn.mockClear();
@@ -385,7 +381,7 @@ describe("TerminalObserver 断线保帧", () => {
     vi.mocked(openTerminalChannel).mockReset();
   });
 
-  it("sends parser replies only in the held input epoch", async () => {
+  it("drops parser replies and only sends deliberate composer input", async () => {
     const reply = new TextEncoder().encode("\u001b[1;1R");
     const encodedReply = Buffer.from(reply).toString("base64");
     writeTerminal.mockResolvedValue(encodedReply);
@@ -406,6 +402,8 @@ describe("TerminalObserver 断线保帧", () => {
       stream.push(dataEvent);
     });
     await flush();
+    expect(byTestID(renderer, "native-terminal").props.allowTerminalReplies).toBe(false);
+    expect(writeTerminal).toHaveBeenCalledWith(btoa("hello"));
     expect(channel.take).not.toHaveBeenCalled();
     expect(channel.input).not.toHaveBeenCalled();
 
@@ -419,8 +417,8 @@ describe("TerminalObserver 断线保帧", () => {
 
     act(() => stream.push(dataEvent));
     await flush();
-    expect(channel.input).toHaveBeenCalledTimes(2);
-    expect(channel.input).toHaveBeenLastCalledWith(2, reply);
+    expect(byTestID(renderer, "native-terminal").props.allowTerminalReplies).toBe(false);
+    expect(channel.input).toHaveBeenCalledTimes(1);
 
     act(() => {
       stream.push(controlEvent("other", 3));
@@ -428,7 +426,7 @@ describe("TerminalObserver 断线保帧", () => {
     });
     await flush();
     expect(channel.take).toHaveBeenCalledTimes(1);
-    expect(channel.input).toHaveBeenCalledTimes(2);
+    expect(channel.input).toHaveBeenCalledTimes(1);
     expect(channel.resize).not.toHaveBeenCalled();
     act(() => stream.end());
     await flush();
@@ -531,13 +529,16 @@ describe("TerminalObserver 断线保帧", () => {
       ?.props.gesture;
     expect(pinch).toBeDefined();
     act(() => {
-      pinch.start();
-      pinch.update({ scale: 2 });
+      pinch.onActivate();
+      pinch.onUpdate({ scale: 2 });
     });
     await flush();
     expect(textOf(byTestID(renderer, "terminal-font-size"))).toContain("26 pt");
     expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 256, animated: false });
-    act(() => pinch.finalize());
+    act(() => pinch.onFinalize({ canceled: false }));
+    expect(terminalFontSizeStore.getState()).toBe(26);
+    terminalFontSizeStore.rehydrate();
+    expect(terminalFontSizeStore.getState()).toBe(26);
 
     expect(channel.take).not.toHaveBeenCalled();
     expect(channel.resize).not.toHaveBeenCalled();
@@ -573,10 +574,26 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
     expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 64, animated: false });
 
+    const scroll = (y: number, height: number) => {
+      const flow = byTestID(renderer, "terminal-flow");
+      const event = {
+        nativeEvent: {
+          contentOffset: { y },
+          contentSize: { height },
+          layoutMeasurement: { height: 128 },
+        },
+      };
+      act(() => {
+        flow.props.onScrollBeginDrag(event);
+        flow.props.onScrollEndDrag(event);
+      });
+    };
+    scroll(60, 192);
     readObserverSnapshot.mockResolvedValue(flowCapture([...history, "new output"]));
     act(() => first.push(dataEvent));
     await flush();
-    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 80, animated: false });
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 60, animated: false });
+    scroll(79.5, 208);
 
     act(() => first.end());
     await flush();
@@ -676,6 +693,54 @@ describe("TerminalObserver 断线保帧", () => {
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "terminal-flow-row"),
     ).toHaveLength(0);
+    act(() => stream.end());
+    await flush();
+  });
+
+  it("previews and activates mail links while treating other schemes as text", async () => {
+    const mail = "mailto:help@example.com?subject=Sigo";
+    const arbitrary = "custom-app://open/something";
+    readObserverSnapshot.mockResolvedValue(
+      JSON.stringify({
+        layout: "flow",
+        cols: 20,
+        rows: 8,
+        rowsInHistory: [
+          {
+            wrapped: false,
+            cells: [
+              { text: "a", columns: 1, style: 4096 | 4 | (2 << 13), link: mail },
+              { text: "b", columns: 1, style: 0, link: arbitrary },
+            ],
+          },
+        ],
+      }),
+    );
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push(resizeEvent);
+      stream.push(dataEvent);
+    });
+    await flush();
+
+    const links = renderer.container.queryAll(({ props }) => props.accessibilityRole === "link");
+    expect(links.map(textOf)).toEqual(["a"]);
+    act(() => links[0]?.props.onPress());
+    expect(openURL).not.toHaveBeenCalled();
+    const [title, target, buttons] = previewLink.mock.calls[0] ?? [];
+    expect(title).toBe("Open mail link?");
+    expect(target).toBe(mail);
+    act(() => buttons?.[1]?.onPress?.());
+    expect(openURL).toHaveBeenCalledExactlyOnceWith(mail);
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-flow-decoration"),
+    ).toHaveLength(3);
     act(() => stream.end());
     await flush();
   });

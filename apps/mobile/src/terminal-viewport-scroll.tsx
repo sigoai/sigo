@@ -43,6 +43,7 @@ export function TerminalViewportScroll({
         style={styles.scroll}
         horizontal
         nestedScrollEnabled
+        pinchGestureEnabled={false}
         accessibilityElementsHidden={covered}
         importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
         onLayout={(event) => {

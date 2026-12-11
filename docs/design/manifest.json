@@ -2640,7 +2640,15 @@
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "Look contains the JetBrains Mono font size control",
+          "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
+          "ticket": "SIGO-617"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The account row subtitle writes the email and 'Official server / custom server host', not 'GitHub login'",
@@ -2682,7 +2690,15 @@
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "Look contains the JetBrains Mono font size control",
+          "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
+          "ticket": "SIGO-617"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The account row subtitle writes the email and 'Official server / custom server host', not 'GitHub login'",
@@ -3691,7 +3707,7 @@
           "state": {
             "pinch": "true"
           },
-          "what": "The size indicator centers in the measured terminal viewport.",
+          "what": "The size indicator centers in the measured terminal viewport",
           "reason": "The terminal viewport changes height with orientation, the keyboard, and connection notices.",
           "ticket": "SIGO-620"
         }
