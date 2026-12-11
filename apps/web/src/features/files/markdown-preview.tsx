@@ -158,7 +158,7 @@ function MarkdownCodeBlock({
   );
 }
 
-function MarkdownPre(props: ComponentPropsWithoutRef<"pre">): ReactElement {
+export function MarkdownPre(props: ComponentPropsWithoutRef<"pre">): ReactElement {
   const fenced = extractFencedCode(props.children);
   if (fenced) {
     return <MarkdownCodeBlock code={fenced.code} lang={fenced.lang} />;
