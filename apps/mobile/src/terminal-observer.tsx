@@ -62,6 +62,11 @@ import { insertClipboardText, type DraftSelection } from "./terminal-draft-selec
 import { legacyControlKeys } from "./terminal-keys.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 import { meterClock, meterTerminal, type TerminalMeter } from "./terminal-metrics.ts";
+import {
+  decodeObserverFrame,
+  projectObserverFrame,
+  type ObserverFrame,
+} from "./terminal-observer-frame.ts";
 import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts";
 import { holderLabel, TerminalOtherInput } from "./terminal-other-input.tsx";
 import { TerminalSystemPaste } from "./terminal-system-paste.tsx";
@@ -81,6 +86,10 @@ import {
   TerminalKeyBar,
   type TerminalModes,
 } from "./ui/index.ts";
+import {
+  TerminalFlowView,
+  type TerminalFlowViewHandle,
+} from "./ui/patterns/terminal-flow/TerminalFlowView.tsx";
 import { BrandLoadingMark } from "./ui/primitives/brand-loading-mark/BrandLoadingMark.tsx";
 
 interface GridMetrics extends TerminalGrid {
@@ -92,6 +101,19 @@ interface GridMetrics extends TerminalGrid {
 interface TerminalSurface {
   write(data: string): Promise<void>;
   viewportText(): Promise<string>;
+  readObserverSnapshot?(): Promise<string | null>;
+  focusObservedInput?(): Promise<boolean>;
+}
+
+async function readObserverFrame(surface: TerminalSurface, grid: TerminalGrid | undefined) {
+  try {
+    const raw = await surface.readObserverSnapshot?.();
+    const frame = decodeObserverFrame(raw ?? null);
+    return frame && fitsGrid(grid, frame) ? frame : undefined;
+  } catch {
+    // The native surface is still usable if projection is unsupported or the capture fails.
+    return undefined;
+  }
 }
 
 /** In-flight operation: taking control, resizing, or sending. */
@@ -142,6 +164,7 @@ function sameHolder(left: ControlHolder | undefined, right: ControlHolder | unde
 
 const NativeTerminal = requireNativeView<{
   readOnly: boolean;
+  allowTerminalReplies: boolean;
   style: ViewStyle;
   theme: { background: string; foreground: string; cursorColor: string };
   ref: Ref<TerminalSurface>;
@@ -229,6 +252,7 @@ export function TerminalObserver({
   view?: TerminalDetailHeaderProps["view"];
 }) {
   const terminal = useRef<TerminalSurface>(null);
+  const flowView = useRef<TerminalFlowViewHandle>(null);
   const viewer = useRef<Viewer | undefined>(undefined);
   const attemptSeq = useRef(0);
   const clipboard = useRef<TerminalClipboardOperation | undefined>(undefined);
@@ -245,6 +269,7 @@ export function TerminalObserver({
   const [ready, setReady] = useState(false);
   const [viewport, setViewport] = useState(initialViewport);
   const [observedGrid, setObservedGrid] = useState<GridMetrics>();
+  const [observerFrame, setObserverFrame] = useState<ObserverFrame>();
   const [status, setStatus] = useState<TerminalPaneStatus>("connecting");
   const [autoReconnect, setAutoReconnect] = useState(0);
   const [control, setControl] = useState<{
@@ -334,6 +359,10 @@ export function TerminalObserver({
   }, [viewing]);
   const canRead = status === "observing" || lastFrameAt !== undefined;
   const controlling = status === "observing" && !inputBlocked && control?.writable;
+  const displayedFlow =
+    !controlling && !scrollHistory && observerFrame && preferredGrid && observedGrid
+      ? projectObserverFrame(observerFrame, preferredGrid.cols)
+      : undefined;
   const colors = useThemeColors();
   const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
 
@@ -785,7 +814,7 @@ export function TerminalObserver({
         if (signal.aborted) return;
         connection.channel = channel;
         if (currentVisible() !== opened) channel.setVisible(!opened);
-        let sized = false;
+        let sourceGrid: TerminalGrid | undefined;
         for await (const event of channel.events) {
           if (signal.aborted) return;
           if (event.kind === "control") {
@@ -794,9 +823,9 @@ export function TerminalObserver({
             await resize(event);
             if (signal.aborted) return;
             setObservedGrid(metrics.current);
-            sized = true;
+            sourceGrid = event;
           } else if (event.kind === "data") {
-            if (!sized) throw new Error("Environment has not sent terminal size yet.");
+            if (!sourceGrid) throw new Error("Environment has not sent terminal size yet.");
             if (event.data.length === 0) continue;
             // Native view receives terminal bytes as base64 (bridge passes strings only).
             const data = fromByteArray(event.data);
@@ -809,8 +838,13 @@ export function TerminalObserver({
               if (signal.aborted || viewer.current !== connection) return;
               await surface.write(data.slice(offset, offset + 65536));
             }
+            const frame = writable(connection)
+              ? undefined
+              : await readObserverFrame(surface, sourceGrid);
             meter.output();
             if (signal.aborted || viewer.current !== connection) return;
+            if (frame?.layout === "pending") continue;
+            setObserverFrame(frame);
             const isFirstFrame = !connection.firstFrameReceived;
             connection.firstFrameReceived = true;
             lastFrameAtRef.current = Date.now();
@@ -968,6 +1002,10 @@ export function TerminalObserver({
 
   async function readScreen() {
     clipboard.current?.cancel();
+    if (flowView.current) {
+      setScreenText(flowView.current.readText());
+      return;
+    }
     try {
       const screen = await terminal.current?.viewportText();
       if (screen !== undefined) setScreenText(screen);
@@ -1050,7 +1088,9 @@ export function TerminalObserver({
       folder={place?.folder}
       computer={place?.computer}
       canRead={canRead}
-      canToggleHistory={status === "observing"}
+      canToggleHistory={
+        status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true)
+      }
       historyOn={scrollHistory}
       onReadScreen={() => void readScreen()}
       onToggleHistory={() => setScrollHistory((current) => !current)}
@@ -1158,7 +1198,8 @@ export function TerminalObserver({
           <View style={[styles.terminalPane, { backgroundColor: colors.surfaceTerminal }]}>
             <TerminalViewportScroll
               grid={
-                (status === "observing" && !controlling) || reconnectingWithFrame
+                !displayedFlow &&
+                ((status === "observing" && !controlling) || reconnectingWithFrame)
                   ? observedGrid
                   : undefined
               }
@@ -1166,11 +1207,13 @@ export function TerminalObserver({
                 bounds.current = nativeEvent.layout;
                 measureGrid();
               }}
+              covered={displayedFlow !== undefined}
             >
               <ScrollView nestedScrollEnabled scrollEnabled={!scrollHistory}>
                 <NativeTerminal
                   // While disconnected or reconnecting, the stale frame is inspection-only and rejects input, including iPad hardware keyboard.
                   readOnly={!keyboardInput || sendDisabled}
+                  allowTerminalReplies={Boolean(controlling)}
                   onInput={({ nativeEvent }) => sendKeys(nativeEvent.data)}
                   // Terminal palette follows theme via terminal-* tokens so dark/light switches recolor the native view in place.
                   theme={{
@@ -1198,6 +1241,28 @@ export function TerminalObserver({
                 />
               </ScrollView>
             </TerminalViewportScroll>
+            {displayedFlow && observerFrame && observedGrid && preferredGrid && (
+              <TerminalFlowView
+                ref={flowView}
+                flow={displayedFlow}
+                cellWidth={observedGrid.cellWidth}
+                cellHeight={observedGrid.cellHeight}
+                fontPoints={observerFrame.fontPoints ?? observedGrid.cellWidth / 0.6}
+                visibleRows={preferredGrid.rows}
+                background={colors.surfaceTerminal}
+                foreground={colors.fgTerminal}
+                onReadText={(text) => {
+                  clipboard.current?.cancel();
+                  setScreenText(text);
+                }}
+                {...(keyboardInput &&
+                  !sendDisabled && {
+                    onFocusInput: () => {
+                      void terminal.current?.focusObservedInput?.().catch(() => undefined);
+                    },
+                  })}
+              />
+            )}
             {lastFrameAt !== undefined && sendDisabled && !showInlineReconnect && (
               // Native terminal is a Metal surface: do not apply opacity to its container (prevents rendering); dim with a matching translucent scrim.
               <View

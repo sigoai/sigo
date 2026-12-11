@@ -38,6 +38,7 @@
     "@sigo/relay": "workspace:*",
     "@sigo/spaces": "workspace:*",
     "@sigo/state": "workspace:*",
+    "@sigo/terminal-vt": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "@tanstack/react-query": "^5.108.3",
     "better-auth": "1.7.27",

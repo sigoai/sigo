@@ -2289,7 +2289,18 @@
             "pinch": "false"
           },
           "what": "While waiting for any usable terminal frame, the viewport centers the Sigo loading mark and opening or reconnect status",
-          "reason": "IOSTerminal shows an already painted frame. Decision 0111 specifies the empty viewport while attaching."
+          "reason": "IOSTerminal shows an already painted frame. Decision 0112 specifies the empty viewport while attaching."
+        },
+        {
+          "state": {
+            "mode": "observe",
+            "prompt": "none",
+            "interrupted": "none",
+            "pinch": "false"
+          },
+          "what": "Confirmed flowing output uses the measured phone columns. Fixed layouts retain horizontal navigation",
+          "reason": "Decision 0112 specifies local wrapping for flowing output while keeping the original PTY grid.",
+          "ticket": "SIGO-618"
         }
       ],
       "legacyDeviations": [
@@ -2730,7 +2741,7 @@
         {
           "state": {},
           "what": "During an active retry the banner shows the small Sigo loading mark, and the last frame stays legible until fresh output arrives",
-          "reason": "Decision 0111 distinguishes the active connection attempt from the actionable disconnected state drawn on this board."
+          "reason": "Decision 0112 distinguishes the active connection attempt from the actionable disconnected state drawn on this board."
         }
       ]
     },

@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "reac
 
 interface TerminalViewportScrollProps {
   grid: { cols: number; cellWidth: number } | undefined;
+  covered?: boolean;
   onLayout: (event: LayoutChangeEvent) => void;
   children: ReactNode;
 }
@@ -13,7 +14,12 @@ function clampOffset(offset: number, overflow: number) {
   return Math.max(0, Math.min(offset, overflow));
 }
 
-export function TerminalViewportScroll({ grid, onLayout, children }: TerminalViewportScrollProps) {
+export function TerminalViewportScroll({
+  grid,
+  covered = false,
+  onLayout,
+  children,
+}: TerminalViewportScrollProps) {
   const [frame, setFrame] = useState({ width: 0, height: 0 });
   const [contentWidth, setContentWidth] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -37,6 +43,8 @@ export function TerminalViewportScroll({ grid, onLayout, children }: TerminalVie
         style={styles.scroll}
         horizontal
         nestedScrollEnabled
+        accessibilityElementsHidden={covered}
+        importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
         onLayout={(event) => {
           const { width, height } = event.nativeEvent.layout;
           // Native offset gets clamped when the layout widens, and some layout updates do not emit a scroll event.

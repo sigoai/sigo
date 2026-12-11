@@ -1,0 +1,876 @@
+diff --git a/build.zig b/build.zig
+--- a/build.zig
++++ b/build.zig
+@@ -127,14 +127,16 @@
+             &mod,
+         );
+     };
+-    libghostty_vt_shared.install(b.getInstallStep());
++    if (config.target.result.os.tag != .ios) libghostty_vt_shared.install(b.getInstallStep());
+ 
+     // libghostty-vt static lib
+     const libghostty_vt_static = try buildpkg.GhosttyLibVt.initStatic(
+         b,
+         &mod,
+     );
+-    if (config.is_dep) {
++    if (config.target.result.os.tag == .ios) {
++        // iOS links the embedded archive, which already includes terminal VT.
++    } else if (config.is_dep) {
+         // If we're a dependency, we need to install everything as-is
+         // so that dep.artifact("ghostty-vt-static") works.
+         libghostty_vt_static.install(b.getInstallStep());
+diff --git a/include/ghostty.h b/include/ghostty.h
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -1179,6 +1179,8 @@
+ GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
+                                               ghostty_selection_s,
+                                               ghostty_text_s*);
++GHOSTTY_API void ghostty_surface_set_terminal_replies(ghostty_surface_t, bool);
++GHOSTTY_API bool ghostty_surface_read_observer_snapshot(ghostty_surface_t, ghostty_text_s*);
+ GHOSTTY_API void ghostty_surface_free_text(ghostty_surface_t, ghostty_text_s*);
+ 
+ #ifdef __APPLE__
+diff --git a/src/Surface.zig b/src/Surface.zig
+--- a/src/Surface.zig
++++ b/src/Surface.zig
+@@ -3540,7 +3540,8 @@
+         // we convert to cursor keys. This only happens if we're:
+         // (1) alt screen (2) no explicit mouse reporting and (3) alt
+         // scroll mode enabled.
+-        if (self.io.terminal.screens.active_key == .alternate and
++        if (self.io.terminal_stream.handler.allow_terminal_replies and
++            self.io.terminal.screens.active_key == .alternate and
+             self.io.terminal.flags.mouse_event == .none and
+             self.io.terminal.modes.get(.mouse_alternate_scroll))
+         {
+@@ -3648,8 +3649,8 @@
+ /// Returns true if mouse reporting is enabled both in the config and
+ /// the terminal state.
+ fn isMouseReporting(self: *const Surface) bool {
+-    return self.config.mouse_reporting and
+-        self.io.terminal.flags.mouse_event != .none;
++    return self.io.terminal_stream.handler.allow_terminal_replies and
++        self.config.mouse_reporting and self.io.terminal.flags.mouse_event != .none;
+ }
+ 
+ fn mouseReport(
+@@ -3659,6 +3660,8 @@
+     mods: input.Mods,
+     pos: apprt.CursorPos,
+ ) void {
++    if (!self.io.terminal_stream.handler.allow_terminal_replies) return;
++
+     // Mouse reporting must be enabled by both config and terminal state
+     assert(self.config.mouse_reporting);
+     assert(self.io.terminal.flags.mouse_event != .none);
+@@ -3751,7 +3754,8 @@
+ pub fn mouseCaptured(self: *Surface) bool {
+     self.renderer_state.mutex.lock();
+     defer self.renderer_state.mutex.unlock();
+-    return self.io.terminal.flags.mouse_event != .none;
++    return self.io.terminal_stream.handler.allow_terminal_replies and
++        self.io.terminal.flags.mouse_event != .none;
+ }
+ 
+ /// Called for mouse button press/release events. This will return true
+diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -1749,6 +1749,35 @@
+             .text_len = text.text.len,
+         };
+ 
++        return true;
++    }
++
++    export fn ghostty_surface_set_terminal_replies(surface: *Surface, allowed: bool) void {
++        const core = &surface.core_surface;
++        core.renderer_state.mutex.lock();
++        defer core.renderer_state.mutex.unlock();
++        core.io.terminal_stream.handler.allow_terminal_replies = allowed;
++    }
++
++    /// Serialize the current parser state under the same lock as the native renderer.
++    export fn ghostty_surface_read_observer_snapshot(surface: *Surface, result: *Text) bool {
++        const core = &surface.core_surface;
++        core.renderer_state.mutex.lock();
++        defer core.renderer_state.mutex.unlock();
++
++        const snapshot = @import("../terminal/observer_snapshot.zig").capture(
++            global.alloc,
++            &core.io.terminal,
++            core.font_size.points,
++        ) catch return false;
++        result.* = .{
++            .tl_px_x = -1,
++            .tl_px_y = -1,
++            .offset_start = 0,
++            .offset_len = 0,
++            .text = snapshot.ptr,
++            .text_len = snapshot.len,
++        };
+         return true;
+     }
+ 
+diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
+--- a/src/terminal/Screen.zig
++++ b/src/terminal/Screen.zig
+@@ -39,6 +39,10 @@
+ /// The list of pages in the screen.
+ pages: PageList,
+ 
++observer_positioned: bool = false,
++observer_transcript_start: ?*PageList.Pin = null,
++observer_transcript_end: ?*PageList.Pin = null,
++
+ /// Special-case where we want no scrollback whatsoever. We have to flag
+ /// this because max_size 0 in PageList gets rounded up to two pages so
+ /// we can always have an active screen.
+@@ -364,6 +368,18 @@
+     }
+ }
+ 
++fn deinitObserverPins(self: *Screen) void {
++    if (self.observer_transcript_start) |pin| self.pages.untrackPin(pin);
++    if (self.observer_transcript_end) |pin| self.pages.untrackPin(pin);
++    self.observer_transcript_start = null;
++    self.observer_transcript_end = null;
++}
++
++pub fn resetObserverLayout(self: *Screen) void {
++    self.deinitObserverPins();
++    self.observer_positioned = false;
++}
++
+ /// Reset the screen according to the logic of a DEC RIS sequence.
+ ///
+ /// - Clears the screen and attempts to reclaim memory.
+@@ -376,6 +392,7 @@
+ /// - Disables protection mode
+ ///
+ pub fn reset(self: *Screen) void {
++    self.resetObserverLayout();
+     // Reset our pages
+     self.pages.reset();
+ 
+diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
+--- a/src/terminal/Terminal.zig
++++ b/src/terminal/Terminal.zig
+@@ -52,6 +52,11 @@
+ 
+ /// Where the tabstops are.
+ tabstops: Tabstops,
++
++/// Reading metadata derived from operations already decoded by the parser.
++observer_cursor_moved: bool = false,
++observer_seed: enum { absent, unknown, codex } = .absent,
++observer_inline_newline: bool = false,
+ 
+ /// The size of the terminal.
+ rows: size.CellCountInt,
+@@ -381,6 +386,9 @@
+ /// slower per-codepoint path. They're less common and this is optimized
+ /// for the aforementioned cases.
+ pub fn printSlice(self: *Terminal, cps: []const u32) !void {
++    const in_transcript = cps.len > 0 and self.observePrintStart();
++    defer if (in_transcript) self.observePrintEnd();
++
+     var i: usize = 0;
+     while (i < cps.len) {
+         // Try the fast-path print first. This will return the number of
+@@ -880,6 +888,9 @@
+ }
+ 
+ pub fn print(self: *Terminal, c: u21) !void {
++    const in_transcript = self.observePrintStart();
++    defer if (in_transcript) self.observePrintEnd();
++
+     // log.debug("print={x} y={} x={}", .{ c, self.screens.active.cursor.y, self.screens.active.cursor.x });
+ 
+     // If we're not on the main display, do nothing for now
+@@ -1483,6 +1494,70 @@
+ pub fn linefeed(self: *Terminal) !void {
+     try self.index();
+     if (self.modes.get(.linefeed)) self.carriageReturn();
++    self.observeLinefeed();
++}
++
++pub fn observeSeedReset(self: *Terminal) void {
++    self.observer_seed = .unknown;
++}
++
++pub fn observeAgentReport(self: *Terminal, data: []const u8) void {
++    if (self.observer_seed == .absent or !std.mem.startsWith(u8, data, "state=")) return;
++    var fields = std.mem.splitScalar(u8, data, ':');
++    _ = fields.first();
++    self.observer_seed = .unknown;
++    while (fields.next()) |field| {
++        if (!std.mem.startsWith(u8, field, "app=")) continue;
++        if (std.mem.eql(u8, field, "app=codex")) self.observer_seed = .codex;
++        return;
++    }
++}
++
++pub fn observeLinefeed(self: *Terminal) void {
++    self.observer_inline_newline = self.inlineOutputRegion();
++    if (self.observer_inline_newline) self.observer_cursor_moved = false;
++}
++
++/// Inline applications insert their transcript in a top-aligned, full-width
++/// scrolling region inside a synchronized update. A linefeed inside that
++/// region is evidence of textual output separate from their positioned UI.
++fn inlineOutputRegion(self: *const Terminal) bool {
++    const region = self.scrolling_region;
++    return self.screens.active_key == .primary and
++        self.modes.get(.synchronized_output) and
++        region.top == 0 and region.bottom < self.rows - 1 and
++        region.left == 0 and region.right == self.cols - 1 and
++        self.screens.active.cursor.y <= region.bottom;
++}
++
++fn observePrintStart(self: *Terminal) bool {
++    if (self.status_display != .main or self.screens.active_key != .primary) return false;
++    const screen = self.screens.active;
++    const in_transcript = self.observer_inline_newline and self.inlineOutputRegion() and
++        (!self.observer_cursor_moved or screen.cursor.x == 0);
++
++    if (in_transcript) {
++        if (screen.observer_transcript_start == null) {
++            var start = screen.cursor.page_pin.*;
++            start.x = 0;
++            screen.observer_transcript_start = screen.pages.trackPin(start) catch null;
++        }
++    } else if (self.observer_cursor_moved) {
++        screen.observer_positioned = true;
++    }
++    self.observer_cursor_moved = false;
++    return in_transcript;
++}
++
++fn observePrintEnd(self: *Terminal) void {
++    const screen = self.screens.active;
++    var end = screen.cursor.page_pin.*;
++    end.x = 0;
++    if (screen.observer_transcript_end) |previous| {
++        previous.* = end;
++    } else {
++        screen.observer_transcript_end = screen.pages.trackPin(end) catch null;
++    }
+ }
+ 
+ /// Backspace moves the cursor back a column (but not less than 0).
+@@ -1494,6 +1569,7 @@
+ /// move distance then it is internally adjusted to the maximum. If amount is
+ /// 0, adjust it to 1.
+ pub fn cursorUp(self: *Terminal, count_req: usize) void {
++    self.observer_cursor_moved = true;
+     // Always resets pending wrap
+     self.screens.active.cursor.pending_wrap = false;
+ 
+@@ -1512,6 +1588,7 @@
+ /// move distance then it is internally adjusted to the maximum. This sequence
+ /// will not scroll the screen or scroll region. If amount is 0, adjust it to 1.
+ pub fn cursorDown(self: *Terminal, count_req: usize) void {
++    self.observer_cursor_moved = true;
+     // Always resets pending wrap
+     self.screens.active.cursor.pending_wrap = false;
+ 
+@@ -1529,6 +1606,7 @@
+ /// This sequence will not scroll the screen or scroll region. If amount is
+ /// 0, adjust it to 1.
+ pub fn cursorRight(self: *Terminal, count_req: usize) void {
++    self.observer_cursor_moved = true;
+     // Always resets pending wrap
+     self.screens.active.cursor.pending_wrap = false;
+ 
+@@ -1690,6 +1768,9 @@
+     self.modes.set(.origin, saved.origin);
+     self.screens.active.cursor.pending_wrap = saved.pending_wrap;
+     self.screens.active.cursor.protected = saved.protected;
++    if (saved.x != self.screens.active.cursor.x or saved.y != self.screens.active.cursor.y) {
++        self.observer_cursor_moved = true;
++    }
+     self.screens.active.cursorAbsolute(
+         @min(saved.x, self.cols - 1),
+         @min(saved.y, self.rows - 1),
+@@ -2123,6 +2204,12 @@
+     const x = @min(params.x_max, col +| params.x_offset) -| 1;
+     const y = @min(params.y_max, row +| params.y_offset) -| 1;
+ 
++    if (self.screens.active.cursor.x != x or self.screens.active.cursor.y != y) {
++        self.observer_cursor_moved = !(x == 0 and y == 0 and
++            self.screens.active.cursor.y == 0 and !self.screens.active.cursor.page_row.wrap and
++            !self.screens.active.cursor.page_cell.hasText());
++    }
++
+     // If the y is unchanged then this is fast pointer math
+     if (y == self.screens.active.cursor.y) {
+         if (x > self.screens.active.cursor.x) {
+@@ -2158,6 +2245,7 @@
+ 
+     self.scrolling_region.top = @intCast(top - 1);
+     self.scrolling_region.bottom = @intCast(bottom - 1);
++    self.observer_inline_newline = false;
+     self.setCursorPos(1, 1);
+ }
+ 
+@@ -3119,6 +3207,14 @@
+     // not currently set.
+     const protected = self.screens.active.protected_mode == .iso or protected_req;
+ 
++    // A complete erase retires the coordinate-dependent screen. The next
++    // positioned write can establish a new fixed screen independently.
++    if (!protected and (mode == .complete or mode == .scroll_complete)) {
++        self.screens.active.resetObserverLayout();
++        self.observer_cursor_moved = self.screens.active.cursor.x != 0 or
++            self.screens.active.cursor.y != 0;
++    }
++
+     switch (mode) {
+         .scroll_complete => {
+             self.screens.active.scrollClear() catch |err| {
+@@ -3650,7 +3746,9 @@
+     // Mark our terminal as dirty to redraw the grid.
+     self.flags.dirty.clear = true;
+ 
+-    // Finalize the switch
++    // Finalize the switch. A partially assembled layout belongs to its screen.
++    self.observer_cursor_moved = false;
++    self.observer_inline_newline = false;
+     self.screens.switchTo(key);
+ 
+     return old;
+@@ -3789,6 +3887,9 @@
+     // Rest our basic state
+     self.modes.reset();
+     self.flags = .{};
++    self.observer_cursor_moved = false;
++    self.observer_inline_newline = false;
++    self.observer_seed = .absent;
+     self.tabstops.reset(TABSTOP_INTERVAL);
+     self.previous_char = null;
+     self.pwd.clearRetainingCapacity();
+diff --git a/src/terminal/main.zig b/src/terminal/main.zig
+--- a/src/terminal/main.zig
++++ b/src/terminal/main.zig
+@@ -89,6 +89,7 @@
+     _ = @import("compress.zig");
+     _ = @import("hash_map.zig");
+     _ = @import("mem.zig");
++    _ = @import("observer_snapshot.zig");
+     _ = @import("ref_counted_set.zig");
+     _ = @import("size.zig");
+ }
+diff --git a/src/terminal/observer_snapshot.zig b/src/terminal/observer_snapshot.zig
+new file mode 100644
+--- /dev/null
++++ b/src/terminal/observer_snapshot.zig
+@@ -0,0 +1,312 @@
++const std = @import("std");
++const options = @import("terminal_options");
++const Terminal = @import("Terminal.zig");
++const PageList = @import("PageList.zig");
++const page = @import("page.zig");
++const color = @import("color.zig");
++
++const max_history_rows = 512;
++const max_capture_cells = 24_000;
++const max_snapshot_bytes = 2 * 1024 * 1024;
++
++pub fn capture(
++    alloc: std.mem.Allocator,
++    terminal: *const Terminal,
++    font_size: f32,
++) ![:0]u8 {
++    var output = std.Io.Writer.Allocating.init(alloc);
++    defer output.deinit();
++    var json: std.json.Stringify = .{
++        .writer = &output.writer,
++        .options = .{ .emit_null_optional_fields = false },
++    };
++
++    const screen = terminal.screens.active;
++    const region = terminal.scrolling_region;
++    const has_transcript = screen.observer_transcript_start != null and
++        screen.observer_transcript_end != null and !screen.observer_transcript_end.?.garbage;
++    const pending = terminal.modes.get(.synchronized_output);
++    const fixed = ((screen.observer_positioned or terminal.observer_seed == .unknown) and !has_transcript) or
++        terminal.screens.active_key != .primary or
++        terminal.flags.mouse_event != .none or
++        terminal.modes.get(.origin) or
++        terminal.modes.get(.reverse_colors) or
++        region.top != 0 or region.left != 0 or
++        region.bottom != terminal.rows - 1 or region.right != terminal.cols - 1 or
++        (options.kitty_graphics and screen.kitty_images.placements.count() != 0);
++
++    const retained_rows = @max(terminal.rows, @min(max_history_rows, max_capture_cells / @as(usize, terminal.cols)));
++    try json.beginObject();
++    try json.objectField("cols");
++    try json.write(terminal.cols);
++    try json.objectField("rows");
++    try json.write(terminal.rows);
++    try json.objectField("layout");
++    try json.write(if (pending) "pending" else if (fixed) "grid" else "flow");
++    try json.objectField("screen");
++    try json.write(@tagName(terminal.screens.active_key));
++    if (!pending and !fixed and screen.pages.total_rows > retained_rows) {
++        try json.objectField("historyTruncated");
++        try json.write(true);
++    }
++    try json.objectField("fontPoints");
++    try json.write(font_size);
++    try json.objectField("rowsInHistory");
++    try json.beginArray();
++
++    if (!pending and !fixed) {
++        var first = screen.pages.pin(.{ .screen = .{
++            .y = @intCast(screen.pages.total_rows -| retained_rows),
++        } }) orelse return error.MissingRow;
++        var last: ?PageList.Pin = null;
++        if (screen.observer_positioned) {
++            const start = screen.observer_transcript_start.?.*;
++            if (!start.garbage and first.before(start)) first = start;
++            last = screen.observer_transcript_end.?.*;
++            if (last.?.before(first)) return error.NoTranscript;
++        }
++        var rows = first.rowIterator(.right_down, last);
++        // Do not expose a partial logical line at the retention boundary.
++        var started = !first.rowAndCell().row.wrap_continuation;
++        while (rows.next()) |row| {
++            const metadata = row.rowAndCell().row;
++            if (metadata.kitty_virtual_placeholder) return error.UnsupportedImage;
++            if (!started) {
++                if (!metadata.wrap_continuation) started = true else continue;
++            }
++            try writeRow(&json, terminal, row, metadata.wrap);
++        }
++    }
++
++    try json.endArray();
++    try json.endObject();
++    return output.toOwnedSliceSentinel(0);
++}
++
++fn writeRow(
++    json: *std.json.Stringify,
++    terminal: *const Terminal,
++    row: PageList.Pin,
++    wrapped: bool,
++) !void {
++    const cells = row.cells(.all);
++    var end = cells.len;
++    if (!wrapped) {
++        while (end > 0 and !visible(terminal, row, &cells[end - 1])) end -= 1;
++    }
++
++    try json.beginObject();
++    try json.objectField("wrapped");
++    try json.write(wrapped);
++    try json.objectField("cells");
++    try json.beginArray();
++    for (cells[0..end]) |*cell| {
++        if (cell.wide == .spacer_head or cell.wide == .spacer_tail) continue;
++        if (json.writer.end > max_snapshot_bytes) return error.SnapshotTooLarge;
++        try writeCell(json, terminal, row, cell);
++    }
++    try json.endArray();
++    try json.endObject();
++}
++
++fn visible(terminal: *const Terminal, row: PageList.Pin, cell: *const page.Cell) bool {
++    if (cell.hasText() or cell.hyperlink) return true;
++    // The tail belongs to its wide glyph and must not preserve additional padding.
++    if (cell.wide == .spacer_tail or cell.wide == .spacer_head) return false;
++    const style = row.style(cell);
++    return style.bg(cell, &terminal.colors.palette.current) != null or
++        style.flags.inverse or style.flags.underline != .none or
++        style.flags.strikethrough or style.flags.overline;
++}
++
++fn cssColor(value: color.RGB) [7]u8 {
++    return ([1]u8{'#'}) ++ std.fmt.bytesToHex(
++        [3]u8{ value.r, value.g, value.b },
++        .lower,
++    );
++}
++
++fn styleFlags(style: @import("style.zig").Style) u16 {
++    const values = style.flags;
++    const underline: u16 = @intFromEnum(values.underline);
++    return (if (values.bold) @as(u16, 1) else 0) |
++        (if (values.italic) @as(u16, 2) else 0) |
++        (if (underline != 0) @as(u16, 4) else 0) |
++        (if (values.strikethrough) @as(u16, 8) else 0) |
++        (if (values.inverse) @as(u16, 16) else 0) |
++        (if (values.invisible) @as(u16, 32) else 0) |
++        (if (values.blink) @as(u16, 64) else 0) |
++        (if (values.faint) @as(u16, 128) else 0) |
++        (if (values.overline) @as(u16, 4096) else 0) |
++        (underline << 13);
++}
++
++fn writeCell(
++    json: *std.json.Stringify,
++    terminal: *const Terminal,
++    row: PageList.Pin,
++    cell: *const page.Cell,
++) !void {
++    var utf8: [256]u8 = undefined;
++    const grapheme = row.grapheme(cell) orelse &.{};
++    if (grapheme.len > utf8.len / 4 - 1) return error.SnapshotTooLarge;
++    var length: usize = try std.unicode.utf8Encode(if (cell.hasText()) cell.content.codepoint else ' ', &utf8);
++    for (grapheme) |codepoint| length += try std.unicode.utf8Encode(codepoint, utf8[length..]);
++
++    const style = row.style(cell);
++    const palette = &terminal.colors.palette.current;
++    const foreground: ?color.RGB = switch (style.fg_color) {
++        .none => null,
++        .palette => |index| palette[index],
++        .rgb => |rgb| rgb,
++    };
++    const background = style.bg(cell, palette);
++    const cell_page = row.node.page();
++    const link: ?[]const u8 = if (cell.hyperlink) blk: {
++        const id = cell_page.lookupHyperlink(cell) orelse return error.MissingHyperlink;
++        const uri = cell_page.hyperlink_set.get(cell_page.memory, id).uri.slice(cell_page.memory);
++        if (uri.len > 4096 or !std.unicode.utf8ValidateSlice(uri)) return error.InvalidHyperlink;
++        break :blk uri;
++    } else null;
++
++    try json.write(.{
++        .text = utf8[0..length],
++        .columns = if (cell.wide == .wide) @as(u8, 2) else @as(u8, 1),
++        .foreground = if (foreground) |value| @as(?[7]u8, cssColor(value)) else null,
++        .background = if (background) |value| @as(?[7]u8, cssColor(value)) else null,
++        .style = styleFlags(style),
++        .link = link,
++    });
++}
++
++test "mobile snapshot preserves Ghostty's cells, hyperlinks and source wraps" {
++    const alloc = std.testing.allocator;
++    var terminal = try Terminal.init(alloc, .{ .cols = 8, .rows = 6 });
++    defer terminal.deinit(alloc);
++    var stream = terminal.vtStream();
++    defer stream.deinit();
++    stream.nextSlice("ab\x1b[1;38;2;1;2;3m界\x1b[0m\x1b]8;;https://example.com\x07e\xcc\x811234567890123\x1b]8;;\x07\r\nnext");
++
++    const bytes = try capture(alloc, &terminal, 14);
++    defer alloc.free(bytes);
++    var decoded = try std.json.parseFromSlice(std.json.Value, alloc, bytes, .{});
++    defer decoded.deinit();
++    const snapshot = decoded.value.object;
++    try std.testing.expectEqual(@as(i64, 8), snapshot.get("cols").?.integer);
++    try std.testing.expectEqualStrings("flow", snapshot.get("layout").?.string);
++    const rows = snapshot.get("rowsInHistory").?.array.items;
++    try std.testing.expect(rows[0].object.get("wrapped").?.bool);
++    try std.testing.expect(rows[1].object.get("wrapped").?.bool);
++    try std.testing.expect(!rows[2].object.get("wrapped").?.bool);
++    const wide = rows[0].object.get("cells").?.array.items[2].object;
++    try std.testing.expectEqualStrings("界", wide.get("text").?.string);
++    try std.testing.expectEqual(@as(i64, 2), wide.get("columns").?.integer);
++    try std.testing.expectEqual(@as(i64, 1), wide.get("style").?.integer);
++    try std.testing.expectEqualStrings("#010203", wide.get("foreground").?.string);
++    try std.testing.expectEqualStrings("e\xcc\x81", rows[0].object.get("cells").?.array.items[3].object.get("text").?.string);
++    const next_row_link = rows[1].object.get("cells").?.array.items[0].object.get("link").?.string;
++    try std.testing.expectEqualStrings("https://example.com", next_row_link);
++}
++
++test "mobile snapshot preserves fixed grids and recovers after a full clear" {
++    const alloc = std.testing.allocator;
++    var terminal = try Terminal.init(alloc, .{ .cols = 20, .rows = 6 });
++    defer terminal.deinit(alloc);
++    var stream = terminal.vtStream();
++    defer stream.deinit();
++    stream.nextSlice("\x1b[3;9Hfixed");
++    try expectLayout(&terminal, "grid");
++    stream.nextSlice("\x1b[H\x1b[2Jflow");
++    try expectLayout(&terminal, "flow");
++    stream.nextSlice("\x1b[?1049h\x1b[4;9Halternate");
++    try expectLayout(&terminal, "grid");
++    stream.nextSlice("\x1b[?1049l");
++    try expectLayout(&terminal, "flow");
++    stream.nextSlice("\x1b[?1002h");
++    try expectLayout(&terminal, "grid");
++    stream.nextSlice("\x1b[?1002l");
++    try expectLayout(&terminal, "flow");
++}
++
++test "mobile snapshot extracts inline transcript without projecting its positioned editor" {
++    const alloc = std.testing.allocator;
++    var terminal = try Terminal.init(alloc, .{ .cols = 20, .rows = 8 });
++    defer terminal.deinit(alloc);
++    var stream = terminal.vtStream();
++    defer stream.deinit();
++
++    stream.nextSlice("\x1b[?2026h\x1b[6;3Heditor");
++    try expectLayout(&terminal, "pending");
++    stream.nextSlice("\x1b[?2026l");
++    try expectLayout(&terminal, "grid");
++    stream.nextSlice("\x1b[?2026h\x1b[1;5r\x1b[2;1H\r\n\x1b[Ktranscript line\x1b[r\x1b[6;3Heditor\x1b[?2026l");
++
++    const bytes = try capture(alloc, &terminal, 14);
++    defer alloc.free(bytes);
++    var decoded = try std.json.parseFromSlice(std.json.Value, alloc, bytes, .{});
++    defer decoded.deinit();
++    const snapshot = decoded.value.object;
++    try std.testing.expectEqualStrings("flow", snapshot.get("layout").?.string);
++    const rows = snapshot.get("rowsInHistory").?.array.items;
++    try std.testing.expectEqual(@as(usize, 1), rows.len);
++    try std.testing.expectEqualStrings("t", rows[0].object.get("cells").?.array.items[0].object.get("text").?.string);
++}
++
++fn expectLayout(terminal: *const Terminal, expected: []const u8) !void {
++    const alloc = std.testing.allocator;
++    const bytes = try capture(alloc, terminal, 14);
++    defer alloc.free(bytes);
++    var decoded = try std.json.parseFromSlice(std.json.Value, alloc, bytes, .{});
++    defer decoded.deinit();
++    try std.testing.expectEqualStrings(expected, decoded.value.object.get("layout").?.string);
++}
++
++test "mobile snapshot treats an ambiguous core seed as fixed until its agent metadata confirms a Codex seed" {
++    const alloc = std.testing.allocator;
++    var terminal = try Terminal.init(alloc, .{ .cols = 20, .rows = 6 });
++    defer terminal.deinit(alloc);
++    var stream = terminal.vtStream();
++    defer stream.deinit();
++
++    stream.nextSlice("\x18\x1b[!p\x1b[H\x1b[2J\x1b[9G\x1bH\x1b[H\r\ninline output\r\nsecond line\x1b[4;3H");
++    try expectLayout(&terminal, "grid");
++    stream.nextSlice("\x1b]2;Codex\x07");
++    try expectLayout(&terminal, "grid");
++    stream.nextSlice("\x1b]7501;state=done:app=codex\x07");
++    try expectLayout(&terminal, "flow");
++    stream.nextSlice("\x1b[5;10Hfixed");
++    try expectLayout(&terminal, "grid");
++}
++
++test "mobile snapshot preserves an image screen until its placement is deleted" {
++    if (!options.kitty_graphics) return error.SkipZigTest;
++    const alloc = std.testing.allocator;
++    var terminal = try Terminal.init(alloc, .{ .cols = 20, .rows = 6 });
++    defer terminal.deinit(alloc);
++    var stream = terminal.vtStream();
++    defer stream.deinit();
++
++    stream.nextSlice("flow\x1b_Gi=1,f=24,s=1,v=1,a=T;AAAA\x1b\\");
++    try expectLayout(&terminal, "grid");
++    stream.nextSlice("\x1b_Ga=d,d=A\x1b\\");
++    try expectLayout(&terminal, "flow");
++}
++
++test "mobile snapshot reports when older retained rows remain in the native grid" {
++    const alloc = std.testing.allocator;
++    var terminal = try Terminal.init(alloc, .{ .cols = 20, .rows = 6 });
++    defer terminal.deinit(alloc);
++    var stream = terminal.vtStream();
++    defer stream.deinit();
++
++    for (0..520) |_| stream.nextSlice("history\r\n");
++
++    const bytes = try capture(alloc, &terminal, 14);
++    defer alloc.free(bytes);
++    var decoded = try std.json.parseFromSlice(std.json.Value, alloc, bytes, .{});
++    defer decoded.deinit();
++    const snapshot = decoded.value.object;
++    try std.testing.expect(snapshot.get("historyTruncated").?.bool);
++    try std.testing.expectEqual(@as(usize, 512), snapshot.get("rowsInHistory").?.array.items.len);
++    try std.testing.expect(terminal.screens.active.pages.total_rows > 512);
++}
+diff --git a/src/terminal/osc.zig b/src/terminal/osc.zig
+--- a/src/terminal/osc.zig
++++ b/src/terminal/osc.zig
+@@ -162,6 +162,9 @@
+     /// OSC 3008. Hierarchical context signalling (UAPI spec).
+     /// https://uapi-group.org/specifications/specs/osc_context/
+     context_signal: parsers.context_signal.Command,
++
++    /// Agent state metadata emitted by herdr-core and reporting applications.
++    sigo_agent_report: []const u8,
+ 
+     pub const SemanticPrompt = parsers.semantic_prompt.Command;
+ 
+@@ -199,6 +202,7 @@
+             "kitty_clipboard_protocol",
+             "kitty_dnd_protocol",
+             "context_signal",
++            "sigo_agent_report",
+         },
+     );
+ 
+@@ -351,6 +355,9 @@
+         @"55",
+         @"66",
+         @"72",
++        @"75",
++        @"750",
++        @"7501",
+         @"77",
+         @"104",
+         @"110",
+@@ -410,6 +417,7 @@
+             },
+             .change_window_icon,
+             .change_window_title,
++            .sigo_agent_report,
+             .clipboard_contents,
+             .conemu_change_tab_title,
+             .conemu_comment,
+@@ -702,7 +710,23 @@
+             .@"7" => switch (c) {
+                 ';' => self.captureTrailing(.fixed),
+                 '2' => self.state = .@"72",
++                '5' => self.state = .@"75",
+                 '7' => self.state = .@"77",
++                else => self.state = .invalid,
++            },
++
++            .@"75" => switch (c) {
++                '0' => self.state = .@"750",
++                else => self.state = .invalid,
++            },
++
++            .@"750" => switch (c) {
++                '1' => self.state = .@"7501",
++                else => self.state = .invalid,
++            },
++
++            .@"7501" => switch (c) {
++                ';' => self.captureTrailing(.fixed),
+                 else => self.state = .invalid,
+             },
+ 
+@@ -823,6 +847,14 @@
+ 
+             .@"72" => parsers.kitty_dnd_protocol.parse(self, terminator_ch),
+ 
++            .@"75", .@"750" => null,
++
++            .@"7501" => report: {
++                const capture = if (self.capture) |*value| value else break :report null;
++                self.command = .{ .sigo_agent_report = capture.trailing() };
++                break :report &self.command;
++            },
++
+             .@"77" => null,
+ 
+             .@"133" => parsers.semantic_prompt.parse(self, terminator_ch),
+diff --git a/src/terminal/stream.zig b/src/terminal/stream.zig
+--- a/src/terminal/stream.zig
++++ b/src/terminal/stream.zig
+@@ -1845,6 +1845,9 @@
+ 
+                 // DECRQM - Request Mode
+                 'p' => switch (input.intermediates.len) {
++                    1 => if (input.intermediates[0] == '!' and input.params.len == 0) {
++                        if (@hasDecl(Handler, "observerSeedReset")) self.handler.observerSeedReset();
++                    } else logUnsupportedOnce("unsupported CSI p intermediate: {}", .{input.intermediates[0]}, input.intermediates[0]),
+                     2 => decrqm: {
+                         const ansi_mode = ansi: {
+                             switch (input.intermediates.len) {
+@@ -2300,6 +2303,10 @@
+                     });
+                 },
+ 
++                .sigo_agent_report => |data| {
++                    if (@hasDecl(Handler, "observerAgentReport")) self.handler.observerAgentReport(data);
++                },
++
+                 .report_pwd => |v| {
+                     @branchHint(.likely);
+                     self.handler.vt(.report_pwd, .{ .url = v.value });
+diff --git a/src/terminal/stream_terminal.zig b/src/terminal/stream_terminal.zig
+--- a/src/terminal/stream_terminal.zig
++++ b/src/terminal/stream_terminal.zig
+@@ -120,6 +120,14 @@
+ 
+     pub fn deinit(self: *Handler) void {
+         self.apc_handler.deinit();
++    }
++
++    pub fn observerSeedReset(self: *Handler) void {
++        self.terminal.observeSeedReset();
++    }
++
++    pub fn observerAgentReport(self: *Handler, data: []const u8) void {
++        self.terminal.observeAgentReport(data);
+     }
+ 
+     pub fn vt(
+diff --git a/src/termio/Termio.zig b/src/termio/Termio.zig
+--- a/src/termio/Termio.zig
++++ b/src/termio/Termio.zig
+@@ -619,7 +619,8 @@
+ /// Called when focus is gained or lost (when focus events are enabled)
+ pub fn focusGained(self: *Termio, td: *ThreadData, focused: bool) !void {
+     self.renderer_state.mutex.lock();
+-    const focus_event = self.renderer_state.terminal.modes.get(.focus_event);
++    const focus_event = self.terminal_stream.handler.allow_terminal_replies and
++        self.renderer_state.terminal.modes.get(.focus_event);
+     self.renderer_state.mutex.unlock();
+ 
+     // If we have focus events enabled, we send the focus event.
+@@ -709,7 +710,9 @@
+ }
+ 
+ pub fn colorSchemeReportLocked(self: *Termio, td: *ThreadData, force: bool) !void {
+-    if (!force and !self.renderer_state.terminal.modes.get(.report_color_scheme)) {
++    if (!self.terminal_stream.handler.allow_terminal_replies or
++        (!force and !self.renderer_state.terminal.modes.get(.report_color_scheme)))
++    {
+         return;
+     }
+     const scheme: terminalpkg.device_status.ColorScheme = switch (self.config.conditional_state.theme) {
+diff --git a/src/termio/stream_handler.zig b/src/termio/stream_handler.zig
+--- a/src/termio/stream_handler.zig
++++ b/src/termio/stream_handler.zig
+@@ -77,6 +77,7 @@
+     /// mailbox. This can be used by callers to determine if they need
+     /// to wake up the termio thread.
+     termio_messaged: bool = false,
++    allow_terminal_replies: bool = true,
+ 
+     /// This is set to true when we've seen a title escape sequence. We use
+     /// this to determine if we need to default the window title.
+@@ -136,6 +137,15 @@
+     }
+ 
+     inline fn messageWriter(self: *StreamHandler, msg: termio.Message) void {
++        if (!self.allow_terminal_replies) switch (msg) {
++            .write_alloc => |data| {
++                data.alloc.free(data.data);
++                return;
++            },
++            .write_small, .write_stable, .color_scheme_report => return,
++            else => {},
++        };
++
+         self.termio_mailbox.send(msg, self.renderer_state.mutex);
+         self.termio_messaged = true;
+     }
+@@ -170,6 +180,14 @@
+             );
+         };
+         _ = self.renderer_mailbox.push(msg, .{ .forever = {} });
++    }
++
++    pub fn observerSeedReset(self: *StreamHandler) void {
++        self.terminal.observeSeedReset();
++    }
++
++    pub fn observerAgentReport(self: *StreamHandler, data: []const u8) void {
++        self.terminal.observeAgentReport(data);
+     }
+ 
+     pub fn vt(
+@@ -608,6 +626,7 @@
+         // Small optimization: call index instead of linefeed because they're
+         // identical and this avoids one layer of function call overhead.
+         try self.terminal.index();
++        self.terminal.observeLinefeed();
+     }
+ 
+     pub inline fn reverseIndex(self: *StreamHandler) !void {

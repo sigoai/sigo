@@ -1,6 +1,6 @@
 import type { EnvironmentProjectionState, LocalCoreStatus } from "@sigo/environment/contract";
 import { terminalImageNotice } from "@sigo/terminals/client";
-import { act, useRef, useState, type ReactNode } from "react";
+import { act, createElement, Fragment, useRef, useState, type ReactNode } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +19,10 @@ import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.
 import { TerminalObserver } from "./terminal-observer.tsx";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
+const { readObserverSnapshot, openURL } = vi.hoisted(() => ({
+  readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
+  openURL: vi.fn(async (_url: string) => undefined),
+}));
 
 vi.mock("react-native-reanimated", async () => {
   const { createReanimatedMock } = await import("./test/reanimated.ts");
@@ -41,7 +45,11 @@ vi.mock("expo", async () => {
         }, []);
         useImperativeHandle(
           ref,
-          () => ({ write: async () => undefined, viewportText: async () => "" }),
+          () => ({
+            write: async () => undefined,
+            viewportText: async () => "",
+            readObserverSnapshot,
+          }),
           [],
         );
         return createElement("NativeTerminal", { ...props, testID: "native-terminal" });
@@ -61,6 +69,25 @@ vi.mock("react-native", () => ({
     addEventListener: () => ({ remove: () => undefined }),
   },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
+  FlatList: ({
+    data,
+    renderItem,
+    keyExtractor,
+    testID,
+  }: {
+    data: unknown[];
+    renderItem: (info: { item: unknown; index: number }) => ReactNode;
+    keyExtractor: (item: unknown) => string;
+    testID: string;
+  }) =>
+    createElement(
+      "FlatList",
+      { testID },
+      data.map((item, index) => (
+        <Fragment key={keyExtractor(item)}>{renderItem({ item, index })}</Fragment>
+      )),
+    ),
+  Linking: { openURL },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles },
@@ -307,9 +334,92 @@ function toolsMenu(renderer: Root): TestInstance {
 describe("TerminalObserver 断线保帧", () => {
   beforeEach(() => {
     mounts.count = 0;
+    readObserverSnapshot.mockReset().mockResolvedValue(null);
+    openURL.mockClear();
     for (const fn of Object.values(channel)) fn.mockClear();
     channel.take.mockReset();
     vi.mocked(openTerminalChannel).mockReset();
+  });
+
+  it("projects flowing output at the phone width and reads logical lines without taking control", async () => {
+    const text = "https://example.com/abcdef0123456789abcdef0123456789";
+    const cells = text.split("").map((character) => ({
+      text: character,
+      columns: 1,
+      style: 1,
+      link: text,
+    }));
+    const frame = JSON.stringify({
+      layout: "flow",
+      cols: 40,
+      rows: 8,
+      fontPoints: 14,
+      rowsInHistory: [
+        { wrapped: true, cells: cells.slice(0, 40) },
+        { wrapped: false, cells: cells.slice(40) },
+        { wrapped: false, cells: [{ text: "界", columns: 2, style: 2 }] },
+      ],
+    });
+    const pending = JSON.stringify({ layout: "pending", cols: 40, rows: 8 });
+    readObserverSnapshot.mockResolvedValue(pending);
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push({ kind: "resize", cols: 40, rows: 8 });
+      stream.push(dataEvent);
+    });
+    await flush();
+    act(() =>
+      byTestID(renderer, "native-terminal").props.onResize({
+        nativeEvent: { cols: 40, rows: 8, cellWidth: 8, cellHeight: 16, pixel: 1 },
+      }),
+    );
+    await flush();
+
+    expect(byTestID(renderer, "terminal-loading").props.accessibilityLabel).toBe(
+      "Opening terminal...",
+    );
+    readObserverSnapshot.mockResolvedValue(frame);
+    act(() => stream.push(dataEvent));
+    await flush();
+
+    const rows = renderer.container.queryAll(({ props }) => props.testID === "terminal-flow-row");
+    expect(rows.map(textOf)).toEqual([text.slice(0, 20), text.slice(20, 40), text.slice(40), "界"]);
+    const links = renderer.container.queryAll(({ props }) => props.accessibilityRole === "link");
+    expect(links).toHaveLength(3);
+    act(() => {
+      for (const link of links) link.props.onPress();
+    });
+    expect(openURL.mock.calls).toEqual([[text], [text], [text]]);
+    readObserverSnapshot.mockResolvedValue(pending);
+    act(() => stream.push(dataEvent));
+    await flush();
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-flow-row"),
+    ).toHaveLength(4);
+
+    act(() => toolsMenu(renderer).props.onReadScreen());
+    await flush();
+    expect(
+      renderer.container.queryAll(({ props }) => props.selectable === true).map(textOf),
+    ).toContain(`${text}\n界`);
+    expect(channel.take).not.toHaveBeenCalled();
+    expect(channel.input).not.toHaveBeenCalled();
+    expect(channel.resize).not.toHaveBeenCalled();
+    expect(mounts.count).toBe(1);
+    readObserverSnapshot.mockResolvedValue(JSON.stringify({ layout: "grid", cols: 40, rows: 8 }));
+    act(() => stream.push(dataEvent));
+    await flush();
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-flow-row"),
+    ).toHaveLength(0);
+    act(() => stream.end());
+    await flush();
   });
 
   it("观察宽终端时，横向滚动和布局变化更新视口提示，不发送接管或尺寸命令", async () => {

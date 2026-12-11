@@ -5,21 +5,21 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 
 import { iosProjectProblem, podsStale } from "./ios-native.mjs";
+import { prepareIosGhostty } from "./prepare-ios-ghostty.mjs";
 
 const require = createRequire(import.meta.url);
 const root = dirname(require.resolve("expo-libghostty/package.json"));
 const platform = process.argv[2];
-const script = {
-  ios: "download-xcframework.mjs",
-  android: "download-android-libs.mjs",
-}[platform];
-if (!script) throw new Error("Pass ios or android.");
-
-execFileSync(process.execPath, [join(root, "scripts", script)], {
-  stdio: "inherit",
-});
-
-if (platform === "ios") checkIosProject();
+if (platform === "ios") {
+  await prepareIosGhostty(root);
+  checkIosProject();
+} else if (platform === "android") {
+  execFileSync(process.execPath, [join(root, "scripts", "download-android-libs.mjs")], {
+    stdio: "inherit",
+  });
+} else {
+  throw new Error("Pass ios or android.");
+}
 
 // Generated ios/ does not update with app.json or a newly downloaded GhosttyKit: stop on bundle ID mismatch and reinstall stale Pods.
 function checkIosProject() {

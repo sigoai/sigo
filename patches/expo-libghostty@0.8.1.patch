@@ -249,10 +249,9 @@ index 8cfe86e9277f7a773b1749be2dbd9f9921354ae7..964ae77056d87e1b2ad8b243a0324558
    /** Conservative check: newlines / bracketed-paste escapes are unsafe. */
    external fun nativeIsPasteSafe(data: ByteArray): Boolean
 diff --git a/ios/ExpoLibghosttyModule.swift b/ios/ExpoLibghosttyModule.swift
-index 2f32970ab6b560820b12b8e17842ed05471ba8ec..bcede73759a320a0c9cae8ba987abcd668920559 100644
 --- a/ios/ExpoLibghosttyModule.swift
 +++ b/ios/ExpoLibghosttyModule.swift
-@@ -5,7 +5,15 @@ public class ExpoLibghosttyModule: Module {
+@@ -5,7 +5,27 @@
      Name("ExpoLibghostty")
  
      View(ExpoLibghosttyView.self) {
@@ -266,10 +265,22 @@ index 2f32970ab6b560820b12b8e17842ed05471ba8ec..bcede73759a320a0c9cae8ba987abcd6
 +      AsyncFunction("viewportText") { (view: ExpoLibghosttyView) in
 +        view.viewportText()
 +      }.runOnQueue(.main)
++
++      Prop("allowTerminalReplies") { (view: ExpoLibghosttyView, allowed: Bool?) in
++        view.allowTerminalReplies = allowed ?? false
++      }
++
++      AsyncFunction("readObserverSnapshot") { (view: ExpoLibghosttyView, promise: Promise) in
++        view.readObserverSnapshot { snapshot in promise.resolve(snapshot) }
++      }.runOnQueue(.main)
++
++      AsyncFunction("focusObservedInput") { (view: ExpoLibghosttyView) in
++        view.focusObservedInput()
++      }.runOnQueue(.main)
  
        // Base font size in points (default 14). Changing it after mount
        // rebuilds the surface and resets the grid.
-@@ -20,11 +28,12 @@ public class ExpoLibghosttyModule: Module {
+@@ -20,11 +40,12 @@
        }
  
        // PTY output bytes (base64) → terminal grid.
@@ -286,10 +297,9 @@ index 2f32970ab6b560820b12b8e17842ed05471ba8ec..bcede73759a320a0c9cae8ba987abcd6
  
        // PTY output as UTF-8 text → terminal grid.
 diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
-index 12925b541f7d4ebb98b5a9976486a561c69d6fe2..72941ad2c9479b9bd21bae96f3789169437c647c 100644
 --- a/ios/ExpoLibghosttyView.swift
 +++ b/ios/ExpoLibghosttyView.swift
-@@ -1,11 +1,33 @@
+@@ -1,12 +1,39 @@
  import ExpoModulesCore
  import GhosttyTerminal
 +import UIKit
@@ -323,9 +333,15 @@ index 12925b541f7d4ebb98b5a9976486a561c69d6fe2..72941ad2c9479b9bd21bae96f3789169
 +    }
 +  }
    private var session: InMemoryTerminalSession?
++  var allowTerminalReplies = false {
++    didSet {
++      session?.setTerminalReplies(allowTerminalReplies)
++    }
++  }
  
    /// Base font size in points (nil → ghostty's default, 14). Changing it on a
-@@ -26,7 +48,7 @@ class ExpoLibghosttyView: ExpoView {
+   /// mounted view rebuilds the surface, which resets the grid — set it before
+@@ -26,7 +53,7 @@
    /// unlike Android's per-view application. Colors accept ghostty config
    /// syntax; nil clears back to the defaults.
    func applyTheme(_ theme: TerminalThemeRecord?) {
@@ -334,7 +350,7 @@ index 12925b541f7d4ebb98b5a9976486a561c69d6fe2..72941ad2c9479b9bd21bae96f3789169
      if let theme {
        if let value = theme.background { config = config.background(value) }
        if let value = theme.foreground { config = config.foreground(value) }
-@@ -44,20 +66,51 @@ class ExpoLibghosttyView: ExpoView {
+@@ -44,20 +71,63 @@
  
    let onInput = EventDispatcher()
    let onResize = EventDispatcher()
@@ -346,6 +362,18 @@ index 12925b541f7d4ebb98b5a9976486a561c69d6fe2..72941ad2c9479b9bd21bae96f3789169
 +
 +  func viewportText() -> String {
 +    session?.readViewportText() ?? ""
++  }
++
++  func readObserverSnapshot(completion: @escaping @Sendable (String?) -> Void) {
++    guard let session else {
++      completion(nil)
++      return
++    }
++    session.readObserverSnapshot(completion: completion)
++  }
++
++  func focusObservedInput() -> Bool {
++    terminalView.becomeFirstResponder()
 +  }
 +
 +  // 启动参数 `-SigoTerminalDebugLog YES` 打开库自带的 IME / 输入调试日志，
@@ -391,7 +419,7 @@ index 12925b541f7d4ebb98b5a9976486a561c69d6fe2..72941ad2c9479b9bd21bae96f3789169
        }
      )
      self.session = session
-@@ -70,8 +123,13 @@ class ExpoLibghosttyView: ExpoView {
+@@ -70,8 +140,14 @@
    }
  
    /// Feed PTY output (terminal.output on the wire) into the grid.
@@ -402,16 +430,45 @@ index 12925b541f7d4ebb98b5a9976486a561c69d6fe2..72941ad2c9479b9bd21bae96f3789169
 +      completion()
 +      return
 +    }
++    session.setTerminalReplies(allowTerminalReplies)
 +    session.receive(data)
 +    session.afterPendingOutput(completion)
    }
  
    /// Feed PTY output as UTF-8 text, for string-based wires.
 diff --git a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift
-index 3dd574c4592cebb5f501e7e3be6fd6cb82451938..42a3825d63c2ee66d1649d8fb8f2b7b4c456fc76 100644
 --- a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift
 +++ b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift
-@@ -152,6 +152,10 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
+@@ -119,6 +119,28 @@
+         } ?? nil
+     }
+ 
++    public func setTerminalReplies(_ allowed: Bool) {
++        surfaceAccess.withCurrentSurface { surface in
++            ghostty_surface_set_terminal_replies(surface, allowed)
++        }
++    }
++
++    /// Capture immutable cell data from the renderer's existing parser.
++    /// Run the read on the same serial queue as incoming bytes.
++    public func readObserverSnapshot(completion: @escaping @Sendable (String?) -> Void) {
++        surfaceAccess.afterPendingOutput { [self] in
++            let snapshot: String? = surfaceAccess.withCurrentSurface { surface -> String? in
++                var result = ghostty_text_s()
++                guard ghostty_surface_read_observer_snapshot(surface, &result) else { return nil }
++                defer { ghostty_surface_free_text(surface, &result) }
++                guard let bytes = result.text else { return nil }
++                let data = Data(bytes: bytes, count: Int(result.text_len))
++                return String(data: data, encoding: .utf8)
++            } ?? nil
++            completion(snapshot)
++        }
++    }
++
+     func updateViewport(_ size: TerminalGridMetrics) {
+         TerminalDebugLog.log(.metrics, "in-memory viewport update \(size.debugSummary)")
+         dispatchResize(InMemoryTerminalViewport(
+@@ -152,6 +174,10 @@
          )
      }
  

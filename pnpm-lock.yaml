@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   expo-libghostty@0.8.1:
-    hash: 08355b43fc5e178a25912ce09bc49141bcc1b69a073ebf304bb7639ae90153d3
+    hash: 5a50b2cf4fb0e4311ea855c9e6a12fe9c7192ac55a2bef72f126adddc923d396
     path: patches/expo-libghostty@0.8.1.patch
   expo-modules-autolinking@58.1.0:
     hash: 9896baa3f70e3cc7cda468adf8a3e8ff0732b37efb4633a393b417c2214b7d06
@@ -273,6 +273,9 @@ importers:
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
+      '@sigo/terminal-vt':
+        specifier: workspace:*
+        version: link:../../packages/terminal-vt
       '@sigo/terminals':
         specifier: workspace:*
         version: link:../../contexts/terminals
@@ -311,7 +314,7 @@ importers:
         version: 58.0.12(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
       expo-libghostty:
         specifier: 0.8.1
-        version: 0.8.1(patch_hash=08355b43fc5e178a25912ce09bc49141bcc1b69a073ebf304bb7639ae90153d3)(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
+        version: 0.8.1(patch_hash=5a50b2cf4fb0e4311ea855c9e6a12fe9c7192ac55a2bef72f126adddc923d396)(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
       expo-linking:
         specifier: ~58.0.17
         version: 58.0.17(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)(typescript@7.0.2)
@@ -17631,7 +17634,7 @@ snapshots:
       react: 19.3.1
     optional: true
 
-  expo-libghostty@0.8.1(patch_hash=08355b43fc5e178a25912ce09bc49141bcc1b69a073ebf304bb7639ae90153d3)(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0):
+  expo-libghostty@0.8.1(patch_hash=5a50b2cf4fb0e4311ea855c9e6a12fe9c7192ac55a2bef72f126adddc923d396)(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0):
     dependencies:
       expo: 58.0.26(@babel/core@7.29.13)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-router@58.0.33)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.0(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)(typescript@7.0.2)
       react: 19.3.0
