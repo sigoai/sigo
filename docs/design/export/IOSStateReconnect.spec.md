@@ -3,7 +3,7 @@
 # State · Reconnecting (IOSStateReconnect)
 
 - Source: [IOSStateReconnect.dc.html](../IOSStateReconnect.dc.html)
-- Source hash: `sha256:3ac9eb67dbe29a53`
+- Source hash: `sha256:52146c811db8808b`
 - Page title: Sigo iOS Reconnecting
 - Group: iOS states
 - Preview size: 390 × 844
@@ -43,7 +43,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--fg`, `--fg-muted`, `--fg-offline`, `--fg-subtle`, `--fg-terminal`, `--fill-diff-removed`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--surface-card`, `--surface-glass`, `--surface-terminal`
+`--accent`, `--danger`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fill-diff-removed`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--surface-card`, `--surface-glass`, `--surface-terminal`
 
 ## Structure
 
