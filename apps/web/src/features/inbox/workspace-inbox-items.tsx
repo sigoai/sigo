@@ -33,11 +33,11 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-  SpaceTile,
+  InitialTile,
   StatusDot,
   toast,
   UnreadTitle,
-  type SpaceTileTone,
+  type InitialTileTone,
 } from "../../ui/index.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { ROLE_LABEL } from "../workspaces/workspace-members.ts";
@@ -55,14 +55,14 @@ import { workspacesLink } from "../workspaces/workspaces-links.ts";
 export const EMPTY_WORKSPACE_INBOX_ITEMS: readonly WorkspaceInboxItem[] = [];
 export const EMPTY_ACCOUNT_NOTIFICATIONS: readonly AccountNotification[] = [];
 
-const WORKSPACE_COLOR_TONE: Record<WorkspaceColor, SpaceTileTone> = {
+const WORKSPACE_COLOR_TONE: Record<WorkspaceColor, InitialTileTone> = {
   "tile-1": 1,
   "tile-2": 2,
   "tile-3": 3,
   "tile-4": 4,
 };
 
-function workspaceColorTone(color: WorkspaceColor): SpaceTileTone {
+function workspaceColorTone(color: WorkspaceColor): InitialTileTone {
   return WORKSPACE_COLOR_TONE[color];
 }
 
@@ -248,7 +248,7 @@ export function WorkspaceInboxItemRow({
             onClick={() => onOpenTransfer?.(item)}
             className="flex min-h-7.5 w-full min-w-0 cursor-pointer items-start gap-2 rounded-row border-0 bg-transparent px-2 py-1.5 text-left text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
           >
-            <SpaceTile
+            <InitialTile
               name={item.workspace.name}
               tone={workspaceColorTone(item.workspace.color)}
               size="xs"
@@ -279,7 +279,7 @@ export function WorkspaceInboxItemRow({
           className="flex flex-col rounded-row"
         >
           <div className="flex min-h-7.5 items-start gap-2 rounded-row px-2 py-1.5 text-body text-fg">
-            <SpaceTile
+            <InitialTile
               name={item.workspace.name}
               tone={workspaceColorTone(item.workspace.color)}
               size="xs"
@@ -341,7 +341,7 @@ export function WorkspaceInboxItemRow({
           className="flex flex-col rounded-row"
         >
           <div className="flex min-h-7.5 items-start gap-2 rounded-row px-2 py-1.5 text-body text-fg">
-            <SpaceTile
+            <InitialTile
               name={item.workspace.name}
               tone={workspaceColorTone(item.workspace.color)}
               size="xs"
@@ -444,7 +444,7 @@ export function WorkspaceNotificationRow({
         onClick={() => onRead(notification)}
         className="flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
       >
-        <SpaceTile
+        <InitialTile
           name={notification.workspace.name}
           tone={workspaceColorTone(notification.workspace.color)}
           size="xs"

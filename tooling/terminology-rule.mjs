@@ -71,9 +71,6 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/mobile\/src\/security\/access-scopes\.ts$/,
 ];
 
-/** UI-library primitives shared by Space and Workspace initial squares; not a Workspace-domain name. */
-const SPACE_IDENTIFIER_ALLOWLIST = new Set(["SpaceTile", "SpaceTileTone", "spaceTileTone"]);
-
 const UI_COPY_RULES = [
   {
     pattern: /\bProjects\b/,
@@ -138,7 +135,6 @@ export function identifierViolation(path, name) {
   const words = identifierWords(name);
   if (isWorkspaceHome(path)) {
     if (HERDR_PROTOCOL_FIELDS.has(name) || BOTS_SPACE_ID.test(name)) return null;
-    if (SPACE_IDENTIFIER_ALLOWLIST.has(name)) return null;
     if (words.some((word) => word === "space" || word === "spaces")) {
       return `Identifier \`${name}\` uses \`space\` inside Workspace code; the shared container is a \`Workspace\` (ADR-0056).`;
     }

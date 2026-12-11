@@ -19,7 +19,7 @@ import {
   SectionTitle,
   Skeleton,
   SkeletonBlocks,
-  SpaceTile,
+  InitialTile,
   Spinner,
   StatusDot,
   StatusLabel,
@@ -290,16 +290,16 @@ export const primitiveDisplayEntries: readonly GalleryEntry[] = [
     ],
   },
   {
-    component: "SpaceTile",
+    component: "InitialTile",
     states: [
       {
         label: "tone=1..4",
         render: () => (
           <View className="flex-row gap-3">
-            <SpaceTile letter="H" tone={1} />
-            <SpaceTile letter="S" tone={2} />
-            <SpaceTile letter="R" tone={3} />
-            <SpaceTile letter="N" tone={4} />
+            <InitialTile letter="H" tone={1} />
+            <InitialTile letter="S" tone={2} />
+            <InitialTile letter="R" tone={3} />
+            <InitialTile letter="N" tone={4} />
           </View>
         ),
       },

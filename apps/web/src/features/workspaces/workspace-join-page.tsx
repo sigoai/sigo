@@ -29,10 +29,10 @@ import {
   Button,
   cn,
   Skeleton,
-  SpaceTile,
+  InitialTile,
   Spinner,
   toast,
-  type SpaceTileTone,
+  type InitialTileTone,
 } from "../../ui/index.ts";
 import {
   probeService,
@@ -67,7 +67,7 @@ import {
 // Invitation preview and join flow (board WebWorkspaceJoin, decision 0105, ADR-0052).
 // Route `/join/$token`: works signed out or signed in on Web and Desktop (opened via deep link).
 
-const WORKSPACE_TILE_TONE: Record<WorkspaceColor, SpaceTileTone> = {
+const WORKSPACE_TILE_TONE: Record<WorkspaceColor, InitialTileTone> = {
   "tile-1": 1,
   "tile-2": 2,
   "tile-3": 3,
@@ -309,7 +309,7 @@ export function WorkspaceJoinView({
             {showWorkspace ? (
               <div className="flex flex-col items-center gap-2">
                 <span className="relative inline-grid size-13 place-items-center">
-                  <SpaceTile
+                  <InitialTile
                     name={state.workspace.name}
                     tone={WORKSPACE_TILE_TONE[state.workspace.color]}
                     className="size-13 text-headline"

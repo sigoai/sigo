@@ -24,7 +24,7 @@ import {
   AlertDialogTrigger,
   Button,
   Skeleton,
-  SpaceTile,
+  InitialTile,
 } from "../../ui/index.ts";
 import { workspaceFailureMessage } from "../workspaces/workspace-copy.ts";
 import { DeleteWorkspaceDialog } from "../workspaces/workspace-delete-dialog.tsx";
@@ -101,7 +101,7 @@ function BlockingWorkspaceRow({
   return (
     <li className="flex flex-col gap-2 px-3.5 py-3 not-first:border-t not-first:border-line-hair">
       <div className="flex items-center gap-2.5">
-        <SpaceTile name={workspace.name} tone={workspaceTone(workspace.color)} size="sm" />
+        <InitialTile name={workspace.name} tone={workspaceTone(workspace.color)} size="sm" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-body font-medium text-fg">{workspace.name}</span>
           <span className="text-label text-fg-muted">{workspace.memberCount} members</span>

@@ -87,7 +87,7 @@ export const GALLERY_ENTRIES = [
   { id: "sidebar", title: "Sidebar" },
   { id: "skeleton", title: "Skeleton" },
   { id: "slider", title: "Slider" },
-  { id: "space-tile", title: "SpaceTile" },
+  { id: "initial-tile", title: "InitialTile" },
   { id: "spinner", title: "Spinner" },
   { id: "split-sidebar", title: "SplitSidebar" },
   { id: "status-badge", title: "StatusDot / StatusLabel" },

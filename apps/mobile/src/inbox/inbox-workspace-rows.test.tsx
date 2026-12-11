@@ -37,7 +37,7 @@ vi.mock("../ui/index.ts", async () => {
   return {
     Callout: host("Callout"),
     Icon: host("Icon"),
-    SpaceTile: host("SpaceTile"),
+    InitialTile: host("InitialTile"),
     Menu: (props: Record<string, unknown>) => createElement("Menu", props, props.children as never),
   };
 });

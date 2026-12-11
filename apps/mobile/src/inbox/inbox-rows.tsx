@@ -13,8 +13,8 @@ import {
   Callout,
   Icon,
   ListSectionHeader,
-  SpaceTile,
-  spaceTileTone,
+  InitialTile,
+  initialTileTone,
   STATUS_LABEL,
   StatusDot,
   SummaryCard,
@@ -200,7 +200,7 @@ function EntryRow({
         attention={!offline && entry.group === "attention"}
         leading={
           <View style={offline && styles.dimmed}>
-            <SpaceTile letter={tileLetter(entry)} tone={spaceTileTone(tileName(entry))} />
+            <InitialTile letter={tileLetter(entry)} tone={initialTileTone(tileName(entry))} />
           </View>
         }
         title={

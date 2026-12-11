@@ -3,7 +3,7 @@ import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
 import { PlatformContext, type MobilePlatform } from "../../../platform/theme/themeState.ts";
-import { SpaceTile } from "./SpaceTile.tsx";
+import { InitialTile } from "./InitialTile.tsx";
 
 vi.mock("react-native", () => ({ Text: "Text", View: "View" }));
 
@@ -12,7 +12,7 @@ function tileClass(os: MobilePlatform, tone: 1 | 2 | 3 | 4 = 2) {
   act(() =>
     renderer.render(
       <PlatformContext value={os}>
-        <SpaceTile letter="H" tone={tone} />
+        <InitialTile letter="H" tone={tone} />
       </PlatformContext>,
     ),
   );
@@ -27,7 +27,7 @@ function tileClass(os: MobilePlatform, tone: 1 | 2 | 3 | 4 = 2) {
   return result;
 }
 
-describe("SpaceTile", () => {
+describe("InitialTile", () => {
   it("底色与字色取 tile-n 槽", () => {
     for (const tone of [1, 2, 3, 4] as const) {
       const { box, letter } = tileClass("ios", tone);

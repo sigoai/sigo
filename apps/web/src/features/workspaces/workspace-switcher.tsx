@@ -13,7 +13,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  SpaceTile,
+  InitialTile,
 } from "../../ui/index.ts";
 
 // Workspace switcher on the Workspace top bar (board DeskWorkspaceBar, decisions 0069 / 0076 / 0087): the open Workspace's tile and name,
@@ -78,7 +78,9 @@ export function WorkspaceSwitcher({
         data-slot="workspace-switcher"
         className="inline-flex h-8.5 flex-none cursor-pointer items-center gap-2 rounded-capsule border-0 bg-transparent pr-2 pl-1 text-body-lg font-semibold text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
       >
-        {current && <SpaceTile name={current.name} tone={workspaceTone(current.color)} size="sm" />}
+        {current && (
+          <InitialTile name={current.name} tone={workspaceTone(current.color)} size="sm" />
+        )}
         <span className="max-w-60 truncate">{current?.name ?? "Workspaces"}</span>
         <ChevronDown aria-hidden="true" className="size-2.5 text-fg-subtle" />
       </DropdownMenuTrigger>

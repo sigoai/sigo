@@ -21,7 +21,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
   AgentMark,
-  SpaceTile,
+  InitialTile,
   StatusDot,
   statusLabel,
 } from "../../ui/index.ts";
@@ -196,7 +196,7 @@ export function WorkbenchTabBar({
                 data-slot="space-breadcrumb"
                 className="flex flex-none items-center gap-2 pr-2 pl-1 text-body-lg font-semibold text-fg"
               >
-                <SpaceTile name={space.name} size="sm" />
+                <InitialTile name={space.name} size="sm" />
                 {activeEditing?.kind === "space" ? (
                   <RenameField
                     label="Space name"

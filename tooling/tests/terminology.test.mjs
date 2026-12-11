@@ -118,8 +118,7 @@ test("space identifiers are blocked inside Workspace code; herdr fields elsewher
   ]) {
     assert.ok(identifierViolation(path, name), `should block ${name} in ${path}`);
   }
-  // Shared UI primitive and words that merely contain "space".
-  assert.equal(identifierViolation("apps/web/src/features/workspaces/x.tsx", "SpaceTile"), null);
+  // Words that merely contain "space".
   assert.equal(identifierViolation("contexts/workspaces/src/domain/x.ts", "namespace"), null);
   assert.equal(identifierViolation("contexts/workspaces/src/domain/x.ts", "spacer"), null);
   // herdr-core protocol fields and bots *space_id keep `space` even inside Workspace code.

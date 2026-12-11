@@ -1,4 +1,4 @@
-import { spaceTileTone, type SpaceTileTone } from "@sigo/design-tokens";
+import { initialTileTone, type InitialTileTone } from "@sigo/design-tokens";
 import type * as React from "react";
 
 import { cn } from "./lib/utils.ts";
@@ -9,7 +9,7 @@ const TONE = {
   2: "bg-tile-2 text-fg-on-tile-2",
   3: "bg-tile-3 text-fg-on-tile-3",
   4: "bg-tile-4 text-fg-on-tile-4",
-} satisfies Record<SpaceTileTone, string>;
+} satisfies Record<InitialTileTone, string>;
 
 const SIZE = {
   default: "size-5.5 text-label",
@@ -17,25 +17,25 @@ const SIZE = {
   xs: "size-4 text-caption",
 } as const;
 
-interface SpaceTileProps extends Omit<React.ComponentProps<"span">, "children"> {
+interface InitialTileProps extends Omit<React.ComponentProps<"span">, "children"> {
   name: string;
-  tone?: SpaceTileTone;
+  tone?: InitialTileTone;
   /** `default` (22px) for sidebar Space rows; `sm` (20px) for compact headers; `xs` (16px) for Inbox Space rows. */
   size?: keyof typeof SIZE;
 }
 
 /** Space initial tile: square with `tile` radius, purely decorative (name is shown in adjacent text). */
-function SpaceTile({
+function InitialTile({
   name,
-  tone = spaceTileTone(name),
+  tone = initialTileTone(name),
   size = "default",
   className,
   ...props
-}: SpaceTileProps) {
+}: InitialTileProps) {
   const [initial = ""] = name.trim();
   return (
     <span
-      data-slot="space-tile"
+      data-slot="initial-tile"
       data-tone={tone}
       aria-hidden="true"
       className={cn(
@@ -51,5 +51,5 @@ function SpaceTile({
   );
 }
 
-export { SpaceTile };
-export type { SpaceTileProps };
+export { InitialTile };
+export type { InitialTileProps };

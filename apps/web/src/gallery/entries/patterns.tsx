@@ -19,7 +19,7 @@ import {
   SettingsGroup,
   SettingsRow,
   SettingsSection,
-  SpaceTile,
+  InitialTile,
   StatusDot,
   StatusLabel,
   Switch,
@@ -44,7 +44,7 @@ const TERMINAL_COLUMNS: readonly DataTableColumn<GalleryTerminal>[] = [
     header: "Space",
     cell: (terminal) => (
       <span className="flex items-center gap-1.5">
-        <SpaceTile name={terminal.space} />
+        <InitialTile name={terminal.space} />
         {terminal.space}
       </span>
     ),

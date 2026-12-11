@@ -1,4 +1,4 @@
-import type { SpaceTileTone } from "@sigo/design-tokens";
+import type { InitialTileTone } from "@sigo/design-tokens";
 import {
   WORKSPACE_ERROR_CODES,
   type AccountNotification,
@@ -14,7 +14,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Callout, Icon, Menu, SpaceTile, type MenuOption } from "../ui/index.ts";
+import { Callout, Icon, Menu, InitialTile, type MenuOption } from "../ui/index.ts";
 import { roleLabel, workspaceInitial } from "../workspaces/workspace-join-state.ts";
 import { elapsed } from "./inbox-view.ts";
 
@@ -27,7 +27,7 @@ const ROLE_OPTIONS: readonly MenuOption<WorkspaceInviteRole>[] = [
   { value: "guest", label: "Guest", testID: "workspace-request-role-guest" },
 ];
 
-export function workspaceColorToTileTone(color: WorkspaceColor): SpaceTileTone {
+export function workspaceColorToTileTone(color: WorkspaceColor): InitialTileTone {
   switch (color) {
     case "tile-1":
       return 1;
@@ -161,7 +161,7 @@ function InvitationCard({
         onPress={() => handlers.onOpenInvitation(item)}
         style={styles.headerRow}
       >
-        <SpaceTile
+        <InitialTile
           letter={workspaceInitial(item.workspace.name)}
           tone={workspaceColorToTileTone(item.workspace.color)}
         />
@@ -259,7 +259,7 @@ function AccessRequestCard({
       ]}
     >
       <View style={styles.headerRow}>
-        <SpaceTile
+        <InitialTile
           letter={workspaceInitial(item.workspace.name)}
           tone={workspaceColorToTileTone(item.workspace.color)}
         />
@@ -376,7 +376,7 @@ function TransferCard({
       ]}
     >
       <View style={styles.headerRow}>
-        <SpaceTile
+        <InitialTile
           letter={workspaceInitial(item.workspace.name)}
           tone={workspaceColorToTileTone(item.workspace.color)}
         />
@@ -495,7 +495,7 @@ export function WorkspaceInboxDoneRows({
               },
             ]}
           >
-            <SpaceTile
+            <InitialTile
               letter={workspaceInitial(notification.workspace.name)}
               tone={workspaceColorToTileTone(notification.workspace.color)}
             />
