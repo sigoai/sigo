@@ -134,6 +134,33 @@ const tokenFlags = {
   },
 } as const;
 
+const workspaceFlag = { ...textFlag("Workspace key, name or ID."), optional: true } as const;
+const workspaceTarget = {
+  kind: "tuple",
+  parameters: [{ ...workspaceFlag, placeholder: "workspace" }],
+} as const;
+
+const workspace = buildRouteMap({
+  docs: { brief: "Browse Workspaces and select a default." },
+  routes: {
+    list: command<NoFlags>(
+      "List Workspaces from the local replica.",
+      () => import("./workspace-command.ts").then((module) => module.workspaceList),
+      { flags: {} },
+    ),
+    use: command<{ workspace: string | undefined }, [string?]>(
+      "Save the default Workspace.",
+      () => import("./workspace-command.ts").then((module) => module.workspaceUse),
+      { flags: { workspace: workspaceFlag }, positional: workspaceTarget },
+    ),
+    view: command<{ workspace: string | undefined }, [string?]>(
+      "Show Workspace details from the local replica.",
+      () => import("./workspace-command.ts").then((module) => module.workspaceView),
+      { flags: { workspace: workspaceFlag }, positional: workspaceTarget },
+    ),
+  },
+});
+
 const root = buildRouteMap({
   docs: {
     brief: "Sigo CLI",
@@ -142,6 +169,7 @@ const root = buildRouteMap({
     hideRoute: { start: true, overview: true },
   },
   routes: {
+    workspace,
     login: command<{ token: string | undefined; tokenStdin: boolean; noBrowser: boolean }>(
       "Sign in to your Sigo account.",
       () => import("./account.ts").then((module) => module.login),

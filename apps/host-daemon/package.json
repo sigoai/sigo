@@ -28,6 +28,21 @@
       "@sigo/source": "./src/protocol-client.ts",
       "types": "./src/protocol-client.ts",
       "import": "./dist/protocol-client.js"
+    },
+    "./workspace-replica": {
+      "@sigo/source": "./src/workspace-replica.ts",
+      "types": "./src/workspace-replica.ts",
+      "import": "./dist/workspace-replica.js"
+    },
+    "./workspace-replica-client": {
+      "@sigo/source": "./src/workspace-replica-client.ts",
+      "types": "./src/workspace-replica-client.ts",
+      "import": "./dist/workspace-replica-client.js"
+    },
+    "./workspace-replica-contract": {
+      "@sigo/source": "./src/workspace-replica-contract.ts",
+      "types": "./src/workspace-replica-contract.ts",
+      "import": "./dist/workspace-replica-contract.js"
     }
   },
   "scripts": {
@@ -59,6 +74,7 @@
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "@sigo/web": "workspace:*",
+    "@sigo/workspaces": "workspace:*",
     "ws": "8.23.0",
     "zod": "^4.6.7"
   },

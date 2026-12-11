@@ -16,9 +16,9 @@ export function preferredWorkspace({
   environment,
   stored,
 }: {
-  readonly flag?: string;
-  readonly environment?: string;
-  readonly stored?: string;
+  readonly flag?: string | undefined;
+  readonly environment?: string | undefined;
+  readonly stored?: string | undefined;
 }): string | undefined {
   return flag ?? environment ?? stored;
 }

@@ -1,0 +1,184 @@
+import { isCancel, select } from "@clack/prompts";
+import {
+  isWorkspaceReplicaOffline,
+  requestWorkspaceReplica,
+} from "@sigo/host-daemon/workspace-replica-client";
+import type { WorkspaceReplicaReply } from "@sigo/host-daemon/workspace-replica-contract";
+import type { Workspace } from "@sigo/workspaces/contract";
+import stringWidth from "string-width";
+
+import { accountService } from "./account-session.ts";
+import type { CliContext } from "./context.ts";
+import { CliFailure } from "./output.ts";
+import { referenceControlCharacters } from "./reference-grammar.ts";
+import { preferredWorkspace } from "./workspace-reference.ts";
+
+export type WorkspaceFlags = { workspace: string | undefined };
+type Catalog = Extract<WorkspaceReplicaReply, { type: "catalog" }>;
+
+export async function replicaRequest(
+  context: CliContext,
+  action: { action: "catalog" } | { action: "select"; id: string },
+) {
+  const service = accountService();
+  const token = process.env.SIGO_TOKEN;
+  const reply = await requestWorkspaceReplica(context.stateDirectory, {
+    ...action,
+    service: service.origin,
+    ...(token !== undefined && { token }),
+  }).catch((error: unknown) => {
+    if (isWorkspaceReplicaOffline(error)) {
+      throw new CliFailure(
+        "computer_offline",
+        "Start the Computer service to read your Workspace replica.",
+        "sigo daemon run",
+      );
+    }
+    throw new CliFailure("failed", "Could not read the local Workspace replica.", "sigo status");
+  });
+  if (reply.type === "error") {
+    const code = reply.code === "sync_pending" ? "failed" : reply.code;
+    const next =
+      code === "account_mismatch"
+        ? "sigo unlink"
+        : code === "sign_in_required"
+          ? "sigo login"
+          : "sigo workspace list";
+    throw new CliFailure(code, reply.message, next);
+  }
+  return reply;
+}
+
+async function readCatalog(context: CliContext): Promise<Catalog> {
+  const catalog = await replicaRequest(context, { action: "catalog" });
+  if (catalog.type !== "catalog")
+    throw new CliFailure("failed", "Could not read your Workspaces.", "sigo workspace list");
+  return catalog;
+}
+
+function displayName(entry: Workspace) {
+  return entry.name.replaceAll(referenceControlCharacters, " ");
+}
+
+function normalized(value: string) {
+  return value.trim().toLocaleLowerCase();
+}
+
+function chooseByName(entries: readonly Workspace[], selector: string) {
+  const value = normalized(selector);
+  if (!value) return [];
+  const id = entries.find((entry) => entry.id === selector);
+  if (id) return [id];
+  const exact = entries.filter(
+    (entry) => normalized(entry.key) === value || normalized(entry.name) === value,
+  );
+  if (exact.length) return exact;
+  return entries.filter((entry) =>
+    [entry.id, entry.key, entry.name].some((candidate) => normalized(candidate).startsWith(value)),
+  );
+}
+
+export async function selectWorkspace(
+  context: CliContext,
+  catalog: Catalog,
+  selector?: string,
+): Promise<Workspace> {
+  const { workspaces } = catalog;
+  if (selector !== undefined) {
+    const matches = chooseByName(workspaces, selector);
+    const [entry, second] = matches;
+    if (entry && !second) return entry;
+    if (entry)
+      throw new CliFailure(
+        "usage",
+        `Workspace reference is ambiguous. Matches: ${matches.map((match) => `${match.key} (${match.id})`).join(", ")}.`,
+        "sigo workspace list",
+      );
+    throw new CliFailure("usage", "No Workspace matches that reference.", "sigo workspace list");
+  }
+  if (workspaces.length && process.stdin.isTTY && process.stderr.isTTY && !context.output.json) {
+    const result = await select({
+      message: "Select a Workspace",
+      options: workspaces.map((entry) => ({
+        value: entry,
+        label: `${entry.key}  ${displayName(entry)}`,
+      })),
+      output: process.stderr,
+    });
+    if (!isCancel(result)) return result;
+  }
+  throw new CliFailure(
+    "usage",
+    "Select a Workspace key with --workspace or save a default Workspace.",
+    "sigo workspace use <key>",
+  );
+}
+
+export function workspaceSelector(catalog: Catalog, flags: WorkspaceFlags) {
+  return preferredWorkspace({
+    flag: flags.workspace,
+    environment: process.env.SIGO_WORKSPACE,
+    stored: catalog.defaultId ?? undefined,
+  });
+}
+
+export function cacheText({ syncedAt, ageMs }: Catalog["cache"]) {
+  return `Local replica as of ${new Date(syncedAt).toISOString()} (${Math.floor(ageMs / 1000)}s ago).`;
+}
+
+export function workspaceRoleText(entry: Workspace) {
+  if (entry.role === "guest") return "Guest (can view only)";
+  return entry.role === "owner" ? "Owner" : "Member";
+}
+
+function pad(value: string, width: number) {
+  return value + " ".repeat(width - stringWidth(value));
+}
+
+export async function workspaceList(context: CliContext): Promise<void> {
+  const { workspaces, defaultId, cache } = await readCatalog(context);
+  const sorted = [...workspaces].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+  );
+  const keyWidth = Math.max(3, ...sorted.map((entry) => stringWidth(entry.key)));
+  const nameWidth = Math.max(4, ...sorted.map((entry) => stringWidth(displayName(entry))));
+  const lines = sorted.map(
+    (entry) =>
+      `${pad(entry.key, keyWidth)}  ${pad(displayName(entry), nameWidth)}  ${workspaceRoleText(entry)}${entry.id === defaultId ? " (default)" : ""}`,
+  );
+  const table = lines.length
+    ? [`${pad("Key", keyWidth)}  ${pad("Name", nameWidth)}  Role`, ...lines]
+    : ["No Workspaces."];
+  await context.output.result(
+    { type: "workspace_list", workspaces: sorted, defaultId, cache },
+    [...table, "", cacheText(cache), "sigo workspace use <key>"].join("\n"),
+    true,
+  );
+}
+
+export async function workspaceView(context: CliContext, flags: WorkspaceFlags, selector?: string) {
+  const catalog = await readCatalog(context);
+  const workspace = await selectWorkspace(
+    context,
+    catalog,
+    selector ?? workspaceSelector(catalog, flags),
+  );
+  await context.output.result(
+    { type: "workspace_view", workspace, cache: catalog.cache },
+    `${displayName(workspace)} (${workspace.key})\n${workspaceRoleText(workspace)}\n${cacheText(catalog.cache)}\n\nsigo workspace list`,
+  );
+}
+
+export async function workspaceUse(context: CliContext, flags: WorkspaceFlags, selector?: string) {
+  const catalog = await readCatalog(context);
+  const workspace = await selectWorkspace(
+    context,
+    catalog,
+    selector ?? workspaceSelector(catalog, flags),
+  );
+  await replicaRequest(context, { action: "select", id: workspace.id });
+  await context.output.result(
+    { type: "workspace_use", workspace, cache: catalog.cache },
+    `Default Workspace is ${displayName(workspace)} (${workspace.key}).\n${workspaceRoleText(workspace)}\n\nsigo workspace view`,
+  );
+}

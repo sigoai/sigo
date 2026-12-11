@@ -252,6 +252,9 @@ importers:
       '@sigo/web':
         specifier: workspace:*
         version: link:../web
+      '@sigo/workspaces':
+        specifier: workspace:*
+        version: link:../../contexts/workspaces
       ws:
         specifier: 8.23.0
         version: 8.23.0

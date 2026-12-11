@@ -21,9 +21,14 @@ const accountCredentialFields = {
 const credentialSchema = z.strictObject({
   ...accountCredentialFields,
   accountId: z.string().min(1),
+  receiptId: z.uuid().optional(),
 });
 export type StoredAccountCredential = z.infer<typeof credentialSchema>;
 export type AccountCredential = Pick<StoredAccountCredential, "kind" | "bearer">;
+
+export function credentialReceipt(credential: StoredAccountCredential): string {
+  return credential.receiptId ?? "legacy";
+}
 
 const keychainService = "sh.sigo.cli";
 const fallbackWarning =
