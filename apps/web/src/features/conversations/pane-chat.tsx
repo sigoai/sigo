@@ -26,6 +26,7 @@ import {
   type ChatHandBack,
   type ChatThreadProps,
   type ChatToolOpen,
+  type ChatUsage,
   type SearchChatFiles,
 } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
@@ -171,6 +172,7 @@ export function PaneChatBody({
   files,
   agent,
   agentName,
+  usage,
   onTerminal,
   onRetry,
 }: {
@@ -181,6 +183,8 @@ export function PaneChatBody({
   readonly agent: PaneChatAgent;
   /** The agent named in the composer (`chatAgentName`). */
   readonly agentName?: string | undefined;
+  /** The agent's limits for the ring under the composer (`useChatUsage`). */
+  readonly usage?: ChatUsage | undefined;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
 }) {
@@ -221,9 +225,10 @@ export function PaneChatBody({
         listCommands: agent.commands,
         // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
         onStop: activity ? () => stopTurn(agent, state, onTerminal) : undefined,
-        // A Chat bridge's agent settings, as it reports them (decision 0109).
+        // The agent's settings: a Chat bridge's as it reports them (0109), Claude Code's and Codex's as they keep them (0114).
         settings: state.status === "open" ? state.config : undefined,
         onSetting: (configId, value) => changeSetting(agent.setConfig, configId, value),
+        usage,
       }}
       loadingOlder={state.status === "open" && state.older === "loading"}
       onLoadOlder={

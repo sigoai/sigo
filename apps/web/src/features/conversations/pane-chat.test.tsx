@@ -65,7 +65,7 @@ describe("PaneChatBody", () => {
     );
     expect(screen.getByRole("textbox", { name: "Message agy" })).toHaveAttribute(
       "placeholder",
-      "Message agy; sending takes control",
+      "Message agy",
     );
   });
 

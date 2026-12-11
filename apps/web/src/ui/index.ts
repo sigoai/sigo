@@ -264,6 +264,7 @@ export type {
   SearchChatFiles,
 } from "./chat-composer-pickers.tsx";
 export { ChatComposer, type ChatComposerOptions, type ChatHandBack } from "./chat-composer.tsx";
+export type { ChatUsage, ChatUsageWindow } from "./chat-usage-ring.tsx";
 export type {
   ChatActivity,
   ChatEntry,

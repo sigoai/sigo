@@ -23,6 +23,7 @@ import { PaneCard, toast, type ChatToolOpen } from "../../ui/index.ts";
 import { useChatActivity } from "../conversations/chat-activity.ts";
 import { PaneChatBody } from "../conversations/pane-chat.tsx";
 import { useChatRequest } from "../conversations/use-chat-request.ts";
+import { useChatUsage } from "../conversations/use-chat-usage.ts";
 import { usePaneChat } from "../conversations/use-pane-chat.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { rerunTerminal } from "../environment/environment-api.ts";
@@ -460,6 +461,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
     chat.conversation.status === "open" ? chat.conversation.entries : [],
     chat.view === "chat",
   );
+  const chatUsage = useChatUsage(client, coreId, reported?.agent, chat.view === "chat");
   // Reported terminals use the foreground cwd from Inbox (tracks cd); regular terminals fall back to cwd from the directory.
   const worktreeInfo = worktreeInfoAt(repository, reported?.cwd ?? entry?.cwd);
   const metaParts = [agentLabel(reported?.agent ?? null), worktreeInfo?.name];
@@ -774,6 +776,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
               }}
               agent={chat}
               agentName={chatAgentName(reported?.agent)}
+              usage={chatUsage}
               onTerminal={() => chat.setView("terminal")}
               onRetry={chat.retry}
             />

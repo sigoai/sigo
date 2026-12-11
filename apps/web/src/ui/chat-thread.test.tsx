@@ -256,13 +256,15 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
   });
 
-  test("renders a two-row composer: the draft above a toolbar whose Send waits until there is text", () => {
+  test("renders a one-row composer: the draft beside a Send that waits until there is text", () => {
     renderThread();
     const input = screen.getByRole("textbox", { name: "Message claude" });
     expect(input).toHaveAttribute("rows", "1");
-    const composer = input.closest('[data-slot="chat-composer"]');
+    const composer = input.closest('[data-slot="chat-composer-box"]');
     expect(composer).toHaveClass("rounded-card", "bg-surface-popover", "shadow-rest");
     const sendButton = screen.getByRole("button", { name: "Send" });
+    // Send stays on the draft's row (decision 0119).
+    expect(sendButton.parentElement).toBe(input.closest("label")?.parentElement);
     expect(sendButton).toBeDisabled();
     expect(sendButton).toHaveClass("size-8", "rounded-capsule", "bg-fill-regular");
     fireEvent.change(input, { target: { value: "ship it" } });
@@ -346,7 +348,7 @@ describe("ChatThread", () => {
   test("Enter sends trimmed text and clears; Shift+Enter, IME composition, and blank input do not send", () => {
     const { onSend } = renderThread();
     const input = screen.getByRole("textbox", { name: "Message claude" });
-    expect(input).toHaveAttribute("placeholder", "Message claude; sending takes control");
+    expect(input).toHaveAttribute("placeholder", "Message claude");
 
     // Empty draft does not send on click or Enter.
     fireEvent.click(screen.getByRole("button", { name: "Send" }));

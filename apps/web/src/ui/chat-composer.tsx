@@ -21,6 +21,7 @@ import {
   type ChatSetting,
   type SetChatSetting,
 } from "./chat-composer-settings.tsx";
+import { ChatUsageRing, type ChatUsage } from "./chat-usage-ring.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -60,7 +61,7 @@ interface ChatHandBack {
 }
 
 interface ChatComposerOptions {
-  /** The agent the draft goes to, named in the box (default `claude`, as the board draws it). */
+  /** The agent the draft goes to, named in the box (default `claude`). */
   agentName?: string | undefined;
   /** Files for the `@` picker; without it, `@` is plain text. */
   searchFiles?: SearchChatFiles | undefined;
@@ -76,17 +77,23 @@ interface ChatComposerOptions {
    * 0119 §8).
    */
   onStop?: (() => Promise<ChatHandBack | undefined>) | undefined;
-  /** The agent's settings, one selector each in the toolbar (decision 0109); with `onSetting` to switch them. */
+  /**
+   * The agent's settings, one selector each in the row under the box (decisions 0109, 0114, 0119); with `onSetting` to
+   * switch them. While the agent works (`onStop` given) they wait until it is idle.
+   */
   settings?: readonly ChatSetting[] | undefined;
   onSetting?: SetChatSetting | undefined;
+  /** The agent's limits as it last reported them: a ring at the end of the row under the box (decision 0119, ADR-0053). */
+  usage?: ChatUsage | undefined;
 }
 
 /**
- * Two rows (decision 0097): images and the draft on top, a toolbar with `+`, status and Send below. `@` opens a file
- * picker above the box (decision 0090); the chosen file goes in as `@path` text, which is what the agent reads. `/` at
- * the start opens the agent's commands, as in Claude Code's own input; one that opens a dialog switches to the
- * terminal through `onTerminal`. Pasted, dropped or picked images upload at once; Send waits for them, then puts their
- * paths before the text.
+ * A one-row box (decision 0119): `+`, the draft, then Send (or Stop); images and an open question sit above the row
+ * inside the box. Under the box, unframed, the agent's settings on the left and its usage ring on the right, with
+ * status text such as an upload before the ring. `@` opens a file picker above the box (decision 0090); the chosen file
+ * goes in as `@path` text, which is what the agent reads. `/` at the start opens the agent's commands, as in Claude
+ * Code's own input; one that opens a dialog switches to the terminal through `onTerminal`. Pasted, dropped or picked
+ * images upload at once; Send waits for them, then puts their paths before the text.
  */
 function ChatComposer({
   agentName = "claude",
@@ -99,6 +106,7 @@ function ChatComposer({
   onStop,
   settings,
   onSetting,
+  usage,
   question,
   refused,
 }: ChatComposerOptions & {
@@ -276,126 +284,168 @@ function ChatComposer({
     images.uploading > 0
       ? `Uploading ${images.uploading} ${images.uploading === 1 ? "image" : "images"} · sends when it finishes`
       : "";
-  return (
-    <div
-      data-slot="chat-composer"
-      // A press anywhere in the box that is not a control focuses the text (0114); the field keyboard users reach is the textarea itself.
-      onMouseDown={(event) => {
-        if (!(event.target instanceof Element) || event.target.closest(COMPOSER_CONTROLS)) return;
-        event.preventDefault();
-        input.current?.focus();
-      }}
-      onDragOver={(event) => {
-        if (attachImage && event.dataTransfer.types.includes("Files")) event.preventDefault();
-      }}
-      onDrop={(event) => {
-        if (!images.add([...event.dataTransfer.files])) return;
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-      className="relative mx-3 mt-2.5 mb-3 box-border flex flex-col gap-2 rounded-card bg-surface-popover px-2 pt-3 pb-2 shadow-rest ring-[0.5px] ring-line-hair"
-    >
-      {menu === "commands" && (
-        <CommandPicker
-          id={listId}
-          commands={commands}
-          selected={active}
-          onPick={(command) => runCommand(command.name, command.terminal === true)}
-        />
-      )}
-      {menu === "files" && (
-        <FilePicker
-          id={listId}
-          query={query ?? ""}
-          files={files}
-          selected={active}
-          onPick={insert}
-        />
-      )}
-      {question && (
-        <div className="pb-2.5 shadow-[inset_0_-1px_0_var(--line-hair)]">{question}</div>
-      )}
-      <ComposerImages images={images.images} onRemove={images.remove} />
-      <label className="flex px-2">
-        <span className="sr-only">Message {agentName}</span>
-        <textarea
-          ref={input}
-          rows={1}
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setCaret(event.target.selectionStart);
-            setSelected(0);
-            if (!event.target.value.startsWith("/")) commandMenu.reset();
-          }}
-          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-          onPaste={(event) => {
-            if (images.add([...event.clipboardData.files])) return event.preventDefault();
-            const text = event.clipboardData.getData("text/plain");
-            if (
-              text.length <= PASTE_COLLAPSE_CHARS &&
-              text.split("\n").length <= PASTE_COLLAPSE_LINES
-            )
-              return;
-            event.preventDefault();
-            const id = Math.max(0, ...pastes.current.keys()) + 1;
-            pastes.current.set(id, text);
-            const label = pastedLabel(id, text);
-            const { selectionStart, selectionEnd } = event.currentTarget;
-            setDraft(draft.slice(0, selectionStart) + label + draft.slice(selectionEnd));
-            setCaret(selectionStart + label.length);
-            nextCaret.current = selectionStart + label.length;
-          }}
-          onKeyDown={onKeyDown}
-          aria-autocomplete={searchFiles || listCommands ? "list" : undefined}
-          aria-controls={menu ? listId : undefined}
-          aria-activedescendant={menu ? `${listId}-${active}` : undefined}
-          placeholder={refused ?? `Message ${agentName}; sending takes control`}
-          className="field-sizing-content max-h-40 min-h-5.5 flex-1 resize-none border-0 bg-transparent p-0 text-body-lg leading-5.5 text-fg outline-none placeholder:text-fg-subtle"
-        />
-      </label>
-      <div className="flex h-8 items-center gap-2">
-        {(attachImage || imagesRefused || searchFiles) && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label="Add image or file"
-              className="grid size-7 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none data-[state=open]:bg-fill-hover"
-            >
-              <Plus aria-hidden="true" className="size-4" strokeWidth={1.6} />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              side="top"
-              // Back to the draft, so typing goes on after a choice.
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                input.current?.focus();
-              }}
-            >
-              {attachImage && !imagesRefused && (
-                <DropdownMenuItem onSelect={() => picker.current?.click()}>
-                  <ImagePlus aria-hidden="true" />
-                  Attach image…
-                </DropdownMenuItem>
-              )}
-              {imagesRefused && (
-                <DropdownMenuItem disabled className="items-start">
-                  <ImagePlus aria-hidden="true" />
-                  <span className="flex flex-col">
-                    Attach image…
-                    <span className="text-caption text-fg-subtle">{imagesRefused}</span>
-                  </span>
-                </DropdownMenuItem>
-              )}
-              {searchFiles && (
-                <DropdownMenuItem onSelect={mentionFile}>
-                  <AtSign aria-hidden="true" />
-                  Reference a file
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+  const focusDraft = (event: Event) => {
+    event.preventDefault();
+    input.current?.focus();
+  };
+  const plus = (attachImage || imagesRefused || searchFiles) && (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label="Add image or file"
+        className="my-0.5 grid size-7 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none data-[state=open]:bg-fill-hover"
+      >
+        <Plus aria-hidden="true" className="size-4" strokeWidth={1.6} />
+      </DropdownMenuTrigger>
+      {/* Back to the draft, so typing goes on after a choice. */}
+      <DropdownMenuContent align="start" side="top" onCloseAutoFocus={focusDraft}>
+        {attachImage && !imagesRefused && (
+          <DropdownMenuItem onSelect={() => picker.current?.click()}>
+            <ImagePlus aria-hidden="true" />
+            Attach image…
+          </DropdownMenuItem>
         )}
+        {imagesRefused && (
+          <DropdownMenuItem disabled className="items-start">
+            <ImagePlus aria-hidden="true" />
+            <span className="flex flex-col">
+              Attach image…
+              <span className="text-caption text-fg-subtle">{imagesRefused}</span>
+            </span>
+          </DropdownMenuItem>
+        )}
+        {searchFiles && (
+          <DropdownMenuItem onSelect={mentionFile}>
+            <AtSign aria-hidden="true" />
+            Reference a file
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const slot =
+    onStop && blank ? (
+      // While the agent works, an empty draft has nothing to send: the slot stops the turn instead (0108).
+      <button
+        type="button"
+        aria-label={stopping ? "Stopping" : "Stop"}
+        title="Stop the agent's turn"
+        disabled={stopping}
+        onClick={stop}
+        className={cn(
+          SLOT,
+          "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:cursor-default",
+        )}
+      >
+        {stopping ? (
+          <Spinner className="size-3.5" />
+        ) : (
+          <Square aria-hidden="true" className="size-3" fill="currentColor" strokeWidth={0} />
+        )}
+      </button>
+    ) : (
+      <button
+        type="button"
+        aria-label="Send"
+        title="Send (⏎) · New line (⇧⏎)"
+        disabled={blank || refused !== undefined}
+        onClick={send}
+        className={cn(
+          SLOT,
+          blank || refused
+            ? "cursor-default bg-fill-regular text-fg-muted"
+            : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
+        )}
+      >
+        <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
+      </button>
+    );
+  const shownSettings = settings && onSetting && settings.length > 0;
+  return (
+    <div data-slot="chat-composer" className="mx-3 mt-2.5 mb-1.5 flex flex-col gap-1.5">
+      <div
+        data-slot="chat-composer-box"
+        // A press anywhere in the box that is not a control focuses the text (0114); the field keyboard users reach is the textarea itself.
+        onMouseDown={(event) => {
+          if (!(event.target instanceof Element) || event.target.closest(COMPOSER_CONTROLS)) return;
+          event.preventDefault();
+          input.current?.focus();
+        }}
+        onDragOver={(event) => {
+          if (attachImage && event.dataTransfer.types.includes("Files")) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!images.add([...event.dataTransfer.files])) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        className="relative box-border flex flex-col gap-2 rounded-card bg-surface-popover p-1.5 shadow-rest ring-[0.5px] ring-line-hair"
+      >
+        {menu === "commands" && (
+          <CommandPicker
+            id={listId}
+            commands={commands}
+            selected={active}
+            onPick={(command) => runCommand(command.name, command.terminal === true)}
+          />
+        )}
+        {menu === "files" && (
+          <FilePicker
+            id={listId}
+            query={query ?? ""}
+            files={files}
+            selected={active}
+            onPick={insert}
+          />
+        )}
+        {question && (
+          <div className="px-0.5 pt-1.5 pb-2.5 shadow-[inset_0_-1px_0_var(--line-hair)]">
+            {question}
+          </div>
+        )}
+        <ComposerImages images={images.images} onRemove={images.remove} />
+        {/* One row: `+` and Send stay on the draft's last line as it grows (decision 0119). */}
+        <div className="flex items-end gap-1">
+          {plus}
+          <label className="flex min-w-0 flex-1 px-1 py-1.25">
+            <span className="sr-only">Message {agentName}</span>
+            <textarea
+              ref={input}
+              rows={1}
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setCaret(event.target.selectionStart);
+                setSelected(0);
+                if (!event.target.value.startsWith("/")) commandMenu.reset();
+              }}
+              onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+              onPaste={(event) => {
+                if (images.add([...event.clipboardData.files])) return event.preventDefault();
+                const text = event.clipboardData.getData("text/plain");
+                if (
+                  text.length <= PASTE_COLLAPSE_CHARS &&
+                  text.split("\n").length <= PASTE_COLLAPSE_LINES
+                )
+                  return;
+                event.preventDefault();
+                const id = Math.max(0, ...pastes.current.keys()) + 1;
+                pastes.current.set(id, text);
+                const label = pastedLabel(id, text);
+                const { selectionStart, selectionEnd } = event.currentTarget;
+                setDraft(draft.slice(0, selectionStart) + label + draft.slice(selectionEnd));
+                setCaret(selectionStart + label.length);
+                nextCaret.current = selectionStart + label.length;
+              }}
+              onKeyDown={onKeyDown}
+              aria-autocomplete={searchFiles || listCommands ? "list" : undefined}
+              aria-controls={menu ? listId : undefined}
+              aria-activedescendant={menu ? `${listId}-${active}` : undefined}
+              placeholder={refused ?? `Message ${agentName}`}
+              className="field-sizing-content max-h-44 min-h-5.5 flex-1 resize-none border-0 bg-transparent p-0 text-body-lg leading-5.5 text-fg outline-none placeholder:text-fg-subtle"
+            />
+          </label>
+          {slot}
+        </div>
         {attachImage && (
           <input
             ref={picker}
@@ -409,58 +459,27 @@ function ChatComposer({
             }}
           />
         )}
-        {settings && onSetting && (
+      </div>
+      {/* Under the box, unframed: the agent's settings, status text, and its usage (decision 0119). */}
+      <div className="flex h-7 items-center gap-0.5">
+        {shownSettings && (
           <ChatSettingMenus
             settings={settings}
             onSetting={onSetting}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              input.current?.focus();
-            }}
+            onMore={(command) => runCommand(command, true)}
+            // `onStop` is given exactly while the agent works (0108); its settings wait until it is idle (0114).
+            busy={onStop !== undefined}
+            agentName={agentName}
+            onCloseAutoFocus={focusDraft}
           />
         )}
         <span
           role="status"
-          className="min-w-0 flex-1 truncate text-right text-caption leading-4 text-fg-subtle"
+          className="min-w-0 flex-1 truncate pr-1 text-right text-caption leading-4 text-fg-subtle tabular-nums"
         >
           {status}
         </span>
-        {onStop && blank ? (
-          // While the agent works, an empty draft has nothing to send: the slot stops the turn instead (0108).
-          <button
-            type="button"
-            aria-label={stopping ? "Stopping" : "Stop"}
-            title="Stop the agent's turn"
-            disabled={stopping}
-            onClick={stop}
-            className={cn(
-              SLOT,
-              "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:cursor-default",
-            )}
-          >
-            {stopping ? (
-              <Spinner className="size-3.5" />
-            ) : (
-              <Square aria-hidden="true" className="size-3" fill="currentColor" strokeWidth={0} />
-            )}
-          </button>
-        ) : (
-          <button
-            type="button"
-            aria-label="Send"
-            title="Send (⏎) · New line (⇧⏎)"
-            disabled={blank || refused !== undefined}
-            onClick={send}
-            className={cn(
-              SLOT,
-              blank || refused
-                ? "cursor-default bg-fill-regular text-fg-muted"
-                : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
-            )}
-          >
-            <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
-          </button>
-        )}
+        {usage && usage.windows.length > 0 && <ChatUsageRing usage={usage} />}
       </div>
     </div>
   );

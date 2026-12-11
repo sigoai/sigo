@@ -1479,7 +1479,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
-      "status": "not-started"
+      "status": "implemented",
+      "fixture": "gallery:chat-thread"
     },
     {
       "board": "ChatComposer",
@@ -1490,7 +1491,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
-      "status": "not-started"
+      "status": "implemented",
+      "fixture": "gallery:chat-thread"
     },
     {
       "board": "ChatAgentSettings",
@@ -1498,8 +1500,17 @@
         "state": "claude|modelMenu|effortMenu|working|codex|codexModelMenu|codexEffortMenu|permissionsMenu"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/chat-composer-settings.tsx#ChatSettingMenus"
+      },
+      "status": "implemented",
+      "fixture": "gallery:chat-thread",
+      "legacyDeviations": [
+        {
+          "what": "Codex's configured permission profiles beyond Read Only, Default and Full Access are not listed; a profile the agent runs with that the menu does not list shows by its id",
+          "reason": "Reading them needs Codex's TOML config; the built-in three cover the common cases (decision 0114)"
+        }
+      ]
     },
     {
       "board": "ChatAgentSettings",
@@ -1507,8 +1518,17 @@
         "state": "claude|modelMenu|effortMenu|working|codex|codexModelMenu|codexEffortMenu|permissionsMenu"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/chat-composer-settings.tsx#ChatSettingMenus"
+      },
+      "status": "implemented",
+      "fixture": "gallery:chat-thread",
+      "legacyDeviations": [
+        {
+          "what": "Codex's configured permission profiles beyond Read Only, Default and Full Access are not listed; a profile the agent runs with that the menu does not list shows by its id",
+          "reason": "Reading them needs Codex's TOML config; the built-in three cover the common cases (decision 0114)"
+        }
+      ]
     },
     {
       "board": "ChatTextSize",

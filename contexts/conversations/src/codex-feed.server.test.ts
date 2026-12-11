@@ -126,6 +126,8 @@ describe("Codex conversation", () => {
       pollMs: 20,
       onEntries: (entries) => received.push(...entries),
       onUnreadable: () => undefined,
+      onConfig: () => undefined,
+      type: () => Promise.resolve("sent"),
     });
     stops.push(() => feed.stop());
     expect(feed.opening.conversationId).toBe("s1");

@@ -496,8 +496,49 @@ export const GALLERY_CHAT_TOOL_ENTRIES = {
 } satisfies Record<string, readonly ConversationEntry[]>;
 
 /** Composer callbacks for Chat gallery states: the toolbar shows `+` as on the ChatComposer board; nothing uploads. */
+/** Claude Code's settings as Companion reads them (board ChatAgentSettings, decision 0114). */
+export const GALLERY_CHAT_SETTINGS = [
+  {
+    id: "model",
+    name: "Model",
+    value: "opus",
+    label: "Opus 5.5",
+    note: "Claude Code also keeps this as its default for new sessions",
+    more: { name: "More models in terminal", command: "model" },
+    choices: [
+      { value: "default", name: "Default", description: "Use the default model" },
+      { value: "opus", name: "Opus", description: "Most capable for ambitious work" },
+      { value: "sonnet", name: "Sonnet", description: "Most efficient for everyday tasks" },
+      { value: "haiku", name: "Haiku", description: "Fastest for quick answers" },
+    ],
+  },
+  {
+    id: "effort",
+    name: "Effort",
+    value: "high",
+    note: "For this session only",
+    choices: [
+      { value: "low", name: "Low" },
+      { value: "medium", name: "Medium" },
+      { value: "high", name: "High" },
+      { value: "xhigh", name: "Extra high" },
+      { value: "max", name: "Max" },
+    ],
+  },
+];
+
 export const GALLERY_CHAT_COMPOSER = {
   searchFiles: async () => [],
   attachImage: async () => undefined,
   listCommands: async () => [],
+  settings: GALLERY_CHAT_SETTINGS,
+  onSetting: async () => undefined,
+  // Board ChatComposer state=usage (decision 0119).
+  usage: {
+    updated: "Updated 2 min ago",
+    windows: [
+      { name: "5-hour limit", short: "5-hour", usedPercent: 34, resets: "Resets 3:40 PM" },
+      { name: "Weekly limit", short: "weekly", usedPercent: 12, resets: "Resets Mon 9:00 AM" },
+    ],
+  },
 };

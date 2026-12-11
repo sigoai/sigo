@@ -509,7 +509,7 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await page.keyboard.press("Escape");
     await expect(peek).toHaveCount(0);
     // The composer types into the same terminal (paste plus Enter); the agent's transcript then shows the message (ADR-0012).
-    const composer = chatLayer.getByRole("textbox", { name: "Message claude" });
+    const composer = chatLayer.getByRole("textbox", { name: "Message Claude Code" });
     await composer.fill("hello from chat");
     await composer.press("Enter");
     await expect(composer).toHaveValue("");
