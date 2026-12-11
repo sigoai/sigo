@@ -137,6 +137,9 @@ test("Space 行显示所在检出的分支和 ↓N，切分支、cwd 变化后�
     await local.signIn(page);
     await page.goto(local.href);
     const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    // The local unit is called a Space in the sidebar (ADR-0056).
+    await expect(sidebar.getByRole("button", { name: "Spaces", exact: true })).toBeVisible();
+    await expect(sidebar.getByText(/\bProjects\b/)).toHaveCount(0);
     const evidence = evidenceDir("SIGO-107");
 
     // Repository Space: checkout branch and behind 2; on-disk worktree has no Space, so sidebar shows only these Spaces.
