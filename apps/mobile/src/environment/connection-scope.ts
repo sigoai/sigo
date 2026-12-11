@@ -38,6 +38,7 @@ export type TerminalFailureScope = "transport" | "local_core" | "machine_target"
 
 export type TerminalPaneStatus =
   | "connecting"
+  | "reconnecting"
   | "observing"
   | "disconnected"
   | "unavailable"

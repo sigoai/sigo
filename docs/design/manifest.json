@@ -2280,6 +2280,18 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "mode": "observe",
+            "prompt": "none",
+            "interrupted": "none",
+            "pinch": "false"
+          },
+          "what": "While waiting for any usable terminal frame, the viewport centers the Sigo loading mark and opening or reconnect status",
+          "reason": "IOSTerminal shows an already painted frame. Decision 0111 specifies the empty viewport while attaching."
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The page header has been restored to the structure shared by phone and iPad: back to Inbox, real terminal title, working directory · computer subtitle and a 'More' menu; address, core, copy link, read screen text and scroll history moved into the menu, and the other-device-typed notice moved to the header. Still missing the pane indicator / in-tab switch and the 'Terminal | Chat' view switch",
@@ -2713,7 +2725,14 @@
         "component": "apps/mobile/src/terminal-connection-banner.tsx#TerminalConnectionBanner"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "During an active retry the banner shows the small Sigo loading mark, and the last frame stays legible until fresh output arrives",
+          "reason": "Decision 0111 distinguishes the active connection attempt from the actionable disconnected state drawn on this board."
+        }
+      ]
     },
     {
       "board": "IOSStateLostControl",

@@ -2,6 +2,7 @@
 // Values come from the shared scale `platform/theme/motion.generated.ts` (sourced from packages/design-tokens, ADR-0010);
 // this maps "component semantics -> scale tier": distinct names on the same tier are intentional so tuning one component never shifts another.
 // Purely visual, zero-business constants live in src/ui/ (consistent with palette.ts in platform/theme: themes switch at runtime via provider/hook, durations do not).
+import { BRAND_LOADING } from "@sigo/design-tokens";
 import { cubicBezier } from "react-native-reanimated";
 
 import {
@@ -22,6 +23,8 @@ export const motionDurations = {
   toggle: D.moderate,
   /** Skeleton pulse cycle (aligned with Tailwind `animate-pulse` 2s) */
   skeletonPulse: D.pulse,
+  /** Sigo halftone loading wave. */
+  brandLoading: BRAND_LOADING.cycleMs,
   /** Sheet exit */
   sheetExit: D.base,
   /** Sheet enter */
@@ -41,4 +44,6 @@ export const motionEasings = {
   drawerFade: cubicBezier(...E.standard),
   /** Skeleton pulse curve (from Tailwind `animate-pulse`). */
   skeletonPulse: cubicBezier(...E.pulse),
+  /** Native CSS equivalent of the easing in BrandHalftone. */
+  brandLoading: "ease-in-out",
 } as const;
