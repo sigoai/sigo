@@ -1,4 +1,4 @@
-import type { answerDecisionCard } from "@sigo/bots/client";
+import type { answerDecisionCard, BotConversationStore } from "@sigo/bots/client";
 import type {
   BotDecisionAnswer,
   BotDocumentKind,
@@ -12,14 +12,16 @@ import {
   useBotMutations,
   type BotConversationViewState,
 } from "@sigo/bots/headless";
+import { useShallow } from "@sigo/state/react";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
 
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
+  readonly liveConversation: BotConversationStore;
   readonly loading: boolean;
   readonly error: string | null;
   readonly sending: boolean;
@@ -77,8 +79,72 @@ export function useBotConversation({
     markRead(latestSeq);
   }, [active, unread, readOnlySource, readKey, latestSeq, markRead]);
 
-  return {
-    state: conversation.view,
+  const { activeTurn, ...history } = conversation.view;
+  const turnId = activeTurn?.turnId;
+  const startedAt = activeTurn?.startedAt;
+  // The shell observes turn identity. The Live reply observes part text directly.
+  const identity = useMemo(
+    () =>
+      turnId !== undefined && startedAt !== undefined ? { turnId, startedAt, parts: [] } : null,
+    [turnId, startedAt],
+  );
+  const state = useShallow((view: BotConversationViewState) => view)({
+    ...history,
+    activeTurn: identity,
+  });
+
+  const latest = useRef({ mutations, loadEarlier: conversation.loadEarlierMessages });
+  useLayoutEffect(() => {
+    latest.current = { mutations, loadEarlier: conversation.loadEarlierMessages };
+  }, [mutations, conversation.loadEarlierMessages]);
+  // Keep action identities stable while the subscription owner receives stream deltas.
+  const [actions] = useState(() => ({
+    loadEarlierMessages: () => latest.current.loadEarlier(),
+    async sendMessage(text: string) {
+      const trimmed = text.trim();
+      if (trimmed) await latest.current.mutations.sendMessage.mutateAsync(trimmed);
+    },
+    answerCard: (cardId: string, expectedVersion: number, answer: BotDecisionAnswer) =>
+      latest.current.mutations.answerDecision.mutateAsync({
+        cardId,
+        expectedVersion,
+        answer,
+        deviceLabel: mobileDeviceLabel().name,
+      }),
+    async replyCard(cardId: string, text: string) {
+      await latest.current.mutations.replyDecision.mutateAsync({ cardId, text: text.trim() });
+    },
+    async correctDelegated(delegatedAnswerId: string, correction: string) {
+      await latest.current.mutations.correctDelegated.mutateAsync({
+        delegatedAnswerId,
+        correction: correction.trim(),
+      });
+    },
+    async updateBotAction(action: UpdateBotRequest["action"], name?: string) {
+      await latest.current.mutations.updateBot.mutateAsync({
+        action,
+        ...(name !== undefined && { name }),
+      });
+    },
+    async updatePolicy(input: Omit<UpdateBotPolicyRequest, "botId">) {
+      await latest.current.mutations.updatePolicy.mutateAsync(input);
+    },
+    async saveDocument(kind: BotDocumentKind, content: string) {
+      await latest.current.mutations.saveDocument.mutateAsync({ kind, content });
+    },
+    async removeBot() {
+      await latest.current.mutations.deleteBot.mutateAsync();
+    },
+    openPreview: (proofId: string, wake?: boolean) =>
+      latest.current.mutations.openPreview.mutateAsync({ proofId, wake }),
+    fetchDiff: (proofId: string, filePath?: string) =>
+      latest.current.mutations.fetchProofDiff(proofId, filePath),
+  }));
+
+  return useShallow((result: BotConversationActions) => result)({
+    ...actions,
+    state,
+    liveConversation: conversation.conversation,
     loading: conversation.isLoading,
     error: conversation.isError
       ? avoidWake
@@ -96,40 +162,5 @@ export function useBotConversation({
       snapshot?.presence?.quotaExhausted || conversation.view.bot?.status === "quota_exhausted",
     hasEarlierMessages: conversation.hasEarlierMessages,
     loadingEarlier: conversation.loadingEarlier,
-    loadEarlierMessages: conversation.loadEarlierMessages,
-    async sendMessage(text) {
-      const trimmed = text.trim();
-      if (trimmed) await mutations.sendMessage.mutateAsync(trimmed);
-    },
-    answerCard: (cardId, expectedVersion, answer) =>
-      mutations.answerDecision.mutateAsync({
-        cardId,
-        expectedVersion,
-        answer,
-        deviceLabel: mobileDeviceLabel().name,
-      }),
-    async replyCard(cardId, text) {
-      await mutations.replyDecision.mutateAsync({ cardId, text: text.trim() });
-    },
-    async correctDelegated(delegatedAnswerId, correction) {
-      await mutations.correctDelegated.mutateAsync({
-        delegatedAnswerId,
-        correction: correction.trim(),
-      });
-    },
-    async updateBotAction(action, name) {
-      await mutations.updateBot.mutateAsync({ action, ...(name !== undefined && { name }) });
-    },
-    async updatePolicy(input) {
-      await mutations.updatePolicy.mutateAsync(input);
-    },
-    async saveDocument(kind, content) {
-      await mutations.saveDocument.mutateAsync({ kind, content });
-    },
-    async removeBot() {
-      await mutations.deleteBot.mutateAsync();
-    },
-    openPreview: (proofId, wake) => mutations.openPreview.mutateAsync({ proofId, wake }),
-    fetchDiff: mutations.fetchProofDiff,
-  };
+  });
 }

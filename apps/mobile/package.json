@@ -38,6 +38,7 @@
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/state": "workspace:*",
+    "@sigo/streaming-render": "workspace:*",
     "@sigo/terminal-vt": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "@sigo/workspaces": "workspace:*",
