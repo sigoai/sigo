@@ -20,6 +20,7 @@ import {
 } from "@sigo/terminals/contract";
 import { TerminalUnavailable, type TerminalControl } from "@sigo/terminals/server";
 
+import type { MaybeAsync } from "./access-authority.ts";
 import { MountImages, openImageLanding, type OpenImageLanding } from "./terminal-data-images.ts";
 import { OutputBudget } from "./terminal-output-budget.ts";
 import { TerminalOutputScheduler } from "./terminal-output-scheduler.ts";
@@ -120,7 +121,7 @@ export class TerminalDataChannels {
   }
 
   /** Pre-open authorization: session valid; Trusted devices also require an `observe`-purpose proof-of-possession (Local owner needs no proof). */
-  authorize(access: WorkbenchAccess, proof: unknown): ChannelRefusal | undefined {
+  authorize(access: WorkbenchAccess, proof: unknown): MaybeAsync<ChannelRefusal | undefined> {
     if (!access.active()) return "session_required";
     return access.authorize("observe", proof);
   }
@@ -275,7 +276,10 @@ class DataChannel implements OpenChannel {
   }
 
   async #handle(record: MountRecord): Promise<void> {
-    if (record.kind === "mount") return this.#mount(record);
+    if (record.kind === "mount") {
+      if (this.#access.active()) this.#mount(record);
+      return;
+    }
     const mount = this.#mounts.get(record.mountId);
     if (!mount) {
       // A late cell size changes nothing and needs no answer.
@@ -309,6 +313,7 @@ class DataChannel implements OpenChannel {
         this.#input(mount, record);
         return;
       case "resize": {
+        if (!this.#access.mayControl()) return;
         const lease = mount.lease;
         const { streamId } = mount;
         const result =
@@ -366,7 +371,7 @@ class DataChannel implements OpenChannel {
   /** Report the mount's cell pixels to core on its lease's active stream (SIGO-353); no lease or no cell yet means nothing to send. */
   #facts(mount: Mount) {
     const { lease, streamId, cell } = mount;
-    if (!lease || !streamId || !cell) return;
+    if (!lease || !streamId || !cell || !this.#access.mayControl()) return;
     this.#options.terminalControl.facts(
       this.#access.controlScopeId,
       { streamId, receipt: lease.receipt },
@@ -412,7 +417,8 @@ class DataChannel implements OpenChannel {
     // Newer user input takes precedence: cancel uncommitted image pastes (ADR-0027).
     mount.images?.supersede();
     const { lease, streamId } = mount;
-    if (!lease || !streamId) return this.#rejectInput(record, "not_held");
+    if (!lease || !streamId || !this.#access.mayControl())
+      return this.#rejectInput(record, "not_held");
     if (lease.epoch !== record.epoch) return this.#rejectInput(record, "stale_epoch");
     let writtenAt: number | undefined;
     const result = this.#options.terminalControl.input(

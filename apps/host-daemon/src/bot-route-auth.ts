@@ -64,7 +64,10 @@ export async function authorizeBotRoute(
     reject(response, 400, "invalid_request");
     return undefined;
   }
-  if (!options.access.authorizeSession("bots", session, proof.data)) {
+  if (
+    !(await options.access.authorizeSession("bots", session, proof.data)) ||
+    !options.access.hasSession(session)
+  ) {
     reject(response, 403, "invalid_proof");
     return undefined;
   }

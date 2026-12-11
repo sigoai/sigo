@@ -52,6 +52,7 @@ export interface PreparedStreams {
 export interface StreamsSupervisor {
   readonly forward: StreamTransport;
   start(executable: string): Promise<void>;
+  dropRemote(): void;
   prepare(executable: string): Promise<PreparedStreams>;
   stop(): Promise<void>;
 }
@@ -84,6 +85,7 @@ export function createStreamsSupervisor({
   const nativeDirectory = dirname(stablePath);
   const nativePrefix = basename(stablePath, ".sock").slice(0, 32);
   const pending = new Map<string, StreamAdmission>();
+  const remoteSockets = new Set<() => void>();
   const retirement = new Set<Promise<void>>();
   let active: Generation | undefined;
   let bridgeDirectory: string | undefined;
@@ -140,12 +142,14 @@ export function createStreamsSupervisor({
     const close = () => {
       pending.delete(id);
       generation.sockets.delete(close);
+      remoteSockets.delete(close);
       // Fence input and detach the stable reader before the front socket can reconnect.
       admission.closeBridge?.();
       worker.destroy();
       socket.destroy();
     };
     generation.sockets.add(close);
+    if (access.relay) remoteSockets.add(close);
     socket.once("close", close);
     worker.once("close", close);
     worker.on("error", close);
@@ -284,6 +288,9 @@ export function createStreamsSupervisor({
   return {
     forward,
     prepare,
+    dropRemote() {
+      for (const close of remoteSockets) close();
+    },
     async start(executable) {
       await mkdir(nativeDirectory, { recursive: true, mode: 0o700 });
       ensurePrivateSocketDirectory(nativeDirectory);

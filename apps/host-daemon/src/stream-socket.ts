@@ -4,6 +4,7 @@ import type { Duplex } from "node:stream";
 import { accessSessionCookie, DeviceTrustRevoked } from "@sigo/access/server";
 import { DEFAULT_MAX_STREAM_MESSAGE_BYTES, type StreamTunnelRoute } from "@sigo/relay/contract";
 
+import { AccessUnavailable, type MaybeAsync } from "./access-authority.ts";
 import { ownerAccess, type ApiCaller, type ApiOptions } from "./api-context.ts";
 import { deviceAccess } from "./device-api.ts";
 import {
@@ -26,7 +27,7 @@ export interface StreamChannelRegistration {
   /** Error code returned on HTTP 426 when the client does not offer `route.protocol`. */
   readonly protocolMismatchError?: string;
   /** Authorizes the upgrade caller; returns a stable error code to refuse or undefined to accept. */
-  authorize(access: WorkbenchAccess, proof: unknown): string | undefined;
+  authorize(access: WorkbenchAccess, proof: unknown): MaybeAsync<string | undefined>;
   /** Attaches channel handlers to the accepted binary WebSocket. */
   open(access: WorkbenchAccess, socket: BinaryWebSocket): WebSocketHandlers;
 }
@@ -53,7 +54,7 @@ export type StreamTransport = (
 export function authorizeObserveUpgrade(
   access: WorkbenchAccess,
   proof: unknown,
-): "session_required" | "invalid_request" | "invalid_proof" | undefined {
+): MaybeAsync<"session_required" | "invalid_request" | "invalid_proof" | undefined> {
   if (!access.active()) return "session_required";
   return access.authorize("observe", proof);
 }
@@ -70,14 +71,15 @@ export function lostChannelReason(
 }
 
 /** Local listener `upgrade` router; unregistered paths always return 404. */
-export function handleStreamUpgrade(
+export async function handleStreamUpgrade(
   request: IncomingMessage,
   socket: Duplex,
   head: Buffer,
   channels: readonly StreamChannelRegistration[],
   options: StreamUpgradeOptions,
-): void {
+): Promise<void> {
   socket.on("error", () => socket.destroy());
+  socket.once("end", () => socket.destroy());
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   const channel = channels.find((candidate) => candidate.route.path === url.pathname);
   if (!channel) return refuseUpgrade(socket, 404, "not_found");
@@ -97,7 +99,19 @@ export function handleStreamUpgrade(
           options: options.api,
           session: accessSessionCookie(options.api.origin).read(request.headers.cookie),
         });
-  const denied = channel.authorize(access, readUpgradeProof(url.searchParams.get("proof")));
+  // Pause the front socket during proof IPC. Recheck the session before handing it to Streams.
+  socket.pause();
+  let denied: string | undefined;
+  try {
+    denied = await channel.authorize(access, readUpgradeProof(url.searchParams.get("proof")));
+  } catch (error) {
+    if (socket.destroyed) return;
+    if (error instanceof AccessUnavailable) return refuseUpgrade(socket, 503, "access_unavailable");
+    socket.destroy();
+    return;
+  }
+  if (socket.destroyed) return;
+  denied ??= access.active() ? undefined : "session_required";
   if (denied)
     return refuseUpgrade(
       socket,
@@ -111,6 +125,7 @@ export function handleStreamUpgrade(
   acceptWebSocket(request, socket, head, channel.route.protocol, maxMessageBytes, (ws) =>
     channel.open(access, ws),
   );
+  socket.resume();
 }
 
 /** Proof in query string: base64url-encoded JSON; invalid values are treated as missing (Access returns invalid_request). */

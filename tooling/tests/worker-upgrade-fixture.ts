@@ -24,7 +24,10 @@ export function stageWorkerRelease(home: string, version: string, healthy = true
   renameSync(pending, join(runtime, "current"));
 }
 
-export function activeWorkerPids(log: string, role: "Runtime" | "Streams" | "Relay"): number[] {
-  const lines = log.matchAll(/(Runtime|Streams|Relay) worker active \(pid (\d+)\)\./g);
+export function activeWorkerPids(
+  log: string,
+  role: "Access" | "Runtime" | "Streams" | "Relay",
+): number[] {
+  const lines = log.matchAll(/(Access|Runtime|Streams|Relay) worker active \(pid (\d+)\)\./g);
   return Array.from(lines).flatMap((match) => (match[1] === role ? [Number(match[2])] : []));
 }

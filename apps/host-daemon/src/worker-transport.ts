@@ -48,13 +48,13 @@ export const workerConfigSchema: z.ZodType<WorkerConfig> = z.object({
 
 export interface WorkerHealth {
   protocol: typeof WORKER_PROTOCOL;
-  role: "runtime" | "streams" | "relay" | "replica";
+  role: "runtime" | "streams" | "relay" | "replica" | "access";
   storage: string;
 }
 
 export const workerHealthSchema: z.ZodType<WorkerHealth> = z.object({
   protocol: z.literal(WORKER_PROTOCOL),
-  role: z.enum(["runtime", "streams", "relay", "replica"]),
+  role: z.enum(["runtime", "streams", "relay", "replica", "access"]),
   storage: z.string(),
 });
 

@@ -36,6 +36,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { AgentProjection } from "@sigo/terminals/server";
 import { z } from "zod";
 
+import type { MaybeAsync } from "./access-authority.ts";
 import { authorizeFilePaneTarget, resolveSpaceLocation } from "./root-target.ts";
 import {
   authorizeObserveUpgrade,
@@ -360,7 +361,7 @@ export class FilesChannels {
   authorize(
     access: WorkbenchAccess,
     proof: unknown,
-  ): "session_required" | "invalid_request" | "invalid_proof" | undefined {
+  ): MaybeAsync<"session_required" | "invalid_request" | "invalid_proof" | undefined> {
     return authorizeObserveUpgrade(access, proof);
   }
 

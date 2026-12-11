@@ -40,7 +40,7 @@ const challenge: DeviceHandler = async ({ request, response, options, session })
   if (needsSession && (!session || !options.access.hasSession(session))) {
     return reject(response, 401, "session_required");
   }
-  const issued = options.access.issueChallenge(
+  const issued = await options.access.issueChallenge(
     purpose,
     needsSession ? session : undefined,
     "commitment" in parsed.data ? parsed.data.commitment : undefined,
@@ -55,7 +55,7 @@ const grant: DeviceHandler = async ({ request, response, options, session, setSe
   const result = await options.access.redeemGrant(redemption.data);
   if (result === "service_unavailable") return reject(response, 503, result);
   if (typeof result === "string") return reject(response, 403, result);
-  if (session) options.access.disconnect(session);
+  if (session) await options.access.disconnect(session);
   if ("pending" in result) {
     // "Require approval for new devices": hand the token to the device first; approval registers it as an AccessSession.
     setSession(result.pending.session, SESSION_LIFETIME_SECONDS);
@@ -68,22 +68,22 @@ const grant: DeviceHandler = async ({ request, response, options, session, setSe
 const ticket: DeviceHandler = async ({ request, response, options, session, setSession }) => {
   const redemption = ticketRedemptionSchema.safeParse(await readJson(request));
   if (!redemption.success) return reject(response, 400, "invalid_request");
-  const result = options.access.redeemTicket(redemption.data);
+  const result = await options.access.redeemTicket(redemption.data);
   if (typeof result === "string") return reject(response, 403, result);
-  if (session) options.access.disconnect(session);
+  if (session) await options.access.disconnect(session);
   setSession(result.session, SESSION_LIFETIME_SECONDS);
   return send(response, 200, { trusted: true });
 };
 
 const approval: DeviceHandler = async ({ response, options, session }) => {
   if (!session) return reject(response, 401, "session_required");
-  return send(response, 200, options.access.approvalStatus(session));
+  return send(response, 200, await options.access.approvalStatus(session));
 };
 
 const policy = withSession(async ({ request, response, options, session }) => {
   const change = changePolicySchema.safeParse(await readJson(request));
   if (!change.success) return reject(response, 400, "invalid_request");
-  if (!options.access.changePolicy(session, change.data, change.data.policy))
+  if (!(await options.access.changePolicy(session, change.data, change.data.policy)))
     return reject(response, 403, "invalid_proof");
   return send(response, 200, { policy: change.data.policy });
 });
@@ -108,9 +108,9 @@ function decide(decision: "approve" | "deny"): DeviceHandler {
 const connect: DeviceHandler = async ({ request, response, options, session, setSession }) => {
   const proof = proofSchema.safeParse(await readJson(request));
   if (!proof.success) return reject(response, 400, "invalid_request");
-  const token = options.access.connect(proof.data);
+  const token = await options.access.connect(proof.data);
   if (!token) return reject(response, 401, "untrusted_device");
-  if (session) options.access.disconnect(session);
+  if (session) await options.access.disconnect(session);
   setSession(token, SESSION_LIFETIME_SECONDS);
   return send(response, 200, { connected: true });
 };
@@ -118,7 +118,7 @@ const connect: DeviceHandler = async ({ request, response, options, session, set
 const devices = withSession(async ({ request, response, options, session }) => {
   const proof = proofSchema.safeParse(await readJson(request));
   if (!proof.success) return reject(response, 400, "invalid_request");
-  const trusted = options.access.trustedDevices(session, proof.data);
+  const trusted = await options.access.trustedDevices(session, proof.data);
   if (!trusted) return reject(response, 403, "invalid_proof");
   return send(response, 200, trusted);
 });
@@ -126,7 +126,7 @@ const devices = withSession(async ({ request, response, options, session }) => {
 const confirm = withSession(async ({ request, response, options, session }) => {
   const proof = confirmDeviceSchema.safeParse(await readJson(request));
   if (!proof.success) return reject(response, 400, "invalid_request");
-  const result = options.access.confirmDevice(session, proof.data, proof.data.deviceId);
+  const result = await options.access.confirmDevice(session, proof.data, proof.data.deviceId);
   if (result === "invalid_proof") return reject(response, 403, result);
   if (result === "unknown_device") return reject(response, 404, result);
   return send(response, 200, { confirmed: true });
@@ -135,14 +135,14 @@ const confirm = withSession(async ({ request, response, options, session }) => {
 const revoke = withSession(async ({ request, response, options, session }) => {
   const proof = revokeDeviceSchema.safeParse(await readJson(request));
   if (!proof.success) return reject(response, 400, "invalid_request");
-  const result = options.access.revokeDevice(session, proof.data, proof.data.deviceId);
+  const result = await options.access.revokeDevice(session, proof.data, proof.data.deviceId);
   if (result === "invalid_proof") return reject(response, 403, result);
   if (result === "current_device") return reject(response, 409, result);
   return send(response, 200, { revoked: true });
 });
 
 const logout: DeviceHandler = async ({ response, options, session, setSession }) => {
-  if (session) options.access.disconnect(session);
+  if (session) await options.access.disconnect(session);
   setSession("", 0);
   return send(response, 200, { disconnected: true });
 };
@@ -181,10 +181,12 @@ export function deviceAccess({
     }),
     active: () => !!session && access.hasSession(session),
     mayControl: () => !!session && access.mayControlTerminals(session),
-    authorize: (purpose, body) => {
+    async authorize(purpose, body) {
       const proof = proofSchema.safeParse(body);
       if (!proof.success) return purpose === "observe" ? "invalid_request" : "invalid_proof";
-      return session && access.authorizeSession(purpose, session, proof.data)
+      return session &&
+        (await access.authorizeSession(purpose, session, proof.data)) &&
+        access.hasSession(session)
         ? undefined
         : "invalid_proof";
     },

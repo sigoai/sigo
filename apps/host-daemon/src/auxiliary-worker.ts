@@ -10,7 +10,7 @@ import {
 } from "./worker-transport.ts";
 
 interface AuxiliaryWorkerAdapter {
-  readonly role: "relay" | "replica";
+  readonly role: "relay" | "replica" | "access";
   activate(request: IncomingMessage): Promise<void>;
   quiesce(): Promise<void>;
   handle?(request: IncomingMessage, response: ServerResponse): Promise<void>;

@@ -95,6 +95,7 @@ import {
 } from "@sigo/terminals/server";
 import { z } from "zod";
 
+import type { MaybeAsync } from "./access-authority.ts";
 import type { AgentLimitsReader } from "./agent-limits.ts";
 import { handleEnvironmentStream } from "./environment-stream.ts";
 import { InboxReplay } from "./inbox-replay.ts";
@@ -576,7 +577,7 @@ export interface WorkbenchAccess {
   authorize: (
     purpose: "directory" | "layout-edit" | "layout-read" | "observe",
     body: unknown,
-  ) => "invalid_request" | "invalid_proof" | undefined;
+  ) => MaybeAsync<"invalid_request" | "invalid_proof" | undefined>;
   /** Watch this caller's lifecycle (session expiry, core switch, desktop window close): aborts `controller` on end; returns unsubscribe. */
   watch: (controller: AbortController) => () => void;
 }
@@ -625,7 +626,7 @@ async function finishedScreen(
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
   const body = await request.json();
-  if (access.authorize("observe", body)) return reject(403, "invalid_proof");
+  if (await access.authorize("observe", body)) return reject(403, "invalid_proof");
   const reference = terminalReferenceSchema.safeParse(
     typeof body === "object" && body && "reference" in body ? body.reference : undefined,
   );
@@ -662,7 +663,7 @@ async function listDirectory(
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
   const body = await request.json();
-  if (access.authorize("directory", body)) return reject(403, "invalid_proof");
+  if (await access.authorize("directory", body)) return reject(403, "invalid_proof");
   const refresh =
     typeof body === "object" && body !== null && "refresh" in body && body.refresh === true;
   let directory: Awaited<ReturnType<typeof listTerminals>>;
@@ -692,7 +693,7 @@ async function agentAvailability(
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
   const body = await request.json();
-  if (access.authorize("layout-edit", body)) return reject(403, "invalid_proof");
+  if (await access.authorize("layout-edit", body)) return reject(403, "invalid_proof");
   if (!access.mayControl()) return reject(403, "control_denied");
   const target = agentAvailabilityTargetSchema.safeParse(body);
   if (!target.success) return reject(400, "invalid_request");
@@ -782,7 +783,7 @@ async function agentLimits(
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
   const body = await request.json();
-  if (access.authorize("layout-read", body)) return reject(403, "invalid_proof");
+  if (await access.authorize("layout-read", body)) return reject(403, "invalid_proof");
   if (!reader) return reject(501, "agent_limits_unavailable");
   const target = agentLimitsRequestSchema.safeParse(body);
   if (!target.success) return reject(400, "invalid_request");
@@ -828,7 +829,7 @@ async function layout(
   const body = await request.json();
   const editing = request.path === "/api/layout/edit";
   const purpose = editing ? "layout-edit" : "layout-read";
-  if (access.authorize(purpose, body)) return reject(403, "invalid_proof");
+  if (await access.authorize(purpose, body)) return reject(403, "invalid_proof");
   const edit = editing ? layoutEditSchema.safeParse(body) : undefined;
   const target = edit ?? layoutTargetSchema.safeParse(body);
   if (edit && !edit.success && isUnsupportedIntent(body)) return reject(400, "unsupported_intent");
@@ -1209,7 +1210,7 @@ async function worktrees(
   if (!access.active()) return reject(401, "session_required");
   const body = await request.json();
   const entering = request.path === WORKTREE_ENTER_PATH;
-  if (access.authorize(entering ? "layout-edit" : "layout-read", body))
+  if (await access.authorize(entering ? "layout-edit" : "layout-read", body))
     return reject(403, "invalid_proof");
   const entry = entering ? worktreeEnterRequestSchema.safeParse(body) : undefined;
   const parsed = entry ?? worktreeCatalogRequestSchema.safeParse(body);
@@ -1306,7 +1307,7 @@ async function watchLayoutStream(
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
   const body = await request.json();
-  if (access.authorize("layout-read", body)) return reject(403, "invalid_proof");
+  if (await access.authorize("layout-read", body)) return reject(403, "invalid_proof");
   const target = layoutWatchTargetSchema.safeParse(body);
   if (!target.success) return reject(400, "invalid_request");
 
@@ -1544,7 +1545,7 @@ async function rerun(
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
   const body = await request.json();
-  if (access.authorize("layout-edit", body)) return reject(403, "invalid_proof");
+  if (await access.authorize("layout-edit", body)) return reject(403, "invalid_proof");
   const reference = terminalReferenceSchema.safeParse(
     typeof body === "object" && body && "reference" in body ? body.reference : undefined,
   );
@@ -1588,7 +1589,7 @@ async function runScratchRequest<TInput, TResult extends object>(
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
   const body = await request.json();
-  if (access.authorize("layout-edit", body)) return reject(403, "invalid_proof");
+  if (await access.authorize("layout-edit", body)) return reject(403, "invalid_proof");
   const parsed = schema.safeParse(body);
   if (!parsed.success) return reject(400, "invalid_request");
   if (!access.mayControl()) return reject(403, "control_denied");

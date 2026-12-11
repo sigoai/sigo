@@ -95,6 +95,10 @@ export class AccessStore {
     this.tickets = new AddDeviceTickets(this.#db);
   }
 
+  writeNotificationRegistration<T>(run: (database: DatabaseSync) => T): T {
+    return transaction(this.#db, () => run(this.#db));
+  }
+
   /**
    * Redeem a BootstrapGrant: record the used jti and trust the device (or create a PendingApproval)
    * in one transaction. Returns `"replayed"` if the jti was already used, or `"revoked"` if the

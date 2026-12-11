@@ -45,7 +45,12 @@ import {
   type HostLookupFn,
   type QuotaTimerScheduler,
 } from "@sigo/model-access/server";
-import { InboxMarks, Notifications, PUSH_REGISTRATION_CASCADE } from "@sigo/notifications/server";
+import {
+  InboxMarks,
+  Notifications,
+  PUSH_REGISTRATION_CASCADE,
+  writePushRegistration,
+} from "@sigo/notifications/server";
 import { type CliTurnDeadlines, type CliSubprocessPort } from "@sigo/pi-brain-adapter";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import { assertPrivateStateDirectory, openNodeSqliteStore } from "@sigo/sqlite-store";
@@ -60,6 +65,8 @@ import {
   type TerminalTarget,
 } from "@sigo/terminals/server";
 
+import { AccessUnavailable, type AccessAuthority } from "./access-authority.ts";
+import { createAccessSupervisor } from "./access-supervisor.ts";
 import { AccountLinker } from "./account-link.ts";
 import { createAgentLimitsReader } from "./agent-limits.ts";
 import { ownerAccess } from "./api-context.ts";
@@ -339,34 +346,11 @@ async function runHostDaemon(
   // BootstrapGrant accepts only the Service and Account currently linked to this environment; once unlinked, no grants are accepted (signing out on desktop clears only the login session, not the link).
   // One discovery cache for the linked Service: BootstrapGrant verification reads its JWKS, the Relay connector its Relay origin.
   const serviceDiscovery = new ServiceDiscovery();
-  const access = new Access(
-    stateDirectory,
-    {
-      environmentId,
-      serviceDiscovery,
-      environmentKey: identity.publicKey,
-      linkedAccount() {
-        const link = loadAccountLink(stateDirectory);
-        return link && !link.unlinkedAt
-          ? { service: link.service, accountId: link.accountId }
-          : undefined;
-      },
-      readLinkStatus: (link, signal) => readAccountLinkStatus(link, environmentId, signal),
-      onNewDevice(device) {
-        log(newDeviceNotice(device));
-      },
-      onApprovalRequest(request) {
-        log(approvalRequestNotice(request));
-      },
-      // Push registrations are deleted upon revocation; trigger the push loop to remove the device token from the gateway immediately.
-      onDeviceRevoked: () => notifications.sync(),
-    },
-    [PUSH_REGISTRATION_CASCADE],
-  );
   const directExpo = options.pushOrigin !== undefined || options.pushAccessToken !== undefined;
   const notifications = new Notifications(stateDirectory, {
     expoOrigin: options.pushOrigin,
     expoAccessToken: options.pushAccessToken,
+    accessPrunesRegistrations: options.workers !== undefined,
     gateway: directExpo
       ? undefined
       : {
@@ -378,6 +362,59 @@ async function runHostDaemon(
           sign: (message) => signEnvironmentMessage(identity.signingKey, message),
         },
   });
+  const accessSupervisor =
+    options.workers &&
+    createAccessSupervisor({
+      executable: options.workers.executable,
+      config: { stateDirectory, environmentId },
+      activation: { environmentKey: identity.publicKey, gatewayCredentials: !directExpo },
+      log,
+      onEvent(event) {
+        switch (event.type) {
+          case "new_device":
+            log(newDeviceNotice({ id: event.id, label: event.label }));
+            break;
+          case "approval_request":
+            log(approvalRequestNotice(event.request));
+            break;
+          case "push_changed":
+            notifications.sync();
+            break;
+        }
+      },
+      onUnavailable: () => streamsSupervisor?.dropRemote(),
+    });
+
+  const localAccess = accessSupervisor ? undefined : createLocalAccess();
+  const resolvedAccess = accessSupervisor?.access ?? localAccess;
+  if (!resolvedAccess) throw new Error("Missing Access authority.");
+  const access: AccessAuthority = resolvedAccess;
+  function createLocalAccess(): Access {
+    return new Access(
+      stateDirectory,
+      {
+        environmentId,
+        serviceDiscovery,
+        environmentKey: identity.publicKey,
+        linkedAccount() {
+          const link = loadAccountLink(stateDirectory);
+          return link && !link.unlinkedAt
+            ? { service: link.service, accountId: link.accountId }
+            : undefined;
+        },
+        readLinkStatus: (link, signal) => readAccountLinkStatus(link, environmentId, signal),
+        onNewDevice(device) {
+          log(newDeviceNotice(device));
+        },
+        onApprovalRequest(request) {
+          log(approvalRequestNotice(request));
+        },
+        // Push registrations are deleted upon revocation; trigger the push loop to remove the device token from the gateway immediately.
+        onDeviceRevoked: () => notifications.sync(),
+      },
+      [PUSH_REGISTRATION_CASCADE],
+    );
+  }
   const projection = coreSessions.projection;
   if (!projection) throw new Error("Host daemon requires shared EnvironmentProjection.");
   const sharedProjection: NonNullable<CoreSessions["projection"]> = projection;
@@ -709,6 +746,11 @@ async function runHostDaemon(
 
   function track(handled: Promise<void>, response: ServerResponse) {
     const guarded = handled.catch((error: unknown) => {
+      if (error instanceof AccessUnavailable) {
+        if (!response.headersSent) return refuse(response, 503, "access_unavailable");
+        response.destroy();
+        return;
+      }
       console.error(error);
       if (!response.headersSent) response.writeHead(500);
       response.end();
@@ -788,6 +830,18 @@ async function runHostDaemon(
       handleApi(request, response, apiCaller, {
         access,
         notifications,
+        registerPush(session, proof, registration) {
+          if (accessSupervisor) return accessSupervisor.registerPush(session, proof, registration);
+          if (!localAccess) throw new AccessUnavailable();
+          const registered = localAccess.registerNotificationDevice(
+            session,
+            proof,
+            (database, device) =>
+              writePushRegistration(database, "notifications", device, registration, !directExpo),
+          );
+          if (registered) notifications.sync();
+          return registered;
+        },
         inbox: inboxWithHandoff,
         marks,
         coreSessions,
@@ -863,8 +917,8 @@ async function runHostDaemon(
       onFrame: handleRelayControl,
     });
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, serve);
-  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
-    handleStreamUpgrade(request, socket, head, streamChannels, {
+  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    void handleStreamUpgrade(request, socket, head, streamChannels, {
       api: { access, watchCore, origin },
       delegate: streamsSupervisor?.forward,
       refusal: (upgrade) =>
@@ -878,8 +932,8 @@ async function runHostDaemon(
         isTunnelRequest(upgrade.headers[TUNNEL_HEADER], tunnelKey)
           ? { kind: "device" }
           : localCaller(upgrade),
-    }),
-  );
+    }).catch(() => socket.destroy());
+  });
   function computeNextScheduledWakeAt(): number | null {
     if (runtimeSupervisor) return runtimeSupervisor.nextWakeAt();
     if (!botRuntime) return null;
@@ -924,20 +978,7 @@ async function runHostDaemon(
   const marking = marks
     .run(agents, shutdown.signal)
     .catch((error: unknown) => backgroundFailed("Inbox marks loop", error));
-  const notifying = notifications
-    .run(
-      inbox,
-      () => access.trustedDeviceIds(),
-      {
-        viewing: (reference) => terminalControl.isObservedByDevice(reference),
-        away: () => desktopAway !== false,
-        tail: (reference, lines, signal) =>
-          readTerminalTail(coreSessions, environmentId, reference, lines, signal),
-        bots: botPush.source,
-      },
-      shutdown.signal,
-    )
-    .catch((error: unknown) => backgroundFailed("Push notifications", error));
+  let notifying: Promise<void> | undefined;
   let stopProtocolSocket: (() => Promise<void>) | undefined;
   const closed = new Promise<void>((resolve) => server.once("close", resolve)).then(async () => {
     for (const stopped of await Promise.allSettled([
@@ -965,7 +1006,8 @@ async function runHostDaemon(
     marks.close();
     handoff.close();
     repositoryProjector.close();
-    access.close();
+    await accessSupervisor?.stop();
+    localAccess?.close();
     localOwner.close();
     lock.release();
   });
@@ -987,6 +1029,21 @@ async function runHostDaemon(
   }
 
   try {
+    await accessSupervisor?.start();
+    notifying = notifications
+      .run(
+        inbox,
+        () => access.trustedDeviceIds(),
+        {
+          viewing: (reference) => terminalControl.isObservedByDevice(reference),
+          away: () => desktopAway !== false,
+          tail: (reference, lines, signal) =>
+            readTerminalTail(coreSessions, environmentId, reference, lines, signal),
+          bots: botPush.source,
+        },
+        shutdown.signal,
+      )
+      .catch((error: unknown) => backgroundFailed("Push notifications", error));
     port = await listenLoopback(server, options.port);
     origin = new URL(`http://127.0.0.1:${port}`);
     if (runtimeSupervisor) await runtimeSupervisor.start();
@@ -1148,7 +1205,7 @@ async function runHostDaemon(
       createHash("sha256").update(bytes).digest(),
     );
     return {
-      ...access.issueTicket(),
+      ...(await access.issueTicket()),
       environmentId,
       fingerprint,
       computer: environmentName().slice(0, 256),
@@ -1177,7 +1234,7 @@ async function runHostDaemon(
       const caller = localOwnerCaller(cookie);
       if (!caller) return undefined;
       const owner = ownerAccess(caller, { watchCore });
-      if (dataChannels.authorize(owner, undefined)) return undefined;
+      if (!owner.active()) return undefined;
       return dataChannels.open(owner, transport);
     },
     openLocalFiles(cookie, transport) {
@@ -1185,7 +1242,7 @@ async function runHostDaemon(
       const caller = localOwnerCaller(cookie);
       if (!caller) return undefined;
       const owner = ownerAccess(caller, { watchCore });
-      if (filesChannels.authorize(owner, undefined)) return undefined;
+      if (!owner.active()) return undefined;
       return filesChannels.open(owner, transport);
     },
     openLocalConversations(cookie, transport) {
@@ -1193,7 +1250,7 @@ async function runHostDaemon(
       const caller = localOwnerCaller(cookie);
       if (!caller) return undefined;
       const owner = ownerAccess(caller, { watchCore });
-      if (conversationsChannels.authorize(owner, undefined)) return undefined;
+      if (!owner.active()) return undefined;
       return conversationsChannels.open(owner, conversationsRecordTransport(transport));
     },
     stop,

@@ -1,17 +1,19 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Access } from "@sigo/access/server";
+import type { DeviceProof } from "@sigo/access/contract";
 import type { BotService } from "@sigo/bots/server";
 import type { ConnectorService } from "@sigo/connectors/server";
 import type { HostDaemonStatus } from "@sigo/environment/contract";
 import type { CoreChoice, CoreLog } from "@sigo/environment/server";
 import type { ModelAccessService } from "@sigo/model-access/server";
+import type { PushRegistrationForGatewayInput } from "@sigo/notifications/contract";
 import type { InboxMarks, InboxSource, Notifications } from "@sigo/notifications/server";
 import type { RoutineService } from "@sigo/routines/server";
 import type { SkillService } from "@sigo/skills/server";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import type { TerminalTarget } from "@sigo/terminals/server";
 
+import type { AccessAuthority } from "./access-authority.ts";
 import type { AccountLinker } from "./account-link.ts";
 import type { BotSnapshotPublisher } from "./bot-snapshots.ts";
 import type { CodingPlanSignIn } from "./coding-plan-sign-in.ts";
@@ -31,10 +33,15 @@ export interface LocalRuntime {
 }
 
 export interface ApiOptions extends WorkbenchOptions, BotRuntimeApiOptions {
-  access: Access;
+  access: AccessAuthority;
   terminalDataChannels?: TerminalDataChannels;
   origin: URL;
   notifications: Notifications;
+  registerPush(
+    session: string,
+    proof: DeviceProof,
+    registration: PushRegistrationForGatewayInput,
+  ): boolean | Promise<boolean>;
   /** Agent projection overlaid with Inbox marks: read by both Inbox list and Inbox stream. */
   inbox: InboxSource;
   /** Environment-side Inbox marks (read, snooze, mute). */

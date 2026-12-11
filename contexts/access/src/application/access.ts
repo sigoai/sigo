@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import type {
   AccessPolicy,
   ApprovalStatus,
@@ -322,11 +324,32 @@ export class Access {
   }
 
   authorizeNotificationDevice(
-    purpose: "inbox" | "push-register",
+    purpose: "inbox",
     accessSession: string,
     proof: DeviceProof,
   ): string | undefined {
     return this.#authorizeSession(purpose, accessSession, proof);
+  }
+
+  registerNotificationDevice(
+    session: string,
+    proof: DeviceProof,
+    write: (database: DatabaseSync, device: string) => void,
+  ): boolean {
+    return this.#store.writeNotificationRegistration((database) => {
+      const device = this.#authorizeSession("push-register", session, proof);
+      if (!device) return false;
+      write(database, device);
+      return true;
+    });
+  }
+
+  pruneNotificationRegistrations(
+    prune: (database: DatabaseSync, trusted: Set<string>) => void,
+  ): void {
+    this.#store.writeNotificationRegistration((database) =>
+      prune(database, new Set(this.#store.trustedDeviceIds())),
+    );
   }
 
   trustedDeviceIds(): string[] {

@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 
+import { runAccessWorker } from "./access-worker.ts";
 import { runAuxiliaryWorker } from "./auxiliary-worker.ts";
 import { ensurePrivateSocketDirectory } from "./protocol-socket-path.ts";
 import { runRelayWorker } from "./relay-worker.ts";
@@ -23,6 +24,7 @@ export async function maybeRunHostWorker(
   ensurePrivateSocketDirectory(dirname(socketPath));
   const parsed = workerConfigSchema.parse(JSON.parse(config));
   if (role === "runtime") await runRuntimeWorker(socketPath, parsed, options);
+  else if (role === "access") await runAccessWorker(socketPath, parsed);
   else if (role === "relay") await runRelayWorker(socketPath, parsed);
   else if (role === "replica" && options.startReplica) {
     const start = options.startReplica;

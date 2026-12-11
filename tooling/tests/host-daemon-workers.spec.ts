@@ -12,7 +12,7 @@ import { createDevice, environmentRequest, proveDevice } from "./environment-cli
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
-import { openDeviceRecords, type RecordsChannel } from "./records-channel.ts";
+import { openDeviceRecords, openRecordsChannel, type RecordsChannel } from "./records-channel.ts";
 import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
 test("a crashed runtime worker restarts independently of the Computer service", async () => {
@@ -233,6 +233,120 @@ test("CLI revoke fences a live Relay stream and proofs issued before revocation"
     await expect.poll(async () => (await core.probe()).keys).toBe("730d");
   } finally {
     channel?.close();
+    await cleanUp(
+      () => linked?.dispose(),
+      () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("Access recovery discards old proofs and resumes Relay output without moving Core or owner streams", async ({
+  browser,
+}) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
+  test.setTimeout(90_000);
+  const root = mkdtempSync("/tmp/sigo-access-recovery-");
+  const core = await startCore(join(root, "core"), "access-recovery-probe");
+  let linked: LinkedEnvironment | undefined;
+  let remote: RecordsChannel | undefined;
+  let local: RecordsChannel | undefined;
+  let resumed: RecordsChannel | undefined;
+  try {
+    linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
+    const { env, hostDaemon, target } = linked;
+    const origin = await hostDaemon.origin;
+    const owner = await localOwnerFetch(join(root, "state"), origin);
+    const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
+    const coreId = directory.cores[0]?.coreId;
+    if (!coreId) throw new Error("Missing isolated core.");
+    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const device = await createDevice();
+    const session = await linked.trust(device);
+    const open = await openDeviceRecords(target, device, session);
+    remote = open.channel;
+    if (!remote) throw new Error("Missing Relay terminal channel.");
+    const before = remote;
+    local = await openRecordsChannel(origin, owner.cookie);
+    const ownerChannel = local;
+    before.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+    ownerChannel.send({ kind: "mount", mountId: 1, visible: true, reference });
+    await expect.poll(() => before.output(1).toString()).toContain("KEYS[]");
+    await expect.poll(() => ownerChannel.output(1).toString()).toContain("KEYS[]");
+    const started = before.records.find((record) => record.kind === "resume_started");
+    if (!started) throw new Error("Missing Relay terminal cursor.");
+    const oldProof = await proveDevice(target, device, "observe", session);
+    const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
+    const [accessPid] = accessPids();
+    if (!accessPid || accessPid === hostDaemon.pid)
+      throw new Error("Missing separate Access worker.");
+    const serving = () =>
+      (["Runtime", "Relay", "Streams"] as const).map((role) =>
+        activeWorkerPids(hostDaemon.output(), role),
+      );
+    const peers = serving();
+    const corePid = (await core.probe()).pid;
+
+    process.kill(accessPid, "SIGSTOP");
+    try {
+      const challenge = await environmentRequest(
+        target,
+        "/api/challenge",
+        { purpose: "observe" },
+        session,
+      );
+      expect(challenge).toMatchObject({ status: 503, body: { error: "access_unavailable" } });
+      expect((await owner("/api/terminals")).status).toBe(200);
+      await coreRpc(core.socketPath, "terminal.send", {
+        terminal: "t7",
+        text: "r",
+        force: true,
+        wait: false,
+      });
+      await expect.poll(() => before.output(1).toString()).toContain("KEYS[720d]");
+      await expect.poll(() => ownerChannel.output(1).toString()).toContain("KEYS[720d]");
+    } finally {
+      process.kill(accessPid, "SIGKILL");
+    }
+    const cursor = { id: started.id, offset: before.output(1).length };
+    await expect.poll(accessPids).toHaveLength(2);
+    expect(accessPids()[1]).not.toBe(accessPid);
+    expect(serving()).toEqual(peers);
+    expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${hostDaemon.pid}`);
+    expect((await openDeviceRecords(target, null, session, oldProof)).status).toBe(502);
+    expect(before.records.filter((record) => record.kind === "end")).toEqual([]);
+
+    await coreRpc(core.socketPath, "terminal.send", {
+      terminal: "t7",
+      text: "s",
+      force: true,
+      wait: false,
+    });
+    await expect.poll(() => ownerChannel.output(1).toString()).toContain("KEYS[720d730d]");
+    const reopened = await openDeviceRecords(target, device, session);
+    resumed = reopened.channel;
+    if (!resumed) throw new Error("Failed to resume the Relay terminal channel.");
+    const after = resumed;
+    after.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
+    await expect.poll(() => after.output(1).toString()).toContain("KEYS[720d730d]");
+    expect(after.records).toContainEqual({
+      kind: "resume_started",
+      mountId: 1,
+      ...cursor,
+      snapshot: false,
+    });
+    expect(
+      after
+        .output(1)
+        .toString()
+        .match(/KEYS\[720d730d\]/g),
+    ).toHaveLength(1);
+    expect(after.output(1).toString()).not.toContain("KEYS[720d]");
+    expect((await core.probe()).pid).toBe(corePid);
+  } finally {
+    remote?.close();
+    local?.close();
+    resumed?.close();
     await cleanUp(
       () => linked?.dispose(),
       () => core.stop(),
