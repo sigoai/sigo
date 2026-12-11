@@ -37,8 +37,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale, viewer=owner | ios | partial | 0 |
 | platform=ios, kind=delivery, state=open, preview=ready / unavailable / asleep, viewer=owner | ios | partial | 0 |
 | platform=ios, kind=delivery, state=open, preview=ready, viewer=reviewer / teammate | ios | not-started | 0 |
-| platform=desk, kind=failed, state=open, cause=model / interrupted | desktop | not-started | 0 |
-| platform=ios, kind=failed, state=open, cause=model / interrupted | ios | not-started | 0 |
+| platform=desk, kind=failed, state=open, cause=model / interrupted | desktop | partial | 0 |
+| platform=ios, kind=failed, state=open, cause=model / interrupted | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/export/BotDecisionCard/`, 2×, not committed):
 

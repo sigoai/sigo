@@ -54,6 +54,8 @@ export interface BotHomePanelProps {
   readonly onTogglePause: () => Promise<void>;
   readonly onDeleteBot: () => Promise<void>;
   readonly inSheet?: boolean | undefined;
+  /** Open straight into Bot settings (for example from `Open model settings` on an `Error` card). */
+  readonly initialSettingsOpen?: boolean | undefined;
 }
 
 export function BotHomeContent({
@@ -69,10 +71,11 @@ export function BotHomeContent({
   onTogglePause,
   onDeleteBot,
   inSheet = false,
+  initialSettingsOpen = false,
 }: BotHomePanelProps) {
   const colors = useThemeColors();
   const [activeTab, setActiveTab] = useState<HomeTab>("tasks");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [editingDoc, setEditingDoc] = useState<BotDocumentKind | null>(null);
   const [docDraft, setDocDraft] = useState("");
@@ -464,7 +467,7 @@ export function BotHomeSheet({
 }) {
   return (
     <Sheet controller={controller} size="two-detent" testID="bot-home-sheet">
-      <BotHomeContent {...props} inSheet />
+      <BotHomeContent key={props.initialSettingsOpen ? "settings" : "home"} {...props} inSheet />
     </Sheet>
   );
 }

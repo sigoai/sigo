@@ -834,6 +834,12 @@ export async function createPiBrainAdapter(
       };
     },
 
+    async abortBotTurns(botId: string): Promise<void> {
+      if (!botToConversationId.has(botId)) return;
+      const conversation = await requireConversation(botId);
+      await conversation.abort(BACKGROUND_CONTEXT);
+    },
+
     async submitEvent(request: BrainSubmissionRequest): Promise<BrainSubmissionHandle> {
       const conversation = await requireConversation(request.botId);
       const convNum = Number(conversation.id);

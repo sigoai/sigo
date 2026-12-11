@@ -1,0 +1,367 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import {
+  answerDecisionCard,
+  createBot,
+  getBot,
+  sendBotMessage,
+  type BotApiTransport,
+} from "@sigo/bots/client";
+import type { BotDecisionCardView, GetBotResponse } from "@sigo/bots/contract";
+import type {
+  CliSubprocessEvent,
+  CliSubprocessPort,
+  CliSubprocessRequest,
+} from "@sigo/pi-brain-adapter";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { z } from "zod";
+
+import { startCompanion, type Companion, type CompanionOptions } from "../src/daemon.ts";
+import { createFakeCodingPlan, selectEnvironmentCodingPlan } from "./fake-coding-plan.ts";
+
+/** One scripted coding plan behavior per brain call. */
+type Script =
+  | { readonly kind: "reply"; readonly text: string }
+  | {
+      readonly kind: "exit";
+      readonly exitCode: number;
+      readonly stderrTail: readonly string[];
+    }
+  | { readonly kind: "silent" }
+  | { readonly kind: "stall_after_text"; readonly text: string };
+
+interface ScriptedCodingPlan {
+  readonly port: CliSubprocessPort;
+  readonly requests: CliSubprocessRequest[];
+  /** Calls whose subprocess was told to stop (abort signal fired). */
+  readonly terminated: CliSubprocessRequest[];
+  queue(...scripts: readonly Script[]): void;
+}
+
+function waitForAbort(signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    if (!signal) return;
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", () => resolve(), { once: true });
+  });
+}
+
+function createScriptedCodingPlan(): ScriptedCodingPlan {
+  const requests: CliSubprocessRequest[] = [];
+  const terminated: CliSubprocessRequest[] = [];
+  const scripts: Script[] = [];
+  return {
+    requests,
+    terminated,
+    queue(...next) {
+      scripts.push(...next);
+    },
+    port: {
+      async *invoke(request): AsyncIterable<CliSubprocessEvent> {
+        requests.push(request);
+        const script = scripts.shift() ?? { kind: "reply", text: "ok" };
+        if (script.kind === "reply") {
+          yield { kind: "text_delta", delta: script.text };
+          yield { kind: "done", stopReason: "stop" };
+          return;
+        }
+        if (script.kind === "exit") {
+          yield {
+            kind: "error",
+            code: "process_error",
+            message: `codex exited with code ${script.exitCode}`,
+            exitCode: script.exitCode,
+            stderrTail: script.stderrTail,
+          };
+          return;
+        }
+        if (script.kind === "stall_after_text") {
+          yield { kind: "text_delta", delta: script.text };
+        }
+        await waitForAbort(request.signal);
+        terminated.push(request);
+        yield { kind: "error", code: "aborted", message: "CLI brain turn aborted." };
+      },
+    },
+  };
+}
+
+let root: string;
+let assets: string;
+const running: Companion[] = [];
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "sigo-bot-turns-"));
+  assets = join(root, "web");
+  mkdirSync(join(assets, "assets"), { recursive: true });
+  writeFileSync(
+    join(assets, "index.html"),
+    "<!doctype html><html><head></head><body></body></html>",
+  );
+  writeFileSync(join(assets, "assets", "app.js"), "console.log(1)");
+});
+
+afterEach(async () => {
+  for (const companion of running.splice(0)) await companion.stop();
+  rmSync(root, { recursive: true, force: true });
+});
+
+async function startTestCompanion(options: {
+  readonly codingPlan: ScriptedCodingPlan;
+  readonly deadlines?: CompanionOptions["botTurnDeadlines"];
+}) {
+  const stateDirectory = join(root, "state");
+  const discovery = createFakeCodingPlan({ installed: ["codex"] });
+  const started = await startCompanion({
+    host: "cli",
+    stateDirectory,
+    coreSockets: [join(root, "missing-core.sock")],
+    port: 0,
+    webAssets: assets,
+    modelAccess: { cliProbe: discovery.cliProbe, cliSubprocess: options.codingPlan.port },
+    ...(options.deadlines !== undefined && { botTurnDeadlines: options.deadlines }),
+  });
+  if (started.kind !== "started") throw new Error("Companion failed to start.");
+  running.push(started.companion);
+  const companion = started.companion;
+
+  const launchUrl = companion.localWorkbenchUrl();
+  const origin = launchUrl.origin;
+  const token = launchUrl.searchParams.get("token");
+  if (!token) throw new Error("Expected local owner launch token.");
+  const exchange = await fetch(`${origin}/api/local/session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: origin },
+    body: JSON.stringify({ token }),
+  });
+  const cookie = exchange.headers.get("set-cookie")?.split(";")[0] ?? "";
+  await selectEnvironmentCodingPlan({ origin, cookie }, "codex");
+
+  const transport: BotApiTransport = {
+    async postJson(path, body, signal) {
+      const response = await fetch(`${origin}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: origin, Cookie: cookie },
+        body: JSON.stringify(body),
+        ...(signal && { signal }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+      return response.json();
+    },
+    openStream(path, body, signal) {
+      return fetch(`${origin}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: origin, Cookie: cookie },
+        body: JSON.stringify(body),
+        ...(signal && { signal }),
+      });
+    },
+  };
+  async function stop() {
+    running.splice(running.indexOf(companion), 1);
+    await companion.stop();
+  }
+  return { transport, stateDirectory, stop };
+}
+
+function errorCards(detail: GetBotResponse): BotDecisionCardView[] {
+  return detail.decisionCards.filter((card) => card.kind === "error");
+}
+
+async function waitForErrorCard(transport: BotApiTransport, botId: string) {
+  await expect
+    .poll(async () => errorCards(await getBot(transport, botId)).length, { timeout: 10_000 })
+    .toBeGreaterThan(0);
+  const card = errorCards(await getBot(transport, botId))[0];
+  if (card?.kind !== "error") throw new Error("Expected an Error card.");
+  return card;
+}
+
+const turnLogLineSchema = z.object({
+  event: z.literal("bot_turn"),
+  botId: z.string(),
+  turnId: z.string(),
+  status: z.string(),
+  modelSource: z.string().optional(),
+  executable: z.string().optional(),
+  exitCode: z.number().optional(),
+  stderrTail: z.array(z.string()).optional(),
+  firstEventLatencyMs: z.number().optional(),
+  failureCode: z.string().optional(),
+});
+
+function readTurnLog(stateDirectory: string) {
+  const path = join(stateDirectory, "logs", "bot-turns.jsonl");
+  if (!existsSync(path)) return [];
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .filter((line) => line.trim().length > 0)
+    .map((line) => turnLogLineSchema.parse(JSON.parse(line)));
+}
+
+async function createTestBot(transport: BotApiTransport) {
+  const created = await createBot(transport, {
+    name: "Iris",
+    preset: "blank",
+    avatar: { seed: 3, tone: 1 },
+  });
+  return created.bot.id;
+}
+
+describe("Bot turn lifecycle (ADR-0057)", () => {
+  test("a coding plan that exits with an error ends the turn with an Error card, not an assistant message", async () => {
+    const codingPlan = createScriptedCodingPlan();
+    codingPlan.queue({
+      kind: "exit",
+      exitCode: 1,
+      stderrTail: ["error: stream disconnected", "error: Codex exited (code 1)"],
+    });
+    const env = await startTestCompanion({ codingPlan });
+    const botId = await createTestBot(env.transport);
+    const assistantBefore = (await getBot(env.transport, botId)).items.filter(
+      (item) => item.kind === "assistant_message",
+    ).length;
+
+    await sendBotMessage(env.transport, { botId, text: "Hello", operationId: "op-exit" });
+
+    const card = await waitForErrorCard(env.transport, botId);
+    expect(card.payload).toMatchObject({
+      cause: "model",
+      title: "Codex stopped before answering",
+      failureCode: "process_exit",
+      agentLabel: "codex",
+      outputTail: ["error: stream disconnected", "error: Codex exited (code 1)"],
+    });
+    expect(card.payload.summary).toContain("exited with code 1");
+    const detail = await getBot(env.transport, botId);
+    expect(detail.activeTurn).toBeNull();
+    expect(detail.items.filter((item) => item.kind === "assistant_message")).toHaveLength(
+      assistantBefore,
+    );
+
+    await expect.poll(() => readTurnLog(env.stateDirectory).length).toBe(1);
+    expect(readTurnLog(env.stateDirectory)[0]).toMatchObject({
+      botId,
+      status: "failed",
+      failureCode: "process_exit",
+      modelSource: "coding_plan:codex",
+      exitCode: 1,
+      stderrTail: ["error: stream disconnected", "error: Codex exited (code 1)"],
+    });
+  });
+
+  test("a coding plan that never sends a first event is stopped and the turn ends with an Error card", async () => {
+    const codingPlan = createScriptedCodingPlan();
+    codingPlan.queue({ kind: "silent" });
+    const env = await startTestCompanion({
+      codingPlan,
+      deadlines: { firstEventMs: 300, idleMs: 5_000 },
+    });
+    const botId = await createTestBot(env.transport);
+
+    await sendBotMessage(env.transport, { botId, text: "Hello", operationId: "op-first" });
+
+    const card = await waitForErrorCard(env.transport, botId);
+    expect(card.payload).toMatchObject({ cause: "model", failureCode: "first_event_timeout" });
+    expect(codingPlan.terminated).toHaveLength(1);
+    expect((await getBot(env.transport, botId)).activeTurn).toBeNull();
+  });
+
+  test("a coding plan that goes quiet mid-answer is stopped and the turn ends with an Error card", async () => {
+    const codingPlan = createScriptedCodingPlan();
+    codingPlan.queue({ kind: "stall_after_text", text: "Thinking" });
+    const env = await startTestCompanion({
+      codingPlan,
+      deadlines: { firstEventMs: 5_000, idleMs: 300 },
+    });
+    const botId = await createTestBot(env.transport);
+
+    await sendBotMessage(env.transport, { botId, text: "Hello", operationId: "op-idle" });
+
+    const card = await waitForErrorCard(env.transport, botId);
+    expect(card.payload).toMatchObject({ cause: "model", failureCode: "idle_timeout" });
+    expect(codingPlan.terminated).toHaveLength(1);
+    const detail = await getBot(env.transport, botId);
+    expect(detail.activeTurn).toBeNull();
+    expect(
+      detail.items.some((item) => item.kind === "assistant_message" && item.text === "Thinking"),
+    ).toBe(false);
+  });
+
+  test("Retry on a failed turn sends the same user message again and the answer lands", async () => {
+    const codingPlan = createScriptedCodingPlan();
+    codingPlan.queue(
+      { kind: "exit", exitCode: 2, stderrTail: ["boom"] },
+      { kind: "reply", text: "Second try worked." },
+    );
+    const env = await startTestCompanion({ codingPlan });
+    const botId = await createTestBot(env.transport);
+    await sendBotMessage(env.transport, { botId, text: "Ship it", operationId: "op-retry" });
+    const card = await waitForErrorCard(env.transport, botId);
+
+    const answered = await answerDecisionCard(env.transport, {
+      botId,
+      cardId: card.id,
+      expectedVersion: card.version,
+      answer: { decision: "retry" },
+    });
+    expect(answered.ok).toBe(true);
+
+    await expect
+      .poll(async () =>
+        (await getBot(env.transport, botId)).items.some(
+          (item) => item.kind === "assistant_message" && item.text === "Second try worked.",
+        ),
+      )
+      .toBe(true);
+    const lastRequest = codingPlan.requests.at(-1);
+    expect(lastRequest?.messages.at(-1)).toMatchObject({ role: "user", text: "Ship it" });
+    const detail = await getBot(env.transport, botId);
+    expect(detail.items.filter((item) => item.kind === "user_message")).toHaveLength(1);
+    expect(detail.decisionCards.find((c) => c.id === card.id)?.status).toBe("answered");
+  });
+
+  test("a turn still running when Companion restarts becomes interrupted with a Retry card and is not rerun", async () => {
+    const codingPlan = createScriptedCodingPlan();
+    codingPlan.queue({ kind: "silent" });
+    const first = await startTestCompanion({
+      codingPlan,
+      deadlines: { firstEventMs: 60_000, idleMs: 60_000 },
+    });
+    const botId = await createTestBot(first.transport);
+    await sendBotMessage(first.transport, { botId, text: "Long job", operationId: "op-restart" });
+    await expect.poll(() => codingPlan.requests.length).toBe(1);
+    await first.stop();
+
+    const restartedPlan = createScriptedCodingPlan();
+    const second = await startTestCompanion({ codingPlan: restartedPlan });
+    const card = await waitForErrorCard(second.transport, botId);
+    expect(card.payload).toMatchObject({
+      cause: "interrupted",
+      title: "Your message was interrupted",
+      quote: "Long job",
+    });
+
+    // Nothing reruns on its own, even once the engine is busy again with a new message.
+    restartedPlan.queue({ kind: "reply", text: "Fresh answer." });
+    await sendBotMessage(second.transport, { botId, text: "New message", operationId: "op-new" });
+    await expect
+      .poll(async () =>
+        (await getBot(second.transport, botId)).items.some(
+          (item) => item.kind === "assistant_message" && item.text === "Fresh answer.",
+        ),
+      )
+      .toBe(true);
+    expect(restartedPlan.requests).toHaveLength(1);
+    expect(restartedPlan.requests[0]?.messages.at(-1)).toMatchObject({
+      role: "user",
+      text: "New message",
+    });
+    const detail = await getBot(second.transport, botId);
+    const settled = detail.decisionCards.find((c) => c.id === card.id);
+    expect(settled?.status).toBe("superseded");
+    expect(readTurnLog(second.stateDirectory).map((line) => line.status)).toContain("interrupted");
+  });
+});

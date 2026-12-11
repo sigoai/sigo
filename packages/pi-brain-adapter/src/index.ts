@@ -19,6 +19,7 @@ export {
   createNodeCliSubprocessPort,
   type CliBrainMessage,
   type CliBrainToolDefinition,
+  type CliSubprocessErrorCode,
   type CliSubprocessEvent,
   type CliSubprocessPort,
   type CliSubprocessRequest,
@@ -26,6 +27,13 @@ export {
   type NodeCliSubprocessPortOptions,
   type SubscriptionCliAdapterKind,
 } from "./cli-subprocess-port.ts";
+export {
+  DEFAULT_CLI_TURN_DEADLINES,
+  superviseCliTurns,
+  type CliTurnDeadlines,
+  type CliTurnReport,
+  type SuperviseCliTurnsOptions,
+} from "./cli-turn-supervision.ts";
 export {
   type ConstraintCandidate,
   type ConstraintCandidateExtractor,
