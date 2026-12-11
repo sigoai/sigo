@@ -66,4 +66,6 @@ SIGO-682 establishes whether to ship Bun or fall back to Node SEA. It verifies d
 
 ## Platform verification (SIGO-710)
 
-SIGO-710 verifies the means of obtaining peer process credentials on macOS and Linux and the credential fallback on headless Linux. The fallback must document file permissions and the security trade-off relative to a working system keychain.
+The Bun 1.3.14 binary obtained matching PID and UID values from a live accepted Unix socket on macOS (`LOCAL_PEERPID` and `getpeereid`) and Linux (`SO_PEERCRED`). Isolate Bun's private descriptor accessor in the local transport adapter and verify it on the pinned runtime in CI. SIGO-707 verifies the actual WebSocket upgrade path and handles unavailable peer identity before enabling Agent context decisions. A native socket adapter is the fallback if the Bun accessor becomes unavailable. [SIGO-710 platform spike](../research/host-daemon-platform-spike.md)
+
+On headless Linux, use an owner-only credential file when Secret Service is unavailable. The spike observed errors from `Bun.secrets` with libsecret missing and with libsecret installed but no session bus. The file backend requires an owner-only state directory, atomic replacement with a mode-0600 regular file, and deletion on logout. The plaintext can be read by the same UID and privileged users, and backups may include it. A locked or denied keychain request preserves its original error. [SIGO-710 platform spike](../research/host-daemon-platform-spike.md)
