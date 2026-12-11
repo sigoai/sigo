@@ -38,12 +38,12 @@ export function openBunSqliteStore(
         return { changes, lastInsertRowid: toSafeNumber(lastInsertRowid) };
       },
       get(sql: string, ...params: readonly SqliteValue[]): SqliteRow | undefined {
-        const row = db.query<SqliteRow, SqliteValue[]>(sql).get(...params);
+        const row = db.query<SqliteRow>(sql).get(...params);
         return row ? normalizeRow(row) : undefined;
       },
       all(sql: string, ...params: readonly SqliteValue[]): SqliteRow[] {
         return db
-          .query<SqliteRow, SqliteValue[]>(sql)
+          .query<SqliteRow>(sql)
           .all(...params)
           .map(normalizeRow);
       },

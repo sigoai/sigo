@@ -1,7 +1,7 @@
 {
   "extends": "@sigo/typescript-config/base.json",
   "compilerOptions": {
-    "types": ["node", "bun"],
+    "types": ["node"],
     "isolatedDeclarations": true,
     "noEmit": true,
     "declaration": true
