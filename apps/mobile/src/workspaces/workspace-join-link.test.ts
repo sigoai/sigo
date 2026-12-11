@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { parseWorkspaceJoinLink } from "./space-join-link.ts";
+import { parseWorkspaceJoinLink } from "./workspace-join-link.ts";
 
-describe("parseSpaceJoinLink", () => {
+describe("parseWorkspaceJoinLink", () => {
   it("parses https universal links for email invitations and Invite links", () => {
     expect(parseWorkspaceJoinLink("https://sigo.sh/join/abc_123-XYZ")).toEqual({
       token: "abc_123-XYZ",

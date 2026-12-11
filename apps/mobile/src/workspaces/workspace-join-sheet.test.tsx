@@ -64,16 +64,16 @@ vi.mock("../ui/primitives/icon/Icon.tsx", async () => {
   const { createElement } = await import("react");
   return { Icon: (props: Record<string, unknown>) => createElement("Icon", props) };
 });
-vi.mock("./spaces-api.ts", () => ({
+vi.mock("./workspaces-api.ts", () => ({
   mobileWorkspacesApi: vi.fn(),
 }));
 
-import { WorkspaceJoinSheetView } from "./space-join-sheet.tsx";
+import { WorkspaceJoinSheetView } from "./workspace-join-sheet.tsx";
 import {
   deriveMobileInvitationState,
   deriveMobileInviteLinkState,
   type MobileWorkspaceJoinState,
-} from "./space-join-state.ts";
+} from "./workspace-join-state.ts";
 
 function allText(root: ReturnType<typeof createRoot>): string {
   return root.container
@@ -143,8 +143,8 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     expect(text).toContain("Decline");
 
     act(() => {
-      (byTestId(root, "space-join-primary").props.onPress as () => void)();
-      (byTestId(root, "space-join-secondary").props.onPress as () => void)();
+      (byTestId(root, "workspace-join-primary").props.onPress as () => void)();
+      (byTestId(root, "workspace-join-secondary").props.onPress as () => void)();
     });
     expect(handlers.onJoin).toHaveBeenCalledTimes(1);
     expect(handlers.onDecline).toHaveBeenCalledTimes(1);
@@ -172,7 +172,7 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     expect(text).toContain("Use another account");
 
     act(() => {
-      (byTestId(root, "space-join-secondary").props.onPress as () => void)();
+      (byTestId(root, "workspace-join-secondary").props.onPress as () => void)();
     });
     expect(handlers.onUseAnotherAccount).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
@@ -194,13 +194,13 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     const { root, handlers } = renderView(state);
     const text = allText(root);
     expect(text).toContain(
-      "You're already a member of Design Crit. On Free, you can join one other Space as a Member.",
+      "You're already a member of Design Crit. On Free, you can join one other Workspace as a Member.",
     );
     expect(text).toContain("Upgrade to join");
     expect(text).toContain("Not now");
 
     act(() => {
-      (byTestId(root, "space-join-upgrade").props.onPress as () => void)();
+      (byTestId(root, "workspace-join-upgrade").props.onPress as () => void)();
     });
     expect(handlers.onUpgrade).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
@@ -219,11 +219,11 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     expect(text).toContain("Ask Leen for a new one.");
     expect(text).toContain("Request access");
     expect(
-      root.container.queryAll((node) => node.props.testID === "space-join-secondary"),
+      root.container.queryAll((node) => node.props.testID === "workspace-join-secondary"),
     ).toHaveLength(0);
 
     act(() => {
-      (byTestId(root, "space-join-request").props.onPress as () => void)();
+      (byTestId(root, "workspace-join-request").props.onPress as () => void)();
     });
     expect(handlers.onRequestAccess).toHaveBeenCalledTimes(1);
 
@@ -235,7 +235,7 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     });
     expect(allText(root)).toContain("Withdraw request");
     act(() => {
-      (byTestId(root, "space-join-withdraw").props.onPress as () => void)();
+      (byTestId(root, "workspace-join-withdraw").props.onPress as () => void)();
     });
     expect(handlers.onWithdrawRequest).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
@@ -250,7 +250,7 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     expect(text.toLowerCase()).not.toContain("removed");
 
     act(() => {
-      (byTestId(root, "space-join-inbox").props.onPress as () => void)();
+      (byTestId(root, "workspace-join-inbox").props.onPress as () => void)();
     });
     expect(handlers.onGoToInbox).toHaveBeenCalledTimes(1);
     act(() => root.unmount());

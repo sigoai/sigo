@@ -2,7 +2,7 @@ import { createWorkspacesApi, type WorkspacesApi } from "@sigo/workspaces/headle
 
 import { readBearer } from "../account/account-client.ts";
 
-// Mobile Space API client (ADR-0044, ADR-0052): wraps `@sigo/workspaces/headless` with the mobile Account Bearer token.
+// Mobile Workspace API client (ADR-0044, ADR-0052): wraps `@sigo/workspaces/headless` with the mobile Account Bearer token.
 // Unauthenticated requests (such as public `/join/<token>` previews before sign-in) omit the Authorization header.
 
 const apis = new Map<string, WorkspacesApi>();

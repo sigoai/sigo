@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon, LoadingPanel, type IconName } from "../ui/index.ts";
+import { purchaseWorkspaceJoinUpgrade, type PurchaseUpgrade } from "./storekit-upgrade.ts";
 import {
   deriveInboxFallbackJoinState,
   deriveMobileInvitationState,
@@ -32,11 +33,10 @@ import {
   type MobileJoinViewerSummary,
   type MobileWorkspaceJoinState,
   type MobileWorkspaceJoinTarget,
-} from "./space-join-state.ts";
-import { mobileWorkspacesApi } from "./spaces-api.ts";
-import { purchaseWorkspaceJoinUpgrade, type PurchaseUpgrade } from "./storekit-upgrade.ts";
+} from "./workspace-join-state.ts";
+import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
-// iOS Join a Space sheet (board IOSWorkspaceJoin, decision 0105, ADR-0052):
+// iOS Join a Workspace sheet (board IOSWorkspaceJoin, decision 0105, ADR-0052):
 // opened from push notification, universal/deep link (`/join/<token>` or invite link), or Inbox.
 // Implements ready, otherAccount, upgrade (StoreKit seam), expired (plus revoked/linkOff), and removed states.
 
@@ -69,22 +69,22 @@ function joinFailureMessage(error: unknown): string {
     case WORKSPACE_ERROR_CODES.inviteLinkInvalid:
       return "This invite link no longer works.";
     case WORKSPACE_ERROR_CODES.memberLimitReached:
-      return "This Space has reached its limit of 200 people.";
+      return "This Workspace has reached its limit of 200 people.";
     case WORKSPACE_ERROR_CODES.joinLimitReached:
-      return "On Free, you can join one other Space as a Member.";
+      return "On Free, you can join one other Workspace as a Member.";
     default:
-      return "Could not join this Space. Please try again.";
+      return "Could not join this Workspace. Please try again.";
   }
 }
 
 function requestAccessErrorMessage(error: unknown): string {
   switch (workspaceErrorCode(error)) {
     case WORKSPACE_ERROR_CODES.accessRequestRateLimited:
-      return "You can only request access to this Space once every 24 hours.";
+      return "You can only request access to this Workspace once every 24 hours.";
     case WORKSPACE_ERROR_CODES.accessRequestAlreadyPending:
       return "Your access request is already pending.";
     case WORKSPACE_ERROR_CODES.notFound:
-      return "This Space is no longer available.";
+      return "This Workspace is no longer available.";
     default:
       return "Could not request access. Please try again.";
   }
@@ -150,8 +150,8 @@ export function WorkspaceJoinSheetView({
         ? {
             kind: "upgrade" as const,
             text: state.joinedWorkspaceName
-              ? `You're already a member of ${state.joinedWorkspaceName}. On Free, you can join one other Space as a Member.`
-              : "On Free, you can join one other Space as a Member.",
+              ? `You're already a member of ${state.joinedWorkspaceName}. On Free, you can join one other Workspace as a Member.`
+              : "On Free, you can join one other Workspace as a Member.",
           }
         : undefined;
 
@@ -168,16 +168,16 @@ export function WorkspaceJoinSheetView({
         return {
           label: `Join ${state.workspace.name}`,
           onPress: onJoin,
-          testID: "space-join-primary",
+          testID: "workspace-join-primary",
         };
       case "otherAccount":
         return {
           label: `Join as ${state.viewer.email}`,
           onPress: onJoin,
-          testID: "space-join-primary",
+          testID: "workspace-join-primary",
         };
       case "upgrade":
-        return { label: "Upgrade to join", onPress: onUpgrade, testID: "space-join-upgrade" };
+        return { label: "Upgrade to join", onPress: onUpgrade, testID: "workspace-join-upgrade" };
       case "expired":
       case "revoked":
       case "linkOff":
@@ -185,19 +185,19 @@ export function WorkspaceJoinSheetView({
           return {
             label: "Withdraw request",
             onPress: onWithdrawRequest,
-            testID: "space-join-withdraw",
+            testID: "workspace-join-withdraw",
           };
         }
         return canRequestAccess
-          ? { label: "Request access", onPress: onRequestAccess, testID: "space-join-request" }
-          : { label: "Go to Inbox", onPress: onGoToInbox, testID: "space-join-inbox" };
+          ? { label: "Request access", onPress: onRequestAccess, testID: "workspace-join-request" }
+          : { label: "Go to Inbox", onPress: onGoToInbox, testID: "workspace-join-inbox" };
       case "removed":
-        return { label: "Go to Inbox", onPress: onGoToInbox, testID: "space-join-inbox" };
+        return { label: "Go to Inbox", onPress: onGoToInbox, testID: "workspace-join-inbox" };
       case "alreadyMember":
       case "joined":
-        return { label: "Go to Inbox", onPress: onGoToInbox, testID: "space-join-inbox" };
+        return { label: "Go to Inbox", onPress: onGoToInbox, testID: "workspace-join-inbox" };
       case "signedOut":
-        return { label: "Sign in to join", onPress: onSignIn, testID: "space-join-signin" };
+        return { label: "Sign in to join", onPress: onSignIn, testID: "workspace-join-signin" };
     }
   })();
 
@@ -205,16 +205,16 @@ export function WorkspaceJoinSheetView({
     switch (state.kind) {
       case "ready":
         return state.source === "invitation"
-          ? { label: "Decline", onPress: onDecline, testID: "space-join-secondary" }
-          : { label: "Not now", onPress: onClose, testID: "space-join-secondary" };
+          ? { label: "Decline", onPress: onDecline, testID: "workspace-join-secondary" }
+          : { label: "Not now", onPress: onClose, testID: "workspace-join-secondary" };
       case "otherAccount":
         return {
           label: "Use another account",
           onPress: onUseAnotherAccount,
-          testID: "space-join-secondary",
+          testID: "workspace-join-secondary",
         };
       case "upgrade":
-        return { label: "Not now", onPress: onClose, testID: "space-join-secondary" };
+        return { label: "Not now", onPress: onClose, testID: "workspace-join-secondary" };
       default:
         return undefined;
     }
@@ -227,7 +227,7 @@ export function WorkspaceJoinSheetView({
 
   return (
     <View
-      testID={`space-join-sheet-${state.kind}`}
+      testID={`workspace-join-sheet-${state.kind}`}
       style={[
         styles.sheet,
         {
@@ -241,7 +241,7 @@ export function WorkspaceJoinSheetView({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
-          testID="space-join-close"
+          testID="workspace-join-close"
           onPress={onClose}
           hitSlop={8}
           style={[styles.closeButton, { backgroundColor: colors.fillRegular }]}
@@ -261,7 +261,10 @@ export function WorkspaceJoinSheetView({
               {(() => {
                 const tone = tilePalette(state.workspace.color, colors);
                 return (
-                  <View accessible={false} style={[styles.spaceTile, { backgroundColor: tone.bg }]}>
+                  <View
+                    accessible={false}
+                    style={[styles.workspaceTile, { backgroundColor: tone.bg }]}
+                  >
                     <Text className="text-display-sm font-bold" style={{ color: tone.fg }}>
                       {workspaceInitial(state.workspace.name)}
                     </Text>
@@ -284,13 +287,13 @@ export function WorkspaceJoinSheetView({
           <View style={styles.headingBlock}>
             <Text
               accessibilityRole="header"
-              testID="space-join-heading"
+              testID="workspace-join-heading"
               className="text-center text-headline font-bold text-fg"
             >
               {heading}
             </Text>
             {sub !== undefined && (
-              <Text testID="space-join-sub" className="text-center text-callout text-fg-muted">
+              <Text testID="workspace-join-sub" className="text-center text-callout text-fg-muted">
                 {sub}
               </Text>
             )}
@@ -298,7 +301,7 @@ export function WorkspaceJoinSheetView({
         </View>
 
         {live && (
-          <View style={styles.peopleRow} testID="space-join-people">
+          <View style={styles.peopleRow} testID="workspace-join-people">
             <View accessible={false} style={styles.avatarStack}>
               {mobileAvatarSlots(state.members, state.workspace.memberCount).map((slot, index) => (
                 <View
@@ -329,7 +332,7 @@ export function WorkspaceJoinSheetView({
         {notice && (
           <View
             accessibilityRole="alert"
-            testID={`space-join-notice-${notice.kind}`}
+            testID={`workspace-join-notice-${notice.kind}`}
             style={[
               styles.noticeBox,
               {
@@ -349,7 +352,7 @@ export function WorkspaceJoinSheetView({
         )}
 
         {requestSentId && (
-          <Callout tone="accent" testID="space-join-request-sent">
+          <Callout tone="accent" testID="workspace-join-request-sent">
             Request sent. You'll get access as soon as someone approves it.
           </Callout>
         )}
@@ -360,7 +363,7 @@ export function WorkspaceJoinSheetView({
 
         {feedback && (
           <View style={styles.feedbackWrap}>
-            <Callout tone="warning" alert testID="space-join-feedback">
+            <Callout tone="warning" alert testID="workspace-join-feedback">
               {feedback}
             </Callout>
           </View>
@@ -555,7 +558,7 @@ function WorkspaceJoinSheetContent({
         await refetchPreview();
       } else if (outcome.kind === "unavailable") {
         setFeedback(
-          "App Store subscriptions are not available in this build yet. You can still join Spaces as a Guest for free.",
+          "App Store subscriptions are not available in this build yet. You can still join Workspaces as a Guest for free.",
         );
       } else if (outcome.kind === "failed") {
         setFeedback(outcome.message);
@@ -666,7 +669,7 @@ function WorkspaceJoinSheetContent({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Close"
-            testID="space-join-close"
+            testID="workspace-join-close"
             onPress={onClose}
             hitSlop={8}
             style={[styles.closeButton, { backgroundColor: colors.fillRegular }]}
@@ -678,7 +681,7 @@ function WorkspaceJoinSheetContent({
           <Callout
             tone="destructive"
             alert
-            testID="space-join-error"
+            testID="workspace-join-error"
             action={{ label: "Retry", onPress: () => void refetchPreview() }}
           >
             Could not load this invitation. Check your connection and try again.
@@ -758,7 +761,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  spaceTile: {
+  workspaceTile: {
     width: 64,
     height: 64,
     borderRadius: 15,

@@ -14,17 +14,17 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { roleLabel, workspaceInitial } from "../spaces/space-join-state.ts";
 import { Callout, Icon, Menu, SpaceTile, type MenuOption } from "../ui/index.ts";
+import { roleLabel, workspaceInitial } from "../workspaces/workspace-join-state.ts";
 import { elapsed } from "./inbox-view.ts";
 
-// Account-level Space items inside mobile Inbox (board IOSInbox `spaceItems=true`, decision 0105, ADR-0052).
+// Account-level Workspace items inside mobile Inbox (board IOSInbox `workspaceItems=true`, decision 0105, ADR-0052).
 // Renders invitation, Access request, and ownership transfer cards under Needs you, plus unread
 // informational notifications under Done. Acting on an item resolves it on every device.
 
 const ROLE_OPTIONS: readonly MenuOption<WorkspaceInviteRole>[] = [
-  { value: "member", label: "Member", testID: "space-request-role-member" },
-  { value: "guest", label: "Guest", testID: "space-request-role-guest" },
+  { value: "member", label: "Member", testID: "workspace-request-role-member" },
+  { value: "guest", label: "Guest", testID: "workspace-request-role-guest" },
 ];
 
 export function workspaceColorToTileTone(color: WorkspaceColor): SpaceTileTone {
@@ -107,7 +107,7 @@ function InvitationCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const title = `${item.inviterName} invited you to ${item.workspace.name}`;
-  const meta = `Space invitation · ${roleLabel(item.role)}`;
+  const meta = `Workspace invitation · ${roleLabel(item.role)}`;
 
   async function accept() {
     if (busy) return;
@@ -123,7 +123,7 @@ function InvitationCard({
       if (workspaceErrorCode(caught) === WORKSPACE_ERROR_CODES.joinLimitReached) {
         handlers.onOpenInvitation(item);
       } else {
-        setError("Could not join this Space. Please try again.");
+        setError("Could not join this Workspace. Please try again.");
       }
     } finally {
       setBusy(false);
@@ -145,7 +145,7 @@ function InvitationCard({
 
   return (
     <View
-      testID={`inbox-space-invitation-${item.id}`}
+      testID={`inbox-workspace-invitation-${item.id}`}
       style={[
         styles.card,
         {
@@ -157,7 +157,7 @@ function InvitationCard({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${title}, ${meta}`}
-        testID={`inbox-space-invitation-open-${item.id}`}
+        testID={`inbox-workspace-invitation-open-${item.id}`}
         onPress={() => handlers.onOpenInvitation(item)}
         style={styles.headerRow}
       >
@@ -176,7 +176,7 @@ function InvitationCard({
 
       {error && (
         <View style={styles.errorWrap}>
-          <Callout tone="warning" alert testID={`inbox-space-error-${item.id}`}>
+          <Callout tone="warning" alert testID={`inbox-workspace-error-${item.id}`}>
             {error}
           </Callout>
         </View>
@@ -187,13 +187,13 @@ function InvitationCard({
           label={item.canJoin ? "Join" : "Upgrade to join"}
           primary
           disabled={busy}
-          testID={`inbox-space-join-${item.id}`}
+          testID={`inbox-workspace-join-${item.id}`}
           onPress={() => void accept()}
         />
         <WorkspaceActionPill
           label="Decline"
           disabled={busy}
-          testID={`inbox-space-decline-${item.id}`}
+          testID={`inbox-workspace-decline-${item.id}`}
           onPress={() => void decline()}
         />
       </View>
@@ -249,7 +249,7 @@ function AccessRequestCard({
 
   return (
     <View
-      testID={`inbox-space-request-${item.id}`}
+      testID={`inbox-workspace-request-${item.id}`}
       style={[
         styles.card,
         {
@@ -280,7 +280,7 @@ function AccessRequestCard({
 
       {error && (
         <View style={styles.errorWrap}>
-          <Callout tone="warning" alert testID={`inbox-space-error-${item.id}`}>
+          <Callout tone="warning" alert testID={`inbox-workspace-error-${item.id}`}>
             {error}
           </Callout>
         </View>
@@ -292,7 +292,7 @@ function AccessRequestCard({
           options={ROLE_OPTIONS}
           value={role}
           onSelect={setRole}
-          testID={`inbox-space-role-${item.id}`}
+          testID={`inbox-workspace-role-${item.id}`}
           accessibilityLabel={`Role: ${currentRoleLabel}`}
         >
           <View style={[styles.rolePill, { borderColor: colors.line }]}>
@@ -304,13 +304,13 @@ function AccessRequestCard({
           label="Approve"
           primary
           disabled={busy}
-          testID={`inbox-space-approve-${item.id}`}
+          testID={`inbox-workspace-approve-${item.id}`}
           onPress={() => void approve()}
         />
         <WorkspaceActionPill
           label="Decline"
           disabled={busy}
-          testID={`inbox-space-decline-${item.id}`}
+          testID={`inbox-workspace-decline-${item.id}`}
           onPress={() => void decline()}
         />
       </View>
@@ -333,7 +333,7 @@ function TransferCard({
   async function accept() {
     if (busy) return;
     if (!item.canOwn) {
-      setError("On Free, you can own one Space. Upgrade to accept ownership.");
+      setError("On Free, you can own one Workspace. Upgrade to accept ownership.");
       return;
     }
     setBusy(true);
@@ -342,7 +342,7 @@ function TransferCard({
       await handlers.onAcceptTransfer(item);
     } catch (caught) {
       if (workspaceErrorCode(caught) === WORKSPACE_ERROR_CODES.limitReached) {
-        setError("On Free, you can own one Space. Upgrade to accept ownership.");
+        setError("On Free, you can own one Workspace. Upgrade to accept ownership.");
       } else {
         setError("Could not accept ownership transfer. Please try again.");
       }
@@ -366,7 +366,7 @@ function TransferCard({
 
   return (
     <View
-      testID={`inbox-space-transfer-${item.id}`}
+      testID={`inbox-workspace-transfer-${item.id}`}
       style={[
         styles.card,
         {
@@ -391,7 +391,7 @@ function TransferCard({
 
       {error && (
         <View style={styles.errorWrap}>
-          <Callout tone="warning" alert testID={`inbox-space-error-${item.id}`}>
+          <Callout tone="warning" alert testID={`inbox-workspace-error-${item.id}`}>
             {error}
           </Callout>
         </View>
@@ -402,13 +402,13 @@ function TransferCard({
           label={item.canOwn ? "Accept" : "Upgrade to accept"}
           primary
           disabled={busy}
-          testID={`inbox-space-accept-transfer-${item.id}`}
+          testID={`inbox-workspace-accept-transfer-${item.id}`}
           onPress={() => void accept()}
         />
         <WorkspaceActionPill
           label="Decline"
           disabled={busy}
-          testID={`inbox-space-decline-${item.id}`}
+          testID={`inbox-workspace-decline-${item.id}`}
           onPress={() => void decline()}
         />
       </View>
@@ -416,7 +416,7 @@ function TransferCard({
   );
 }
 
-/** Space invitation, Access request, and ownership transfer cards inside Inbox `Needs you`. */
+/** Workspace invitation, Access request, and ownership transfer cards inside Inbox `Needs you`. */
 export function WorkspaceInboxNeedsYouCards({
   items,
   handlers,
@@ -426,7 +426,7 @@ export function WorkspaceInboxNeedsYouCards({
 }) {
   if (items.length === 0) return null;
   return (
-    <View testID="inbox-space-items">
+    <View testID="inbox-workspace-items">
       {items.map((item) => {
         switch (item.kind) {
           case "invitation":
@@ -458,7 +458,7 @@ export function workspaceNotificationSummary(notification: AccountNotification):
   }
 }
 
-/** Compact informational Space notifications shown in Inbox `Done`; tapping clears when read. */
+/** Compact informational Workspace notifications shown in Inbox `Done`; tapping clears when read. */
 export function WorkspaceInboxDoneRows({
   notifications,
   handlers,
@@ -470,7 +470,7 @@ export function WorkspaceInboxDoneRows({
   if (notifications.length === 0) return null;
   return (
     <View
-      testID="inbox-space-done-rows"
+      testID="inbox-workspace-done-rows"
       style={[styles.doneGroup, { backgroundColor: colors.surfaceCard }]}
     >
       {notifications.map((notification, index) => {
@@ -478,7 +478,7 @@ export function WorkspaceInboxDoneRows({
         return (
           <Pressable
             key={notification.id}
-            testID={`inbox-space-notification-${notification.id}`}
+            testID={`inbox-workspace-notification-${notification.id}`}
             accessibilityRole="button"
             accessibilityLabel={text}
             onPress={() => {
