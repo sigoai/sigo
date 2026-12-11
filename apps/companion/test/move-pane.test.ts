@@ -10,7 +10,7 @@ import {
 import { editLayout } from "@sigo/layout/server";
 import { describe, expect, test } from "vitest";
 
-import { memoryDocuments } from "./memory-documents.ts";
+import { memoryDocStore } from "./memory-doc-store.ts";
 
 const block = (
   id: string,
@@ -967,7 +967,7 @@ describe("applyMovePane (no-op, obsolete, invariants, and server write skipping)
   });
 
   test("server editLayout skips document write on noop edge/outer move and writes on valid edge move", async () => {
-    const store = memoryDocuments({
+    const store = memoryDocStore({
       spaces: [
         {
           id: "sp-1",
@@ -985,7 +985,7 @@ describe("applyMovePane (no-op, obsolete, invariants, and server write skipping)
       ],
     });
 
-    const noop = await editLayout(store.documents, {
+    const noop = await editLayout(store.docStore, {
       coreId: "core",
       version: 1,
       intent: {
@@ -998,7 +998,7 @@ describe("applyMovePane (no-op, obsolete, invariants, and server write skipping)
     });
     expect(noop).toMatchObject({ kind: "settled", obsolete: false, snapshot: { version: 1 } });
 
-    const moved = await editLayout(store.documents, {
+    const moved = await editLayout(store.docStore, {
       coreId: "core",
       version: 1,
       intent: {
