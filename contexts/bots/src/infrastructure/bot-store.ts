@@ -28,6 +28,8 @@ import {
   type BotStatus,
   type BotSummary,
   type BotAgentDriver,
+  BOT_TURN_TERMINAL_STATUSES,
+  type BotTurnTerminalStatus,
 } from "../contract.ts";
 import type { BotFileStore } from "./bot-file-store.ts";
 import { parsePersistedAutonomyLevel, parsePersistedGuardrails } from "./bot-task-store.ts";
@@ -70,7 +72,7 @@ const turnRowSchema = z.object({
   bot_id: z.string(),
   operation_id: z.string(),
   kind: z.enum(["user", "system"]),
-  status: z.enum(["running", "done", "unanswered", "aborted"]),
+  status: z.enum(["running", ...BOT_TURN_TERMINAL_STATUSES]),
   tainted: z.number().int(),
   started_at: z.number().int(),
   finished_at: z.number().int().nullable(),
@@ -139,7 +141,7 @@ export interface BotTurnRecord {
   readonly botId: string;
   readonly operationId: string;
   readonly kind: "user" | "system";
-  readonly status: "running" | "done" | "unanswered" | "aborted";
+  readonly status: "running" | BotTurnTerminalStatus;
   readonly tainted: boolean;
   readonly startedAt: number;
   readonly finishedAt: number | null;
@@ -317,10 +319,12 @@ export interface BotStore {
   incrementTurnSteering(turnId: string, executor?: SqliteExecutor): void;
   settleTurn(
     turnId: string,
-    status: "done" | "unanswered" | "aborted",
+    status: BotTurnTerminalStatus,
     finishedAt: number,
     executor?: SqliteExecutor,
   ): void;
+  /** Every turn still `running` in `bots.sqlite`, oldest first (restart reconciliation). */
+  listRunningTurns(executor?: SqliteExecutor): BotTurnRecord[];
   findItemByTurnAndKind(
     botId: string,
     turnId: string,
@@ -597,6 +601,12 @@ export function createBotStore(sqlite: SqliteStore, files: BotFileStore): BotSto
     return row ? mapTurnRow(row) : undefined;
   }
 
+  function listRunningTurns(executor?: SqliteExecutor): BotTurnRecord[] {
+    return execOf(executor)
+      .all("SELECT * FROM bot_turns WHERE status = 'running' ORDER BY started_at ASC")
+      .map((row) => mapTurnRow(row));
+  }
+
   function incrementTurnSteering(turnId: string, executor?: SqliteExecutor): void {
     execOf(executor).run(
       "UPDATE bot_turns SET steering_count = steering_count + 1 WHERE id = ?",
@@ -606,7 +616,7 @@ export function createBotStore(sqlite: SqliteStore, files: BotFileStore): BotSto
 
   function settleTurn(
     turnId: string,
-    status: "done" | "unanswered" | "aborted",
+    status: BotTurnTerminalStatus,
     finishedAt: number,
     executor?: SqliteExecutor,
   ): void {
@@ -832,6 +842,7 @@ export function createBotStore(sqlite: SqliteStore, files: BotFileStore): BotSto
     getRunningTurn,
     incrementTurnSteering,
     settleTurn,
+    listRunningTurns,
     findItemByTurnAndKind,
     updateDelegatedAnswerInActivityItems,
   };

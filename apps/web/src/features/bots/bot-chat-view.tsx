@@ -389,6 +389,8 @@ export function BotChatView({
   const desktopBridge = useDesktopBridge();
   const cloudUsage = useCloudUsage();
   const [homeOpen, setHomeOpen] = useState(false);
+  // `Open model settings` remounts the Home panel straight into Bot settings.
+  const [homeInSettings, setHomeInSettings] = useState(false);
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
@@ -797,7 +799,10 @@ export function BotChatView({
             data-slot="bot-header-capsule"
             aria-expanded={homeOpen}
             aria-controls="bot-home"
-            onClick={() => setHomeOpen((open) => !open)}
+            onClick={() => {
+              setHomeInSettings(false);
+              setHomeOpen((open) => !open);
+            }}
             className="flex h-8.5 cursor-pointer items-center gap-2 rounded-capsule border-0 bg-surface-popover pr-3.5 pl-2 text-body-lg text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" muted={isPaused} />
@@ -810,7 +815,10 @@ export function BotChatView({
               aria-label="Home"
               aria-pressed={homeOpen}
               aria-controls="bot-home"
-              onClick={() => setHomeOpen((open) => !open)}
+              onClick={() => {
+                setHomeInSettings(false);
+                setHomeOpen((open) => !open);
+              }}
               className={cn(
                 "grid size-8.5 cursor-pointer place-items-center rounded-capsule border-0 shadow-rest ring-1 ring-line-hair transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
                 homeOpen
@@ -885,6 +893,11 @@ export function BotChatView({
                     pending={answerDecision.isPending}
                     previewBusy={proofId !== undefined && previewBusyProofId === proofId}
                     onAnswer={(answer) => handleAnswerCard(card, answer)}
+                    botName={bot.name}
+                    onOpenModelSettings={() => {
+                      setHomeInSettings(true);
+                      setHomeOpen(true);
+                    }}
                     onStartReply={() => setReplyingToCard(card)}
                     onReply={(text) => replyDecision.mutate({ cardId: card.id, text })}
                     {...(terminal && { onOpenTerminal: () => handleOpenTerminal(terminal) })}
@@ -1110,6 +1123,8 @@ export function BotChatView({
 
       {homeOpen && (
         <BotHomePanel
+          key={homeInSettings ? "settings" : "home"}
+          initialSettingsOpen={homeInSettings}
           environmentId={environmentId}
           bot={bot}
           tasks={tasks}

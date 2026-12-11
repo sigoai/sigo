@@ -92,10 +92,28 @@ export type CliSubprocessEvent =
     }
   | {
       readonly kind: "error";
-      readonly code: "quota_exhausted" | "auth_failed" | "process_error" | "aborted";
+      readonly code: CliSubprocessErrorCode;
       readonly message: string;
       readonly resetsAt?: number | undefined;
-    };
+      /** Process exit code when the CLI exited non-zero. */
+      readonly exitCode?: number | undefined;
+      /** Last stderr lines the CLI printed before it stopped. */
+      readonly stderrTail?: readonly string[] | undefined;
+    }
+  /** The CLI process started; `executable` is the program that was launched. */
+  | { readonly kind: "spawned"; readonly executable: string };
+
+/**
+ * Why a coding plan subprocess turn ended without an answer. `first_event_timeout` and
+ * `idle_timeout` come from `superviseCliTurns` deadlines, which also stop the process.
+ */
+export type CliSubprocessErrorCode =
+  | "quota_exhausted"
+  | "auth_failed"
+  | "process_error"
+  | "aborted"
+  | "first_event_timeout"
+  | "idle_timeout";
 
 /**
  * Narrow, testable subprocess port abstracting `Claude Agent SDK`, `codex app-server`,
@@ -113,11 +131,15 @@ export interface CliLaunchRequest {
   readonly env: Readonly<Record<string, string>>;
 }
 
+const STDERR_TAIL_LINES = 20;
+
 /** How to start a coding plan process: program, argv, and the complete environment it gets. */
 export interface CliLaunch {
   readonly file: string;
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** The coding agent's own program, reported in the `spawned` event when `file` is a shell wrapping it. */
+  readonly executable: string;
 }
 
 export interface NodeCliSubprocessPortOptions {
@@ -350,6 +372,8 @@ export function createNodeCliSubprocessPort(
         stdio: ["pipe", "pipe", "pipe"],
         env: launch.env,
       });
+
+      yield { kind: "spawned", executable: launch.executable };
 
       const onAbort = () => {
         child.kill("SIGTERM");
@@ -592,6 +616,12 @@ export function createNodeCliSubprocessPort(
 
         if (exitCode && exitCode !== 0) {
           const stderr = stderrChunks.join("").trim() || `CLI exited with code ${exitCode}`;
+          const stderrTail = stderrChunks
+            .join("")
+            .split("\n")
+            .map((line) => line.trimEnd())
+            .filter((line) => line.length > 0)
+            .slice(-STDERR_TAIL_LINES);
           yield {
             kind: "error",
             code: isQuotaText(stderr)
@@ -600,6 +630,8 @@ export function createNodeCliSubprocessPort(
                 ? "auth_failed"
                 : "process_error",
             message: stderr,
+            exitCode,
+            ...(stderrTail.length > 0 && { stderrTail }),
           };
           return;
         }

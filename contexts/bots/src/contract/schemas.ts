@@ -426,6 +426,20 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
   ],
 );
 
+/**
+ * Terminal states of a Bot turn (ADR-0057): every turn leaves `running` for one of these.
+ * `failed` = the Bot model could not answer; `interrupted` = Companion restarted mid-turn;
+ * `unanswered` = superseded by steering or nothing to answer; `aborted` = stopped on purpose.
+ */
+export const BOT_TURN_TERMINAL_STATUSES = [
+  "done",
+  "failed",
+  "interrupted",
+  "unanswered",
+  "aborted",
+] as const;
+export type BotTurnTerminalStatus = (typeof BOT_TURN_TERMINAL_STATUSES)[number];
+
 /** Editable Bot document (`SOUL.md` or `MEMORY.md`) stored on disk inside the Bot directory. */
 export interface BotDocument {
   readonly kind: BotDocumentKind;
@@ -939,7 +953,7 @@ export type BotStreamEvent =
       readonly revision: number;
       readonly botId: string;
       readonly turnId: string;
-      readonly status: "done" | "unanswered" | "aborted";
+      readonly status: BotTurnTerminalStatus;
       readonly bot: BotSummary;
     }
   | {
@@ -1020,7 +1034,7 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     revision: z.number().int().nonnegative(),
     botId: botIdSchema,
     turnId: z.string().min(1).max(128),
-    status: z.enum(["done", "unanswered", "aborted"]),
+    status: z.enum(BOT_TURN_TERMINAL_STATUSES),
     bot: botSummarySchema,
   }),
   z.object({

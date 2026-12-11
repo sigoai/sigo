@@ -19,10 +19,14 @@ test.describe("Bot model access, CLI detection, and quota settings (SIGO-374)", 
     const root = mkdtempSync("/tmp/sigo-model-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
-    // Install a deterministic executable `codex` shim on PATH so host detection finds Codex cleanly.
+    // Install a deterministic executable `codex` shim that the login shell profiles in the test HOME
+    // put on PATH, so host runtime discovery finds Codex (signed in: the shim exits 0).
     const codexShim = join(fakeBin, "codex");
     writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
     chmodSync(codexShim, 0o755);
+    for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
+      writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
+    }
 
     const core = await startCore(join(root, "core"), "model-e2e");
     let localEnv: LocalEnvironment | undefined;
@@ -31,7 +35,6 @@ test.describe("Bot model access, CLI detection, and quota settings (SIGO-374)", 
       localEnv = await startLocalEnvironment({
         root,
         coreSocket: core.socketPath,
-        env: { PATH: `${fakeBin}:${process.env.PATH ?? ""}` },
       });
       await localEnv.signIn(page);
       const owner = await localEnv.owner();

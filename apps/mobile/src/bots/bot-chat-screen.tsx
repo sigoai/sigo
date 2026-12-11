@@ -243,6 +243,8 @@ export function BotChatScreen({
 }) {
   const colors = useThemeColors();
   const homeSheet = useSheet();
+  // `Open model settings` remounts Bot home straight into Bot settings.
+  const [homeInSettings, setHomeInSettings] = useState(false);
   const [tabletHomeOpen, setTabletHomeOpen] = useState(false);
   const [draft, setDraft] = useBotDraft({
     serviceOrigin: service.origin,
@@ -367,8 +369,18 @@ export function BotChatScreen({
   }
 
   function toggleHome() {
+    setHomeInSettings(false);
     if (tablet) {
       setTabletHomeOpen((open) => !open);
+    } else {
+      void homeSheet.present();
+    }
+  }
+
+  function openModelSettings() {
+    setHomeInSettings(true);
+    if (tablet) {
+      setTabletHomeOpen(true);
     } else {
       void homeSheet.present();
     }
@@ -571,6 +583,8 @@ export function BotChatScreen({
                       });
                     }}
                     onReply={(text) => void conv.replyCard(card.id, text)}
+                    {...(bot && { botName: bot.name })}
+                    onOpenModelSettings={openModelSettings}
                     {...(terminalRef && {
                       onOpenTerminal: () => onOpenTerminal(terminalRef, card.payload.title),
                     })}
@@ -818,6 +832,8 @@ export function BotChatScreen({
           ]}
         >
           <BotHomeContent
+            key={homeInSettings ? "settings" : "home"}
+            initialSettingsOpen={homeInSettings}
             bot={bot}
             tasks={state.tasks}
             documents={state.documents}
@@ -836,6 +852,7 @@ export function BotChatScreen({
       {/* Phone two-detent Bot home sheet */}
       {!tablet && bot && (
         <BotHomeSheet
+          initialSettingsOpen={homeInSettings}
           controller={homeSheet}
           bot={bot}
           tasks={state.tasks}

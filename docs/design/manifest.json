@@ -3960,8 +3960,11 @@
         "cause": "model|interrupted"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-turn-errors.spec.ts#a failed coding plan turn shows an Error card and Retry resends the message"
     },
     {
       "board": "BotDecisionCard",
@@ -3972,8 +3975,11 @@
         "cause": "model|interrupted"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "DeskShell",

@@ -29,7 +29,7 @@ function launchFakes(
   return ({ adapter, args, env }) => {
     const file = scripts[adapter];
     if (!file) throw new Error(`No fake CLI for ${adapter}`);
-    return { file, args, env: { ...process.env, ...env } };
+    return { file, args, env: { ...process.env, ...env }, executable: file };
   };
 }
 

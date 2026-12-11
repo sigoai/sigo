@@ -262,3 +262,97 @@ describe("BotDecisionCard", () => {
     expect(screen.queryByRole("button", { name: /preview/i })).toBeNull();
   });
 });
+
+describe("BotDecisionCard turn Error cards (decision 0119)", () => {
+  const modelFailure: BotDecisionCardView = {
+    id: "card_e_model",
+    botId: "bot_1",
+    kind: "error",
+    status: "pending",
+    version: 1,
+    payload: {
+      title: "Codex stopped before answering",
+      summary: "Codex exited with code 1 before its first reply.",
+      meta: "Turn ended",
+      tried: [],
+      cause: "model",
+      turnId: "turn_1",
+      retryItemId: "item_1",
+      failureCode: "process_exit",
+      agentLabel: "codex",
+      outputTail: ["error: stream disconnected", "error: Codex exited (code 1)"],
+    },
+    createdAt: 1_000,
+    updatedAt: 1_000,
+  };
+
+  test("a model failure shows the cause, the agent's last output, and Retry / Open model settings", () => {
+    const onAnswer = vi.fn();
+    const onOpenModelSettings = vi.fn();
+    render(
+      <BotDecisionCard
+        card={modelFailure}
+        botName="Iris"
+        onAnswer={onAnswer}
+        onOpenModelSettings={onOpenModelSettings}
+        onOpenTerminal={() => undefined}
+      />,
+    );
+
+    expect(
+      screen.getByRole("region", { name: "Error Codex stopped before answering" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Last output from codex")).toBeTruthy();
+    expect(screen.getByText(/error: stream disconnected/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Cancel task" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open terminal" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
+    expect(onOpenModelSettings).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "retry" });
+  });
+
+  test("an interrupted turn quotes the unanswered message and offers Dismiss / Retry", () => {
+    const onAnswer = vi.fn();
+    render(
+      <BotDecisionCard
+        botName="Iris"
+        onAnswer={onAnswer}
+        card={{
+          ...modelFailure,
+          id: "card_e_int",
+          payload: {
+            title: "Your message was interrupted",
+            summary: "Sigo restarted on MacBook Pro while Iris was answering.",
+            meta: "Not answered",
+            tried: [],
+            cause: "interrupted",
+            turnId: "turn_2",
+            retryItemId: "item_2",
+            quote: "Check the JPY rounding",
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Check the JPY rounding")).toBeTruthy();
+    expect(screen.getByText(/Iris does not rerun it on its own/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
+  });
+
+  test("a retried card collapses to 'You retried the message'", () => {
+    render(
+      <BotDecisionCard
+        card={{
+          ...modelFailure,
+          status: "answered",
+          answer: { decision: "retry" },
+          answeredBy: "You",
+        }}
+      />,
+    );
+    expect(screen.getByText("You retried the message")).toBeTruthy();
+  });
+});

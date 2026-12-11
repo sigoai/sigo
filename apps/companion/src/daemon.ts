@@ -74,6 +74,9 @@ import {
   createFauxBrainProvider,
   createNodeCliSubprocessPort,
   createPiBrainAdapter,
+  DEFAULT_CLI_TURN_DEADLINES,
+  superviseCliTurns,
+  type CliTurnDeadlines,
   type CliSubprocessPort,
 } from "@sigo/pi-brain-adapter";
 import { readRelayOrigin } from "@sigo/relay/contract";
@@ -113,6 +116,7 @@ import {
 import { createBotRunSupervisor } from "./bot-run-supervisor.ts";
 import { createBotSnapshotPublisher } from "./bot-snapshots.ts";
 import { botRuntimeNeededAtBoot, botsSqlitePath } from "./bot-state.ts";
+import { createBotTurnLog } from "./bot-turn-log.ts";
 import {
   createCloudReporter,
   type CloudHeartbeatReportResult,
@@ -223,6 +227,8 @@ export interface CompanionOptions {
   pushAccessToken?: string;
   /** Snooze duration (default 1 hour); shortened during acceptance to observe scheduled re-pushes. */
   inboxSnoozeMs?: number;
+  /** Bot turn deadlines for coding plan subprocesses (defaults cover cold start and long tool calls); tests shorten them. */
+  botTurnDeadlines?: Partial<CliTurnDeadlines>;
   /** Optional `@sigo/model-access` & CLI brain provider overrides for integration tests. */
   modelAccess?: {
     /** Login shell host runtime discovery runs in; production uses this computer's, tests inject a fake. */
@@ -480,6 +486,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
       );
     },
   });
+  const botTurnLog = createBotTurnLog({ stateDirectory, modelAccess });
   modelAccessRef = modelAccess;
   await modelAccess.detectCliAgents();
   syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
@@ -612,11 +619,19 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
   });
   providerRegistry.registerFauxProvider(botProvider);
   providerRegistry.registerCliSubscriptionProviders({
-    subprocess:
+    // Every coding plan turn ends: deadlines stop a silent agent, and each turn reports for the turn log.
+    subprocess: superviseCliTurns(
       options.modelAccess?.cliSubprocess ??
-      createNodeCliSubprocessPort({
-        launch: loginShellCodingPlanLaunch(() => modelAccess.store.listCliDetections()),
-      }),
+        createNodeCliSubprocessPort({
+          launch: loginShellCodingPlanLaunch(() => modelAccess.store.listCliDetections()),
+        }),
+      {
+        ...(options.botTurnDeadlines !== undefined && {
+          deadlines: { ...DEFAULT_CLI_TURN_DEADLINES, ...options.botTurnDeadlines },
+        }),
+        onTurnReport: (report) => botTurnLog.recordCliReport(report),
+      },
+    ),
     onQuotaExhausted: (evt) => {
       const botsService = botsRef;
       if (
@@ -740,6 +755,8 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     },
     preprocessUserMessage: (msg) =>
       routinesRuntime.scrubUserMessage(msg.text, skillsBridge.preprocessUserMessage(msg)),
+    describeTurnFailure: (input) => botTurnLog.describeTurnFailure(input),
+    onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
   });
   botsRef = bots;
   const botSnapshots = createBotSnapshotPublisher({

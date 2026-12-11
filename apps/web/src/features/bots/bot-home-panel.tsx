@@ -166,6 +166,7 @@ export function BotHomePanel({
   offlineInfo,
   triggersAndAutomationsSlot,
   connectedServicesSlot,
+  initialSettingsOpen = false,
 }: {
   environmentId: string;
   bot: BotSummary;
@@ -191,10 +192,12 @@ export function BotHomePanel({
   offlineInfo?: { readonly computerName: string; readonly queuedCount: number } | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;
+  /** Open straight into Bot settings (for example from `Open model settings` on an `Error` card). */
+  initialSettingsOpen?: boolean | undefined;
 }) {
   const [tab, setTab] = useState<HomeTab>(() => (tasks.length > 0 ? "tasks" : "materials"));
   const [doneExpanded, setDoneExpanded] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
   const [editingKind, setEditingKind] = useState<BotDocumentKind | null>(null);
   const [draft, setDraft] = useState("");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);

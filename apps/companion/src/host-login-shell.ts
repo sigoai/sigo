@@ -109,6 +109,7 @@ export function loginShellCodingPlanLaunch(
     return {
       file: file ?? "/bin/sh",
       args: shellArgs,
+      executable: agent.executablePath,
       env: {
         ...loginShellEnvironment(),
         ...env,
