@@ -372,7 +372,11 @@
 .workbench-stage [data-slot="pane-card-head"] [data-chrome-paint] {
   transition-property: none;
 }
-.workbench-stage[data-canvas-chrome] [data-slot="pane-card-head"] :is(button, a, [tabindex]) {
+/* The Terminal | Chat switch (decision 0115) is drawn by the DOM, capsule and thumb included, in its own stacking context
+   (`isolate`), so the whole switch is lifted; the canvas only keeps its width clear. */
+.workbench-stage[data-canvas-chrome]
+  [data-slot="pane-card-head"]
+  :is(button, a, [tabindex], [data-slot="pane-view-switch"]) {
   position: relative;
   z-index: 2;
 }
