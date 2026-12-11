@@ -2889,6 +2889,11 @@
           "what": "The end of the Spaces list adds a 'Terminals not in a Space' group, listing terminals that are still running in the directory but not referenced by any Space pane",
           "reason": "Phones must be able to reach temporary terminals started by `hc run`; the board only draws the Space list (SIGO-201 review)",
           "ticket": "SIGO-201"
+        },
+        {
+          "what": "The navigation bar search field searches terminals and computers (results replace the list, like the iPad sidebar 'Jump to terminal or Space'); Spaces themselves are not indexed. Inside an opened computer the bar adds a leading 'My computers' back item",
+          "reason": "Search does not index layouts across computers (SIGO-201); the computer-first phone flow needs an in-tab back, which moved from content into the native bar (SIGO-660)",
+          "ticket": "SIGO-660"
         }
       ]
     },
@@ -2898,8 +2903,23 @@
         "scroll": "scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/account/spaces-page.tsx#SpacesPage"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "legacyDeviations": [
+        {
+          "what": "The list under the collapsed bar is the computer-first phone Spaces flow (see scroll=top deviations), not the board's single-page multi-computer list",
+          "reason": "Same content as scroll=top; only the bar state differs (SIGO-201)",
+          "ticket": "SIGO-201"
+        },
+        {
+          "what": "The navigation bar search field searches terminals and computers (results replace the list, like the iPad sidebar 'Jump to terminal or Space'); Spaces themselves are not indexed. Inside an opened computer the bar adds a leading 'My computers' back item",
+          "reason": "Search does not index layouts across computers (SIGO-201); the computer-first phone flow needs an in-tab back, which moved from content into the native bar (SIGO-660)",
+          "ticket": "SIGO-660"
+        }
+      ]
     },
     {
       "board": "IOSSpaceDetail",

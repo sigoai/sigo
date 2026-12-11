@@ -132,6 +132,22 @@ export function AccountHome({
       reportViewer(undefined);
     };
   }, [signedIn, viewerEmail, viewerName]);
+  /** Back from an opened computer or device confirmation to `My computers`. */
+  const closeSpacesChild =
+    confirmingDevice || computer
+      ? () => {
+          setConfirmingDevice(false);
+          setComputer(undefined);
+        }
+      : undefined;
+  /** iPad sidebar has no native bar yet (SIGO-663), so it keeps the in-content back button. */
+  const inContentBack = split && closeSpacesChild !== undefined && (
+    <View style={styles.back}>
+      <Button size="small" variant="secondary" onPress={closeSpacesChild}>
+        My computers
+      </Button>
+    </View>
+  );
   if (state.kind === "loading") return <LoadingPanel label="Loading account" />;
   if (state.kind === "unavailable")
     return (
@@ -198,14 +214,16 @@ export function AccountHome({
       onWorkspaceJoined={onWorkspaceJoined}
       onOpenWorkspaceJoin={onOpenWorkspaceJoin}
       onActiveWorkspaceRemoved={onActiveWorkspaceRemoved}
+      // Phone: the in-tab back lives in the Spaces native bar (SIGO-660).
+      spacesBack={
+        !split && closeSpacesChild !== undefined
+          ? { title: "My computers", onPress: closeSpacesChild }
+          : undefined
+      }
       spaces={
         confirmingDevice ? (
           <View style={split ? styles.sidebarScreen : styles.screen}>
-            <View style={styles.back}>
-              <Button size="small" variant="secondary" onPress={() => setConfirmingDevice(false)}>
-                My computers
-              </Button>
-            </View>
+            {inContentBack}
             <DeviceConfirmScreen
               service={service}
               accountName={state.name}
@@ -214,11 +232,7 @@ export function AccountHome({
           </View>
         ) : computer ? (
           <View style={split ? styles.sidebarScreen : styles.screen}>
-            <View style={styles.back}>
-              <Button size="small" variant="secondary" onPress={() => setComputer(undefined)}>
-                My computers
-              </Button>
-            </View>
+            {inContentBack}
             <ComputerScreen
               service={service}
               environmentId={computer.id}

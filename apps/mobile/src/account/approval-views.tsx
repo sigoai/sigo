@@ -2,7 +2,8 @@ import type { DeviceKind, PendingApproval } from "@sigo/access/contract";
 import { Text, View } from "react-native";
 
 import type { WaitingApproval } from "../environment/join.ts";
-import { Button, Callout, Card, FormScrollView, IconHero, Spinner } from "../ui/index.ts";
+import { Button, Callout, Card, IconHero, Spinner } from "../ui/index.ts";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 
 // Both sides of "new device requires approval": the waiting-for-approval screen on the new device (IOSStateApproval board)
 // and the "<device> requests access" approval card on a Trusted device (mobile counterpart to DeskDevices showRequest, no dedicated board).
@@ -51,7 +52,7 @@ export function WaitingForApproval({
 }) {
   return (
     <View className="shrink grow" testID="waiting-approval">
-      <FormScrollView
+      <SpacesScrollView
         className="bg-surface-grouped"
         contentContainerClassName="px-4 pt-6 pb-6 gap-5"
       >
@@ -86,7 +87,7 @@ export function WaitingForApproval({
             If the codes match, tap "Approve". This screen opens automatically.
           </Step>
         </Card>
-      </FormScrollView>
+      </SpacesScrollView>
       <View className="gap-2.5 px-4 pb-4">
         <View
           accessibilityRole="text"

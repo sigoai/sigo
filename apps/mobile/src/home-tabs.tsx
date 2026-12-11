@@ -17,6 +17,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { SpacesPage } from "./account/spaces-page.tsx";
 import { useComputers } from "./account/use-computers.ts";
 import { BotDecisionScreen } from "./bots/bot-decision-screen.tsx";
 import { useBotPreferences } from "./bots/bot-preferences.ts";
@@ -93,6 +94,7 @@ export function HomeTabs({
   onTab,
   verification,
   spaces,
+  spacesBack,
   openTerminal,
   openBot,
   showInSpaces,
@@ -125,6 +127,8 @@ export function HomeTabs({
   /** Request carried by tapping a push notification; verified upon entering Inbox. */
   verification: InboxVerification | undefined;
   spaces: ReactNode;
+  /** Phone Spaces in-tab back (e.g. `My computers` from an opened computer), shown in the native bar (SIGO-660). */
+  spacesBack?: { title: string; onPress: () => void } | undefined;
   /** `title`: known terminal title when opened from sidebar; `place`: working directory and computer name for the right-pane subtitle. */
   openTerminal: (reference: TerminalReference, title?: string, place?: TerminalPlace) => void;
   /** Open a Bot conversation (full-screen on phone, right pane on iPad). */
@@ -408,10 +412,20 @@ export function HomeTabs({
             selected={tab}
             onSelect={onTab}
             inbox={inbox}
-            // Every tab root is a single-item native stack (decision 0125). Bots and Spaces keep their in-content
-            // headers until SIGO-659 / SIGO-660 give them a `PageHeader`; PageStack pads the status bar meanwhile.
+            // Every tab root is a single-item native stack (decision 0125). Bots keeps its in-content
+            // header until SIGO-659 gives it a `PageHeader`; PageStack pads the status bar meanwhile.
             bots={<PageStack>{botsTab}</PageStack>}
-            spaces={<PageStack>{spaces}</PageStack>}
+            spaces={
+              <SpacesPage
+                inboxes={inboxes}
+                onSettings={() => setSettings(true)}
+                onOpenTerminal={openTerminal}
+                onOpenComputer={showInSpaces}
+                back={spacesBack}
+              >
+                {spaces}
+              </SpacesPage>
+            }
             hidden={settings}
           />
         ) : (
