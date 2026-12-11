@@ -70,6 +70,7 @@ import {
   type CloudApiDeps,
 } from "./cloud-api.ts";
 import type { CloudEnvironmentDO } from "./cloud-environment.ts";
+import type { CollabRoom } from "./collab-room.ts";
 import { openDatabase, type Database } from "./database.ts";
 import { handleEmailTest } from "./email-test-api.ts";
 import {
@@ -96,6 +97,7 @@ import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store
 import { handleWorkspacesApi } from "./workspaces-api.ts";
 
 export { CloudEnvironmentDO } from "./cloud-environment.ts";
+export { CollabRoom } from "./collab-room.ts";
 export { WorkspaceStore } from "./workspace-store.ts";
 export type { RelayControlPort } from "./relay-control.ts";
 
@@ -103,6 +105,7 @@ export type { RelayControlPort } from "./relay-control.ts";
 export interface ApiEnv extends ApnsBindings, EmailEnv {
   CLOUD_ENVIRONMENT: DurableObjectNamespace<CloudEnvironmentDO>;
   WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
+  COLLAB_ROOM: DurableObjectNamespace<CollabRoom>;
   CLOUD_STORAGE: R2Bucket;
   DB: D1Database;
   SIGO_WEB_ORIGIN?: string;
@@ -197,6 +200,7 @@ async function routeAccount(
       entitlement: workspaceEntitlement,
       email,
       workspaceStore: env.WORKSPACE_STORE,
+      collabRooms: env.COLLAB_ROOM,
       expoAccessToken: env.EXPO_ACCESS_TOKEN,
     });
   }
