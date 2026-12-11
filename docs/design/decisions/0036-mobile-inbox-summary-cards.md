@@ -1,7 +1,7 @@
 ---
 id: 0036
 title: Each row in the mobile Inbox is a summary card
-group: ADE experience (decided 2026-11-27)
+group: AI workbench experience (decided 2026-11-27)
 date: 2026-11-27
 ---
 

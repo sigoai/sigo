@@ -1,6 +1,6 @@
 # Sigo
 
-Users run terminals in their own environments and continue that work across desktop, web, and mobile devices.
+Sigo is an AI workbench: users run and supervise coding agents in terminals on their own environments and continue that work across desktop, web, and mobile devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)).
 
 ## Language
 
@@ -33,6 +33,10 @@ A phone, computer, or browser that an environment has explicitly trusted to obse
 **Machine target**:
 Another core linked from the local core via `hc machine`, shown as a target under the host computer in layouts and terminal catalogs. It inherits the host environment's device authorization rather than approving Sigo devices separately or appearing in the account's computer list ([ADR-0024](./docs/adr/0024-machine-target-inherits-host-authorization.md)). User-facing UI refers to it as **Remote machine** to avoid colliding with `Computer` ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
 _Avoid_: Remote computer, second environment, sub-core, bare "Machine"
+
+**AI workbench**:
+Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices. A **workbench** (Desktop window or Web page) is the surface of the AI workbench ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)).
+_Avoid_: ADE, agent development environment, IDE
 
 **Local workbench**:
 A workbench opened directly against the local environment on the same computer—either the desktop window or the loopback page in a local browser. It works without an account or relay for local terminals, and can also open other computers after signing in.

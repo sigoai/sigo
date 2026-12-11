@@ -7,5 +7,5 @@ const desktopPackageJson = fileURLToPath(new URL("../package.json", import.meta.
 
 test("desktop package metadata uses English description", () => {
   const pkg = JSON.parse(readFileSync(desktopPackageJson, "utf8")) as { description?: string };
-  expect(pkg.description).toBe("Sigo desktop workbench");
+  expect(pkg.description).toBe("Sigo AI workbench for desktop");
 });

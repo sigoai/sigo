@@ -1,7 +1,7 @@
 ---
 id: 0038
 title: 'Changes view: add "Changes" to the card body'
-group: ADE experience (decided 2026-11-27)
+group: AI workbench experience (decided 2026-11-27)
 date: 2026-11-27
 ---
 
