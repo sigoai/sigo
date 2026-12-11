@@ -1,3 +1,5 @@
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+
 import { HostDaemonUnavailable, type OwnerSession } from "./host-daemon-client.ts";
 import { WORKBENCH_HEADERS } from "./workbench-headers.ts";
 
@@ -108,6 +110,17 @@ export async function serveWorkbenchApi(
   } catch (error: unknown) {
     // Aborted because the window closed or renderer cancelled is not a failure; return 503 while Host daemon is restarting so the page treats it as disconnected and reconnects.
     if (signal.aborted || error instanceof HostDaemonUnavailable) return refuse(503);
+    if (error instanceof EnvironmentUpdateRequired)
+      return protect(
+        Response.json(
+          {
+            error: "environment_update_required",
+            action: error.action,
+            daemonVersion: error.daemonVersion,
+          },
+          { status: 426 },
+        ),
+      );
     console.error(error);
     return refuse(500);
   }

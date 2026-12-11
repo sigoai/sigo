@@ -7,7 +7,15 @@ import {
   type LocalCredential,
 } from "@sigo/access/server";
 import {
+  EnvironmentUpdateRequired,
+  environmentProtocolSession,
+  requestEnvironmentHello,
+  type EnvironmentProtocolSession,
+} from "@sigo/environment/client";
+import {
+  ENVIRONMENT_HELLO_PATH,
   HOST_DAEMON_STATUS_PATH,
+  environmentHello,
   hostDaemonStatusSchema,
   type HostDaemonHolder,
 } from "@sigo/environment/contract";
@@ -87,6 +95,7 @@ export class HostDaemonUnavailable extends Error {
 
 export interface HostDaemonClientOptions {
   stateDirectory: string;
+  appVersion?: string;
   /**
    * Wait until a Host daemon is serving the state directory (`HostDaemonManager.whenServing` in desktop); requests arriving during restart queue here.
    * When unset, requests are sent immediately.
@@ -128,9 +137,11 @@ export class HostDaemonClient {
   readonly #stateDirectory: string;
   readonly #whenServing: (signal: AbortSignal) => Promise<void>;
   #credential: LocalCredential | undefined;
+  readonly appVersion: string;
 
-  constructor({ stateDirectory, whenServing }: HostDaemonClientOptions) {
+  constructor({ stateDirectory, whenServing, appVersion = "0.0.0" }: HostDaemonClientOptions) {
     this.#stateDirectory = stateDirectory;
+    this.appVersion = appVersion;
     this.#whenServing = whenServing ?? (() => Promise.resolve());
   }
 
@@ -170,6 +181,7 @@ export class OwnerSession {
   readonly #client: HostDaemonClient;
   /** This session's cookie and its paired credential; if the credential changes, the cookie becomes invalid. */
   #cookie: { credential: LocalCredential; value: string } | undefined;
+  #protocol: { credential: LocalCredential; session: EnvironmentProtocolSession } | undefined;
 
   constructor(client: HostDaemonClient) {
     this.#client = client;
@@ -184,10 +196,14 @@ export class OwnerSession {
     for (let attempt = 0; ; attempt++) {
       const credential = await this.#client.credential(signal, attempt > 0);
       try {
-        const cookie = await this.#redeem(credential, signal, attempt > 0 ? false : loopbackAgent);
+        const cookie = await this.#negotiate(
+          credential,
+          signal,
+          attempt > 0 ? false : loopbackAgent,
+        );
         return { cookie, origin: credential.origin };
       } catch (error: unknown) {
-        if (signal.aborted) throw error;
+        if (signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
         if (attempt === 0) continue;
         throw error instanceof HostDaemonUnavailable ? error : new HostDaemonUnavailable(error);
       }
@@ -207,7 +223,7 @@ export class OwnerSession {
       try {
         response = await this.#send(credential, request, fresh ? false : loopbackAgent);
       } catch (error: unknown) {
-        if (request.signal.aborted) throw error;
+        if (request.signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
         if (attempt === 0 && undelivered(error)) {
           fresh = true;
           continue;
@@ -224,6 +240,7 @@ export class OwnerSession {
       if (!refusal.success || refusal.data.error !== "local_owner_required") return response;
       await response.body?.cancel();
       this.#cookie = undefined;
+      this.#protocol?.session.reset();
       fresh = true;
     }
   }
@@ -233,7 +250,7 @@ export class OwnerSession {
     request: HostDaemonRequest,
     agent: Agent | false,
   ): Promise<Response> {
-    const cookie = await this.#redeem(credential, request.signal, agent);
+    const cookie = await this.#negotiate(credential, request.signal, agent);
     const origin = credential.origin.origin;
     const headers: Record<string, string> = { Origin: origin, Cookie: cookie };
     if (request.contentType) headers["Content-Type"] = request.contentType;
@@ -247,6 +264,45 @@ export class OwnerSession {
       },
       agent,
     );
+  }
+
+  async #negotiate(
+    credential: LocalCredential,
+    signal: AbortSignal,
+    agent: Agent | false,
+  ): Promise<string> {
+    if (this.#protocol?.credential !== credential) {
+      this.#protocol?.session.reset();
+      const session = environmentProtocolSession(
+        environmentHello(this.#client.appVersion),
+        async (hello, exchangeSignal) => {
+          const cookie = await this.#redeem(credential, exchangeSignal, agent);
+          const origin = credential.origin.origin;
+          const fetchLoopback: typeof fetch = async (input, init) => {
+            const request = new Request(input, init);
+            return loopbackFetch(
+              new URL(request.url),
+              {
+                method: request.method,
+                headers: { ...Object.fromEntries(request.headers), Origin: origin, Cookie: cookie },
+                body: new Uint8Array(await request.arrayBuffer()),
+                signal: request.signal,
+              },
+              agent,
+            );
+          };
+          return requestEnvironmentHello(
+            fetchLoopback,
+            new URL(ENVIRONMENT_HELLO_PATH, origin),
+            hello,
+            exchangeSignal,
+          );
+        },
+      );
+      this.#protocol = { credential, session };
+    }
+    await this.#protocol.session.ready(signal);
+    return this.#redeem(credential, signal, agent);
   }
 
   /** Cookie for this session under this credential; if missing, exchange a one-time token. */
@@ -284,8 +340,12 @@ export class OwnerSession {
 export async function findServingHostDaemon(
   stateDirectory: string,
   signal: AbortSignal,
+  appVersion?: string,
 ): Promise<HostDaemonHolder | undefined> {
-  const session = new HostDaemonClient({ stateDirectory }).session();
+  const session = new HostDaemonClient({
+    stateDirectory,
+    ...(appVersion && { appVersion }),
+  }).session();
   try {
     const response = await session.fetch({
       method: "POST",

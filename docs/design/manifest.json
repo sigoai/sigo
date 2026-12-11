@@ -444,6 +444,14 @@
           "what": "While installing an update, Desktop hides the workbench and shows the restart status until the installer exits or reports a failure.",
           "reason": "DeskShell covers the interactive workbench. Update restart uses a neutral status surface because the app has intentionally stopped local connections.",
           "ticket": "SIGO-680"
+        },
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "A protocol version mismatch shows which side to update in the existing workbench alert",
+          "reason": "The connection cannot recover by retrying until the incompatible peer is updated.",
+          "ticket": "SIGO-685"
         }
       ]
     },
@@ -518,6 +526,38 @@
           "what": "Pane maximize, layout drafts, cancel, conflict and tab rename are in docs/design/SIGO-238-layout-states.md",
           "reason": "Boards lack local layout modes and focus states; reference PNG is missing",
           "ticket": "SIGO-238"
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "platform": "web",
+        "focus": "claude",
+        "claudeView": "terminal",
+        "requestMode": "options",
+        "sidebarCollapsed": "false",
+        "bots": "signedOut"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-page.tsx#WorkbenchPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "focus": "claude",
+            "claudeView": "terminal",
+            "requestMode": "options",
+            "sidebarCollapsed": "false",
+            "bots": "signedOut"
+          },
+          "what": "A protocol version mismatch shows which side to update in the existing workbench alert",
+          "reason": "The connection cannot recover by retrying until the incompatible peer is updated.",
+          "ticket": "SIGO-685"
         }
       ]
     },
@@ -3103,7 +3143,15 @@
         "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The Computer detail callout identifies the peer that needs an update on a protocol version mismatch",
+          "reason": "The Inbox offline board depicts retryable connection loss. Protocol incompatibility requires an update.",
+          "ticket": "SIGO-685"
+        }
+      ]
     },
     {
       "board": "IPadSplit",

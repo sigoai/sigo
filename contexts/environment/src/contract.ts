@@ -642,3 +642,18 @@ export {
 export { shownTitle } from "./shown-title.ts";
 
 export { tabLabel, type TabLabelTerminal } from "./tab-label.ts";
+
+export {
+  ENVIRONMENT_HELLO_MAX_BYTES,
+  ENVIRONMENT_HELLO_PATH,
+  ENVIRONMENT_RPC_PATH,
+  environmentHello,
+  environmentHelloReplySchema,
+  environmentHelloSchema,
+  environmentRpcContract,
+  negotiateEnvironmentProtocol,
+  type EnvironmentHello,
+  type EnvironmentHelloReply,
+  type EnvironmentProtocol,
+  type EnvironmentUpdateAction,
+} from "./protocol.ts";

@@ -183,6 +183,15 @@ importers:
 
   apps/host-daemon:
     dependencies:
+      '@orpc/client':
+        specifier: 1.17.3
+        version: 1.17.3
+      '@orpc/contract':
+        specifier: 1.17.3
+        version: 1.17.3
+      '@orpc/server':
+        specifier: 1.17.3
+        version: 1.17.3(ws@8.23.0)
       '@sigo/access':
         specifier: workspace:*
         version: link:../../contexts/access
@@ -240,6 +249,9 @@ importers:
       '@sigo/web':
         specifier: workspace:*
         version: link:../web
+      ws:
+        specifier: 8.23.0
+        version: 8.23.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -250,6 +262,9 @@ importers:
       '@sigo/typescript-config':
         specifier: workspace:*
         version: link:../../tooling/typescript-config
+      '@types/ws':
+        specifier: 8.18.1
+        version: 8.18.1
 
   apps/mobile:
     dependencies:
@@ -1041,6 +1056,9 @@ importers:
 
   contexts/environment:
     dependencies:
+      '@orpc/contract':
+        specifier: 1.17.3
+        version: 1.17.3
       '@sigo/access':
         specifier: workspace:*
         version: link:../access
@@ -6089,6 +6107,9 @@ packages:
 
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
+
+  '@types/ws@8.18.1':
+    resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
 
   '@types/yargs-parser@21.0.3':
     resolution: {integrity: sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ==}
@@ -16082,6 +16103,10 @@ snapshots:
   '@types/unist@2.0.11': {}
 
   '@types/unist@3.0.3': {}
+
+  '@types/ws@8.18.1':
+    dependencies:
+      '@types/node': 26.6.11
 
   '@types/yargs-parser@21.0.3': {}
 

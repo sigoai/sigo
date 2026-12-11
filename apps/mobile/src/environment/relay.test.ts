@@ -6,17 +6,32 @@ import { afterEach, expect, test, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
   targets: [] as RelayTunnelTarget[],
+  paths: [] as string[],
+  helloStatus: 200,
   relayLookups: [] as string[],
   accountServices: [] as string[],
   streams: [] as { path: string; maxMessageBytes?: number; downstreamFraming?: string }[],
 }));
 
 vi.mock("@sigo/relay/client", () => ({
-  requestThroughRelay: async (target: RelayTunnelTarget) => {
+  requestThroughRelay: async (target: RelayTunnelTarget, request: { path: string }) => {
     calls.targets.push(target);
+    calls.paths.push(request.path);
     return {
-      head: { status: 200, contentType: "application/json" },
-      body: (async function* () {})(),
+      head: {
+        status: request.path === "/api/protocol/hello" ? calls.helloStatus : 200,
+        contentType: "application/json",
+      },
+      body: (async function* () {
+        if (request.path === "/api/protocol/hello") {
+          yield new TextEncoder().encode(
+            JSON.stringify({
+              daemon: { protocolVersion: [1], appVersion: "1.0.0", features: [] },
+              result: { kind: "compatible", protocolVersion: 1, features: [] },
+            }),
+          );
+        }
+      })(),
       close: () => undefined,
     };
   },
@@ -61,6 +76,8 @@ const { relayConnection } = await import("./relay.ts");
 
 afterEach(() => {
   calls.targets.length = 0;
+  calls.paths.length = 0;
+  calls.helloStatus = 200;
   calls.relayLookups.length = 0;
   calls.accountServices.length = 0;
   calls.streams.length = 0;
@@ -73,11 +90,13 @@ test("tunnels connect to the Relay origin from Service discovery, not the Servic
   const reply = await connection.post("/api/terminals", {}, new AbortController().signal);
 
   expect(reply.status).toBe(200);
-  expect(calls.relayLookups).toEqual(["https://api.example.test"]);
+  expect(calls.relayLookups).toEqual(["https://api.example.test", "https://api.example.test"]);
   expect(calls.accountServices).toEqual(["https://api.example.test"]);
   expect(calls.targets.map((target) => target.relay.origin)).toEqual([
     "https://relay.example.test",
+    "https://relay.example.test",
   ]);
+  expect(calls.paths).toEqual(["/api/protocol/hello", "/api/terminals"]);
 });
 
 test("streams open the terminal records channel by default and the Chat channel message-framed", async () => {
@@ -87,6 +106,7 @@ test("streams open the terminal records channel by default and the Chat channel 
   await connection.openRecords?.("{}", signal);
   await connection.openRecords?.("{}", signal, "conversations");
 
+  expect(calls.paths).toEqual(["/api/protocol/hello"]);
   expect(calls.streams).toEqual([
     { path: "/api/terminal/records", maxMessageBytes: 1024 * 1024 },
     {
@@ -95,4 +115,19 @@ test("streams open the terminal records channel by default and the Chat channel 
       downstreamFraming: "message",
     },
   ]);
+});
+
+test("an older Computer service gets an update action before any procedure or stream opens", async () => {
+  calls.helloStatus = 404;
+  const connection = relayConnection(new URL("https://api.example.test"), "env-1", "pin-1");
+  const signal = AbortSignal.timeout(1000);
+  await expect(connection.post("/api/terminals", {}, signal)).rejects.toMatchObject({
+    name: "EnvironmentUpdateRequired",
+    action: "update_daemon",
+  });
+  await expect(connection.openRecords?.("{}", signal)).rejects.toMatchObject({
+    action: "update_daemon",
+  });
+  expect(calls.paths).toEqual(["/api/protocol/hello", "/api/protocol/hello"]);
+  expect(calls.streams).toEqual([]);
 });

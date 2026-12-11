@@ -1,3 +1,4 @@
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { useConnectionNotice } from "@sigo/environment/headless";
 import { createFilesTreeModel, type FilesTreeModel } from "@sigo/files/client";
 import { useStore } from "@sigo/state/react";
@@ -922,6 +923,14 @@ function ComputerMain({
       ? REFUSALS[refusal]
       : "Connection failed. Make sure the computer is online and try again.";
   if (logout.isError) errorText = "Could not sign out. Please try again.";
+  const update =
+    environment.error instanceof EnvironmentUpdateRequired ? environment.error : undefined;
+  if (update) {
+    errorText =
+      update.action === "update_client" && !desktop
+        ? "Reload this page to get the latest version of Sigo."
+        : update.message;
+  }
 
   const workbenchPage = result?.kind === "directory" && !botPage;
   // Once visited, keep the workbench mounted when opening a Bot conversation.
@@ -944,7 +953,7 @@ function ComputerMain({
           <AlertDescription>{errorText}</AlertDescription>
         </Alert>
       )}
-      {!localCore && environment.isError && !result && (
+      {!update && !localCore && environment.isError && !result && (
         <Card asChild>
           <section aria-labelledby="unavailable-heading">
             <CardHeader>

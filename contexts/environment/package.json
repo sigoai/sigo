@@ -31,6 +31,7 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@orpc/contract": "1.17.3",
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
     "@sigo/hc-rpc": "workspace:*",
