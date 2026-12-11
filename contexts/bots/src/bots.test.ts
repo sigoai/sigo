@@ -248,6 +248,108 @@ describe("@sigo/bots contract helpers", () => {
 });
 
 describe("@sigo/bots server vertical slice", () => {
+  test.each([
+    { label: "with a durable partial", partial: "  **Draft**\n" },
+    { label: "without generated text", partial: "" },
+  ])("reconciles an interrupted Bot turn $label", async ({ partial }) => {
+    const dir = createTempDir();
+    const dbPath = join(dir, "bots.sqlite");
+    const files = createBotFileStore(join(dir, "bots"));
+    const first = openNodeSqliteStore(dbPath);
+    runNamespaceMigrations(first, [BOT_MIGRATIONS]);
+    const serviceOptions = {
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      files,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    };
+    const beforeRestart = createBotService({
+      ...serviceOptions,
+      store: createBotStore(first, files),
+      engine: createStubBrainEngine().engine,
+    });
+
+    let botId: string;
+    let turnId: string;
+    try {
+      const { bot } = await beforeRestart.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      botId = bot.id;
+      ({ turnId } = await beforeRestart.sendMessage({
+        botId,
+        text: "Draft an outline",
+        operationId: "op-interrupted",
+      }));
+    } finally {
+      await beforeRestart.close();
+      first.close();
+    }
+
+    const reopened = openNodeSqliteStore(dbPath);
+    const store = createBotStore(reopened, files);
+    const restarted = createStubBrainEngine();
+    const interrupted: string[] = [];
+    const abortedBots: string[] = [];
+    const recovered = createBotService({
+      ...serviceOptions,
+      store,
+      engine: {
+        ...restarted.engine,
+        async readLiveReply(id, operationId) {
+          return id === botId && operationId === "op-interrupted" ? partial : undefined;
+        },
+        async abortBotTurns(ids) {
+          abortedBots.push(...ids);
+        },
+      },
+      onTurnSettled(record) {
+        if (record.status === "interrupted") interrupted.push(record.turnId);
+      },
+    });
+
+    try {
+      await recovered.ready();
+      const snapshot = recovered.getBot(botId);
+      expect(snapshot?.activeTurn).toBeNull();
+      expect(
+        snapshot?.items.flatMap((item) =>
+          item.kind === "assistant_message" && item.turnId === turnId
+            ? [botReplyText(item.parts)]
+            : [],
+        ),
+      ).toEqual(partial ? [partial] : []);
+      expect(snapshot?.decisionCards).toEqual([
+        expect.objectContaining({
+          kind: "error",
+          status: "pending",
+          payload: expect.objectContaining({
+            turnId,
+            cause: "interrupted",
+            quote: "Draft an outline",
+          }),
+        }),
+      ]);
+      expect(interrupted).toEqual([turnId]);
+      expect(abortedBots).toEqual([botId]);
+      expect(restarted.submissions.map(({ request }) => request.content)).toEqual([]);
+
+      // A later startup leaves the recovered history and decision card intact.
+      const next = createBotService({ ...serviceOptions, store, engine: restarted.engine });
+      try {
+        await next.ready();
+        expect(next.getBot(botId)).toEqual(snapshot);
+      } finally {
+        await next.close();
+      }
+    } finally {
+      await recovered.close();
+      reopened.close();
+    }
+  });
+
   test("streams append-only UTF-16 deltas and replaces a retried reply for both subscribers", async () => {
     const dir = createTempDir();
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
