@@ -305,15 +305,15 @@ jobs:
       - name: Run fixture Web shard
         env:
           SHARD: ${{ matrix.shard }}
-          # Specs that call recordDesignShot() keep their board-state screenshots for design-conformance.
-          SIGO_DESIGN_SHOTS: ${{ github.workspace }}/.scratch/design-shots
+          # Only the nightly design-conformance report consumes these screenshots.
+          SIGO_DESIGN_SHOTS: ${{ github.event_name == 'schedule' && format('{0}/.scratch/design-shots', github.workspace) || '' }}
         run: node tooling/check/run-ci-test-suite.mjs e2e "$SHARD"
       - uses: ./.github/actions/record-ci-shard
         with:
           job: e2e
           shard: ${{ matrix.shard }}
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
         with:
           name: design-shots-${{ matrix.shard }}
           path: .scratch/design-shots/
@@ -356,12 +356,10 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
   design-conformance:
-    # Report-only design conformance (SIGO-577): every web/desktop board state with an implementation target and a
-    # fixture is compared with its board render. Gallery states are captured here; e2e states use the screenshots the
-    # fixture E2E shards recorded when the full tier ran them, and are reported missing otherwise. Not part of ci-ok,
-    # and continue-on-error keeps a broken run from failing the workflow while thresholds are tuned.
+    # Nightly report-only design conformance (SIGO-577): compare web/desktop board renders with Gallery captures
+    # and screenshots from the fixture E2E shards. Missing screenshots are reported, and ci-ok runs independently.
     needs: [plan, e2e]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.docs-only != 'true' }}
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.plan.result == 'success' }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
