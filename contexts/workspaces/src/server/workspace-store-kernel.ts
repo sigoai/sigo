@@ -281,6 +281,29 @@ export interface WorkspaceLifecycleHooks {
   onWorkspacePurged?(ctx: WorkspaceHookContext): void | Promise<void>;
 }
 
+export interface WorkspaceEntityBodyState {
+  readonly exists: boolean;
+  readonly deleted: boolean;
+  /**
+   * Non-null only when the entity's body originated as markdown (Bot, API, import).
+   * Client-created entities return `null` so `CollabRoom` never seeds from markdown.
+   */
+  readonly seedMarkdown: string | null;
+}
+
+export interface WorkspaceEntityBodyAdapter {
+  readonly entityType: string;
+  getBodyState(tx: SqliteExecutor, entityId: string, bodyKind: string): WorkspaceEntityBodyState;
+  applyBodyMarkdownSnapshot(
+    ctx: WorkspaceSystemTxContext,
+    input: {
+      readonly entityId: string;
+      readonly bodyKind: string;
+      readonly markdown: string;
+    },
+  ): void;
+}
+
 export interface WorkspaceContentModule {
   readonly name: string;
   readonly migrations?: NamespaceMigrationSet | undefined;
@@ -289,6 +312,7 @@ export interface WorkspaceContentModule {
     | ((tx: SqliteExecutor, workspaceKey: string) => readonly WorkspaceSnapshotCollection[])
     | undefined;
   readonly queries?: Readonly<Record<string, WorkspaceQueryHandler>> | undefined;
+  readonly bodyAdapters?: readonly WorkspaceEntityBodyAdapter[] | undefined;
   readonly hooks?: WorkspaceLifecycleHooks | undefined;
   readonly onAlarm?: ((ctx: WorkspaceHookContext) => void | Promise<void>) | undefined;
 }
@@ -489,6 +513,7 @@ export class WorkspaceStoreKernel {
   private readonly modules: readonly WorkspaceContentModule[];
   private readonly mutationHandlers: Map<string, WorkspaceMutationHandler>;
   private readonly queryHandlers: Map<string, WorkspaceQueryHandler>;
+  private readonly bodyAdapters: Map<string, WorkspaceEntityBodyAdapter>;
   private readonly now: () => number;
   private readonly alarmScheduler: WorkspaceAlarmScheduler | undefined;
   private readonly changeLogRetentionMs: number;
@@ -527,6 +552,7 @@ export class WorkspaceStoreKernel {
 
     this.mutationHandlers = new Map();
     this.queryHandlers = new Map();
+    this.bodyAdapters = new Map();
     for (const mod of this.modules) {
       if (mod.mutations) {
         for (const [type, handler] of Object.entries(mod.mutations)) {
@@ -542,6 +568,14 @@ export class WorkspaceStoreKernel {
             throw new Error(`Duplicate WorkspaceStore query handler: ${type}`);
           }
           this.queryHandlers.set(type, handler);
+        }
+      }
+      if (mod.bodyAdapters) {
+        for (const adapter of mod.bodyAdapters) {
+          if (this.bodyAdapters.has(adapter.entityType)) {
+            throw new Error(`Duplicate WorkspaceStore body adapter: ${adapter.entityType}`);
+          }
+          this.bodyAdapters.set(adapter.entityType, adapter);
         }
       }
     }
@@ -672,6 +706,48 @@ export class WorkspaceStoreKernel {
     );
     if (!raw) return null;
     return rosterRowSchema.parse(raw).role;
+  }
+
+  /** Reads entity existence, deletion state, and optional markdown seed through the registered body adapter. */
+  getEntityBodyState(
+    entityType: string,
+    entityId: string,
+    bodyKind: string,
+  ): WorkspaceEntityBodyState {
+    this.ensureMigrated();
+    if (readMeta(this.store, "deleted_at") !== undefined) {
+      return { exists: false, deleted: false, seedMarkdown: null };
+    }
+    const adapter = this.bodyAdapters.get(entityType);
+    if (!adapter) {
+      return { exists: false, deleted: false, seedMarkdown: null };
+    }
+    return this.store.transaction((tx) => adapter.getBodyState(tx, entityId, bodyKind));
+  }
+
+  /**
+   * Writes a derived markdown snapshot back to the owning content module inside a single transaction
+   * and broadcasts any emitted change records to connected Workspace sync clients.
+   */
+  async applyEntityBodySnapshot(input: {
+    readonly entityType: string;
+    readonly entityId: string;
+    readonly bodyKind: string;
+    readonly markdown: string;
+  }): Promise<boolean> {
+    this.ensureMigrated();
+    if (readMeta(this.store, "deleted_at") !== undefined) return false;
+    const adapter = this.bodyAdapters.get(input.entityType);
+    if (!adapter) return false;
+    const hookCtx = this.createHookContext(this.now());
+    await hookCtx.runSystemTransaction((txCtx) => {
+      adapter.applyBodyMarkdownSnapshot(txCtx, {
+        entityId: input.entityId,
+        bodyKind: input.bodyKind,
+        markdown: input.markdown,
+      });
+    });
+    return true;
   }
 
   private createHookContext(now: number): WorkspaceHookContext {
