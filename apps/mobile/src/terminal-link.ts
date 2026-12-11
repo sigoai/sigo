@@ -2,7 +2,7 @@ import { readTerminalLink, terminalHref, type TerminalReference } from "@sigo/te
 
 // Terminal link: computer under the account opened via Relay
 // `sigo://remote?service=<service>&remote=<environmentId>&environment=...&core=...&terminal=...`.
-// Used by both deep links and cold-start restoration of the last opened terminal; direct environment addresses are no longer supported.
+// Used by terminal deep links and in-session terminal navigation; direct environment addresses are no longer supported.
 
 export interface TerminalLink {
   service: URL;
@@ -14,7 +14,7 @@ export interface TerminalLink {
 /**
  * Known context for the terminal screen subtitle: last segment of working directory and computer name.
  * Core has no terminal-to-Space mapping, so `folder` is just the cwd directory name and must not be treated as a Space name;
- * deep links and cold starts lack it and fall back to address · core.
+ * deep links lack it and fall back to address · core.
  */
 export interface TerminalPlace {
   readonly folder?: string;
@@ -59,7 +59,7 @@ export function terminalLink(
   };
 }
 
-/** Parse a deep-link or locally persisted terminal link; returns undefined if invalid or not belonging to the current service. */
+/** Parse an incoming terminal deep link; returns undefined if invalid or not belonging to the current service. */
 export function openTerminalLink(
   input: string,
   service: URL | undefined,

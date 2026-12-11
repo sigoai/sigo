@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Dialog, DialogContent, DialogTitle } from "./dialog.tsx";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
 
@@ -109,7 +110,7 @@ function useComposerImages(attach: AttachChatImage | undefined) {
   return { images, uploading, add, remove, settle };
 }
 
-/** Thumbnails above the draft: an uploading image dims under a spinner; each has a remove button on its corner. */
+/** Thumbnails above the draft: an uploading image dims under a spinner; click one to see it full size; each has a remove button on its corner. */
 function ComposerImages({
   images,
   onRemove,
@@ -117,39 +118,66 @@ function ComposerImages({
   images: readonly ComposerImage[];
   onRemove: (key: number) => void;
 }) {
+  const [previewKey, setPreviewKey] = useState<number>();
+  const previewIndex = images.findIndex((image) => image.key === previewKey);
+  const preview = images[previewIndex];
   if (images.length === 0) return null;
   return (
-    <div
-      role="group"
-      aria-label={`${images.length} ${images.length === 1 ? "image" : "images"} attached`}
-      className="flex flex-wrap gap-2 px-2"
-    >
-      {images.map((image, index) => {
-        const name = `Pasted image ${index + 1}`;
-        const uploading = image.text === undefined;
-        return (
-          <div key={image.key} className="relative size-14 flex-none">
+    <>
+      <div
+        role="group"
+        aria-label={`${images.length} ${images.length === 1 ? "image" : "images"} attached`}
+        className="flex flex-wrap gap-2 px-2"
+      >
+        {images.map((image, index) => {
+          const name = `Pasted image ${index + 1}`;
+          const uploading = image.text === undefined;
+          return (
+            <div key={image.key} className="relative size-14 flex-none">
+              <img
+                src={image.url}
+                alt={uploading ? `${name}, uploading` : name}
+                className={cn(
+                  "block size-full rounded-row bg-surface-ground object-cover shadow-[inset_0_0_0_0.5px_var(--line-hair)]",
+                  uploading && "opacity-50",
+                )}
+              />
+              {uploading && <Spinner className="absolute inset-0 m-auto size-5 text-accent" />}
+              {/* A sibling over the image, not a wrapper, so the image keeps its own accessible name. */}
+              <button
+                type="button"
+                aria-label={`Preview image ${index + 1}`}
+                onClick={() => setPreviewKey(image.key)}
+                className="absolute inset-0 cursor-zoom-in rounded-row border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+              />
+              <button
+                type="button"
+                aria-label={`Remove image ${index + 1}`}
+                onClick={() => onRemove(image.key)}
+                className="absolute -top-1.25 -right-1.25 grid size-4.5 cursor-pointer place-items-center rounded-capsule border-0 bg-surface-popover p-0 text-fg-muted shadow-rest ring-[0.5px] ring-line-hair hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+              >
+                <X aria-hidden="true" className="size-2.5" strokeWidth={2.4} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <Dialog
+        open={preview !== undefined}
+        onOpenChange={(open) => !open && setPreviewKey(undefined)}
+      >
+        <DialogContent size="xl" aria-describedby={undefined} className="p-3">
+          <DialogTitle className="sr-only">{`Pasted image ${previewIndex + 1}`}</DialogTitle>
+          {preview && (
             <img
-              src={image.url}
-              alt={uploading ? `${name}, uploading` : name}
-              className={cn(
-                "block size-full rounded-row bg-surface-ground object-cover shadow-[inset_0_0_0_0.5px_var(--line-hair)]",
-                uploading && "opacity-50",
-              )}
+              src={preview.url}
+              alt={`Pasted image ${previewIndex + 1}, full size`}
+              className="block max-h-[80vh] w-full rounded-row object-contain"
             />
-            {uploading && <Spinner className="absolute inset-0 m-auto size-5 text-accent" />}
-            <button
-              type="button"
-              aria-label={`Remove image ${index + 1}`}
-              onClick={() => onRemove(image.key)}
-              className="absolute -top-1.25 -right-1.25 grid size-4.5 cursor-pointer place-items-center rounded-capsule border-0 bg-surface-popover p-0 text-fg-muted shadow-rest ring-[0.5px] ring-line-hair hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
-            >
-              <X aria-hidden="true" className="size-2.5" strokeWidth={2.4} />
-            </button>
-          </div>
-        );
-      })}
-    </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

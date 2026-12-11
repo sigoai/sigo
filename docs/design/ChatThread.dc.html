@@ -19,8 +19,8 @@ body{margin:0}
   <div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">
   <sc-if value="{{isOpen}}" hint-placeholder-val="{{ true }}">
   <!-- Reading column (decision 0096): at most 720 wide with its gutters, centred, so body text stops at 680 (0055) in wide panes; the list still scrolls edge to edge -->
-  <div style="flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column">
-  <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: auto auto 0; padding: 16px 20px 14px; display: flex; flex-direction: column; gap: 14px; font-size: 13px; line-height: 20px">
+  <div style="{{s.list}}">
+  <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: auto auto 0; padding: 16px 20px 14px; display: flex; flex-direction: column; gap: 16px; font-size: 14px; line-height: 22px">
     <!-- Scrolled to the top: older entries page in by cursor (ADR-0012); the row holds its place so the list does not jump -->
     <sc-if value="{{loadingOlder}}" hint-placeholder-val="{{ false }}">
       <div role="status" style="height: 24px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">
@@ -38,8 +38,8 @@ body{margin:0}
     <!-- Two or more tool calls in a row fold into one line that opens to the calls (ChatToolGroup, decision 0101) -->
     <button type="button" aria-expanded="false" style="{{toolRow}}">
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"></path><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"></path><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"></path></svg>
-      <span style="flex: none; color: var(--fg)">Ran 1 command, read 1 file</span>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"></path><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"></path><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"></path></svg>
+      <span style="flex: none; color: var(--fg-muted)">Ran 1 command, read 1 file</span>
     </button>
     <div style="display: flex; flex-direction: column; gap: 6px">
       <p style="margin: 0">All four sub-tickets are done:</p>
@@ -49,7 +49,28 @@ body{margin:0}
         </sc-for>
       </ul>
     </div>
+    <!-- The finished plan leaves one row where its last update was; it opens to the task list (decision 0117) -->
+    <sc-if value="{{planDone}}" hint-placeholder-val="{{ false }}">
+    <button type="button" aria-expanded="false" style="{{toolRow}}">
+      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><circle cx="8" cy="8" r="6"></circle><path d="M5.5 8.2l1.8 1.8 3.2-3.6"></path></svg>
+      <span style="flex: none; color: var(--fg-muted)">Completed 4 tasks</span>
+    </button>
+    </sc-if>
     <p style="margin: 0">Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.</p>
+    <!-- Files the turn edited, summed from its edit calls; a file row opens it in the Changes view (decisions 0038, 0117) -->
+    <sc-if value="{{planDone}}" hint-placeholder-val="{{ false }}">
+    <button type="button" aria-expanded="false" style="{{toolRow}}">
+      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M9 2H4.5A1.5 1.5 0 0 0 3 3.5v9A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V6L9 2z"></path><path d="M9 2v4h4"></path></svg>
+      <span style="flex: none; color: var(--fg-muted)">2 files changed</span>
+      <span style="flex: none; display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+18</span><span style="color: var(--fg-diff-removed)">−4</span></span>
+    </button>
+    </sc-if>
+    <!-- Sent while the agent works: shown at once, dimmed, until the agent's transcript records it (decision 0117) -->
+    <sc-if value="{{planOpen}}" hint-placeholder-val="{{ false }}">
+    <div style="align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular); opacity: 0.55"><span style="display: block; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Queued</span>Also add a CHANGELOG entry when you're done.</div>
+    </sc-if>
   </div>
   </div>
   <!-- Scrolled up while new entries arrive: the list stays put and this pill returns to the bottom (decision 0091) -->
@@ -96,43 +117,64 @@ body{margin:0}
 
   <!-- The strip, request card and composer share the reading column (decision 0096) -->
   <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; display: flex; flex-direction: column">
-  <!-- Running strip (decision 0093): pinned above the composer while the agent or its subagents work; elapsed time, tokens and tool count tick live; a row jumps to its group in the stream -->
+  <!-- Task board (decision 0117): the turn's latest plan (TodoWrite / update_plan), pinned above the working line; flat, not floating. Its header folds it to one row, and it folds by itself while a question is open -->
+  <sc-if value="{{planOpen}}" hint-placeholder-val="{{ false }}">
+    <section aria-label="Tasks" style="{{s.board}}">
+      <button type="button" aria-expanded="true" style="{{s.boardHead}}">
+        <span style="flex: 1; min-width: 0; font-weight: 500">Tasks</span>
+        <span style="flex: none; color: var(--fg-subtle); font-size: 12px; font-variant-numeric: tabular-nums">{{planCount}}</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg>
+      </button>
+      <ul style="margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column">
+        <sc-for list="{{tasks}}" as="t" hint-placeholder-count="4">
+          <li aria-label="{{t.label}}" style="{{t.row}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="{{t.done}}"><path d="M3.5 8.4l3 3 6-6.6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="{{t.active}}"><circle cx="8" cy="8" r="6.25" stroke="var(--line)" stroke-width="1.5"></circle><path d="M8 1.75a6.25 6.25 0 0 1 6.25 6.25" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"></path></svg><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="{{t.pending}}"><circle cx="8" cy="8" r="6.25" stroke="var(--line)" stroke-width="1.5"></circle></svg><span>{{t.text}}</span></li>
+        </sc-for>
+      </ul>
+    </section>
+  </sc-if>
+  <sc-if value="{{planFolded}}" hint-placeholder-val="{{ false }}">
+    <section aria-label="Tasks" style="{{s.boardFolded}}">
+      <button type="button" aria-expanded="false" style="{{s.boardHeadFolded}}">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" stroke="var(--line)" stroke-width="1.5"></circle></svg>
+        <span style="flex: none; font-weight: 500">Tasks {{planCount}}</span>
+        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">· {{curTask}}</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(-90deg)"><path d="M6 4l4 4-4 4"></path></svg>
+      </button>
+    </section>
+  </sc-if>
+  <!-- Working line (decisions 0093, 0116, 0117): one unframed line while the agent or its subagents work. The small Sigo mark (0042) traces its S (boards draw the still frame) and the text names the current step; the elapsed time ticks; running subagents fold under their count, and a row jumps to its group in the stream -->
   <sc-if value="{{hasActivity}}" hint-placeholder-val="{{ false }}">
-    <section aria-label="Running" style="margin: 0 12px 2px; padding: 2px 4px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair); font-size: 12px; line-height: 16px">
+    <section aria-label="Running" style="margin: 0 12px 2px; font-size: 12px; line-height: 16px">
       <button type="button" aria-expanded="{{activityOpenAttr}}" style="{{s.actRow}}">
-        <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; margin: 0 3px; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
-        <span style="flex: none; color: var(--fg); font-weight: 500">Working</span>
-        <span style="flex: none; color: var(--fg-subtle); font-variant-numeric: tabular-nums">1 m 02 s · 3.2k tokens</span>
-        <span style="flex: 1"></span>
-        <span style="flex: none; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{agentsLabel}}</span>
-        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.actChevron}}"><path d="M4 10l4-4 4 4"></path></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{mark.lo}}" fill="var(--accent)" opacity="0.35"></path><path d="{{mark.mid}}" fill="var(--accent)" opacity="0.7"></path><path d="{{mark.hi}}" fill="var(--accent)"></path></svg>
+        <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted)">{{step}}</span>
+        <span style="flex: none; color: var(--fg-subtle); font-variant-numeric: tabular-nums">1m 02s · {{agentsLabel}}</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.actChevron}}"><path d="M6 4l4 4-4 4"></path></svg>
       </button>
       <sc-if value="{{activityOpen}}" hint-placeholder-val="{{ true }}">
         <sc-for list="{{agents}}" as="a" hint-placeholder-count="2">
-          <button type="button" aria-label="{{a.label}}" style="{{s.actRow}}">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-            <span style="flex: none; color: var(--fg); font-weight: 500">{{a.type}}</span>
+          <button type="button" aria-label="{{a.label}}" style="{{s.agentRow}}">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
+            <span style="flex: none; color: var(--fg-muted); font-weight: 500">{{a.type}}</span>
             <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{a.task}}</span>
             <span style="flex: none; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{a.meta}}</span>
-            <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; margin: 0 3px; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
           </button>
         </sc-for>
       </sc-if>
     </section>
   </sc-if>
 
-  <sc-if value="{{showRequest}}" hint-placeholder-val="{{ true }}">
-  <div style="margin: 0 12px">
-    <dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="{{requestMode}}" on-terminal="{{toTerminal}}" hint-size="100%,120px"></dc-import>
-  </div>
-  </sc-if>
-
-  <!-- Message input (decisions 0055, 0097): a two-row floating box, text on top, toolbar below with + on the left and Send on the right; no caption under it -->
+  <!-- Message input (decisions 0055, 0097): a two-row floating box, text on top, toolbar below with + on the left and Send on the right; no caption under it. An open question sits inside it, above the text field (decision 0117) -->
   <sc-if value="{{hasComposer}}" hint-placeholder-val="{{ true }}">
   <div style="margin: 10px 12px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+    <sc-if value="{{showRequest}}" hint-placeholder-val="{{ true }}">
+    <div style="padding: 0 0 10px; box-shadow: inset 0 -1px 0 var(--line-hair)">
+      <dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="{{requestMode}}" on-terminal="{{toTerminal}}" hint-size="100%,140px"></dc-import>
+    </div>
+    </sc-if>
     <label style="display: flex; padding: 0 8px">
-      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message claude</span>
-      <textarea rows="1" placeholder="Message claude; sending takes control" style="flex: 1; height: 20px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 13px; line-height: 20px"></textarea>
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message Claude Code</span>
+      <textarea rows="1" placeholder="{{placeholder}}" style="flex: 1; height: 22px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 22px"></textarea>
     </label>
     <div style="height: 32px; display: flex; align-items: center; justify-content: space-between; gap: 8px">
       <button type="button" aria-label="Add image or file" aria-haspopup="menu" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
@@ -147,7 +189,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"status":{"editor":"enum","options":["open","loading","notStarted","unavailable","error"],"default":"open"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"status":{"editor":"enum","options":["open","loading","notStarted","unavailable","error"],"default":"open"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"plan":{"editor":"enum","options":["none","open","folded","done"],"default":"none"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -158,6 +200,33 @@ class Component extends DCLogic {
     // unavailable: unsupported agent version or repeated parse failures; error: the transcript could not be read (ADR-0012, decision 0091)
     const status = this.props.status ?? 'open';
     const activity = this.props.activity ?? 'none';
+    // Task board (decision 0117): none / open (working, 1 of 4 done, a queued message) / folded (a question is open, 3 of 4 done) / done (the turn ended)
+    const plan = this.props.plan ?? 'none';
+    const planTasks = [
+      { text: 'Merge SIGO-19 to SIGO-22 into the integration branch' },
+      { text: 'Run the Standards and Spec reviews', active: 'Running the Standards and Spec reviews' },
+      { text: 'Run pnpm check' },
+      { text: 'Tick SIGO-13 acceptance in the issue tracker' }
+    ];
+    const doneCount = plan === 'folded' ? 3 : plan === 'done' ? 4 : 1;
+    // Done recedes (a bare check, fg-subtle); the task in progress leads (accent spinner, fg 500 on a fill-faint row); pending stays open (a line ring)
+    const rowBase = 'min-height: 28px; display: flex; align-items: center; gap: 10px; margin: 0 -6px; padding: 0 6px; border-radius: var(--radius-row);';
+    const rowState = { done: 'color: var(--fg-subtle);', active: 'color: var(--fg); font-weight: 500; background: var(--fill-faint);', pending: 'color: var(--fg-muted);' };
+    const shown = (on) => 'flex: none;' + (on ? '' : ' display: none;');
+    const tasks = planTasks.map((t, i) => {
+      const st = i < doneCount ? 'done' : i === doneCount ? 'active' : 'pending';
+      return { text: t.text, label: t.text + (st === 'done' ? ', done' : st === 'active' ? ', in progress' : ''), row: rowBase + rowState[st], done: shown(st === 'done'), active: shown(st === 'active'), pending: shown(st === 'pending') };
+    });
+    // Small-size Sigo mark (decision 0042) as packages/brand smallMarkDots() draws it: [x, y, r, t]; t orders the S dots along the stroke, -1 is the ring
+    const DOTS = [[8.1,5.245,1.05,0.266],[10.7,5.245,1.05,0.212],[13.3,5.245,1.05,0.121],[15.9,5.245,1.05,0.067],[6.8,7.497,1.05,0.321],[9.4,7.497,1.05,0.309],[14.6,7.497,1.05,0.024],[17.2,7.497,1.05,0.012],[8.1,9.748,1.05,0.376],[9.4,12,1.05,1],[12,12,1.05,0.5],[14.6,12,1.05,0.562],[15.9,14.252,1.05,0.624],[6.8,16.503,1.05,0.988],[9.4,16.503,1.05,0.976],[14.6,16.503,1.05,0.691],[17.2,16.503,1.05,0.679],[8.1,18.755,1.05,0.933],[10.7,18.755,1.05,0.879],[13.3,18.755,1.05,0.788],[15.9,18.755,1.05,0.734],[22.5,12,0.75,-1],[21.986,15.245,0.75,-1],[20.495,18.172,0.75,-1],[18.172,20.495,0.75,-1],[15.245,21.986,0.75,-1],[12,22.5,0.75,-1],[8.755,21.986,0.75,-1],[5.828,20.495,0.75,-1],[3.505,18.172,0.75,-1],[2.014,15.245,0.75,-1],[1.5,12,0.75,-1],[2.014,8.755,0.75,-1],[3.505,5.828,0.75,-1],[5.828,3.505,0.75,-1],[8.755,2.014,0.75,-1],[12,1.5,0.75,-1],[15.245,2.014,0.75,-1],[18.172,3.505,0.75,-1],[20.495,5.828,0.75,-1],[21.986,8.755,0.75,-1]];
+    // Still frame of the trace (decision 0117): the bright stretch ends just past the middle of the stroke, the dots behind it fade, the ring stays dim
+    const head = 0.63;
+    const mark = { hi: '', mid: '', lo: '' };
+    for (const [x, y, r, t] of DOTS) {
+      const behind = head - t;
+      const tone = t < 0 || behind < 0 ? 'lo' : behind < 0.15 ? 'hi' : behind < 0.4 ? 'mid' : 'lo';
+      mark[tone] += 'M' + (x - r).toFixed(3) + ' ' + y + 'a' + r + ' ' + r + ' 0 1 0 ' + 2 * r + ' 0a' + r + ' ' + r + ' 0 1 0 ' + -2 * r + ' 0';
+    }
     const notices = {
       notStarted: { title: 'No conversation yet', body: 'Messages you send here start one in this terminal.', hasActions: false },
       unavailable: { title: 'Chat isn\'t available for this terminal', body: 'Claude Code 2.3.0 is newer than this version of Sigo supports. The terminal view still works.', hasActions: true },
@@ -167,21 +236,36 @@ class Component extends DCLogic {
       isOpen: status === 'open', isLoading: status === 'loading', isNotStarted: status === 'notStarted', isUnavailable: status === 'unavailable', isError: status === 'error',
       hasNotice: status in notices, notice: notices[status] ?? notices.notStarted,
       hasComposer: status === 'open' || status === 'loading' || status === 'notStarted',
-      // Running strip: none / agents (header plus one row per running subagent) / collapsed (header only, totals on the right)
+      // Working line: none / agents (subagent rows open) / collapsed (the line alone, the default)
       hasActivity: status === 'open' && activity !== 'none',
       activityOpen: activity === 'agents', activityOpenAttr: activity === 'agents' ? 'true' : 'false',
-      agentsLabel: activity === 'collapsed' ? '4 agents · 61.2k tokens' : '2 agents',
+      agentsLabel: activity === 'collapsed' ? '4 agents' : '2 agents',
       agents: [
-        { type: 'Explore', task: 'Find every record kind Claude Code writes to transcripts', meta: '2 m 14 s · 18.4k tokens · 9 tools', label: 'Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools' },
-        { type: 'Review', task: 'Check ChatThread against its board', meta: '48 s · 6.1k tokens · 4 tools', label: 'Review, running 48 seconds, 6.1k tokens, 4 tools' }
+        { type: 'Explore', task: 'Find every record kind Claude Code writes to transcripts', meta: '2m 14s · 18.4k tokens · 9 tools', label: 'Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools' },
+        { type: 'Review', task: 'Check ChatThread against its board', meta: '48s · 6.1k tokens · 4 tools', label: 'Review, running 48 seconds, 6.1k tokens, 4 tools' }
       ],
-      // The board draws the strip without a request card; when both show, the strip sits above the card
-      showRequest: status === 'open' && activity === 'none',
+      // The board draws the working line without a question; a question sits inside the composer (decision 0117)
+      showRequest: status === 'open' && activity === 'none' && plan !== 'done',
+      // Core refuses messages while the agent waits on a request, so the placeholder says how to go on (decision 0117)
+      placeholder: status === 'open' && activity === 'none' && plan !== 'done' ? ((this.props.requestMode ?? 'options') === 'terminal' ? 'Answer in the terminal to continue' : 'Pick an option to continue') : 'Message Claude Code',
+      planOpen: status === 'open' && plan === 'open', planFolded: status === 'open' && plan === 'folded', planDone: status === 'open' && plan === 'done',
+      planCount: doneCount + '/' + planTasks.length, tasks, mark,
+      // Asking: the agent waits, so the folded row shows the task's ring and its plain text, not the spinner and activeForm
+      curTask: planTasks[Math.min(doneCount, 3)].text,
+      // One call in flight names the step; parallel subagents fall back to the task in progress, and without a plan to "Working" (decision 0117)
+      step: plan === 'none' ? 'Working' : planTasks[1].active,
       loadingOlder: this.props.loadingOlder ?? false,
       jumpToLatest: this.props.jumpToLatest ?? false,
       s: {
-        actRow: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
-        actChevron: 'flex: none; color: var(--fg-subtle);' + (activity === 'collapsed' ? '' : ' transform: rotate(180deg);'),
+        actRow: 'height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
+        agentRow: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 30px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
+        board: 'margin: 0 12px 8px; padding: 6px 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
+        boardHead: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+        boardFolded: 'margin: 0 12px 8px; padding: 0 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
+        boardHeadFolded: 'width: 100%; height: 36px; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+        // Plan states show the list scrolled to the latest entry, as a live turn would; the other states keep the top of the list
+        list: 'flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: ' + (plan === 'none' ? 'column' : 'column-reverse') + ';',
+        actChevron: 'flex: none; color: var(--fg-subtle);' + (activity === 'collapsed' ? '' : ' transform: rotate(90deg);'),
         bar: 'height: 12px; border-radius: var(--radius-inner); background: var(--fill-faint);',
         toolBar: 'height: 20px; border-radius: var(--radius-row); background: var(--fill-faint);'
       },

@@ -50,6 +50,12 @@ export interface PaneChat {
   ) => Promise<"set" | ConversationConfigFailure>;
   /** Asks for the page of messages before the earliest one shown. */
   readonly loadOlder: () => void;
+  /**
+   * The plan whose task board the user folded, kept with the pane so it lasts while the pane shows the terminal; a new
+   * plan opens again (decision 0117).
+   */
+  readonly tasksFolded: string | undefined;
+  readonly setTasksFolded: (plan: string | undefined) => void;
 }
 
 export type ChatImageUpload = (
@@ -107,6 +113,7 @@ export function usePaneChat(
   viewKey?: string,
 ): PaneChat {
   const [stored, setStored] = useState(() => readViewportPreference(viewKey, 0));
+  const [tasksFolded, setTasksFolded] = useState<string>();
   const setView = (view: PaneCardView) => {
     setStored(PANE_VIEW_STORED[view]);
     saveViewportPreference(viewKey, PANE_VIEW_STORED[view]);
@@ -133,5 +140,7 @@ export function usePaneChat(
     setConfig: (configId, value) =>
       conversations?.setConfig(reference, configId, value) ?? Promise.resolve("not_open"),
     loadOlder: () => conversations?.loadOlder(reference),
+    tasksFolded,
+    setTasksFolded,
   };
 }

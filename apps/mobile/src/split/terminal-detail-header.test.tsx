@@ -58,3 +58,43 @@ test("the title of an agent terminal with Chat names the current view and switch
   act(() => renderer.render(<TerminalDetailHeader layout="phone" title="zsh" subtitle="~" />));
   expect(renderer.container.queryAll((node) => node.type === "Menu")).toHaveLength(0);
 });
+
+test("uses the provided backLabel on phone and hides the back button on tablet", () => {
+  const onBack = vi.fn();
+  const phone = createRoot({ textComponentTypes: ["Text"] });
+  act(() =>
+    phone.render(
+      <TerminalDetailHeader
+        layout="phone"
+        title="zsh"
+        subtitle="sigo · laptop"
+        backLabel="Back to Projects"
+        onBack={onBack}
+      />,
+    ),
+  );
+  const backButton = phone.container.queryAll(
+    (node) => node.props.testID === "terminal-back-inbox",
+  )[0];
+  expect(backButton?.props.accessibilityLabel).toBe("Back to Projects");
+  act(() => (backButton?.props.onPress as () => void)());
+  expect(onBack).toHaveBeenCalledTimes(1);
+  act(() => phone.unmount());
+
+  const tablet = createRoot({ textComponentTypes: ["Text"] });
+  act(() =>
+    tablet.render(
+      <TerminalDetailHeader
+        layout="tablet"
+        title="zsh"
+        subtitle="sigo · laptop"
+        backLabel="Back to Projects"
+        onBack={onBack}
+      />,
+    ),
+  );
+  expect(
+    tablet.container.queryAll((node) => node.props.testID === "terminal-back-inbox"),
+  ).toHaveLength(0);
+  act(() => tablet.unmount());
+});

@@ -59,6 +59,7 @@ import {
 } from "./terminal-clipboard-operation.ts";
 import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
 import { insertClipboardText, type DraftSelection } from "./terminal-draft-selection.ts";
+import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 import { meterClock, meterTerminal, type TerminalMeter } from "./terminal-metrics.ts";
@@ -164,8 +165,8 @@ export function TerminalObserver({
   title,
   place,
   hint,
-  draft,
-  setDraft,
+  draft: controlledDraft,
+  setDraft: controlledSetDraft,
   replyUnconfirmed,
   setReplyUnconfirmed,
   clipboardFeedback,
@@ -173,7 +174,8 @@ export function TerminalObserver({
   onViewing,
   onRetry,
   reconnectToken = 0,
-  onInbox,
+  onBack,
+  backLabel,
   onSpaces,
   tablet = false,
   headerHidden = false,
@@ -193,8 +195,9 @@ export function TerminalObserver({
   place?: TerminalPlace | undefined;
   /** Verification hint shown when opened from Inbox. */
   hint?: string | undefined;
-  draft: string;
-  setDraft: Dispatch<SetStateAction<string>>;
+  /** Optional controlled composer draft; when omitted, TerminalObserver binds to the in-memory terminal draft store. */
+  draft?: string | undefined;
+  setDraft?: Dispatch<SetStateAction<string>> | undefined;
   replyUnconfirmed: boolean;
   setReplyUnconfirmed: (unconfirmed: boolean) => void;
   clipboardFeedback: {
@@ -210,9 +213,11 @@ export function TerminalObserver({
   onRetry: () => void;
   /** Incremented on each user reconnect to trigger stream reattachment without changing key, keeping the previous frame in the native view. */
   reconnectToken?: number | undefined;
-  /** Phone header "Back to Inbox": covers the terminal with Home while keeping the terminal mounted. */
-  onInbox?: (() => void) | undefined;
-  /** Phone "More" menu action "Back to Spaces"; omitted on iPad where the sidebar stays visible. */
+  /** Phone header back action popping the navigation stack; omitted on iPad where the sidebar stays visible. */
+  onBack?: (() => void) | undefined;
+  /** Accessible label for the phone header back button. */
+  backLabel?: string | undefined;
+  /** Phone recovery action "Back to Spaces" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
   /** iPad right pane: left-aligned header with no back button. */
   tablet?: boolean;
@@ -228,6 +233,13 @@ export function TerminalObserver({
   /** Terminal / Chat switch in the title, for an agent terminal with Chat (decision 0095). */
   view?: TerminalDetailHeaderProps["view"];
 }) {
+  const [storedDraft, setStoredDraft] = useTerminalDraft(
+    terminalDraftTargetFromLink(link),
+    "terminal",
+    { enabled: controlledDraft === undefined, accessSignal: environment.access?.signal },
+  );
+  const draft = controlledDraft ?? storedDraft;
+  const setDraft = controlledSetDraft ?? setStoredDraft;
   const terminal = useRef<TerminalSurface>(null);
   const viewer = useRef<Viewer | undefined>(undefined);
   const attemptSeq = useRef(0);
@@ -1054,15 +1066,6 @@ export function TerminalObserver({
       historyOn={scrollHistory}
       onReadScreen={() => void readScreen()}
       onToggleHistory={() => setScrollHistory((current) => !current)}
-      onSpaces={
-        tablet
-          ? undefined
-          : onSpaces &&
-            (() => {
-              clipboard.current?.cancel();
-              onSpaces();
-            })
-      }
     />
   );
 
@@ -1083,13 +1086,14 @@ export function TerminalObserver({
             layout={tablet ? "tablet" : "phone"}
             title={title}
             subtitle={subtitle}
+            backLabel={backLabel}
             onBack={
               tablet
                 ? undefined
-                : onInbox &&
+                : onBack &&
                   (() => {
                     clipboard.current?.cancel();
-                    onInbox();
+                    onBack();
                   })
             }
             trailing={toolsMenu}
@@ -1129,7 +1133,15 @@ export function TerminalObserver({
             animate={active && visible}
             retryExhausted={retryExhausted}
             onRetry={onRetry}
-            onSpaces={tablet ? undefined : onSpaces}
+            onSpaces={
+              tablet
+                ? undefined
+                : onSpaces &&
+                  (() => {
+                    clipboard.current?.cancel();
+                    onSpaces();
+                  })
+            }
           />
         )}
         {pasteNotice && (

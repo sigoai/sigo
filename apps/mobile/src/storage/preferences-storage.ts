@@ -1,12 +1,10 @@
 import { readRelayOrigin } from "@sigo/relay/contract";
 import { createPersistedStore, type PersistedStore, type SyncKeyValueStorage } from "@sigo/state";
-import { type AccessScopeCleanup } from "@sigo/state";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
 
 import type { TerminalView } from "../split/terminal-detail-header.tsx";
-import { openTerminalLink } from "../terminal-link.ts";
 
 const sqlite: SyncKeyValueStorage = {
   getItem: (key) => SQLiteStorage.getItemSync(key),
@@ -18,18 +16,6 @@ const serviceSchema = z.string().transform((raw, ctx) => {
   const service = readRelayOrigin(raw);
   if (service) return service.origin;
   ctx.addIssue({ code: "custom", message: "Invalid Service origin" });
-  return z.NEVER;
-});
-
-const terminalLinkSchema = z.string().transform((raw, ctx) => {
-  try {
-    const url = new URL(raw.trim());
-    const link = openTerminalLink(raw, readRelayOrigin(url.searchParams.get("service")));
-    if (link) return link.href;
-  } catch {
-    // Invalid URL.
-  }
-  ctx.addIssue({ code: "custom", message: "Invalid terminal link" });
   return z.NEVER;
 });
 
@@ -64,31 +50,7 @@ export const serviceChoiceStore = createPersistedStore({
   register: true,
 });
 
-const linkKey = {
-  name: "sigo.last-terminal-link",
-  medium: "expo-sqlite/kv-store",
-  retention: "device",
-} as const;
-export const lastTerminalStore = createPersistedStore({
-  key: linkKey,
-  schema: terminalLinkSchema.nullable(),
-  storage: sqlite,
-  defaultValue: null,
-  decode: decodeOptionalText,
-  encode: (value) => value ?? "null",
-  register: true,
-});
-
-export function lastTerminalInScope(scope: AccessScopeCleanup): string | undefined {
-  const service = new URL(scope.origin);
-  const matches = (value: string | null) => {
-    const link = value && openTerminalLink(value, service);
-    return link && (scope.kind === "service" || link.environmentId === scope.environmentId)
-      ? link.environmentId
-      : undefined;
-  };
-  return matches(lastTerminalStore.getState()) ?? matches(sqlite.getItem(linkKey.name));
-}
+const RETIRED_LAST_TERMINAL_KEY = "sigo.last-terminal-link";
 
 const botKey = {
   name: "sigo.bots-prefs",
@@ -200,16 +162,32 @@ async function migrateLegacy<T>(
   if (raw !== null) await legacy.deleteItemAsync(key);
 }
 
+async function deleteRetiredLegacy(legacy: LegacyStorage, key: string): Promise<void> {
+  const raw = await legacy.getItemAsync(key);
+  if (raw !== null) await legacy.deleteItemAsync(key);
+}
+
+function clearRetiredLastTerminalFromSqlite(): void {
+  try {
+    if (sqlite.getItem(RETIRED_LAST_TERMINAL_KEY) !== null) {
+      sqlite.removeItem(RETIRED_LAST_TERMINAL_KEY);
+    }
+  } catch {
+    // Non-fatal cleanup for retired preference key; startup never reads or restores it.
+  }
+}
+
 let migration: Promise<void> | undefined;
 
-/** Upgrade only these five non-secret keys. Failures are isolated and retried on the next launch. */
+/** Upgrade the four active non-secret keys and clean up the retired last-terminal key. Failures are isolated and retried on the next launch. */
 export function migrateMobilePreferences(): Promise<void> {
+  clearRetiredLastTerminalFromSqlite();
   if (migrationStore.getState()) return Promise.resolve();
   migration ??= import("expo-secure-store")
     .then(async (legacy) => {
       const results = await Promise.allSettled([
         migrateLegacy(legacy, serviceKey.name, serviceSchema, serviceChoiceStore),
-        migrateLegacy(legacy, linkKey.name, terminalLinkSchema, lastTerminalStore),
+        deleteRetiredLegacy(legacy, RETIRED_LAST_TERMINAL_KEY),
         migrateLegacy(
           legacy,
           botKey.name,

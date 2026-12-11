@@ -4,9 +4,9 @@ import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { terminalToolInfo, terminalToolOptions, type TerminalToolKey } from "./terminal-tools.ts";
 import { ChoiceSheet, GlassIconButton, Sheet, Tag, useCopy, useSheet } from "./ui/index.ts";
 
-// Terminal "More" menu: consolidates reading screen text, panning/scrolling history, copying the
-// link, and returning to Spaces into a discoverable entry point. Terminal address, core, and
-// working directory remain as info rows instead of cluttering the terminal body; accessibility actions move here rather than being removed.
+// Terminal "More" menu: consolidates reading screen text, panning/scrolling history, and copying the
+// link into a discoverable entry point. Terminal address, core, and working directory remain as
+// info rows instead of cluttering the terminal body; accessibility actions move here rather than being removed.
 
 export interface TerminalToolsMenuProps {
   readonly address: string;
@@ -19,8 +19,6 @@ export interface TerminalToolsMenuProps {
   readonly historyOn: boolean;
   readonly onReadScreen: () => void;
   readonly onToggleHistory: () => void;
-  /** Phone header action to return to the Spaces tab on Home; omitted on iPad where the sidebar stays visible. */
-  readonly onSpaces?: (() => void) | undefined;
   readonly testID?: string | undefined;
 }
 
@@ -35,7 +33,6 @@ export function TerminalToolsMenu({
   historyOn,
   onReadScreen,
   onToggleHistory,
-  onSpaces,
   testID = "terminal-more",
 }: TerminalToolsMenuProps) {
   const sheet = useSheet<TerminalToolKey>();
@@ -46,7 +43,6 @@ export function TerminalToolsMenu({
     canRead,
     canToggleHistory,
     historyOn,
-    canGoSpaces: onSpaces !== undefined,
   });
   const info = terminalToolInfo({ address, coreId, folder, computer });
   const footer = copyFailed ? `${info}\nCould not copy terminal link. Please try again.` : info;
@@ -59,8 +55,7 @@ export function TerminalToolsMenu({
   function run(key: TerminalToolKey) {
     if (key === "read") onReadScreen();
     else if (key === "history") onToggleHistory();
-    else if (key === "copy") copy(href);
-    else onSpaces?.();
+    else copy(href);
   }
 
   async function open() {

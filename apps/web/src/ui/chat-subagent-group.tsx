@@ -28,6 +28,17 @@ function chatNoticeAnchor(id: string): string {
   return `chat-notice-${id}`;
 }
 
+/** Id of a subagent's group, so the working line can jump to it (decision 0117). */
+function chatSubagentAnchor(id: string): string {
+  return `chat-subagent-${id}`;
+}
+
+/** Scrolls to an anchor within this thread: the same conversation can be open in another pane. */
+function scrollToAnchor(from: Element, anchor: string): void {
+  const thread = from.closest("[data-slot=chat-thread]") ?? document;
+  thread.querySelector(`#${CSS.escape(anchor)}`)?.scrollIntoView({ block: "center" });
+}
+
 function Dot({ status, small }: { status: ChatSubagentStatus; small?: boolean }) {
   return (
     <span
@@ -44,7 +55,7 @@ function Dot({ status, small }: { status: ChatSubagentStatus; small?: boolean })
   );
 }
 
-function ChatSubagentGroup({ agent }: { agent: ChatSubagent }) {
+function ChatSubagentGroup({ id, agent }: { id?: string | undefined; agent: ChatSubagent }) {
   const [expanded, setExpanded] = useState(agent.defaultExpanded ?? false);
   const [all, setAll] = useState(false);
   const expandable = agent.tools.length > 0 || agent.result !== undefined;
@@ -53,6 +64,7 @@ function ChatSubagentGroup({ agent }: { agent: ChatSubagent }) {
   const label = `${agent.background ? "Background subagent" : "Subagent"} ${agent.type}, ${STATUS_TEXT[agent.status]}`;
   return (
     <section
+      id={id && chatSubagentAnchor(id)}
       aria-label={label}
       className="rounded-row bg-fill-faint shadow-[inset_0_0_0_0.5px_var(--line-hair)]"
     >
@@ -129,13 +141,7 @@ function ResultLink({ notice }: { notice: string }) {
   return (
     <button
       type="button"
-      onClick={(event) => {
-        // Look within this thread: the same conversation can be open in another pane.
-        const thread = event.currentTarget.closest("[data-slot=chat-thread]") ?? document;
-        thread
-          .querySelector(`#${CSS.escape(chatNoticeAnchor(notice))}`)
-          ?.scrollIntoView({ block: "center" });
-      }}
+      onClick={(event) => scrollToAnchor(event.currentTarget, chatNoticeAnchor(notice))}
       className="cursor-pointer border-0 bg-transparent p-0 text-caption text-accent focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
     >
       Result below
@@ -143,5 +149,5 @@ function ResultLink({ notice }: { notice: string }) {
   );
 }
 
-export { ChatSubagentGroup, chatNoticeAnchor };
+export { ChatSubagentGroup, chatNoticeAnchor, chatSubagentAnchor, scrollToAnchor };
 export type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool };

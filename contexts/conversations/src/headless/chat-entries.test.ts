@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { toChatEntries, workedFor } from "./chat-entries.ts";
+import { chatStep } from "./chat-step.ts";
 
 describe("toChatEntries", () => {
   test("maps user and assistant entries to the chat view, keeping source ids", () => {
@@ -471,5 +472,208 @@ describe("toChatEntries subagents", () => {
       tone: "done",
       time: "12:48",
     });
+  });
+});
+
+describe("toChatEntries plan", () => {
+  const plan = (id: string, replace: boolean, tasks: object[]) =>
+    ({ id, kind: "plan", replace, tasks }) as const;
+  const call = (id: string) =>
+    ({
+      id,
+      kind: "tool_call",
+      toolUseId: `t-${id}`,
+      tool: "command",
+      name: "Bash",
+      text: "ls",
+    }) as const;
+  const steps = [
+    { id: "u1", kind: "user", text: "fix it" },
+    plan("p1", false, [{ key: "1", text: "Read the code", status: "pending" }]),
+    call("c1"),
+    plan("p2", false, [{ key: "2", text: "Write the fix", status: "pending" }]),
+    plan("p3", false, [{ key: "1", status: "completed" }]),
+    call("c2"),
+    plan("p4", false, [{ key: "2", status: "in_progress" }]),
+  ] as const;
+
+  test("a running turn ends with its plan and the task in progress; plan changes split no tool block", () => {
+    const chat = toChatEntries([...steps], true);
+    expect(chat.map((entry) => entry.kind)).toEqual(["user", "tools", "plan"]);
+    expect(chat[1]?.kind === "tools" && chat[1].tools).toHaveLength(2);
+    expect(chat[2]).toEqual({
+      kind: "plan",
+      id: "plan-p1",
+      label: "Tasks 1/2",
+      running: true,
+      current: "Write the fix",
+      tasks: [
+        { key: "1", text: "Read the code", status: "completed" },
+        { key: "2", text: "Write the fix", status: "in_progress" },
+      ],
+    });
+  });
+
+  test("a finished turn shows its plan between the folded steps and the answer", () => {
+    const chat = toChatEntries([...steps, { id: "a1", kind: "assistant", text: "Done." }]);
+    expect(chat.map((entry) => entry.kind)).toEqual(["user", "work", "plan", "markdown"]);
+    expect(chat[2]).toMatchObject({ id: "plan-p1", label: "Completed 1 of 2 tasks" });
+    expect(chat[2]).not.toHaveProperty("current");
+    expect(chat[2]).not.toHaveProperty("running");
+  });
+
+  test("carries the plan into later turns, names a task it never saw created, and clears it for a new conversation", () => {
+    const chat = toChatEntries([
+      ...steps,
+      { id: "a1", kind: "assistant", text: "Done." },
+      { id: "u2", kind: "user", text: "go on" },
+      plan("p5", false, [
+        { key: "2", status: "completed" },
+        { key: "9", status: "completed" },
+      ]),
+      { id: "a2", kind: "assistant", text: "All done." },
+      { id: "n1", kind: "new_conversation", text: "" },
+      { id: "u3", kind: "user", text: "new work" },
+      plan("p6", true, []),
+      { id: "a3", kind: "assistant", text: "Nothing to plan." },
+    ]);
+    const plans = chat.filter((entry) => entry.kind === "plan");
+    expect(plans).toHaveLength(2);
+    expect(plans[1]).toMatchObject({ label: "Completed 3 tasks" });
+    expect(plans[1]?.kind === "plan" && plans[1].tasks.at(-1)).toEqual({
+      key: "9",
+      text: "Task #9",
+      status: "completed",
+    });
+  });
+});
+
+describe("toChatEntries changes", () => {
+  const edit = (id: string, file: string, parent?: string) =>
+    ({
+      id,
+      kind: "tool_call",
+      toolUseId: `t-${id}`,
+      tool: "edit",
+      name: "Edit",
+      text: file.replace("/repo/", ""),
+      file,
+      ...(parent && { parent }),
+    }) as const;
+  const result = (id: string, status: "done" | "failed", added: number, removed: number) =>
+    ({
+      id: `r-${id}`,
+      kind: "tool_result",
+      toolUseId: `t-${id}`,
+      status,
+      text: "",
+      added,
+      removed,
+    }) as const;
+
+  test("a finished turn ends with the files it changed, summed per file, its subagents' edits included", () => {
+    const chat = toChatEntries([
+      { id: "u1", kind: "user", text: "fix it" },
+      edit("e1", "/repo/src/a.ts"),
+      result("e1", "done", 3, 1),
+      edit("e2", "/repo/src/a.ts"),
+      result("e2", "done", 2, 0),
+      edit("e3", "/repo/src/b.ts"),
+      result("e3", "failed", 9, 9),
+      {
+        id: "s1",
+        kind: "tool_call",
+        toolUseId: "t-s1",
+        tool: "agent",
+        name: "Agent",
+        text: "Tidy b",
+        agentType: "general-purpose",
+      },
+      edit("e4", "/repo/src/b.ts", "t-s1"),
+      result("e4", "done", 1, 4),
+      { id: "r-s1", kind: "tool_result", toolUseId: "t-s1", status: "done", text: "done" },
+      { id: "a1", kind: "assistant", text: "Fixed." },
+    ]);
+    expect(chat.at(-1)).toEqual({
+      kind: "changes",
+      id: "changes-e1",
+      files: [
+        { path: "src/a.ts", added: 5, removed: 1, open: { file: "/repo/src/a.ts", diff: true } },
+        { path: "src/b.ts", added: 1, removed: 4, open: { file: "/repo/src/b.ts", diff: true } },
+      ],
+      added: 6,
+      removed: 5,
+    });
+  });
+
+  test("a running turn, or one whose edits all failed, has no changes row", () => {
+    const steps = [
+      { id: "u1", kind: "user", text: "fix it" },
+      edit("e1", "/repo/src/a.ts"),
+      result("e1", "failed", 0, 0),
+    ] as const;
+    expect(toChatEntries([...steps]).some((entry) => entry.kind === "changes")).toBe(false);
+    expect(
+      toChatEntries(
+        [...steps, edit("e2", "/repo/src/a.ts"), result("e2", "done", 1, 0)],
+        true,
+      ).some((entry) => entry.kind === "changes"),
+    ).toBe(false);
+  });
+});
+
+describe("chatStep", () => {
+  const call = (id: string, fields: Record<string, unknown>) =>
+    ({ id, kind: "tool_call", toolUseId: `t-${id}`, name: "Bash", text: "", ...fields }) as never;
+  const user = { id: "u1", kind: "user", text: "go" } as const;
+
+  test("names the one call in flight: a command by its description, others by verb and target", () => {
+    expect(
+      chatStep([
+        user,
+        call("c1", { tool: "command", text: "pnpm check", description: "Run the full gate" }),
+      ]),
+    ).toBe("Run the full gate");
+    expect(chatStep([user, call("c1", { tool: "command", text: "pnpm check\n--force" })])).toBe(
+      "Running pnpm check",
+    );
+    expect(chatStep([user, call("c1", { tool: "file", text: "src/ui/request-card.tsx" })])).toBe(
+      "Reading request-card.tsx",
+    );
+    expect(
+      chatStep([user, call("c1", { tool: "edit", file: "/repo/src/ui/request-card.tsx" })]),
+    ).toBe("Editing request-card.tsx");
+    expect(chatStep([user, call("c1", { tool: "search", text: "status-attention" })])).toBe(
+      'Searching for "status-attention"',
+    );
+    expect(chatStep([user, call("c1", { tool: "agent", text: "Review the diff" })])).toBe(
+      "Review the diff",
+    );
+  });
+
+  test("with several calls or none in flight, reads the task in progress, else Working", () => {
+    const plan = {
+      id: "p1",
+      kind: "plan",
+      replace: true,
+      tasks: [
+        { key: "1", text: "Run pnpm check", active: "Running pnpm check", status: "in_progress" },
+      ],
+    } as const;
+    const two = [
+      call("c1", { tool: "file", text: "a.ts" }),
+      call("c2", { tool: "file", text: "b.ts" }),
+    ];
+    expect(chatStep([user, plan, ...two])).toBe("Running pnpm check");
+    expect(chatStep([user, ...two])).toBe("Working");
+    // A call that finished, or one from an earlier turn, is not in flight.
+    expect(
+      chatStep([
+        call("c0", { tool: "file", text: "old.ts" }),
+        user,
+        call("c1", { tool: "file", text: "a.ts" }),
+        { id: "r1", kind: "tool_result", toolUseId: "t-c1", status: "done", text: "" },
+      ]),
+    ).toBe("Working");
   });
 });

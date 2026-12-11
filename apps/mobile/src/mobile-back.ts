@@ -1,68 +1,53 @@
 import { useEffect, useEffectEvent } from "react";
 import { BackHandler } from "react-native";
 
-// Mobile Android hardware back button (SIGO-202 A1): Terminal back handling cannot live inside the Terminal screen --
-// after opening a Terminal on phone, Home (Inbox / Spaces) overlays the Terminal while the Terminal stays mounted, so its handler would swallow back presses on Home.
-// Place it in the overlay-aware Home shell instead, deciding by top-most visible screen: pairing > overlay back to Terminal > Terminal back to Inbox > system.
-// Space detail and settings screens register their own back handlers; because they mount later, React Native invokes them first without duplicating checks here.
+// Mobile Android hardware back button (SIGO-615):
+// Handled by the navigation shell with priority: pairing > pop detail stack > system (exit on root tabs).
+// Child views (Settings, Project detail, screen-text reader modal) register their own back handlers after mount,
+// so React Native's LIFO BackHandler invokes them first without duplicating checks here.
 
-export type MobileBackTarget = "close-pairing" | "close-overlay" | "open-inbox" | "system";
+export type MobileBackTarget = "close-pairing" | "pop" | "system";
 
 export interface MobileBackState {
   /** Pairing confirmation screen is open. */
   pairing: boolean;
-  /** A Terminal is open; Home may overlay it, or no Terminal is open (cold launch directly to Home). */
-  hasTerminal: boolean;
-  /** Home (Inbox / Spaces) overlays the Terminal. */
-  overlay: boolean;
+  /** At least one detail screen (Bot conversation or Terminal) is pushed onto the stack. */
+  canPop: boolean;
 }
 
 /** Where a hardware back press should go; `system` leaves it unconsumed so the OS exits the app. */
-export function mobileBackTarget({
-  pairing,
-  hasTerminal,
-  overlay,
-}: MobileBackState): MobileBackTarget {
+export function mobileBackTarget({ pairing, canPop }: MobileBackState): MobileBackTarget {
   if (pairing) return "close-pairing";
-  if (!hasTerminal) return "system";
-  if (overlay) return "close-overlay";
-  return "open-inbox";
+  if (canPop) return "pop";
+  return "system";
 }
 
 /**
- * Register mobile hardware back handling. Skipped when `enabled=false` (iPad two-column layout), matching prior behavior.
- * Registered once while reading the latest overlay/Terminal state so overlay changes do not re-order it behind
- * later-mounted Space detail or settings screens, keeping their back handlers higher priority.
+ * Register mobile hardware back handling. Skipped when `enabled=false` (iPad two-column layout).
+ * Registered once while reading the latest navigation state so stack changes do not re-order it
+ * behind later-mounted Settings or Project detail screens, keeping their back handlers higher priority.
  */
 export function useMobileBack({
   enabled,
   pairing,
-  hasTerminal,
-  overlay,
+  canPop,
   onClosePairing,
-  onCloseOverlay,
-  onOpenInbox,
+  onPop,
 }: {
   enabled: boolean;
   pairing: boolean;
-  hasTerminal: boolean;
-  overlay: boolean;
+  canPop: boolean;
   onClosePairing: () => void;
-  onCloseOverlay: () => void;
-  onOpenInbox: () => void;
+  onPop: () => void;
 }): void {
   const handleBack = useEffectEvent(() => {
-    const target = mobileBackTarget({ pairing, hasTerminal, overlay });
+    const target = mobileBackTarget({ pairing, canPop });
     if (target === "close-pairing") {
       onClosePairing();
       return true;
     }
-    if (target === "close-overlay") {
-      onCloseOverlay();
-      return true;
-    }
-    if (target === "open-inbox") {
-      onOpenInbox();
+    if (target === "pop") {
+      onPop();
       return true;
     }
     return false;

@@ -18,7 +18,7 @@ body{margin:0}
 <!-- Two or more tool calls in a row fold into one 28px line (decision 0101), live and finished alike: what ran, counted by kind,
      then the call running now, or how many failed. Status sits on the icon as on a tool row (decision 0098). Open, the calls
      list underneath as ordinary tool rows -->
-<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px">
+<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
   <div style="display: flex; flex-direction: column; gap: 2px">
     <button type="button" aria-expanded="{{expandedAttr}}" style="{{s.row}}">
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.chevron}}"><path d="M6 4l4 4-4 4"></path></svg>
@@ -66,8 +66,8 @@ class Component extends DCLogic {
       return {
         isCmd: !o.spin && kind === 'cmd', isFile: !o.spin && kind === 'file', isThink: !o.spin && kind === 'think', isSpin: !!o.spin,
         label: text, summary,
-        labelStyle: 'flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg);' + (kind === 'cmd' ? ' ' + mono : ''),
-        iconStyle: 'flex: none; color: ' + (o.failed ? 'var(--danger)' : 'var(--fg-muted)') + ';'
+        labelStyle: 'flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted);' + (kind === 'cmd' ? ' ' + mono : ''),
+        iconStyle: 'flex: none; color: ' + (o.failed ? 'var(--danger)' : 'var(--fg-subtle)') + ';'
       };
     };
     const last = running
@@ -92,8 +92,8 @@ class Component extends DCLogic {
       s: {
         row: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (expanded ? 'var(--fill-hover)' : 'transparent') + '; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
         chevron: 'flex: none; color: var(--fg-subtle);' + (expanded ? ' transform: rotate(90deg);' : ''),
-        icon: 'flex: none; color: ' + (failed ? 'var(--danger)' : 'var(--fg-muted)') + ';',
-        label: 'flex: none; color: var(--fg);',
+        icon: 'flex: none; color: ' + (failed ? 'var(--danger)' : 'var(--fg-subtle)') + ';',
+        label: 'flex: none; color: var(--fg-muted);',
         // Open, the failed row below carries the danger; danger on fill-hover would miss 4.5:1 in light
         failed: 'flex: none; color: ' + (expanded ? 'var(--fg-muted)' : 'var(--danger)') + ';',
         current: 'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-subtle); ' + mono,

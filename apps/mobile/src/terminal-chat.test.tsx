@@ -2,13 +2,23 @@ import type { ConversationsClient, ConversationState } from "@sigo/conversations
 import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
+import { terminalDrafts } from "./terminal-drafts.ts";
 
 const reference = { environmentId: "env", coreId: "core", address: "t1" };
 const other = { environmentId: "env", coreId: "core", address: "t2" };
+const defaultDraftTarget = {
+  serviceOrigin: "https://chat-default.test",
+  environmentId: "env",
+  reference,
+};
+
+afterEach(() => {
+  terminalDrafts.clearAll();
+});
 
 const fake = vi.hoisted(() => ({
   state: { status: "loading" } as ConversationState,
@@ -98,6 +108,7 @@ function screen() {
     <TerminalChat
       environment={{} as EnvironmentConnection}
       reference={reference}
+      draftTarget={defaultDraftTarget}
       active
       header={null}
       onTerminal={vi.fn()}
@@ -299,6 +310,7 @@ test("offers Stop only while the agent works; when core saw no stop it says so a
     <TerminalChat
       environment={{} as EnvironmentConnection}
       reference={reference}
+      draftTarget={defaultDraftTarget}
       active
       header={null}
       onTerminal={onTerminal}
@@ -332,6 +344,7 @@ test("shows a bridge agent's settings and commands, and says why a setting did n
     <TerminalChat
       environment={{} as EnvironmentConnection}
       reference={reference}
+      draftTarget={defaultDraftTarget}
       active
       header={null}
       onTerminal={vi.fn()}
@@ -346,4 +359,100 @@ test("shows a bridge agent's settings and commands, and says why a setting did n
   expect(fake.setConfig).toHaveBeenCalledWith(reference, "mode", "plan");
   const callout = renderer.container.queryAll((node) => node.type === "Callout")[0];
   expect(callout?.props.children).toBe("The agent didn't take that setting.");
+});
+
+test("preserves Chat draft per terminal across unmount/remount, keeps Terminal view draft separate, and clears on send or access abort (SIGO-613)", async () => {
+  terminalDrafts.clearAll();
+  const controller = new AbortController();
+  const envConnection = {
+    access: {
+      scope: { origin: "https://chat-drafts.test", environmentId: "env" },
+      signal: controller.signal,
+    },
+  } as EnvironmentConnection;
+  const firstTarget = {
+    serviceOrigin: "https://chat-drafts.test",
+    environmentId: "env",
+    reference,
+  };
+  const secondTarget = {
+    serviceOrigin: "https://chat-drafts.test",
+    environmentId: "env",
+    reference: other,
+  };
+  fake.state = { status: "open", conversationId: "c1", entries: [] };
+
+  try {
+    // Terminal view holds an independent draft for the same terminal.
+    terminalDrafts.set(firstTarget, "terminal", "ls -la");
+
+    const firstMount = await render(
+      <TerminalChat
+        environment={envConnection}
+        reference={reference}
+        draftTarget={firstTarget}
+        active
+        header={null}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />,
+    );
+    expect(thread(firstMount).props.draft).toBe("");
+    act(() => thread(firstMount).props.onDraftChange("check the migration"));
+    expect(thread(firstMount).props.draft).toBe("check the migration");
+    expect(terminalDrafts.get(firstTarget, "terminal")).toBe("ls -la");
+
+    // Unmount first terminal and open a second terminal.
+    act(() => firstMount.unmount());
+    const secondMount = await render(
+      <TerminalChat
+        environment={envConnection}
+        reference={other}
+        draftTarget={secondTarget}
+        active
+        header={null}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />,
+    );
+    expect(thread(secondMount).props.draft).toBe("");
+    act(() => thread(secondMount).props.onDraftChange("other terminal draft"));
+    act(() => secondMount.unmount());
+
+    // Remount first terminal: its Chat draft is preserved intact.
+    const remounted = await render(
+      <TerminalChat
+        environment={envConnection}
+        reference={reference}
+        draftTarget={firstTarget}
+        active
+        header={null}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />,
+    );
+    expect(thread(remounted).props.draft).toBe("check the migration");
+    expect(terminalDrafts.get(firstTarget, "terminal")).toBe("ls -la");
+
+    // Confirmed send clears the Chat draft (leaving the Terminal view draft untouched).
+    fake.send.mockResolvedValueOnce("sent");
+    act(() => thread(remounted).props.onDraftChange(""));
+    await act(async () => {
+      expect(await thread(remounted).props.onSend("check the migration")).toBe(true);
+    });
+    expect(thread(remounted).props.draft).toBe("");
+    expect(terminalDrafts.get(firstTarget, "chat")).toBe("");
+    expect(terminalDrafts.get(firstTarget, "terminal")).toBe("ls -la");
+
+    // Aborting the environment access signal clears the Chat draft and blocks late writes.
+    act(() => thread(remounted).props.onDraftChange("sensitive draft"));
+    expect(thread(remounted).props.draft).toBe("sensitive draft");
+    act(() => controller.abort());
+    expect(thread(remounted).props.draft).toBe("");
+    act(() => thread(remounted).props.onDraftChange("late write after abort"));
+    expect(thread(remounted).props.draft).toBe("");
+    act(() => remounted.unmount());
+  } finally {
+    terminalDrafts.clearAll();
+  }
 });

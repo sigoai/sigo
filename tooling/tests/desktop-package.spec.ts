@@ -77,6 +77,23 @@ test("installed package discovers a local core and delivers terminal input @desk
       expect(runtime).toEqual({ arch: "x64", translated: true });
     }
     const page = await app.firstWindow({ timeout: intelUnderRosetta ? 35_000 : 15_000 });
+    const requests: { category: string; status: number | "failed" }[] = [];
+    const category = (url: string) => {
+      const path = new URL(url).pathname;
+      if (path === "/api/layout" || path.startsWith("/api/layout/")) return "layout";
+      if (path === "/api/terminals" || path.startsWith("/api/terminals/")) return "terminals";
+      if (path.startsWith("/api/")) return "other-api";
+      return undefined;
+    };
+    page.on("response", (response) => {
+      const kind = category(response.url());
+      if (kind && requests.length < 200)
+        requests.push({ category: kind, status: response.status() });
+    });
+    page.on("requestfailed", (request) => {
+      const kind = category(request.url());
+      if (kind && requests.length < 200) requests.push({ category: kind, status: "failed" });
+    });
     if (intelUnderRosetta) {
       // The first translated launch can load the shell before its Companion is ready.
       await expect
@@ -109,6 +126,16 @@ test("installed package discovers a local core and delivers terminal input @desk
       });
       await expect(terminal).toBeVisible({ timeout: intelUnderRosetta ? 90_000 : 20_000 });
     } catch (error) {
+      let corePromptVisible = false;
+      try {
+        corePromptVisible = run("read", "release-probe").toString("utf8").includes("Ready:");
+      } catch {
+        // Record a failed Core probe without exposing command output in CI artifacts.
+      }
+      await test.info().attach("connection-diagnostics", {
+        body: JSON.stringify({ corePromptVisible, requests }, null, 2),
+        contentType: "application/json",
+      });
       await test.info().attach("renderer-console", {
         body: rendererMessages.join("\n"),
         contentType: "text/plain",

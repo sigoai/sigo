@@ -12,11 +12,15 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
+import { ChatChangesRow } from "./chat-changes-row.tsx";
 import { ChatComposer, type ChatComposerOptions } from "./chat-composer.tsx";
+import { ChatPlanRow } from "./chat-plan-row.tsx";
 import { ChatSubagentGroup, chatNoticeAnchor } from "./chat-subagent-group.tsx";
+import { ChatTaskBoard } from "./chat-task-board.tsx";
 import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
 import { ChatToolGroup } from "./chat-tool-group.tsx";
 import { ChatToolRow, type ChatToolOpen, type RenderToolLines } from "./chat-tool-row.tsx";
+import { ChatWorkingLine } from "./chat-working-line.tsx";
 import { cn } from "./lib/utils.ts";
 import { AnimatePresence, m, presence } from "./motion/index.ts";
 import { RequestCard, type RequestCardProps } from "./request-card.tsx";
@@ -31,8 +35,11 @@ type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
 type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal">;
 
-/** The running strip's header detail, such as `1 m 02 s · 3.2k tokens` (decision 0093). */
+/** The working line (decisions 0093, 0117): what the agent is doing now, then elapsed time and tokens. */
 interface ChatActivity {
+  /** Such as `Editing request-card.tsx` (headless `chatStep`); `Working` when absent. */
+  step?: string | undefined;
+  /** Such as `1m 02s · 3.2k tokens`. */
   detail: string;
 }
 
@@ -44,11 +51,17 @@ interface ChatThreadProps {
   statusDetail?: string | undefined;
   /** `error` state's `Try again`; the button is hidden without it. */
   onRetry?: (() => void) | undefined;
-  /** Request card when the terminal is blocked, pinned above the composer; `requestMode` is determined by whether `options` are present. */
+  /** The request when the terminal is blocked, inside the composer (so not on a read-only thread); `options` pick its mode. */
   request?: ChatRequest | undefined;
   /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
-  /** While the agent works: the running strip above the request card and composer (decision 0093). */
+  /** While the agent works: the working line above the composer (decisions 0093, 0117). */
   activity?: ChatActivity | undefined;
+  /**
+   * The id of the plan whose task board is folded, so the fold lasts until that plan's turn ends (decision 0117). The
+   * pane keeps it so it lasts across view switches; without `onTasksFolded` the thread keeps it itself.
+   */
+  tasksFolded?: string | undefined;
+  onTasksFolded?: ((plan: string | undefined) => void) | undefined;
   /** Sends a composer message; resolving `false` (not sent) puts the text back unless something new was typed. */
   onSend?: ((text: string) => void | Promise<boolean>) | undefined;
   /** Renders `markdown` entries and compaction summaries; this library stays below the Markdown stack. */
@@ -85,6 +98,8 @@ function ChatThread({
   onRetry,
   request,
   activity,
+  tasksFolded,
+  onTasksFolded,
   onSend,
   renderMarkdown,
   renderToolLines,
@@ -100,6 +115,20 @@ function ChatThread({
 }: ChatThreadProps) {
   // Counts the user's own sends: each one brings the list back to the latest (decision 0091 only bars moving on its own).
   const [sends, setSends] = useState(0);
+  const [ownFolded, setOwnFolded] = useState<string>();
+  const foldPlan = onTasksFolded ?? setOwnFolded;
+  // Messages sent while the agent works show at once, dimmed, until its transcript records them (decision 0117).
+  const [queue, setQueue] = useState<readonly Queued[]>([]);
+  const waiting = (message: Queued) => usersAfter(entries, message.after) < message.place;
+  const queued = queue.filter(waiting).map((message): ChatEntry => ({
+    kind: "user",
+    id: `queued-${message.id}`,
+    text: message.text,
+    queued: true,
+  }));
+  // The running turn's plan leaves the stream for the board above the composer (decision 0117).
+  const last = entries.at(-1);
+  const plan = last?.kind === "plan" && last.running ? last : undefined;
   return (
     <div
       data-slot="chat-thread"
@@ -111,7 +140,7 @@ function ChatThread({
     >
       {status === "open" ? (
         <ChatMessageList
-          entries={entries}
+          entries={[...(plan ? entries.slice(0, -1) : entries), ...queued]}
           sends={sends}
           loadingOlder={loadingOlder}
           onLoadOlder={onLoadOlder}
@@ -134,29 +163,97 @@ function ChatThread({
       {status !== "unavailable" && status !== "error" && (
         // Shares the reading column with the messages (decision 0096).
         <div className="mx-auto flex w-full max-w-180 flex-col">
-          {activity && <ChatRunningStrip activity={activity} />}
-          {/* A request rises in and, once answered or settled elsewhere, leaves with the standard exit (decision 0092). */}
+          {/* The board rises in with the plan and leaves the same way when the turn ends (decision 0117). */}
           <AnimatePresence initial={false}>
-            {request && (
-              <m.div key="request" {...presence.rise} className="mx-3">
-                <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} />
+            {plan && status === "open" && (
+              <m.div key="tasks" {...presence.rise}>
+                <ChatTaskBoard
+                  // A question opening or closing resets what the user chose while it was open.
+                  key={request ? "asking" : "working"}
+                  plan={plan}
+                  folded={(onTasksFolded ? tasksFolded : ownFolded) === plan.id}
+                  onFold={(folded) => foldPlan(folded ? plan.id : undefined)}
+                  asking={request !== undefined}
+                />
               </m.div>
             )}
           </AnimatePresence>
+          {activity && (
+            <ChatWorkingLine
+              step={activity.step ?? "Working"}
+              detail={activity.detail}
+              agents={entries.flatMap((entry) =>
+                entry.kind === "subagent" && entry.agent.status === "running"
+                  ? [{ id: entry.id, agent: entry.agent }]
+                  : [],
+              )}
+            />
+          )}
           {onSend && (
             <ChatComposer
               onSend={(text) => {
                 setSends((count) => count + 1);
-                return onSend(text);
+                const sent = onSend(text);
+                if (!activity) return sent;
+                const id = sends;
+                const ahead = queue.filter(waiting);
+                setQueue([
+                  ...ahead,
+                  {
+                    id,
+                    text,
+                    after: entries.findLast((entry) => entry.kind === "user")?.id,
+                    place: ahead.length + 1,
+                  },
+                ]);
+                // A message that did not go out goes back to the field instead (ChatComposer).
+                void sent?.then((ok) => {
+                  if (!ok) setQueue((all) => all.filter((message) => message.id !== id));
+                });
+                return sent;
               }}
               onTerminal={onTerminal}
               {...composer}
+              // The request sits in the composer, and the field waits until it is answered (decision 0117).
+              question={
+                request && (
+                  <RequestCard
+                    key={request.question}
+                    {...request}
+                    onKey={onKey}
+                    onTerminal={onTerminal}
+                  />
+                )
+              }
+              refused={
+                request && !request.settled
+                  ? request.options
+                    ? "Pick an option to continue"
+                    : "Answer in the terminal to continue"
+                  : undefined
+              }
             />
           )}
         </div>
       )}
     </div>
   );
+}
+
+/**
+ * A message sent while the agent worked: it is in the transcript once `place` user messages follow `after`, the last
+ * user message when it was sent (counting from there ignores earlier pages loaded above).
+ */
+interface Queued {
+  readonly id: number;
+  readonly text: string;
+  readonly after: string | undefined;
+  readonly place: number;
+}
+
+function usersAfter(entries: readonly ChatEntry[], after: string | undefined): number {
+  const from = after === undefined ? 0 : entries.findIndex((entry) => entry.id === after) + 1;
+  return entries.slice(from).filter((entry) => entry.kind === "user").length;
 }
 
 /** How far from the bottom still counts as reading the latest entries. */
@@ -256,7 +353,7 @@ function ChatMessageList({
       >
         {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows.
             The list scrolls edge to edge; its content is one centred column, at most 720 with gutters (decision 0096). */}
-        <div className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-3.5 px-5 pt-4 pb-3.5 text-body leading-5">
+        <div className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-3.5 px-5 pt-4 pb-3.5 text-body-lg leading-5.5">
           {loadingOlder && (
             <div
               role="status"
@@ -306,7 +403,14 @@ function ChatEntryView({
         </div>
       );
     case "user":
-      return (
+      // Sent while the agent works and not in its transcript yet: dimmed, nothing to act on (decision 0117). The
+      // board's 55% opacity reads 3.7:1 (WCAG 1.4.3), so a fainter bubble and fg-muted text dim it instead.
+      return entry.queued ? (
+        <div className="max-w-[78%] self-end rounded-bubble bg-fill-faint px-3.5 py-2 text-fg-muted">
+          <span className="block text-caption">Queued</span>
+          {entry.text}
+        </div>
+      ) : (
         <div className="group flex max-w-[78%] flex-col items-end gap-1 self-end">
           <div className="rounded-bubble bg-fill-regular px-3.5 py-2">{entry.text}</div>
           <MessageActions text={entry.text} time={entry.time} onCopy={onCopy} side="end" />
@@ -354,7 +458,7 @@ function ChatEntryView({
     case "notice":
       return <NoticeRow entry={entry} />;
     case "subagent":
-      return <ChatSubagentGroup agent={entry.agent} />;
+      return <ChatSubagentGroup id={entry.id} agent={entry.agent} />;
     case "command":
       return <CommandRow entry={entry} />;
     case "tools":
@@ -373,6 +477,10 @@ function ChatEntryView({
           ))}
         </div>
       );
+    case "plan":
+      return <ChatPlanRow entry={entry} />;
+    case "changes":
+      return <ChatChangesRow entry={entry} onOpenFile={onOpenFile} />;
     case "checklist":
       return (
         <div className="flex flex-col gap-1.5">
@@ -574,29 +682,6 @@ function CompactionBoundary({
         </section>
       )}
     </div>
-  );
-}
-
-/** Composer (decision 0032): Enter sends, Shift+Enter inserts a newline; Enter during IME composition only commits candidates without sending. */
-/** Header of the running strip: `Working`, then elapsed time and tokens, ticking (decision 0093). */
-function ChatRunningStrip({ activity }: { activity: ChatActivity }) {
-  return (
-    <section
-      aria-label="Running"
-      className="mx-3 mb-0.5 rounded-card bg-fill-faint px-1 py-0.5 text-label leading-4 shadow-[inset_0_0_0_0.5px_var(--line-hair)]"
-    >
-      <div className="flex h-7 items-center gap-2 px-2">
-        <span
-          aria-hidden="true"
-          className={cn(
-            "mx-0.75 size-1.5 flex-none rounded-capsule bg-current",
-            statusTone("active"),
-          )}
-        />
-        <span className="flex-none font-medium text-fg">Working</span>
-        <span className="min-w-0 truncate text-fg-subtle tabular-nums">{activity.detail}</span>
-      </div>
-    </section>
   );
 }
 

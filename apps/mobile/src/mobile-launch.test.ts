@@ -4,39 +4,75 @@ import { resolveMobileLaunch } from "./mobile-launch.ts";
 import { terminalLink } from "./terminal-link.ts";
 
 const service = new URL("https://sigo.example");
-const reference = { environmentId: "computer", coreId: "core", address: "stored" };
-const stored = terminalLink(service, "computer", reference);
-const incoming = terminalLink(service, "computer", { ...reference, address: "incoming" });
+const reference = { environmentId: "computer", coreId: "core", address: "incoming" };
+const incoming = terminalLink(service, "computer", reference);
+const PAIR_TOKEN = "A".repeat(43);
+const PAIR_ENVIRONMENT = "3f1c9a2e-6b7d-4e5f-8a9b-0c1d2e3f4a5b";
+const pairLink = `sigo://add?${new URLSearchParams({
+  s: "https://sigo.example",
+  e: PAIR_ENVIRONMENT,
+  k: PAIR_TOKEN,
+  t: PAIR_TOKEN,
+  l: PAIR_TOKEN,
+  a: "alex-chen",
+  p: "github",
+  c: "MacBook Pro",
+  n: "3",
+}).toString()}`;
 
-it("restores the terminal in the launch snapshot when there is no incoming navigation", () => {
-  expect(resolveMobileLaunch(null, false, service, stored.href)).toEqual({
-    destination: { kind: "terminal", link: stored },
+it("leaves destination empty on ordinary cold start and push notification launches", () => {
+  expect(resolveMobileLaunch(null, false, service)).toEqual({
+    destination: undefined,
     fromLink: false,
   });
-  expect(
-    resolveMobileLaunch(null, false, new URL("https://other.example"), stored.href).destination,
-  ).toBeUndefined();
+  expect(resolveMobileLaunch(null, false, undefined)).toEqual({
+    destination: undefined,
+    fromLink: false,
+  });
+  expect(resolveMobileLaunch(incoming.href, true, service)).toEqual({
+    destination: undefined,
+    fromLink: false,
+  });
+  expect(resolveMobileLaunch(null, true, service)).toEqual({
+    destination: undefined,
+    fromLink: false,
+  });
 });
 
-it("gives incoming links precedence and retains the restored terminal beneath a push response", () => {
-  expect(resolveMobileLaunch(incoming.href, false, service, stored.href)).toEqual({
+it("resolves incoming terminal, Inbox, and pairing deep links", () => {
+  expect(resolveMobileLaunch(incoming.href, false, service)).toEqual({
     destination: { kind: "terminal", link: incoming },
     fromLink: true,
   });
-  expect(resolveMobileLaunch("sigo://inbox", false, service, stored.href)).toEqual({
+  expect(resolveMobileLaunch(incoming.href, false, new URL("https://other.example"))).toEqual({
+    destination: undefined,
+    fromLink: true,
+  });
+  expect(resolveMobileLaunch("sigo://inbox", false, service)).toEqual({
     destination: { kind: "inbox" },
     fromLink: true,
   });
-  expect(resolveMobileLaunch(incoming.href, true, service, stored.href)).toEqual({
-    destination: { kind: "terminal", link: stored },
-    fromLink: false,
+  expect(resolveMobileLaunch(pairLink, false, service)).toEqual({
+    destination: {
+      kind: "pair",
+      code: {
+        service: "https://sigo.example",
+        environmentId: PAIR_ENVIRONMENT,
+        fingerprint: PAIR_TOKEN,
+        ticket: PAIR_TOKEN,
+        login: PAIR_TOKEN,
+        account: "alex-chen",
+        provider: "github",
+        computer: "MacBook Pro",
+        computers: 3,
+      },
+    },
+    fromLink: true,
   });
 });
 
 it("resolves universal and custom-scheme Workspace join links", () => {
-  expect(
-    resolveMobileLaunch("https://sigo.sh/join/inv_token_1", false, service, stored.href),
-  ).toEqual({
+  expect(resolveMobileLaunch("https://sigo.sh/join/inv_token_1", false, service)).toEqual({
     destination: { kind: "workspace_join", token: "inv_token_1", source: "invitation" },
     fromLink: true,
   });
@@ -45,7 +81,6 @@ it("resolves universal and custom-scheme Workspace join links", () => {
       "sigo://join/lnk_reusable_9?service=https%3A%2F%2Fsigo.example",
       false,
       service,
-      stored.href,
     ),
   ).toEqual({
     destination: {

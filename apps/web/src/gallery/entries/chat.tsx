@@ -1,14 +1,19 @@
 import { toChatEntries } from "@sigo/conversations/headless";
+import type * as React from "react";
 
 import { HighlightedToolLines } from "../../features/conversations/chat-tool-lines.tsx";
 import { MarkdownContent } from "../../features/files/markdown-preview.tsx";
 import {
+  ChatComposer,
   ChatThread,
+  ChatTaskBoard,
   ChatToolGroup,
+  ChatWorkingLine,
   ChatToolLines,
   ChatToolRow,
   MessageComposer,
   RequestCard,
+  type ChatEntry,
   type ChatTool,
 } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
@@ -63,11 +68,14 @@ function ChatThreadGallery() {
           />
         </div>
       </GalleryState>
-      <GalleryState title="Agent working: running strip above the composer" code="activity=agents">
+      <GalleryState
+        title="Agent working: the working line above the composer"
+        code="activity=collapsed"
+      >
         <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
           <ChatThread
             entries={GALLERY_CHAT_ENTRIES}
-            activity={{ detail: "1 m 02 s · 3.2k tokens" }}
+            activity={{ step: "Editing request-card.tsx", detail: "1m 02s · 3.2k tokens" }}
             composer={GALLERY_CHAT_COMPOSER}
             onSend={noop}
             onKey={noop}
@@ -229,6 +237,144 @@ function ChatThreadStatesGallery() {
   );
 }
 
+// ChatThread board `plan` states (decision 0117), with the board's four tasks: `done` of them finished, the next one in
+// progress while the turn runs.
+const PLAN_TASKS = [
+  "Merge SIGO-19 to SIGO-22 into the integration branch",
+  "Run the Standards and Spec reviews",
+  "Run pnpm check",
+  "Tick SIGO-13 acceptance in the issue tracker",
+];
+
+function galleryPlan(done: number, running: boolean): ChatEntry {
+  const tasks = PLAN_TASKS.map((text, index) => ({
+    key: String(index + 1),
+    text,
+    status:
+      index < done
+        ? ("completed" as const)
+        : index === done && running
+          ? ("in_progress" as const)
+          : ("pending" as const),
+  }));
+  return {
+    kind: "plan",
+    id: "plan",
+    label: running
+      ? `Tasks ${done}/${tasks.length}`
+      : done === tasks.length
+        ? `Completed ${done} tasks`
+        : `Completed ${done} of ${tasks.length} tasks`,
+    ...(running && { running: true, current: PLAN_TASKS[done] }),
+    tasks,
+  };
+}
+
+/** Sent while the agent works, before its transcript records it (decision 0117). */
+const QUEUED: ChatEntry = {
+  kind: "user",
+  id: "queued",
+  text: "Also add a CHANGELOG entry when you're done.",
+  queued: true,
+};
+
+/** What the board's finished turn changed (decision 0117). */
+const CHANGES: ChatEntry = {
+  kind: "changes",
+  id: "changes",
+  files: [
+    { path: "apps/web/src/ui/request-card.tsx", added: 14, removed: 3 },
+    { path: "docs/design/manifest.json", added: 4, removed: 1 },
+  ],
+  added: 18,
+  removed: 4,
+};
+
+const PLAN_STATES = [
+  {
+    plan: "open",
+    entries: [...GALLERY_CHAT_ENTRIES, QUEUED, galleryPlan(1, true)],
+    request: undefined,
+  },
+  {
+    plan: "folded",
+    entries: [...GALLERY_CHAT_ENTRIES, galleryPlan(3, true)],
+    request: { ...GALLERY_REQUEST, options: GALLERY_REQUEST_OPTIONS },
+  },
+  {
+    plan: "done",
+    // The plan row sits before the turn's answer, the changes after it.
+    entries: [
+      ...GALLERY_CHAT_ENTRIES.slice(0, -1),
+      galleryPlan(4, false),
+      ...GALLERY_CHAT_ENTRIES.slice(-1),
+      CHANGES,
+    ],
+    request: undefined,
+  },
+] as const;
+
+const WORKING_AGENTS = [
+  {
+    id: "explore",
+    agent: {
+      type: "Explore",
+      task: "Find every record kind Claude Code writes to transcripts",
+      meta: "2m 14s · 18.4k tokens · 9 tools",
+      status: "running",
+      tools: [],
+    },
+  },
+  {
+    id: "review",
+    agent: {
+      type: "Review",
+      task: "Check ChatThread against its board",
+      meta: "48s · 6.1k tokens · 4 tools",
+      status: "running",
+      tools: [],
+    },
+  },
+] as const;
+
+// ChatThread board `activity` (decisions 0093, 0117): the working line alone, then with its subagent rows open.
+function ChatWorkingLineGallery() {
+  return (["collapsed", "agents"] as const).map((activity) => (
+    <GalleryState key={activity} title="Working line" code={`activity=${activity}`}>
+      <div className="w-160 bg-surface-card py-3">
+        <ChatWorkingLine
+          step="Running the Standards and Spec reviews"
+          detail="1m 02s"
+          agents={WORKING_AGENTS}
+          defaultOpen={activity === "agents"}
+        />
+      </div>
+    </GalleryState>
+  ));
+}
+
+function ChatTaskBoardGallery() {
+  return PLAN_STATES.map(({ plan, entries, request }) => (
+    <GalleryState key={plan} title="Task board" code={`plan=${plan}`}>
+      <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
+        <ChatThread
+          entries={entries}
+          request={request}
+          activity={
+            plan === "open"
+              ? { step: "Running the reviews", detail: "1m 02s · 3.2k tokens" }
+              : undefined
+          }
+          composer={GALLERY_CHAT_COMPOSER}
+          onSend={noop}
+          onKey={noop}
+          onTerminal={noop}
+        />
+      </div>
+    </GalleryState>
+  ));
+}
+
 // Decision 0091 states, with the board's unavailable reason.
 const CHAT_STATUSES = [
   { status: "loading", detail: undefined },
@@ -269,19 +415,30 @@ function ChatBlocksGallery() {
   ));
 }
 
+/** The request as it shows: inside the composer, above its text field (decision 0117). */
+function InComposer({ refused, children }: { refused?: string; children: React.ReactNode }) {
+  return (
+    <div className="w-140 bg-surface-card">
+      <ChatComposer onSend={noop} question={children} refused={refused} />
+    </div>
+  );
+}
+
 function RequestCardGallery() {
   return (
     <>
       {REQUEST_MODES.map(({ mode, options }) => (
         <GalleryState key={mode} title="Desk request card" code={`requestMode=${mode}`}>
-          <div className="w-140 bg-surface-card p-3">
+          <InComposer
+            refused={options ? "Pick an option to continue" : "Answer in the terminal to continue"}
+          >
             <RequestCard {...GALLERY_REQUEST} options={options} onKey={noop} onTerminal={noop} />
-          </div>
+          </InComposer>
         </GalleryState>
       ))}
-      {/* Decision 0092: answered elsewhere, the card turns neutral and shows who answered and what, then leaves. */}
+      {/* Decision 0092: answered elsewhere, the request shows who answered and what, then leaves. */}
       <GalleryState title="Answered on another device" code="requestMode=options settled">
-        <div className="w-140 bg-surface-card p-3">
+        <InComposer>
           <RequestCard
             {...GALLERY_REQUEST}
             options={GALLERY_REQUEST_OPTIONS}
@@ -289,28 +446,27 @@ function RequestCardGallery() {
             onKey={noop}
             onTerminal={noop}
           />
-        </div>
+        </InComposer>
       </GalleryState>
       <GalleryState title="Answered in the terminal" code="settled device=null">
-        <div className="w-140 bg-surface-card p-3">
+        <InComposer>
           <RequestCard
             {...GALLERY_REQUEST}
             settled={{ device: null }}
             onKey={noop}
             onTerminal={noop}
           />
-        </div>
+        </InComposer>
       </GalleryState>
-      <GalleryState title="Only request waiting, just started" code="others=0">
-        <div className="w-140 bg-surface-card p-3">
+      <GalleryState title="Waiting, just started" code="waitedSince=now">
+        <InComposer refused="Answer in the terminal to continue">
           <RequestCard
             {...GALLERY_REQUEST}
             waitedSince={GALLERY_REQUEST.now}
-            others={0}
             onKey={noop}
             onTerminal={noop}
           />
-        </div>
+        </InComposer>
       </GalleryState>
     </>
   );
@@ -358,6 +514,8 @@ export const chatEntries = {
   "chat-blocks": { covers: [ChatThread], render: ChatBlocksGallery },
   "chat-tool-row": { covers: [ChatToolRow, ChatToolLines], render: ChatToolRowGallery },
   "chat-tool-group": { covers: [ChatToolGroup], render: ChatToolGroupGallery },
+  "chat-task-board": { covers: [ChatTaskBoard], render: ChatTaskBoardGallery },
+  "chat-working-line": { covers: [ChatWorkingLine], render: ChatWorkingLineGallery },
   "message-composer": { covers: [MessageComposer], render: MessageComposerGallery },
-  "request-card": { covers: [RequestCard], render: RequestCardGallery },
+  "request-card": { covers: [RequestCard, ChatComposer], render: RequestCardGallery },
 } satisfies GalleryGroup;

@@ -16,14 +16,14 @@ body{margin:0}
 </style>
 </helmet>
 <!-- Blocks that appear in the Chat stream besides plain prose and tool rows (decisions 0029, 0089). Same column as ChatThread: 13 / 20 body, 14px between blocks -->
-<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px">
+<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
 
   <!-- Markdown: compressed headings, lists, code block with language and Copy, table, quote, links -->
   <sc-if value="{{isMarkdown}}" hint-placeholder-val="{{ true }}">
     <div style="{{s.bubble}}">Why do tool rows lose their status after I press esc?</div>
     <article style="display: flex; flex-direction: column; gap: 10px">
       <p style="margin: 0">Found it. The transcript adapter drops <code style="{{s.code}}">tool_result</code> blocks that arrive after an interrupt, so the row never gets a status. The mapping rules are in <a href="#" style="{{s.link}}">ADR-0012</a>.</p>
-      <h2 style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 600">What changed</h2>
+      <h2 style="margin: 4px 0 0; font-size: 15px; line-height: 22px; font-weight: 600">What changed</h2>
       <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px">
         <li>A turn that ends without a result marks its tools <code style="{{s.code}}">interrupted</code></li>
         <li><code style="{{s.code}}">is_error</code> results map to <code style="{{s.code}}">failed</code></li>
@@ -102,11 +102,11 @@ body{margin:0}
     <div style="display: flex; flex-direction: column; gap: 2px">
       <div role="note" style="{{s.notice}}">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--danger)"><path d="M8 2l6.5 11.5h-13z"></path><path d="M8 6.5v3M8 11.6v.1"></path></svg>
-        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: var(--fg)">API error · Overloaded</span> · Retrying in 8 s, attempt 2 of 10</span><span>12:45</span>
+        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: var(--fg-muted)">API error · Overloaded</span> · Retrying in 8s, attempt 2 of 10</span><span>12:45</span>
       </div>
       <div role="note" style="{{s.notice}}">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M10.5 2.5l-5 11"></path></svg>
-        <span style="flex: 1"><span style="font-family: var(--font-mono); color: var(--fg)">/model</span> · Set model to Opus 5.5</span><span>12:46</span>
+        <span style="flex: 1"><span style="font-family: var(--font-mono); color: var(--fg-muted)">/model</span> · Set model to Opus 5.5</span><span>12:46</span>
       </div>
     </div>
   </sc-if>
@@ -119,9 +119,9 @@ body{margin:0}
         <button type="button" aria-expanded="false" style="{{s.groupHead}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg); font-weight: 500">Explore</span>
+          <span style="flex: none; color: var(--fg-muted); font-weight: 500">Explore</span>
           <span style="{{s.ellipsis}}">Find every record kind Claude Code writes to transcripts</span>
-          <span style="flex: none; color: var(--fg-subtle)">4 tools · 31 s</span>
+          <span style="flex: none; color: var(--fg-subtle)">4 tools · 31s</span>
           <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
         </button>
         <p style="margin: 0; padding: 0 10px 6px 47px; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Search <span style="font-family: var(--font-mono)">"type":</span> in ~/.claude/projects</p>
@@ -130,17 +130,15 @@ body{margin:0}
         <button type="button" aria-expanded="true" style="{{s.groupHead}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg); font-weight: 500">Review</span>
+          <span style="flex: none; color: var(--fg-muted); font-weight: 500">Review</span>
           <span style="{{s.ellipsis}}">Check ChatThread against its board</span>
-          <span style="flex: none; color: var(--fg-subtle)">6 tools · 1 m 12 s</span>
-          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+          <span style="flex: none; color: var(--fg-subtle)">6 tools · 1m 12s</span>
         </button>
         <div style="margin: 0 10px 0 26px; padding-left: 8px; box-shadow: inset 1px 0 0 var(--line-hair); display: flex; flex-direction: column">
           <sc-for list="{{nested}}" as="n" hint-placeholder-count="3">
             <div style="height: 24px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted)">
               <span style="{{n.labelStyle}}">{{n.label}}</span>
               <span style="{{s.ellipsis}}">{{n.summary}}</span>
-              <span aria-hidden="true" style="width: 5px; height: 5px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
             </div>
           </sc-for>
           <button type="button" style="height: 24px; align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 11px; font-weight: 500">3 more tools</button>
@@ -160,7 +158,7 @@ body{margin:0}
         <button type="button" aria-expanded="false" style="{{s.groupHead}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg); font-weight: 500">Explore</span>
+          <span style="flex: none; color: var(--fg-muted); font-weight: 500">Explore</span>
           <span style="{{s.ellipsis}}">Find every record kind Claude Code writes to transcripts</span>
           <span style="flex: none; color: var(--fg-subtle)">Background · 9 tools · 2 m</span>
           <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
@@ -171,10 +169,9 @@ body{margin:0}
         <button type="button" aria-expanded="false" style="{{s.groupHead}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg); font-weight: 500">Review</span>
+          <span style="flex: none; color: var(--fg-muted); font-weight: 500">Review</span>
           <span style="{{s.ellipsis}}">Check ChatThread against its board</span>
-          <span style="flex: none; color: var(--fg-subtle)">Background · 6 tools · 1 m 12 s</span>
-          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+          <span style="flex: none; color: var(--fg-subtle)">Background · 6 tools · 1m 12s</span>
         </button>
         <p style="{{s.groupLine}}">Finished at 12:48 · <a href="#review-result" style="color: var(--accent); text-decoration: none">Result below</a></p>
       </section>
@@ -183,14 +180,14 @@ body{margin:0}
     <button type="button" aria-expanded="false" style="{{s.row}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M10.5 2.5l3 3L6 13H3v-3z"></path><path d="M9 4l3 3"></path></svg>
-          <span style="flex: none; color: var(--fg)">Edit</span>
+          <span style="flex: none; color: var(--fg-muted)">Edit</span>
           <span style="{{s.ellipsis}}">apps/web/src/ui/chat-thread.tsx</span>
-          <span style="flex: none; display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span><span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+          <span style="flex: none; display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span>
         </button>
     <section id="review-result" aria-label="Review finished" style="display: flex; flex-direction: column; gap: 2px">
       <div role="note" style="{{s.notice}}">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--status-done)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><path d="M5.5 8.2l1.8 1.8 3.2-3.6"></path></svg>
-        <span style="flex: 1; min-width: 0"><span style="color: var(--fg)">Review finished</span> · in the background, 1 m 12 s</span><span>12:48</span>
+        <span style="flex: 1; min-width: 0"><span style="color: var(--fg-muted)">Review finished</span> · in the background, 1m 12s</span><span>12:48</span>
       </div>
       <p style="{{s.resultPreview}}">Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.</p>
     </section>
@@ -228,10 +225,9 @@ body{margin:0}
         <button type="button" aria-expanded="false" style="{{s.groupHead}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg); font-weight: 500">explorer</span>
+          <span style="flex: none; color: var(--fg-muted); font-weight: 500">explorer</span>
           <span style="{{s.ellipsis}}">Map how rollouts record subagents</span>
-          <span style="flex: none; color: var(--fg-subtle)">14 tools · 41 s</span>
-          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+          <span style="flex: none; color: var(--fg-subtle)">14 tools · 41s</span>
         </button>
         <p style="{{s.groupLine}}">Replied to the main agent · 12:31</p>
       </section>
@@ -239,9 +235,9 @@ body{margin:0}
         <button type="button" aria-expanded="false" style="{{s.groupHead}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg); font-weight: 500">worker</span>
+          <span style="flex: none; color: var(--fg-muted); font-weight: 500">worker</span>
           <span style="{{s.ellipsis}}">Draft the Codex subagent adapter</span>
-          <span style="flex: none; color: var(--fg-subtle)">6 tools · 1 m 05 s</span>
+          <span style="flex: none; color: var(--fg-subtle)">6 tools · 1m 05s</span>
           <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
         </button>
         <p style="{{s.groupLine}}">exec <span style="font-family: var(--font-mono)">pnpm vitest run codex-rollout</span></p>
@@ -251,23 +247,22 @@ body{margin:0}
         <button type="button" aria-expanded="false" style="{{s.row}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M14 2L7 9M14 2l-4.5 12-2.5-5-5-2.5z"></path></svg>
-          <span style="flex: none; color: var(--fg)">Sent to worker</span>
+          <span style="flex: none; color: var(--fg-muted)">Sent to worker</span>
           <span style="{{s.ellipsis}}">Find child rollouts by parent_thread_id; never match by time</span>
           
         </button>
         <button type="button" aria-expanded="true" style="{{s.row}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5c0 3 5 3 5 5.5s-5 2.5-5 5.5M10.5 2.5c0 3-5 3-5 5.5s5 2.5 5 5.5"></path></svg>
-          <span style="flex: none; color: var(--fg)">explorer replied</span>
-          <span style="{{s.ellipsis}}">after 41 s</span>
-          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
+          <span style="flex: none; color: var(--fg-muted)">explorer replied</span>
+          <span style="{{s.ellipsis}}">after 41s</span>
         </button>
       <p style="{{s.reply}}">Child rollouts start with a thread_spawn record: parent thread, depth, role and nickname. The parent logs spawn, send and wait calls, so every row can name its agent.</p>
         <button type="button" aria-expanded="false" style="{{s.row}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5c0 3 5 3 5 5.5s-5 2.5-5 5.5M10.5 2.5c0 3-5 3-5 5.5s5 2.5 5 5.5"></path></svg>
-          <span style="flex: none; color: var(--fg)">Stopped waiting for worker</span>
-          <span style="{{s.ellipsis}}">after 30 s</span>
+          <span style="flex: none; color: var(--fg-muted)">Stopped waiting for worker</span>
+          <span style="{{s.ellipsis}}">after 30s</span>
           <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 1.5px var(--status-idle)"></span>
         </button>
     </div>
@@ -275,8 +270,8 @@ body{margin:0}
     <button type="button" aria-expanded="false" style="{{s.row}}">
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5c0 3 5 3 5 5.5s-5 2.5-5 5.5M10.5 2.5c0 3-5 3-5 5.5s5 2.5 5 5.5"></path></svg>
-          <span style="flex: none; color: var(--fg)">Waiting for worker</span>
-          <span style="{{s.ellipsis}}">12 s</span>
+          <span style="flex: none; color: var(--fg-muted)">Waiting for worker</span>
+          <span style="{{s.ellipsis}}">12s</span>
           <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
         </button>
   </sc-if>
@@ -302,9 +297,9 @@ class Component extends DCLogic {
         { label: 'Pasted image 2 of 2, light theme', w1: 110, w2: 58 }
       ],
       nested: [
-        { label: 'Read', summary: 'apps/web/src/ui/chat-thread.tsx · 212 lines', labelStyle: 'flex: none; color: var(--fg);' },
-        { label: 'Read', summary: 'docs/design/ChatThread.dc.html · 102 lines', labelStyle: 'flex: none; color: var(--fg);' },
-        { label: 'rg -n requestMode apps/web', summary: '9 matches', labelStyle: 'flex: none; color: var(--fg); font-family: var(--font-mono);' }
+        { label: 'Read', summary: 'apps/web/src/ui/chat-thread.tsx · 212 lines', labelStyle: 'flex: none; color: var(--fg-muted);' },
+        { label: 'Read', summary: 'docs/design/ChatThread.dc.html · 102 lines', labelStyle: 'flex: none; color: var(--fg-muted);' },
+        { label: 'rg -n requestMode apps/web', summary: '9 matches', labelStyle: 'flex: none; color: var(--fg-muted); font-family: var(--font-mono);' }
       ],
       s: {
         actions: 'display: flex; align-items: center; gap: 2px; font-size: 11px; line-height: 16px; color: var(--fg-subtle);',

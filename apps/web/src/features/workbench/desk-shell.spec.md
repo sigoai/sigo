@@ -24,7 +24,6 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 ## States
 
 - `focus`: claude / zsh / dev
-- `paneLayout`: split / single (decision 0085: a single-pane tab drops the card title row; meta, Terminal | Chat and Pane menu move to the right of the tab bar)
 - `claudeView`: terminal / chat / changes
 - `requestMode`: options / terminal
 - `platform`: desktop / web
@@ -50,7 +49,6 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 | Board              | Code                                 | Notes                                                                                                                     |
 | ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
 | `focus`            | `CoreWorkbenchArea` internal state   | Focused pane is local view state rather than an external prop                                                             |
-| `paneLayout`       | —                                    | Derived from the tab's pane count; not implemented yet (decision 0085)                                                    |
 | `claudeView`       | —                                    | Chat view is not yet implemented in code (SIGO-142)                                                                       |
 | `requestMode`      | —                                    | Same as above                                                                                                             |
 | `platform`         | `desktopWorkbench` (module constant) | Detected from runtime environment rather than passed as a prop                                                            |

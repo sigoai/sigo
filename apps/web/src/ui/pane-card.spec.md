@@ -26,7 +26,6 @@ No platform variants: Desktop and Web share one card (only Web displays the offl
 - `focused`: true / false
 - `view`: terminal / chat / summary / changes (changes: read-only diff view per decision 0038; summary: card below 60 cols or 8 rows or `⌘−` overview per decision 0035)
 - `chatAvailable`: true / false
-- `head`: true / false (decision 0085: false when the card is the only pane in its tab)
 - `requestMode`: options / terminal
 - `agent`: claude / codex / agy / shell (leading bare brand SVG; other known agents resolve from the `herdr-app` catalog, unknown reported agents show the generic Agent mark, plain terminals show the Shell mark)
 - `drag`: none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter (pane drag-to-rearrange, decision 0082; implemented in SIGO-433/SIGO-439)
@@ -37,7 +36,6 @@ No platform variants: Desktop and Web share one card (only Web displays the offl
 
 | Board           | Code                                                                       | Notes                                                                                                                                                                                                          |
 | --------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `head`          | —                                                                          | Not implemented yet (decision 0085)                                                                                                                                                                            |
 | `focused`       | `focused`                                                                  | Same name                                                                                                                                                                                                      |
 | `title`         | `title`                                                                    | Same name (string)                                                                                                                                                                                             |
 | `status`        | `status`                                                                   | Same name; code adds `done` for Inbox `Done` group, mapping finished terminals to `exited`                                                                                                                     |

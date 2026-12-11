@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:6d485ff483d04334`
+- Source hash: `sha256:009524f1fd80cbb3`
 - Page title: Component · Chat composer
 - Group: Shared components
 - Preview size: 640 × 300
@@ -74,19 +74,19 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
 - if `{{isIdle}}`
   - label
-    - “Message claude”
-    - textarea placeholder=“Message claude; sending takes control”
+    - “Message Claude Code”
+    - textarea placeholder=“Message Claude Code”
 - if `{{isTyping}}`
-  - div role=“textbox” aria-label=“Message claude”
+  - div role=“textbox” aria-label=“Message Claude Code”
     - “Keep the failed dot in danger.”
     - “Interrupted rows use the hollow idle ring, and both say why at the end of the summary.”
     - “Then run pnpm check and tell me what still fails.”
 - if `{{isMention}}`
-  - div role=“combobox” aria-label=“Message claude” aria-expanded=“true”
+  - div role=“combobox” aria-label=“Message Claude Code” aria-expanded=“true”
     - “Compare”
     - “@chat-”
 - if `{{isImage}}`
-  - div role=“textbox” aria-label=“Message claude”
+  - div role=“textbox” aria-label=“Message Claude Code”
     - “Fix the clipping in”
     - svg
     - “chat-thread.tsx”
@@ -108,8 +108,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pasted image 1, uploading”
 - “Pasted image 2”
 - “Remove image 2”
-- “Message claude”
-- “Message claude; sending takes control”
+- “Message Claude Code”
 - “Keep the failed dot in danger.”
 - “Interrupted rows use the hollow idle ring, and both say why at the end of the summary.”
 - “Then run pnpm check and tell me what still fails.”

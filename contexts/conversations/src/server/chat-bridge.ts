@@ -13,6 +13,7 @@ import { PERMISSION_KEYS, type ConversationEntry } from "../contract/entry.ts";
 import type { ConversationCommand, ConversationConfigOption } from "../contract/protocol.ts";
 import { AcpError, startAcpAgent } from "./acp-connection.ts";
 import { parseAcpCommands, parseAcpConfigOptions } from "./acp-controls.ts";
+import { acpPlanTasks } from "./acp-plan.ts";
 import {
   mergeToolCall,
   parseToolCall,
@@ -241,6 +242,9 @@ export async function runChatBridge(options: {
       ) {
         const call = parseToolCall(update);
         if (call) noteCall(call);
+      } else if (update.sessionUpdate === "plan") {
+        const tasks = acpPlanTasks(update);
+        if (tasks) add({ id: `plan-${++counter}`, kind: "plan", replace: true, tasks, ...stamp() });
       } else if (update.sessionUpdate === "config_option_update") {
         applyConfig(update.configOptions);
       } else if (update.sessionUpdate === "available_commands_update") {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { NOTICE_RESULT_MAX_CHARS, type ConversationEntry } from "../contract/entry.ts";
+import { CLAUDE_PLAN_TOOLS, claudePlanEntry, claudeTodoPlan } from "./claude-plan.ts";
 import { toolCallEntry, toolResultEntry } from "./claude-tools.ts";
 
 export interface TranscriptDropCounts {
@@ -311,6 +312,9 @@ function blockEntry(
     return { id, kind: "thinking", text: block.thinking ?? "", ...(at && { at }) };
   }
   if (role === "assistant" && block.type === "tool_use" && block.id && block.name) {
+    // The plan shows on the task board, not as tool rows (decision 0117).
+    if (block.name === "TodoWrite") return claudeTodoPlan(id, block.input ?? {}, at);
+    if (CLAUDE_PLAN_TOOLS.has(block.name)) return undefined;
     return toolCallEntry(
       id,
       { id: block.id, name: block.name, input: block.input ?? {} },
@@ -319,6 +323,8 @@ function blockEntry(
   }
   if (role === "user" && block.type === "tool_result" && block.tool_use_id) {
     const content = textOf(block.content);
+    const plan = claudePlanEntry(id, content, toolUseResult, at);
+    if (plan) return plan;
     return toolResultEntry(
       id,
       { toolUseId: block.tool_use_id, content, isError: block.is_error === true },

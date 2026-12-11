@@ -6,8 +6,7 @@ import { deleteItemAsync, setItemAsync } from "expo-secure-store";
 import { expect, it, vi } from "vitest";
 
 import { inboxSnapshotStorageKey } from "../storage/inbox-snapshot-cache.ts";
-import { lastTerminalStore } from "../storage/preferences-storage.ts";
-import { terminalLink } from "../terminal-link.ts";
+import { botDrafts, terminalDrafts } from "../terminal-drafts.ts";
 import {
   authorizeMobileEnvironment,
   authorizeMobileService,
@@ -100,29 +99,26 @@ it("clears protected memory and retries SQLite erasure before the closed Compute
   const cache = createTestQueryClient();
   const unbind = bindMobileAccessQueries(cache);
   const key = queryKeys.environment(remoteEnvironmentKey(target), "bots", "detail");
-  const link = terminalLink(new URL(target.origin), target.environmentId, {
-    environmentId: target.environmentId,
-    coreId: "c",
-    address: "t",
-  });
-  lastTerminalStore.setState(link.href);
+  const inboxCache = createMobileInboxSnapshotCache(target.origin);
+  await inboxCache.save(target.environmentId, sampleInbox(target.environmentId, "Protected task"));
+  const cacheKey = inboxSnapshotStorageKey(target);
   cache.setQueryData(key, "Protected conversation");
-  errors.remove = "sigo.last-terminal-link";
+  errors.remove = cacheKey;
 
   try {
     await clearMobileEnvironment(lease);
     expect(lease.signal.aborted).toBe(true);
-    expect(lastTerminalStore.getState()).toBeNull();
+    expect(inboxCache.load(target.environmentId)).toBeUndefined();
     expect(cache.getQueryData(key)).toBeUndefined();
     expect(resetBots).toHaveBeenCalledWith(cache, remoteEnvironmentKey(target));
-    await expect(authorizeMobileEnvironment(target)).rejects.toThrow("sigo.last-terminal-link");
+    await expect(authorizeMobileEnvironment(target)).rejects.toThrow("SQLite unavailable");
     expect(mobileAccess.lease(target).signal.aborted).toBe(true);
-    expect(sqlite.get("sigo.last-terminal-link")).toBe(link.href);
+    expect(sqlite.has(cacheKey)).toBe(true);
 
     errors.remove = "";
     await authorizeMobileEnvironment(target);
     expect(mobileAccess.lease(target).signal.aborted).toBe(false);
-    expect(sqlite.has("sigo.last-terminal-link")).toBe(false);
+    expect(sqlite.has(cacheKey)).toBe(false);
   } finally {
     errors.remove = "";
     unbind();
@@ -335,5 +331,113 @@ it("keeps the access fence closed when offline Inbox cache deletion throws until
     expect(sqlite.has(siblingKey)).toBe(false);
   } finally {
     errors.remove = "";
+  }
+});
+
+it("synchronously clears in-memory terminal, chat, and bot drafts on Environment revocation and Service sign-out without writing plaintext to SQLite or SecureStore (SIGO-613)", async () => {
+  terminalDrafts.clearAll();
+  botDrafts.clearAll();
+  const originA = "https://drafts-a.test";
+  const originB = "https://drafts-b.test";
+  const victim = { origin: originA, environmentId: "vps-revoked" };
+  const sibling = { origin: originA, environmentId: "mac-trusted" };
+  const otherService = { origin: originB, environmentId: "vps-revoked" };
+  const victimTarget = {
+    serviceOrigin: originA,
+    environmentId: victim.environmentId,
+    reference: { environmentId: victim.environmentId, coreId: "core-1", address: "t1" },
+  };
+  const siblingTarget = {
+    serviceOrigin: originA,
+    environmentId: sibling.environmentId,
+    reference: { environmentId: sibling.environmentId, coreId: "core-1", address: "t1" },
+  };
+  const otherServiceTarget = {
+    serviceOrigin: originB,
+    environmentId: otherService.environmentId,
+    reference: { environmentId: otherService.environmentId, coreId: "core-1", address: "t1" },
+  };
+  const victimBot = { serviceOrigin: originA, environmentId: victim.environmentId, botId: "bot-1" };
+  const siblingBot = {
+    serviceOrigin: originA,
+    environmentId: sibling.environmentId,
+    botId: "bot-2",
+  };
+  const otherServiceBot = {
+    serviceOrigin: originB,
+    environmentId: otherService.environmentId,
+    botId: "bot-1",
+  };
+
+  try {
+    const sqliteBefore = new Map(sqlite);
+    const secureBefore = new Map(storage);
+    terminalDrafts.set(victimTarget, "terminal", "revoked terminal secret");
+    terminalDrafts.set(victimTarget, "chat", "revoked chat secret");
+    terminalDrafts.set(siblingTarget, "terminal", "sibling terminal draft");
+    terminalDrafts.set(siblingTarget, "chat", "sibling chat draft");
+    terminalDrafts.set(otherServiceTarget, "terminal", "other service draft");
+    botDrafts.set(victimBot, "revoked bot secret");
+    botDrafts.set(siblingBot, "sibling bot draft");
+    botDrafts.set(otherServiceBot, "other service bot draft");
+
+    // Drafts stay strictly in memory: neither SQLite nor SecureStore receives any writes.
+    expect([...sqlite.entries()]).toEqual([...sqliteBefore.entries()]);
+    expect([...storage.entries()]).toEqual([...secureBefore.entries()]);
+
+    // Single-environment revocation clears only that environment's drafts synchronously.
+    const envCleanup = clearMobileEnvironment(
+      mobileAccess.lease(victim),
+      new AccessRefused("device_revoked"),
+    );
+    expect(terminalDrafts.get(victimTarget, "terminal")).toBe("");
+    expect(terminalDrafts.get(victimTarget, "chat")).toBe("");
+    expect(terminalDrafts.get(siblingTarget, "terminal")).toBe("sibling terminal draft");
+    expect(terminalDrafts.get(siblingTarget, "chat")).toBe("sibling chat draft");
+    expect(terminalDrafts.get(otherServiceTarget, "terminal")).toBe("other service draft");
+    expect(botDrafts.get(victimBot)).toBe("");
+    expect(botDrafts.get(siblingBot)).toBe("sibling bot draft");
+    expect(botDrafts.get(otherServiceBot)).toBe("other service bot draft");
+    await envCleanup;
+
+    // Late writes to the closed environment are ignored fail-closed until re-authorized.
+    terminalDrafts.set(victimTarget, "terminal", "late terminal write");
+    terminalDrafts.set(victimTarget, "chat", "late chat write");
+    botDrafts.set(victimBot, "late bot write");
+    expect(terminalDrafts.get(victimTarget, "terminal")).toBe("");
+    expect(terminalDrafts.get(victimTarget, "chat")).toBe("");
+    expect(botDrafts.get(victimBot)).toBe("");
+
+    await authorizeMobileEnvironment(victim);
+    terminalDrafts.set(victimTarget, "terminal", "reauthorized draft");
+    botDrafts.set(victimBot, "reauthorized bot draft");
+    expect(terminalDrafts.get(victimTarget, "terminal")).toBe("reauthorized draft");
+    expect(botDrafts.get(victimBot)).toBe("reauthorized bot draft");
+
+    // Service sign-out clears every environment's drafts under originA synchronously without touching originB.
+    const serviceCleanup = clearMobileService(originA);
+    expect(terminalDrafts.get(victimTarget, "terminal")).toBe("");
+    expect(terminalDrafts.get(siblingTarget, "terminal")).toBe("");
+    expect(terminalDrafts.get(siblingTarget, "chat")).toBe("");
+    expect(terminalDrafts.get(otherServiceTarget, "terminal")).toBe("other service draft");
+    expect(botDrafts.get(victimBot)).toBe("");
+    expect(botDrafts.get(siblingBot)).toBe("");
+    expect(botDrafts.get(otherServiceBot)).toBe("other service bot draft");
+    await serviceCleanup;
+
+    // Late writes under the signed-out service are ignored fail-closed.
+    terminalDrafts.set(siblingTarget, "chat", "late service write");
+    botDrafts.set(siblingBot, "late service bot write");
+    expect(terminalDrafts.get(siblingTarget, "chat")).toBe("");
+    expect(botDrafts.get(siblingBot)).toBe("");
+
+    await authorizeMobileService(originA);
+    await clearMobileService(originB);
+    expect(terminalDrafts.get(otherServiceTarget, "terminal")).toBe("");
+    expect(botDrafts.get(otherServiceBot)).toBe("");
+    await authorizeMobileService(originB);
+  } finally {
+    terminalDrafts.clearAll();
+    botDrafts.clearAll();
   }
 });

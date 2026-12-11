@@ -3,18 +3,14 @@ import { describe, expect, test } from "vitest";
 import { terminalToolInfo, terminalToolOptions } from "./terminal-tools.ts";
 
 describe("Terminal More menu (IOSTerminal)", () => {
-  test("keeps only Copy and Back to Spaces while connecting", () => {
+  test("keeps only Copy while connecting and omits Back to Spaces", () => {
     expect(
       terminalToolOptions({
         canRead: false,
         canToggleHistory: false,
         historyOn: false,
-        canGoSpaces: true,
       }),
-    ).toEqual([
-      { value: "copy", label: "Copy terminal link" },
-      { value: "spaces", label: "Back to Spaces" },
-    ]);
+    ).toEqual([{ value: "copy", label: "Copy terminal link" }]);
   });
 
   test("includes read screen text and history while observing, switching to pan when history is on", () => {
@@ -23,7 +19,6 @@ describe("Terminal More menu (IOSTerminal)", () => {
         canRead: true,
         canToggleHistory: true,
         historyOn: false,
-        canGoSpaces: false,
       }),
     ).toEqual([
       { value: "read", label: "Read screen text" },
@@ -35,7 +30,6 @@ describe("Terminal More menu (IOSTerminal)", () => {
         canRead: true,
         canToggleHistory: true,
         historyOn: true,
-        canGoSpaces: false,
       }).find(({ value }) => value === "history")?.label,
     ).toBe("Pan current view");
   });

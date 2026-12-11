@@ -34,11 +34,9 @@ export function resolveMobileLaunch(
   url: string | null,
   notification: boolean,
   service: URL | undefined,
-  lastTerminal: string | null,
 ): { destination: MobileDestination | undefined; fromLink: boolean } {
   if (url && !notification) {
     return { destination: readMobileLink(url, service), fromLink: true };
   }
-  const link = lastTerminal ? openTerminalLink(lastTerminal, service) : undefined;
-  return { destination: link ? { kind: "terminal", link } : undefined, fromLink: false };
+  return { destination: undefined, fromLink: false };
 }

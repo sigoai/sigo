@@ -406,7 +406,7 @@
           "alpha": 0.45,
           "hex": "#f87171"
         },
-        "$description": "Low-saturation red ring around a pane card that needs you, focused or not. iOS follows the system red."
+        "$description": "Low-saturation red ring around a pane card that needs you and is not focused. iOS follows the system red."
       },
       "danger": {
         "$value": {
@@ -1924,7 +1924,7 @@
           "alpha": 0.32,
           "hex": "#dc2626"
         },
-        "$description": "Low-saturation red ring around a pane card that needs you, focused or not. iOS follows the system red."
+        "$description": "Low-saturation red ring around a pane card that needs you and is not focused. iOS follows the system red."
       },
       "danger": {
         "$value": {
@@ -3388,7 +3388,7 @@
           "alpha": 0.38,
           "hex": "#ff453a"
         },
-        "$description": "Low-saturation red ring around a pane card that needs you, focused or not. iOS follows the system red."
+        "$description": "Low-saturation red ring around a pane card that needs you and is not focused. iOS follows the system red."
       },
       "danger": {
         "$value": {
@@ -4775,7 +4775,7 @@
           "alpha": 0.28,
           "hex": "#d70015"
         },
-        "$description": "Low-saturation red ring around a pane card that needs you, focused or not. iOS follows the system red."
+        "$description": "Low-saturation red ring around a pane card that needs you and is not focused. iOS follows the system red."
       },
       "danger": {
         "$value": {
@@ -6153,7 +6153,7 @@
           "alpha": 0.45,
           "hex": "#f87171"
         },
-        "$description": "Low-saturation red ring around a pane card that needs you, focused or not. iOS follows the system red."
+        "$description": "Low-saturation red ring around a pane card that needs you and is not focused. iOS follows the system red."
       },
       "danger": {
         "$value": {
@@ -7409,7 +7409,7 @@
           "alpha": 0.32,
           "hex": "#dc2626"
         },
-        "$description": "Low-saturation red ring around a pane card that needs you, focused or not. iOS follows the system red."
+        "$description": "Low-saturation red ring around a pane card that needs you and is not focused. iOS follows the system red."
       },
       "danger": {
         "$value": {

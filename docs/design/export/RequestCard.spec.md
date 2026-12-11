@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:fe431258d47aea5d`
+- Source hash: `sha256:0cd63104cf7716f3`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 300
@@ -57,7 +57,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-key`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--status-attention`, `--status-attention-dim`, `--status-attention-ring`, `--status-done`, `--surface-float`
+`--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-done`, `--surface-card`
 
 ## Structure
 
@@ -75,9 +75,6 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{open}}`
     - svg
     - “{{waited}}”
-    - if `{{isDesk}}`
-      - “{{more}}”
-      - kbd “⌘J”
     - if `{{isIos}}`
       - a → IOSInbox “{{more}}”
     - p “{{question}}”
@@ -85,12 +82,13 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“group” aria-label=“Options”
         - each `{{options}}` as `o`
           - button aria-label=“{{o.label}}” type=“button”
+            - “{{o.pointer}}”
             - “{{o.key}}”
             - “{{o.text}}”
     - if `{{isTerminal}}`
       - p “The options are in the terminal; check them there, then come back”
-    - if `{{isDesk}}`
-      - button type=“button” “Handle in terminal”
+    - if `{{deskTerminal}}`
+      - button type=“button” “Open in terminal”
     - if `{{isIos}}`
       - a → IOSTerminal “Handle in terminal”
 
@@ -99,9 +97,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Answered on iPhone · just now”
-- “⌘J”
 - “Options”
 - “The options are in the terminal; check them there, then come back”
+- “Open in terminal”
 - “Handle in terminal”
 
 ### Script (default data and state-switched copy)

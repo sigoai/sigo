@@ -54,6 +54,7 @@ export function useConversation(
 }
 
 export { startsTurn, toChatEntries, workedFor } from "./chat-entries.ts";
+export { chatStep } from "./chat-step.ts";
 export { chatPermission, type ChatPermission } from "./chat-permission.ts";
 export type * from "./chat-view-types.ts";
 export {
