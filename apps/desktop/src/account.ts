@@ -4,15 +4,12 @@ import { join, resolve } from "node:path";
 
 import { AccountApi, AccountSessionExpired, RelayOrigins } from "@sigo/accounts/client";
 import {
-  ACCOUNT_AUTH_PATH,
   accountProviderSchema,
   DESKTOP_PROTOCOL,
   DESKTOP_RETRY_URL,
   DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_PATH,
-  DESKTOP_TOKEN_PATH,
   desktopComputerNameSchema,
-  desktopTokenSchema,
   readDesktopHandoff,
   type AccountProvider,
   type AddDeviceLogin,
@@ -570,19 +567,16 @@ export class DesktopAccount {
     code: string,
     pending: { provider?: AccountProvider; state: string; verifier: string },
   ): Promise<StoredSession | undefined> {
-    const response = await fetch(new URL(ACCOUNT_AUTH_PATH + DESKTOP_TOKEN_PATH, service), {
-      method: "POST",
-      redirect: "error",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: code, state: pending.state, code_verifier: pending.verifier }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    const body = desktopTokenSchema.safeParse(await response.json().catch(() => undefined));
-    if (!response.ok || !body.success) return;
+    const session = await anonymousApi(service).exchangeBrowserCode(
+      code,
+      pending.state,
+      pending.verifier,
+    );
+    if (!session) return;
     return {
       service: service.origin,
-      token: body.data.token,
-      account: body.data.user,
+      token: session.token,
+      account: session.user,
       ...(pending.provider && { provider: pending.provider }),
     };
   }

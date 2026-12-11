@@ -7,7 +7,7 @@ import { Text, View } from "react-native";
 import { Button, Callout, Card, Field, FormScrollView, IconHero } from "../ui/index.ts";
 import { accountApi, AccountSessionExpired } from "./account-api.ts";
 
-// Confirm `sigo login` on mobile: enter the device code shown in the computer's Terminal, then approve or deny after verification.
+// Confirm `sigo computer link --device-code` on mobile: enter the device code shown in the computer's Terminal, then approve or deny after verification.
 // No dedicated board (the IOSStateNoMachine footnote points here); reuses Web confirmation copy and iOS grouped styling.
 
 type Step =
@@ -32,7 +32,8 @@ async function review(code: string, read: Promise<DeviceReview | null>): Promise
     if (!result)
       return {
         kind: "enter",
-        error: "This device code is invalid or expired. Run sigo login again on the computer.",
+        error:
+          "This device code is invalid or expired. Run sigo computer link --device-code again on the computer.",
       };
     if (result.status !== "pending")
       return { kind: "enter", error: "This device code has already been confirmed or denied." };
@@ -103,7 +104,7 @@ export function DeviceConfirmScreen({
           title={step.approved ? "Confirmed" : "Denied"}
         >
           {step.approved
-            ? "Return to your terminal and sigo login will finish automatically. The computer will appear in My computers once online."
+            ? "Return to your terminal and sigo computer link --device-code will finish automatically. The computer will appear in My computers once online."
             : "This computer will not be linked to your account."}
         </IconHero>
         <Button full size="large" variant="secondary" onPress={onDone}>
@@ -120,8 +121,8 @@ export function DeviceConfirmScreen({
         testID="device-confirm"
       >
         <IconHero icon="laptop-outline" tone="accent" size="lg" title="Confirm computer sign-in">
-          The computer running sigo login will be linked to {accountName}'s account. Verify the
-          device code shown in the terminal:
+          The computer running sigo computer link --device-code will be linked to {accountName}'s
+          account. Verify the device code shown in the terminal:
         </IconHero>
         <Card pad="xl" radius="grouped" className="items-center">
           <Text
@@ -178,7 +179,8 @@ export function DeviceConfirmScreen({
       testID="device-code-entry"
     >
       <IconHero icon="terminal-outline" tone="accent" size="lg" title="Confirm computer sign-in">
-        Run sigo login on the computer and enter the device code shown in the terminal.
+        Run sigo computer link --device-code on the computer and enter the device code shown in the
+        terminal.
       </IconHero>
       <Field
         label="Device code"

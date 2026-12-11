@@ -19,6 +19,10 @@ Use `sigo <noun> <verb>` with singular nouns and consistent verbs such as `list`
 
 Use `computer[:target]/space/tab.pane` to address a terminal. `target` names a Machine target linked through `hc machine`. Accept a unique name prefix or short ID. Infer omitted segments from the current `herdr-core` pane and repository directory where possible. An ambiguous prefix is a usage error and lists the matching candidates. A Task uses `<Workspace key>-<n>`. Workspace commands use the default selected by `sigo workspace use`, with `SIGO_WORKSPACE` overriding the stored default and `--workspace` overriding both.
 
+A single argument names the resource the command expects, such as a Computer name, Space name, or terminal pane ID. Use `tab.pane` or `space/tab.pane` to qualify a pane, and keep empty positions when skipping a segment inside a full reference, as in `Studio//Work.Codex` and `Studio/Sigo/.t7`. Percent-encode delimiters embedded in names, such as `%2E` for a dot in a pane name. Exact IDs take precedence over names and prefixes. When a prefix matches multiple resources at a level, use a more specific identifier for that part of the reference.
+
+Pane inference matches the inherited herdr-core socket and terminal address against the local daemon's catalog. Repository inference applies to the exact Git checkout, so two linked worktrees can infer different Spaces. If the user names a Computer and leaves the target empty, use the default core unless the current pane or checkout identifies a target on that Computer.
+
 `terminal attach` starts in Observing and takes control on input per [ADR-0016](./0016-size-follows-attention.md). Use raw stdin and forward `SIGWINCH`. The user's terminal renders the byte stream. On reconnect, keep the session and resume the stream and input through [ADR-0062](./0062-os-managed-host-daemon.md). `terminal send` forwards input and `terminal exec` runs a command. `sigo api <procedure>` uses the same contract and authorization as the corresponding named command.
 
 ## Output and interaction

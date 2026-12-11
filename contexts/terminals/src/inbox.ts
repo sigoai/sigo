@@ -252,15 +252,42 @@ export const terminalInboxSchema: z.ZodType<TerminalInbox> = z.object({
 /**
  * Inbox stream (NDJSON): initial `snapshot` frame followed by per-entry deltas; replaces with a full `snapshot` on fallback changes or core reconnects.
  */
-export type InboxEvent =
+export const inboxCursorSchema: z.ZodObject<{ id: z.ZodString; seq: z.ZodNumber }> = z.object({
+  id: z.string().min(1).max(64),
+  seq: z.number().int().positive(),
+});
+export type InboxCursor = z.infer<typeof inboxCursorSchema>;
+
+export const inboxResumeRequestSchema: z.ZodObject<{
+  resume: z.ZodOptional<z.ZodObject<{ cursor: z.ZodOptional<typeof inboxCursorSchema> }>>;
+}> = z.object({ resume: z.object({ cursor: inboxCursorSchema.optional() }).optional() });
+
+type InboxChange =
   | { kind: "snapshot"; inbox: TerminalInbox }
   | { kind: "entry"; entry: InboxEntry }
   | { kind: "removed"; reference: TerminalReference };
 
+export type InboxEvent =
+  | (InboxChange & { cursor?: InboxCursor | undefined })
+  | { kind: "resumed"; cursor: InboxCursor };
+
 export const inboxEventSchema: z.ZodType<InboxEvent> = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("snapshot"), inbox: terminalInboxSchema }),
-  z.object({ kind: z.literal("entry"), entry: inboxEntrySchema }),
-  z.object({ kind: z.literal("removed"), reference: terminalReferenceSchema }),
+  z.object({
+    kind: z.literal("snapshot"),
+    inbox: terminalInboxSchema,
+    cursor: inboxCursorSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("entry"),
+    entry: inboxEntrySchema,
+    cursor: inboxCursorSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("removed"),
+    reference: terminalReferenceSchema,
+    cursor: inboxCursorSchema.optional(),
+  }),
+  z.object({ kind: z.literal("resumed"), cursor: inboxCursorSchema }),
 ]);
 
 function referenceKey({ environmentId, coreId, address }: TerminalReference): string {
@@ -281,7 +308,7 @@ export function compareInboxEntries(a: InboxEntry, b: InboxEntry): number {
  * Compute deltas between two Inbox snapshots; emit a full snapshot whenever either side is in fallback or handoff changed
  * (handoff travels only with snapshots so older clients that do not recognize it still parse cleanly).
  */
-export function diffInbox(previous: TerminalInbox, next: TerminalInbox): InboxEvent[] {
+export function diffInbox(previous: TerminalInbox, next: TerminalInbox): InboxChange[] {
   if (JSON.stringify(previous.handoff) !== JSON.stringify(next.handoff))
     return [{ kind: "snapshot", inbox: next }];
   if (previous.fallback || next.fallback) {
@@ -290,7 +317,7 @@ export function diffInbox(previous: TerminalInbox, next: TerminalInbox): InboxEv
       : [{ kind: "snapshot", inbox: next }];
   }
   const before = new Map(previous.entries.map((entry) => [referenceKey(entry.reference), entry]));
-  const events: InboxEvent[] = [];
+  const events: InboxChange[] = [];
   for (const entry of next.entries) {
     const key = referenceKey(entry.reference);
     const old = before.get(key);
@@ -309,6 +336,7 @@ export function applyInboxEvent(
 ): TerminalInbox {
   if (event.kind === "snapshot") return event.inbox;
   if (!inbox) throw new Error("Inbox event before snapshot.");
+  if (event.kind === "resumed") return inbox;
   const key = referenceKey(event.kind === "entry" ? event.entry.reference : event.reference);
   const entries = inbox.entries.filter((entry) => referenceKey(entry.reference) !== key);
   if (event.kind === "entry") entries.push(event.entry);

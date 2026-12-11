@@ -9,8 +9,8 @@ import {
   localWorkbenchUrl,
   readLocalCredential,
 } from "@sigo/access/server";
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { describeHostDaemonHolder, environmentHello } from "@sigo/environment/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { checkAccountLink, loadAccountLink, type AccountLinkState } from "@sigo/environment/server";
 import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import { unlinkedNotice } from "@sigo/host-daemon/notices";
@@ -82,7 +82,7 @@ async function localStatus(context: CliContext, live: boolean): Promise<void> {
     : "Computer service is not running.";
   const accountText =
     state.kind === "not_linked"
-      ? "This computer is not linked to an account. Run sigo login to sign in."
+      ? "This computer is not linked to an account. Run sigo computer link to link your account."
       : state.kind === "unlinked"
         ? unlinkedNotice(state.link.service, trustedDevices)
         : `This computer is linked to an account (${state.link.service}). ${trustedDevices} trusted ${trustedDevices === 1 ? "device" : "devices"}.`;

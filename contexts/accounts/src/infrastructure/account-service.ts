@@ -2,6 +2,8 @@ import {
   ACCOUNT_AUTH_PATH,
   accountProviderSchema,
   APPLE_NATIVE_SIGN_IN_PATH,
+  CLI_HANDOFF_PATH,
+  CLI_SIGN_IN_PATH,
   DESKTOP_HANDOFF_PATH,
   DESKTOP_SIGN_IN_PATH,
   SERVICE_METADATA_PATH,
@@ -24,10 +26,13 @@ import {
 import { WebCors } from "./http.ts";
 import { consumeRateLimit, type RateLimitRule } from "./rate-limit.ts";
 import {
+  completeCliSignIn,
   completeDesktopSignIn,
   completeWebSignIn,
+  redirectCliSignIn,
   redirectDesktopSignIn,
   signInWithApple,
+  startCliSignIn,
   startDesktopSignIn,
   startWebSignIn,
 } from "./sign-in-handoff.ts";
@@ -88,6 +93,19 @@ const routes: readonly Route[] = [
   {
     path: WEB_HANDOFF_PATH,
     handle: async ({ auth, request, config }) => completeWebSignIn(await auth(), request, config),
+  },
+  {
+    path: CLI_SIGN_IN_PATH,
+    handle: ({ request, config }) => redirectCliSignIn(request, config),
+  },
+  {
+    path: CLI_SIGN_IN_PATH,
+    prefix: true,
+    handle: async ({ auth, request, rest }) => startCliSignIn(await auth(), request, rest),
+  },
+  {
+    path: CLI_HANDOFF_PATH,
+    handle: async ({ auth, request }) => completeCliSignIn(await auth(), request),
   },
   {
     path: DESKTOP_SIGN_IN_PATH,

@@ -9,7 +9,7 @@ import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixtu
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { runLogin } from "./host-daemon-fixture.ts";
 
-// SIGO-66: Link this computer to an account with `sigo login` first, then launch desktop. Desktop has no account session, so "Account and devices" shows
+// SIGO-66: Link this computer to an account with `sigo computer link` first, then launch desktop. Desktop has no account session, so "Account and devices" shows
 // "Linked to account; desktop signed out" with a sign-in button; managed Host daemon still connects to the relay via the environment link. Signing into the same account on desktop
 // reuses the existing EnvironmentLink: the server still has only one link and quota count stays unchanged.
 
@@ -38,7 +38,7 @@ async function environmentLinks(site: AccountSite) {
   return results;
 }
 
-test("computer linked via sigo login shows signed-out notice on desktop and keeps a single link after signing in @desktop", async ({
+test("computer linked via sigo computer link shows signed-out notice on desktop and keeps a single link after signing in @desktop", async ({
   page,
 }) => {
   test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires a graphical session for Electron.");
@@ -71,7 +71,7 @@ test("computer linked via sigo login shows signed-out notice on desktop and keep
   const account = window.getByRole("region", { name: "Account" });
   await expect(window.getByRole("heading", { name: "Not Signed In" })).toBeVisible();
   await expect(account).toContainText(
-    "This computer is already linked to Ada Lovelace through sigo login. Sign in to manage it here.",
+    "This computer is already linked to Ada Lovelace through sigo computer link. Sign in to manage it here.",
   );
   await expect(account.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(account.getByRole("button", { name: /GitHub/i })).toHaveCount(0);
@@ -92,7 +92,7 @@ test("computer linked via sigo login shows signed-out notice on desktop and keep
   // Signing in on desktop reuses the existing link without duplicating quota usage.
   await signInDesktop(app, window, service, github);
   await expect(account).toContainText("Ada Lovelace");
-  await expect(account).not.toContainText("through sigo login");
+  await expect(account).not.toContainText("through sigo computer link");
   await expect(account.getByRole("alert")).toHaveCount(0);
   const mine = window.getByRole("list").filter({ hasText: "This computer" });
   await expect(mine.getByRole("listitem")).toHaveCount(1);

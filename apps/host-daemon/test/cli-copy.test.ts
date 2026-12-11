@@ -167,7 +167,7 @@ describe("Host daemon CLI English copy", () => {
     );
     expect(second.output).not.toMatch(HAN);
 
-    const status = runMain(["status"]);
+    const status = await runMainAsync(["status"]);
     expect(status.code).toBe(0);
     expect(status.output).toContain(
       `Computer service is running: Desktop app (PID ${process.pid},`,
@@ -175,12 +175,14 @@ describe("Host daemon CLI English copy", () => {
     expect(status.output).not.toMatch(HAN);
   });
 
-  test("sigo login prints Device code (not Verification code) and English outcome", async () => {
+  test("computer link prints Device code (not Verification code) and English outcome", async () => {
     const origin = await startFakeLoginService({
       status: 200,
       body: { access_token: "tok-1", token_type: "Bearer" },
     });
-    const linked = await runMainAsync(["login"], { SIGO_SERVICE_ORIGIN: origin });
+    const linked = await runMainAsync(["computer", "link", "--device-code"], {
+      SIGO_SERVICE_ORIGIN: origin,
+    });
     expect(linked.code).toBe(0);
     expect(linked.output).toContain("Device code ABCD-2345");
     expect(linked.output).not.toContain("Verification code");
@@ -193,18 +195,22 @@ describe("Host daemon CLI English copy", () => {
       { status: 200, body: { access_token: "tok-1", token_type: "Bearer" } },
       { status: 409, body: { error: "environment_taken", reason: "other_account" } },
     );
-    const result = await runMainAsync(["login", "--json"], { SIGO_SERVICE_ORIGIN: origin });
+    const result = await runMainAsync(["computer", "link", "--device-code", "--json"], {
+      SIGO_SERVICE_ORIGIN: origin,
+    });
     expect(result.code).toBe(4);
     expect(result.output).toContain('"code":"account_mismatch"');
     expect(result.output).toContain('"next":"sigo unlink"');
   });
 
-  test("sigo login expired and denied report English Device code errors", async () => {
+  test("computer link expired and denied report English Device code errors", async () => {
     const expiredOrigin = await startFakeLoginService({
       status: 400,
       body: { error: "expired_token" },
     });
-    const expired = await runMainAsync(["login"], { SIGO_SERVICE_ORIGIN: expiredOrigin });
+    const expired = await runMainAsync(["computer", "link", "--device-code"], {
+      SIGO_SERVICE_ORIGIN: expiredOrigin,
+    });
     expect(expired.code).toBe(1);
     expect(expired.output).toContain("Device code expired.");
     expect(expired.output).not.toMatch(HAN);
@@ -216,7 +222,9 @@ describe("Host daemon CLI English copy", () => {
       status: 400,
       body: { error: "access_denied" },
     });
-    const denied = await runMainAsync(["login"], { SIGO_SERVICE_ORIGIN: deniedOrigin });
+    const denied = await runMainAsync(["computer", "link", "--device-code"], {
+      SIGO_SERVICE_ORIGIN: deniedOrigin,
+    });
     expect(denied.code).toBe(1);
     expect(denied.output).toContain("Sign-in was denied.");
     expect(denied.output).not.toMatch(HAN);

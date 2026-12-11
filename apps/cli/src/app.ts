@@ -121,6 +121,19 @@ function deviceCommand(
   );
 }
 
+const tokenFlags = {
+  token: {
+    ...textFlag("Personal access token. Pass --token without a value to read stdin."),
+    optional: true,
+  },
+  tokenStdin: {
+    kind: "boolean",
+    default: false,
+    hidden: true,
+    brief: "Read a token from stdin.",
+  },
+} as const;
+
 const root = buildRouteMap({
   docs: {
     brief: "Sigo CLI",
@@ -129,27 +142,52 @@ const root = buildRouteMap({
     hideRoute: { start: true, overview: true },
   },
   routes: {
-    login: command<{ token: string | undefined; tokenStdin: boolean }>(
-      "Link this computer to an account.",
+    login: command<{ token: string | undefined; tokenStdin: boolean; noBrowser: boolean }>(
+      "Sign in to your Sigo account.",
       () => import("./account.ts").then((module) => module.login),
       {
         flags: {
-          token: {
-            ...textFlag("Personal access token. Pass --token without a value to read stdin."),
-            optional: true,
-          },
-          tokenStdin: {
+          ...tokenFlags,
+          noBrowser: {
             kind: "boolean",
             default: false,
-            hidden: true,
-            brief: "Read a token from stdin.",
+            brief: "Print the sign-in URL without opening a browser.",
           },
         },
       },
     ),
+    whoami: command<NoFlags>(
+      "Show the effective Sigo account.",
+      () => import("./account.ts").then((module) => module.whoami),
+      { flags: {} },
+    ),
+    logout: command<NoFlags>(
+      "Clear the stored Sigo account credential.",
+      () => import("./account.ts").then((module) => module.logout),
+      { flags: {} },
+    ),
+    computer: buildRouteMap({
+      docs: { brief: "Manage the account link for this computer." },
+      routes: {
+        link: command<{ token: string | undefined; tokenStdin: boolean; deviceCode: boolean }>(
+          "Link this computer to an account.",
+          () => import("./computer-link.ts").then((module) => module.linkComputer),
+          {
+            flags: {
+              ...tokenFlags,
+              deviceCode: {
+                kind: "boolean",
+                default: false,
+                brief: "Link by confirming a Device code in another browser or phone.",
+              },
+            },
+          },
+        ),
+      },
+    }),
     unlink: command<{ yes: boolean }>(
       "Unlink this computer from its account.",
-      () => import("./account.ts").then((module) => module.unlink),
+      () => import("./computer-link.ts").then((module) => module.unlink),
       { flags: { yes } },
     ),
     status: command<NoFlags>(
@@ -229,10 +267,11 @@ export async function runCli(args: readonly string[], runtime: CliRuntime): Prom
   if (process.env.NO_COLOR !== undefined) delete process.env.FORCE_COLOR;
   const output = new CliOutputWriter(args.includes("--json"));
   const inputs = args.filter((arg) => arg !== "--json");
+  const acceptsToken = inputs[0] === "login" || (inputs[0] === "computer" && inputs[1] === "link");
   if (!inputs.length) inputs.push("overview");
   else if (inputs[0] === "help") inputs.splice(0, 1, "--help");
   else if (inputs.length === 1 && inputs[0] === "devices") inputs.push("list");
-  else if (inputs[0] === "login") {
+  else if (acceptsToken) {
     // Stricli options take a value or are Boolean. Preserve the valueless --token spelling for stdin.
     for (let index = 1; index < inputs.length; index++) {
       const flag = inputs[index];
@@ -270,10 +309,9 @@ export async function runCli(args: readonly string[], runtime: CliRuntime): Prom
     streams.exitCode === ExitCode.UnknownCommand ||
     streams.exitCode === ExitCode.InvalidArgument
   ) {
-    const message =
-      inputs[0] === "login"
-        ? "Invalid sign-in arguments. Use --token with a value or on its own to read stdin."
-        : errors.trim();
+    const message = acceptsToken
+      ? "Invalid sign-in arguments. Use --token with a value or on its own to read stdin."
+      : errors.trim();
     return output.failure({ code: "usage", message, next: "sigo --help" });
   } else if (typeof streams.exitCode !== "number" || streams.exitCode < 0) {
     return output.failure({

@@ -18,7 +18,7 @@ import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts"
 import { startLocalService } from "./account-fixture.ts";
 import { runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
-// `sigo login --token` / `SIGO_TOKEN` (ADR-0050) against a local Service (Miniflare + applied migrations): the real
+// `sigo computer link --token` / `SIGO_TOKEN` (ADR-0050) against a local Service (Miniflare + applied migrations): the real
 // Host daemon CLI links this computer with a Personal access token created over HTTP by a fake-GitHub OAuth session,
 // without any Device code. Asserts only external behavior: exit code and output, the Account's computer list,
 // and the files left in the state directory.
@@ -35,6 +35,7 @@ test.afterEach(async () => {
   root = undefined;
 });
 
+test.use({ trace: "off" });
 test.setTimeout(60_000);
 
 async function signedInService() {
@@ -86,12 +87,18 @@ test("--token links this computer without a Device code; the computer is listed 
   const { service: target, session } = await signedInService();
   const token = await createToken(target, session, 30);
 
-  const result = runSigo(loginEnv(target.origin.origin, "state"), "login", "--token", token.token);
+  const result = runSigo(
+    loginEnv(target.origin.origin, "state"),
+    "computer",
+    "link",
+    "--token",
+    token.token,
+  );
 
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("This computer is linked to account");
   expect(result.output).not.toContain("Device code");
-  expect(result.output).not.toContain(token.token);
+  expect(result.output.includes(token.token)).toBe(false);
   expect(result.output).not.toContain("Warning: this personal access token expires");
   const listed = await computers(target, session);
   expect(listed.map(({ name }) => name)).toEqual([normalizeComputerName(hostname())]);
@@ -114,24 +121,43 @@ test("SIGO_TOKEN links a computer, and --token from stdin takes precedence over 
 
   const fromEnv = runSigo(
     loginEnv(target.origin.origin, "env-state", { SIGO_TOKEN: token.token }),
-    "login",
+    "computer",
+    "link",
   );
   expect(fromEnv.code, fromEnv.output).toBe(0);
 
   // A malformed SIGO_TOKEN would fail locally, so success proves the stdin token was used.
   const fromStdin = runSigoCapture(
     loginEnv(target.origin.origin, "stdin-state", { SIGO_TOKEN: "sigo_pat_wrong" }),
-    ["login", "--token", "--json"],
+    ["computer", "link", "--token", "--json"],
     `${token.token}\n`,
   );
   expect(fromStdin.code, fromStdin.output).toBe(0);
-  expect(fromStdin.output).not.toContain(token.token);
+  expect(fromStdin.output.includes(token.token)).toBe(false);
   expect(JSON.parse(fromStdin.stdout)).toMatchObject({
     schemaVersion: 1,
-    type: "login",
+    type: "computer_link",
     account: { name: "Ada Lovelace" },
   });
   expect(await computers(target, session)).toHaveLength(2);
+});
+
+test("whoami uses SIGO_TOKEN for this process without writing to disk", async () => {
+  const { service: target, session } = await signedInService();
+  const token = await createToken(target, session, null);
+  const env = loginEnv(target.origin.origin, "account-state");
+  const result = runSigoCapture({ ...env, SIGO_TOKEN: token.token }, ["whoami", "--json"]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "whoami",
+    account: { name: "Ada Lovelace" },
+    source: "environment",
+  });
+  expect(result.output.includes(token.token)).toBe(false);
+  expect(filesUnder(root ?? "")).toEqual([]);
+  expect(await computers(target, session)).toEqual([]);
+  expect(runSigo(env, "whoami").code).toBe(3);
 });
 
 test("a malformed or mistyped token fails locally with a clear error and sends no request", async () => {
@@ -148,13 +174,23 @@ test("a malformed or mistyped token fails locally with a clear error and sends n
     if (!address || typeof address === "string") throw new Error("Counter has no port.");
     const origin = `http://127.0.0.1:${address.port}`;
 
-    const malformed = runSigo(loginEnv(origin, "state"), "login", "--token", "sigo_pat_123");
+    const malformed = runSigo(
+      loginEnv(origin, "state"),
+      "computer",
+      "link",
+      "--token",
+      "sigo_pat_123",
+    );
     expect(malformed.code).toBe(1);
     expect(malformed.output).toContain("This is not a Sigo personal access token.");
 
     const valid = generatePersonalAccessToken();
     const mistyped = `${valid.slice(0, 12)}${valid[12] === "a" ? "b" : "a"}${valid.slice(13)}`;
-    const checksum = runSigo(loginEnv(origin, "state", { SIGO_TOKEN: mistyped }), "login");
+    const checksum = runSigo(
+      loginEnv(origin, "state", { SIGO_TOKEN: mistyped }),
+      "computer",
+      "link",
+    );
     expect(checksum.code).toBe(1);
     expect(checksum.output).toContain("This personal access token is mistyped");
 
@@ -176,7 +212,13 @@ test("a revoked token is rejected by the Service with a prompt to create a new t
   });
   expect(revoked.status).toBe(200);
 
-  const result = runSigo(loginEnv(target.origin.origin, "state"), "login", "--token", token.token);
+  const result = runSigo(
+    loginEnv(target.origin.origin, "state"),
+    "computer",
+    "link",
+    "--token",
+    token.token,
+  );
 
   expect(result.code).toBe(3);
   expect(result.output).toContain("expired, revoked, or was not issued by this service");
@@ -188,7 +230,13 @@ test("a token expiring within 7 days still links but prints a warning", async ()
   const { service: target, session } = await signedInService();
   const token = await createToken(target, session, 7);
 
-  const result = runSigo(loginEnv(target.origin.origin, "state"), "login", "--token", token.token);
+  const result = runSigo(
+    loginEnv(target.origin.origin, "state"),
+    "computer",
+    "link",
+    "--token",
+    token.token,
+  );
 
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("Warning: this personal access token expires in 7 days");

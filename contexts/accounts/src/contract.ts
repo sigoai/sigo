@@ -373,6 +373,17 @@ export const DESKTOP_COMPUTER_NAME_MAX_LENGTH = 64;
 export const DESKTOP_HANDOFF_PATH = "/v1/desktop/handoff";
 /** Web landing route after Desktop sign-in completes in the system browser (decision 0104). */
 export const DESKTOP_CONNECTED_PATH = "/desktop/connected";
+/** CLI uses the same browser OAuth and PKCE exchange with an IPv4 loopback callback (RFC 8252). */
+export const CLI_SIGN_IN_PATH = "/v1/cli/sign-in";
+export const CLI_HANDOFF_PATH = "/v1/cli/handoff";
+export const CLI_CALLBACK_PATH = "/auth/callback";
+
+export function cliLoopbackOrigin(state: string): string | undefined {
+  const portText = /^cli-([1-9][0-9]{0,4})-[A-Za-z0-9_-]{43}$/.exec(state)?.[1];
+  if (!portText || Number(portText) > 65535) return;
+  return new URL(`http://127.0.0.1:${portText}`).origin;
+}
+
 /** Desktop swaps authorization code + verifier for a session: `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_TOKEN_PATH}`. */
 export const DESKTOP_TOKEN_PATH = "/electron/token";
 /** Web "Continue as" authorizes Desktop from an active Web Bearer session: `POST ${ACCOUNT_AUTH_PATH}${DESKTOP_AUTHORIZE_PATH}` (decision 0104). */
@@ -414,10 +425,30 @@ export type DesktopHandoff =
   | { kind: "code"; code: string; state: string; provider?: AccountProvider }
   | { kind: "error" };
 
-const desktopHandoffTokenSchema = z.object({
+const desktopHandoffTokenSchema: z.ZodObject<{
+  identifier: z.ZodString;
+  state: z.ZodString;
+}> = z.object({
   identifier: z.string().regex(/^[A-Za-z0-9]{16,128}$/),
   state: desktopSignInParamSchema,
 });
+
+export function decodePkceAuthorizationCode(
+  token: string,
+): z.infer<typeof desktopHandoffTokenSchema> | undefined {
+  if (!/^[A-Za-z0-9_-]{16,1024}$/.test(token)) return;
+  let decoded: unknown;
+  try {
+    const base64 = token.replace(/-/g, "+").replace(/_/g, "/");
+    decoded = JSON.parse(
+      new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))),
+    );
+  } catch {
+    return;
+  }
+  const parsed = desktopHandoffTokenSchema.safeParse(decoded);
+  if (parsed.success) return parsed.data;
+}
 
 /**
  * Parses deep link `sh.sigo.desktop:/auth/callback#token=<base64url(JSON{identifier,state})>`;
@@ -430,22 +461,13 @@ export function readDesktopHandoff(link: string): DesktopHandoff | undefined {
   const params = new URLSearchParams(hashAt < 0 ? "" : link.slice(hashAt + 1));
   const token = params.get("token");
   if (!token) return { kind: "error" };
-  let decoded: unknown;
-  try {
-    const base64 = token.replace(/-/g, "+").replace(/_/g, "/");
-    decoded = JSON.parse(
-      new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))),
-    );
-  } catch {
-    return { kind: "error" };
-  }
-  const parsed = desktopHandoffTokenSchema.safeParse(decoded);
-  if (!parsed.success) return { kind: "error" };
+  const parsed = decodePkceAuthorizationCode(token);
+  if (!parsed) return { kind: "error" };
   const provider = accountProviderSchema.safeParse(params.get("provider"));
   return {
     kind: "code",
-    code: parsed.data.identifier,
-    state: parsed.data.state,
+    code: parsed.identifier,
+    state: parsed.state,
     ...(provider.success && { provider: provider.data }),
   };
 }

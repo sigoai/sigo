@@ -11,6 +11,7 @@ import {
   inboxMarkRequestSchema,
   inboxPreviewRequestSchema,
   inboxReplyRequestSchema,
+  inboxResumeRequestSchema,
   requestIdentity,
   type ControlHolder,
   type InboxRequest,
@@ -200,22 +201,29 @@ const deviceQuickReply = deviceInbox(
     }),
 );
 
-const deviceStream = deviceInbox("inbox", async ({ response, options, session }) =>
-  writeResponse(
+const deviceStream = deviceInbox("inbox", async ({ response, options, session }, _device, body) => {
+  const request = inboxResumeRequestSchema.safeParse(body);
+  if (!request.success) return reject(response, 400, "invalid_request");
+  return writeResponse(
     response,
-    streamInbox(options.inbox, {
-      active: () => options.access.hasSession(session),
-      watch(controller) {
-        const unwatchSession = options.access.watchAccessSession(session, controller);
-        const unwatchCore = options.watchCore(controller);
-        return () => {
-          unwatchSession();
-          unwatchCore();
-        };
+    streamInbox(
+      options.inbox,
+      {
+        active: () => options.access.hasSession(session),
+        watch(controller) {
+          const unwatchSession = options.access.watchAccessSession(session, controller);
+          const unwatchCore = options.watchCore(controller);
+          return () => {
+            unwatchSession();
+            unwatchCore();
+          };
+        },
       },
-    }),
-  ),
-);
+      undefined,
+      request.data.resume,
+    ),
+  );
+});
 
 const deviceOpen = deviceInbox("inbox", async ({ response, options, session }, device, body) => {
   const { notifications, coreSessions, environmentId, access } = options;
@@ -250,8 +258,14 @@ const deviceOpen = deviceInbox("inbox", async ({ response, options, session }, d
 export const INBOX_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [INBOX_PATHS.inbox]: { owner: ownerInbox, device: deviceInboxList },
   [INBOX_PATHS.stream]: {
-    owner: async ({ response, options, access }) =>
-      writeResponse(response, streamInbox(options.inbox, access)),
+    owner: async ({ request, response, options, access }) => {
+      const resume = inboxResumeRequestSchema.safeParse((await readJson(request)) ?? {});
+      if (!resume.success) return reject(response, 400, "invalid_request");
+      return writeResponse(
+        response,
+        streamInbox(options.inbox, access, undefined, resume.data.resume),
+      );
+    },
     device: deviceStream,
   },
   [INBOX_PATHS.mark]: {

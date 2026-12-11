@@ -20,11 +20,11 @@ sigo --help
 
 With Bun 1.4.5 on macOS or Linux, `pnpm build:cli` produces the standalone executable at `apps/cli/dist-bin/sigo` after the Web build. The executable includes the Host daemon and local workbench and runs without Node or Bun installed. See [CLI output and exit codes](./docs/cli.md).
 
-`sigo login` links the computer to an account, `sigo daemon run` runs the Host daemon, `sigo status` verifies the account link and shows the Host daemon status, and `sigo devices` manages devices. Bare `sigo` shows a local overview.
+`sigo login` signs in to your account, `sigo computer link` links the computer to that account, `sigo daemon run` runs the Host daemon, `sigo status` verifies the account link and shows the Host daemon status, and `sigo devices` manages devices. Bare `sigo` shows a local overview.
 
 ## Starting Host daemon
 
-1. Link this computer to your Sigo account with `sigo login` (see [Linking a computer to an account](#linking-a-computer-to-an-account)).
+1. Link this computer to your Sigo account with `sigo login` and its link prompt (see [Linking a computer to an account](#linking-a-computer-to-an-account)).
 2. Start Host daemon on the machine running core. It makes an outbound connection to your account service's relay and never listens on external interfaces. Core discovery follows the same order as the desktop workbench: `HC_SOCKET` → the core selection saved in desktop → local scan. Set `HC_SOCKET` to an absolute path when targeting a specific socket.
 
    ```sh
@@ -48,7 +48,7 @@ A single Host daemon can serve multiple local cores in the same environment. Poi
 
 ### Running as a daemon
 
-`sigo daemon run` runs in the foreground, stopping cleanly and releasing the state directory lock on `SIGTERM` or `SIGINT`. To keep it running continuously, hand it to your OS service manager. Run the commands below as the user who installed `sigo` and completed `sigo login`, using the absolute path to the standalone `sigo` executable. Set a service `PATH` that includes any agent executables it will start. When `HC_SOCKET` is unset, core discovery uses saved selection → local scan; to pin a core or customize `SIGO_STATE_DIR`, add them to `Environment=` (systemd) or `EnvironmentVariables` (launchd). If the desktop app is already hosting Host daemon for the same state directory, the service's `sigo daemon run` logs the current holder and exits with code 1 while the service manager retries on its interval.
+`sigo daemon run` runs in the foreground, stopping cleanly and releasing the state directory lock on `SIGTERM` or `SIGINT`. To keep it running continuously, hand it to your OS service manager. Run the commands below as the user who installed `sigo` and linked this computer, using the absolute path to the standalone `sigo` executable. Set a service `PATH` that includes any agent executables it will start. When `HC_SOCKET` is unset, core discovery uses saved selection → local scan; to pin a core or customize `SIGO_STATE_DIR`, add them to `Environment=` (systemd) or `EnvironmentVariables` (launchd). If the desktop app is already hosting Host daemon for the same state directory, the service's `sigo daemon run` logs the current holder and exits with code 1 while the service manager retries on its interval.
 
 **Linux (systemd user unit)**
 
@@ -139,10 +139,10 @@ When building Web, you can set `VITE_SIGO_OFFICIAL_SERVICE=<official service ori
 
 ### Linking a computer to an account
 
-On headless servers, link the environment to your account using a device code:
+On a computer with a browser, run `sigo login` and confirm the optional Computer link. You can also link later with `sigo computer link`. On headless servers, link the Computer using a Device code:
 
 ```sh
-SIGO_SERVICE_ORIGIN=https://<Worker> sigo login
+SIGO_SERVICE_ORIGIN=https://<Worker> sigo computer link --device-code
 ```
 
 The terminal prints a device code and verification URL (`https://<Web site>/device?service=…&user_code=…`). Open it on your phone or browser while signed into the same account, confirm the code matches, and approve sign-in. Host daemon registers the `EnvironmentLink` using the environment identity key and then signs out of that temporary account session, storing only which service and account the environment is linked to. Each account can link up to 3 computers by default (configurable via the Worker variable `SIGO_ENVIRONMENT_QUOTA`); phones and browsers do not count toward the quota, and both the CLI and confirmation page explain when the quota is full. Afterwards, run `sigo daemon run` (see [Starting Host daemon](#starting-host-daemon) and [Running as a daemon](#running-as-a-daemon))—it automatically connects to the Relay advertised by the linked service's `/.well-known/sigo`.
@@ -151,11 +151,11 @@ For unattended setup (CI, provisioning scripts), skip the device code with a Per
 
 ```sh
 # Read the token from stdin so it stays out of shell history:
-printf '%s\n' "$TOKEN_FROM_SECRET_STORE" | SIGO_SERVICE_ORIGIN=https://<Worker> sigo login --token
+printf '%s\n' "$TOKEN_FROM_SECRET_STORE" | SIGO_SERVICE_ORIGIN=https://<Worker> sigo computer link --token
 # Or pass it as --token <token>, or set SIGO_TOKEN (an explicit --token wins).
 ```
 
-The CLI checks the token's format and checksum locally before contacting the service, uses it once to register the `EnvironmentLink`, never writes it to disk, and does not sign it out. It warns when the token expires within 7 days, and asks you to create a new token when the service rejects it (expired, revoked, or issued by another service).
+For a one-time link, the CLI checks the token's format and checksum locally before contacting the service, uses it once to register the `EnvironmentLink`, never writes it to disk, and does not sign it out. It warns when the token expires within 7 days, and asks you to create a new token when the service rejects it (expired, revoked, or issued by another service).
 
 ### Opening from a browser
 

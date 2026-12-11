@@ -17,17 +17,19 @@
 // - Cell pixels go to Host daemon as a `cell` record (revision 2) whenever they change or the mount (re)opens; Host daemon reports them to core only under a lease.
 // Epoch, takeId, seq, and chunking are reconciled by MountUplink in `@sigo/terminals/client` (shared with mobile).
 // Independent of transport and parse engine: effects go through ports so unit tests drive this directly.
-import { MountUplink } from "@sigo/terminals/client";
+import { MountUplink, ReconnectInput } from "@sigo/terminals/client";
 import {
   TERMINAL_IMAGE_CHUNK_BYTES,
   TERMINAL_RECORDS_FILE_VERSION,
   TERMINAL_RECORDS_REPLY_VERSION,
+  TERMINAL_RECORDS_RESUME_VERSION,
   type FileUploadStatus,
   TERMINAL_RECORDS_TRACE_VERSION,
   type ControlRecord,
   type InputReceipt,
   type TerminalGrid,
   type TerminalReference,
+  type TerminalResumeCursor,
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
@@ -35,6 +37,7 @@ import type { FromChannel, ToChannel } from "./channel-protocol.ts";
 
 /** Timeout waiting for take receipt after sending take: Host daemon normally replies after openActive (a few hundred ms). */
 export const TAKE_RECEIPT_TIMEOUT_MS = 5000;
+const RESUME_TAKE_ID = 0xffffffff;
 
 const UPLOAD_WINDOW_BYTES = TERMINAL_IMAGE_CHUNK_BYTES * 8;
 const UPLOAD_IDLE_TIMEOUT_MS = 40_000;
@@ -86,6 +89,12 @@ export class ChannelMount {
   readonly #uplink: MountUplink<Tracked>;
   /** Pane is visible (foreground tab or workbench scene slot); in background tabs, local terminal leases are suspended and owner is none. */
   #visible: boolean;
+  #cursor: TerminalResumeCursor | undefined;
+  #disconnected = false;
+  #resumed = false;
+  #resumeSafe = false;
+  #resumeGrid: TerminalGrid | undefined;
+  readonly #reconnectInput: ReconnectInput;
   #owner: ControlRecord["owner"] = "none";
   #file: PendingFile | undefined;
   /** Items queued while waiting for a take receipt. */
@@ -122,6 +131,9 @@ export class ChannelMount {
     this.#reference = reference;
     this.#ports = ports;
     this.#uplink = new MountUplink(id);
+    this.#reconnectInput = new ReconnectInput((reason) =>
+      this.#ports.post({ t: "reconnectInput", mountId: this.id, reason }),
+    );
   }
 
   get engineMounted(): boolean {
@@ -151,6 +163,56 @@ export class ChannelMount {
     });
     this.#sentCell = undefined;
     this.#sendCell();
+  }
+
+  /** Opt in after the peer advertises support, keeping old peers on the original mount record. */
+  prepareMount(record: Extract<UpstreamRecord, { kind: "mount" }>): UpstreamRecord {
+    return (this.#ports.revision() ?? 0) >= TERMINAL_RECORDS_RESUME_VERSION
+      ? { ...record, resume: this.#cursor ? { cursor: this.#cursor } : {} }
+      : record;
+  }
+
+  disconnect(): boolean {
+    if (!this.#cursor || !this.#drawn) return false;
+    if (!this.#disconnected) {
+      this.#disconnected = true;
+      this.#resumed = false;
+      const inflight = sendings(this.#uplink.takeInflight());
+      this.#resumeSafe = !inflight.length;
+      this.#reportUnknown(...inflight);
+      this.#cancelFile("rejected", false);
+      this.discard();
+    } else if (this.#uplink.pendingTake === RESUME_TAKE_ID) {
+      this.#uplink.abandonTake();
+      this.#stopTakeTimer();
+    }
+    this.#owner = "none";
+    this.#local = undefined;
+    return true;
+  }
+
+  /** Return true when a replacement snapshot requires a fresh parser. */
+  resumeStarted(record: TerminalResumeCursor & { snapshot: boolean }): boolean {
+    this.#cursor = { id: record.id, offset: record.offset };
+    this.#resumed = !record.snapshot;
+    return record.snapshot && this.#replaceScreen();
+  }
+
+  legacyMounted(): boolean {
+    this.#cursor = undefined;
+    return this.#replaceScreen();
+  }
+
+  #replaceScreen(): boolean {
+    if (!this.#disconnected) return false;
+    this.#drawn = undefined;
+    this.#pty = undefined;
+    this.#reconnectInput.reject();
+    return true;
+  }
+
+  advance(bytes: number) {
+    if (this.#cursor) this.#cursor.offset += bytes;
   }
 
   /** Host daemon's `hello` arrived on this mount's channel: send what its revision accepts. */
@@ -189,6 +251,7 @@ export class ChannelMount {
   /** Terminal is blank after engine rebuild: unmount and remount the same mountId so Host daemon restarts from a full screen. */
   restart() {
     this.#cancelFile();
+    this.#cursor = undefined;
     this.#restarting = true;
     this.#retakeAfterRestart ||= this.#owner === "self";
     this.#ports.send({ kind: "unmount", mountId: this.id });
@@ -209,7 +272,11 @@ export class ChannelMount {
 
   setVisible(visible: boolean) {
     this.#visible = visible;
-    if (!visible) this.#cancelFile();
+    if (!visible) {
+      this.#cancelFile();
+      this.#reconnectInput.reject();
+    }
+    if (this.#disconnected && !this.#resumed) return;
     this.#ports.send({ kind: "visibility", mountId: this.id, visible });
   }
 
@@ -224,6 +291,8 @@ export class ChannelMount {
   control(record: ControlRecord) {
     this.#owner = record.owner;
     const answer = this.#uplink.control(record);
+    if (this.#disconnected) this.#recoverInput(record, answer);
+
     if (answer?.latest) {
       this.#stopTakeTimer();
       if (answer.take === "taken") for (const item of this.#queue.splice(0)) this.#write(item);
@@ -255,8 +324,43 @@ export class ChannelMount {
     if (this.#file && !this.#holdsFileEpoch(this.#file.request.epoch)) this.#cancelFile();
   }
 
+  #recoverInput(record: ControlRecord, answer: ReturnType<MountUplink<Tracked>["control"]>) {
+    if (answer?.takeId === RESUME_TAKE_ID) {
+      this.#stopTakeTimer();
+      this.#disconnected = false;
+      if (answer.take === "taken" && record.owner === "self") {
+        const data = this.#reconnectInput.drain();
+        if (data.length) this.#write({ kind: "input", data, resent: true });
+      } else this.#reconnectInput.reject();
+    } else if (this.#uplink.pendingTake === RESUME_TAKE_ID) return;
+    else {
+      // The normal control snapshot follows resume_started. Only typing on this existing mount can request a guarded take.
+      const grid = this.#resumeGrid ?? this.#drawn;
+      if (
+        this.#reconnectInput.pending &&
+        this.#resumed &&
+        this.#visible &&
+        record.owner === "none" &&
+        grid
+      ) {
+        this.#ports.send({ ...this.#uplink.take(grid, RESUME_TAKE_ID), resume: true });
+        this.#takeTimer = setTimeout(() => {
+          this.#uplink.abandonTake();
+          this.#disconnected = false;
+          this.#reconnectInput.reject();
+        }, TAKE_RECEIPT_TIMEOUT_MS);
+        return;
+      }
+      this.#disconnected = false;
+      this.#reconnectInput.reject();
+    }
+    this.#reconnectInput.reset();
+  }
+
   /** Take control + RESIZE (without waiting for receipt): local display reflows immediately to target size. */
   take(takeId: number, grid: TerminalGrid) {
+    this.#resumeGrid = grid;
+    if (this.#disconnected) return;
     this.#awaitingTake = false;
     this.#ports.send(this.#uplink.take(grid, takeId));
     this.#stopTakeTimer();
@@ -271,7 +375,11 @@ export class ChannelMount {
     // Resizing without control requires taking control (main thread sends take). Exception for panes in background tabs: local terminal leases are suspended,
     // so resize is sent anyway and Host daemon honors only the suspended local lease (ADR-0016 rev), ignoring it if another client holds control.
     const background = this.#owner === "none" && !this.#visible;
-    if ((this.#owner !== "self" && !background) || this.#uplink.pendingTake !== undefined)
+    if (
+      this.#disconnected ||
+      (this.#owner !== "self" && !background) ||
+      this.#uplink.pendingTake !== undefined
+    )
       return false;
     this.#ports.send({ kind: "resize", mountId: this.id, epoch: this.#uplink.epoch, ...grid });
     this.#local = same(grid, this.#pty) ? undefined : grid;
@@ -282,6 +390,11 @@ export class ChannelMount {
 
   input(data: Uint8Array, trace?: number, local?: true) {
     if (data.byteLength === 0) return;
+    if (this.#disconnected) {
+      if (this.#resumeSafe && this.#visible) this.#reconnectInput.push(data);
+      else this.#ports.post({ t: "unsent", mountId: this.id, bytes: data.byteLength });
+      return;
+    }
     this.#submit({
       kind: "input",
       data,
@@ -510,13 +623,16 @@ export class ChannelMount {
    * report `unknown` and never replay.
    */
   end() {
+    this.#reconnectInput.reject();
+    this.#reconnectInput.reset();
     this.#cancelFile("rejected", false);
     this.#reportUnknown(...sendings(this.#uplink.takeInflight()));
     this.discard();
   }
 
   #submit(item: Sending) {
-    if (this.#holding) this.#queue.push(item);
+    if (this.#disconnected) this.#reportUnsent(item);
+    else if (this.#holding) this.#queue.push(item);
     else if (this.#owner === "self") this.#write(item);
     // Neither holding control nor taking control: do not write (main thread sends take before input).
     else this.#reportUnsent(item);

@@ -610,3 +610,82 @@ test("a held file upload and its final paste never move to a new lease", () => {
     { t: "guardedInput", mountId: 7, guardedId: 21, result: "aborted" },
   ]);
 });
+
+test("reconnect writes disconnected keys in order only after guarded control is confirmed", () => {
+  const { mount, sent, control, inputs } = setup({ revision: 5 });
+  mount.size(80, 24);
+  mount.resumeStarted({ id: "stream", offset: 0, snapshot: true });
+  mount.advance(42);
+  expect(mount.disconnect()).toBe(true);
+  mount.input(bytes("one"));
+  mount.input(bytes("two"));
+  expect(inputs()).toEqual([]);
+  const opened = mount.prepareMount({
+    kind: "mount",
+    mountId: 7,
+    reference: REFERENCE,
+    visible: true,
+  });
+  expect(opened).toMatchObject({ resume: { cursor: { id: "stream", offset: 42 } } });
+  expect(mount.resumeStarted({ id: "stream", offset: 42, snapshot: false })).toBe(false);
+  control("none", 1);
+  const take = sent.at(-1);
+  expect(take).toMatchObject({ kind: "take", resume: true, cols: 80, rows: 24 });
+  if (take?.kind !== "take") throw new Error("Missing guarded take");
+  // Control projections can reach the client before the correlated take receipt.
+  control("none", 2);
+  mount.input(bytes("three"));
+  control("self", 2);
+  expect(inputs()).toEqual([]);
+  control("self", 2, { takeId: take.takeId, take: "taken" });
+  expect(inputs()).toEqual(["2:onetwothree"]);
+});
+
+test.each([
+  ["capacity", new Uint8Array(16 * 1024 + 1), 0],
+  ["expired", bytes("key"), 10_000],
+] as const)(
+  "reports reconnect input %s and discards the entire unsent batch",
+  (reason, data, wait) => {
+    vi.useFakeTimers();
+    const { mount, control, inputs, posted } = setup({ revision: 5 });
+    mount.size(80, 24);
+    mount.resumeStarted({ id: "stream", offset: 0, snapshot: true });
+    expect(mount.disconnect()).toBe(true);
+    mount.input(data);
+    vi.advanceTimersByTime(wait);
+    mount.input(bytes("following"));
+    mount.resumeStarted({ id: "stream", offset: 0, snapshot: false });
+    control("none", 1);
+    expect(inputs()).toEqual([]);
+    expect(posted).toContainEqual({ t: "reconnectInput", mountId: 7, reason });
+    vi.useRealTimers();
+  },
+);
+
+test("snapshot fallback clears the client screen and refuses keys queued for its predecessor", () => {
+  const { mount, control, inputs, posted } = setup({ revision: 5 });
+  mount.size(80, 24);
+  mount.resumeStarted({ id: "old", offset: 0, snapshot: true });
+  expect(mount.disconnect()).toBe(true);
+  mount.input(bytes("old terminal"));
+  expect(mount.resumeStarted({ id: "new", offset: 0, snapshot: true })).toBe(true);
+  control("none", 1);
+  expect(inputs()).toEqual([]);
+  expect(posted).toContainEqual({ t: "reconnectInput", mountId: 7, reason: "changed" });
+});
+
+test("disconnect reports a missing receipt and refuses to replay an incomplete command", () => {
+  const { mount, control, inputs, posted } = setup({ revision: 5 });
+  mount.size(80, 24);
+  mount.resumeStarted({ id: "stream", offset: 0, snapshot: true });
+  control("self", 1);
+  mount.input(bytes("prefix"));
+  expect(mount.disconnect()).toBe(true);
+  mount.input(bytes("suffix"));
+  mount.resumeStarted({ id: "stream", offset: 0, snapshot: false });
+  control("none", 1);
+  expect(inputs()).toEqual(["1:prefix"]);
+  expect(posted).toContainEqual({ t: "unknown", mountId: 7, bytes: 6 });
+  expect(posted).toContainEqual({ t: "unsent", mountId: 7, bytes: 6 });
+});

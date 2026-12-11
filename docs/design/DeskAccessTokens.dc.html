@@ -93,7 +93,7 @@ body{margin:0}
                     </li>
                   </sc-for>
                 </ul>
-                <p style="margin: 0; padding: 0 12px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Send a token as <code style="{{codeSubtle}}">Authorization: Bearer</code>, or link a computer with <code style="{{codeSubtle}}">sigo login --token</code>. Expired tokens stop working but stay here until you delete them.</p>
+                <p style="margin: 0; padding: 0 12px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Send a token as <code style="{{codeSubtle}}">Authorization: Bearer</code>, or link a computer with <code style="{{codeSubtle}}">sigo computer link --token</code>. Expired tokens stop working but stay here until you delete them.</p>
               </section>
             </sc-if>
           </div>
@@ -223,8 +223,8 @@ class Component extends DCLogic {
       actionLabel: (t.kind === 'expired' ? 'Delete ' : 'Revoke ') + t.name
     }));
     const usage = [
-      { title: 'Link a computer without a browser', code: 'sigo login --token <token>' },
-      { title: 'Or set it in the environment for scripts and CI', code: 'SIGO_TOKEN=<token> sigo login' },
+      { title: 'Link a computer without a browser', code: 'sigo computer link --token <token>' },
+      { title: 'Or set it in the environment for scripts and CI', code: 'SIGO_TOKEN=<token> sigo computer link' },
       { title: 'Call the Sigo API', code: 'Authorization: Bearer <token>' }
     ].map((u, i) => ({ ...u, rowStyle: rowAt(i === 0) }));
     const noExpiry = view === 'noExpiry';
@@ -234,7 +234,7 @@ class Component extends DCLogic {
         style: 'flex: 1; height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'background: var(--surface-float); color: var(--fg); font-weight: 600; box-shadow: var(--elevation-rest);' : 'background: transparent; color: var(--fg-muted); font-weight: 500;') };
     });
     const snippets = [
-      { title: 'Link a computer', code: 'sigo login --token ' + fullToken, copyLabel: 'Copy sigo login command' },
+      { title: 'Link a computer', code: 'sigo computer link --token ' + fullToken, copyLabel: 'Copy sigo computer link command' },
       { title: 'Scripts and CI', code: 'SIGO_TOKEN=' + fullToken, copyLabel: 'Copy SIGO_TOKEN line' }
     ];
     const dialog = 'position: absolute; left: 50%; top: 50%; width: 500px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);';

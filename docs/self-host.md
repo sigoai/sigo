@@ -18,7 +18,7 @@ See [apps/self-host/bundle/README.md](../apps/self-host/bundle/README.md) (distr
 
 Which Web client to use: a service allows a single `SIGO_WEB_ORIGIN` (used for CORS and device-code verification URLs). Self-hosters can point `SIGO_WEB_ORIGIN` at the official Web origin to use the hosted frontend, or host `apps/web/dist` themselves (see the `deploy` skill).
 
-Linking a computer to a self-hosted service: install the `sigo` CLI (see `README.md` [Installation](../README.md#installation)), run `SIGO_SERVICE_ORIGIN=https://<self-hosted-service> sigo login`, approve in the browser, and run `sigo daemon run`. Host daemon automatically connects to the linked service. On servers, run `sigo daemon run` under systemd or launchd (see `README.md` [Running as a daemon](../README.md#running-as-a-daemon)).
+Linking a computer to a self-hosted service: install the `sigo` CLI (see `README.md` [Installation](../README.md#installation)), run `SIGO_SERVICE_ORIGIN=https://<self-hosted-service> sigo login`, approve in the browser, accept the Computer link prompt, and run `sigo daemon run`. Host daemon automatically connects to the linked service. On servers, run `sigo daemon run` under systemd or launchd (see `README.md` [Running as a daemon](../README.md#running-as-a-daemon)).
 
 ## Lock-screen notifications and Live Activities via the official gateway
 

@@ -36,6 +36,6 @@ export function unlinkedNotice(service: string, trustedDevices: number): string 
   const deviceCount = `${trustedDevices} trusted ${trustedDevices === 1 ? "device" : "devices"}`;
   return [
     `Account unlinked: this computer is no longer linked to an account on ${service}, and the account will no longer issue access grants.`,
-    `${deviceCount} can still access this computer; revoke them in the device list if no longer needed, or run sigo login to link a new account.`,
+    `${deviceCount} can still access this computer; revoke them in the device list if no longer needed, or run sigo computer link to link a new account.`,
   ].join("\n");
 }

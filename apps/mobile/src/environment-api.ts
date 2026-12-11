@@ -15,6 +15,7 @@ import {
   type InboxTarget,
   type PushRegistrationForGateway,
 } from "@sigo/notifications/contract";
+import type { InboxResume } from "@sigo/terminals/client";
 import {
   applyInboxEvent,
   inboxEntryIdentity,
@@ -169,16 +170,19 @@ export async function decideApproval(
 export async function* subscribeInbox(
   environment: EnvironmentConnection,
   signal: AbortSignal,
+  resume?: InboxResume,
 ): AsyncGenerator<TerminalInbox> {
-  const reply = await postWithDevice(environment, "/api/inbox/stream", "inbox", {}, signal);
+  const data = resume ? { resume: resume.cursor ? { cursor: resume.cursor } : {} } : {};
+  const reply = await postWithDevice(environment, "/api/inbox/stream", "inbox", data, signal);
   async function* text() {
     const decoder = new TextDecoder();
     for await (const chunk of reply.chunks()) yield decoder.decode(chunk, { stream: true });
     yield decoder.decode();
   }
-  let inbox: TerminalInbox | undefined;
+  let inbox = resume?.snapshot;
   for await (const event of readInboxEvents(text())) {
     inbox = applyInboxEvent(inbox, event);
+    resume?.observe(event, inbox);
     yield inbox;
   }
 }

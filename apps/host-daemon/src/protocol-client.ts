@@ -3,7 +3,6 @@ import { dirname } from "node:path";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
-import { acceptEnvironmentHello } from "@sigo/environment/client";
 import {
   ENVIRONMENT_HELLO_MAX_BYTES,
   ENVIRONMENT_RPC_PATH,
@@ -12,6 +11,7 @@ import {
   type HostDaemonHolder,
   type environmentRpcContract,
 } from "@sigo/environment/contract";
+import { acceptEnvironmentHello } from "@sigo/environment/protocol-session";
 import { WebSocket } from "ws";
 
 import {

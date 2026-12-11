@@ -60,6 +60,7 @@ export interface InputPorts {
   readonly setError: Dispatch<SetStateAction<string>>;
   /** Backing core or machine target disconnected (SIGO-257/259): block all input except key releases and skip takeover. */
   readonly paused: () => boolean;
+  readonly reconnecting: () => boolean;
   readonly local: boolean;
 }
 
@@ -89,7 +90,8 @@ export class LocalVtInput {
     if (
       !model ||
       (key?.action !== "release" &&
-        (this.#ports.paused() || this.#ports.element.closest("[inert], [hidden]")))
+        ((this.#ports.paused() && !this.#ports.reconnecting()) ||
+          this.#ports.element.closest("[inert], [hidden]")))
     )
       return;
     if (kind === "mouse") return this.#mouse(input, model);
@@ -147,7 +149,13 @@ export class LocalVtInput {
     const { attention, channel } = this.#ports;
     // Without input ownership, key releases and repeats are not new intentional input: do not take control or send (repeats of an old key must not steal control back after another client took over).
     // While our own takeover is still awaiting ack, queue as usual: press is already queued after the ack, so release must follow.
-    if (key.action !== "press" && !attention.ownsInput() && !attention.taking) return;
+    if (
+      key.action !== "press" &&
+      !attention.ownsInput() &&
+      !attention.taking &&
+      !this.#ports.reconnecting()
+    )
+      return;
     const modes = model.keyModes();
     const legacy =
       key.legacyEdit && modes.kittyFlags === 0 && key.action !== "release"
@@ -169,6 +177,10 @@ export class LocalVtInput {
   write(bytes: Uint8Array, at?: number): void {
     const mount = this.#ports.mount();
     if (!bytes.byteLength || !mount) return;
+    if (this.#ports.reconnecting()) {
+      mount.input(bytes);
+      return;
+    }
     this.#ports.attention.takeForInput();
     const trace =
       at !== undefined && isDevHudEnabled()

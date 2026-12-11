@@ -4,6 +4,16 @@ Run `sigo --help` to see the commands, or `sigo COMMAND --help` for arguments an
 
 `sigo daemon run` serves the Local workbench in the foreground. It releases the state directory lock on SIGTERM or SIGINT. Existing service files using `sigo start` can continue to use that hidden alias. New service files should use `sigo daemon run`.
 
+## Account sign-in
+
+`sigo login` opens your browser to sign in and saves the credential in the OS keychain for the selected Service and state directory. In a terminal it offers to link this Computer after sign-in. Run `sigo computer link` if you want to link it later. For a one-time link, use `sigo computer link --device-code` or `sigo computer link --token` (reads stdin when passed without a value).
+
+`sigo whoami` reports the active account and Service. In CI, set `SIGO_TOKEN` to a Personal access token. It takes precedence over a stored credential and remains in the process environment. To explicitly save a Personal access token as a CLI credential, unset `SIGO_TOKEN` and pipe the token into `sigo login --token`.
+
+On Linux without Secret Service, Sigo reports when it saves a credential in a mode-0600 plaintext file under a private state directory. Other processes under your OS user, administrators, and backups may read the file. If no browser is available on the machine, use `sigo login --no-browser` with a browser that can reach the printed loopback address, such as through SSH local port forwarding. The Device code flow can link a headless Computer from a phone without forwarding a port.
+
+`sigo logout` clears the stored CLI credential. The Computer keeps its account link. Run `sigo unlink` to remove that link. If the signed-in account and the Computer link differ, sign in with the linked account or unlink it before linking another account.
+
 ## Manage the Host daemon
 
 The Host daemon supports macOS and Linux. `sigo daemon install` registers and starts a per-user service through launchd on macOS or `systemd --user` on Linux. The registration starts automatically at sign-in. On Linux, enable linger with `loginctl enable-linger "$USER"` where the Host daemon needs to start at boot and survive sign-out.

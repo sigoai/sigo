@@ -8,6 +8,7 @@ import {
   type AccountEnvironments,
   type DeviceKey,
 } from "@sigo/relay/contract";
+import type { z } from "zod";
 
 import {
   ACCOUNT_AUTH_PATH,
@@ -19,6 +20,8 @@ import {
   authErrorSchema,
   checkServiceMetadata,
   DESKTOP_AUTHORIZE_PATH,
+  DESKTOP_TOKEN_PATH,
+  desktopTokenSchema,
   desktopAuthorizeResponseSchema,
   DEVICE_USER_CODE_PARAM,
   deviceReviewSchema,
@@ -294,6 +297,23 @@ export class AccountApi {
       signal,
     });
     if (!response.ok) throw new Error("Add-device login cancel failed.");
+  }
+
+  /** Redeems the one-time PKCE authorization code returned by the system browser. */
+  async exchangeBrowserCode(
+    code: string,
+    state: string,
+    verifier: string,
+    signal?: AbortSignal,
+  ): Promise<z.infer<typeof desktopTokenSchema> | undefined> {
+    const response = await this.#fetch(this.#auth(DESKTOP_TOKEN_PATH), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: code, state, code_verifier: verifier }),
+      signal,
+    });
+    const body = desktopTokenSchema.safeParse(await response.json().catch(() => undefined));
+    if (response.ok && body.success) return body.data;
   }
 
   /** "Continue as": exchanges the active Web Bearer session for a fresh PKCE-bound one-time Desktop authorization code (decision 0104). */

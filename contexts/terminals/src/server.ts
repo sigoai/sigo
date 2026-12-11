@@ -44,3 +44,5 @@ export {
   type ScratchRootResolver,
   type ScratchTerminalsOptions,
 } from "./infrastructure/scratch.ts";
+
+export type { TerminalStreamEvent } from "./application/terminal-streams.ts";

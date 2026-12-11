@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| phase=connected / grace / reconnecting / warning | ios | implemented | 0 |
+| phase=connected / grace / reconnecting / warning | ios | implemented | 1 |
 
 State screenshots (run `pnpm design:render IOSStateReconnect` into `docs/design/export/IOSStateReconnect/`, 2×, not committed):
 

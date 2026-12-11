@@ -3,7 +3,7 @@
 # Desktop · Account and devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:f02b974e0d6a5ba6`
+- Source hash: `sha256:cbffa2aeaad47a25`
 - Page title: Sigo · Account and devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -124,7 +124,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{stateBody}}”
         - if `{{cliLinked}}`
           - “This computer is already linked to zio-314 through”
-          - code “sigo login”
+          - code “sigo computer link”
           - “. Sign in to manage it here.”
         - if `{{showSignIn}}`
           - button type=“button” “{{signInLabel}}”
@@ -154,7 +154,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - button aria-label=“Remove {{m.name}}” type=“button” “Remove”
         - p
           - “Install Sigo on another computer and sign in to the same account, and it appears here automatically. Servers without a GUI run”
-          - code “sigo login”
+          - code “sigo computer link --device-code”
           - “.”
       - section
         - h2 “Devices that can access this computer”
@@ -214,7 +214,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Not signed in”
 - “Not Signed In”
 - “This computer is already linked to zio-314 through”
-- “sigo login”
+- “sigo computer link”
 - “. Sign in to manage it here.”
 - “Cancel”
 - “Open browser again”
@@ -231,6 +231,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove {{m.name}}”
 - “Remove”
 - “Install Sigo on another computer and sign in to the same account, and it appears here automatically. Servers without a GUI run”
+- “sigo computer link --device-code”
 - “.”
 - “Devices that can access this computer”
 - “Add phone”

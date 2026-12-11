@@ -188,6 +188,7 @@ function fakeCore(
     written,
     released,
     history,
+    echo,
     hold(address: string) {
       held.set(address, new Promise((resolve) => releases.set(address, resolve)));
     },
@@ -253,6 +254,162 @@ function peer() {
 
 const send = (channel: { receive(bytes: Uint8Array): void }, ...records: UpstreamRecord[]) =>
   channel.receive(encodeTerminalRecords(records));
+
+test("a reconnect replays only missing bytes without attaching another core observer", async () => {
+  const { channels, echo, history } = fakeCore({ t1: [Uint8Array.of(0x41)] });
+  const access = ownerAccess();
+  const first = peer();
+  const channel = channels.open(access, first.transport);
+  send(channel, {
+    kind: "mount",
+    mountId: 1,
+    visible: true,
+    reference: reference("t1"),
+    resume: {},
+  });
+  await expect.poll(() => first.output(1)).toBe("41");
+  const started = first.records.find((record) => record.kind === "resume_started");
+  if (!started || started.kind !== "resume_started") throw new Error("Missing stream cursor");
+  channel.close();
+  try {
+    echo("t1", Uint8Array.of(0x42, 0x43));
+    const second = peer();
+    const reopened = channels.open(access, second.transport);
+    send(reopened, {
+      kind: "mount",
+      mountId: 2,
+      visible: true,
+      reference: reference("t1"),
+      resume: { cursor: { id: started.id, offset: 1 } },
+    });
+    await expect.poll(() => second.output(2)).toBe("4243");
+    expect(second.records).toContainEqual({
+      kind: "resume_started",
+      mountId: 2,
+      id: started.id,
+      offset: 1,
+      snapshot: false,
+    });
+    expect(history).toEqual([{ address: "t1", lines: 10_000 }]);
+    echo("t1", Uint8Array.of(0x44));
+    await expect.poll(() => second.output(2)).toBe("424344");
+    reopened.close();
+  } finally {
+    channels.closeAll("shutdown");
+  }
+});
+
+test("an expired output window falls back to a new snapshot and refuses a guarded take", async () => {
+  const { channels, echo } = fakeCore({ t1: [Uint8Array.of(0x41)] });
+  const access = ownerAccess();
+  const first = peer();
+  const channel = channels.open(access, first.transport);
+  send(channel, {
+    kind: "mount",
+    mountId: 1,
+    visible: true,
+    reference: reference("t1"),
+    resume: {},
+  });
+  await expect.poll(() => first.output(1)).toBe("41");
+  const started = first.records.find((record) => record.kind === "resume_started");
+  if (!started) throw new Error("Missing stream cursor");
+  channel.close();
+  try {
+    // An independent observer confirms the bytes crossed the shared core stream.
+    const witness = peer();
+    const observing = channels.open(access, witness.transport);
+    send(observing, { kind: "mount", mountId: 1, visible: true, reference: reference("t1") });
+    await expect.poll(() => witness.output(1)).toBe("41");
+    const flood = new Uint8Array(320 * 1024).fill(0x42);
+    echo("t1", flood);
+    await expect.poll(() => witness.output(1).length).toBe(2 + flood.length * 2);
+
+    const second = peer();
+    const reopened = channels.open(access, second.transport);
+    send(
+      reopened,
+      {
+        kind: "mount",
+        mountId: 2,
+        visible: true,
+        reference: reference("t1"),
+        resume: { cursor: { id: started.id, offset: 1 } },
+      },
+      { kind: "take", mountId: 2, takeId: 1, cols: 80, rows: 24, resume: true },
+    );
+    await expect.poll(() => second.output(2)).toBe("41");
+    expect(second.records).toContainEqual({
+      kind: "resume_started",
+      mountId: 2,
+      id: expect.not.stringMatching(started.id),
+      offset: 0,
+      snapshot: true,
+    });
+    expect(second.records).toContainEqual(
+      expect.objectContaining({ kind: "control", takeId: 1, take: "conflict" }),
+    );
+  } finally {
+    channels.closeAll("shutdown");
+  }
+});
+
+test("a resumed mount cannot flush old input after another viewer took and released control", async () => {
+  const core = fakeCore({ t1: [Uint8Array.of(0x41)] });
+  const { channels } = core;
+  const access = ownerAccess();
+  const first = peer();
+  const channel = channels.open(access, first.transport);
+  send(channel, {
+    kind: "mount",
+    mountId: 1,
+    visible: true,
+    reference: reference("t1"),
+    resume: {},
+  });
+  await expect.poll(() => first.output(1)).toBe("41");
+  const started = first.records.find((record) => record.kind === "resume_started");
+  if (!started) throw new Error("Missing stream cursor");
+  channel.close();
+  try {
+    const other = peer();
+    const competing = channels.open({ ...ownerAccess(), controlScopeId: "other" }, other.transport);
+    send(
+      competing,
+      { kind: "mount", mountId: 1, visible: true, reference: reference("t1") },
+      { kind: "take", mountId: 1, takeId: 1, cols: 80, rows: 24 },
+    );
+    await expect
+      .poll(() => other.records)
+      .toContainEqual(expect.objectContaining({ kind: "control", takeId: 1, take: "taken" }));
+    competing.close();
+
+    const second = peer();
+    const reopened = channels.open(access, second.transport);
+    send(
+      reopened,
+      {
+        kind: "mount",
+        mountId: 2,
+        visible: true,
+        reference: reference("t1"),
+        resume: { cursor: { id: started.id, offset: 1 } },
+      },
+      { kind: "take", mountId: 2, takeId: 1, cols: 80, rows: 24, resume: true },
+    );
+    await expect
+      .poll(() => second.records)
+      .toContainEqual(
+        expect.objectContaining({ kind: "resume_started", id: started.id, snapshot: false }),
+      );
+    await expect
+      .poll(() => second.records)
+      .toContainEqual(expect.objectContaining({ kind: "control", takeId: 1, take: "conflict" }));
+    expect(core.written).toEqual([{ address: "t1", command: "resize 80x24" }]);
+  } finally {
+    channels.closeAll("shutdown");
+  }
+});
 
 test("一条通道挂两个终端：各自先 mounted、控制与尺寸，再收到 core 的原始字节，互不串流", async () => {
   const { channels } = fakeCore({

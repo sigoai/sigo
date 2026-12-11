@@ -16,6 +16,7 @@
   "scripts": {
     "build": "tsdown",
     "types:check": "tsc --noEmit",
+    "test": "vitest run",
     "start": "node dist/main.js daemon run",
     "build:binary": "bun build/compile.mjs",
     "schema:generate": "node --conditions=@sigo/source build/generate-schema.mjs",
@@ -32,6 +33,7 @@
     "@sigo/relay": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/web": "workspace:*",
+    "@sigo/workspaces": "workspace:*",
     "@stricli/core": "1.3.0",
     "string-width": "8.2.0",
     "zod": "^4.6.7"
