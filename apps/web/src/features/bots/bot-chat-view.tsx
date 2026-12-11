@@ -8,7 +8,7 @@ import {
   type BotProofMedia,
   type BotTerminalRef,
 } from "@sigo/bots/contract";
-import { formatQuotaResetDate } from "@sigo/cloud-environments/headless";
+import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { applySlashSkillSelection, slashSuggestionsForDraft } from "@sigo/skills/headless";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -305,28 +305,22 @@ export function BotOfflineStrip({
 }
 
 /**
- * 100% monthly quota / trial-ended lock card replacing the composer while keeping history, tasks,
- * delivery evidence, and terminals viewable (DeskBotChat `env=quotaExhausted`, Decision 0054).
+ * 100% daily quota lock card replacing the composer while keeping history, tasks,
+ * delivery evidence, and terminals viewable (DeskBotChat `env=quotaExhausted`, ADR-0046, Decision 0054).
  */
 export function BotQuotaLockCard({
   botName,
-  trialEnded,
-  resetDateLabel,
+  resetTimeLabel,
   onViewPlans,
   onMoveBackToLocal,
 }: {
   readonly botName: string;
-  readonly trialEnded: boolean;
-  readonly resetDateLabel?: string | undefined;
+  readonly resetTimeLabel?: string | undefined;
   readonly onViewPlans: () => void;
   readonly onMoveBackToLocal: () => void;
 }) {
-  const title = trialEnded
-    ? `Free trial has ended; ${botName} paused`
-    : `Monthly cloud time used up; ${botName} paused`;
-  const body = trialEnded
-    ? "New events are queued until you upgrade. History, tasks, delivery evidence and terminals stay viewable."
-    : `New events are queued${resetDateLabel ? ` and resume on ${resetDateLabel}` : ""}. History, tasks, delivery evidence and terminals stay viewable.`;
+  const title = `Today's cloud computer time is used up; ${botName} paused`;
+  const body = `New events are queued${resetTimeLabel ? ` and resume at ${resetTimeLabel}` : " and resume tomorrow"}. History, tasks, delivery evidence and terminals stay viewable.`;
   return (
     <section
       aria-label={`${botName} paused`}
@@ -538,8 +532,8 @@ export function BotChatView({
             ? "Cloud environment"
             : "Local";
   const computerName = offlineComputerName || cloudEnv?.name || "This computer";
-  const resetDateLabel = cloudUsage.data
-    ? formatQuotaResetDate(cloudUsage.data.resetsAt)
+  const resetTimeLabel = cloudUsage.data
+    ? formatQuotaResetTime(cloudUsage.data.resetsAt)
     : undefined;
 
   function handleOpenTerminal(terminal: BotTerminalRef) {
@@ -1051,8 +1045,7 @@ export function BotChatView({
           {isQuotaExhausted ? (
             <BotQuotaLockCard
               botName={bot.name}
-              trialEnded={Boolean(cloudUsage.data?.trialEnded) || cloudUsage.data?.plan === "trial"}
-              resetDateLabel={resetDateLabel}
+              resetTimeLabel={resetTimeLabel}
               onViewPlans={() => void navigate(settingsLink("plan"))}
               onMoveBackToLocal={() => setMigrationDirection("to_local")}
             />

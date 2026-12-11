@@ -112,8 +112,31 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       };
 
       // Provision a real Cloud environment in Miniflare Relay (Hibernated) and an offline local computer!
+      // First verify Free accounts (default per ADR-0046) cannot provision a cloud computer and non-admin PUT fails closed (403).
       const cloudEnv = createEnvironment();
       expect((await link(service, account, cloudEnv, "cloud-1")).status).toBe(200);
+      const freeProvisionRes = await service.fetch("/v1/cloud/environments", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ environmentId: cloudEnv.id, name: "cloud-1" }),
+      });
+      expect(freeProvisionRes.status).toBe(402);
+      const unauthPlanRes = await service.fetch("/v1/cloud/plan", {
+        method: "PUT",
+        headers: authHeaders,
+        body: JSON.stringify({ plan: "pro" }),
+      });
+      expect(unauthPlanRes.status).toBe(403);
+      const adminPlanRes = await service.fetch("/v1/cloud/plan", {
+        method: "PUT",
+        headers: {
+          ...authHeaders,
+          [CLOUD_ADMIN_SECRET_HEADER]: TEST_CLOUD_ADMIN_SECRET,
+        },
+        body: JSON.stringify({ plan: "pro" }),
+      });
+      expect(adminPlanRes.status).toBe(200);
+
       const createCloudRes = await service.fetch("/v1/cloud/environments", {
         method: "POST",
         headers: authHeaders,
@@ -460,19 +483,19 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         ] as const,
       );
 
-      // Also record some trial usage (0.8 hours = 2880s) so Free Trial bar shows 16%.
+      // Record 0.4 hours (1440s) of today's 1h Pro daily quota.
       await service.fetch(`/v1/cloud/environments/${cloudEnv.id}/heartbeat`, {
         method: "POST",
         headers: authHeaders,
-        body: JSON.stringify({ runtimeSecondsDelta: 2880, settlementId: "settle-trial-08" }),
+        body: JSON.stringify({ runtimeSecondsDelta: 1440, settlementId: "settle-pro-04" }),
       });
 
       const workbenchHref = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`;
       await page.goto(workbenchHref, { waitUntil: "domcontentloaded" });
 
-      // 1. Verify sidebar shows Trial badge on signed-in account row + Spaces Cloud group (`Hibernated`)!
+      // 1. Verify sidebar shows Pro badge on signed-in account row + Spaces Cloud group (`Hibernated`)!
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveText("Trial");
+      await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveText("Pro");
       const cloudSpacesGroup = sidebar.locator('[data-slot="computer-spaces"][data-cloud="true"]');
       await expect(cloudSpacesGroup).toBeVisible();
       await expect(cloudSpacesGroup.locator('[data-slot="cloud-env-status"]')).toHaveText(
@@ -487,34 +510,14 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await expect(novaRow).toBeVisible();
       await expect(novaRow).toHaveAttribute("title", /MacBook Pro offline/);
 
-      // 3. Click `Trial` badge -> opens Settings -> `Plan and usage` (`freeTrial` state)!
+      // 3. Click `Pro` badge -> opens Settings -> `Plan and usage` (`pro` daily state)!
       await sidebar.locator('[data-slot="account-plan-badge"]').click();
       const planPanel = page.locator('[data-slot="plan-and-usage"]');
-      await expect(planPanel).toHaveAttribute("data-plan-state", "freeTrial");
-      await expect(planPanel).toContainText("Local environments are free forever");
-      await expect(planPanel.locator('[data-slot="plan-used-hours"]')).toHaveText("0.8 hours");
-      if (reviewOut) {
-        await page.screenshot({ path: join(reviewOut, "DeskPlanUsage--freeTrial.png") });
-      }
-
-      // 4. Verify non-admin client PUT /v1/cloud/plan fails closed (403) and apply Pro plan via server billing/admin secret!
-      const unauthPlanRes = await service.fetch("/v1/cloud/plan", {
-        method: "PUT",
-        headers: authHeaders,
-        body: JSON.stringify({ plan: "pro" }),
-      });
-      expect(unauthPlanRes.status).toBe(403);
-      const adminPlanRes = await service.fetch("/v1/cloud/plan", {
-        method: "PUT",
-        headers: {
-          ...authHeaders,
-          [CLOUD_ADMIN_SECRET_HEADER]: TEST_CLOUD_ADMIN_SECRET,
-        },
-        body: JSON.stringify({ plan: "pro" }),
-      });
-      expect(adminPlanRes.status).toBe(200);
-      await page.reload({ waitUntil: "domcontentloaded" });
       await expect(planPanel).toHaveAttribute("data-plan-state", "pro");
+      await expect(planPanel).toContainText("Local environments are free forever");
+      await expect(planPanel).toContainText("Cloud computer today");
+      await expect(planPanel.locator('[data-slot="plan-used-hours"]')).toHaveText("0.4 hours");
+      await expect(planPanel).not.toContainText(/free trial|this month|buy more hours/i);
 
       async function recordUsageSeconds(totalSeconds: number, prefix: string) {
         let remaining = totalSeconds;
@@ -534,10 +537,10 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         }
       }
 
-      // Record 81% of the 100h Pro monthly quota (total 81 hours = 291,600s) so 80% warning triggers cleanly!
-      await recordUsageSeconds(288_720, "settle-pro-81pct");
+      // 4. Record additional 1476s (total 2916s = 81% of 3600s Pro daily quota) so 80% warning triggers cleanly!
+      await recordUsageSeconds(1476, "settle-pro-81pct");
       await page.reload({ waitUntil: "domcontentloaded" });
-      await expect(planPanel.locator('[data-slot="plan-used-hours"]')).toHaveText("81 hours");
+      await expect(planPanel.locator('[data-slot="plan-used-hours"]')).toHaveText("0.8 hours");
       if (reviewOut) {
         await page.screenshot({ path: join(reviewOut, "DeskPlanUsage--pro.png") });
       }
@@ -556,10 +559,10 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         page.getByText("Earlier cold-archive prompt decrypted with zero container wake."),
       ).toBeVisible();
 
-      // Open Bot Home -> verify 80% notice (`19% cloud time left this month`)!
+      // Open Bot Home -> verify 80% daily notice (`19% cloud time left today`)!
       await page.locator('[data-slot="bot-header-capsule"]').click();
       await expect(page.locator('[data-slot="bot-home-quota-notice"]')).toContainText(
-        "% cloud time left this month",
+        "% cloud time left today",
       );
 
       // Confirm CloudEnvironmentDO NEVER woke!
@@ -585,8 +588,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         await page.screenshot({ path: join(reviewOut, "DeskBotChat--env-localOffline.png") });
       }
 
-      // 6. Exhaust 100% monthly cloud quota (add 20 hours -> >= 100h) -> verify Plan & Usage (`quotaExhausted`), Bot Quota Lock Card, and DeskBotNew lock!
-      await recordUsageSeconds(72_000, "settle-pro-100pct");
+      // 6. Exhaust 100% daily cloud quota (add 720s -> >= 3600s) -> verify Plan & Usage (`quotaExhausted`), Bot Quota Lock Card, and NewBotDialog lock!
+      await recordUsageSeconds(720, "settle-pro-100pct");
 
       // Check DeskPlanUsage quotaExhausted screenshot
       await page.goto(
@@ -599,12 +602,13 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         "data-plan-state",
         "quotaExhausted",
       );
+      await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("Used up today");
       await expect(page.locator('[data-slot="plan-exhausted-note"]')).toBeVisible();
       if (reviewOut) {
         await page.screenshot({ path: join(reviewOut, "DeskPlanUsage--quotaExhausted.png") });
       }
 
-      // Close settings -> open Iris -> verify 100% quota lock card replaces composer while history remains viewable!
+      // Close settings -> open Iris -> verify 100% daily quota lock card replaces composer while history remains viewable!
       await page.getByRole("button", { name: "Close settings" }).click();
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${cloudBotId}"]`).click();
       await expect(
@@ -612,7 +616,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       ).toBeVisible();
       const lockCard = page.locator('[data-slot="bot-quota-lock-card"]');
       await expect(lockCard).toBeVisible();
-      await expect(lockCard).toContainText("Monthly cloud time used up; Iris paused");
+      await expect(lockCard).toContainText("Today's cloud computer time is used up; Iris paused");
       await expect(lockCard.locator('[data-slot="bot-move-to-local-button"]')).toBeVisible();
       await expect(lockCard.locator('[data-slot="bot-view-plans-button"]')).toBeVisible();
       await expect(page.getByRole("textbox", { name: "Message Iris" })).toHaveCount(0);
@@ -628,14 +632,36 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         .getByRole("button", { name: "Cancel" })
         .click();
 
-      // Open New Bot dialog while cloud quota is exhausted -> verify Cloud option locked + "Upgrade to Pro" link!
+      // Open New Bot dialog while Pro daily cloud quota is exhausted -> verify Cloud option locked + "Upgrade to Max" link!
       await sidebar.locator('[data-slot="bots-add-button"]').click();
       const newBotDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(newBotDialog).toBeVisible();
       await expect(newBotDialog.locator('[data-slot="bot-runtime-cloud-option"]')).toBeDisabled();
       await expect(newBotDialog.locator('[data-slot="new-bot-upgrade-link"]')).toHaveText(
-        "Upgrade to Pro",
+        "Upgrade to Max",
       );
+
+      // 7. Upgrade to Max (4h/day) -> badge updates to Max and daily quota unlocks immediately!
+      const maxPlanRes = await service.fetch("/v1/cloud/plan", {
+        method: "PUT",
+        headers: {
+          ...authHeaders,
+          [CLOUD_ADMIN_SECRET_HEADER]: TEST_CLOUD_ADMIN_SECRET,
+        },
+        body: JSON.stringify({ plan: "max" }),
+      });
+      expect(maxPlanRes.status).toBe(200);
+      await page.goto(
+        `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&settings=plan`,
+        { waitUntil: "domcontentloaded" },
+      );
+      await expect(page.locator('[data-slot="plan-and-usage"]')).toHaveAttribute(
+        "data-plan-state",
+        "max",
+      );
+      await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("/ 4 hours");
+      await page.getByRole("button", { name: "Close settings" }).click();
+      await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveText("Max");
     } finally {
       await context.close();
       await localEnv?.dispose();

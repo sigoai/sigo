@@ -475,7 +475,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           environmentName="cloud-1"
           online={false}
           quotaExhausted
-          resetDateLabel="Jan 1"
+          resetTimeLabel="8:00"
           botId="bot-cloud"
           active
           now={2_000}
@@ -513,16 +513,15 @@ describe("BotChatScreen (IOSBotChat)", () => {
           computers={[{ id: "local-1", name: "MacBook Pro", online: false }]}
           cloudUsage={{
             accountId: "acct_1",
-            month: "2026-12",
-            plan: "trial",
-            limitSeconds: 18_000,
+            day: "2026-12-11",
+            plan: "pro",
+            limitSeconds: 3_600,
             usedSeconds: 0,
-            remainingSeconds: 18_000,
+            remainingSeconds: 3_600,
             usageRatio: 0,
             warning80: false,
             exhausted: false,
-            trialEnded: false,
-            resetsAt: "2027-01-01T00:00:00.000Z",
+            resetsAt: "2026-12-12T00:00:00.000Z",
             environments: [],
           }}
           existingCount={0}

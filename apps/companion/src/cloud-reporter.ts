@@ -41,7 +41,7 @@ export interface CloudReporter {
  * Companion-to-CloudEnvironmentDO lifecycle reporter (ADR-0030, SIGO-379):
  * - Periodically reports signed `/v1/cloud/environments/:id/heartbeat` with elapsed runtime seconds and `nextWakeAt`.
  * - Reports `getNextScheduledWakeAt()` on hibernation (`POST /v1/cloud/environments/:id/hibernate`).
- * - Triggers immediate hibernation + snapshot flush when monthly cloud quota hits 100% exhaustion.
+ * - Triggers immediate hibernation + snapshot flush when daily cloud quota hits 100% exhaustion.
  */
 export function createCloudReporter(options: CloudReporterOptions): CloudReporter {
   const fetchFn = options.fetchFn ?? globalThis.fetch;

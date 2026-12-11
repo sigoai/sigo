@@ -3,7 +3,7 @@ import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import {
   formatCloudEnvironmentStatusLabel,
   formatCloudHours,
-  formatQuotaResetDate,
+  formatQuotaResetTime,
 } from "@sigo/cloud-environments/headless";
 import { Cloud, Laptop, Lock } from "lucide-react";
 
@@ -19,13 +19,13 @@ export interface PlanAndUsageViewProps {
   readonly botsByEnvironment?: ReadonlyMap<string, readonly BotSummary[]> | undefined;
   readonly updatingPlan?: boolean | undefined;
   readonly onUpgradeToPro?: (() => void) | undefined;
-  readonly onBuyMoreHours?: (() => void) | undefined;
+  readonly onUpgradeToMax?: (() => void) | undefined;
   readonly onManageSubscription?: (() => void) | undefined;
 }
 
 /**
- * Pure presentation for Settings -> `Plan and usage` (DeskPlanUsage board, Decision 0054).
- * Covers `freeTrial`, `pro`, `quotaExhausted`, and local-only signed-out states cleanly.
+ * Pure presentation for Settings -> `Plan and usage` (DeskPlanUsage board, ADR-0046, Decision 0054).
+ * Covers `free`, `pro`, `max`, `quotaExhausted`, and local-only signed-out states cleanly.
  */
 export function PlanAndUsageView({
   usage,
@@ -34,7 +34,7 @@ export function PlanAndUsageView({
   botsByEnvironment,
   updatingPlan = false,
   onUpgradeToPro,
-  onBuyMoreHours,
+  onUpgradeToMax,
   onManageSubscription,
 }: PlanAndUsageViewProps) {
   if (!signedIn) {
@@ -48,7 +48,7 @@ export function PlanAndUsageView({
               <span className="flex-1 text-body text-fg-muted">
                 Local environments are free forever: Bots, terminals and Inbox on this computer
                 don&apos;t count toward usage time. Sign in under Account and devices to use cloud
-                environments.
+                computers.
               </span>
             </div>
           </div>
@@ -69,32 +69,32 @@ export function PlanAndUsageView({
     );
   }
 
-  const isTrial = usage.plan === "trial" || usage.plan === "free";
-  const isExhausted = usage.exhausted;
-  const pct = Math.min(100, Math.max(0, Math.round(usage.usageRatio * 100)));
-  const planName = isTrial ? "Free" : "Pro";
-  const planTag = isExhausted ? "Used up this month" : isTrial ? "Cloud trial" : "";
+  const isFree = usage.plan === "free";
+  const isMax = usage.plan === "max";
+  const isExhausted = !isFree && usage.exhausted;
+  const pct = isFree ? 0 : Math.min(100, Math.max(0, Math.round(usage.usageRatio * 100)));
+  const planName = isFree ? "Free" : isMax ? "Max" : "Pro";
+  const planTag = isExhausted ? "Used up today" : "";
   const usedText = formatCloudHours(usage.usedSeconds);
   const totalText = formatCloudHours(usage.limitSeconds);
-  const planDesc = isTrial
-    ? `Try ${totalText} of cloud environment first: close your computer and the Bot keeps working`
-    : `Includes ${totalText} of cloud time per month, up to 3 cloud environments`;
-  const planBtn = isTrial
+  const planDesc = isFree
+    ? "Cloud computer is not included on Free. Upgrade to Pro for 1 hour a day or Max for 4 hours a day."
+    : `Includes ${totalText} of cloud computer time a day, resetting daily`;
+  const planBtn = isFree
     ? "Upgrade to Pro"
-    : isExhausted
-      ? "Buy more hours"
+    : isExhausted && !isMax
+      ? "Upgrade to Max"
       : "Manage subscription";
-  const primaryCta = isTrial || isExhausted;
-  const usageTitle = isTrial ? "Cloud trial" : "Cloud hours this month";
-  const resetNote = isTrial
-    ? "Trial quota is one-time and does not reset"
-    : `${isExhausted ? "Restores" : "Resets"} ${formatQuotaResetDate(usage.resetsAt)}`;
+  const primaryCta = isFree || (isExhausted && !isMax);
+  const usageTitle = isFree ? "Cloud computer" : "Cloud computer today";
+  const resetTimeLabel = formatQuotaResetTime(usage.resetsAt);
+  const resetNote = `Resets at ${resetTimeLabel} · fair use, not sold separately`;
 
   function handlePlanAction() {
-    if (isTrial) {
+    if (isFree) {
       onUpgradeToPro?.();
-    } else if (isExhausted) {
-      onBuyMoreHours?.();
+    } else if (isExhausted && !isMax) {
+      (onUpgradeToMax ?? onUpgradeToPro)?.();
     } else {
       onManageSubscription?.();
     }
@@ -103,7 +103,7 @@ export function PlanAndUsageView({
   return (
     <div
       data-slot="plan-and-usage"
-      data-plan-state={isExhausted ? "quotaExhausted" : isTrial ? "freeTrial" : "pro"}
+      data-plan-state={isFree ? "free" : isExhausted ? "quotaExhausted" : usage.plan}
       className="flex flex-col gap-5.5"
     >
       {/* Current plan */}
@@ -146,64 +146,82 @@ export function PlanAndUsageView({
         </div>
       </section>
 
-      {/* Monthly runtime usage bar */}
+      {/* Daily cloud computer usage */}
       <section aria-label={usageTitle} className="flex flex-col gap-2">
         <h3 className="m-0 ml-3 text-label font-semibold text-fg-subtle">{usageTitle}</h3>
         <div className="rounded-card bg-fill-regular p-4">
-          <div className="flex items-baseline gap-2">
-            <span
-              data-slot="plan-used-hours"
-              className="text-display font-semibold text-fg tabular-nums"
-            >
-              {usedText}
-            </span>
-            <span className="text-body text-fg-muted">/ {totalText}</span>
-            <span className="flex-1" />
-            <span className="text-label text-fg-subtle">{resetNote}</span>
-          </div>
-          <div
-            role="progressbar"
-            aria-label={usageTitle}
-            aria-valuenow={pct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="mt-2.5 h-1.5 overflow-hidden rounded-capsule bg-fill-strong"
-          >
-            <div
-              data-slot="plan-usage-bar"
-              className={cn(
-                "h-full rounded-capsule transition-all",
-                isExhausted ? "bg-fg-muted" : "bg-accent",
-              )}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-          {isExhausted && (
-            <p
-              data-slot="plan-exhausted-note"
-              className="mt-3 mb-0 flex items-start gap-2 text-label text-fg-muted"
-            >
-              <Lock aria-hidden="true" className="mt-0.5 size-3.5 flex-none" />
-              <span>
-                Bots on the cloud environment are paused and new events are queued. History, tasks,
-                delivery evidence and terminals stay viewable; you can also move the Bot back to
-                this computer to keep it running.
+          {isFree ? (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-body text-fg-muted">
+                Run Bots while your computer sleeps with Pro (1 hour a day) or Max (4 hours a day).
               </span>
-            </p>
+              <span
+                data-slot="plan-cloud-unavailable"
+                className="flex-none text-label font-medium text-fg-subtle"
+              >
+                Not on Free
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2">
+                <span
+                  data-slot="plan-used-hours"
+                  className="text-display font-semibold text-fg tabular-nums"
+                >
+                  {usedText}
+                </span>
+                <span className="text-body text-fg-muted">/ {totalText}</span>
+                <span className="flex-1" />
+                <span className="text-label text-fg-subtle">{resetNote}</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label={usageTitle}
+                aria-valuenow={pct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="mt-2.5 h-1.5 overflow-hidden rounded-capsule bg-fill-strong"
+              >
+                <div
+                  data-slot="plan-usage-bar"
+                  className={cn(
+                    "h-full rounded-capsule transition-all",
+                    isExhausted ? "bg-fg-muted" : "bg-accent",
+                  )}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              {isExhausted && (
+                <p
+                  data-slot="plan-exhausted-note"
+                  className="mt-3 mb-0 flex items-start gap-2 text-label text-fg-muted"
+                >
+                  <Lock aria-hidden="true" className="mt-0.5 size-3.5 flex-none" />
+                  <span>
+                    Today&apos;s cloud computer time is used up. Bots on the cloud computer are
+                    paused and new events are queued until {resetTimeLabel}. History, tasks,
+                    delivery evidence and terminals stay viewable; you can also move the Bot back to
+                    this computer to keep it running.
+                  </span>
+                </p>
+              )}
+            </>
           )}
         </div>
       </section>
 
       {/* Cloud environments status list */}
-      <section aria-label="Cloud environment" className="flex flex-col gap-2">
-        <h3 className="m-0 ml-3 text-label font-semibold text-fg-subtle">Cloud environment</h3>
+      <section aria-label="Cloud computer status" className="flex flex-col gap-2">
+        <h3 className="m-0 ml-3 text-label font-semibold text-fg-subtle">Cloud computer</h3>
         <div className="overflow-hidden rounded-card bg-fill-regular">
           {usage.environments.length === 0 ? (
             <div className="flex min-h-11 items-center gap-3 px-4 py-3 text-body text-fg-muted">
               <Cloud aria-hidden="true" className="size-4 flex-none text-fg-muted" />
               <span>
-                No cloud environment yet. It is created automatically when you place a Bot in the
-                cloud.
+                {isFree
+                  ? "Upgrade to Pro or Max to run Bots on a cloud computer."
+                  : "No cloud computer yet. It is created automatically when you place a Bot in the cloud."}
               </span>
             </div>
           ) : (
@@ -211,11 +229,12 @@ export function PlanAndUsageView({
               const envBots = botsByEnvironment?.get(env.environmentId) ?? [];
               const botsSummary =
                 envBots.length > 0 ? envBots.map((bot) => bot.name).join(", ") : "No Bot in use";
-              const statusLabel = formatCloudEnvironmentStatusLabel(env.state, isExhausted);
+              const envLocked = isFree || isExhausted;
+              const statusLabel = formatCloudEnvironmentStatusLabel(env.state, envLocked);
               const dotStatus =
-                !isExhausted && env.state === "running"
+                !envLocked && env.state === "running"
                   ? "done"
-                  : !isExhausted && env.state === "waking"
+                  : !envLocked && env.state === "waking"
                     ? "active"
                     : "idle";
               return (
@@ -223,7 +242,7 @@ export function PlanAndUsageView({
                   key={env.environmentId}
                   data-slot="plan-cloud-env-row"
                   data-environment-id={env.environmentId}
-                  data-cloud-state={isExhausted ? "paused" : env.state}
+                  data-cloud-state={envLocked ? "paused" : env.state}
                   className={cn(
                     "flex min-h-11 items-center gap-3 py-3 pr-4",
                     index === 0 ? "pl-4" : "ml-4 border-t border-line-hair",
@@ -252,7 +271,7 @@ export function PlanAndUsageView({
   );
 }
 
-/** Connected Settings -> `Plan and usage` panel backed by `useCloudUsage` (read-only billing guidance per Decision 0054). */
+/** Connected Settings -> `Plan and usage` panel backed by `useCloudUsage` (read-only billing guidance per ADR-0046). */
 export function PlanAndUsagePanel() {
   const { signedIn, data: usage, isPending } = useCloudUsage();
   const cloudEnvIds = (usage?.environments ?? []).map((env) => env.environmentId);
@@ -273,12 +292,12 @@ export function PlanAndUsagePanel() {
       botsByEnvironment={botsByEnvironment}
       onUpgradeToPro={() => {
         toast.info(
-          "Pro plan (100 cloud hours / month) is managed through your Sigo account billing portal. Local computers remain free forever.",
+          "Pro (1 hour a day) and Max (4 hours a day) plans are managed through your Sigo account billing portal. Local computers remain free forever.",
         );
       }}
-      onBuyMoreHours={() => {
+      onUpgradeToMax={() => {
         toast.info(
-          "Additional cloud hours are managed through your Sigo account billing portal, or move a Bot back to this computer anytime.",
+          "Max plan (4 hours of cloud computer time a day) is managed through your Sigo account billing portal, or move a Bot back to this computer anytime.",
         );
       }}
       onManageSubscription={() => {

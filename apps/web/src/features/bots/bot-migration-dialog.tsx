@@ -87,7 +87,13 @@ export function BotMigrationDialog({
       ? selectedTargetId
       : builtInDestinations[0]?.environmentId;
   const needsAutoProvision = direction === "to_cloud" && builtInDestinations.length === 0;
-  const cloudQuotaBlocked = direction === "to_cloud" && Boolean(cloudUsage.data?.exhausted);
+  const cloudQuotaBlocked =
+    direction === "to_cloud" &&
+    Boolean(cloudUsage.data && (cloudUsage.data.plan === "free" || cloudUsage.data.exhausted));
+  const cloudBlockedReason =
+    cloudUsage.data?.plan === "free"
+      ? "Cloud computer is not included on Free. Upgrade to Pro or Max to move Bots to the cloud."
+      : "Today's cloud computer time is used up. It resets tomorrow.";
   const busy = migrateBot.isPending || provisionCloud.isPending;
 
   async function runMigration(interruptActiveTasks: boolean) {
@@ -251,6 +257,15 @@ export function BotMigrationDialog({
                 your acceptance are preserved automatically.
               </p>
             </div>
+          )}
+
+          {cloudQuotaBlocked && (
+            <p
+              data-slot="migration-cloud-blocked"
+              className="m-0 rounded-card bg-fill-regular px-3.5 py-2.5 text-label text-fg-muted"
+            >
+              {cloudBlockedReason}
+            </p>
           )}
 
           {errorText && (

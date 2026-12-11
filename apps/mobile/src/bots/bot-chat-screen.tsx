@@ -204,8 +204,7 @@ export function BotChatScreen({
   environmentName,
   online = true,
   quotaExhausted: quotaExhaustedProp = false,
-  trialEnded = false,
-  resetDateLabel,
+  resetTimeLabel,
   botId,
   active,
   tablet = false,
@@ -224,8 +223,7 @@ export function BotChatScreen({
   readonly environmentName: string;
   readonly online?: boolean | undefined;
   readonly quotaExhausted?: boolean | undefined;
-  readonly trialEnded?: boolean | undefined;
-  readonly resetDateLabel?: string | undefined;
+  readonly resetTimeLabel?: string | undefined;
   readonly botId: string;
   readonly active: boolean;
   /** iPad split layout: renders a collapsible right-hand Bot home column instead of a bottom sheet. */
@@ -623,14 +621,10 @@ export function BotChatScreen({
             >
               <View className="gap-1">
                 <Text className="text-body font-semibold text-fg">
-                  {trialEnded
-                    ? `Free trial has ended; ${bot?.name ?? "Bot"} paused`
-                    : `Monthly cloud time used up; ${bot?.name ?? "Bot"} paused`}
+                  {`Today's cloud computer time is used up; ${bot?.name ?? "Bot"} paused`}
                 </Text>
                 <Text className="text-label text-fg-muted">
-                  {trialEnded
-                    ? "New events are queued until you upgrade. History, tasks, delivery evidence and terminals stay viewable."
-                    : `New events are queued${resetDateLabel ? ` and resume on ${resetDateLabel}` : ""}. History, tasks, delivery evidence and terminals stay viewable.`}
+                  {`New events are queued${resetTimeLabel ? ` and resume at ${resetTimeLabel}` : " and resume tomorrow"}. History, tasks, delivery evidence and terminals stay viewable.`}
                 </Text>
               </View>
               <View className="flex-row justify-end gap-2">

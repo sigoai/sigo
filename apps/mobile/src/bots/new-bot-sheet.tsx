@@ -161,7 +161,9 @@ export function NewBotModal({
           {onlineLocalComputers.length === 0 && !canUseCloud && (
             <Callout tone="warning" testID="new-bot-no-computer">
               {runtimeChoice.cloudLocked
-                ? "Cloud hours used up. Upgrade to Pro or bring a local computer online."
+                ? cloudUsage?.plan === "free"
+                  ? "Cloud computer is not included on Free. Upgrade to Pro or bring a local computer online."
+                  : "Today's cloud time is used up. Wait for tomorrow's reset or bring a local computer online."
                 : "No online computer is connected right now. Bring a computer online to create a Bot."}
             </Callout>
           )}
