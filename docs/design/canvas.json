@@ -331,6 +331,22 @@
       "title": "Component · ChatComposer chat composer",
       "is_interactive": true
     },
+    "ChatAgentSettings.dc.html": {
+      "x": 4560,
+      "y": -2120,
+      "w": 640,
+      "h": 600,
+      "title": "Component · ChatAgentSettings chat agent settings",
+      "is_interactive": true
+    },
+    "ChatTextSize.dc.html": {
+      "x": 4560,
+      "y": -1480,
+      "w": 640,
+      "h": 460,
+      "title": "Component · ChatTextSize chat text size",
+      "is_interactive": true
+    },
     "DeskSettingsNav.dc.html": {
       "x": 5200,
       "y": -3600,
@@ -941,6 +957,8 @@
     "ChatToolGroup.dc.html",
     "ChatBlocks.dc.html",
     "ChatComposer.dc.html",
+    "ChatAgentSettings.dc.html",
+    "ChatTextSize.dc.html",
     "DeskSettingsNav.dc.html",
     "TerminalViewport.dc.html",
     "TerminalKeyboardAccess.dc.html",

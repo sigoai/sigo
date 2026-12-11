@@ -98,6 +98,7 @@ const toolCallEntrySchema: z.ZodObject<{
   scope: z.ZodOptional<z.ZodString>;
   file: z.ZodOptional<z.ZodString>;
   input: z.ZodOptional<z.ZodArray<z.ZodObject<{ key: z.ZodString; value: z.ZodString }>>>;
+  description: z.ZodOptional<z.ZodString>;
   agentType: z.ZodOptional<z.ZodString>;
   parent: typeof parentSchema;
   at: z.ZodOptional<z.ZodString>;
@@ -120,6 +121,8 @@ const toolCallEntrySchema: z.ZodObject<{
     .array(z.object({ key: z.string().max(256), value: z.string().max(4096) }))
     .max(16)
     .optional(),
+  /** The agent's own one-line account of a command, such as Bash's `description`; Chat's status line names it. */
+  description: z.string().max(256).optional(),
   /** The kind of subagent an `agent` tool starts, such as `Explore`; `text` is its task. */
   agentType: z.string().max(256).optional(),
   parent: parentSchema,
@@ -268,6 +271,43 @@ const permissionEntrySchema: z.ZodObject<{
   at: atSchema,
 });
 
+/** Tasks a plan entry carries at most, and characters of each task's text; adapters cut longer ones. */
+export const PLAN_MAX_TASKS = 50;
+export const PLAN_TASK_MAX_CHARS = 256;
+
+const planTaskSchema: z.ZodObject<{
+  key: z.ZodString;
+  text: z.ZodOptional<z.ZodString>;
+  active: z.ZodOptional<z.ZodString>;
+  status: z.ZodEnum<{ pending: "pending"; in_progress: "in_progress"; completed: "completed" }>;
+}> = z.object({
+  key: z.string().min(1).max(64),
+  text: z.string().max(PLAN_TASK_MAX_CHARS).optional(),
+  /** How the task reads while the agent works on it ("Running pnpm check"), when the agent says. */
+  active: z.string().max(PLAN_TASK_MAX_CHARS).optional(),
+  status: z.enum(["pending", "in_progress", "completed"]),
+});
+
+/**
+ * A change to the agent's task plan (decision 0113). With `replace`, `tasks` is the whole plan in order (a Chat
+ * bridge's ACP `plan` update); without it, each task updates the one with the same `key` or adds it at the end
+ * (Claude Code's `TaskCreate` and `TaskUpdate`, one task at a time, with `text` only when it is known). Bounded, so it
+ * has no free text to cut.
+ */
+const planEntrySchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"plan">;
+  replace: z.ZodBoolean;
+  tasks: z.ZodArray<typeof planTaskSchema>;
+  at: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  id: idSchema,
+  kind: z.literal("plan"),
+  replace: z.boolean(),
+  tasks: z.array(planTaskSchema).max(PLAN_MAX_TASKS),
+  at: atSchema,
+});
+
 export const conversationEntrySchema: z.ZodDiscriminatedUnion<
   [
     typeof messageEntrySchema,
@@ -278,6 +318,7 @@ export const conversationEntrySchema: z.ZodDiscriminatedUnion<
     typeof commandEntrySchema,
     typeof commandOutputEntrySchema,
     typeof permissionEntrySchema,
+    typeof planEntrySchema,
   ]
 > = z.discriminatedUnion("kind", [
   messageEntrySchema,
@@ -288,5 +329,6 @@ export const conversationEntrySchema: z.ZodDiscriminatedUnion<
   commandEntrySchema,
   commandOutputEntrySchema,
   permissionEntrySchema,
+  planEntrySchema,
 ]);
 export type ConversationEntry = z.infer<typeof conversationEntrySchema>;

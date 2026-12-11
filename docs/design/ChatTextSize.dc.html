@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Chat text size</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Chat text follows the pane's Font size (decisions 0110, 0112): body = pane size, secondary = body - 2px, captions = body - 3px, line heights keep their ratio, nothing below 10px; toolbar, buttons and icons stay fixed -->
+<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans)">
+  <div style="box-sizing: border-box; width: 100%; padding: 16px 20px 14px; display: flex; flex-direction: column; gap: 14px; font-size: {{t.body}}; line-height: {{t.bodyLine}}">
+    <div style="align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Why is the light theme panel unreadable?</div>
+    <p style="margin: 0">The panel paints default text on its own dark background. <code style="font-family: var(--font-mono); font-size: {{t.small}}; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent)">color.rs</code> now raises that text to 4.5:1 contrast.</p>
+    <!-- Tool row: text follows, icons stay fixed -->
+    <button type="button" aria-expanded="false" style="align-self: flex-start; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: {{t.small}}; line-height: {{t.smallLine}}">
+      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3 4h10M3 8h10M3 12h6"></path></svg>
+      <span>Ran 2 commands, read 1 file</span>
+    </button>
+    <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: {{t.small}}; line-height: {{t.smallLine}}">
+      <sc-for list="{{checks}}" as="k" hint-placeholder-count="3">
+        <li style="display: flex; align-items: center; gap: 8px"><span style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-done)"></span><span style="font-family: var(--font-mono); color: var(--fg-muted)">{{k.name}}</span><span style="color: var(--fg-subtle)">{{k.result}}</span></li>
+      </sc-for>
+    </ul>
+    <span style="font-size: {{t.tiny}}; line-height: {{t.tinyLine}}; color: var(--fg-subtle)">Worked for 2m 14s</span>
+  </div>
+
+  <div style="margin: 0 12px 12px">
+    <div style="box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+      <!-- Composer text follows the body size -->
+      <div role="textbox" aria-multiline="true" aria-label="Message Claude Code" style="min-height: {{t.bodyLine}}; padding: 0 8px; font-size: {{t.body}}; line-height: {{t.bodyLine}}; color: var(--fg)">Check the dark theme too</div>
+      <!-- Toolbar is chrome: fixed at every font size -->
+      <div style="height: 32px; display: flex; align-items: center; gap: 8px">
+        <button type="button" aria-label="Add image or file" aria-haspopup="menu" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+        </button>
+        <div style="display: flex; align-items: center; gap: 2px">
+          <button type="button" aria-haspopup="menu" aria-label="Model: Opus 5.5" title="Model" style="{{s.selector}}"><span>Opus 5.5</span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg></button>
+          <button type="button" aria-haspopup="menu" aria-label="Effort: High" title="Effort" style="{{s.selector}}"><span>High</span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg></button>
+        </div>
+        <span role="status" style="flex: 1; min-width: 0; text-align: right; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Font size {{size}} px</span>
+        <button type="button" aria-label="Send" title="Send (⏎) · New line (⇧⏎)" style="width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary)">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"size":{"editor":"enum","options":["12","14","18"],"default":"14"},"$preview":{"width":640,"height":460}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const size = Number(this.props.size ?? '14');
+    // Body is the pane font size (14px at the default, decision 0112); secondary text body - 2px, captions body - 3px; nothing below 10px
+    const body = Math.max(10, size);
+    const small = Math.max(10, body - 2);
+    const tiny = Math.max(10, body - 3);
+    // Line heights keep their ratios: 22/14, 16/12, 16/11
+    const line = (px, ratio) => Math.round(px * ratio) + 'px';
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      size: String(size),
+      t: {
+        body: body + 'px', bodyLine: line(body, 22 / 14),
+        small: small + 'px', smallLine: line(small, 16 / 12),
+        tiny: tiny + 'px', tinyLine: line(tiny, 16 / 11)
+      },
+      checks: [
+        { name: 'cargo test', result: '111 passed' },
+        { name: 'render.test.ts', result: 'Chromium, WebKit' },
+        { name: 'clippy', result: 'clean' }
+      ],
+      s: {
+        // Chrome: the selectors keep decision 0109's size at every font size
+        selector: 'height: 28px; max-width: 160px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px;'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

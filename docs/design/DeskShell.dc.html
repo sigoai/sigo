@@ -366,22 +366,6 @@ body{margin:0}
         </sc-if>
       </div>
       <span style="flex: 1"></span>
-      <sc-if value="{{isSingle}}" hint-placeholder-val="{{ false }}">
-      <!-- Single-pane tab (decision 0085): the card has no title row, so its meta, Terminal | Chat and Pane menu sit at the right of the title bar. The tab already shows title, agent and status. -->
-      <div role="group" aria-label="{{single.title}} controls" style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: none">
-        <span title="{{single.meta}}" style="font-size: 12px; color: var(--fg-subtle); white-space: nowrap">{{single.meta}}</span>
-        <sc-if value="{{single.chatAvailable}}" hint-placeholder-val="{{ true }}">
-        <div role="tablist" aria-label="View" style="flex: none; display: flex; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular)">
-          <sc-for list="{{singleViews}}" as="vt" hint-placeholder-count="2">
-            <button type="button" role="tab" aria-selected="{{vt.selected}}" onClick="{{vt.select}}" style="{{vt.style}}">{{vt.label}}</button>
-          </sc-for>
-        </div>
-        </sc-if>
-        <button type="button" aria-label="Pane menu" aria-haspopup="menu" style="{{iconBtn}}">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg>
-        </button>
-      </div>
-      </sc-if>
       <sc-if value="{{hasViewer}}" hint-placeholder-val="{{ true }}">
       <span style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-subtle)">
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"></path><circle cx="8" cy="8" r="1.8"></circle></svg>
@@ -399,7 +383,7 @@ body{margin:0}
     <div style="{{gridStyle}}">
       <sc-for list="{{panes}}" as="p" hint-placeholder-count="3">
         <div style="{{p.cell}}">
-          <dc-import name="PaneCard" theme="{{theme}}" head="{{p.head}}" title="{{p.title}}" meta="{{p.meta}}" status="{{p.status}}" focused="{{p.focused}}" view="{{p.view}}" chat-available="{{p.chatAvailable}}" request-mode="{{requestMode}}" lines="{{p.lines}}" footer="{{p.footer}}" note="{{p.note}}" pty-size="{{p.ptySize}}" notice="{{p.notice}}" fit-cols="{{p.fitCols}}" exit="{{p.exit}}" offline="{{p.offline}}" summary="{{p.summary}}" diff-stat="{{p.diffStat}}" changes="{{p.changes}}" changes-state="{{p.changesState}}" menu="{{p.menu}}" drop="{{p.drop}}" transfer="{{p.transfer}}" marks="{{p.marks}}" interrupted="{{p.interrupted}}" on-focus="{{p.onFocus}}" on-view="{{p.onView}}" hint-size="100%,100%"></dc-import>
+          <dc-import name="PaneCard" theme="{{theme}}" title="{{p.title}}" meta="{{p.meta}}" status="{{p.status}}" focused="{{p.focused}}" view="{{p.view}}" chat-available="{{p.chatAvailable}}" request-mode="{{requestMode}}" lines="{{p.lines}}" footer="{{p.footer}}" note="{{p.note}}" pty-size="{{p.ptySize}}" notice="{{p.notice}}" fit-cols="{{p.fitCols}}" exit="{{p.exit}}" offline="{{p.offline}}" summary="{{p.summary}}" diff-stat="{{p.diffStat}}" changes="{{p.changes}}" changes-state="{{p.changesState}}" menu="{{p.menu}}" drop="{{p.drop}}" transfer="{{p.transfer}}" marks="{{p.marks}}" interrupted="{{p.interrupted}}" on-focus="{{p.onFocus}}" on-view="{{p.onView}}" hint-size="100%,100%"></dc-import>
         </div>
       </sc-for>
     </div>
@@ -459,7 +443,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"paneLayout":{"editor":"enum","options":["split","single"],"default":"split"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"boards":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"boardsActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"boards":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"boardsActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -745,17 +729,14 @@ class Component extends DCLogic {
       { id: 'zsh', title: 'zsh', meta: 'sigo-13', status: 'idle', chatAvailable: false, span: false, lines: zshLines, footer: '' },
       { id: 'dev', title: 'pnpm dev:web', meta: 'iPhone just typed', status: 'active', chatAvailable: false, span: false, lines: devLines, footer: '' }
     ];
-    // Single-pane tab (decision 0085): one card, no title row; its controls move to the title bar
-    const isSingle = (this.props.paneLayout ?? 'split') === 'single';
-    const sourcePanes = this.props.panes ?? (isSingle ? paneDefs.slice(0, 1) : paneDefs);
+    const sourcePanes = this.props.panes ?? paneDefs;
     const panes = sourcePanes.map((p) => ({
       note: '', ptySize: '', notice: null, fitCols: 0, exit: '', offline: '', footer: '', chatAvailable: false, span: false,
       changes: null, changesState: 'ready', menu: null, drop: null, transfer: null, marks: null, interrupted: null,
       ...p,
       // paneProps = { <pane id>: { …PaneCard slots } }: overlay state on the default panes instead of re-copying the whole pane set
       ...((this.props.paneProps ?? {})[p.id] ?? {}),
-      focused: isSingle || focus === p.id,
-      head: !isSingle,
+      focused: focus === p.id,
       // Once the changes view ships, the header permanently shows +N −M (decision 0038); diffStats = { <pane id>: { added, removed } }
       diffStat: (this.props.diffStats ?? {})[p.id] ?? p.diffStat ?? null,
       view: views[p.id] ?? p.view ?? 'terminal',
@@ -765,19 +746,13 @@ class Component extends DCLogic {
       onView: (v) => this.setState({ views: { ...views, [p.id]: v } })
     }));
     const tabCreateOpen = this.state.tabCreateOpen ?? this.props.tabCreateOpen ?? false;
-    const single = panes[0] ?? { title: '', meta: '', chatAvailable: false, view: 'terminal', id: '' };
-    const singleViews = [['terminal', 'Terminal'], ['chat', 'Chat']].map(([v, label]) => {
-      const sel = (single.view === 'chat') === (v === 'chat');
-      return { label, selected: sel ? 'true' : 'false', select: () => this.setState({ views: { ...views, [single.id]: v } }),
-        style: 'height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 24px; ' + (sel ? 'font-weight: 600; color: var(--fg); background: var(--fill-segment-on);' : 'color: var(--fg-muted); background: transparent;') };
-    });
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
-      groups, machines, tabs, panes, isSingle, single, singleViews,
+      groups, machines, tabs, panes,
       rowMenu: rowMenu,
       hasToast: !!this.props.toast, toast: this.props.toast ?? { text: '', detail: '', action: '', kbd: '' },
       hasToastDetail: !!(this.props.toast && this.props.toast.detail), hasToastAction: !!(this.props.toast && this.props.toast.action),
       // Pane grid: default workbench is 2 columns × 2 rows; grid = { cols, rows, gap } overrides (the overview board uses 3 columns). Above 4 panes, the gap is clamped to 4 (decision 0022)
-      gridStyle: 'flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || (isSingle ? 'minmax(0, 1fr)' : 'minmax(0, 1.4fr) minmax(0, 1fr)')) + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || (isSingle ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1fr)')) + '; gap: ' + (panes.length > 4 ? 4 : 6) + 'px; padding: 0;',
+      gridStyle: 'flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || 'minmax(0, 1.4fr) minmax(0, 1fr)') + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || 'minmax(0, 1fr) minmax(0, 1fr)') + '; gap: ' + (panes.length > 4 ? 4 : 6) + 'px; padding: 0;',
       // Can’t reach core: tab bar and panes are dimmed, desaturated and reject pointer input; sidebar is not dimmed (README · DeskStateCoreLost)
       workStyle: 'flex: 1; min-height: 0; display: flex; flex-direction: column;' + ((this.props.dimMain ?? false) ? ' opacity: .45; filter: saturate(0); pointer-events: none;' : ''),
       hasWorkNotice: !!this.props.workNotice,

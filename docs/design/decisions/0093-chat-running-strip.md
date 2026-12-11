@@ -7,6 +7,8 @@ date: 2026-12-09
 
 # 0093 Running strip above the composer: the turn and every running subagent, with time, tokens and tools
 
+> Partly superseded by [0112](./0112-chat-quiet-by-default.md) (2026-12-11): one unframed working line with the elapsed time; tokens and tools only in the subagent rows, which are folded by default and carry no dot.
+
 ## Background
 
 [0033](./0033-chat-generating.md) shows "in progress" only through the card's status icon. With background subagents ([0089](./0089-chat-message-blocks.md)), work goes on long after the turn has scrolled away: the user cannot see from the bottom of the conversation what is still running, for how long, or what it costs. Agent TUIs answer this with a line above the prompt. Board [ChatThread](../ChatThread.dc.html) `activity`.

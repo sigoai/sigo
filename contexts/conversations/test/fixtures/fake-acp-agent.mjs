@@ -199,6 +199,18 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       update(sessionId, text("agent_message_chunk", reply));
       await new Promise((resolve) => waitingTurns.set(sessionId, resolve));
       waitingTurns.delete(sessionId);
+    } else if (said.includes("make a plan")) {
+      // The whole plan each time, as the protocol sends it (agentclientprotocol.com/protocol/agent-plan).
+      const entries = (statuses) =>
+        ["Read the code", "Write the fix"].map((content, index) => ({
+          content,
+          priority: "high",
+          status: statuses[index],
+        }));
+      update(sessionId, { sessionUpdate: "plan", entries: entries(["in_progress", "pending"]) });
+      update(sessionId, { sessionUpdate: "plan", entries: entries(["completed", "in_progress"]) });
+      reply = "Planned.";
+      update(sessionId, text("agent_message_chunk", reply));
     } else if (said.includes("verify")) {
       reply = "Verification Required";
       update(sessionId, text("agent_message_chunk", reply));

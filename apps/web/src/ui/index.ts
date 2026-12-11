@@ -261,7 +261,7 @@ export type {
   ListChatCommands,
   SearchChatFiles,
 } from "./chat-composer-pickers.tsx";
-export type { ChatComposerOptions } from "./chat-composer.tsx";
+export { ChatComposer, type ChatComposerOptions } from "./chat-composer.tsx";
 export type {
   ChatActivity,
   ChatEntry,
@@ -272,6 +272,8 @@ export type {
 export type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "./chat-subagent-group.tsx";
 export { ChatToolLines, ChatToolRow } from "./chat-tool-row.tsx";
 export { ChatToolGroup } from "./chat-tool-group.tsx";
+export { ChatTaskBoard } from "./chat-task-board.tsx";
+export { ChatWorkingLine } from "./chat-working-line.tsx";
 export type {
   ChatTool,
   ChatToolLine,

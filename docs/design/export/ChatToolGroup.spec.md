@@ -3,7 +3,7 @@
 # Component · ChatToolGroup chat tool group (ChatToolGroup)
 
 - Source: [ChatToolGroup.dc.html](../ChatToolGroup.dc.html)
-- Source hash: `sha256:f8dc30f5af800aee`
+- Source hash: `sha256:d072481b888c5505`
 - Page title: Component · Chat tool group
 - Group: Shared components
 - Preview size: 640 × 360

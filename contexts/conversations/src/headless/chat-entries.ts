@@ -1,7 +1,8 @@
 import type { ConversationEntry } from "../contract.ts";
+import { applyPlan, planRow } from "./chat-plan.ts";
 import { subagentGroup, subagentNotice } from "./chat-subagents.ts";
 import { clockTime, thinkingRow, toolRow, type ToolCall, type ToolResult } from "./chat-tools.ts";
-import type { ChatEntry, ChatTool } from "./chat-view-types.ts";
+import type { ChatChangedFile, ChatEntry, ChatPlanTask, ChatTool } from "./chat-view-types.ts";
 
 type Notice = Extract<ConversationEntry, { kind: "notice" }>;
 
@@ -18,11 +19,17 @@ export function startsTurn(entry: ConversationEntry): boolean {
   );
 }
 
-/** A turn being mapped: its entries so far and the span of its records' timestamps. */
+/** A turn being mapped: its entries so far, the span of its records' timestamps, and the plan it changed. */
 interface Turn {
   chat: ChatEntry[];
   start?: string | undefined;
   end?: string | undefined;
+  /** The first plan change of the turn, which keys its plan row. */
+  planId?: string | undefined;
+  /** Files the turn's finished edit calls changed, its subagents' included, in the order first edited. */
+  edits: Map<string, ChatChangedFile>;
+  /** The turn's first edit call, which keys its changes row. */
+  editId?: string | undefined;
 }
 
 /**
@@ -46,7 +53,8 @@ function joinContinued(entries: readonly ConversationEntry[]): ConversationEntry
 export function toChatEntries(all: readonly ConversationEntry[], live = false): ChatEntry[] {
   // A subagent's own tool calls and results nest under the call that started it (decision 0089).
   const nested = new Map<string, ConversationEntry[]>();
-  const entries = joinContinued(all).filter((entry) => {
+  const joined = joinContinued(all);
+  const entries = joined.filter((entry) => {
     const parent = "parent" in entry ? entry.parent : undefined;
     if (parent === undefined) return true;
     nested.set(parent, [...(nested.get(parent) ?? []), entry]);
@@ -55,22 +63,40 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
   const results = new Map<string, ToolResult>();
   const agents = new Map<string, ToolCall>();
   const notices = new Map<string, Notice>();
+  // Results come from subagents' entries too, so their edits count among the turn's changes.
+  for (const entry of joined) if (entry.kind === "tool_result") results.set(entry.toolUseId, entry);
   for (const entry of entries) {
-    if (entry.kind === "tool_result") results.set(entry.toolUseId, entry);
-    else if (entry.kind === "tool_call" && entry.tool === "agent")
-      agents.set(entry.toolUseId, entry);
+    if (entry.kind === "tool_call" && entry.tool === "agent") agents.set(entry.toolUseId, entry);
     else if (entry.kind === "notice" && entry.toolUseId) notices.set(entry.toolUseId, entry);
   }
   // A call with no result is still running, unless a later turn has started: then its turn ended without it.
   const lastUser = entries.findLastIndex(startsTurn);
 
   const chat: ChatEntry[] = [];
-  let turn: Turn = { chat: [] };
+  // The plan carries across turns: a task made in one turn can finish in a later one.
+  const plan = new Map<string, ChatPlanTask>();
+  let turn: Turn = { chat: [], edits: new Map() };
   let tools: ChatTool[] | undefined;
   const endTurn = (finished: boolean) => {
-    chat.push(...foldTurn(turn, finished));
-    turn = { chat: [] };
+    const row = turn.planId === undefined ? undefined : planRow(turn.planId, plan, finished);
+    chat.push(...foldTurn(turn, finished, row));
+    turn = { chat: [], edits: new Map() };
     tools = undefined;
+  };
+  /** Counts a finished edit call toward the turn's changes (decision 0113); a failed or running one changed nothing. */
+  const noteEdit = (call: ConversationEntry) => {
+    if (call.kind !== "tool_call" || call.tool !== "edit") return;
+    const result = results.get(call.toolUseId);
+    const key = call.file ?? call.text;
+    if (result?.status !== "done" || key === "") return;
+    const before = turn.edits.get(key);
+    turn.editId ??= call.id;
+    turn.edits.set(key, {
+      path: call.text || key,
+      added: (before?.added ?? 0) + (result.added ?? 0),
+      removed: (before?.removed ?? 0) + (result.removed ?? 0),
+      ...(call.file && { open: { file: call.file, diff: true } }),
+    });
   };
   const stamp = (at: string | undefined) => {
     if (!at) return;
@@ -80,8 +106,17 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
   entries.forEach((entry, index) => {
     // A permission request shows as the request card while it waits; the tool row it asks about stays in the turn.
     if (entry.kind === "permission") return;
+    // A plan change draws nothing where it happens, so tool calls around it stay in one block; the turn shows its plan
+    // once, as the turn left it.
+    if (entry.kind === "plan") {
+      stamp(entry.at);
+      applyPlan(plan, entry);
+      turn.planId ??= `plan-${entry.id}`;
+      return;
+    }
     if (entry.kind === "tool_call" && entry.tool === "agent") {
       stamp(entry.at);
+      for (const inner of nested.get(entry.toolUseId) ?? []) noteEdit(inner);
       tools = undefined;
       const agent = subagentGroup(entry, {
         result: results.get(entry.toolUseId),
@@ -97,6 +132,7 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
       // Claude writes thinking blocks whose text is omitted; with nothing to open they get no row (decision 0101).
       if (entry.kind === "tool_result" || (entry.kind === "thinking" && entry.text.trim() === ""))
         return;
+      noteEdit(entry);
       if (!tools) {
         tools = [];
         turn.chat.push({ kind: "tools", id: entry.id, tools });
@@ -123,6 +159,8 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
     // The next turn's work is timed from what started it.
     if (startsTurn(entry)) {
       endTurn(true);
+      // Another conversation has a plan of its own.
+      if (entry.kind === "new_conversation") plan.clear();
       chat.push(messageEntry(entry, agents));
       turn.start = entry.at;
       return;
@@ -142,22 +180,46 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
   return chat;
 }
 
+/** The files a finished turn changed, as one row after its last message (decision 0113). */
+function changesRow({ edits, editId }: Turn): ChatEntry[] {
+  if (editId === undefined || edits.size === 0) return [];
+  const files = [...edits.values()];
+  const sum = (count: "added" | "removed") => files.reduce((total, file) => total + file[count], 0);
+  return [
+    {
+      kind: "changes",
+      id: `changes-${editId}`,
+      files,
+      added: sum("added"),
+      removed: sum("removed"),
+    },
+  ];
+}
+
 /**
  * A finished turn keeps its answer, the messages after its last step, and folds the steps before it (decision 0102).
- * A compaction during the turn is one of its steps; a turn whose only step is a compaction folds nothing.
+ * A compaction during the turn is one of its steps; a turn whose only step is a compaction folds nothing. The plan
+ * row sits between the folded steps and the answer, or after everything while the turn runs; the files it changed
+ * follow its last message once it has finished (decision 0113).
  */
-function foldTurn({ chat, start, end }: Turn, finished: boolean): ChatEntry[] {
-  if (!finished) return chat;
+function foldTurn(turn: Turn, finished: boolean, plan: ChatEntry | undefined): ChatEntry[] {
+  const { chat, start, end } = turn;
+  const board = plan ? [plan] : [];
+  if (!finished) return [...chat, ...board];
+  const changes = changesRow(turn);
   const answerFrom = chat.findLastIndex((entry) => entry.kind !== "markdown") + 1;
   // The turn's entries were made here, so marking the answer in place touches nothing shared.
   const answer = chat.slice(answerFrom);
   for (const entry of answer) if (entry.kind === "markdown") entry.answer = true;
   const work = chat.slice(0, answerFrom);
   const first = work[0];
-  if (!first || work.every((entry) => entry.kind === "compaction")) return [...work, ...answer];
+  if (!first || work.every((entry) => entry.kind === "compaction"))
+    return [...work, ...board, ...answer, ...changes];
   return [
     { kind: "work", id: `work-${first.id}`, label: workedFor(start, end), entries: work },
+    ...board,
     ...answer,
+    ...changes,
   ];
 }
 
@@ -176,7 +238,9 @@ export function workedFor(start: string | undefined, end: string | undefined): s
 function messageEntry(
   entry: Exclude<
     ConversationEntry,
-    { kind: "thinking" | "tool_call" | "tool_result" | "command_output" | "permission" }
+    {
+      kind: "thinking" | "tool_call" | "tool_result" | "command_output" | "permission" | "plan";
+    }
   >,
   agents: ReadonlyMap<string, ToolCall>,
 ): ChatEntry {

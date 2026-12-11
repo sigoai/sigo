@@ -11,6 +11,7 @@ import {
   CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
+  chatStep,
   chatViewStatus,
   toChatEntries,
 } from "@sigo/conversations/headless";
@@ -106,7 +107,14 @@ export interface PaneChatFiles {
  */
 export type PaneChatAgent = Pick<
   PaneChat,
-  "send" | "stop" | "uploadImage" | "commands" | "setConfig" | "loadOlder"
+  | "send"
+  | "stop"
+  | "uploadImage"
+  | "commands"
+  | "setConfig"
+  | "loadOlder"
+  | "tasksFolded"
+  | "setTasksFolded"
 >;
 
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
@@ -174,7 +182,13 @@ export function PaneChatBody({
         state.status === "open" && state.older === "available" ? agent.loadOlder : undefined
       }
       request={request.request}
-      activity={activity}
+      activity={
+        activity && state.status === "open"
+          ? { ...activity, step: chatStep(state.entries) }
+          : activity
+      }
+      tasksFolded={agent.tasksFolded}
+      onTasksFolded={agent.setTasksFolded}
       onSend={(text) => sendMessage(agent.send, text)}
       onKey={request.onKey}
       onTerminal={onTerminal}

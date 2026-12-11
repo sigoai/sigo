@@ -7,6 +7,8 @@ date: 2026-11-27
 
 # 0032 Chat view: input box
 
+> Partly superseded by [0112](./0112-chat-quiet-by-default.md) (2026-12-11): the placeholder is `Message <agent>`; the hint line was already dropped by [0097](./0097-chat-composer-card-corners.md).
+
 ## Background
 
 Board [MainChat](../MainChat.dc.html): when the claude card switches to chat, it shows the same conversation as the terminal view. The data source and boundaries are in [ADR-0012](../../adr/0012-chat-view-from-agent-transcripts.md). The `Terminal | Chat` switch in the card header is also clickable in MainCards.

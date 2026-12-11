@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { ChatThread, type ChatEntry } from "./chat-thread.tsx";
@@ -61,6 +61,78 @@ describe("ChatThread", () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  test("names the step on the working line and folds running subagents under their count", () => {
+    const agent = (task: string, status: "running" | "done") => ({
+      type: "Explore",
+      task,
+      meta: "3 tools · 20s",
+      status,
+      tools: [],
+    });
+    renderThread({
+      entries: [
+        { kind: "subagent", id: "s1", agent: agent("Map the pane code", "running") },
+        { kind: "subagent", id: "s2", agent: agent("Read the board", "done") },
+      ],
+      activity: { step: "Editing request-card.tsx", detail: "1m 02s" },
+    });
+    const line = screen.getByRole("region", { name: "Running" });
+    const fold = within(line).getByRole("button", { expanded: false });
+    expect(fold).toHaveTextContent("Editing request-card.tsx1m 02s · 1 agent");
+    fireEvent.click(fold);
+    const row = within(line).getByRole("button", { name: /Map the pane code/ });
+    const group = screen.getByRole("region", { name: "Subagent Explore, running" });
+    group.scrollIntoView = vi.fn();
+    fireEvent.click(row);
+    expect(group.scrollIntoView).toHaveBeenCalled();
+    expect(within(line).queryByText("Read the board")).toBeNull();
+  });
+
+  test("shows a message sent while the agent works as queued until the transcript records it", async () => {
+    const user = (id: string, text: string): ChatEntry => ({ kind: "user", id, text });
+    const props = {
+      onKey: vi.fn(),
+      onTerminal: vi.fn(),
+      onSend: vi.fn(() => Promise.resolve(true)),
+      activity: { detail: "10s" },
+    };
+    const { rerender } = render(<ChatThread {...props} entries={[user("u1", "fix it")]} />);
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(input, { target: { value: "add a changelog" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.change(input, { target: { value: "and a test" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const list = () => screen.getByRole("region", { name: "Conversation" });
+    const queued = within(list()).getAllByText("Queued");
+    expect(queued.map((caption) => caption.parentElement?.textContent)).toEqual([
+      "Queuedadd a changelog",
+      "Queuedand a test",
+    ]);
+
+    // An earlier page loaded above does not count; the first message reaching the transcript does.
+    rerender(
+      <ChatThread
+        {...props}
+        entries={[user("u0", "older"), user("u1", "fix it"), user("u2", "add a changelog")]}
+      />,
+    );
+    expect(within(list()).getByText("Queued").parentElement).toHaveTextContent("Queuedand a test");
+
+    // A message that did not go out is not shown as queued.
+    props.onSend.mockReturnValueOnce(Promise.resolve(false));
+    fireEvent.change(input, { target: { value: "never sent" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => expect(within(list()).queryByText("never sent")).toBeNull());
+  });
+
+  test("a message sent while the agent is idle is not queued", () => {
+    renderThread();
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(input, { target: { value: "hello" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.queryByText("Queued")).toBeNull();
+  });
+
   test("has no running strip while the agent is not working", () => {
     renderThread();
     expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
@@ -116,17 +188,41 @@ describe("ChatThread", () => {
     expect(screen.getByText("lint ✓")).toBeInTheDocument();
   });
 
-  test("pins request card above composer and wires keys and Handle in terminal", () => {
-    const { onKey, onTerminal } = renderThread({
-      request: { waitedSince: 0, now: 4 * 60_000, question: "Advance to done?", others: 0 },
+  test("puts the request in the composer above the field, wires keys and Open in terminal, and refuses sending", () => {
+    const { onKey, onTerminal, onSend } = renderThread({
+      request: { waitedSince: 0, now: 4 * 60_000, question: "Advance to done?" },
     });
     const card = screen.getByRole("region", { name: "Waiting for reply" });
     const input = screen.getByRole("textbox", { name: "Message claude" });
+    expect(card.closest('[data-slot="chat-composer"]')).not.toBeNull();
     expect(card.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send Esc" }));
     expect(onKey).toHaveBeenCalledWith("esc");
-    fireEvent.click(screen.getByRole("button", { name: "Handle in terminal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
     expect(onTerminal).toHaveBeenCalledOnce();
+
+    // The field stays, but nothing goes out until the question is answered (decision 0113).
+    expect(input).toHaveAttribute("placeholder", "Answer in the terminal to continue");
+    fireEvent.change(input, { target: { value: "go on" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(input).toHaveValue("go on");
+  });
+
+  test("an options request asks for a pick in the field's placeholder", () => {
+    renderThread({
+      request: {
+        waitedSince: 0,
+        now: 0,
+        question: "Advance to done?",
+        options: [{ key: "1", text: "Advance" }],
+      },
+    });
+    expect(screen.getByRole("textbox", { name: "Message claude" })).toHaveAttribute(
+      "placeholder",
+      "Pick an option to continue",
+    );
   });
 
   test("Enter sends trimmed text and clears; Shift+Enter, IME composition, and blank input do not send", () => {
@@ -441,7 +537,7 @@ describe("ChatThread", () => {
       <ChatThread
         entries={[]}
         status="unavailable"
-        request={{ question: "Proceed?", waitedSince: 0, now: 0, others: 0 }}
+        request={{ question: "Proceed?", waitedSince: 0, now: 0 }}
         onSend={vi.fn()}
         onKey={vi.fn()}
         onTerminal={vi.fn()}
@@ -450,5 +546,93 @@ describe("ChatThread", () => {
     expect(screen.getByRole("status").textContent).toContain("Chat isn't available");
     expect(screen.queryByText("Proceed?")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("ChatThread task board", () => {
+  const plan = (running: boolean): ChatEntry => ({
+    kind: "plan",
+    id: "plan-1",
+    label: running ? "Tasks 1/3" : "Completed 1 of 3 tasks",
+    ...(running && { running: true, current: "Write the fix" }),
+    tasks: [
+      { key: "1", text: "Read the code", status: "completed" },
+      { key: "2", text: "Write the fix", status: running ? "in_progress" : "pending" },
+      { key: "3", text: "Run pnpm check", status: "pending" },
+    ],
+  });
+  const board = () => screen.queryByRole("region", { name: "Tasks" });
+
+  test("pins the running turn's plan above the composer, out of the stream, and folds it from its header", () => {
+    const onTasksFolded = vi.fn();
+    const { rerender } = render(
+      <ChatThread
+        entries={[...ENTRIES, plan(true)]}
+        onSend={vi.fn()}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+        onTasksFolded={onTasksFolded}
+      />,
+    );
+    expect(board()).not.toBeNull();
+    // No plan line in the stream: the open board's header does not name the current task.
+    expect(screen.queryByRole("button", { name: /Write the fix/ })).toBeNull();
+    expect(screen.getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual(
+      expect.arrayContaining([
+        "Read the code, done",
+        "Write the fix, in progress",
+        "Run pnpm check",
+      ]),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Tasks\s*1\/3$/ }));
+    expect(onTasksFolded).toHaveBeenCalledWith("plan-1");
+
+    rerender(
+      <ChatThread
+        entries={[...ENTRIES, plan(true)]}
+        onSend={vi.fn()}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+        tasksFolded="plan-1"
+        onTasksFolded={onTasksFolded}
+      />,
+    );
+    const folded = screen.getByRole("button", { name: /^Tasks 1\/3\s*· Write the fix$/ });
+    expect(folded.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("listitem", { name: "Run pnpm check" })).toBeNull();
+
+    // The fold belonged to that plan: the next turn's plan opens again.
+    rerender(
+      <ChatThread
+        entries={[...ENTRIES, { ...plan(true), id: "plan-2" }]}
+        onSend={vi.fn()}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+        tasksFolded="plan-1"
+        onTasksFolded={onTasksFolded}
+      />,
+    );
+    expect(screen.getByRole("listitem", { name: "Run pnpm check" })).toBeTruthy();
+  });
+
+  test("leaves a finished turn's plan in the stream, with no board", () => {
+    renderThread({ entries: [...ENTRIES, plan(false)] });
+    expect(board()).toBeNull();
+    expect(screen.getByRole("button", { name: "Completed 1 of 3 tasks" })).toBeTruthy();
+  });
+
+  test("folds by itself while a question is open; opening it then keeps the pane's choice", () => {
+    const onTasksFolded = vi.fn();
+    renderThread({
+      entries: [...ENTRIES, plan(true)],
+      request: { question: "Proceed?", waitedSince: 0, now: 0 },
+      onTasksFolded,
+      tasksFolded: undefined,
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Tasks 1\/3\s*· Write the fix$/ }));
+    expect(
+      screen.getByRole("button", { name: /^Tasks\s*1\/3$/ }).getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(onTasksFolded).not.toHaveBeenCalled();
   });
 });

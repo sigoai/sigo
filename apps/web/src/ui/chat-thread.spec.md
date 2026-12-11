@@ -37,6 +37,7 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 - `loadingOlder`: true / false
 - `jumpToLatest`: true / false
 - `activity`: none / agents / collapsed
+- `plan`: none / open / folded / done
 
 `requestMode` forwards to the request card: `options` when `request.options` is provided, otherwise `terminal`. Omitting `request` hides the request card.
 
@@ -46,26 +47,35 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 - Not started (`notStarted`) shows a centred message, `No conversation yet`. The composer stays, because sending starts the conversation.
 - Unavailable (`unavailable`) and failed (`error`) show a centred message with the reason and `Open in terminal`; `error` adds `Try again`. No request card or composer.
 
-`activity` pins a running strip above the request card and composer (decision [0093](../../../../docs/design/decisions/0093-chat-running-strip.md)):
+`activity` shows one unframed working line above the composer (decisions [0093](../../../../docs/design/decisions/0093-chat-running-strip.md), [0112](../../../../docs/design/decisions/0112-chat-quiet-by-default.md), [0113](../../../../docs/design/decisions/0113-chat-task-board-and-status-line.md)), 28px at 12px:
 
-- Frame: `fill-faint`, 0.5px inset `line-hair` ring, `radius-card`, 28px rows at 12px.
-- Header row: `status-active` dot, `Working`, then elapsed time and tokens for the current turn. On the right, the running subagent count, and a chevron that folds the strip.
-- Expanded (`agents`) lists one row per running subagent: type, task, then `elapsed · tokens · tools` with tabular figures, and a `status-active` dot. A row scrolls to the subagent's group in the stream.
-- Folded (`collapsed`) keeps only the header and shows the totals on the right (`4 agents · 61.2k tokens`).
+- The 16px small Sigo mark in `accent`: a bright stretch runs along the S once every 1.6s, the ring stays at 35%; the still frame shows under reduced motion and while the window rests.
+- The current step in `fg-muted` with a shimmer, cut short with an ellipsis: the one tool call in flight (a command's own description, else `Reading request-card.tsx`, `Editing …`, `Searching for "…"`, or a subagent's task); when several run or none does, the task in progress in its `activeForm`; otherwise `Working`.
+- Then elapsed time and tokens in `fg-subtle` with tabular figures, and `· 2 agents` with a chevron while subagents run.
+- Expanded (`agents`) lists one row per running subagent: type, task, then `elapsed · tokens · tools`. A row scrolls to the subagent's group in the stream. Folded (`collapsed`) keeps only the line.
+
+`plan` draws the turn's latest plan, from Claude Code `TodoWrite` and task tools, a Chat bridge's ACP `plan`, or Codex `update_plan` once its rollout records one (decision [0113](../../../../docs/design/decisions/0113-chat-task-board-and-status-line.md)):
+
+- Open (`open`): a flat task board above the working line (`surface-card`, 1px inset `line-hair`, `radius-card`, no elevation), rising in with `presence.rise`. A `Tasks` header with the count `1/4` and a fold chevron, then one 28px row per task: in progress (`accent` spinner, `fg` 500 text on a `fill-faint` row), done (bare `fg-subtle` check, `fg-subtle` text), pending (`line` ring, `fg-muted` text). A message sent while the agent works shows at once at the end of the stream, dimmed with a `Queued` caption, until the transcript records it.
+- Folded (`folded`): one 36px row with the current task's icon, `Tasks 3/4 · <task>` (the task in its `activeForm`). The fold lasts until that plan's turn ends. The board folds by itself while a question is open; the question then sits inside the composer, above its text field and a `line-hair` rule, with the first option holding keyboard focus.
+- Done (`done`): the board leaves the same way; the stream keeps `Completed 4 tasks` (`fg-subtle` check, `fg-muted` label) between the folded steps and the turn's answer, and `2 files changed +18 −4` (mono 11px, `fg-diff-added` / `fg-diff-removed`) after the turn's last message, summed from the turn's finished edit calls and its subagents'. It opens to one row per file; a file row opens the file's changes in the file peek (the Changes view of 0038 does not exist yet).
+
+While a request is open the composer keeps its text field but refuses to send: the placeholder reads `Pick an option to continue`, or `Answer in the terminal to continue` when the request has no options.
 
 `loadingOlder` adds a `Loading earlier messages` row at the top of the list while the previous page loads. `jumpToLatest` floats a `3 new messages` capsule (`surface-float`, `elevation-overlay`) 10px above the bottom of the list while the user is scrolled up and new entries arrive.
 
 ## Props mapping
 
-| Board          | Code              | Notes                                                                                                                                                            |
-| -------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requestMode`  | `request.options` | Derived from whether `options` is provided; omitting `request` hides the request card                                                                            |
-| `onTerminal`   | `onTerminal`      | Same name: request card `Handle in terminal` action                                                                                                              |
-| `bare`         | `bare`            | Same name: omits own card background when embedded inside `PaneCard`                                                                                             |
-| `status`       | `status`          | Same name, default `open`; the Chat view maps it from the conversation state, with `statusDetail` as the body line and `onRetry` behind `Try again`              |
-| `loadingOlder` | —                 | Not implemented yet; true while the previous page is loading                                                                                                     |
-| `jumpToLatest` | local state       | Shown while the list is scrolled more than 16px above the bottom and entries arrived after the last one seen                                                     |
-| `activity`     | `activity`        | Header only for now: `{ detail }` while the agent works, from its reported state and the turn's output tokens; subagent rows and `collapsed` come with subagents |
+| Board          | Code              | Notes                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requestMode`  | `request.options` | Derived from whether `options` is provided; omitting `request` hides the request card                                                                                                                                                                                                                                                                                 |
+| `onTerminal`   | `onTerminal`      | Same name: request card `Open in terminal` action                                                                                                                                                                                                                                                                                                                     |
+| `bare`         | `bare`            | Same name: omits own card background when embedded inside `PaneCard`                                                                                                                                                                                                                                                                                                  |
+| `status`       | `status`          | Same name, default `open`; the Chat view maps it from the conversation state, with `statusDetail` as the body line and `onRetry` behind `Try again`                                                                                                                                                                                                                   |
+| `loadingOlder` | —                 | Not implemented yet; true while the previous page is loading                                                                                                                                                                                                                                                                                                          |
+| `jumpToLatest` | local state       | Shown while the list is scrolled more than 16px above the bottom and entries arrived after the last one seen                                                                                                                                                                                                                                                          |
+| `activity`     | `activity`        | `{ step, detail }` while the agent works: `step` from headless `chatStep`, `detail` from its reported state and the turn's output tokens; the agent rows come from the running `subagent` entries                                                                                                                                                                     |
+| `plan`         | `plan` entries    | The running turn's plan (the last `plan` entry, `running`) is pinned as `ChatTaskBoard`, folded from its header (`tasksFolded`, the folded plan's id, kept by the pane) and by itself while a request is open; a finished turn keeps `ChatPlanRow` and a `changes` entry (`ChatChangesRow`). Codex records no plan in its rollout (0.175.0), so Codex turns have none |
 
 Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and `onKey`. `onCopy` copies a message's text from its actions; the Chat view routes it to the clipboard with a toast, through the desktop bridge on Desktop. `renderMarkdown` draws `markdown` entries and compaction summaries, and `renderToolLines` colours file excerpts in tool rows, so this library stays below the Markdown and highlighting stacks.
 
@@ -81,8 +91,8 @@ The pane's Chat view types each message into the same terminal as one paste plus
 - `line`: loading spinner track
 - `elevation-overlay`: jump-to-latest capsule shadow
 - `danger`: error state icon
-- `status-active`: running strip dots
-- `radius-card`: running strip frame
+- `accent`: working line mark
+- `fg-diff-added` / `fg-diff-removed`: changes row counts
 - `surface-float`: composer background
 - `elevation-rest`: composer shadow
 - `fill-primary`: send button fill
@@ -90,7 +100,7 @@ The pane's Chat view types each message into the same terminal as one paste plus
 - `fill-hover`: tool row hover fill
 - `line-hair`: session divider and composer hairline border
 - `line-focus`: keyboard focus ring
-- `fg`: body text
+- `fg`: body text, 14 / 22 at the default font size (decision 0112)
 - `fg-muted`: tool names and secondary list text
 - `fg-subtle`: divider label, summaries, composer placeholder and status text
 - `accent`: inline code text
@@ -118,5 +128,7 @@ The pane's Chat view types each message into the same terminal as one paste plus
 - Do not write literal color values.
 
 ## Deviations
+
+- The queued bubble is dimmed with `fill-faint` and `fg-muted` text and caption instead of the board's 55% opacity, which reads 3.7:1 for the text and 2.2:1 for the caption (WCAG 1.4.3).
 
 None. `chatAvailable` remains `false` in the live workbench until the ADR-0012 transcript layer lands (see `pane-card.spec.md`).

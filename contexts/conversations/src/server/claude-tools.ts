@@ -77,6 +77,9 @@ export function toolCallEntry(
       subject.startsWith("/") &&
       subject.length <= 4096 && { file: subject }),
     ...(tool === "other" && { input: inputLines(block.input) }),
+    ...(tool === "command" &&
+      typeof block.input.description === "string" &&
+      block.input.description !== "" && { description: block.input.description.slice(0, 256) }),
     ...(typeof agentType === "string" && { agentType: agentType.slice(0, 256) }),
     ...(at && { at }),
   };

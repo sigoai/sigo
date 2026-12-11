@@ -28,14 +28,11 @@ body{margin:0}
   </sc-if>
   <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
   <div style="{{s.head}}">
-    <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--status-attention)" stroke-width="1.8"></circle><circle cx="8" cy="8" r="2.6" fill="var(--status-attention)"></circle></svg>
+    <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--fg-muted)" stroke-width="1.6"></circle><circle cx="8" cy="8" r="2.4" fill="var(--fg-muted)"></circle></svg>
     <span style="{{s.waited}}">{{waited}}</span>
-    <span style="flex: 1"></span>
-    <sc-if value="{{isDesk}}" hint-placeholder-val="{{ true }}">
-      <span style="color: var(--fg-muted)">{{more}}</span>
-      <kbd style="height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted)">⌘J</kbd>
-    </sc-if>
+    <!-- Decision 0112: desktop drops "N more needs you ⌘J" (sidebar and Inbox count them); iOS keeps its link -->
     <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}">
+      <span style="flex: 1"></span>
       <a href="IOSInbox.dc.html" style="color: var(--fg-muted); text-decoration: none">{{more}}</a>
     </sc-if>
   </div>
@@ -43,7 +40,7 @@ body{margin:0}
   <sc-if value="{{isOptions}}" hint-placeholder-val="{{ true }}">
     <div role="group" aria-label="Options" style="display: flex; flex-direction: column; gap: 6px">
       <sc-for list="{{options}}" as="o" hint-placeholder-count="3">
-        <button type="button" aria-label="{{o.label}}" style="{{s.option}}"><span style="{{s.optionKey}}">{{o.key}}</span><span style="{{s.optionText}}">{{o.text}}</span></button>
+        <button type="button" aria-label="{{o.label}}" style="{{o.style}}"><span aria-hidden="true" style="{{s.pointer}}">{{o.pointer}}</span><span style="{{s.keycap}}">{{o.key}}</span><span style="{{s.optionText}}">{{o.text}}</span></button>
       </sc-for>
     </div>
   </sc-if>
@@ -51,15 +48,17 @@ body{margin:0}
   <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ false }}">
     <p style="{{s.hint}}">The options are in the terminal; check them there, then come back</p>
   </sc-if>
-  <div style="display: flex; align-items: center; gap: 8px">
-    <sc-if value="{{isDesk}}" hint-placeholder-val="{{ true }}">
-      <span style="flex: 1"></span>
-      <button type="button" onClick="{{toTerminal}}" style="{{s.toTerminal}}">Handle in terminal</button>
-    </sc-if>
-    <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}">
+  <!-- Decision 0112: on desktop the title row's Terminal switch replaces "Handle in terminal" while options are readable -->
+  <sc-if value="{{deskTerminal}}" hint-placeholder-val="{{ false }}">
+    <div style="display: flex; align-items: center">
+      <button type="button" onClick="{{toTerminal}}" style="{{s.toTerminal}}">Open in terminal</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}">
+    <div style="display: flex; align-items: center; gap: 8px">
       <a href="IOSTerminal.dc.html" style="{{s.toTerminal}}">Handle in terminal</a>
-    </sc-if>
-  </div>
+    </div>
+  </sc-if>
   </sc-if>
 </section>
 </x-dc>
@@ -74,44 +73,46 @@ class Component extends DCLogic {
     const mono = ios ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
     // Desktop: card corner radius 12, control capsule 26; iOS: grouped 22, control 44 (hit target)
     const s = ios ? {
-      box: 'padding: 12px 14px 14px; border-radius: 22px; background: var(--status-attention-dim); box-shadow: inset 0 0 0 0.5px var(--status-attention-ring); display: flex; flex-direction: column; gap: 8px; color: var(--fg); font-family: -apple-system, \'SF Pro Text\', Inter, system-ui, sans-serif;',
+      box: 'padding: 12px 14px 14px; border-radius: 22px; background: var(--fill-faint); box-shadow: inset 0 0 0 0.5px var(--line-hair); display: flex; flex-direction: column; gap: 8px; color: var(--fg); font-family: -apple-system, \'SF Pro Text\', Inter, system-ui, sans-serif;',
       head: 'display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px;',
-      waited: 'color: var(--status-attention); font-weight: 600;',
+      waited: 'color: var(--fg-muted); font-weight: 600;',
       question: 'margin: 0; font-size: 17px; line-height: 22px; font-weight: 600;',
       hint: 'margin: 0; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
       toTerminal: 'height: 44px; display: flex; align-items: center; padding: 0 2px; font-size: 15px; font-weight: 500; color: var(--accent); text-decoration: none;',
       optionText: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-      option: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 17px; text-align: left;',
-      optionKey: 'font-family: ' + mono + '; font-size: 13px; color: var(--fg-subtle);'
+      option: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--surface-card); color: var(--fg); font: inherit; font-size: 17px; text-align: left;',
+      optionKey: 'font-family: ' + mono + '; font-size: 13px; color: var(--fg-subtle);',
+      keycap: 'font-family: ' + mono + '; font-size: 13px; color: var(--fg-subtle);',
+      pointer: 'display: none;'
     } : {
-      box: 'padding: 10px 12px 12px; border-radius: var(--radius-card); background: var(--status-attention-dim); box-shadow: 0 0 0 1px var(--status-attention-ring); display: flex; flex-direction: column; gap: 8px; color: var(--fg); font-family: var(--font-sans);',
-      head: 'display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px;',
-      waited: 'color: var(--status-attention); font-weight: 500;',
-      question: 'margin: 0; font-size: 13px; line-height: 20px; font-weight: 500;',
-      hint: 'margin: 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
-      toTerminal: 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 500;',
+      // Decision 0113: on desktop the card's content sits inside the composer, above its text field; the composer draws the frame
+      box: 'padding: 0; display: flex; flex-direction: column; gap: 8px; color: var(--fg); font-family: var(--font-sans);',
+      head: 'display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 12px; line-height: 16px;',
+      waited: 'color: var(--fg-muted); font-weight: 500;',
+      question: 'margin: 0; padding: 0 4px; font-size: 14px; line-height: 22px; font-weight: 500;',
+      hint: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+      toTerminal: 'height: 26px; margin-left: -4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 500;',
       optionText: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-      // Decision 0055: options are capsules; the overlay surface gets a thin ring
-      option: 'width: 100%; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 13px; text-align: left;',
-      optionKey: 'font-family: ' + mono + '; font-size: 11px; color: var(--fg-subtle);'
+      // Decision 0112: options are plain rows (fill-hover on hover and focus), the key in a keycap. Decision 0113: the first option holds keyboard focus, marked by fill-hover and a › (focus, not a recommendation)
+      pointer: 'width: 8px; flex: none; color: var(--fg-muted); font-weight: 600;',
+      option: 'width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 4px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; font-size: 14px; text-align: left;',
+      optionKey: 'font-family: ' + mono + '; font-size: 11px; color: var(--fg-subtle);',
+      keycap: 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: ' + mono + '; font-size: 11px; color: var(--fg-muted);'
     };
     // Option buttons carry the option text (decision 0057) and send the matching key when pressed
     const options = (this.props.options ?? [
       { key: '1', text: 'Mark as unverified, advance to done' },
       { key: '2', text: 'Wait for me to finish testing on Android' },
       { key: '3', text: 'Other reply…' }
-    ]).map((o) => ({ ...o, label: 'Pick ' + o.key + ': ' + o.text }));
-    // Settled cards drop the attention tint for a neutral surface; header and question keep their type so it reads as the same card
-    if (settled) {
-      s.box = s.box.replace('var(--status-attention-dim)', 'var(--fill-faint)').replace('var(--status-attention-ring)', 'var(--line-hair)');
-    }
+    ]).map((o, i) => ({ ...o, label: 'Pick ' + o.key + ': ' + o.text, pointer: i === 0 ? '›' : '', style: s.option + (!ios && i === 0 ? ' background: var(--fill-hover);' : '') }));
+    // Open and settled cards share the neutral surface (decision 0112); header and answer tell them apart
     s.settledQuestion = s.question.replace('margin: 0;', 'margin: 0; color: var(--fg-subtle);');
-    s.settledAnswer = 'margin: 0; display: flex; align-items: center; gap: ' + (ios ? '12px' : '10px') + '; ' + (ios ? 'font-size: 17px; line-height: 22px;' : 'font-size: 13px; line-height: 20px;');
+    s.settledAnswer = 'margin: 0; display: flex; align-items: center; gap: ' + (ios ? '12px' : '10px') + '; ' + (ios ? 'font-size: 17px; line-height: 22px;' : 'padding: 0 4px; font-size: 14px; line-height: 22px;');
     return {
       s, options, settled, open: !settled,
       label: settled ? 'Answered' : 'Waiting for reply',
       answer: options[0],
-      isDesk: !ios, isIos: ios, isOptions: mode === 'options', isTerminal: mode === 'terminal',
+      isDesk: !ios, isIos: ios, isOptions: mode === 'options', isTerminal: mode === 'terminal', deskTerminal: !ios && mode === 'terminal',
       themeClass: (ios ? 'si-' : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
       waited: this.props.waited ?? 'Waiting for reply · 4 min',
       question: this.props.question ?? 'Mark them as "unverified items" and advance to done?',
