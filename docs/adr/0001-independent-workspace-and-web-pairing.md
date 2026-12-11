@@ -4,7 +4,7 @@ status: accepted (pairing section superseded by ADR-0002)
 
 > Invite-code pairing, `relay-link`, and direct HTTPS reverse-proxy connections have been superseded by [ADR-0002](./0002-accounts-and-relay-replace-invites.md); the repository and engineering scaffold decisions remain in effect.
 
-# Independent Workspace and Web Pairing
+# Independent Repository and Web Pairing
 
 Sigo uses an independent repository with strict TypeScript, pnpm workspaces, Turbo task dependencies, lint enforcement, and a four-bucket package layout (`apps/`, `contexts/`, `packages/`, `tooling/`). The repository resolves its own dependencies and lockfile independently, and CI runs on GitHub-hosted runners.
 
