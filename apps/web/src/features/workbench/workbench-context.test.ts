@@ -1,3 +1,4 @@
+import { ENVIRONMENT_HELLO_PATH } from "@sigo/environment/contract";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
@@ -23,8 +24,18 @@ async function requestedPath(host: DesktopWorkbench | undefined) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      paths.push(new URL(new Request(input, init).url).pathname);
-      return new Response("{}", { headers: { "Content-Type": "application/json" } });
+      const request = new Request(
+        typeof input === "string" ? new URL(input, window.location.href) : input,
+        init,
+      );
+      const path = new URL(request.url).pathname;
+      paths.push(path);
+      if (path === ENVIRONMENT_HELLO_PATH)
+        return Response.json({
+          daemon: { appVersion: "0.0.0", protocolVersion: [1], features: [] },
+          result: { kind: "compatible", protocolVersion: 1, features: [] },
+        });
+      return Response.json({});
     }),
   );
   await workbench?.client.api.post("http://page.test/api/terminals", { json: {} }).json();
@@ -37,7 +48,7 @@ describe("本机电脑的接口", () => {
     const browser = await requestedPath(undefined);
     expect(desktop.workbench?.client.target.via).toBe("local");
     expect(desktop.workbench?.client).toBe(browser.workbench?.client);
-    expect(desktop.paths).toEqual(["/api/terminals"]);
+    expect(desktop.paths).toEqual([ENVIRONMENT_HELLO_PATH, "/api/terminals"]);
     expect(browser.paths).toEqual(["/api/terminals"]);
   });
 });
