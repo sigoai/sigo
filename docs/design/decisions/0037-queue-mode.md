@@ -1,7 +1,7 @@
 ---
 id: 0037
 title: "Queue mode: clear Needs you items one by one"
-group: ADE experience (decided 2026-11-27)
+group: AI workbench experience (decided 2026-11-27)
 date: 2026-11-27
 ---
 

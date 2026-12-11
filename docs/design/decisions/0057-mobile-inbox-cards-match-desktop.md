@@ -1,7 +1,7 @@
 ---
 id: 0057
 title: Reply keys appear only where the options are visible
-group: ADE experience (decided 2026-12-03)
+group: AI workbench experience (decided 2026-12-03)
 date: 2026-12
 ---
 

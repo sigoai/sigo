@@ -1,6 +1,6 @@
 # Sigo
 
-Sign in to a Sigo account to open your computers from a browser, iOS, or Android—view live terminals and type directly into them.
+Sigo is an AI workbench for coding agents. Run and supervise agents in `herdr-core` terminals on your own computers, then sign in to a Sigo account to open those computers from a browser, iOS, or Android—view live terminals and type directly into them.
 
 ## Installation
 

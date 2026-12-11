@@ -1,7 +1,7 @@
 ---
 id: 0035
 title: "Summary card: when a card is too small, swap the TUI for a summary"
-group: ADE experience (decided 2026-11-27)
+group: AI workbench experience (decided 2026-11-27)
 date: 2026-11-27
 ---
 
@@ -9,7 +9,7 @@ date: 2026-11-27
 
 ## Background
 
-When several agents run at the same time, having more than 4 panes is the norm. [0022](./0022-pane-card-geometry.md) only narrowed the card gap from 6 to 4, and once the terminal font shrinks it is effectively unreadable. Existing terminals and ADE tools only shrink the picture; Sigo has to do better here.
+When several agents run at the same time, having more than 4 panes is the norm. [0022](./0022-pane-card-geometry.md) only narrowed the card gap from 6 to 4, and once the terminal font shrinks it is effectively unreadable. Existing terminals and agent tools only shrink the picture; Sigo has to do better here.
 
 ## Decision
 
