@@ -69,7 +69,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/account\/account-(?:api\.ts|deletion\.tsx|session\.ts)$/,
   /^apps\/web\/src\/features\/desktop\/use-desktop\.ts$/,
   /^apps\/web\/src\/features\/security\/access-scopes\.ts$/,
-  /^apps\/web\/src\/features\/workbench\/workbench-(?:chrome|links|page|sidebar)\.tsx?$/,
+  /^apps\/web\/src\/features\/workbench\/(?:command-palette|workbench-(?:chrome|links|page|sidebar))\.tsx?$/,
   /^apps\/web\/src\/ui\/limit-notice\.tsx$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
   /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,

@@ -440,7 +440,7 @@ export function TaskListView({ onOpenTask, now: fixedNow, initialScope }: TaskLi
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
-                onClick={openNewTask}
+                onClick={() => openNewTask()}
                 className="h-8.5 cursor-pointer rounded-capsule border-0 bg-accent px-4 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
               >
                 New Task

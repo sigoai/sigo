@@ -4688,8 +4688,23 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#opens from list/link/Cmd+K keeping workbench mounted, edits inline with Undo, folds narrow chips, renders Activity & Former member, and handles offline Cmd+K description search",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, read-only markdown Description (collaborative editor in SIGO-655), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Copy branch name, Cancel Task, Delete Task). Post-v1 sections (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -4699,8 +4714,23 @@
         "width": "wide"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#opens from list/link/Cmd+K keeping workbench mounted, edits inline with Undo, folds narrow chips, renders Activity & Former member, and handles offline Cmd+K description search",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, read-only markdown Description (collaborative editor in SIGO-655), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Copy branch name, Cancel Task, Delete Task). Post-v1 sections (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -4710,8 +4740,33 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#Copy link/ID wait on pending number, former key & stale Workspace ID rewrite canonically, non-members see no-access parity, and Deleted Task restores with same number & permissions",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "deleted|owner-cleared|guest",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "co-editing|history|slash|uploading",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "Real-time Yjs co-editing carets, Description history panel, `/` slash block insert menu, and pasted image uploads are not yet mounted in SIGO-654; TaskDetailView exposes renderDescription and renderHistoryPanel seams for them.",
+          "reason": "SIGO-654 delivers read-only markdown Description while SIGO-655 delivers the Tiptap 3 + Yjs collaborative editor, history panel, slash menu, and image uploads.",
+          "ticket": "SIGO-655"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -4721,8 +4776,33 @@
         "width": "wide"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#Copy link/ID wait on pending number, former key & stale Workspace ID rewrite canonically, non-members see no-access parity, and Deleted Task restores with same number & permissions",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "deleted|owner-cleared|guest",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
+          "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "co-editing|history|slash|uploading",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "Real-time Yjs co-editing carets, Description history panel, `/` slash block insert menu, and pasted image uploads are not yet mounted in SIGO-654; TaskDetailView exposes renderDescription and renderHistoryPanel seams for them.",
+          "reason": "SIGO-654 delivers read-only markdown Description while SIGO-655 delivers the Tiptap 3 + Yjs collaborative editor, history panel, slash menu, and image uploads.",
+          "ticket": "SIGO-655"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -4732,8 +4812,23 @@
         "width": "narrow"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#opens from list/link/Cmd+K keeping workbench mounted, edits inline with Undo, folds narrow chips, renders Activity & Former member, and handles offline Cmd+K description search",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "reviewer|running|planned",
+            "platform": "desktop",
+            "width": "narrow"
+          },
+          "what": "Narrow Task detail folds Status, Priority, Owner, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Labels, Sub-tasks, Relations, Bot delegation/runs/review cards, and Comments.",
+          "reason": "Decision 0124 and SIGO-647 defer Labels, Sub-tasks, Relations, Bot delegation/review cards, and Comments past v1.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -5014,8 +5109,22 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-command-search.tsx#TaskCommandSearchSections"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#opens from list/link/Cmd+K keeping workbench mounted, edits inline with Undo, folds narrow chips, renders Activity & Former member, and handles offline Cmd+K description search",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "results|noMatch",
+            "platform": "desktop"
+          },
+          "what": "Cmd+K Task search reuses the existing workbench CommandPalette dialog (adding Workspace scope badge, offline Tasks search with title and description snippet highlights, and New Task fallback) and omits Task split-pane open.",
+          "reason": "Decision 0124 and SIGO-647 integrate Task search directly into the shared CommandPalette while deferring split-pane Task opening past v1.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskSearch",
@@ -5024,8 +5133,22 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-command-search.tsx#TaskCommandSearchSections"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#opens from list/link/Cmd+K keeping workbench mounted, edits inline with Undo, folds narrow chips, renders Activity & Former member, and handles offline Cmd+K description search",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "results|noMatch",
+            "platform": "web"
+          },
+          "what": "Cmd+K Task search reuses the existing workbench CommandPalette dialog (adding Workspace scope badge, offline Tasks search with title and description snippet highlights, and New Task fallback) and omits Task split-pane open.",
+          "reason": "Decision 0124 and SIGO-647 integrate Task search directly into the shared CommandPalette while deferring split-pane Task opening past v1.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskNewWorkspace",

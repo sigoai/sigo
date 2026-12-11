@@ -238,6 +238,47 @@ describe("Task local query engine", () => {
     expect(ranked[0]?.match.field).toBe("identifier");
   });
 
+  it("matches multi-word queries across title and descriptionMarkdown with snippet metadata", () => {
+    const tasks: TaskRow[] = [
+      makeTask({
+        id: "t-41",
+        number: 41,
+        identifier: "PAY-41",
+        title: "Fix Safari pay click",
+        descriptionMarkdown: "Customers on Safari 17 cannot complete payment.",
+      }),
+      makeTask({
+        id: "t-45",
+        number: 45,
+        identifier: "PAY-45",
+        title: "Safari 16 Apple Pay sheet fallback",
+        descriptionMarkdown: "Repro shows the sheet opens on the second click only in WebKit.",
+      }),
+      makeTask({
+        id: "t-37",
+        number: 37,
+        identifier: "PAY-37",
+        title: "Checkout button redesign",
+        descriptionMarkdown: "Double click guard kept for Safari 17 and iOS webviews.",
+      }),
+      makeTask({
+        id: "t-99",
+        number: 99,
+        identifier: "PAY-99",
+        title: "Safari dark mode icons",
+        descriptionMarkdown: "Only visual tweaks, no pointer events.",
+      }),
+    ];
+
+    const hits = searchTasks(tasks, "safari click");
+    expect(hits.map((hit) => hit.task.id)).toEqual(["t-41", "t-45", "t-37"]);
+    expect(hits[0]?.match.field).toBe("title");
+    expect(hits[1]?.match.field).toBe("description");
+    expect(hits[1]?.match.snippet.toLowerCase()).toContain("click");
+    expect(hits[2]?.match.field).toBe("description");
+    expect(hits[2]?.match.snippet.toLowerCase()).toContain("safari");
+  });
+
   it("completes filter + group + search over 10,000 Tasks in <= 50ms", () => {
     const statusIds = DEFAULT_TASK_STATUSES.map((s) => s.id);
     const owners = ["acc-1", "acc-2", "acc-3", "acc-4", null] as const;

@@ -1488,7 +1488,9 @@ test.describe("Workspaces: Inbox items and notifications", () => {
       await expect(
         requesterPage.getByRole("button", { name: "Payments, switch Workspace" }),
       ).toBeVisible();
-      await expect(requesterPage.getByRole("heading", { name: "PAY-42" })).toBeVisible();
+      await expect(requesterPage.getByRole("navigation", { name: "Breadcrumb" })).toContainText(
+        "PAY-42",
+      );
 
       const requesterSidebar = requesterPage.getByRole("complementary", { name: "Sidebar" });
       const approvedRow = requesterSidebar.getByRole("article", {

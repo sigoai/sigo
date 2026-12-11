@@ -24,11 +24,11 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | not-started | 0 |
-| state=deleted / co-editing / owner-cleared / guest / history / slash / uploading, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=deleted / co-editing / owner-cleared / guest / history / slash / uploading, platform=web, width=wide | web | not-started | 0 |
-| state=reviewer / running / planned, platform=desktop, width=narrow | desktop | not-started | 0 |
+| state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 1 |
+| state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 1 |
+| state=deleted / co-editing / owner-cleared / guest / history / slash / uploading, platform=desktop, width=wide | desktop | partial | 2 |
+| state=deleted / co-editing / owner-cleared / guest / history / slash / uploading, platform=web, width=wide | web | partial | 2 |
+| state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 

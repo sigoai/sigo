@@ -82,15 +82,21 @@ function resolveInitialDraft(options: {
       restored: Boolean(options.initialDraftRestored),
     };
   }
+  if (options.initialTitle && options.initialTitle.trim().length > 0) {
+    return {
+      draft: {
+        ...createBlankNewTaskDraft(options.defaultStatusId),
+        title: options.initialTitle.trim(),
+      },
+      restored: false,
+    };
+  }
   const saved = readNewTaskDraft(options.serviceOrigin, options.workspaceId);
   if (saved && hasNewTaskDraftContent(saved, options.defaultStatusId)) {
     return { draft: saved, restored: true };
   }
   return {
-    draft: {
-      ...createBlankNewTaskDraft(options.defaultStatusId),
-      ...(options.initialTitle ? { title: options.initialTitle } : {}),
-    },
+    draft: createBlankNewTaskDraft(options.defaultStatusId),
     restored: false,
   };
 }

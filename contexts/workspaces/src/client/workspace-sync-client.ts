@@ -576,6 +576,11 @@ interface MutationWaiter {
   readonly reject: (error: Error) => void;
 }
 
+function isBrowserOffline(): boolean {
+  const nav = (globalThis as { readonly navigator?: { readonly onLine?: unknown } }).navigator;
+  return nav?.onLine === false;
+}
+
 /**
  * Opens a local-first Workspace sync session backed by TanStack DB, IndexedDB persistence,
  * a `@tanstack/offline-transactions` outbox, and multi-tab leader coordination.
@@ -1055,7 +1060,8 @@ export function openWorkspaceSyncSession(
       !revoked &&
       leader &&
       status === "synced" &&
-      activeRpcClient !== null
+      activeRpcClient !== null &&
+      !isBrowserOffline()
     );
   }
 
@@ -1189,6 +1195,10 @@ export function openWorkspaceSyncSession(
 
   async function connectLeaderSocket(): Promise<void> {
     if (closed || revoked || !leader || connecting) return;
+    if (isBrowserOffline()) {
+      setStatus("disconnected");
+      return;
+    }
     connecting = true;
     let connectedSocket: WorkspaceSyncWebSocket | null = null;
     let stream: AsyncIteratorObject<WorkspaceSyncEvent> | null = null;
@@ -1413,6 +1423,37 @@ export function openWorkspaceSyncSession(
     return client.mutate(input);
   }
 
+  const handleBrowserOffline = () => {
+    if (closed || revoked || !leader) return;
+    clearTimers();
+    const staleSocket = activeSocket;
+    activeSocket = null;
+    activeRpcClient = null;
+    setStatus("disconnected");
+    if (staleSocket) {
+      try {
+        staleSocket.close(1000, "offline");
+      } catch {
+        // Ignore close errors when the browser drops network connectivity.
+      }
+    }
+  };
+  const maybeTarget = globalThis as {
+    readonly addEventListener?: ((type: string, listener: () => void) => void) | undefined;
+    readonly removeEventListener?: ((type: string, listener: () => void) => void) | undefined;
+  };
+  const offlineEventTarget =
+    typeof maybeTarget.addEventListener === "function" &&
+    typeof maybeTarget.removeEventListener === "function"
+      ? {
+          addEventListener: maybeTarget.addEventListener.bind(globalThis),
+          removeEventListener: maybeTarget.removeEventListener.bind(globalThis),
+        }
+      : null;
+  if (offlineEventTarget) {
+    offlineEventTarget.addEventListener("offline", handleBrowserOffline);
+  }
+
   return {
     workspaceId,
     localReady,
@@ -1543,6 +1584,9 @@ export function openWorkspaceSyncSession(
     close(): void {
       if (closed) return;
       closed = true;
+      if (offlineEventTarget) {
+        offlineEventTarget.removeEventListener("offline", handleBrowserOffline);
+      }
       clearTimers();
       setStatus("closed");
       const closeError = new Error("Workspace sync session closed.");

@@ -5,13 +5,14 @@ import {
   createTaskOptimistically,
   deleteTaskOptimistically,
   parseDeletedTaskConflict,
+  resolveTaskByIdentifier,
   restoreTaskOptimistically,
   updateTaskOptimistically,
   type CreateTaskOptimisticallyHandle,
   type CreateTaskOptimisticallyInput,
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
-import { canMutateTasks, type TaskRow } from "@sigo/tasks/contract";
+import { canMutateTasks, type ResolvedTask, type TaskRow } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
   openWorkspaceSyncSession,
@@ -35,6 +36,10 @@ import { readAccountBearerToken } from "../account/account-api.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
+import {
+  clearActiveWorkspaceTasksBridge,
+  setActiveWorkspaceTasksBridge,
+} from "./active-workspace-tasks-bridge.ts";
 import { clearNewTaskDraft, rememberSyncedWorkspaceId } from "./task-draft-storage.ts";
 import {
   createTaskUndoStack,
@@ -65,6 +70,7 @@ export interface WorkspaceTasksContextValue {
   readonly role: WorkspaceRole;
   readonly canMutate: boolean;
   readonly syncStatus: WorkspaceSyncStatus;
+  readonly sessionSeq: number;
   readonly workspaceKey: string;
   readonly pendingCount: number;
   readonly isOffline: boolean;
@@ -72,8 +78,9 @@ export interface WorkspaceTasksContextValue {
   readonly loadProgress: WorkspaceSyncProgress | null;
   readonly toastNotice: TaskToastNotice | null;
   readonly newTaskOpen: boolean;
+  readonly newTaskInitialTitle: string | undefined;
   readonly setNewTaskOpen: (open: boolean) => void;
-  readonly openNewTask: () => void;
+  readonly openNewTask: (initialTitle?: string) => void;
   readonly createTask: (input: CreateTaskOptimisticallyInput) => CreateTaskOptimisticallyHandle;
   readonly updateTask: (
     task: TaskRow,
@@ -81,8 +88,13 @@ export interface WorkspaceTasksContextValue {
     toastMessage: string,
   ) => void;
   readonly deleteTask: (task: TaskRow) => void;
-  readonly restoreTask: (taskId: string, optimisticTask?: TaskRow) => void;
+  readonly restoreTask: (taskId: string, optimisticTask?: TaskRow) => Promise<TaskRow | null>;
+  readonly resolveTaskIdentifier: (
+    identifier: string,
+    workspaceId?: string,
+  ) => Promise<ResolvedTask | null>;
   readonly undoLast: () => void;
+  readonly showInfoToast: (message: string) => void;
   readonly dismissToast: () => void;
 }
 
@@ -150,6 +162,10 @@ export interface WorkspaceTasksSyncProviderProps {
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
   /** Optional externally managed sync session (for tests and Gallery fixtures). */
   readonly sessionOverride?: WorkspaceSyncSession | undefined;
+  /** Optional Task identifier resolver override for tests and Gallery fixtures. */
+  readonly resolveTaskIdentifierOverride?:
+    | ((identifier: string, workspaceId?: string) => Promise<ResolvedTask | null>)
+    | undefined;
   readonly initialFirstLoad?: boolean | undefined;
   readonly initialProgress?: WorkspaceSyncProgress | null | undefined;
   readonly initialOffline?: boolean | undefined;
@@ -162,6 +178,7 @@ interface ActiveSessionSnapshot {
   readonly workspaceId: string | null;
   readonly session: WorkspaceSyncSession | null;
   readonly syncStatus: WorkspaceSyncStatus;
+  readonly sessionSeq: number;
   readonly pendingCount: number;
   readonly role: WorkspaceRole | null;
   readonly workspaceKey: string;
@@ -172,10 +189,14 @@ interface ActiveSessionSnapshot {
 
 function readSessionSyncFields(
   session: WorkspaceSyncSession | null,
-): Pick<ActiveSessionSnapshot, "syncStatus" | "pendingCount" | "role" | "workspaceKey"> {
+): Pick<
+  ActiveSessionSnapshot,
+  "syncStatus" | "sessionSeq" | "pendingCount" | "role" | "workspaceKey"
+> {
   if (!session) {
     return {
       syncStatus: "connecting",
+      sessionSeq: 0,
       pendingCount: 0,
       role: null,
       workspaceKey: "",
@@ -183,6 +204,7 @@ function readSessionSyncFields(
   }
   return {
     syncStatus: session.getStatus(),
+    sessionSeq: session.getSeq(),
     pendingCount: session.getPendingCount(),
     role: session.getRole(),
     workspaceKey: session.getWorkspaceKey(),
@@ -222,6 +244,7 @@ function ActiveWorkspaceTasksSyncProvider({
   currentAccountId: explicitAccountId,
   onAccessRevoked,
   sessionOverride,
+  resolveTaskIdentifierOverride,
   initialFirstLoad,
   initialProgress,
   initialOffline,
@@ -236,10 +259,16 @@ function ActiveWorkspaceTasksSyncProvider({
   readonly bridge: DesktopWorkbench | undefined;
   readonly serviceOrigin: string;
 }) {
-  const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [newTaskOpen, setNewTaskOpenState] = useState(false);
+  const [newTaskInitialTitle, setNewTaskInitialTitle] = useState<string | undefined>(undefined);
   const [browserOnline, setBrowserOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
+
+  function setNewTaskOpen(open: boolean) {
+    setNewTaskOpenState(open);
+    if (!open) setNewTaskInitialTitle(undefined);
+  }
 
   const [store] = useState(() =>
     createStore<ActiveSessionSnapshot>(() => ({
@@ -514,13 +543,60 @@ function ActiveWorkspaceTasksSyncProvider({
     });
   }
 
-  function restoreTask(taskId: string, optimisticTask?: TaskRow): void {
-    if (!session) return;
-    void restoreTaskOptimistically(session, {
-      id: taskId,
-      ...(optimisticTask !== undefined && { optimisticTask }),
-    }).catch(() => undefined);
+  async function restoreTask(taskId: string, optimisticTask?: TaskRow): Promise<TaskRow | null> {
+    if (!session) return null;
+    try {
+      return await restoreTaskOptimistically(session, {
+        id: taskId,
+        ...(optimisticTask !== undefined && { optimisticTask }),
+      });
+    } catch {
+      return null;
+    }
   }
+
+  async function resolveTaskIdentifier(
+    identifier: string,
+    preferredWorkspaceId?: string,
+  ): Promise<ResolvedTask | null> {
+    if (resolveTaskIdentifierOverride) {
+      return resolveTaskIdentifierOverride(identifier, preferredWorkspaceId);
+    }
+    if (!service) return null;
+    return resolveTaskByIdentifier({
+      serviceOrigin: service.origin,
+      getToken: createSyncTokenProvider(service, bridge),
+      identifier,
+      ...(preferredWorkspaceId !== undefined && { workspaceId: preferredWorkspaceId }),
+    });
+  }
+
+  const showInfoToast = useEffectEvent((message: string) => {
+    showToast({
+      kind: "info",
+      message,
+      undoable: false,
+    });
+  });
+
+  const openNewTaskFromBridge = useEffectEvent((initialTitle?: string) => {
+    if (!canMutate) return;
+    setNewTaskInitialTitle(initialTitle);
+    setNewTaskOpenState(true);
+  });
+
+  useEffect(() => {
+    if (!workspace || !session) return;
+    setActiveWorkspaceTasksBridge({
+      workspace,
+      session,
+      canMutate,
+      openNewTask: (initialTitle) => openNewTaskFromBridge(initialTitle),
+    });
+    return () => {
+      clearActiveWorkspaceTasksBridge(session);
+    };
+  }, [workspace, session, canMutate]);
 
   const undoLast = useEffectEvent(() => {
     if (!canMutate || !session) return;
@@ -564,6 +640,7 @@ function ActiveWorkspaceTasksSyncProvider({
           role,
           canMutate,
           syncStatus: activeState.syncStatus,
+          sessionSeq: activeState.sessionSeq,
           workspaceKey,
           pendingCount,
           isOffline,
@@ -571,15 +648,20 @@ function ActiveWorkspaceTasksSyncProvider({
           loadProgress: activeState.loadProgress,
           toastNotice: activeState.toastNotice,
           newTaskOpen,
+          newTaskInitialTitle,
           setNewTaskOpen,
-          openNewTask: () => {
-            if (canMutate) setNewTaskOpen(true);
+          openNewTask: (initialTitle) => {
+            if (!canMutate) return;
+            setNewTaskInitialTitle(initialTitle);
+            setNewTaskOpenState(true);
           },
           createTask,
           updateTask,
           deleteTask,
           restoreTask,
+          resolveTaskIdentifier,
           undoLast,
+          showInfoToast,
           dismissToast,
         }
       : null;

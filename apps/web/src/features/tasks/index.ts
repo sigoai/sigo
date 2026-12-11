@@ -1,5 +1,48 @@
+export {
+  clearActiveWorkspaceTasksBridge,
+  setActiveWorkspaceTasksBridge,
+  useActiveWorkspaceTasksBridge,
+  type ActiveWorkspaceTasksBridgeState,
+} from "./active-workspace-tasks-bridge.ts";
 export { NewTaskDialog } from "./new-task-dialog.tsx";
 export type { NewTaskDialogProps, NewTaskSubmitPayload } from "./new-task-dialog.tsx";
+export { TaskActivityTimeline, type TaskActivityTimelineProps } from "./task-activity-timeline.tsx";
+export {
+  TaskCommandSearchSections,
+  WorkspacePaletteScopeBadge,
+  highlightQueryTokens,
+  useTaskSearchPalette,
+  type ActiveTaskSearchPalette,
+  type HighlightSegment,
+} from "./task-command-search.tsx";
+export { TaskDeletedView, type TaskDeletedViewProps } from "./task-deleted-view.tsx";
+export {
+  TaskDescriptionSection,
+  type TaskDescriptionSectionProps,
+} from "./task-description-section.tsx";
+export {
+  buildTaskShareUrl,
+  copyTextToClipboard,
+  formatTaskDetailDate,
+  formatTaskDetailRelativeTime,
+  parseInlineMarkdown,
+  parseMarkdownBlocks,
+  waitForConfirmedTaskNumber,
+  type ConfirmedTaskNumber,
+  type InlineMarkdownToken,
+  type MarkdownBlock,
+} from "./task-detail-helpers.ts";
+export {
+  TaskDetailPropertiesSidebar,
+  TaskDetailPropertyChips,
+  type DetailPickerKind,
+  type TaskDetailPropertiesProps,
+} from "./task-detail-properties.tsx";
+export {
+  TaskDetailView,
+  type TaskDetailDescriptionSlotProps,
+  type TaskDetailViewProps,
+} from "./task-detail-view.tsx";
 export {
   clearAllNewTaskDrafts,
   clearNewTaskDraft,

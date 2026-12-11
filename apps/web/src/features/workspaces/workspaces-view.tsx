@@ -1,3 +1,5 @@
+import { resolveTaskByIdentifier } from "@sigo/tasks/client";
+import { parseTaskIdentifier } from "@sigo/tasks/contract";
 import { WORKSPACE_ERROR_CODES, type AccessRequestTarget } from "@sigo/workspaces/contract";
 import {
   workspaceErrorCode,
@@ -12,8 +14,11 @@ import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
+import { z } from "zod";
 
 import { LimitNotice } from "../../ui/index.ts";
+import { readAccountBearerToken } from "../account/account-api.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import {
@@ -23,6 +28,7 @@ import {
   WorkspaceTasksCardContent,
   WorkspaceTasksSyncProvider,
 } from "../tasks/index.ts";
+import { useWorkbench } from "../workbench/workbench-context.ts";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
@@ -79,6 +85,8 @@ export function WorkspacesView({
   );
 }
 
+const desktopCredentialSchema = z.union([z.string().min(1), z.null()]);
+
 function SignedInWorkspacesView({
   api,
   requested,
@@ -92,10 +100,13 @@ function SignedInWorkspacesView({
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { service } = useWorkbench();
+  const bridge = useDesktopBridge();
   const workspaces = useWorkspaces(api);
   const deleted = useDeletedWorkspaces(api);
   const restore = useRestoreWorkspace(api);
   const [creating, setCreating] = useState(false);
+  const [foreignTaskCheckedKey, setForeignTaskCheckedKey] = useState<string | null>(null);
   // Tracks the Workspace currently open in this view so a sudden removal (`NOT_FOUND`) still knows its name,
   // while voluntary delete/leave clears it so the view moves smoothly to the next Workspace.
   const [tracked, setTracked] = useState<
@@ -140,7 +151,64 @@ function SignedInWorkspacesView({
     }
   }, [isForeignLink, detailNotFound, trackedVanished, tracked?.id, api.origin]);
 
+  const foreignTaskKey =
+    isForeignLink && resource?.kind === "task" && parseTaskIdentifier(resource.id) !== null
+      ? `${requested}\n${resource.id}`
+      : null;
+
+  // Stale Workspace ID + Task link (`?workspaces=<staleId>&task=OLD-41`): resolve via D1 key aliases
+  // before falling back to WorkspaceNoAccessRequest so members redirect canonically while non-members
+  // still see the exact same no-access screen as a nonexistent Workspace (Decision 0124).
+  useEffect(() => {
+    if (!foreignTaskKey || !resource || resource.kind !== "task" || !service) return;
+    let cancelled = false;
+    const targetIdentifier = resource.id;
+
+    void resolveTaskByIdentifier({
+      serviceOrigin: service.origin,
+      getToken: async () => {
+        if (bridge) {
+          const credential = desktopCredentialSchema.parse(await bridge.relay.credential());
+          if (!credential) throw new Error("Account session is signed out.");
+          return credential;
+        }
+        const token = readAccountBearerToken(service);
+        if (!token) throw new Error("Account session is signed out.");
+        return token;
+      },
+      identifier: targetIdentifier,
+      workspaceId: requested,
+    })
+      .then((resolved) => {
+        if (cancelled) return;
+        if (resolved) {
+          void navigate({
+            ...taskLink(resolved.workspaceId, resolved.identifier),
+            replace: true,
+          });
+          return;
+        }
+        setForeignTaskCheckedKey(foreignTaskKey);
+      })
+      .catch(() => {
+        if (!cancelled) setForeignTaskCheckedKey(foreignTaskKey);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge, foreignTaskKey, navigate, requested, resource, service]);
+
   if (isForeignLink) {
+    if (foreignTaskKey && foreignTaskCheckedKey !== foreignTaskKey) {
+      return (
+        <div data-slot="workspaces-view" className="workspaces-view">
+          <section className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair">
+            <WorkspacesLoading />
+          </section>
+        </div>
+      );
+    }
     const target: AccessRequestTarget = resource
       ? { kind: resource.kind, workspaceId: requested, resourceId: resource.id }
       : { kind: "workspace", workspaceId: requested };
@@ -258,6 +326,9 @@ function SignedInWorkspacesView({
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
             onOpenTask={(taskKey) => void navigate(taskLink(activeWorkspace.id, taskKey))}
             onCloseTask={() => void navigate(closeTaskLink())}
+            onCanonicalizeTask={(workspaceId, taskKey) =>
+              void navigate({ ...taskLink(workspaceId, taskKey), replace: true })
+            }
           />
         )}
       </section>

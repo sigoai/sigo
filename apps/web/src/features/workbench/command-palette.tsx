@@ -30,6 +30,12 @@ import { computerClient } from "../environment/environment-api.ts";
 import { useEnvironmentProjections } from "../environment/environment-projection.ts";
 import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
 import {
+  TaskCommandSearchSections,
+  WorkspacePaletteScopeBadge,
+  useTaskSearchPalette,
+} from "../tasks/index.ts";
+import { taskLink } from "../workspaces/workspaces-links.ts";
+import {
   filterPaletteRows,
   highlightMatch,
   newSpaceTarget,
@@ -306,6 +312,11 @@ export function CommandPalette({
     query,
   );
   const actionRows = filterPaletteRows(actions, query);
+  const taskSearchPalette = useTaskSearchPalette(query);
+  const hasWorkspaceTaskSearch = taskSearchPalette !== null;
+  const searchPrompt = hasWorkspaceTaskSearch
+    ? "Search Tasks, terminals, Spaces, or commands"
+    : "Search terminals, Spaces, or commands";
 
   function change(next: boolean) {
     if (!next) onOpenChange();
@@ -387,6 +398,18 @@ export function CommandPalette({
     void navigate(botLink(bot.environmentId, bot.id));
   }
 
+  function chooseTask(workspaceId: string, taskKey: string) {
+    closeForNavigation();
+    void navigate(taskLink(workspaceId, taskKey));
+  }
+
+  function chooseCreateTask(title: string) {
+    if (!taskSearchPalette) return;
+    closeAction.current = { generation };
+    onOpenChange();
+    taskSearchPalette.openNewTask(title);
+  }
+
   function chooseShortcut(id: ShortcutId) {
     if (
       id === "new-tab" ||
@@ -443,7 +466,7 @@ export function CommandPalette({
         >
           <DialogHeader className="sr-only">
             <DialogTitle>Command palette</DialogTitle>
-            <DialogDescription>Search terminals, Spaces, or commands</DialogDescription>
+            <DialogDescription>{searchPrompt}</DialogDescription>
           </DialogHeader>
           <Command
             shouldFilter={false}
@@ -459,20 +482,35 @@ export function CommandPalette({
             <CommandInput
               value={query}
               onValueChange={setQuery}
-              placeholder="Search terminals, Spaces, or commands"
-              aria-label="Search terminals, Spaces, or commands"
+              placeholder={searchPrompt}
+              aria-label={searchPrompt}
               autoFocus
               trailing={
-                <span
-                  data-slot="palette-scope"
-                  className="flex h-6 flex-none items-center rounded-capsule bg-fill-regular px-2.5 text-label whitespace-nowrap text-fg-muted"
-                >
-                  {scope}
-                </span>
+                taskSearchPalette ? (
+                  <WorkspacePaletteScopeBadge
+                    name={taskSearchPalette.workspaceName}
+                    color={taskSearchPalette.workspaceColor}
+                  />
+                ) : (
+                  <span
+                    data-slot="palette-scope"
+                    className="flex h-6 flex-none items-center rounded-capsule bg-fill-regular px-2.5 text-label whitespace-nowrap text-fg-muted"
+                  >
+                    {scope}
+                  </span>
+                )
               }
             />
             <CommandList>
-              <CommandEmpty>No results found</CommandEmpty>
+              {!hasWorkspaceTaskSearch && <CommandEmpty>No results found</CommandEmpty>}
+              {taskSearchPalette && (
+                <TaskCommandSearchSections
+                  palette={taskSearchPalette}
+                  query={query}
+                  onSelectTask={chooseTask}
+                  onCreateTask={chooseCreateTask}
+                />
+              )}
               {botRows.length > 0 && (
                 <CommandGroup heading="Bots">
                   {botRows.map(({ id, bot }) => (
