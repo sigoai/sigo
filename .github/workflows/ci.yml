@@ -117,7 +117,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           rust: "false"
-          terminal-vt: "false"
           playwright-cache: "false"
       - run: pnpm exec turbo run build --filter='@sigo/mobile^...'
       - name: Check production bundle
@@ -160,7 +159,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           rust: "false"
-          terminal-vt: "false"
           playwright-cache: "false"
       - name: Restore Turbo task cache (experiment)
         id: turbo-cache
