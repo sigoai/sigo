@@ -111,17 +111,45 @@ type CheckoutScope = Pick<CompactWorktreeSpace, "coreId" | "spaceId"> & { enviro
 const MAX_VISITS = 64;
 const visitId = z.string().min(1).max(256);
 const visitTarget = z.object({ environmentId: visitId, coreId: visitId });
-const visitHistorySchema = z.object({
-  spaces: z.array(visitTarget.extend({ spaceId: visitId, tabId: visitId })).max(MAX_VISITS),
-  checkouts: z.array(visitTarget.extend({ path: z.string().min(1).max(4096) })).max(MAX_VISITS),
-});
+const spaceVisits = z
+  .array(visitTarget.extend({ spaceId: visitId, tabId: visitId }))
+  .max(MAX_VISITS);
+const checkoutVisits = z
+  .array(visitTarget.extend({ path: z.string().min(1).max(4096) }))
+  .max(MAX_VISITS);
+const visitHistorySchema = z.object({ spaces: spaceVisits, checkouts: checkoutVisits });
+/** Shape written before ADR-0056 renamed the local unit from Project to Space. */
+const legacyVisitHistorySchema = z.object({ projects: spaceVisits, checkouts: checkoutVisits });
+const WORKTREE_VISITS_KEY = "sigo:worktree-visits";
+
+function decodeVisitHistory(raw: string): unknown {
+  const value: unknown = JSON.parse(raw);
+  const legacy = legacyVisitHistorySchema.safeParse(value);
+  return legacy.success
+    ? { spaces: legacy.data.projects, checkouts: legacy.data.checkouts }
+    : value;
+}
+
 const worktreeVisitStore = createPersistedStore({
-  key: { name: "sigo:worktree-visits", medium: "localStorage", retention: "device" },
+  key: { name: WORKTREE_VISITS_KEY, medium: "localStorage", retention: "device" },
   schema: visitHistorySchema,
   storage: localPreferenceStorage,
   defaultValue: { spaces: [], checkouts: [] },
+  decode: decodeVisitHistory,
   register: true,
 });
+
+/** Rewrite a stored legacy `projects` history once so later reads see the current shape. */
+function writeBackLegacyVisits() {
+  try {
+    const raw = localPreferenceStorage.getItem(WORKTREE_VISITS_KEY);
+    if (raw === null || !legacyVisitHistorySchema.safeParse(JSON.parse(raw)).success) return;
+    worktreeVisitStore.setState(worktreeVisitStore.getState());
+  } catch {
+    // Storage may be unavailable or reject the write; reads still convert the legacy shape.
+  }
+}
+writeBackLegacyVisits();
 
 function sameTarget(
   left: Pick<CheckoutScope, "environmentId" | "coreId">,

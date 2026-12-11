@@ -53,6 +53,29 @@ test("rejects corrupt Worktree visits and preserves the previous history on a fa
   expect(rememberedWorktreeTab(scope)).toBe("external-tab");
 });
 
+test("migrates Worktree visits stored under the retired projects key and writes them back", async () => {
+  const key = "sigo:worktree-visits";
+  const scope = { environmentId: "environment", coreId: "core", spaceId: "space" };
+  const checkout = { environmentId: "environment", coreId: "core", path: "/repo" };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ projects: [{ ...scope, tabId: "legacy-tab" }], checkouts: [checkout] }),
+  );
+  vi.resetModules();
+  const fresh = await import("./compact-worktree.ts");
+  expect(fresh.rememberedWorktreeTab(scope)).toBe("legacy-tab");
+  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toEqual({
+    spaces: [{ ...scope, tabId: "legacy-tab" }],
+    checkouts: [checkout],
+  });
+
+  externalWrite(
+    key,
+    JSON.stringify({ projects: [{ ...scope, tabId: "other-tab" }], checkouts: [] }),
+  );
+  expect(fresh.rememberedWorktreeTab(scope)).toBe("other-tab");
+});
+
 test("keeps Bot sidebar visibility when persistent storage rejects a write", () => {
   const key = "sigo:bots-sidebar-hidden";
   externalWrite(key, '{"hidden":true}');
