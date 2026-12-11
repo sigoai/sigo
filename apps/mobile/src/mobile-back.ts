@@ -58,3 +58,19 @@ export function useMobileBack({
     return () => subscription.remove();
   }, [enabled]);
 }
+
+/**
+ * Hardware back for a sheet presented above the shell (Settings): dismisses it and consumes the press.
+ * Registered once on mount, so it stays ahead of the shell handler (LIFO) for as long as the sheet is open,
+ * even when the shell re-renders; the latest `onDismiss` is read at press time.
+ */
+export function useDismissOnBack(onDismiss: () => void): void {
+  const handleBack = useEffectEvent(() => {
+    onDismiss();
+    return true;
+  });
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", handleBack);
+    return () => subscription.remove();
+  }, []);
+}

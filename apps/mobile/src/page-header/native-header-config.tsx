@@ -1,6 +1,6 @@
 // Maps a platform-neutral `PageHeader` to react-native-screens `ScreenStackHeaderConfig` props (design decision 0125).
 // Stack hosts (`PageStack`, `MobileScreenStack`) are the only callers; pages describe headers, never native props.
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   SearchBar,
   ScreenStackHeaderCenterView,
@@ -89,6 +89,22 @@ function AndroidBarItem({ item }: { readonly item: PageHeaderItem }) {
     ) : (
       <Text className="text-body font-semibold text-fg">{item.title}</Text>
     );
+  if (item.kind === "button" && item.icon === undefined) {
+    // Text button (e.g. Settings `Done`): the label itself is the touch target.
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item.accessibilityLabel}
+        onPress={item.onPress}
+        hitSlop={8}
+        style={styles.textButton}
+        {...(item.disabled === true && { disabled: true, accessibilityState: { disabled: true } })}
+        {...(item.testID !== undefined && { testID: item.testID })}
+      >
+        {trigger}
+      </Pressable>
+    );
+  }
   if (item.kind === "button") return trigger;
   const checked = item.actions.findIndex((action) => action.checked === true);
   return (
@@ -232,4 +248,5 @@ export function useNativeHeaderConfig(
 
 const styles = StyleSheet.create({
   items: { flexDirection: "row", alignItems: "center", gap: 4 },
+  textButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 12 },
 });

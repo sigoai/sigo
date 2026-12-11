@@ -21,7 +21,7 @@ vi.mock("react-native", () => ({
   },
 }));
 
-import { mobileBackTarget, useMobileBack } from "./mobile-back.ts";
+import { mobileBackTarget, useDismissOnBack, useMobileBack } from "./mobile-back.ts";
 
 interface BackProps {
   enabled?: boolean;
@@ -47,6 +47,12 @@ function Probe({
     onClosePairing,
     onPop,
   });
+  return null;
+}
+
+/** A sheet (Settings) that mounts above the shell and dismisses itself on hardware back. */
+function SheetProbe({ onDismiss }: { onDismiss: () => void }) {
+  useDismissOnBack(onDismiss);
   return null;
 }
 
@@ -134,6 +140,43 @@ describe("useMobileBack", () => {
     expect(onPop).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
     expect(handlers).toHaveLength(0);
+  });
+
+  it("dismisses the Settings sheet before popping the detail stack, then pops once it is gone", () => {
+    const onPop = vi.fn();
+    const onDismiss = vi.fn();
+    const shell = createRoot();
+    act(() => shell.render(<Probe canPop onPop={onPop} />));
+    const sheet = createRoot();
+    act(() => sheet.render(<SheetProbe onDismiss={onDismiss} />));
+
+    expect(dispatchBack()).toBe(true);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onPop).not.toHaveBeenCalled();
+
+    act(() => sheet.unmount());
+    expect(dispatchBack()).toBe(true);
+    expect(onPop).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    act(() => shell.unmount());
+    expect(handlers).toHaveLength(0);
+  });
+
+  it("keeps the Settings sheet ahead of the shell when the stack changes while it is open", () => {
+    const onPop = vi.fn();
+    const onDismiss = vi.fn();
+    const shell = createRoot();
+    act(() => shell.render(<Probe canPop={false} onPop={onPop} />));
+    const sheet = createRoot();
+    act(() => sheet.render(<SheetProbe onDismiss={onDismiss} />));
+    act(() => shell.render(<Probe canPop onPop={onPop} />));
+    act(() => sheet.render(<SheetProbe onDismiss={() => onDismiss()} />));
+
+    expect(dispatchBack()).toBe(true);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onPop).not.toHaveBeenCalled();
+    act(() => sheet.unmount());
+    act(() => shell.unmount());
   });
 
   it("stops handling back after unmount", () => {
