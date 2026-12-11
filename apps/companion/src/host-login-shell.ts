@@ -98,6 +98,17 @@ const LAUNCH_SCRIPT = [
 
 const LAUNCH_COMMAND = `exec /bin/sh -c '${LAUNCH_SCRIPT}'`;
 
+/** A coding plan launch for an agent that host runtime discovery did not find on this computer. */
+export class CodingPlanNotFound extends Error {
+  readonly adapter: CliLaunchRequest["adapter"];
+
+  constructor(adapter: CliLaunchRequest["adapter"]) {
+    super(`Coding plan for ${adapter} is not found on this computer.`);
+    this.name = "CodingPlanNotFound";
+    this.adapter = adapter;
+  }
+}
+
 /**
  * Start coding plan processes by the absolute path host runtime discovery found, inside the login
  * shell, never by bare command name or with Companion's environment (ADR-0057).
@@ -110,7 +121,7 @@ export function loginShellCodingPlanLaunch(
       (item) => item.brainAdapterKind === adapter && item.status !== "not_found",
     );
     if (!agent?.executablePath) {
-      throw new Error(`Coding plan for ${adapter} is not found on this computer.`);
+      throw new CodingPlanNotFound(adapter);
     }
     const [file, ...shellArgs] = targetLoginArgv(LAUNCH_COMMAND);
     const argEnv = Object.fromEntries(args.map((arg, index) => [`SIGO_CLI_ARG_${index}`, arg]));
@@ -151,7 +162,7 @@ export function localHostRuntimes(options: {
     executable(id) {
       const stored = options
         .modelAccess()
-        ?.store.listCliDetections()
+        ?.listCliDetections()
         .find((agent) => agent.id === id);
       return stored?.executablePath ?? latest?.find((runtime) => runtime.id === id)?.executablePath;
     },

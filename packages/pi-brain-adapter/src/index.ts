@@ -2,6 +2,7 @@ export { createPiBrainAdapter, type PiBrainAdapterOptions } from "./adapter.ts";
 export {
   createBrainProviderRegistry,
   type BrainProviderRegistryHandle,
+  type BrainProviderRegistryOptions,
   type BrainQuotaExhaustedEvent,
   type RegisterAnthropicByokProviderOptions,
   type RegisterCliSubscriptionProvidersOptions,
@@ -44,5 +45,6 @@ export {
   renderCompactionMirrorSection,
   verifyConstraintCandidates,
 } from "./compaction.ts";
+export type { ModelTurnSupervision, ModelTurnTimeoutReport } from "./model-turn-supervision.ts";
 export type { CliQuotaExhaustedEvent, CliSessionCursor } from "./subscription-cli-provider.ts";
 export { type GateDecisionParkedInfo } from "./tool-bridge.ts";

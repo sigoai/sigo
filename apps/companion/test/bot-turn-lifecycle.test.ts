@@ -10,7 +10,12 @@ import {
   type BotApiTransport,
 } from "@sigo/bots/client";
 import { BOT_API_PATHS, type BotDecisionCardView, type GetBotResponse } from "@sigo/bots/contract";
-import { detectCliAgents } from "@sigo/model-access/client";
+import {
+  detectCliAgents,
+  updateModelSlots,
+  upsertModelCredential,
+} from "@sigo/model-access/client";
+import { codingPlanTarget } from "@sigo/model-access/contract";
 import type { LoginShellPort } from "@sigo/model-access/server";
 import type {
   CliSubprocessEvent,
@@ -116,6 +121,7 @@ async function startTestCompanion(options: {
   readonly codingPlan: ScriptedCodingPlan;
   readonly deadlines?: CompanionOptions["botTurnDeadlines"];
   readonly loginShell?: LoginShellPort;
+  readonly fetchFn?: typeof globalThis.fetch;
 }) {
   const stateDirectory = join(root, "state");
   const discovery = createFakeCodingPlan({ installed: ["codex"] });
@@ -126,7 +132,14 @@ async function startTestCompanion(options: {
     coreSockets: [join(root, "missing-core.sock")],
     port: 0,
     webAssets: assets,
-    modelAccess: { loginShell, cliSubprocess: options.codingPlan.port },
+    modelAccess: {
+      loginShell,
+      cliSubprocess: options.codingPlan.port,
+      ...(options.fetchFn !== undefined && {
+        fetchFn: options.fetchFn,
+        lookupHost: async () => [{ address: "93.184.216.34", family: 4 }],
+      }),
+    },
     ...(options.deadlines !== undefined && { botTurnDeadlines: options.deadlines }),
   });
   if (started.kind !== "started") throw new Error("Companion failed to start.");
@@ -197,6 +210,7 @@ const turnLogLineSchema = z.object({
   turnId: z.string(),
   kind: z.string().optional(),
   status: z.string(),
+  modelSlot: z.string().optional(),
   modelSource: z.string().optional(),
   executable: z.string().optional(),
   exitCode: z.number().optional(),
@@ -224,6 +238,77 @@ async function createTestRoutine(transport: RoutineApiTransport, botId: string) 
     cooldownMs: 300_000,
   });
   return created.routine.id;
+}
+
+/**
+ * A custom endpoint that passes the tool probe, then answers turns by `turn`: hold the request open
+ * until it is aborted (`silent`), or stream one text chunk and then go quiet (`stall_after_text`).
+ */
+function hangingEndpoint(turn: "silent" | "stall_after_text") {
+  const aborted: string[] = [];
+  const fetchFn: typeof globalThis.fetch = async (_input, init) => {
+    const body = typeof init?.body === "string" ? init.body : "";
+    if (body.includes("sigo_probe_echo")) {
+      return Response.json({
+        choices: [
+          {
+            message: {
+              role: "assistant",
+              tool_calls: [
+                {
+                  id: "call_probe",
+                  type: "function",
+                  function: { name: "sigo_probe_echo", arguments: '{"ping":"ok"}' },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+    const signal = init?.signal ?? undefined;
+    const onAbort = () => aborted.push(turn);
+    if (turn === "silent") {
+      await waitForAbort(signal);
+      onAbort();
+      throw new DOMException("The operation was aborted.", "AbortError");
+    }
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const chunk = {
+          choices: [{ index: 0, delta: { role: "assistant", content: "Thinking" } }],
+        };
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+        signal?.addEventListener("abort", () => {
+          onAbort();
+          controller.error(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      },
+    });
+    return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+  };
+  return { fetchFn, aborted };
+}
+
+async function selectCustomEndpoint(transport: BotApiTransport, botId: string) {
+  const saved = await upsertModelCredential(transport, {
+    label: "Gateway",
+    provider: "custom",
+    mode: "custom_https",
+    apiKey: "sk-live-secret-key-abcd",
+    baseUrl: "https://api.example.com/v1",
+    modelId: "gateway-model",
+  });
+  await updateModelSlots(transport, {
+    botId,
+    brain: {
+      mode: "custom_https",
+      provider: "custom",
+      modelId: "gateway-model",
+      credentialId: saved.credential.id,
+    },
+  });
 }
 
 async function createTestBot(transport: BotApiTransport) {
@@ -472,5 +557,82 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     expect(card.payload).toMatchObject({ cause: "interrupted", failureCode: "interrupted" });
     expect(card.payload.retryItemId).toBeUndefined();
     expect(card.payload.title).toBe("A Routine was interrupted");
+  });
+
+  test("the turn log records the model each turn used: a Routine on its own Routine model logs that model", async () => {
+    const codingPlan = createScriptedCodingPlan();
+    const env = await startTestCompanion({
+      codingPlan,
+      loginShell: fakeLoginShell({ "claude-code": {}, codex: {} }),
+    });
+    const botId = await createTestBot(env.transport);
+    await updateModelSlots(env.transport, {
+      botId,
+      brain: codingPlanTarget("claude-code"),
+      routineCheap: codingPlanTarget("codex"),
+    });
+    const routineId = await createTestRoutine(env.transport, botId);
+    codingPlan.queue({ kind: "reply", text: "Nothing urgent." });
+    await runRoutineNow(env.transport, { routineId });
+    // The owner switches the Bot model afterwards; the logged turn keeps what it used.
+    await updateModelSlots(env.transport, { botId, brain: codingPlanTarget("codex") });
+
+    await expect.poll(() => readTurnLog(env.stateDirectory).length).toBe(1);
+    expect(readTurnLog(env.stateDirectory)[0]).toMatchObject({
+      kind: "system",
+      modelSlot: "routineCheap",
+      modelSource: "coding_plan:codex",
+      status: "done",
+    });
+
+    codingPlan.queue({ kind: "reply", text: "Hi." });
+    await updateModelSlots(env.transport, { botId, brain: codingPlanTarget("claude-code") });
+    await sendBotMessage(env.transport, { botId, text: "Hello", operationId: "op-log" });
+    await expect.poll(() => readTurnLog(env.stateDirectory).length).toBe(2);
+    expect(readTurnLog(env.stateDirectory)[1]).toMatchObject({
+      kind: "user",
+      modelSlot: "brain",
+      modelSource: "coding_plan:claude-code",
+    });
+  });
+
+  test("a custom endpoint that never sends a first event is stopped and the turn ends with an Error card", async () => {
+    const endpoint = hangingEndpoint("silent");
+    const env = await startTestCompanion({
+      codingPlan: createScriptedCodingPlan(),
+      fetchFn: endpoint.fetchFn,
+      deadlines: { firstEventMs: 300, idleMs: 5_000 },
+    });
+    const botId = await createTestBot(env.transport);
+    await selectCustomEndpoint(env.transport, botId);
+
+    await sendBotMessage(env.transport, { botId, text: "Hello", operationId: "op-http-first" });
+
+    const card = await waitForErrorCard(env.transport, botId);
+    expect(card.payload).toMatchObject({ cause: "model", failureCode: "first_event_timeout" });
+    expect(endpoint.aborted).toEqual(["silent"]);
+    expect((await getBot(env.transport, botId)).activeTurn).toBeNull();
+  });
+
+  test("an API key turn that goes quiet mid-answer is stopped and the turn ends with an Error card", async () => {
+    const endpoint = hangingEndpoint("stall_after_text");
+    const env = await startTestCompanion({
+      codingPlan: createScriptedCodingPlan(),
+      fetchFn: endpoint.fetchFn,
+      deadlines: { firstEventMs: 5_000, idleMs: 300 },
+    });
+    const botId = await createTestBot(env.transport);
+    await selectCustomEndpoint(env.transport, botId);
+
+    await sendBotMessage(env.transport, { botId, text: "Hello", operationId: "op-http-idle" });
+
+    const card = await waitForErrorCard(env.transport, botId);
+    expect(card.payload).toMatchObject({ cause: "model", failureCode: "idle_timeout" });
+    expect(endpoint.aborted).toEqual(["stall_after_text"]);
+    const detail = await getBot(env.transport, botId);
+    expect(detail.activeTurn).toBeNull();
+    expect(
+      detail.items.some((item) => item.kind === "assistant_message" && item.text === "Thinking"),
+    ).toBe(false);
   });
 });

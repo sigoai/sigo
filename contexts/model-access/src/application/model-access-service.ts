@@ -100,6 +100,8 @@ export interface ModelAccessService {
     readonly detectedClis: readonly DetectedCliAgent[];
     readonly recommendedCodingCli: CodingCliChoice;
   }>;
+  /** The last stored host runtime discovery result (no probe runs). */
+  listCliDetections(): readonly DetectedCliAgent[];
   getOverview(botId?: string): ModelAccessOverviewResponse;
   /** The Bot's Model readiness on this environment (ADR-0057). */
   botModelReadiness(botId: string): ModelReadiness;
@@ -376,6 +378,10 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         }
       }
       return readinessOf(botId);
+    },
+
+    listCliDetections() {
+      return store.listCliDetections();
     },
 
     resolveBotModel({ botId, slot, registeredProviders }) {

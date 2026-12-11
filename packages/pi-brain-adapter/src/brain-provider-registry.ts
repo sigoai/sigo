@@ -5,6 +5,7 @@ import { createModels, createProvider, hasApi } from "@earendil-works/pi-ai/mode
 
 import type { CliMcpToolExecutor } from "./cli-mcp-bridge.ts";
 import type { CliSubprocessPort, SubscriptionCliAdapterKind } from "./cli-subprocess-port.ts";
+import { superviseModelStream, type ModelTurnSupervision } from "./model-turn-supervision.ts";
 import {
   createSubscriptionCliProvider,
   type CliSessionCursor,
@@ -113,8 +114,19 @@ const defaultScopeResolver: SessionScopeResolver = (sessionId) => ({
  * Create a Pi-free multi-provider registry backing `createPiBrainAdapter` with dynamic provider
  * updates for BYOK keys, custom HTTPS OpenAI-compatible endpoints, and personal subscription CLIs.
  */
-export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
+export interface BrainProviderRegistryOptions {
+  /**
+   * Deadlines for API key and custom endpoint turns, the same ones coding plan turns get
+   * (ADR-0057), so every Bot turn ends.
+   */
+  readonly modelTurnSupervision?: ModelTurnSupervision | undefined;
+}
+
+export function createBrainProviderRegistry(
+  registryOptions: BrainProviderRegistryOptions = {},
+): BrainProviderRegistryHandle {
   const models: MutableModels = createModels();
+  const supervision = registryOptions.modelTurnSupervision ?? {};
   const cliControllers = new Map<SubscriptionCliAdapterKind, SubscriptionCliProviderController>();
 
   let scopeResolver: SessionScopeResolver = defaultScopeResolver;
@@ -208,20 +220,40 @@ export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
         api: {
           stream: (m, ctx, opts) => {
             const target = hasApi(m, "openai-completions") ? m : model;
-            return openaiCompletionsApi.stream(target, ctx, {
-              ...opts,
-              apiKey: options.apiKey,
-              fetch: safeFetch,
-              maxRetries: 0,
+            return superviseModelStream({
+              start: (signal) =>
+                openaiCompletionsApi.stream(target, ctx, {
+                  ...opts,
+                  signal,
+                  apiKey: options.apiKey,
+                  fetch: safeFetch,
+                  maxRetries: 0,
+                }),
+              signal: opts?.signal,
+              supervision,
+              botId: dynamicScopeResolver(opts?.sessionId).botId,
+              provider: options.providerId,
+              modelId: target.id,
+              api: target.api,
             });
           },
           streamSimple: (m, ctx, opts) => {
             const target = hasApi(m, "openai-completions") ? m : model;
-            return openaiCompletionsApi.streamSimple(target, ctx, {
-              ...opts,
-              apiKey: options.apiKey,
-              fetch: safeFetch,
-              maxRetries: 0,
+            return superviseModelStream({
+              start: (signal) =>
+                openaiCompletionsApi.streamSimple(target, ctx, {
+                  ...opts,
+                  signal,
+                  apiKey: options.apiKey,
+                  fetch: safeFetch,
+                  maxRetries: 0,
+                }),
+              signal: opts?.signal,
+              supervision,
+              botId: dynamicScopeResolver(opts?.sessionId).botId,
+              provider: options.providerId,
+              modelId: target.id,
+              api: target.api,
             });
           },
         },
@@ -260,20 +292,40 @@ export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
         api: {
           stream: (m, ctx, opts) => {
             const target = hasApi(m, "anthropic-messages") ? m : model;
-            return anthropicMessagesApi.stream(target, ctx, {
-              ...opts,
-              apiKey: options.apiKey,
-              fetch: safeFetch,
-              maxRetries: 0,
+            return superviseModelStream({
+              start: (signal) =>
+                anthropicMessagesApi.stream(target, ctx, {
+                  ...opts,
+                  signal,
+                  apiKey: options.apiKey,
+                  fetch: safeFetch,
+                  maxRetries: 0,
+                }),
+              signal: opts?.signal,
+              supervision,
+              botId: dynamicScopeResolver(opts?.sessionId).botId,
+              provider: options.providerId,
+              modelId: target.id,
+              api: target.api,
             });
           },
           streamSimple: (m, ctx, opts) => {
             const target = hasApi(m, "anthropic-messages") ? m : model;
-            return anthropicMessagesApi.streamSimple(target, ctx, {
-              ...opts,
-              apiKey: options.apiKey,
-              fetch: safeFetch,
-              maxRetries: 0,
+            return superviseModelStream({
+              start: (signal) =>
+                anthropicMessagesApi.streamSimple(target, ctx, {
+                  ...opts,
+                  signal,
+                  apiKey: options.apiKey,
+                  fetch: safeFetch,
+                  maxRetries: 0,
+                }),
+              signal: opts?.signal,
+              supervision,
+              botId: dynamicScopeResolver(opts?.sessionId).botId,
+              provider: options.providerId,
+              modelId: target.id,
+              api: target.api,
             });
           },
         },

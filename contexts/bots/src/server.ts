@@ -13,6 +13,7 @@ export {
   type BotTurnFailureDescription,
   type BotTurnFailureInput,
   type BotTurnSettledRecord,
+  type BotTurnStartedRecord,
   type ExecuteSystemTurnRequest,
   type ExecuteSystemTurnResponse,
   type PreprocessedUserMessage,

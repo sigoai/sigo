@@ -77,6 +77,7 @@ import {
   superviseCliTurns,
   type CliTurnDeadlines,
   type CliSubprocessPort,
+  type ModelTurnTimeoutReport,
 } from "@sigo/pi-brain-adapter";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
@@ -431,7 +432,18 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     getEngine: () => botBrainEngineRef,
   });
   let modelAccessRef: ModelAccessService | undefined;
-  const providerRegistry = createBrainProviderRegistry();
+  // Every Bot turn ends: coding plan, API key, and custom endpoint turns share these deadlines.
+  const botTurnDeadlines =
+    options.botTurnDeadlines !== undefined
+      ? { ...DEFAULT_CLI_TURN_DEADLINES, ...options.botTurnDeadlines }
+      : undefined;
+  let recordModelTimeout: ((report: ModelTurnTimeoutReport) => void) | undefined;
+  const providerRegistry = createBrainProviderRegistry({
+    modelTurnSupervision: {
+      ...(botTurnDeadlines !== undefined && { deadlines: botTurnDeadlines }),
+      onTimeout: (report) => recordModelTimeout?.(report),
+    },
+  });
 
   const connectorGuardrailBridge = createConnectorGuardrailBridge({
     getBots: () => botsRef,
@@ -493,6 +505,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     },
   });
   const botTurnLog = createBotTurnLog({ stateDirectory, modelAccess });
+  recordModelTimeout = (report) => botTurnLog.recordModelTimeout(report);
   modelAccessRef = modelAccess;
   await modelAccess.detectCliAgents();
   syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
@@ -626,12 +639,10 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     subprocess: superviseCliTurns(
       options.modelAccess?.cliSubprocess ??
         createNodeCliSubprocessPort({
-          launch: loginShellCodingPlanLaunch(() => modelAccess.store.listCliDetections()),
+          launch: loginShellCodingPlanLaunch(() => modelAccess.listCliDetections()),
         }),
       {
-        ...(options.botTurnDeadlines !== undefined && {
-          deadlines: { ...DEFAULT_CLI_TURN_DEADLINES, ...options.botTurnDeadlines },
-        }),
+        ...(botTurnDeadlines !== undefined && { deadlines: botTurnDeadlines }),
         onTurnReport: (report) => botTurnLog.recordCliReport(report),
       },
     ),
@@ -766,6 +777,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
       markRejectedCredential(modelAccess, input);
       return botTurnLog.describeTurnFailure(input);
     },
+    onTurnStarted: (record) => botTurnLog.recordTurnStarted(record),
     onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
     modelReadiness: (botId) => modelAccess.botModelReadiness(botId),
     refreshModelReadiness: async () => {

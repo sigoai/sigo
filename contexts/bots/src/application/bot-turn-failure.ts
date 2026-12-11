@@ -38,11 +38,21 @@ export interface BotTurnFailureDescription {
   readonly outputTail?: readonly string[] | undefined;
 }
 
+/** A Bot turn the service just started, before the engine resolves its model (turn log). */
+export interface BotTurnStartedRecord {
+  readonly botId: string;
+  readonly turnId: string;
+  readonly kind: "user" | "system";
+  /** Model slot the turn runs on: `brain` for messages, the Routine's slot for Routine turns. */
+  readonly modelSlot: "brain" | "routineCheap";
+}
+
 /** One structured record per settled Bot turn (ADR-0057 observability). */
 export interface BotTurnSettledRecord {
   readonly botId: string;
   readonly turnId: string;
   readonly kind: "user" | "system";
+  readonly modelSlot: "brain" | "routineCheap";
   readonly status: BotTurnTerminalStatus;
   readonly startedAt: number;
   readonly finishedAt: number;

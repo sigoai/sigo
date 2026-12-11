@@ -42,16 +42,16 @@ export interface SuperviseCliTurnsOptions {
   readonly now?: (() => number) | undefined;
 }
 
-const TIMEOUT = Symbol("timeout");
+export const TIMEOUT: unique symbol = Symbol("timeout");
 
-function linkedAbort(parent: AbortSignal | undefined): AbortController {
+export function linkedAbort(parent: AbortSignal | undefined): AbortController {
   const controller = new AbortController();
   if (parent?.aborted) controller.abort(parent.reason);
   else parent?.addEventListener("abort", () => controller.abort(parent.reason), { once: true });
   return controller;
 }
 
-function nextWithin<T>(
+export function nextWithin<T>(
   iterator: AsyncIterator<T>,
   ms: number,
 ): Promise<IteratorResult<T> | typeof TIMEOUT> {
@@ -67,7 +67,7 @@ function isContentEvent(event: CliSubprocessEvent): boolean {
   return event.kind === "text_delta" || event.kind === "tool_call" || event.kind === "done";
 }
 
-function deadlineMessage(code: "first_event_timeout" | "idle_timeout", ms: number): string {
+export function deadlineMessage(code: "first_event_timeout" | "idle_timeout", ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
   return code === "first_event_timeout"
     ? `No first reply within ${seconds}s, so Sigo stopped the agent.`

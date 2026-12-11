@@ -93,12 +93,18 @@ import {
   type BotTurnFailureDescription,
   type BotTurnFailureInput,
   type BotTurnSettledRecord,
+  type BotTurnStartedRecord,
 } from "./bot-turn-failure.ts";
 
 export { BotModelNotReadyError, BotServiceError, type BotServiceErrorCode };
 
 const CLOSE_SETTLEMENT_GRACE_MS = 1_000;
-export type { BotTurnFailureDescription, BotTurnFailureInput, BotTurnSettledRecord };
+export type {
+  BotTurnFailureDescription,
+  BotTurnFailureInput,
+  BotTurnSettledRecord,
+  BotTurnStartedRecord,
+};
 
 export interface PreprocessedUserMessage {
   readonly content: string;
@@ -165,6 +171,8 @@ export interface BotServiceOptions {
   readonly describeTurnFailure?: (
     input: BotTurnFailureInput,
   ) => BotTurnFailureDescription | undefined;
+  /** Called once for every Bot turn as it starts, before its model is resolved (turn log). */
+  readonly onTurnStarted?: (record: BotTurnStartedRecord) => void;
   /** Called once for every Bot turn that leaves `running` (structured turn log). */
   readonly onTurnSettled?: (record: BotTurnSettledRecord) => void;
   /** Model readiness of a Bot, computed by Companion from Model access (ADR-0057). */
@@ -362,7 +370,7 @@ export function createBotService(options: BotServiceOptions): BotService {
       await options.engine.ensureBotSession(botId, buildBrainConfig(bot));
       const timestamp = clock();
       const turnId = `turn_${randomUUID().slice(0, 12)}`;
-      turnMeta.set(turnId, { kind: "system", startedAt: timestamp });
+      startTurnMeta({ botId, turnId, kind: "system", modelSlot: "brain", startedAt: timestamp });
       const tracker = await ensureTracker(botId, turnId, timestamp);
       const handle = await options.engine.submitEvent({
         botId,
@@ -379,8 +387,23 @@ export function createBotService(options: BotServiceOptions): BotService {
   /** Start time and kind of every turn this service started, for the turn log. */
   const turnMeta = new Map<
     string,
-    { readonly kind: "user" | "system"; readonly startedAt: number }
+    {
+      readonly kind: "user" | "system";
+      readonly modelSlot: "brain" | "routineCheap";
+      readonly startedAt: number;
+    }
   >();
+
+  /** Remember a started turn for its settlement record and report it to the turn log. */
+  function startTurnMeta(record: BotTurnStartedRecord & { readonly startedAt: number }): void {
+    const { startedAt, ...started } = record;
+    turnMeta.set(record.turnId, { kind: record.kind, modelSlot: record.modelSlot, startedAt });
+    try {
+      options.onTurnStarted?.(started);
+    } catch {
+      // The turn log is best-effort; a failing sink must not break the turn.
+    }
+  }
 
   function recordTurnSettled(
     botId: string,
@@ -396,6 +419,7 @@ export function createBotService(options: BotServiceOptions): BotService {
         botId,
         turnId,
         kind: meta?.kind ?? "user",
+        modelSlot: meta?.modelSlot ?? "brain",
         status,
         startedAt: meta?.startedAt ?? finishedAt,
         finishedAt,
@@ -509,7 +533,7 @@ export function createBotService(options: BotServiceOptions): BotService {
           payload,
         });
       }
-      turnMeta.set(turn.id, { kind: turn.kind, startedAt: turn.startedAt });
+      turnMeta.set(turn.id, { kind: turn.kind, modelSlot: "brain", startedAt: turn.startedAt });
       recordTurnSettled(turn.botId, turn.id, "interrupted", finishedAt, {
         failureCode: "interrupted",
         summary: "Companion restarted while the turn was running.",
@@ -991,7 +1015,13 @@ export function createBotService(options: BotServiceOptions): BotService {
       tainted: processed?.tainted === true,
       startedAt: timestamp,
     });
-    turnMeta.set(turnId, { kind: "user", startedAt: timestamp });
+    startTurnMeta({
+      botId: card.botId,
+      turnId,
+      kind: "user",
+      modelSlot: "brain",
+      startedAt: timestamp,
+    });
     await submitUserTurn({
       bot,
       turnId,
@@ -1120,7 +1150,13 @@ export function createBotService(options: BotServiceOptions): BotService {
       return { userItem: appended.item, updatedBot: appended.bot };
     });
 
-    turnMeta.set(turnId, { kind: "user", startedAt: timestamp });
+    startTurnMeta({
+      botId: input.botId,
+      turnId,
+      kind: "user",
+      modelSlot: "brain",
+      startedAt: timestamp,
+    });
     emit({
       kind: "conversation_item",
       revision: nextRev(),
@@ -1321,7 +1357,13 @@ export function createBotService(options: BotServiceOptions): BotService {
       tainted: isTainted,
       startedAt: timestamp,
     });
-    turnMeta.set(turnId, { kind: "system", startedAt: timestamp });
+    startTurnMeta({
+      botId: input.botId,
+      turnId,
+      kind: "system",
+      modelSlot: input.modelSlot ?? "brain",
+      startedAt: timestamp,
+    });
 
     const baseConfig = buildBrainConfig(bot);
     const routineConfig: BrainBotConfig = {

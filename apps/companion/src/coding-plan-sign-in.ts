@@ -97,7 +97,7 @@ export function createCodingPlanSignIn(options: {
         });
       const core = cores.find((candidate) => !candidate.machine);
       if (!core) throw new SignInCoreUnavailable();
-      const executable = options.modelAccess.store
+      const executable = options.modelAccess
         .listCliDetections()
         .find((agent) => agent.id === codingPlan)?.executablePath;
       const setup = CODING_PLAN_SETUP[codingPlan];
