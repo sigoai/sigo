@@ -43,21 +43,21 @@ test("help and usage errors use the JSON contract on stdout", () => {
 });
 
 test("device configuration has versioned output and requires confirmation outside a terminal", () => {
-  const redirect = runSigoCapture(env, ["devices", "approval", "off", "--json"]);
+  const redirect = runSigoCapture(env, ["device", "approval", "off", "--json"]);
   expect(redirect.code).toBe(2);
   expect(JSON.parse(redirect.stdout)).toMatchObject({
     schemaVersion: 1,
     type: "error",
-    error: { code: "usage", next: "sigo devices approval off --yes" },
+    error: { code: "usage", next: "sigo device approval off --yes" },
   });
-  const enable = runSigoCapture(env, ["devices", "approval", "on", "--json"]);
+  const enable = runSigoCapture(env, ["device", "approval", "on", "--json"]);
   expect(enable.code).toBe(0);
   expect(JSON.parse(enable.stdout)).toEqual({
     schemaVersion: 1,
     type: "device_policy",
     policy: "approve",
   });
-  const list = runSigoCapture(env, ["devices", "--json"]);
+  const list = runSigoCapture(env, ["device", "list", "--json"]);
   expect(JSON.parse(list.stdout)).toEqual({
     schemaVersion: 1,
     type: "devices",
@@ -66,7 +66,8 @@ test("device configuration has versioned output and requires confirmation outsid
     pending: [],
     revoked: [],
   });
-  expect(runSigo(env, "devices", "revoke").code).toBe(2);
+  expect(runSigo(env, "device", "revoke").code).toBe(2);
+  expect(runSigoCapture(env, ["devices", "--json"]).stdout).toBe(list.stdout);
 });
 
 test("foreground daemon serves assets, reports the real core, and releases its lock", async () => {

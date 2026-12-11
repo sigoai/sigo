@@ -48,6 +48,11 @@ function command<F extends BaseFlags, A extends BaseArgs = []>(
 }
 
 const textFlag = (brief: string) => ({ kind: "parsed", parse: String, brief }) as const;
+const computerArgument = {
+  ...textFlag("Computer name, ID, or unique prefix."),
+  placeholder: "computer",
+  optional: true,
+} as const;
 const yes = {
   kind: "boolean",
   default: false,
@@ -69,13 +74,17 @@ function daemonCommand(action: DaemonAction, brief: string): Command<CliContext>
   );
 }
 
-const devices = buildRouteMap({
+const computerFlag = {
+  ...textFlag("Computer name, ID, or unique prefix."),
+  optional: true,
+} as const;
+const device = buildRouteMap({
   docs: { brief: "Manage devices that can access this computer." },
   routes: {
-    list: command<NoFlags>(
+    list: command<{ computer: string | undefined }>(
       "List trusted devices, pending requests, and revoked devices.",
       () => import("./devices.ts").then((module) => module.listDevices),
-      { flags: {} },
+      { flags: { computer: computerFlag } },
     ),
     confirm: deviceCommand("confirm", "Confirm a trusted device."),
     revoke: deviceCommand("revoke", "End this device's access and active sessions."),
@@ -103,14 +112,14 @@ function deviceCommand(
   action: "confirm" | "revoke" | "restore" | "approve" | "deny",
   brief: string,
 ): Command<CliContext> {
-  return command<{ yes: boolean }, [string?]>(
+  return command<{ yes: boolean; computer: string | undefined }, [string?]>(
     brief,
     async () => {
       const { changeDevice } = await import("./devices.ts");
-      return (context, flags, target) => changeDevice(context, action, target, flags.yes);
+      return (context, flags, target) => changeDevice(context, action, target, flags);
     },
     {
-      flags: { yes },
+      flags: { yes, computer: computerFlag },
       positional: {
         kind: "tuple",
         parameters: [
@@ -139,7 +148,7 @@ const root = buildRouteMap({
     brief: "Sigo CLI",
     fullDescription:
       "Run any command with --json to get versioned output. Run sigo without arguments for a local overview.",
-    hideRoute: { start: true, overview: true },
+    hideRoute: { start: true, unlink: true, overview: true },
   },
   routes: {
     login: command<{ token: string | undefined; tokenStdin: boolean; noBrowser: boolean }>(
@@ -167,8 +176,49 @@ const root = buildRouteMap({
       { flags: {} },
     ),
     computer: buildRouteMap({
-      docs: { brief: "Manage the account link for this computer." },
+      docs: { brief: "Manage Computers linked to your account." },
       routes: {
+        list: command<NoFlags>(
+          "List Computers linked to your account and their online status.",
+          () => import("./computers.ts").then((module) => module.listComputers),
+          { flags: {} },
+        ),
+        view: command<NoFlags, [string?]>(
+          "Show the account link and online status of a Computer.",
+          () => import("./computers.ts").then((module) => module.viewComputer),
+          {
+            flags: {},
+            positional: {
+              kind: "tuple",
+              parameters: [computerArgument],
+            },
+          },
+        ),
+        rename: command<NoFlags, [string, string?]>(
+          "Rename this Computer, or pass a Computer reference followed by its new name.",
+          () => import("./computers.ts").then((module) => module.renameComputer),
+          {
+            flags: {},
+            positional: {
+              kind: "tuple",
+              parameters: [
+                {
+                  ...textFlag("New name, or Computer reference when followed by a new name."),
+                  placeholder: "computer-or-name",
+                },
+                { ...textFlag("New Computer name."), placeholder: "name", optional: true },
+              ],
+            },
+          },
+        ),
+        unlink: command<{ yes: boolean }, [string?]>(
+          "Unlink a Computer from your account.",
+          () => import("./computers.ts").then((module) => module.unlinkComputer),
+          {
+            flags: { yes },
+            positional: { kind: "tuple", parameters: [computerArgument] },
+          },
+        ),
         link: command<{ token: string | undefined; tokenStdin: boolean; deviceCode: boolean }>(
           "Link this computer to an account.",
           () => import("./computer-link.ts").then((module) => module.linkComputer),
@@ -227,7 +277,7 @@ const root = buildRouteMap({
       },
     }),
     start: foreground,
-    devices,
+    device,
     chat: command<
       { executable: string; bridges: string | undefined; conversation: string | undefined },
       [string]
@@ -270,8 +320,10 @@ export async function runCli(args: readonly string[], runtime: CliRuntime): Prom
   const acceptsToken = inputs[0] === "login" || (inputs[0] === "computer" && inputs[1] === "link");
   if (!inputs.length) inputs.push("overview");
   else if (inputs[0] === "help") inputs.splice(0, 1, "--help");
-  else if (inputs.length === 1 && inputs[0] === "devices") inputs.push("list");
-  else if (acceptsToken) {
+  else if (inputs[0] === "device" || inputs[0] === "devices") {
+    inputs[0] = "device";
+    if (inputs.length === 1) inputs.push("list");
+  } else if (acceptsToken) {
     // Stricli options take a value or are Boolean. Preserve the valueless --token spelling for stdin.
     for (let index = 1; index < inputs.length; index++) {
       const flag = inputs[index];

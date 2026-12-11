@@ -16,7 +16,8 @@ import {
 import { normalizeComputerName } from "../../contexts/environment/src/contract.ts";
 import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
-import { runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
+import { startCore } from "./core-fixture.ts";
+import { runHostDaemon, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
 // `sigo computer link --token` / `SIGO_TOKEN` (ADR-0050) against a local Service (Miniflare + applied migrations): the real
 // Host daemon CLI links this computer with a Personal access token created over HTTP by a fake-GitHub OAuth session,
@@ -241,4 +242,140 @@ test("a token expiring within 7 days still links but prints a warning", async ()
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("Warning: this personal access token expires in 7 days");
   expect(await computers(target, session)).toHaveLength(1);
+});
+
+test("compiled Computer commands distinguish this Computer from other account links", async () => {
+  const { service: target, session } = await signedInService();
+  const { token } = await createToken(target, session, null);
+  const local = loginEnv(target.origin.origin, "local", {
+    SIGO_TOKEN: token,
+    SIGO_COMPUTER_NAME: "Studio",
+    SIGO_ALLOW_REMOTE_WRITES: "0",
+  });
+  const remote = loginEnv(target.origin.origin, "remote", {
+    SIGO_TOKEN: token,
+    SIGO_COMPUTER_NAME: "Studio Mini",
+  });
+  for (const env of [local, remote]) {
+    const linked = runSigoCapture(env, ["computer", "link", "--json"]);
+    expect(linked.code, linked.output).toBe(0);
+    expect(JSON.parse(linked.stdout)).toMatchObject({ schemaVersion: 1, type: "computer_link" });
+  }
+
+  const list = runSigoCapture(local, ["computer", "list", "--json"]);
+  expect(list.code, list.output).toBe(0);
+  expect(JSON.parse(list.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "computer_list",
+    computers: [
+      { name: "Studio", local: true, online: false },
+      { name: "Studio Mini", local: false, online: false },
+    ],
+  });
+
+  const cli = (env: NodeJS.ProcessEnv, ...args: string[]) => {
+    const result = runSigoCapture(env, [...args, "--json"]);
+    return { code: result.code, body: JSON.parse(result.stdout) as unknown };
+  };
+  const core = await startCore(join(local.HOME ?? "", "core"), "computer-cli-probe");
+  const daemon = runHostDaemon({ ...local, HC_SOCKET: core.socketPath, SIGO_PORT: "0" }, 10_000);
+  try {
+    await daemon.origin;
+    await expect
+      .poll(() => cli(remote, "computer", "view", "Studio"))
+      .toMatchObject({
+        code: 0,
+        body: { type: "computer_view", computer: { name: "Studio", local: false, online: true } },
+      });
+    expect(cli(local, "device", "list", "--computer", "Studio")).toMatchObject({
+      code: 0,
+      body: { type: "devices", devices: [] },
+    });
+    expect(cli(remote, "device", "list", "--computer", "Studio")).toMatchObject({
+      code: 1,
+      body: { error: { next: expect.stringContaining("on Studio") } },
+    });
+    for (const action of ["approve", "revoke"]) {
+      expect(
+        cli(remote, "device", action, "12345678", "--computer", "Studio", "--yes"),
+      ).toMatchObject({
+        code: 7,
+        body: { error: { code: "remote_write_disabled" } },
+      });
+    }
+  } finally {
+    try {
+      await daemon.stop();
+    } finally {
+      await core.stop();
+    }
+  }
+
+  expect(cli(local, "computer", "view")).toMatchObject({
+    code: 0,
+    body: { type: "computer_view", computer: { name: "Studio", local: true } },
+  });
+  expect(cli(local, "computer", "view", "studio m")).toMatchObject({
+    code: 0,
+    body: { type: "computer_view", computer: { name: "Studio Mini", local: false } },
+  });
+  expect(cli(local, "computer", "view", "stu")).toMatchObject({
+    code: 2,
+    body: { error: { code: "usage", message: expect.stringContaining("Studio Mini") } },
+  });
+  expect(cli(local, "computer", "rename", "Studio", "Build Studio")).toMatchObject({
+    code: 0,
+    body: { type: "computer_rename", id: expect.any(String), name: "Build Studio" },
+  });
+  expect(cli(remote, "computer", "view", "Build Studio")).toMatchObject({
+    code: 0,
+    body: { type: "computer_view", computer: { name: "Build Studio", local: false } },
+  });
+
+  expect(cli(local, "computer", "rename", "Studio Mini", "Travel")).toMatchObject({
+    code: 7,
+    body: { error: { code: "remote_write_disabled" } },
+  });
+  expect(cli(local, "computer", "unlink", "Studio Mini", "--yes")).toMatchObject({
+    code: 7,
+    body: { error: { code: "remote_write_disabled" } },
+  });
+  const optedIn = { ...local, SIGO_ALLOW_REMOTE_WRITES: "1" };
+  expect(cli(optedIn, "computer", "rename", "Studio Mini", "Travel")).toMatchObject({
+    code: 0,
+    body: { type: "computer_rename", name: "Travel" },
+  });
+  expect(cli(optedIn, "computer", "unlink", "Travel")).toMatchObject({
+    code: 2,
+    body: { error: { next: expect.stringContaining("--yes") } },
+  });
+  expect(cli(remote, "computer", "view")).toMatchObject({
+    code: 0,
+    body: { type: "computer_view", computer: { name: "Travel", local: true } },
+  });
+  expect(cli(optedIn, "computer", "unlink", "Travel", "--yes")).toMatchObject({
+    code: 0,
+    body: { type: "computer_unlink", id: expect.any(String) },
+  });
+  expect(cli(remote, "status")).toMatchObject({
+    code: 0,
+    body: { type: "status", link: "unlinked" },
+  });
+
+  expect(cli(local, "computer", "unlink")).toMatchObject({
+    code: 2,
+    body: { error: { next: expect.stringContaining("--yes") } },
+  });
+  expect(cli(local, "computer", "unlink", "--yes")).toMatchObject({
+    code: 0,
+    body: { type: "computer_unlink", id: expect.any(String) },
+  });
+  expect(cli(local, "status")).toMatchObject({
+    code: 0,
+    body: { type: "status", link: "unlinked" },
+  });
+  expect(cli(local, "computer", "list")).toMatchObject({
+    code: 0,
+    body: { type: "computer_list", computers: [] },
+  });
 });
