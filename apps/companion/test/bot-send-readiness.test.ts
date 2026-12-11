@@ -126,6 +126,7 @@ describe("sending to a Bot whose model is not Ready (ADR-0057)", () => {
     expect(await response.json()).toMatchObject({
       error: "model_not_ready",
       modelReadiness: { state: "no_model", fix: { kind: "open_model_settings" } },
+      normalizedError: { kind: "no_model", code: "no_model", retryable: false },
     });
     const after = await getBot(api, bot.id);
     expect(after.items).toEqual(before.items);
@@ -151,6 +152,7 @@ describe("sending to a Bot whose model is not Ready (ADR-0057)", () => {
     expect(await response.json()).toMatchObject({
       error: "model_not_ready",
       modelReadiness: { state: "not_found", fix: { kind: "install", codingPlan: "codex" } },
+      normalizedError: { kind: "cli_unavailable", billingMode: "subscription_cli" },
     });
     const after = await getBot(api, bot.id);
     expect(after.items).toEqual(before.items);
@@ -182,6 +184,7 @@ describe("sending to a Bot whose model is not Ready (ADR-0057)", () => {
         state: "sign_in_required",
         fix: { kind: "sign_in", codingPlan: "codex", command: "codex login" },
       },
+      normalizedError: { kind: "sign_in_required", billingMode: "subscription_cli" },
     });
     const after = await getBot(api, bot.id);
     expect(after.items).toEqual(before.items);

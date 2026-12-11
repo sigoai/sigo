@@ -621,12 +621,39 @@ export interface BotModelNotReadyResponse {
   readonly error: "model_not_ready";
   readonly message: string;
   readonly modelReadiness: BotModelReadiness;
+  /** The typed `ModelAccessError` behind the refusal (for example `sign_in_required`). */
+  readonly normalizedError?: BotModelAccessError | undefined;
 }
+
+/**
+ * Normalized `ModelAccessError` of a refused send. Mirrors `@sigo/model-access`
+ * `NormalizedModelError` without importing it (ADR-0031); Companion fills it.
+ */
+export interface BotModelAccessError {
+  readonly kind: string;
+  readonly code: string;
+  readonly message: string;
+  readonly retryable: boolean;
+  readonly billingMode?: string | undefined;
+  readonly resetsAt?: number | undefined;
+  readonly detail?: string | undefined;
+}
+
+export const botModelAccessErrorSchema: z.ZodType<BotModelAccessError> = z.object({
+  kind: z.string().min(1).max(80),
+  code: z.string().min(1).max(80),
+  message: z.string().min(1).max(600),
+  retryable: z.boolean(),
+  billingMode: z.string().min(1).max(40).optional(),
+  resetsAt: z.number().int().positive().optional(),
+  detail: z.string().max(1000).optional(),
+});
 
 export const botModelNotReadyResponseSchema: z.ZodType<BotModelNotReadyResponse> = z.object({
   error: z.literal("model_not_ready"),
   message: z.string(),
   modelReadiness: botModelReadinessSchema,
+  normalizedError: botModelAccessErrorSchema.optional(),
 });
 
 export interface GetBotResponse {

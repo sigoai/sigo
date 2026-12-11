@@ -346,7 +346,7 @@ function TurnErrorBody({
           </View>
         )}
         <Text className="text-label text-fg-subtle">
-          {`${botName} does not rerun it on its own, because it may have already run tools. Retry sends it again.`}
+          {`${botName} does not rerun it on its own, because it may have already run tools.${payload.retryItemId !== undefined ? " Retry sends it again." : ""}`}
         </Text>
       </View>
     );
@@ -371,7 +371,7 @@ function TurnErrorBody({
         </View>
       )}
       <Text className="text-label text-fg-subtle">
-        {`Retry sends your last message again. If it keeps failing, switch ${botName} to another model.`}
+        {`${payload.retryItemId !== undefined ? "Retry sends your last message again. " : ""}If it keeps failing, switch ${botName} to another model.`}
       </Text>
     </View>
   );
@@ -745,16 +745,18 @@ export function BotDecisionCard({
 
         {turnError && (
           <>
-            <Button
-              variant="primary"
-              full
-              disabled={disabled}
-              testID={`${testID}-retry`}
-              onPress={() => onAnswer?.({ decision: "retry" })}
-            >
-              Retry
-            </Button>
-            {turnError.cause === "model" ? (
+            {turnError.retryItemId !== undefined && (
+              <Button
+                variant="primary"
+                full
+                disabled={disabled}
+                testID={`${testID}-retry`}
+                onPress={() => onAnswer?.({ decision: "retry" })}
+              >
+                Retry
+              </Button>
+            )}
+            {turnError.cause === "model" && (
               <Button
                 variant="secondary"
                 full
@@ -764,7 +766,8 @@ export function BotDecisionCard({
               >
                 Open model settings
               </Button>
-            ) : (
+            )}
+            {(turnError.cause !== "model" || turnError.retryItemId === undefined) && (
               <Button
                 variant="secondary"
                 full

@@ -137,8 +137,8 @@ function TurnErrorBody({
           </blockquote>
         )}
         <p className="m-0 text-label text-fg-subtle">
-          {botName} does not rerun it on its own, because it may have already run tools. Retry sends
-          it again.
+          {botName} does not rerun it on its own, because it may have already run tools.
+          {payload.retryItemId !== undefined && " Retry sends it again."}
         </p>
       </>
     );
@@ -163,7 +163,8 @@ function TurnErrorBody({
         </section>
       )}
       <p className="m-0 text-label text-fg-subtle">
-        Retry sends your last message again. If it keeps failing, switch {botName} to another model.
+        {payload.retryItemId !== undefined && "Retry sends your last message again. "}If it keeps
+        failing, switch {botName} to another model.
       </p>
     </>
   );
@@ -866,7 +867,7 @@ export function BotDecisionCard({
 
           {turnError && (
             <>
-              {turnError.cause === "model" ? (
+              {turnError.cause === "model" && (
                 <button
                   type="button"
                   disabled={disabled}
@@ -879,7 +880,8 @@ export function BotDecisionCard({
                 >
                   Open model settings
                 </button>
-              ) : (
+              )}
+              {(turnError.cause !== "model" || turnError.retryItemId === undefined) && (
                 <button
                   type="button"
                   disabled={disabled}
@@ -893,20 +895,22 @@ export function BotDecisionCard({
                   Dismiss
                 </button>
               )}
-              <button
-                type="button"
-                disabled={disabled}
-                data-slot="decision-retry"
-                onClick={() => onAnswer?.({ decision: "retry" })}
-                className={cn(
-                  BTN_BASE,
-                  isStale
-                    ? "bg-fill-faint text-fg-disabled"
-                    : "bg-accent text-fg-on-accent hover:opacity-90",
-                )}
-              >
-                Retry
-              </button>
+              {turnError.retryItemId !== undefined && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  data-slot="decision-retry"
+                  onClick={() => onAnswer?.({ decision: "retry" })}
+                  className={cn(
+                    BTN_BASE,
+                    isStale
+                      ? "bg-fill-faint text-fg-disabled"
+                      : "bg-accent text-fg-on-accent hover:opacity-90",
+                  )}
+                >
+                  Retry
+                </button>
+              )}
             </>
           )}
 

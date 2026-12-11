@@ -274,4 +274,43 @@ describe("BotDecisionCard turn Error cards (mobile, decision 0119)", () => {
     expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
     act(() => root.unmount());
   });
+
+  it("gives a Routine turn failure no Retry: Open model settings and Dismiss only", () => {
+    const onAnswer = vi.fn();
+    const root = createRoot();
+    const card: BotDecisionCardView = {
+      id: "card-turn",
+      botId: "bot-iris",
+      kind: "error",
+      status: "pending",
+      version: 1,
+      createdAt: 1000,
+      updatedAt: 1000,
+      payload: {
+        title: "Codex stopped before answering",
+        summary: "Codex exited with code 3.",
+        tried: [],
+        cause: "model",
+        turnId: "turn_r",
+      },
+    };
+    act(() =>
+      root.render(
+        <BotDecisionCard
+          botName="Iris"
+          onAnswer={onAnswer}
+          onOpenModelSettings={() => undefined}
+          card={card}
+        />,
+      ),
+    );
+    expect(
+      root.container.queryAll((n) => n.props.testID === "bot-decision-card-card-turn-retry"),
+    ).toHaveLength(0);
+    expect(allText(root)).not.toContain("Retry sends your last message again");
+    byTestId(root, "bot-decision-card-card-turn-open-model-settings");
+    act(() => byTestId(root, "bot-decision-card-card-turn-dismiss").props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
+    act(() => root.unmount());
+  });
 });

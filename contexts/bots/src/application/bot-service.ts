@@ -84,9 +84,12 @@ import {
 import { BOT_CORE_TOOL_PACK_NAME } from "./bot-tools.ts";
 import {
   defaultTurnFailureDescription,
+  engineFailureReason,
+  interruptedRoutineTurnCardPayload,
   interruptedTurnCardPayload,
   isBenignUnansweredReason,
   modelFailureCardPayload,
+  thrownFailure,
   type BotTurnFailureDescription,
   type BotTurnFailureInput,
   type BotTurnSettledRecord,
@@ -429,22 +432,25 @@ export function createBotService(options: BotServiceOptions): BotService {
    * End a turn whose Bot model could not answer (ADR-0057): settle it `failed` and open an `Error`
    * card with the cause and Retry. The error never becomes an assistant message.
    */
-  function failTurn(input: {
-    readonly botId: string;
-    readonly turnId: string;
-    readonly startedAt: number;
-    readonly failure: BotTurnFailureInput;
-    /** Item Retry sends again when it differs from the turn's own user message (a retried turn). */
-    readonly retryItem?: BotConversationItem | undefined;
-  }): void {
+  function failTurn(
+    failure: BotTurnFailureInput & {
+      /** Item Retry sends again when it differs from the turn's own user message (a retried turn). */
+      readonly retryItem?: BotConversationItem | undefined;
+    },
+  ): void {
+    const { retryItem, ...input } = failure;
     const finishedAt = clock();
     const description =
-      options.describeTurnFailure?.(input.failure) ?? defaultTurnFailureDescription(input.failure);
+      options.describeTurnFailure?.(input) ?? defaultTurnFailureDescription(input);
     options.store.settleTurn(input.turnId, "failed", finishedAt);
     const meta = turnMeta.get(input.turnId);
-    const userItem = input.retryItem ?? userItemOfTurn(input.botId, input.turnId);
+    // A Routine turn's prompt is not stored, so its card has no Retry.
+    const userItem =
+      meta?.kind === "system"
+        ? undefined
+        : (retryItem ?? userItemOfTurn(input.botId, input.turnId));
     // A reached coding plan limit shows as `Limit reached` readiness with its reset time, not as a card.
-    const opensCard = meta?.kind !== "system" && description.failureCode !== "limit_reached";
+    const opensCard = description.failureCode !== "limit_reached";
     if (opensCard && options.store.getBot(input.botId) && !closed) {
       orchestrator.openDecisionCard({
         botId: input.botId,
@@ -479,17 +485,28 @@ export function createBotService(options: BotServiceOptions): BotService {
       interruptedBots.add(turn.botId);
       const bot = options.store.getBot(turn.botId);
       const userItem = userItemOfTurn(turn.botId, turn.id);
-      if (bot && turn.kind === "user" && userItem) {
+      const computerName = options.environmentName || "this computer";
+      const payload =
+        turn.kind === "system"
+          ? interruptedRoutineTurnCardPayload({
+              turnId: turn.id,
+              botName: bot?.name ?? "",
+              computerName,
+            })
+          : userItem
+            ? interruptedTurnCardPayload({
+                turnId: turn.id,
+                botName: bot?.name ?? "",
+                computerName,
+                userItem,
+              })
+            : undefined;
+      if (bot && payload) {
         orchestrator.openDecisionCard({
           botId: turn.botId,
           kind: "error",
           intentKey: `turn_interrupted:${turn.id}`,
-          payload: interruptedTurnCardPayload({
-            turnId: turn.id,
-            botName: bot.name,
-            computerName: options.environmentName || "this computer",
-            userItem,
-          }),
+          payload,
         });
       }
       turnMeta.set(turn.id, { kind: turn.kind, startedAt: turn.startedAt });
@@ -595,7 +612,7 @@ export function createBotService(options: BotServiceOptions): BotService {
     if (readiness.state === "ready") return;
     publishedReadiness.delete(bot.id);
     publishModelReadiness([bot.id]);
-    throw new BotModelNotReadyError(bot.name, readiness);
+    throw new BotModelNotReadyError(bot, readiness);
   }
 
   function publishModelReadiness(botIds?: readonly string[]): void {
@@ -851,31 +868,20 @@ export function createBotService(options: BotServiceOptions): BotService {
           }
           recordTurnSettled(botId, turnId, "done", finishedAt);
           supersedeStaleTurnCards(botId, turnId);
-        } else if (outcome.reason === "aborted" || isBenignUnansweredReason(outcome.reason)) {
+        } else if (isBenignUnansweredReason(outcome.reason)) {
           const status = outcome.reason === "aborted" ? "aborted" : "unanswered";
           finishTurnWithoutAnswer(botId, turnId, status, finishedAt);
         } else {
           failTurn({
             botId,
             turnId,
-            startedAt: tracker.startedAt,
-            failure: { botId, turnId, reason: outcome.reason, detail: outcome.detail },
+            reason: engineFailureReason(outcome.reason),
+            ...(outcome.detail !== undefined && { detail: outcome.detail }),
           });
         }
       } catch (error: unknown) {
         if (!closed && options.store.getBot(botId)) {
-          failTurn({
-            botId,
-            turnId,
-            startedAt: tracker.startedAt,
-            failure: {
-              botId,
-              turnId,
-              reason: "exception",
-              detail: error instanceof Error ? error.message : String(error),
-              error,
-            },
-          });
+          failTurn({ botId, turnId, ...thrownFailure(error) });
         }
       } finally {
         tracker.handles.delete(handle);
@@ -952,14 +958,7 @@ export function createBotService(options: BotServiceOptions): BotService {
       failTurn({
         botId,
         turnId: input.turnId,
-        startedAt: input.startedAt,
-        failure: {
-          botId,
-          turnId: input.turnId,
-          reason: "exception",
-          detail: error instanceof Error ? error.message : String(error),
-          error,
-        },
+        ...thrownFailure(error),
         retryItem: input.retryItem,
       });
     }
@@ -1005,6 +1004,21 @@ export function createBotService(options: BotServiceOptions): BotService {
       steerSummary: item.text,
       retryItem: item,
     });
+  }
+
+  /**
+   * Retry runs a new turn, so it is refused like a send while the Bot model is not `Ready`
+   * (ADR-0057): the card stays open and no turn is created.
+   */
+  async function requireReadyModelForRetry(input: {
+    readonly botId: string;
+    readonly cardId: string;
+  }): Promise<void> {
+    const card = orchestrator.listDecisionCards(input.botId).find((c) => c.id === input.cardId);
+    if (card?.kind !== "error" || !isTurnErrorCard(card) || card.status !== "pending") return;
+    if (card.payload.retryItemId === undefined) return;
+    const bot = options.store.getBot(input.botId);
+    if (bot) await requireReadyModel(bot);
   }
 
   async function sendMessage(input: SendBotMessageRequest): Promise<SendBotMessageResponse> {
@@ -1344,18 +1358,7 @@ export function createBotService(options: BotServiceOptions): BotService {
         },
       });
     } catch (error: unknown) {
-      failTurn({
-        botId: input.botId,
-        turnId,
-        startedAt: timestamp,
-        failure: {
-          botId: input.botId,
-          turnId,
-          reason: "exception",
-          detail: error instanceof Error ? error.message : String(error),
-          error,
-        },
-      });
+      failTurn({ botId: input.botId, turnId, ...thrownFailure(error) });
       throw error;
     }
 
@@ -1825,6 +1828,9 @@ export function createBotService(options: BotServiceOptions): BotService {
     startRunForTask: (taskId, options) => orchestrator.startRunForTask(taskId, options),
     openDecisionCard: (input) => orchestrator.openDecisionCard(input),
     answerDecisionCard: async (input, actorLabel = "This computer") => {
+      if ("decision" in input.answer && input.answer.decision === "retry") {
+        await requireReadyModelForRetry(input);
+      }
       const result = await orchestrator.answerDecisionCard(input, actorLabel);
       if (
         result.ok &&

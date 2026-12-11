@@ -5,12 +5,20 @@ import type {
   ErrorDecisionPayload,
 } from "../contract.ts";
 
+/**
+ * Why a Bot turn failed: the engine settled it unanswered with an error (`model_error`), it was
+ * cut off (`interrupted`), or an engine call threw (`exception`).
+ */
+export type BotTurnFailureReason = "model_error" | "interrupted" | "exception";
+
+/** Engine settlements that end a turn without an answer and are not failures. */
+export type BotTurnBenignReason = "aborted" | "superseded" | "nothing_to_answer";
+
 /** What went wrong in one Bot turn, as reported to `describeTurnFailure`. */
 export interface BotTurnFailureInput {
   readonly botId: string;
   readonly turnId: string;
-  /** Engine settlement reason (for example `model_error`) or `exception` when a call threw. */
-  readonly reason: string;
+  readonly reason: BotTurnFailureReason;
   readonly detail?: string | undefined;
   /** The thrown value when the engine call threw (for example a typed `ModelAccessError`). */
   readonly error?: unknown;
@@ -51,8 +59,26 @@ function clip(text: string, max: number): string {
 }
 
 /** Engine settlements that end a turn without an answer but are not failures. */
-export function isBenignUnansweredReason(reason: string): boolean {
-  return reason === "superseded" || reason === "nothing_to_answer";
+export function isBenignUnansweredReason(reason: string): reason is BotTurnBenignReason {
+  return reason === "aborted" || reason === "superseded" || reason === "nothing_to_answer";
+}
+
+/** Failure fields for an engine call that threw (for example a typed `ModelAccessError`). */
+export function thrownFailure(error: unknown): {
+  readonly reason: "exception";
+  readonly detail: string;
+  readonly error: unknown;
+} {
+  return {
+    reason: "exception",
+    detail: error instanceof Error ? error.message : String(error),
+    error,
+  };
+}
+
+/** Map an engine's open-ended unanswered reason to the failure reasons a turn card knows. */
+export function engineFailureReason(reason: string): BotTurnFailureReason {
+  return reason === "interrupted" ? "interrupted" : "model_error";
 }
 
 /** Fallback description when Companion supplied none (for example a provider error text). */
@@ -87,6 +113,26 @@ export function modelFailureCardPayload(input: {
     ...(input.userItem !== undefined && { retryItemId: input.userItem.id }),
     ...(description.agentLabel !== undefined && { agentLabel: description.agentLabel }),
     ...(tail.length > 0 && { outputTail: tail }),
+  };
+}
+
+/**
+ * `Error` card payload for a Routine turn cut off by a Companion or computer restart. There is no
+ * Retry: a Routine prompt is not stored, so the Routine runs again on its next trigger.
+ */
+export function interruptedRoutineTurnCardPayload(input: {
+  readonly turnId: string;
+  readonly botName: string;
+  readonly computerName: string;
+}): ErrorDecisionPayload {
+  return {
+    title: "A Routine was interrupted",
+    summary: `Sigo restarted on ${input.computerName} while ${input.botName} was working on a Routine, so it did not finish.`,
+    meta: "Not finished",
+    tried: [],
+    cause: "interrupted",
+    turnId: input.turnId,
+    failureCode: "interrupted",
   };
 }
 

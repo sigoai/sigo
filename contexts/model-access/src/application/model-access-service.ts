@@ -127,12 +127,13 @@ export interface ModelAccessService {
   pickModelForNewBot(botId: string): ModelReadiness;
   /**
    * Resolve the model a Bot turn uses from the Bot's persisted selection, the stored discovery
-   * result, and saved credentials (ADR-0057).
+   * result, and saved credentials (ADR-0057). Without `registeredProviders` it only checks
+   * whether the selection can answer on this computer (the typed error behind a refused send).
    */
   resolveBotModel(request: {
     readonly botId: string;
     readonly slot: ModelSlotKind;
-    readonly registeredProviders: ReadonlySet<string>;
+    readonly registeredProviders?: ReadonlySet<string> | undefined;
   }): BotModelResolution;
 
   getQuotaSnapshot(): GetQuotaResponse;

@@ -342,6 +342,60 @@ describe("BotDecisionCard turn Error cards (decision 0119)", () => {
     expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
   });
 
+  test("a Routine turn failure has no Retry: Open model settings and Dismiss only", () => {
+    const onAnswer = vi.fn();
+    render(
+      <BotDecisionCard
+        botName="Iris"
+        onAnswer={onAnswer}
+        onOpenModelSettings={() => undefined}
+        card={{
+          ...modelFailure,
+          id: "card_e_routine",
+          payload: {
+            title: "Codex stopped before answering",
+            summary: "Codex exited with code 3.",
+            tried: [],
+            cause: "model",
+            turnId: "turn_r",
+            failureCode: "process_exit",
+          },
+        }}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open model settings" })).toBeTruthy();
+    expect(screen.queryByText(/Retry sends your last message again/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
+  });
+
+  test("an interrupted Routine turn offers Dismiss without Retry", () => {
+    render(
+      <BotDecisionCard
+        botName="Iris"
+        onAnswer={() => undefined}
+        card={{
+          ...modelFailure,
+          id: "card_e_routine_int",
+          payload: {
+            title: "A Routine was interrupted",
+            summary: "Sigo restarted on MacBook Pro while Iris was working on a Routine.",
+            meta: "Not finished",
+            tried: [],
+            cause: "interrupted",
+            turnId: "turn_3",
+          },
+        }}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+    expect(screen.queryByText(/Retry sends it again/)).toBeNull();
+  });
+
   test("a retried card collapses to 'You retried the message'", () => {
     render(
       <BotDecisionCard

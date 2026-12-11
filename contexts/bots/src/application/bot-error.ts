@@ -23,11 +23,16 @@ export class BotServiceError extends Error {
  * was added to the conversation. Carries the readiness the client turns into a fix card.
  */
 export class BotModelNotReadyError extends BotServiceError {
+  readonly botId: string;
   readonly modelReadiness: BotModelReadiness;
 
-  constructor(botName: string, modelReadiness: BotModelReadiness) {
-    super("model_not_ready", `${botName} cannot answer until its Bot model is ready.`);
+  constructor(
+    bot: { readonly id: string; readonly name: string },
+    modelReadiness: BotModelReadiness,
+  ) {
+    super("model_not_ready", `${bot.name} cannot answer until its Bot model is ready.`);
     this.name = "BotModelNotReadyError";
+    this.botId = bot.id;
     this.modelReadiness = modelReadiness;
   }
 }

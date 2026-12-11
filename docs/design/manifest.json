@@ -3964,7 +3964,17 @@
         "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/bot-turn-errors.spec.ts#a failed coding plan turn shows an Error card and Retry resends the message"
+      "fixture": "e2e:tooling/tests/bot-turn-errors.spec.ts#a failed coding plan turn shows an Error card and Retry resends the message",
+      "exceptions": [
+        {
+          "state": {
+            "cause": "model|interrupted"
+          },
+          "what": "An Error card about a Routine turn has no Retry: a model failure shows Open model settings and Dismiss, an interrupted Routine shows Dismiss only, and the footer drops the Retry sentence.",
+          "reason": "A Routine prompt is not stored, so it cannot be sent again; the board draws only user-message turns.",
+          "ticket": "SIGO-631"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -3979,7 +3989,17 @@
         "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile"
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "cause": "model|interrupted"
+          },
+          "what": "An Error card about a Routine turn has no Retry: a model failure shows Open model settings and Dismiss, an interrupted Routine shows Dismiss only, and the footer drops the Retry sentence.",
+          "reason": "A Routine prompt is not stored, so it cannot be sent again; the board draws only user-message turns.",
+          "ticket": "SIGO-631"
+        }
+      ]
     },
     {
       "board": "DeskShell",
