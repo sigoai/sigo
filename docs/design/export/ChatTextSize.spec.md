@@ -3,7 +3,7 @@
 # Component · ChatTextSize chat text size (ChatTextSize)
 
 - Source: [ChatTextSize.dc.html](../ChatTextSize.dc.html)
-- Source hash: `sha256:2a6a7ad5f7cc70b3`
+- Source hash: `sha256:d905174704af64c9`
 - Page title: Component · Chat text size
 - Group: Shared components
 - Preview size: 640 × 460

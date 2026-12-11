@@ -30,7 +30,7 @@ body{margin:0}
   <div style="{{s.head}}">
     <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--fg-muted)" stroke-width="1.6"></circle><circle cx="8" cy="8" r="2.4" fill="var(--fg-muted)"></circle></svg>
     <span style="{{s.waited}}">{{waited}}</span>
-    <!-- Decision 0112: desktop drops "N more needs you ⌘J" (sidebar and Inbox count them); iOS keeps its link -->
+    <!-- Decision 0116: desktop drops "N more needs you ⌘J" (sidebar and Inbox count them); iOS keeps its link -->
     <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}">
       <span style="flex: 1"></span>
       <a href="IOSInbox.dc.html" style="color: var(--fg-muted); text-decoration: none">{{more}}</a>
@@ -48,7 +48,7 @@ body{margin:0}
   <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ false }}">
     <p style="{{s.hint}}">The options are in the terminal; check them there, then come back</p>
   </sc-if>
-  <!-- Decision 0112: on desktop the title row's Terminal switch replaces "Handle in terminal" while options are readable -->
+  <!-- Decision 0116: on desktop the title row's Terminal switch replaces "Handle in terminal" while options are readable -->
   <sc-if value="{{deskTerminal}}" hint-placeholder-val="{{ false }}">
     <div style="display: flex; align-items: center">
       <button type="button" onClick="{{toTerminal}}" style="{{s.toTerminal}}">Open in terminal</button>
@@ -93,7 +93,7 @@ class Component extends DCLogic {
       hint: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
       toTerminal: 'height: 26px; margin-left: -4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 500;',
       optionText: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-      // Decision 0112: options are plain rows (fill-hover on hover and focus), the key in a keycap. Decision 0113: the first option holds keyboard focus, marked by fill-hover and a › (focus, not a recommendation)
+      // Decision 0116: options are plain rows (fill-hover on hover and focus), the key in a keycap. Decision 0113: the first option holds keyboard focus, marked by fill-hover and a › (focus, not a recommendation)
       pointer: 'width: 8px; flex: none; color: var(--fg-muted); font-weight: 600;',
       option: 'width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 4px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; font-size: 14px; text-align: left;',
       optionKey: 'font-family: ' + mono + '; font-size: 11px; color: var(--fg-subtle);',
@@ -105,7 +105,7 @@ class Component extends DCLogic {
       { key: '2', text: 'Wait for me to finish testing on Android' },
       { key: '3', text: 'Other reply…' }
     ]).map((o, i) => ({ ...o, label: 'Pick ' + o.key + ': ' + o.text, pointer: i === 0 ? '›' : '', style: s.option + (!ios && i === 0 ? ' background: var(--fill-hover);' : '') }));
-    // Open and settled cards share the neutral surface (decision 0112); header and answer tell them apart
+    // Open and settled cards share the neutral surface (decision 0116); header and answer tell them apart
     s.settledQuestion = s.question.replace('margin: 0;', 'margin: 0; color: var(--fg-subtle);');
     s.settledAnswer = 'margin: 0; display: flex; align-items: center; gap: ' + (ios ? '12px' : '10px') + '; ' + (ios ? 'font-size: 17px; line-height: 22px;' : 'padding: 0 4px; font-size: 14px; line-height: 22px;');
     return {

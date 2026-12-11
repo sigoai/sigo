@@ -47,7 +47,7 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 - Not started (`notStarted`) shows a centred message, `No conversation yet`. The composer stays, because sending starts the conversation.
 - Unavailable (`unavailable`) and failed (`error`) show a centred message with the reason and `Open in terminal`; `error` adds `Try again`. No request card or composer.
 
-`activity` shows one unframed working line above the composer (decisions [0093](../../../../docs/design/decisions/0093-chat-running-strip.md), [0112](../../../../docs/design/decisions/0112-chat-quiet-by-default.md), [0113](../../../../docs/design/decisions/0113-chat-task-board-and-status-line.md)), 28px at 12px:
+`activity` shows one unframed working line above the composer (decisions [0093](../../../../docs/design/decisions/0093-chat-running-strip.md), [0116](../../../../docs/design/decisions/0116-chat-quiet-by-default.md), [0113](../../../../docs/design/decisions/0113-chat-task-board-and-status-line.md)), 28px at 12px:
 
 - The 16px small Sigo mark in `accent`: a bright stretch runs along the S once every 1.6s, the ring stays at 35%; the still frame shows under reduced motion and while the window rests.
 - The current step in `fg-muted` with a shimmer, cut short with an ellipsis: the one tool call in flight (a command's own description, else `Reading request-card.tsx`, `Editing …`, `Searching for "…"`, or a subagent's task); when several run or none does, the task in progress in its `activeForm`; otherwise `Working`.
@@ -100,7 +100,7 @@ The pane's Chat view types each message into the same terminal as one paste plus
 - `fill-hover`: tool row hover fill
 - `line-hair`: session divider and composer hairline border
 - `line-focus`: keyboard focus ring
-- `fg`: body text, 14 / 22 at the default font size (decision 0112)
+- `fg`: body text, 14 / 22 at the default font size (decision 0116)
 - `fg-muted`: tool names and secondary list text
 - `fg-subtle`: divider label, summaries, composer placeholder and status text
 - `accent`: inline code text

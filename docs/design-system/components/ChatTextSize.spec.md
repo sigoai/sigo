@@ -4,7 +4,7 @@ board: ChatTextSize
 
 # ChatTextSize (Pending Implementation)
 
-How Chat text follows the pane's Font size (decision 0110): the same setting sizes the terminal and the Chat. Board [ChatTextSize](../../design/ChatTextSize.dc.html), applied to [ChatThread](../../../apps/web/src/ui/chat-thread.spec.md) and [ChatComposer](./ChatComposer.spec.md).
+How Chat text follows the pane's Font size (decision 0114): the same setting sizes the terminal and the Chat. Board [ChatTextSize](../../design/ChatTextSize.dc.html), applied to [ChatThread](../../../apps/web/src/ui/chat-thread.spec.md) and [ChatComposer](./ChatComposer.spec.md).
 
 ## Structure
 

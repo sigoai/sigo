@@ -7,7 +7,7 @@ date: 2026-12-09
 
 # 0093 Running strip above the composer: the turn and every running subagent, with time, tokens and tools
 
-> Partly superseded by [0112](./0112-chat-quiet-by-default.md) (2026-12-11): one unframed working line with the elapsed time; tokens and tools only in the subagent rows, which are folded by default and carry no dot.
+> Partly superseded by [0116](./0116-chat-quiet-by-default.md) (2026-12-11): one unframed working line with the elapsed time; tokens and tools only in the subagent rows, which are folded by default and carry no dot.
 
 ## Background
 

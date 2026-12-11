@@ -1,13 +1,13 @@
 ---
-id: 0110
+id: 0114
 title: "Chat settings for Claude Code and Codex from each agent's own options (model, effort, permissions), and Chat text that follows the pane's Font size"
 group: Chat view (proposed 2026-12-10, in review)
 date: 2026-12-10
 ---
 
-# 0110 Chat settings for Claude Code and Codex from each agent's own options (model, effort, permissions), and Chat text that follows the pane's Font size
+# 0114 Chat settings for Claude Code and Codex from each agent's own options (model, effort, permissions), and Chat text that follows the pane's Font size
 
-> Text size amended by [0112](./0112-chat-quiet-by-default.md) (2026-12-11): Chat body text is the pane's Font size (14px at the default), secondary text body − 2px, captions body − 3px.
+> Text size amended by [0116](./0116-chat-quiet-by-default.md) (2026-12-11): Chat body text is the pane's Font size (14px at the default), secondary text body − 2px, captions body − 3px.
 
 ## Background
 
@@ -58,7 +58,7 @@ Separately, the pane menu's Font size changes only the terminal. In Chat view th
 
 ### Chat text and the composer
 
-- **Text size follows the pane's Font size in both views.** In Chat, body text is the pane font size: 14px at the default, with a 22px line height ([0112](./0112-chat-quiet-by-default.md)). Secondary text is body − 2px and captions body − 3px (12px and 11px at the default), line heights keep their ratio, and no Chat text goes below 10px. The composer's text follows too.
+- **Text size follows the pane's Font size in both views.** In Chat, body text is the pane font size: 14px at the default, with a 22px line height ([0116](./0116-chat-quiet-by-default.md)). Secondary text is body − 2px and captions body − 3px (12px and 11px at the default), line heights keep their ratio, and no Chat text goes below 10px. The composer's text follows too.
 - **Chrome stays fixed**: toolbar, selectors, buttons, icons, Send or Stop, and the pane's title row keep their sizes.
 - **The whole composer box takes focus**: pressing anywhere in the box that is not a control (its padding, the space around the toolbar, the status text) puts the caret in the text. Controls keep their own press.
 - **Font size item and shortcuts**: the pane menu item stays Font size. Its radio group and its Increase and Decrease items drop "terminal" from their names. The font shortcuts (⌘+, ⌘−, ⌘0) change the pane font size while focus is in its Chat, as they do in its terminal.

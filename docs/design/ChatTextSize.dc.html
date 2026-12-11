@@ -15,7 +15,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Chat text follows the pane's Font size (decisions 0110, 0112): body = pane size, secondary = body - 2px, captions = body - 3px, line heights keep their ratio, nothing below 10px; toolbar, buttons and icons stay fixed -->
+<!-- Chat text follows the pane's Font size (decisions 0114, 0116): body = pane size, secondary = body - 2px, captions = body - 3px, line heights keep their ratio, nothing below 10px; toolbar, buttons and icons stay fixed -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans)">
   <div style="box-sizing: border-box; width: 100%; padding: 16px 20px 14px; display: flex; flex-direction: column; gap: 14px; font-size: {{t.body}}; line-height: {{t.bodyLine}}">
     <div style="align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Why is the light theme panel unreadable?</div>
@@ -61,7 +61,7 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const size = Number(this.props.size ?? '14');
-    // Body is the pane font size (14px at the default, decision 0112); secondary text body - 2px, captions body - 3px; nothing below 10px
+    // Body is the pane font size (14px at the default, decision 0116); secondary text body - 2px, captions body - 3px; nothing below 10px
     const body = Math.max(10, size);
     const small = Math.max(10, body - 2);
     const tiny = Math.max(10, body - 3);

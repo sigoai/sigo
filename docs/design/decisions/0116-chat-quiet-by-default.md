@@ -1,11 +1,11 @@
 ---
-id: 0112
+id: 0116
 title: "Chat stays quiet: a neutral request card, plain composer copy, one working line, prose above process, no frames around the bottom stack"
 group: Chat view (decided 2026-12-11)
 date: 2026-12-11
 ---
 
-# 0112 Chat stays quiet: a neutral request card, plain composer copy, one working line, prose above process, no frames around the bottom stack
+# 0116 Chat stays quiet: a neutral request card, plain composer copy, one working line, prose above process, no frames around the bottom stack
 
 > Partly superseded by [0113](./0113-chat-task-board-and-status-line.md) (2026-12-11): the working line shows the Sigo mark and the current step instead of a spinner and `Working`; a flat task board joins the bottom stack, and on desktop the question moves into the composer.
 
@@ -18,7 +18,7 @@ Chat is a view of an agent's terminal ([ADR-0012](../../adr/0012-chat-view-from-
 - A question from the agent, the normal end of a turn, drew five red signals: a tinted red card ([0031](./0031-chat-request-card.md)), a red ring on the focused pane ([0024](./0024-pane-needs-attention-ring.md)), and red dots in the tab, sidebar and title row.
 - The copy kept explaining the plumbing: `Message claude; sending takes control` ([0032](./0032-chat-input-box.md)), `1 more needs you ⌘J`, `Handle in terminal`.
 - Work in progress sat in a framed strip of ticking times, token counts and tool counts ([0093](./0093-chat-running-strip.md)), and new entries appeared without any transition ([0033](./0033-chat-generating.md)).
-- Body text used the UI size (13px, [0110](./0110-chat-agent-settings-and-text-size.md)), and tool rows named their tool in full-contrast text, so what the agent did read as loud as what it said.
+- Body text used the UI size (13px, [0114](./0114-chat-agent-settings-and-text-size.md)), and tool rows named their tool in full-contrast text, so what the agent did read as loud as what it said.
 - The bottom of the pane stacked framed boxes: the strip, the request card, a framed capsule per option, and the composer.
 
 Boards: [RequestCard](../RequestCard.dc.html), [ChatThread](../ChatThread.dc.html), [ChatComposer](../ChatComposer.dc.html), [ChatToolRow](../ChatToolRow.dc.html), [ChatToolGroup](../ChatToolGroup.dc.html), [ChatBlocks](../ChatBlocks.dc.html), [ChatTextSize](../ChatTextSize.dc.html), [PaneCard](../PaneCard.dc.html).
@@ -87,7 +87,7 @@ Each change removes a signal that another place already gives: the title bar sho
 - [0031](./0031-chat-request-card.md): the card is neutral, not amber or red.
 - [0032](./0032-chat-input-box.md): the placeholder.
 - [0093](./0093-chat-running-strip.md): the framed strip, the token count in its header and the amber dots. The rows, their jump to the stream and the remembered fold stay.
-- [0110](./0110-chat-agent-settings-and-text-size.md): body = pane size − 1px. Body is now the pane size.
+- [0114](./0114-chat-agent-settings-and-text-size.md): body = pane size − 1px. Body is now the pane size.
 - The option capsules of [0055](./0055-desktop-macos-native-style.md) inside the request card.
 
 ## Corresponding check rules

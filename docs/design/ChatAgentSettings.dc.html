@@ -15,7 +15,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Settings each agent supplies (decision 0110): one selector per setting the agent takes by command; choices and current values come from the agent's own files and record -->
+<!-- Settings each agent supplies (decision 0114): one selector per setting the agent takes by command; choices and current values come from the agent's own files and record -->
 <div class="{{themeClass}}" style="position: relative; min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
 
   <!-- Radio menu above its selector: titled with the setting's name, each choice's description under its name, the setting's note last -->
@@ -102,7 +102,7 @@ class Component extends DCLogic {
       'height: 28px; max-width: 160px; min-width: 0; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; ' +
       (open ? 'background: var(--fill-hover); color: var(--fg);' : 'background: transparent; color: ' + (working ? 'var(--fg-disabled);' : 'var(--fg-muted);'));
     const control = (setting, label, open) => ({ label, title: setting, aria: setting + ': ' + label, expanded: open ? 'true' : 'false', style: look(open) });
-    // Values and choices come from each agent's own files and record (decision 0110); all copy below is the agent's own
+    // Values and choices come from each agent's own files and record (decision 0114); all copy below is the agent's own
     const controls = codex
       ? [
           control('Model', 'GPT-6.1 Terra', state === 'codexModelMenu'),

@@ -575,7 +575,7 @@
   margin: 0;
 }
 
-/* Headings never drop below the 14/22 body (decision 0112); h2 is the board's 15/22. */
+/* Headings never drop below the 14/22 body (decision 0116); h2 is the board's 15/22. */
 .file-peek-markdown[data-variant="chat"] :is(h1, h2, h3, h4, h5, h6) {
   margin: 4px 0 0;
   font-size: 14px;

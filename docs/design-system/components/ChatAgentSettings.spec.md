@@ -4,7 +4,7 @@ board: ChatAgentSettings
 
 # ChatAgentSettings (Pending Implementation)
 
-The settings Claude Code and Codex supply, in the [ChatComposer](./ChatComposer.spec.md) toolbar (decision 0110): model, effort and permissions, with choices and current values read from each agent's own files and record. Board [ChatAgentSettings](../../design/ChatAgentSettings.dc.html). Bridge agents keep the selectors of decision 0109, drawn the same way.
+The settings Claude Code and Codex supply, in the [ChatComposer](./ChatComposer.spec.md) toolbar (decision 0114): model, effort and permissions, with choices and current values read from each agent's own files and record. Board [ChatAgentSettings](../../design/ChatAgentSettings.dc.html). Bridge agents keep the selectors of decision 0109, drawn the same way.
 
 ## Structure
 

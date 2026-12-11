@@ -21,7 +21,7 @@ describe("RequestCard", () => {
     const card = screen.getByRole("region", { name: "Waiting for reply" });
     expect(card).toHaveAttribute("data-request-mode", "keys");
     expect(card).toHaveTextContent("Waiting for reply · 4 min");
-    // Desktop leaves the count of other waiting terminals to the sidebar and Inbox (decision 0112).
+    // Desktop leaves the count of other waiting terminals to the sidebar and Inbox (decision 0116).
     expect(card).not.toHaveTextContent("more need");
     expect(card).toHaveTextContent("Keys go directly to the terminal");
 

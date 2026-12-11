@@ -5,12 +5,12 @@ component: apps/web/src/ui/request-card.tsx#RequestCard
 
 # RequestCard (Desktop)
 
-The question an agent is blocked on, shown inside the Chat composer above its text field: elapsed wait time, the question, and response controls. Board [RequestCard](../../../../docs/design/RequestCard.dc.html) (`platform=desk`), placed by [ChatThread](./chat-thread.spec.md); iOS uses mobile [RequestCard](../../../mobile/src/ui/patterns/request-card/RequestCard.spec.md). Design decisions [0031](../../../../docs/design/decisions/0031-chat-request-card.md), [0112](../../../../docs/design/decisions/0112-chat-quiet-by-default.md), [0113](../../../../docs/design/decisions/0113-chat-task-board-and-status-line.md).
+The question an agent is blocked on, shown inside the Chat composer above its text field: elapsed wait time, the question, and response controls. Board [RequestCard](../../../../docs/design/RequestCard.dc.html) (`platform=desk`), placed by [ChatThread](./chat-thread.spec.md); iOS uses mobile [RequestCard](../../../mobile/src/ui/patterns/request-card/RequestCard.spec.md). Design decisions [0031](../../../../docs/design/decisions/0031-chat-request-card.md), [0116](../../../../docs/design/decisions/0116-chat-quiet-by-default.md), [0113](../../../../docs/design/decisions/0113-chat-task-board-and-status-line.md).
 
 ## Structure
 
 - Root: `section aria-label="Waiting for reply"`, no frame of its own: the composer draws it and separates the question from its text field with a `line-hair` rule. Vertical gap 8.
-- Header (12 / 16, 4px inset): a ring-and-dot icon and the wait label (`Waiting for reply · 4 min`, computed from `waitedSince` and `now`), both `fg-muted`, the label weight 500. Desktop shows no count of other waiting terminals: the sidebar and Inbox count them (0112).
+- Header (12 / 16, 4px inset): a ring-and-dot icon and the wait label (`Waiting for reply · 4 min`, computed from `waitedSince` and `now`), both `fg-muted`, the label weight 500. Desktop shows no count of other waiting terminals: the sidebar and Inbox count them (0116).
 - Question: 14 / 22, weight 500, 4px inset.
 - `options` mode: one 32px row per option (`radius-row`, transparent, `fill-hover` on hover): a `›` slot, the key in a 20px keycap (`radius-inner`, `fill-regular`, mono 11px `fg-muted`), then the truncated option text at 14px. The focused row has `fill-hover` and the `›` (`fg-muted`, weight 600): focus, never a recommendation.
 - Keys mode (no `options`): the terminal's last lines on `surface-terminal`, then keycap buttons `1` `2` `3` `⏎` `esc`, the hint `Keys go directly to the terminal` (12 / 16, `fg-subtle`), and `Open in terminal` on the right (capsule text button, `accent`, 12px weight 500).
@@ -47,7 +47,7 @@ Code derives the mode from whether `options` is passed and sets `data-request-mo
 | `settled`     | `settled`             | `{ device, answer? }`: `device` null reads `Answered in the terminal`                 |
 | `waited`      | `waitedSince` + `now` | Passes start and current timestamps; formats `Waiting for reply · N min` (`just now`) |
 | `question`    | `question`            | Same name                                                                             |
-| `more`        | —                     | iOS only; desktop drops it (0112)                                                     |
+| `more`        | —                     | iOS only; desktop drops it (0116)                                                     |
 | `options`     | `options`             | Same name (`{ key, text }`); a press invokes `onKey(key)`                             |
 | `onTerminal`  | `onTerminal`          | Same name: `Open in terminal` switches back to Terminal view                          |
 | —             | `tool`                | A Chat bridge's permission request: the tool's Chat row, open to its change (0106)    |

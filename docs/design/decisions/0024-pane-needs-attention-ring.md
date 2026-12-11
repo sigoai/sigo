@@ -7,7 +7,7 @@ date: 2026-11
 
 # 0024 Amber outline on cards in Needs you state
 
-> Partly superseded by [0112](./0112-chat-quiet-by-default.md) (2026-12-11): the focused pane no longer gets the ring; the ring marks panes that need you and are not focused.
+> Partly superseded by [0116](./0116-chat-quiet-by-default.md) (2026-12-11): the focused pane no longer gets the ring; the ring marks panes that need you and are not focused.
 
 ## Context
 

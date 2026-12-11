@@ -264,7 +264,7 @@ function ChatComposer({
   return (
     <div
       data-slot="chat-composer"
-      // A press anywhere in the box that is not a control focuses the text (0110); the field keyboard users reach is the textarea itself.
+      // A press anywhere in the box that is not a control focuses the text (0114); the field keyboard users reach is the textarea itself.
       onMouseDown={(event) => {
         if (!(event.target instanceof Element) || event.target.closest(COMPOSER_CONTROLS)) return;
         event.preventDefault();

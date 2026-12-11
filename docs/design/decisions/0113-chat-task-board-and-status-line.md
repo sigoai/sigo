@@ -11,7 +11,7 @@ date: 2026-12-11
 
 ## Background
 
-[0112](./0112-chat-quiet-by-default.md) made Chat quiet, but it still showed less of a turn than the agents' own apps do:
+[0116](./0116-chat-quiet-by-default.md) made Chat quiet, but it still showed less of a turn than the agents' own apps do:
 
 - An agent's plan (Claude Code `TodoWrite`, Codex `update_plan`) drew only tool rows that scrolled away. The Claude app keeps the current plan in a box above the input, so you see how far the agent is at a glance.
 - The working line said `Working` for every kind of work. Claude Code and the Claude app name the step in progress.
@@ -30,7 +30,7 @@ All of this reads the agent's transcript only ([ADR-0012](../../adr/0012-chat-vi
 
 - **Source**: the latest plan of the turn. Claude Code `TodoWrite` gives each task a `content`, an `activeForm` and a `status`; its task tools (`TaskCreate`, `TaskUpdate`, Claude Code 2.1.229) change one task at a time, and their results give the task's id, subject and new status. A Chat bridge's ACP `plan` update sends the whole list each time. Codex `update_plan` gives `step`, `status` and an optional `explanation`, but its rollout file records no plan (checked on Codex 0.175.0), so a Codex conversation has no board until it does (rechecked on 120 local rollouts, including the code inside `exec` calls). Claude Code's task tool results carry no `activeForm`, so those tasks read in their subject. Plan calls no longer draw tool rows in the stream.
 - **Place**: in the reading column above the status line and the composer. It does not scroll with the stream. It shows from the turn's first plan call until the turn ends.
-- **Surface**: `surface-card` with a 1px `line-hair` ring inside, `radius-card`, no elevation. It does not float: the composer is still the only floating box ([0112](./0112-chat-quiet-by-default.md) §6).
+- **Surface**: `surface-card` with a 1px `line-hair` ring inside, `radius-card`, no elevation. It does not float: the composer is still the only floating box ([0116](./0116-chat-quiet-by-default.md) §6).
 - **Header**: Codex's `explanation` when it gives one (body size, `fg`); otherwise `Tasks` (`fg`, 500). On the right: the count `1/4` (`fg-subtle`, tabular) and a chevron.
 - **Rows**: 28px, a 16px icon, body-size text. The task in progress leads, done tasks recede:
   - **In progress**: a spinner (`line` ring, `accent` arc, the colour of the status line's mark); the text is `fg` at 500, on a `fill-faint` row (`radius-row`).
@@ -45,7 +45,7 @@ All of this reads the agent's transcript only ([ADR-0012](../../adr/0012-chat-vi
 
 ### 2. The status line names the step and carries the Sigo mark
 
-This replaces the spinner and `Working` of [0112](./0112-chat-quiet-by-default.md) §4. The rest of that line stays: the elapsed time, `· 2 agents` with its fold, and the subagent rows.
+This replaces the spinner and `Working` of [0116](./0116-chat-quiet-by-default.md) §4. The rest of that line stays: the elapsed time, `· 2 agents` with its fold, and the subagent rows.
 
 - **Mark**: the 16px small-size halftone mark ([0042](./0042-brand-mark-halftone-s.md): 21 S dots and the 20-dot ring) in `accent`.
   - While the agent works, a bright stretch runs along the S stroke once every 1.6s. Dots behind it fade, and the ring stays at 35%.
@@ -65,7 +65,7 @@ This replaces the spinner and `Working` of [0112](./0112-chat-quiet-by-default.m
 - **Text field**: it stays, but sending is still refused while the agent waits on a request (Core accepts no message then, so nothing lands in the prompt). Its placeholder says what to do instead: `Pick an option to continue`, or `Answer in the terminal to continue` when the options are only there. Replying in your own words is a later change: Core would first have to pick the agent's own option for it, such as Claude Code's `No, and tell Claude what to do differently`.
 - **The keyboard is only taken in the thread it already sits in**: the first option takes DOM focus when the request arrives while focus is inside the same thread; a pane in the background only shows the mark.
 - **Unchanged parts**: unreadable options ([0057](./0057-mobile-inbox-cards-match-desktop.md)) keep the hint and `Open in terminal` (Web still shows the terminal's last lines and keys there until SIGO-319, so Claude Code and Codex prompts can be answered from Chat), and an answer from another device ([0092](./0092-request-card-answered-elsewhere.md)) shows the settled state in the same place before it leaves.
-- **iOS** keeps the card above the composer ([0112](./0112-chat-quiet-by-default.md) §1).
+- **iOS** keeps the card above the composer ([0116](./0116-chat-quiet-by-default.md) §1).
 
 ### 4. Queued messages
 
@@ -88,7 +88,7 @@ This replaces the spinner and `Working` of [0112](./0112-chat-quiet-by-default.m
 
 ## Superseded old decisions
 
-- [0112](./0112-chat-quiet-by-default.md):
+- [0116](./0116-chat-quiet-by-default.md):
   - §4: the spinner and `Working`. The mark and the current step replace them.
   - §6: the task board is a second, flat box, and on desktop the request card moves into the composer.
 - [0031](./0031-chat-request-card.md): on desktop the card no longer stands above the composer.

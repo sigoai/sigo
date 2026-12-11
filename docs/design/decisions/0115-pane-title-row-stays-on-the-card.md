@@ -1,11 +1,11 @@
 ---
-id: 0111
+id: 0115
 title: "A pane card keeps its title row in a single-pane tab; meta, view switch and Pane menu stay on the card"
 group: Pane cards (decided 2026-12-10)
 date: 2026-12-10
 ---
 
-# 0111 A pane card keeps its title row in a single-pane tab; meta, view switch and Pane menu stay on the card
+# 0115 A pane card keeps its title row in a single-pane tab; meta, view switch and Pane menu stay on the card
 
 > 2026-12-10, decided by the owner after trying 0085 in the app.
 

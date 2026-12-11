@@ -55,7 +55,7 @@ const KEYCAP =
   "grid size-5 flex-none place-items-center rounded-inner bg-fill-regular font-mono text-caption text-fg-muted";
 
 /**
- * Desktop request (RequestCard board `platform=desk`, decisions 0031, 0112, 0113): sits inside the Chat composer above
+ * Desktop request (RequestCard board `platform=desk`, decisions 0031, 0116, 0113): sits inside the Chat composer above
  * its text field, which draws the frame. Options are rows with their key in a keycap; the first holds keyboard focus
  * (`›`), arrows move it and 1-9 pick. Never infers or highlights a recommended option.
  */

@@ -80,7 +80,7 @@ function WorkingMark() {
 }
 
 /**
- * The working line (decisions 0093, 0112, 0113): one unframed line while the agent works. The Sigo mark, what the agent
+ * The working line (decisions 0093, 0116, 0113): one unframed line while the agent works. The Sigo mark, what the agent
  * is doing now, then the elapsed time; running subagents fold under their count, and a row jumps to its group.
  */
 export function ChatWorkingLine({

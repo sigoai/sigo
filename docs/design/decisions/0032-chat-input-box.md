@@ -7,7 +7,7 @@ date: 2026-11-27
 
 # 0032 Chat view: input box
 
-> Partly superseded by [0112](./0112-chat-quiet-by-default.md) (2026-12-11): the placeholder is `Message <agent>`; the hint line was already dropped by [0097](./0097-chat-composer-card-corners.md).
+> Partly superseded by [0116](./0116-chat-quiet-by-default.md) (2026-12-11): the placeholder is `Message <agent>`; the hint line was already dropped by [0097](./0097-chat-composer-card-corners.md).
 
 ## Background
 

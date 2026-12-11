@@ -16,7 +16,7 @@ body{margin:0}
 </style>
 </helmet>
 <section aria-label="{{ariaLabel}}" class="{{themeClass}}" style="{{cardStyle}}">
-  <!-- Title row: every pane card has one, also when it is the only pane in its tab (decision 0111) -->
+  <!-- Title row: every pane card has one, also when it is the only pane in its tab (decision 0115) -->
   <div style="{{headStyle}}">
     <span role="img" aria-label="{{agentName}}" title="{{agentName}}" style="width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--fg-muted)">
       <sc-if value="{{isColorAgent}}" hint-placeholder-val="{{ true }}">
@@ -345,7 +345,7 @@ class Component extends DCLogic {
     const muted = exited || !!offline || !!interrupted;
 
     // Focus is shown by surface only (white surface-card vs surface-card-dim); every pane keeps the same elevation-rest shadow, with no lift on focus; the amber stroke only marks items awaiting your action (Foundations section 5)
-    // Decision 0055: pane corner radius 14, thin stroke with soft shadow; awaiting action switches to a 1.5px attention stroke (0024), only while the pane is not focused (0112): a focused pane says it inside
+    // Decision 0055: pane corner radius 14, thin stroke with soft shadow; awaiting action switches to a 1.5px attention stroke (0024), only while the pane is not focused (0116): a focused pane says it inside
     const shadow = (attention && !focused ? '0 0 0 1.5px var(--status-attention-ring)' : '0 0 0 .5px var(--line-hair)') + ', var(--elevation-rest)';
     const surface = focused ? 'var(--surface-card)' : 'var(--surface-card-dim)';
     const cardStyle = 'height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-panel); overflow: hidden; background: ' + surface + '; box-shadow: ' + shadow + '; z-index: ' + (focused ? '1' : '0') + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;';
