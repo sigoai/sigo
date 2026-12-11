@@ -31,13 +31,11 @@ const names: Record<AgentPreset, string> = {
 export interface AgentCreateMenuTarget {
   client: EnvironmentClient | undefined;
   coreId: string;
-  spaceId: string;
-  terminal: string | null;
   launch: (preset: AgentPreset) => void;
 }
 
 export function AgentCreateMenu({
-  target: { client, coreId, spaceId, terminal, launch },
+  target: { client, coreId, launch },
   select,
 }: {
   target: AgentCreateMenuTarget;
@@ -51,22 +49,21 @@ export function AgentCreateMenu({
       client ? environmentKey(client.target) : "",
       "agent-availability",
       coreId,
-      spaceId,
-      terminal,
     ),
     enabled: Boolean(client),
-    // Installed commands can change between openings of the Create menu.
+    // Installed agents can change between openings of the Create menu; each opening refreshes host runtime discovery.
     staleTime: 0,
     networkMode: "always",
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(6_000)]);
+      // Discovery checks each agent's version and sign-in, which takes longer than finding it.
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
       const { proof, lease } = await workbenchProof(client, "layout-edit", deadline);
       const reply = await lease.api
         .post(AGENT_AVAILABILITY_PATH, {
-          json: { ...proof, coreId, spaceId, terminal },
+          json: { ...proof, coreId },
           signal: deadline,
         })
         .json();

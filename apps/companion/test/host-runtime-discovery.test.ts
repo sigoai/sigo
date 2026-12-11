@@ -1,13 +1,23 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createBot, getBot, sendBotMessage, type BotApiTransport } from "@sigo/bots/client";
+import { AGENT_AVAILABILITY_PATH } from "@sigo/layout/contract";
 import { getModelAccessOverview, updateModelSlots } from "@sigo/model-access/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { z } from "zod";
 
 import { codingPlanSelection } from "./fake-coding-plan.ts";
 
@@ -18,6 +28,8 @@ let root: string;
 let home: string;
 let assets: string;
 let companion: ChildProcess | undefined;
+let stopCore: (() => void) | undefined;
+const hc = process.env.SIGO_TEST_HC;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "sigo-host-runtime-"));
@@ -34,8 +46,16 @@ afterEach(async () => {
     await exited;
   }
   companion = undefined;
+  try {
+    stopCore?.();
+  } catch {
+    // The core may already have stopped.
+  }
+  stopCore = undefined;
   rmSync(root, { recursive: true, force: true });
 });
+
+type Post = (path: string, body: unknown, signal?: AbortSignal) => Promise<Response>;
 
 /** Login profiles for zsh, bash, and sh that put the person's agent directory on PATH. */
 function writeLoginProfiles(agentDirectory: string): void {
@@ -74,7 +94,7 @@ function writeFakeCodex(agentDirectory: string, report: string): void {
   chmodSync(path, 0o755);
 }
 
-async function startCompanionProcess(): Promise<URL> {
+async function startCompanionProcess(coreSocket?: string): Promise<URL> {
   const child = spawn(
     process.execPath,
     [
@@ -82,6 +102,7 @@ async function startCompanionProcess(): Promise<URL> {
       fileURLToPath(new URL("./login-shell-companion.ts", import.meta.url)),
       join(root, "state"),
       assets,
+      ...(coreSocket ? [coreSocket] : []),
     ],
     {
       env: {
@@ -109,7 +130,7 @@ async function startCompanionProcess(): Promise<URL> {
   });
 }
 
-async function ownerTransport(launch: URL): Promise<BotApiTransport> {
+async function ownerTransport(launch: URL): Promise<BotApiTransport & { post: Post }> {
   const origin = launch.origin;
   const exchange = await fetch(`${origin}/api/local/session`, {
     method: "POST",
@@ -126,6 +147,7 @@ async function ownerTransport(launch: URL): Promise<BotApiTransport> {
       ...(signal && { signal }),
     });
   return {
+    post,
     async postJson(path, body, signal) {
       const response = await post(path, body, signal);
       if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
@@ -181,3 +203,91 @@ test("Companion started with PATH=/usr/bin:/bin finds a coding agent through the
     "",
   ]);
 }, 60_000);
+
+const FAKE_ACP_AGENT = fileURLToPath(
+  new URL("../../../contexts/conversations/test/fixtures/fake-acp-agent.mjs", import.meta.url),
+);
+
+/** Isolated real herdr-core whose terminals, like Companion, start from a bare PATH and the test HOME. */
+function startIsolatedCore(): string {
+  const coreRoot = join(root, "core");
+  mkdirSync(coreRoot, { recursive: true });
+  const socket = join(coreRoot, "hc.sock");
+  const env = {
+    PATH: "/usr/bin:/bin",
+    HOME: home,
+    SHELL: "/bin/sh",
+    HC_SOCKET: socket,
+    XDG_RUNTIME_DIR: coreRoot,
+    XDG_CONFIG_HOME: coreRoot,
+    XDG_STATE_HOME: coreRoot,
+    XDG_DATA_HOME: coreRoot,
+    XDG_CACHE_HOME: coreRoot,
+  };
+  const runHc = (...args: string[]) =>
+    execFileSync(hc!, args, { env, cwd: coreRoot, encoding: "utf8", timeout: 15_000 });
+  runHc("server", "start");
+  stopCore = () => runHc("server", "stop");
+  return socket;
+}
+
+test.skipIf(!hc)(
+  "Companion started with PATH=/usr/bin:/bin starts the Chat bridge for an agy found only through the login shell",
+  async () => {
+    const agentDirectory = join(home, "agents", "bin");
+    const report = join(root, "agy-runs.txt");
+    writeLoginProfiles(agentDirectory);
+    mkdirSync(agentDirectory, { recursive: true });
+    const agy = join(agentDirectory, "agy");
+    writeFileSync(
+      agy,
+      [
+        "#!/bin/sh",
+        `printf '%s %s\\n' "$0" "$*" >> '${report}'`,
+        'if [ "$1" = "login" ]; then exit 0; fi',
+        `exec '${process.execPath}' '${FAKE_ACP_AGENT}' "$@"`,
+        "",
+      ].join("\n"),
+    );
+    chmodSync(agy, 0o755);
+    const workdir = join(root, "work");
+    mkdirSync(workdir);
+    const coreSocket = startIsolatedCore();
+    const { post } = await ownerTransport(await startCompanionProcess(coreSocket));
+
+    const directory = z
+      .object({ cores: z.array(z.object({ coreId: z.string() })).min(1) })
+      .parse(await (await post("/api/terminals", {})).json());
+    const coreId = directory.cores[0]!.coreId;
+
+    const availability = await post(AGENT_AVAILABILITY_PATH, { coreId });
+    expect(availability.status).toBe(200);
+    expect(await availability.json()).toMatchObject({
+      antigravity: "available",
+      claude: "missing",
+    });
+
+    const { version } = z
+      .object({ version: z.number() })
+      .parse(await (await post("/api/layout", { coreId })).json());
+    const created = await post("/api/layout/edit", {
+      coreId,
+      version,
+      intent: {
+        kind: "create-terminal",
+        id: crypto.randomUUID(),
+        placement: { kind: "space", folder: workdir },
+        run: { kind: "agent-preset", preset: "antigravity" },
+        worktree: null,
+      },
+    });
+    expect(created.status).toBe(200);
+
+    // The bridge started agy by its absolute path and speaks ACP with it.
+    await expect
+      .poll(() => (existsSync(report) ? readFileSync(report, "utf8") : ""), { timeout: 20_000 })
+      .toContain(`${agy} acp`);
+    expect(readFileSync(report, "utf8")).toContain(`${agy} --version`);
+  },
+  90_000,
+);

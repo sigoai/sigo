@@ -31,8 +31,10 @@ import { botModelReadiness, codingPlanReadiness } from "../domain/model-readines
 import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
 import { loadOrCreateMasterKey } from "../infrastructure/envelope-crypto.ts";
 import {
-  discoverHostRuntimes,
+  probeHostRuntimes,
   undiscoveredHostRuntimes,
+  type HostRuntime,
+  type HostRuntimeProbe,
   type LoginShellPort,
 } from "../infrastructure/host-runtime-discovery.ts";
 import {
@@ -92,7 +94,12 @@ export interface ModelAccessService {
   readonly quota: QuotaManager;
   readonly hostedCircuit: HostedCircuitBreaker;
 
-  /** Run host runtime discovery; concurrent calls share one run. */
+  /**
+   * Run host runtime discovery again and store its coding plans, so Bot settings, the Create menu,
+   * and the Chat bridge read one result (ADR-0057). Undefined when the login shell fails.
+   */
+  refreshHostRuntimes(): Promise<readonly HostRuntime[] | undefined>;
+
   detectCliAgents(): Promise<{
     readonly detectedClis: readonly DetectedCliAgent[];
     readonly recommendedCodingCli: CodingCliChoice;
@@ -186,21 +193,21 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
     });
   }
 
-  let discoveryInFlight:
-    | Promise<{
-        readonly detectedClis: readonly DetectedCliAgent[];
-        readonly recommendedCodingCli: CodingCliChoice;
-      }>
-    | undefined;
-
-  async function runDiscovery() {
-    const discovered = await discoverHostRuntimes({ shell: options.loginShell, now: clock });
-    if (discovered) {
-      store.saveCliDetections(discovered);
-      readinessInputsChanged();
-    }
-    const detectedClis = discovered ?? currentDetectedClis();
-    return { detectedClis, recommendedCodingCli: pickRecommendedCodingCli(detectedClis) };
+  /** Concurrent callers (Bot runtime load, the Create menu) share one login shell probe. */
+  let probing: Promise<HostRuntimeProbe | undefined> | undefined;
+  function probe(): Promise<HostRuntimeProbe | undefined> {
+    probing ??= probeHostRuntimes({ shell: options.loginShell, now: clock })
+      .then((result) => {
+        if (result) {
+          store.saveCliDetections(result.codingPlans);
+          readinessInputsChanged();
+        }
+        return result;
+      })
+      .finally(() => {
+        probing = undefined;
+      });
+    return probing;
   }
 
   return {
@@ -209,11 +216,16 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
     quota,
     hostedCircuit,
 
-    detectCliAgents() {
-      discoveryInFlight ??= runDiscovery().finally(() => {
-        discoveryInFlight = undefined;
-      });
-      return discoveryInFlight;
+    async refreshHostRuntimes() {
+      return (await probe())?.runtimes;
+    },
+
+    async detectCliAgents() {
+      const detectedClis = (await probe())?.codingPlans ?? currentDetectedClis();
+      return {
+        detectedClis,
+        recommendedCodingCli: pickRecommendedCodingCli(detectedClis),
+      };
     },
 
     getOverview(botId?: string): ModelAccessOverviewResponse {

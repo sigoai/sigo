@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, realpath, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -10,8 +10,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ConversationConfigOption, ConversationEntry } from "./contract.ts";
 import { connectBridge } from "./server/bridge-feed.ts";
-import type { BridgeAgent } from "./server/bridge-protocol.ts";
-import { runChatBridge } from "./server/chat-bridge.ts";
+import { BRIDGE_AGENTS, bridgeAgentAt, type BridgeAgent } from "./server/bridge-protocol.ts";
+import { chatBridgeMain, runChatBridge } from "./server/chat-bridge.ts";
 
 const FAKE_AGENT = fileURLToPath(new URL("../test/fixtures/fake-acp-agent.mjs", import.meta.url));
 const agent: BridgeAgent = {
@@ -109,6 +109,35 @@ const shape = (entries: readonly ConversationEntry[]) =>
   );
 
 describe("Chat bridge (S1, fake ACP agent)", () => {
+  describe("starting the agent by path (ADR-0057)", () => {
+    it("refuses to run without the agent's absolute path, never looking the command name up", async () => {
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      cleanups.push(() => stderr.mockRestore());
+      expect(await chatBridgeMain(["agy"], tmpdir())).toBe(2);
+      expect(await chatBridgeMain(["agy", "--executable", "agy"], tmpdir())).toBe(2);
+      expect(String(stderr.mock.calls[0]?.[0])).toContain("--executable <path>");
+    });
+
+    it("starts the agent and checks its version through the path host runtime discovery found", async () => {
+      const dir = await folder();
+      const shim = join(dir, "agy at path");
+      const calls = join(dir, "calls.txt");
+      await writeFile(
+        shim,
+        `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\nexec '${process.execPath}' '${FAKE_AGENT}' "$@"\n`,
+      );
+      await chmod(shim, 0o755);
+      const agy = BRIDGE_AGENTS["agy"];
+      if (!agy) throw new Error("Missing agy bridge agent");
+
+      const b = await bridge({ dir, agent: bridgeAgentAt(agy, shim) });
+      const { feed, received } = await feedOf(b.socketPath);
+      await feed.send?.("hello");
+      await vi.waitFor(() => expect(received.at(-1)).toMatchObject({ text: "." }));
+      expect(readFileSync(calls, "utf8").split("\n")).toEqual(["--version", "acp", ""]);
+    });
+  });
+
   it("streams a message sent from Chat as the user turn, thinking and reply chunks", async () => {
     const b = await bridge();
     const { feed, received } = await feedOf(b.socketPath);

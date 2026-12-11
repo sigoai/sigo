@@ -6,7 +6,11 @@ import { promisify } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import { discoverHostRuntimes, type LoginShellPort } from "./host-runtime-discovery.ts";
+import {
+  discoverHostRuntimes,
+  probeHostRuntimes,
+  type LoginShellPort,
+} from "./host-runtime-discovery.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -127,5 +131,49 @@ describe("discoverHostRuntimes", () => {
       executablePath: "/opt/bin/claude",
     });
     expect(byId.get("claude-code")?.version).toBeUndefined();
+  });
+});
+
+describe("probeHostRuntimes", () => {
+  test("one probe reports every agent the Create menu starts, OpenCode included, beside the coding plans", async () => {
+    const bin = join(root, "agents", "bin");
+    writeAgent(bin, "codex", "codex-cli 0.175.0", 1);
+    writeAgent(bin, "opencode", "0.9.1", 2);
+    let probes = 0;
+    const shell = shellWithPath(`${bin}:/usr/bin:/bin`);
+
+    const probe = await probeHostRuntimes({
+      shell: {
+        run(command) {
+          probes += 1;
+          return shell.run(command);
+        },
+      },
+    });
+
+    expect(probes).toBe(1);
+    expect(probe?.runtimes).toEqual([
+      { id: "claude-code", status: "not_found" },
+      { id: "codex", status: "sign_in_required", executablePath: join(bin, "codex") },
+      { id: "antigravity", status: "not_found" },
+      // OpenCode has no login status check: found is ready.
+      { id: "opencode", status: "ready", executablePath: join(bin, "opencode") },
+    ]);
+    expect(probe?.codingPlans.map((agent) => [agent.id, agent.status])).toEqual([
+      ["claude-code", "not_found"],
+      ["codex", "sign_in_required"],
+      ["antigravity", "not_found"],
+    ]);
+  });
+
+  test("returns undefined when the login shell fails", async () => {
+    const probe = await probeHostRuntimes({
+      shell: {
+        async run() {
+          return undefined;
+        },
+      },
+    });
+    expect(probe).toBeUndefined();
   });
 });

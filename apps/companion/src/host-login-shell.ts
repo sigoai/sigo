@@ -2,8 +2,16 @@ import { execFile } from "node:child_process";
 import { userInfo } from "node:os";
 
 import { targetLoginArgv } from "@sigo/layout/server";
-import type { DetectedCliAgent, LoginShellPort } from "@sigo/model-access/server";
+import {
+  probeHostRuntimes,
+  type DetectedCliAgent,
+  type HostRuntime,
+  type LoginShellPort,
+  type ModelAccessService,
+} from "@sigo/model-access/server";
 import type { CliLaunch, CliLaunchRequest } from "@sigo/pi-brain-adapter";
+
+import type { LocalHostRuntimes } from "./workbench.ts";
 
 /** Variables a login shell starts from; everything else, `PATH` included, comes from the person's profiles. */
 const PASSED_VARIABLES = [
@@ -118,5 +126,34 @@ export function loginShellCodingPlanLaunch(
         SIGO_CLI_ARGC: String(args.length),
       },
     };
+  };
+}
+
+/**
+ * This computer's host runtime discovery for the Create menu and the Chat bridge. With the Bot runtime loaded it is
+ * Model Access's, so Bot settings read the same result; before that (a Desktop that has not opened Bots yet) the same
+ * probe runs in the same login shell, and the Bot runtime probes again when it loads.
+ */
+export function localHostRuntimes(options: {
+  readonly loginShell: LoginShellPort;
+  readonly modelAccess: () => ModelAccessService | undefined;
+}): LocalHostRuntimes {
+  let latest: readonly HostRuntime[] | undefined;
+  return {
+    async refresh() {
+      const modelAccess = options.modelAccess();
+      const runtimes = modelAccess
+        ? await modelAccess.refreshHostRuntimes()
+        : (await probeHostRuntimes({ shell: options.loginShell }))?.runtimes;
+      if (runtimes) latest = runtimes;
+      return runtimes;
+    },
+    executable(id) {
+      const stored = options
+        .modelAccess()
+        ?.store.listCliDetections()
+        .find((agent) => agent.id === id);
+      return stored?.executablePath ?? latest?.find((runtime) => runtime.id === id)?.executablePath;
+    },
   };
 }

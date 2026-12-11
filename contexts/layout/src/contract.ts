@@ -470,11 +470,10 @@ export const layoutTargetSchema: z.ZodObject<{
   coreId: z.ZodString;
 }> = z.object({ coreId: id });
 export const AGENT_AVAILABILITY_PATH = "/api/layout/agent-availability";
+/** Agents found on the computer or remote machine running `coreId`, by host runtime discovery (ADR-0057). */
 export const agentAvailabilityTargetSchema: z.ZodObject<{
   coreId: z.ZodString;
-  spaceId: z.ZodString;
-  terminal: z.ZodNullable<z.ZodString>;
-}> = layoutTargetSchema.extend({ spaceId: id, terminal: terminal.nullable() });
+}> = layoutTargetSchema;
 const presetAvailabilitySchema: z.ZodEnum<{ available: "available"; missing: "missing" }> = z.enum([
   "available",
   "missing",

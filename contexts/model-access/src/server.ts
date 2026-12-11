@@ -105,7 +105,12 @@ export {
 export {
   discoverHostRuntimes,
   HOST_RUNTIME_DISCOVERY_COMMAND,
+  HOST_RUNTIME_IDS,
+  probeHostRuntimes,
   type DiscoverHostRuntimesOptions,
+  type HostRuntime,
+  type HostRuntimeId,
+  type HostRuntimeProbe,
   type LoginShellPort,
 } from "./infrastructure/host-runtime-discovery.ts";
 export {

@@ -31,6 +31,7 @@ import {
 } from "./bridge-conversation.ts";
 import {
   BRIDGE_AGENTS,
+  bridgeAgentAt,
   parseBridgeRequest,
   type BridgeAgent,
   type BridgeMessage,
@@ -606,7 +607,11 @@ function bridgeArgs(args: readonly string[]) {
   try {
     parsed = parseArgs({
       args: [...args],
-      options: { bridges: { type: "string" }, conversation: { type: "string" } },
+      options: {
+        bridges: { type: "string" },
+        conversation: { type: "string" },
+        executable: { type: "string" },
+      },
       allowPositionals: true,
     });
   } catch {
@@ -614,18 +619,25 @@ function bridgeArgs(args: readonly string[]) {
     return undefined;
   }
   const { positionals, values } = parsed;
+  const { executable, bridges, conversation } = values;
   const [name = ""] = positionals;
   const agent = Object.hasOwn(BRIDGE_AGENTS, name) ? BRIDGE_AGENTS[name] : undefined;
   const valid =
     positionals.length === 1 &&
-    (values.bridges === undefined || isAbsolute(values.bridges)) &&
-    (values.conversation === undefined || /^[\w-]{1,64}$/.test(values.conversation));
-  return agent && valid ? { agent, ...values } : undefined;
+    (bridges === undefined || isAbsolute(bridges)) &&
+    (conversation === undefined || /^[\w-]{1,64}$/.test(conversation));
+  if (!agent || !valid || executable === undefined || !isAbsolute(executable)) return undefined;
+  return {
+    agent: bridgeAgentAt(agent, executable),
+    ...(bridges !== undefined && { bridges }),
+    ...(conversation !== undefined && { conversation }),
+  };
 }
 
 /**
- * `sigo chat <agent> [--bridges <folder>] [--conversation <id>]`: the Chat bridge on this terminal's standard streams,
- * listening in `folder` (default `defaultBridges`) where Companion looks for it. With `id`, which the Create menu puts in
+ * `sigo chat <agent> --executable <path> [--bridges <folder>] [--conversation <id>]`: the Chat bridge on this
+ * terminal's standard streams, starting the agent at `path` (absolute, from host runtime discovery) and listening in
+ * `folder` (default `defaultBridges`) where Companion looks for it. With `id`, which the Create menu puts in
  * the terminal's command so a rerun or a restore passes it again, it records its conversation under that name and
  * reopens it on the next run. Resolves with the exit code.
  */
@@ -636,7 +648,7 @@ export async function chatBridgeMain(
   const parsed = bridgeArgs(args);
   if (!parsed) {
     process.stderr.write(
-      `Usage: sigo chat <${Object.keys(BRIDGE_AGENTS).join("|")}> [--bridges <folder>] [--conversation <id>]\n`,
+      `Usage: sigo chat <${Object.keys(BRIDGE_AGENTS).join("|")}> --executable <path> [--bridges <folder>] [--conversation <id>]\n`,
     );
     return 2;
   }
