@@ -224,6 +224,7 @@ export function AccountHome({
               environmentId={computer.id}
               computerName={computer.name}
               active={spacesActive}
+              terminalShowsConnection={selected?.environmentId === computer.id}
               networkEpoch={networkEpoch}
               onLeave={() => setComputer(undefined)}
               onOpenTerminal={(reference, title, place) =>

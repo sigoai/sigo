@@ -427,7 +427,9 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       // Stop Companion while the Files rail is closed, then wait for transport loss and reopen the rail.
       await activeCompanion.stop();
       activeCompanion = undefined;
-      await expect(page.locator('[data-slot="transport-lost-banner"]')).toBeVisible({
+      await expect(
+        page.locator('[data-slot="workbench-connection-banner"][data-scope="client_transport"]'),
+      ).toBeVisible({
         timeout: 10_000,
       });
 

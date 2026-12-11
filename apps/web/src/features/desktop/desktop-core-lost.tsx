@@ -89,7 +89,7 @@ export function DesktopCoreLost({
             void query.refetch();
           }}
         >
-          Reconnect now
+          Retry
         </Button>
         {core && !explicit && (
           <Button type="button" size="small" variant="secondary" onClick={() => setPicking(true)}>
@@ -132,7 +132,7 @@ export function DesktopCoreLostFooter() {
 
 const SCOPE_LABEL: Record<CoreLogScope, string> = {
   local_core: "Local core",
-  companion: "Companion",
+  companion: "Computer connection",
   terminal_host: "Terminal Host",
   machine_target: "Remote machine",
   pane: "Terminal pane",
@@ -183,8 +183,8 @@ const CODE_LABEL: Readonly<Record<string, string>> = {
   power_suspend: "System sleep",
   power_resume: "System wake check",
   selected: "Switched",
-  companion_exited: "Companion exited",
-  holder_exited: "External Companion exited",
+  companion_exited: "Computer service stopped",
+  holder_exited: "External computer service stopped",
   host_disconnected: "Terminal Host disconnected",
   restart_exhausted: "Restart limit reached",
 };
@@ -222,7 +222,8 @@ function CoreLogDialog({
       <DialogContent size="default" className="flex flex-col gap-4">
         <DialogTitle className="text-title font-semibold">Connection log</DialogTitle>
         <DialogDescription className="text-body text-fg-muted">
-          Connection diagnostics for local core, Companion, and Terminal Host (newest first).
+          Connection diagnostics for the local core, computer connection, and Terminal Host (newest
+          first).
         </DialogDescription>
         {log.isPending && <Skeleton className="h-16 w-full" />}
         {log.isError && <p className="m-0 text-fg-muted">Could not read connection log.</p>}

@@ -23,6 +23,7 @@ import {
   captureScreen,
   cleanUp,
   coreRpc,
+  evidenceDir,
   layoutRpc,
   readProbe,
   startCore,
@@ -33,11 +34,7 @@ import {
   environmentStream,
   proveDevice,
 } from "./environment-client.ts";
-import {
-  retryUntilRecovered,
-  startLinkedEnvironment,
-  type LinkedEnvironment,
-} from "./linked-environment.ts";
+import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { waitForScene } from "./scene-fixture.ts";
 
@@ -198,7 +195,9 @@ test("本机浏览器：统一环境投影流无周期轮询、目录落后窗�
     const closedEvents = proxy.closeEventStreams();
     expect(closedEvents).toBe(1);
     await expect(page.locator('[data-slot="desktop-core-lost"]')).toHaveCount(0);
-    await expect(page.locator('[data-slot="transport-lost-banner"]')).toHaveCount(0);
+    await expect(
+      page.locator('[data-slot="workbench-connection-banner"][data-scope="client_transport"]'),
+    ).toHaveCount(0);
 
     core.update("s");
     await expect
@@ -213,40 +212,36 @@ test("本机浏览器：统一环境投影流无周期轮询、目录落后窗�
 
     // 4. Induce single-pane terminal stream interruption (cut only pane 1 t7's terminal.attach channel without touching pane 2 or shared control/environment streams):
     const envStreamBeforePaneDrop = (await probe.requests(ENVIRONMENT_STREAM_PATH)).length;
+    const connectionNotices = await page.evaluateHandle(() => {
+      const seen: string[] = [];
+      const selector = '[data-slot="workbench-connection-banner"], [data-slot="pane-stream-lost"]';
+      new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (!(node instanceof Element)) continue;
+            const notice = node.matches(selector) ? node : node.querySelector(selector);
+            if (notice) seen.push(notice.textContent ?? "");
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+      return seen;
+    });
     const droppedStreams = proxy.closeTerminalStreams("t7");
     expect(droppedStreams).toBeGreaterThanOrEqual(1);
 
-    // Only pane 1 shows the single-pane stream-lost notice while keeping its canvas (last frame); pane 2 and the environment stream remain completely unaffected.
-    await expect(
-      primaryPane.locator('[data-slot="pane-stream-lost"][data-scope="pane_stream"]'),
-    ).toBeVisible({ timeout: 10_000 });
+    // A short stream interruption pauses only the affected pane, then recovers without flashing any notice.
+    await expect(primaryViewport).toHaveAttribute("data-pane-scope", "disconnected");
     await expect(primaryPane.locator("canvas")).toHaveCount(1);
-    await expect(secondaryPane.locator('[data-slot="pane-stream-lost"]')).toHaveCount(0);
     await expect(secondaryPane.locator('.terminal-viewport[data-pane-scope="live"]')).toHaveCount(
       1,
     );
-    await expect(page.locator('[data-slot="desktop-core-lost"]')).toHaveCount(0);
-    await expect(page.locator('[data-slot="transport-lost-banner"]')).toHaveCount(0);
-    // Environment stream was not interrupted by the single-pane stream drop.
-    expect((await probe.requests(ENVIRONMENT_STREAM_PATH)).length).toBe(envStreamBeforePaneDrop);
-
-    // 5. Verify single-pane recovery input gating (data channel, ADR-0028): typing during stream drop never reaches the probe; after clicking "Reconnect terminal",
-    // wait for a new first frame, input control readiness, and gate release before typing so the probe receives exactly one copy. Gating during take-control ack is covered by local-vt-attention unit tests
-    // (the data channel is a WebSocket record stream, so no HTTP take-control request is intercepted here).
-    // During stream drop the screen is covered by the drop overlay (cannot click through) and focus remains on the original pane: type directly.
     const keysBeforeGate = await readProbeKeys(core);
     await page.keyboard.type("GATEBLOCK");
-    await page.waitForTimeout(300);
     expect(await readProbeKeys(core)).toBe(keysBeforeGate);
-    await primaryPane.getByRole("button", { name: "Reconnect terminal" }).click();
+    await expect(primaryViewport).toHaveAttribute("data-pane-scope", "live", { timeout: 10_000 });
+    expect(await connectionNotices.jsonValue()).toEqual([]);
+    expect((await probe.requests(ENVIRONMENT_STREAM_PATH)).length).toBe(envStreamBeforePaneDrop);
 
-    // Wait until both the new first frame and input control are ready and gating clears before typing: probe receives exactly one copy.
-    await expect(primaryPane.locator('[data-slot="pane-stream-lost"]')).toHaveCount(0, {
-      timeout: 10_000,
-    });
-    await expect(primaryPane.locator('.terminal-viewport[data-pane-scope="live"]')).toHaveCount(1, {
-      timeout: 10_000,
-    });
     await expect(primaryViewport).not.toHaveAttribute("data-recovery-gated", "true", {
       timeout: 10_000,
     });
@@ -345,12 +340,18 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
     proxy.closeAllConnections();
 
     await expect(
-      page.locator('[data-slot="remote-core-lost-banner"][data-scope="local_core"]'),
+      page.locator(
+        '[data-slot="workbench-connection-banner"][data-scope="local_core"][data-scope="local_core"]',
+      ),
     ).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('[data-slot="transport-lost-banner"]')).toHaveCount(0);
+    await expect(
+      page.locator('[data-slot="workbench-connection-banner"][data-scope="client_transport"]'),
+    ).toHaveCount(0);
 
     proxy.setFreezeControl(false);
-    await expect(page.locator('[data-slot="remote-core-lost-banner"]')).toHaveCount(0, {
+    await expect(
+      page.locator('[data-slot="workbench-connection-banner"][data-scope="local_core"]'),
+    ).toHaveCount(0, {
       timeout: 25_000,
     });
     await expect(pane.locator("canvas")).toHaveCount(1, { timeout: 15_000 });
@@ -374,19 +375,20 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
 
     // 3. Environment transport interruption (stop remote Companion): should indicate client_transport (relay_disconnected) and recover after restart.
     await linked.companion.stop();
-    await expect(
-      page.locator(
-        '[data-slot="transport-lost-banner"][data-scope="client_transport"][data-state="relay_disconnected"]',
-      ),
-    ).toBeVisible({ timeout: 25_000 });
+    const banner = page.locator(
+      '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',
+    );
+    await expect(banner).toBeVisible({ timeout: 25_000 });
+    await expect(banner).toHaveText("Reconnecting…");
+    await expect(page.getByText("Terminal connection closed.")).toHaveCount(0);
     await expect(
       page.locator('[data-slot="pane-lost-bar"][data-scope="client_transport"]'),
-    ).toBeVisible({ timeout: 25_000 });
-    await expect(page.locator('[data-slot="remote-core-lost-banner"]')).toHaveCount(0);
+    ).toHaveCount(0);
+    await expect(page.locator('[data-slot="workbench-connection-banner"]')).toHaveCount(1);
+    await page.screenshot({ path: join(evidenceDir("SIGO-679"), "web-reconnecting.png") });
 
     await linked.restartCompanion();
-    const banner = page.locator('[data-slot="transport-lost-banner"]');
-    await retryUntilRecovered(banner, banner.getByRole("button", { name: "Retry now" }));
+    await expect(banner).toHaveCount(0, { timeout: 45_000 });
 
     await expect(pane.locator("canvas")).toHaveCount(1, { timeout: 15_000 });
     core.update("m");
@@ -508,8 +510,12 @@ test("经中继受信 Web：机器目标掉线仅隔离该目标，本机与另�
           '[data-slot="pane-lost-bar"][data-scope="machine_target"][data-target="alpha"]',
         ),
       ).toBeVisible({ timeout: 15_000 });
-      await expect(pageA.locator('[data-slot="transport-lost-banner"]')).toHaveCount(0);
-      await expect(pageA.locator('[data-slot="remote-core-lost-banner"]')).toHaveCount(0);
+      await expect(
+        pageA.locator('[data-slot="workbench-connection-banner"][data-scope="client_transport"]'),
+      ).toHaveCount(0);
+      await expect(
+        pageA.locator('[data-slot="workbench-connection-banner"][data-scope="local_core"]'),
+      ).toHaveCount(0);
 
       await expect(shown(pageB, '[data-slot="pane-lost-bar"]')).toHaveCount(0);
       expect(core.writeTargetOutput?.("beta/t1", "\r\nRELAY_BETA_OK\r\n")).toBeGreaterThanOrEqual(

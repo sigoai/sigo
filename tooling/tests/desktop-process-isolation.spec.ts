@@ -67,7 +67,7 @@ async function enterTerminalInput(page: Page) {
   await region.press("Enter");
 }
 
-test("isolated Companion exit: desktop shows Companion unavailable without dimming, pauses input while offline, and remounts panes after restart @desktop", async () => {
+test("isolated service exit: desktop shows one reconnecting status, pauses input, and restores panes after restart @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1" || !hc,
     "Requires a graphical session able to run Electron and an isolated core (SIGO_TEST_HC).",
@@ -115,15 +115,16 @@ test("isolated Companion exit: desktop shows Companion unavailable without dimmi
     process.kill(companionPidBefore!, "SIGKILL");
 
     const transportBanner = page.locator(
-      '[data-slot="transport-lost-banner"][data-scope="client_transport"][data-state="companion_unavailable"]',
+      '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',
     );
     await expect(transportBanner).toBeVisible({ timeout: 10_000 });
-    await expect(transportBanner).toContainText("Companion connection lost");
-    await expect(transportBanner).toContainText("Input is paused");
+    await expect(transportBanner).toHaveText("Reconnecting…");
+    await expect(page.getByText("Terminal connection closed.")).toHaveCount(0);
+    await expect(page.getByText("Inbox disconnected", { exact: false })).toHaveCount(0);
 
-    // Never misreport as "Can't reach local core" and never dim the main area.
+    // A transport outage keeps the existing frames and uses the global reconnect notice.
     await expect(page.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
-    expect(await opacity(page, ".workbench-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("0.75");
 
     // 3. While Companion is offline: data channel is disconnected, so typed keys do not reach the probe (no queuing, no replay after recovery).
     const keysWhileDown = (await core.probe()).keys;

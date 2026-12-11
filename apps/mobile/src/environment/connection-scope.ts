@@ -104,9 +104,9 @@ export function resolveComputerBanner(
   if (state.coreUnavailable) {
     return {
       scope: "local_core",
-      title: "Local core lost, reconnecting",
+      title: "Could not reconnect",
       detail:
-        "Companion is reconnecting to the local core. The directory and terminals will sync automatically once restored.",
+        "The directory and terminals will sync automatically once the local core is reachable.",
       tone: "warning",
     };
   }
@@ -115,7 +115,7 @@ export function resolveComputerBanner(
   if (state.transport === "reconnecting" || state.transport === "relay_disconnected") {
     return {
       scope: "transport",
-      title: "Connection lost, reconnecting",
+      title: "Could not reconnect",
       detail:
         "Showing the last loaded Spaces and terminals. They will sync automatically once reconnected.",
       tone: "warning",
@@ -126,12 +126,9 @@ export function resolveComputerBanner(
   if (localCore.state === "reconnecting" || localCore.state === "unreachable") {
     return {
       scope: "local_core",
-      title:
-        localCore.state === "unreachable"
-          ? "Local core unreachable"
-          : "Local core lost, reconnecting",
+      title: localCore.state === "unreachable" ? "Local core unreachable" : "Could not reconnect",
       detail:
-        "Companion is reconnecting to the local core. The directory and terminals will sync automatically once restored.",
+        "The directory and terminals will sync automatically once the local core is reachable.",
       tone: "warning",
     };
   }

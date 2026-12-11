@@ -58,8 +58,8 @@ export function CorePicker({
       <DialogContent size="default" className="flex flex-col gap-4">
         <DialogTitle className="text-title font-semibold">Choose core</DialogTitle>
         <DialogDescription className="text-body text-fg-muted">
-          Both the workbench and the background Companion switch to the selected core, and this
-          choice is kept after restarting Sigo.
+          This computer switches to the selected core, and this choice is kept after restarting
+          Sigo.
         </DialogDescription>
         {core.candidates.length === 0 ? (
           <p className="m-0 text-fg-muted">

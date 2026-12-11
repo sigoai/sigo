@@ -495,11 +495,6 @@ export function InboxPanel({
 
   return (
     <>
-      {disconnected && (
-        <p aria-live="polite" className="m-0 px-2 text-body-sm text-fg-subtle">
-          Inbox disconnected, reconnecting…
-        </p>
-      )}
       {markFailed && (
         <p role="alert" className="m-0 px-2 text-body-sm text-danger">
           Could not save mark. Please try again.

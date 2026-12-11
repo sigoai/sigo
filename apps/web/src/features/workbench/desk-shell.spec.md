@@ -57,10 +57,10 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 | `filesToggle`      | Not implemented                      | Files rail toggle at the right end of the tab bar while the rail is closed (decision 0081); the Files rail is not started |
 | `sidebarCollapsed` | `DeskShell.sidebarCollapsed`         | Shows Space tile and name on the left of the top bar when collapsed                                                       |
 | `tabCreateOpen`    | `TabCreateMenu`                      | Dropdown open state for the current Space's tab bar                                                                       |
-| `offlineMachine`   | `CoreLinkContext.computer`           | Passed via context from `workbench-page.tsx`                                                                              |
-| `offlineFor`       | `CoreLinkContext.computer.since`     | Code passes timestamp and formats copy in the component                                                                   |
-| `dimMain`          | `DeskShell.dimMain`                  | Sets `data-core="lost"` on the root to dim the main area                                                                  |
-| `workNotice`       | `notices` (`DesktopCoreLost`)        | Rendered inside the `notices` slot at the top of the pane area                                                            |
+| `offlineMachine`   | Board sample                         | A disconnected remote machine keeps its target-scoped status                                                              |
+| `offlineFor`       | Board sample                         | Target-specific interruptions use their own status and recovery controls                                                  |
+| `dimMain`          | `WorkbenchLayer`                     | The foreground panes dim when the connection notice becomes visible                                                       |
+| `workNotice`       | Workbench connection banner          | One notice above the pane area, including recovery actions for persistent failures                                        |
 | `grid`             | —                                    | Board-only overview grid helper; code renders from the layout tree                                                        |
 | `diffStats`        | —                                    | Diff stats are not yet implemented in code (decision 0038)                                                                |
 | `inbox`            | —                                    | Inbox pinning and row menu are not yet implemented (SIGO-278)                                                             |

@@ -5,7 +5,6 @@ import type {
   TerminalFailureScope,
 } from "./environment/connection-scope.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
-import { BrandLoadingMark } from "./ui/primitives/brand-loading-mark/BrandLoadingMark.tsx";
 import { Button } from "./ui/primitives/button/Button.tsx";
 import { Icon } from "./ui/primitives/icon/Icon.tsx";
 
@@ -35,8 +34,8 @@ interface BannerCopy {
 
 const COPY: Record<TerminalConnectionKind, BannerCopy> = {
   disconnected: {
-    title: "Connection lost, reconnecting",
-    retry: "Reconnect",
+    title: "Could not reconnect",
+    retry: "Retry",
     icon: "cloud-offline-outline",
     detail: (lastFrameAt) =>
       lastFrameAt === undefined
@@ -45,7 +44,7 @@ const COPY: Record<TerminalConnectionKind, BannerCopy> = {
   },
   failed: {
     title: "Could not open terminal",
-    retry: "Reconnect",
+    retry: "Retry",
     icon: "alert-circle-outline",
     detail: (lastFrameAt) =>
       lastFrameAt === undefined
@@ -70,8 +69,8 @@ function resolveScopedCopy(issue: TerminalBannerIssue): BannerCopy {
   }
   if (scope === "transport") {
     return {
-      title: "Connection lost, reconnecting",
-      retry: "Reconnect",
+      title: "Could not reconnect",
+      retry: "Retry",
       icon: "cloud-offline-outline",
       detail: (lastFrameAt) =>
         lastFrameAt === undefined
@@ -81,20 +80,20 @@ function resolveScopedCopy(issue: TerminalBannerIssue): BannerCopy {
   }
   if (scope === "local_core") {
     return {
-      title: coreUnreachable ? "Local core unreachable" : "Local core lost, reconnecting",
-      retry: "Reconnect",
+      title: coreUnreachable ? "Local core unreachable" : "Could not reconnect",
+      retry: "Retry",
       icon: "warning-outline",
       detail: (lastFrameAt) =>
         lastFrameAt === undefined
-          ? "Companion is reconnecting to the local core; no terminal frame received yet."
-          : `Companion is reconnecting to the local core; showing the last frame from ${lastFrameClock(lastFrameAt)}`,
+          ? "Waiting for the local core; no terminal frame received yet."
+          : `Waiting for the local core; showing the last frame from ${lastFrameClock(lastFrameAt)}`,
     };
   }
   const name = targetName ?? "This remote machine";
   if (identityMismatch) {
     return {
       title: "Remote machine identity changed",
-      retry: "Reconnect",
+      retry: "Retry",
       icon: "alert-circle-outline",
       detail: (lastFrameAt) =>
         lastFrameAt === undefined
@@ -104,7 +103,7 @@ function resolveScopedCopy(issue: TerminalBannerIssue): BannerCopy {
   }
   return {
     title: "Remote machine disconnected, reconnecting",
-    retry: "Reconnect",
+    retry: "Retry",
     icon: "cloud-offline-outline",
     detail: (lastFrameAt) =>
       lastFrameAt === undefined
@@ -123,7 +122,6 @@ export function TerminalConnectionBanner({
   issue,
   lastFrameAt,
   reconnecting = false,
-  animate = true,
   retryExhausted = false,
   onRetry,
   onSpaces,
@@ -133,7 +131,6 @@ export function TerminalConnectionBanner({
   lastFrameAt?: number | undefined;
   /** A connection attempt is in progress while the previous frame remains visible. */
   reconnecting?: boolean | undefined;
-  animate?: boolean;
   /** Terminal unavailability was already re-checked once: do not offer another retry to avoid futile actions. */
   retryExhausted?: boolean | undefined;
   onRetry: () => void;
@@ -150,27 +147,32 @@ export function TerminalConnectionBanner({
     : identityMismatch || (kind === "unavailable" && retryExhausted)
       ? undefined
       : { label: copy.retry, onPress: onRetry };
+  if (busy)
+    return (
+      <View
+        accessibilityRole="text"
+        accessibilityLiveRegion="polite"
+        accessibilityState={{ busy: true }}
+        testID="terminal-connection-banner"
+        className="mx-4 mb-2.5 mt-1.5 rounded-banner bg-surface-card px-banner-pad py-3"
+      >
+        <Text className="text-body font-semibold text-fg-muted">Reconnecting…</Text>
+      </View>
+    );
   return (
     <View
       accessibilityRole="alert"
-      accessibilityState={{ busy }}
       testID="terminal-connection-banner"
-      className="mx-4 mb-2.5 mt-1.5 flex-row items-center gap-3 rounded-banner bg-status-attention-dim px-banner-pad py-3"
+      className="mx-4 mb-2.5 mt-1.5 flex-row items-center gap-3 rounded-banner bg-fill-diff-removed px-banner-pad py-3"
     >
-      {busy ? (
-        <BrandLoadingMark size="inline" active={animate} />
-      ) : (
-        <Icon name={copy.icon} size={22} color={colors.statusAttention} />
-      )}
+      <Icon name={copy.icon} size={22} color={colors.danger} />
       <View className="flex-1">
-        <Text className="text-body font-semibold text-fg">
-          {busy ? "Reconnecting..." : copy.title}
-        </Text>
+        <Text className="text-body font-semibold text-fg">{copy.title}</Text>
         <Text testID="terminal-connection-detail" className="text-label text-fg-muted">
           {copy.detail(lastFrameAt)}
         </Text>
       </View>
-      {busy || action === undefined ? null : (
+      {action === undefined ? null : (
         <Button
           testID="terminal-connection-banner-button"
           size="regular"

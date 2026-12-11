@@ -31,6 +31,7 @@ export function SpaceDetail({
   loading,
   failed,
   banner,
+  retryConnection,
   machineIssue,
   active,
   onRetry,
@@ -44,6 +45,7 @@ export function SpaceDetail({
   failed: boolean;
   /** Environment-level connection or directory sync banner (transport lost, local core unreachable, directory stale). */
   banner?: ComputerConnectionBanner | undefined;
+  retryConnection?: (() => void) | undefined;
   /** Machine target failure for this Space's core (affects only this target, not local or other targets). */
   machineIssue?: SpaceMachineIssue | undefined;
   /** Spaces is visible and in the foreground; avoids intercepting Android back when covered by a terminal screen. */
@@ -104,10 +106,12 @@ export function SpaceDetail({
       {banner && (
         <Callout
           tone={banner.tone}
-          alert={banner.scope === "transport" || banner.scope === "local_core"}
+          alert={retryConnection !== undefined || banner.tone === "neutral"}
+          icon={banner.detail !== ""}
+          {...(retryConnection && { action: { label: "Retry", onPress: retryConnection } })}
           testID={`space-banner-${banner.scope}`}
         >
-          {`${banner.title}. ${banner.detail}`}
+          {banner.detail ? `${banner.title}. ${banner.detail}` : banner.title}
         </Callout>
       )}
       {machineIssue && (

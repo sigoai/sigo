@@ -220,6 +220,13 @@ export class LocalVtAttention {
     mount?.resize(target.cols, target.rows);
   }
 
+  /** Keep the displayed frame while a replacement mount gets fresh output and ownership. */
+  beginRecovery(): void {
+    this.#ports.viewer.painted = false;
+    this.#recovering = true;
+    this.#ports.setRecoveryGated?.(true);
+  }
+
   /** Stream detached: clear takeover state. */
   reset(): void {
     this.#takingId = undefined;

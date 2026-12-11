@@ -40,7 +40,7 @@ export function SpaceList({
   failed,
   failedCoreIds,
   banner,
-  reconnecting = false,
+  retryConnection,
   notice,
   onRetry,
   approvals,
@@ -56,8 +56,7 @@ export function SpaceList({
   failedCoreIds: ReadonlySet<string>;
   /** Environment-level four-scope connection and directory freshness banner (transport lost, local core unreachable, directory stale). */
   banner?: ComputerConnectionBanner | undefined;
-  /** Computer directory refresh failed: keep the previous list while reconnecting. */
-  reconnecting?: boolean;
+  retryConnection?: (() => void) | undefined;
   /** Brief notice shown when an open Space was closed on another device (reviewer N1). */
   notice?: string | undefined;
   onRetry: () => void;
@@ -83,21 +82,16 @@ export function SpaceList({
           {notice}
         </Callout>
       )}
-      {banner ? (
+      {banner && (
         <Callout
           tone={banner.tone}
-          alert={banner.scope === "transport" || banner.scope === "local_core"}
+          alert={retryConnection !== undefined || banner.tone === "neutral"}
+          icon={banner.detail !== ""}
+          {...(retryConnection && { action: { label: "Retry", onPress: retryConnection } })}
           testID={`computer-banner-${banner.scope}`}
         >
-          {`${banner.title}. ${banner.detail}`}
+          {banner.detail ? `${banner.title}. ${banner.detail}` : banner.title}
         </Callout>
-      ) : (
-        reconnecting && (
-          <Callout tone="neutral" testID="computer-reconnecting">
-            Connection to computer lost, reconnecting. Spaces and terminals will update
-            automatically once restored.
-          </Callout>
-        )
       )}
       {failed && banner?.scope !== "transport" && banner?.scope !== "local_core" && (
         <Callout tone="neutral" action={{ label: "Retry", onPress: onRetry }} testID="layout-retry">

@@ -38,10 +38,8 @@
 }
 
 /* Core lost (ScratchTerminal board): outer sheet stays opaque over the grid while only its interior dims and ignores input. */
-.scratch-sheet[data-core="lost"] .scratch-sheet-content,
-.workbench-shell[data-core="lost"] .scratch-sheet-content {
-  opacity: 0.45;
-  filter: saturate(0);
+.scratch-sheet[data-core="lost"] .scratch-sheet-content {
+  opacity: 0.75;
   pointer-events: none;
   user-select: none;
 }

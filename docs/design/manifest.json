@@ -2353,7 +2353,7 @@
         },
         {
           "what": "Computer disconnected appears only on Web: the picture is dimmed and desaturated (40%), does not accept pointer input, and the bottom reads '<computer name> disconnected N minutes · this is the picture from before the disconnect, agents keep running' with a 'Retry'; a single terminal page applies the same",
-          "reason": "Desktop only connects to the local core; disconnection uses the DeskStateCoreLost banner; when the board has platform=desktop the disconnected card stays online and the sidebar shows no disconnected computer",
+          "reason": "Machine target status belongs to its pane. Computer connection status belongs to the foreground workbench.",
           "ticket": "SIGO-110"
         },
         {
@@ -2382,38 +2382,47 @@
     },
     {
       "board": "DeskStateCoreLost",
-      "state": {},
+      "state": {
+        "platform": "desktop",
+        "phase": "connected|grace|reconnecting|warning"
+      },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/desktop/desktop-core-lost.tsx#DesktopCoreLost"
       },
-      "fixture": "e2e:tooling/tests/desktop-core-lost.spec.ts#desktop local core disconnect: banner overlays dimmed last frame with reconnect countdown and clears on recovery @desktop",
+      "fixture": "e2e:tooling/tests/desktop-core-lost.spec.ts#desktop local core disconnect moves from grace to reconnecting to Retry and clears on recovery @desktop",
       "status": "implemented",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "The banner sits over the top of the pane area; the tab bar and panes below are dimmed and desaturated (45%) and do not accept pointer input; sidebar is not dimmed (the board sidebar is 50% and reads 'Reconnecting')",
-          "reason": "Keeps the account and settings entries",
-          "ticket": "SIGO-108"
-        },
+          "state": {
+            "phase": "warning"
+          },
+          "what": "A transport or pane-stream failure uses the short recovery card.",
+          "reason": "Socket selection and core connection logs only apply when the local core fails.",
+          "ticket": "SIGO-679"
+        }
+      ]
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "state": {
+        "platform": "web",
+        "phase": "connected|grace|reconnecting|warning"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/connection-banners.tsx#WorkbenchConnectionBanner"
+      },
+      "fixture": "manual:verify-web",
+      "status": "implemented",
+      "exceptions": [
         {
-          "what": "The countdown occupies its own line: 'Retried N times, next in N seconds'; before the first retry it writes 'Reconnecting in N seconds'; while re-reading it writes 'Reconnecting…'",
-          "reason": "Exponential backoff 1 → 2 → 4 → 8 → 16 → 30 seconds, capped, so the user knows when it will try again",
-          "ticket": "SIGO-108"
-        },
-        {
-          "what": "When the source is a local scan and the socket file is gone, it writes 'herdr-core not found locally' and the start command, without writing the socket path",
-          "reason": "In this case core stopped normally; offers the next step the user can take",
-          "ticket": "SIGO-108"
-        },
-        {
-          "what": "'View connection log' opens an in-app dialog listing connected, failed-to-connect and core-switch records since this launch",
-          "reason": "In memory only, not persisted to disk",
-          "ticket": "SIGO-108"
-        },
-        {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
-          "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
-          "ticket": "SIGO-309"
+          "state": {
+            "phase": "warning"
+          },
+          "what": "The local browser shows socket selection and diagnostics for a local core failure.",
+          "reason": "A local browser can resolve its core directly. A browser connected via Relay uses the short recovery card shown here.",
+          "ticket": "SIGO-679"
         }
       ]
     },
@@ -3034,20 +3043,15 @@
     },
     {
       "board": "IOSStateReconnect",
-      "state": {},
+      "state": {
+        "phase": "connected|grace|reconnecting|warning"
+      },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/terminal-connection-banner.tsx#TerminalConnectionBanner"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {},
-          "what": "During an active retry the banner shows the small Sigo loading mark, and the last frame stays legible until fresh output arrives",
-          "reason": "Decision 0112 distinguishes the active connection attempt from the actionable disconnected state drawn on this board."
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSStateLostControl",
