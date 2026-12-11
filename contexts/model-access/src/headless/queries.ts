@@ -11,11 +11,13 @@ import {
   deleteModelCredential,
   detectCliAgents,
   getModelAccessOverview,
+  startCodingPlanSignIn,
   updateModelSlots,
   upsertModelCredential,
   type ModelAccessApiTransport,
 } from "../client.ts";
 import type {
+  CliSubscriptionKind,
   ModelAccessOverviewResponse,
   UpdateModelSlotsRequest,
   UpsertModelCredentialRequest,
@@ -51,6 +53,8 @@ export interface ModelAccessMutations {
   readonly deleteCredential: Mutation<typeof deleteModelCredential, string>;
   readonly updateSlots: Mutation<typeof updateModelSlots, UpdateModelSlotsRequest>;
   readonly clearQuota: Mutation<typeof clearQuotaWindow, string>;
+  /** Open the terminal that signs in to a coding plan; readiness follows on the Bot stream when it exits. */
+  readonly signIn: Mutation<typeof startCodingPlanSignIn, CliSubscriptionKind>;
 }
 
 export function useModelAccessMutations(
@@ -104,12 +108,19 @@ export function useModelAccessMutations(
     onSuccess: invalidate,
   });
 
+  const signIn = useMutation({
+    ...policy,
+    mutationFn: (codingPlan: CliSubscriptionKind) =>
+      startCodingPlanSignIn(transport, { codingPlan }),
+  });
+
   return {
     detectClis,
     upsertCredential,
     deleteCredential,
     updateSlots,
     clearQuota,
+    signIn,
   };
 }
 

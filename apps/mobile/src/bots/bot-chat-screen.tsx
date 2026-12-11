@@ -303,6 +303,7 @@ export function BotChatScreen({
       botId={bot.id}
       computerLabel={bot.runtime === "cloud" ? "the cloud computer" : "this computer"}
       modelReadiness={state.modelReadiness}
+      onOpenTerminal={handleOpenTerminalFromHome}
     />
   );
   const cardsById = new Map<string, BotDecisionCardView>(
@@ -423,6 +424,11 @@ export function BotChatScreen({
   function handleSelectTaskFromHome(task: { readonly id: string }) {
     if (!tablet) homeSheet.cancel();
     scrollToTask(task.id);
+  }
+
+  function handleOpenTerminalFromHome(reference: TerminalReference, title?: string) {
+    if (!tablet) homeSheet.cancel();
+    onOpenTerminal(reference, title);
   }
 
   function handleOpenProofFromHome(proof: BotDeliveryProof) {

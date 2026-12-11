@@ -6,6 +6,7 @@ import {
   deleteModelCredentialRequestSchema,
   modelAccessOverviewRequestSchema,
   reportQuotaRequestSchema,
+  startCodingPlanSignInRequestSchema,
   updateModelSlotsRequestSchema,
   upsertModelCredentialRequestSchema,
 } from "@sigo/model-access/contract";
@@ -13,6 +14,7 @@ import { ModelAccessError } from "@sigo/model-access/server";
 
 import type { ApiOptions, ApiRoute } from "./api-context.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
+import { SignInCoreUnavailable } from "./coding-plan-sign-in.ts";
 import { reject, send } from "./http-io.ts";
 
 function sendModelError(response: ServerResponse, error: unknown): void {
@@ -107,5 +109,18 @@ export const MODEL_ACCESS_ROUTES: Readonly<Record<string, ApiRoute>> = {
     if (!parsed.success) return reject(res, 400, "invalid_request");
     const result = await options.modelAccess.clearQuotaWindow(parsed.data.subscriptionKey);
     return send(res, 200, result);
+  }),
+
+  // The terminal outlives the request: herdr-core owns it once started, so a dropped request does not cancel it.
+  [MODEL_ACCESS_API_PATHS.signIn]: modelRoute(async (_req, res, options, body) => {
+    const parsed = startCodingPlanSignInRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    try {
+      const started = await options.codingPlanSignIn.open(parsed.data.codingPlan);
+      return send(res, 200, started);
+    } catch (error: unknown) {
+      if (error instanceof SignInCoreUnavailable) return reject(res, 503, "core_unavailable");
+      throw error;
+    }
   }),
 };

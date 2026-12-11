@@ -30,6 +30,7 @@ import {
   useModelAccessMutations,
   useModelAccessOverview,
 } from "./model-access-api.ts";
+import { useCodingPlanSignIn } from "./use-coding-plan-sign-in.ts";
 import { useDiscoveryRefreshOnMount } from "./use-discovery-refresh.ts";
 
 type BotModelType = "plan" | CredentialMode;
@@ -79,7 +80,7 @@ function ReadinessNote({ readiness }: { readiness: ModelReadiness | BotModelRead
 }
 
 const SMALL_ACTION =
-  "inline-flex h-6.5 flex-none cursor-pointer items-center rounded-capsule border-0 bg-surface-popover px-3 text-label font-medium text-fg no-underline shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus";
+  "inline-flex h-6.5 flex-none cursor-pointer items-center rounded-capsule border-0 bg-surface-popover px-3 text-label font-medium text-fg no-underline shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled";
 
 function RadioMark({ on }: { on: boolean }) {
   return (
@@ -124,12 +125,17 @@ function CodingPlanRow({
   first,
   disabled,
   onSelect,
+  onSignIn,
+  signingIn,
 }: {
   plan: CodingPlanReadiness;
   selected: boolean;
   first: boolean;
   disabled: boolean;
   onSelect: () => void;
+  onSignIn: () => void;
+  /** A sign-in terminal is being opened; a second click would open another. */
+  signingIn: boolean;
 }) {
   const fix = plan.readiness.fix;
   const action = readinessAction(fix);
@@ -163,15 +169,7 @@ function CodingPlanRow({
         </a>
       )}
       {fix?.kind === "sign_in" && action && (
-        <button
-          type="button"
-          className={SMALL_ACTION}
-          onClick={() => {
-            // Transitional until in-app sign-in opens a terminal running this command (removed by SIGO-639).
-            void navigator.clipboard?.writeText(fix.command).catch(() => undefined);
-            toast(`Run ${fix.command} in a terminal to sign in.`);
-          }}
-        >
+        <button type="button" className={SMALL_ACTION} disabled={signingIn} onClick={onSignIn}>
           {action}
         </button>
       )}
@@ -274,6 +272,8 @@ export function BotModelSettingsSection({
   const [chosenType, setChosenType] = useState<BotModelType | undefined>(undefined);
   const [form, setForm] = useState<{ readonly replaceId?: string } | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const signIn = useCodingPlanSignIn(environmentId);
 
   useDiscoveryRefreshOnMount(environmentId);
 
@@ -399,6 +399,8 @@ export function BotModelSettingsSection({
                 selected={brain?.mode === "subscription_cli" && brain.cliKind === plan.codingPlan}
                 disabled={updateSlots.isPending}
                 onSelect={() => selectCodingPlan(plan.codingPlan)}
+                onSignIn={() => signIn.start(plan.codingPlan)}
+                signingIn={signIn.pending}
               />
             ))}
           </div>

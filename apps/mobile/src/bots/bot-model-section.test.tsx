@@ -33,6 +33,12 @@ vi.mock("../environment-api.ts", () => ({
     async postJson(path: string, body: Record<string, unknown>) {
       requests.push({ path, body });
       if (path === "/api/models/overview") return overview;
+      if (path === "/api/models/sign-in") {
+        return {
+          terminal: { coreId: "core_1", address: "t-sign-in" },
+          command: "claude auth login",
+        };
+      }
       if (path === "/api/models/cli/detect") {
         return { detectedClis: [], recommendedCodingCli: "claude-code" };
       }
@@ -52,6 +58,8 @@ function textOf(node: { props: { children?: unknown } }): string {
 }
 
 describe("mobile Bot settings, Bot model section (decision 0119)", () => {
+  const onOpenTerminal = vi.fn();
+
   it("shows each coding plan's readiness, refreshes discovery on open, and saves a plan that is not ready", async () => {
     overview = {
       environmentId: "env_local",
@@ -101,6 +109,7 @@ describe("mobile Bot settings, Bot model section (decision 0119)", () => {
             environmentId: "env_local",
             botId: "bot_1",
             computerLabel: "this computer",
+            onOpenTerminal,
           }),
         ),
       );
@@ -131,5 +140,20 @@ describe("mobile Bot settings, Bot model section (decision 0119)", () => {
       botId: "bot_1",
       brain: { mode: "subscription_cli", cliKind: "codex", provider: "codex-app-server" },
     });
+    // Sign in opens the terminal on the Bot's computer that runs the agent's own login command.
+    const signIn = root.container.queryAll(
+      (node) => node.type === "Button" && textOf(node) === "Sign in",
+    )[0];
+    await act(async () => signIn?.props.onPress());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(requests.find((request) => request.path === "/api/models/sign-in")?.body).toEqual({
+      codingPlan: "claude-code",
+    });
+    expect(onOpenTerminal).toHaveBeenCalledWith(
+      { environmentId: "env_local", coreId: "core_1", address: "t-sign-in" },
+      "Sign in to Claude Code",
+    );
   });
 });

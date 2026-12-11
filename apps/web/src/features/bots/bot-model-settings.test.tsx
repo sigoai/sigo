@@ -21,6 +21,8 @@ function render(ui: ReactElement) {
 
 const updateSlots = vi.fn();
 const detect = vi.fn();
+const signInMutate = vi.fn();
+const openTerminal = vi.fn();
 let overview: ModelAccessOverviewResponse;
 
 vi.mock("./model-access-api.ts", () => ({
@@ -32,7 +34,12 @@ vi.mock("./model-access-api.ts", () => ({
     deleteCredential: { mutate: vi.fn(), isPending: false },
     updateSlots: { mutate: updateSlots, isPending: false },
     clearQuota: { mutate: vi.fn(), isPending: false },
+    signIn: { mutate: signInMutate, isPending: false },
   }),
+}));
+
+vi.mock("../inbox/use-inbox-navigation.ts", () => ({
+  useOpenWorkbenchTerminal: () => openTerminal,
 }));
 
 vi.mock("./use-discovery-refresh.ts", () => ({
@@ -75,6 +82,8 @@ function overviewWith(partial: Partial<ModelAccessOverviewResponse>): ModelAcces
 beforeEach(() => {
   updateSlots.mockReset();
   detect.mockReset();
+  signInMutate.mockReset();
+  openTerminal.mockReset();
 });
 
 describe("Bot settings, Bot model section (decision 0119)", () => {
@@ -234,5 +243,34 @@ describe("Bot settings, Bot model section (decision 0119)", () => {
     expect(screen.getByText("Key rejected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
     expect(screen.getByLabelText("API key", { selector: "input" })).toBeTruthy();
+  });
+  test("Sign in opens the terminal on the Bot's computer that runs the agent's login command", () => {
+    overview = overviewWith({});
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    const plans = screen.getByRole("radiogroup", { name: "Coding plan" });
+    fireEvent.click(within(plans).getByRole("button", { name: "Sign in" }));
+
+    expect(signInMutate).toHaveBeenCalledTimes(1);
+    const [codingPlan, handlers] = signInMutate.mock.calls[0] as [
+      string,
+      { onSuccess: (response: unknown) => void },
+    ];
+    expect(codingPlan).toBe("claude-code");
+    handlers.onSuccess({
+      terminal: { coreId: "core_1", address: "t-sign-in" },
+      command: "claude auth login",
+    });
+    expect(openTerminal).toHaveBeenCalledWith({
+      environmentId: "env_local",
+      coreId: "core_1",
+      address: "t-sign-in",
+    });
   });
 });

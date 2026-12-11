@@ -100,7 +100,13 @@ export interface ModelAccessService {
    * Run host runtime discovery again and store its coding plans, so Bot settings, the Create menu,
    * and the Chat bridge read one result (ADR-0057). Undefined when the login shell fails.
    */
-  refreshHostRuntimes(): Promise<readonly HostRuntime[] | undefined>;
+  refreshHostRuntimes(options?: {
+    /**
+     * Only a probe that starts after this call: wait out one already running, which may have read the agent before
+     * the change the caller knows about (a sign-in terminal that just exited).
+     */
+    readonly fresh?: boolean;
+  }): Promise<readonly HostRuntime[] | undefined>;
 
   detectCliAgents(): Promise<{
     readonly detectedClis: readonly DetectedCliAgent[];
@@ -223,7 +229,8 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
     quota,
     hostedCircuit,
 
-    async refreshHostRuntimes() {
+    async refreshHostRuntimes(refresh) {
+      if (refresh?.fresh && probing) await probing.catch(() => undefined);
       return (await probe())?.runtimes;
     },
 
