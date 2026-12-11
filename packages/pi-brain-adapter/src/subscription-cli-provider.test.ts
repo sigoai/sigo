@@ -3,7 +3,12 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createBotToolPackRegistry, defineBotTool, defineBotToolPack } from "@sigo/bot-tooling";
+import {
+  createBotToolPackRegistry,
+  defineBotTool,
+  defineBotToolPack,
+  type BrainStreamEvent,
+} from "@sigo/bot-tooling";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -437,10 +442,26 @@ const rpc = async (id, method, params = {}) => {
 
 const init = await rpc(1, "initialize");
 const listed = await rpc(2, "tools/list");
+console.log(JSON.stringify({
+  type: "stream_event",
+  event: { type: "message_start", message: { id: "bridge-message" } },
+}));
+console.log(JSON.stringify({
+  type: "stream_event",
+  event: {
+    type: "content_block_start",
+    index: 0,
+    content_block: { type: "tool_use", id: "bridge-tool", name: "mcp__sigo__sigo_echo_bridge" },
+  },
+}));
 const allowedCall = await rpc(3, "tools/call", {
   name: "sigo_echo_bridge",
   arguments: { note: "hello-mcp" },
 });
+console.log(JSON.stringify({
+  type: "user",
+  message: { content: [{ type: "tool_result", tool_use_id: "bridge-tool" }] },
+}));
 const deniedCall = await rpc(4, "tools/call", {
   name: "Bash",
   arguments: { command: "rm -rf /" },
@@ -491,10 +512,15 @@ console.log(JSON.stringify({
       toolPacks: packs,
     });
 
+    const activity: BrainStreamEvent[] = [];
+    let unsubscribe: (() => Promise<void>) | undefined;
     try {
       await adapter.ensureBotSession("bot_mcp_bridge", {
         model: { provider: "claude-agent-sdk", modelId: "claude-sonnet-4-5" },
         toolPackNames: ["test-bridge"],
+      });
+      unsubscribe = await adapter.subscribeBotStream?.("bot_mcp_bridge", (event) => {
+        if (event.kind === "tool") activity.push(event);
       });
       const handle = await adapter.submitEvent({
         botId: "bot_mcp_bridge",
@@ -511,7 +537,12 @@ console.log(JSON.stringify({
       expect(answerText).toContain("call=BRIDGE_OK:hello-mcp");
       expect(answerText).toContain("denied=-32601");
       expect(invokedInputs).toEqual(["hello-mcp"]);
+      expect(activity).toMatchObject([
+        { kind: "tool", callId: "bridge-tool", name: "sigo_echo_bridge", status: "running" },
+        { kind: "tool", callId: "bridge-tool", name: "sigo_echo_bridge", status: "done" },
+      ]);
     } finally {
+      await unsubscribe?.();
       await adapter.close();
     }
   });

@@ -52,6 +52,13 @@ export interface CliQuotaExhaustedEvent {
   readonly resetsAt?: number | undefined;
 }
 
+/** A tool performed inside a coding plan CLI. Pi only observes its progress. */
+export interface CliToolActivity {
+  readonly callId: string;
+  readonly name: string;
+  readonly status: "running" | "done";
+}
+
 export interface CreateSubscriptionCliProviderOptions {
   readonly adapter: SubscriptionCliAdapterKind;
   readonly subprocess: CliSubprocessPort;
@@ -65,6 +72,7 @@ export interface CreateSubscriptionCliProviderOptions {
   readonly executeBridgeTool?: CliMcpToolExecutor | undefined;
   readonly mcpBridgeSocketPath?: string | undefined;
   readonly onQuotaExhausted?: ((event: CliQuotaExhaustedEvent) => void) | undefined;
+  readonly onToolActivity?: ((botId: string, event: CliToolActivity) => void) | undefined;
 }
 
 export interface SubscriptionCliProviderController {
@@ -295,6 +303,7 @@ export function createSubscriptionCliProvider(
       let textIndex: number | undefined;
       let accumulatedText = "";
       let sawToolCall = false;
+      const activeTools = new Map<string, string>();
 
       try {
         for await (const evt of options.subprocess.invoke({
@@ -339,6 +348,22 @@ export function createSubscriptionCliProvider(
               delta: evt.delta,
               partial,
             });
+            continue;
+          }
+
+          // Claude owns the MCP tool call. Surface its activity without asking Pi to execute it.
+          if (evt.kind === "tool_started") {
+            const name = evt.name.replace(/^mcp__sigo__/, "");
+            activeTools.set(evt.id, name);
+            options.onToolActivity?.(scope.botId, { callId: evt.id, name, status: "running" });
+            continue;
+          }
+          if (evt.kind === "tool_finished") {
+            const name = activeTools.get(evt.id);
+            if (name !== undefined) {
+              activeTools.delete(evt.id);
+              options.onToolActivity?.(scope.botId, { callId: evt.id, name, status: "done" });
+            }
             continue;
           }
 
@@ -483,6 +508,10 @@ export function createSubscriptionCliProvider(
         };
         eventStream.push({ type: "error", reason, error: errorMessage });
         eventStream.end(errorMessage);
+      } finally {
+        for (const [callId, name] of activeTools) {
+          options.onToolActivity?.(scope.botId, { callId, name, status: "done" });
+        }
       }
     })();
 

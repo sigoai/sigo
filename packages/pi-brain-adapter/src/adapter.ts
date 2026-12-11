@@ -820,7 +820,11 @@ export async function createPiBrainAdapter(
         }
       });
 
+      const stopCliToolActivity = registryBinding.subscribeCliToolActivity(botId, (tool) => {
+        listener({ kind: "tool", botId, ...tool });
+      });
       return async () => {
+        stopCliToolActivity();
         await watch.stop();
       };
     },
