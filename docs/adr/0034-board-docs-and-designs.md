@@ -4,6 +4,8 @@ status: accepted
 
 # Workspaces Hold Documents and Designs, Bots Read and Suggest
 
+> [ADR-0060](./0060-yjs-collaborative-rich-text-in-room-objects.md) replaces the asynchronous revision-and-merge model for Documents with live Yjs co-editing; revisions become settled snapshots.
+
 > [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) revises the Workspace billing and write-access rules, including for Documents and Designs.
 
 Date: 2026-12-06. Decided by the owner. This ADR extends [ADR-0033](./0033-personal-accounts-and-boards.md): the Workspace stays the only shared container, and its contents grow from Tasks to Tasks, Documents, and Designs.
