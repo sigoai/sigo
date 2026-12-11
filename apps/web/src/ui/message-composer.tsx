@@ -1,6 +1,7 @@
 import { ArrowUp, Mic, Plus } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { cn } from "./lib/utils.ts";
 
 type MessageComposerProps = {
@@ -15,6 +16,8 @@ type MessageComposerProps = {
   onSend: (text: string) => void;
   /** Shows the leading "+" button (add attachment) only when provided. */
   onAttach?: () => void;
+  /** Menu items for the leading "+" button, in place of a direct attachment action. */
+  actions?: ReactNode;
   /** Shows the microphone button (hold to speak) only when provided. */
   onVoice?: () => void;
   disabled?: boolean;
@@ -37,12 +40,14 @@ function MessageComposer({
   onValueChange,
   onSend,
   onAttach,
+  actions,
   onVoice,
   disabled = false,
   sendDisabled = false,
   className,
 }: MessageComposerProps) {
   const [internalDraft, setInternalDraft] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
   const isControlled = value !== undefined;
   const draft = isControlled ? value : internalDraft;
   function updateDraft(next: string) {
@@ -70,7 +75,27 @@ function MessageComposer({
         className,
       )}
     >
-      {onAttach && (
+      {actions ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label="Message actions"
+            disabled={disabled}
+            className={ROUND_BUTTON}
+          >
+            <Plus aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            side="top"
+            align="start"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              input.current?.focus();
+            }}
+          >
+            {actions}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : onAttach ? (
         <button
           type="button"
           aria-label="Add attachment"
@@ -80,10 +105,11 @@ function MessageComposer({
         >
           <Plus aria-hidden="true" />
         </button>
-      )}
+      ) : null}
       <label className="flex min-w-0 flex-1 self-center">
         <span className="sr-only">{label}</span>
         <textarea
+          ref={input}
           rows={1}
           value={draft}
           disabled={disabled}

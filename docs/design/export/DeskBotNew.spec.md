@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:82b86e940fc4d09f`
+- Source hash: `sha256:0e6079af1b98ec3b`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -125,7 +125,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “Nova has no model yet”
         - “No coding plan is ready on MacBook Pro. Sign in to one, or add an API key, and Nova can answer.”
         - button type=“button” “Open model settings”
-    - button aria-label=“Add attachment” type=“button”
+    - button aria-label=“Message actions” type=“button”
       - svg
     - label
       - “Message Nova”
@@ -159,7 +159,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Nova has no model yet”
 - “No coding plan is ready on MacBook Pro. Sign in to one, or add an API key, and Nova can answer.”
 - “Open model settings”
-- “Add attachment”
+- “Message actions”
 - “Message Nova”
 - “Hold to talk”
 - “Send”

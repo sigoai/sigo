@@ -10,7 +10,12 @@ import {
   type BotTerminalRef,
 } from "@sigo/bots/contract";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
-import { applySlashSkillSelection, slashSuggestionsForDraft } from "@sigo/skills/headless";
+import {
+  applySlashSkillSelection,
+  filterSlashSkills,
+  parseSlashSkillInvocation,
+  slashSuggestionsForDraft,
+} from "@sigo/skills/headless";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRightLeft,
@@ -35,6 +40,8 @@ import {
   BotDecisionCard,
   Button,
   cn,
+  DropdownMenuItem,
+  DropdownMenuLabel,
   MessageComposer,
   Skeleton,
   toast,
@@ -65,6 +72,9 @@ import {
 import { isModelNotReadyRefusal, useBotAvoidWake, useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
+
+const BOT_SESSION_CARD =
+  "ring-hairline m-2 ml-3 flex min-h-0 min-w-0 max-w-none flex-1 flex-col overflow-hidden rounded-panel bg-surface-card p-0 shadow-rest ring-line-hair";
 
 function DelegatedAnswerEntryRow({
   entry,
@@ -461,6 +471,7 @@ export function BotChatView({
     canReadLive,
   );
   const slashSuggestions = slashSuggestionsForDraft(composerDraft, skills);
+  const enabledSkills = filterSlashSkills(skills, "");
 
   const { bot, items, documents, tasks, decisionCards, proofs, activeTurn, deleted } = view;
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
@@ -490,7 +501,10 @@ export function BotChatView({
     return (
       <main
         aria-label="Loading Bot session"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-surface-ground p-8"
+        className={cn(
+          BOT_SESSION_CARD,
+          "col-span-full row-span-full items-center justify-center gap-3 p-8",
+        )}
       >
         <Skeleton className="h-8 w-48 rounded-capsule" />
         <Skeleton className="h-4 w-72" />
@@ -503,7 +517,10 @@ export function BotChatView({
       <main
         data-slot="bot-not-found"
         aria-label="Bot unavailable"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-surface-ground p-8 text-center"
+        className={cn(
+          BOT_SESSION_CARD,
+          "col-span-full row-span-full items-center justify-center gap-3 p-8 text-center",
+        )}
       >
         <h1 className="m-0 text-title font-semibold text-fg">Bot is no longer available</h1>
         <p className="m-0 text-body text-fg-muted">
@@ -809,10 +826,7 @@ export function BotChatView({
 
   return (
     <div data-slot="bot-chat-shell" className="flex min-h-0 min-w-0 flex-1 bg-surface-ground">
-      <main
-        aria-label={`${bot.name} session`}
-        className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-ground"
-      >
+      <main aria-label={`${bot.name} session`} className={BOT_SESSION_CARD}>
         {/* Top floating header: collapsed sidebar leading control + centered Bot capsule + Home toggle */}
         <header
           data-slot="bot-chat-header"
@@ -1146,6 +1160,32 @@ export function BotChatView({
               />
               <MessageComposer
                 label={`Message ${bot.name}`}
+                actions={
+                  <>
+                    <DropdownMenuLabel>Skills</DropdownMenuLabel>
+                    {enabledSkills.length === 0 && (
+                      <DropdownMenuItem disabled>No skills enabled</DropdownMenuItem>
+                    )}
+                    {enabledSkills.map((skill) => (
+                      <DropdownMenuItem
+                        key={skill.id}
+                        onSelect={() => {
+                          const invocation = parseSlashSkillInvocation(composerDraft);
+                          setComposerDraft(
+                            invocation
+                              ? applySlashSkillSelection(skill.slug, composerDraft)
+                              : `/${skill.slug} ${composerDraft.trimStart()}`,
+                          );
+                        }}
+                      >
+                        <span className="font-mono">/{skill.slug}</span>
+                        {skill.tainted && (
+                          <span className="text-caption text-status-attention">Untrusted</span>
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                  </>
+                }
                 disabled={!canReadLive}
                 sendDisabled={modelNotReady && !replyingToCard}
                 value={composerDraft}

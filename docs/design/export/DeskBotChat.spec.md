@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:fa137cee7bde11e7`
+- Source hash: `sha256:d4b987510c746fb0`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -151,7 +151,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{fix.actions}}` as `a`
         - button type=“button” “{{a.label}}”
   - if `{{hasInput}}`
-    - button aria-label=“Add attachment” type=“button”
+    - button aria-label=“Message actions” type=“button”
       - svg
     - label
       - “Message Iris”
@@ -271,7 +271,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “View plan”
 - “Move back to local”
 - “Copy command”
-- “Add attachment”
+- “Message actions”
 - “Message Iris”
 - “Assign work, ask a follow-up, or say a settings change”
 - “Hold to talk”

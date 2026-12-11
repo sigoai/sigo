@@ -68,6 +68,15 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       await page.locator('[data-slot="bot-header-capsule"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
       await expect(homePanel).toBeVisible();
+      const session = page.getByRole("main", { name: "Nova session" });
+      const marginInRem = await session.evaluate((element) => {
+        const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+        return getComputedStyle(element)
+          .margin.split(" ")
+          .map((margin) => Number.parseFloat(margin) / rootFontSize);
+      });
+      expect(marginInRem).toEqual([0.5, 0.5, 0.5, 0.75]);
+      await expect(session.locator('[data-slot="bot-home-panel"]')).toHaveCount(0);
       await homePanel.getByRole("tab", { name: "Materials" }).click();
 
       const officialRow = homePanel.locator(
@@ -105,7 +114,14 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       await forkedOption.click();
       await expect(composer).toHaveValue("/issue-to-pr-custom ");
 
-      await composer.fill("/issue-to-pr-custom Fix billing webhook");
+      await composer.fill("Fix billing webhook");
+      const actions = page.getByRole("button", { name: "Message actions" });
+      await actions.press("Enter");
+      const skillsMenu = page.getByRole("menu", { name: "Message actions" });
+      await expect(skillsMenu).toBeVisible();
+      await skillsMenu.getByRole("menuitem", { name: "/issue-to-pr-custom", exact: true }).click();
+      await expect(composer).toHaveValue("/issue-to-pr-custom Fix billing webhook");
+      await expect(composer).toBeFocused();
       await composer.press("Enter");
       await expect(page.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
         "applied /issue-to-pr-custom",
