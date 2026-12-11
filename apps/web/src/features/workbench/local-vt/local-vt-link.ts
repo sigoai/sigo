@@ -109,6 +109,7 @@ export async function observeLocalVt(
     model: () => stream.model,
     setError: ports.setError,
     paused: () => ports.inputPaused?.() ?? false,
+    reconnecting: () => stream.reconnecting,
     local: !ports.remote,
   });
   stream.connect(attention, input);

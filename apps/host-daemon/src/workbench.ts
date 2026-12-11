@@ -72,6 +72,7 @@ import {
   CHAT_BRIDGE_LABEL,
   CODEX_CHAT_LABEL,
   diffInbox,
+  type InboxCursor,
   FINISHED_TERMINAL_SCREEN_PATH,
   finishedTerminalScreenSchema,
   SCRATCH_REMOVE_PATH,
@@ -96,6 +97,7 @@ import { z } from "zod";
 
 import type { AgentLimitsReader } from "./agent-limits.ts";
 import { handleEnvironmentStream } from "./environment-stream.ts";
+import { InboxReplay } from "./inbox-replay.ts";
 import type { LayoutSubscription, LayoutWatchHub } from "./layout-watch.ts";
 import {
   authorizeFilePaneTarget,
@@ -1710,6 +1712,7 @@ function removeScratch(
 
 /** Close an Inbox stream if its backlog exceeds this byte limit; clients restart from a fresh snapshot on reconnect. */
 const MAX_INBOX_BACKLOG_BYTES = 1024 * 1024;
+const inboxReplays = new WeakMap<object, InboxReplay>();
 
 /**
  * Inbox stream (NDJSON): emits the current snapshot first, then deltas as the projection changes. Ends when
@@ -1723,9 +1726,13 @@ export function streamInbox(
   },
   access: Pick<WorkbenchAccess, "active" | "watch">,
   closed?: AbortSignal,
+  resume?: { cursor?: InboxCursor | undefined },
 ): Response {
   const first = agents.current();
   if (!first) return reject(503, "core_unavailable");
+  const replay = resume ? (inboxReplays.get(agents) ?? new InboxReplay()) : undefined;
+  if (replay) inboxReplays.set(agents, replay);
+  const checkpoint = replay?.find(resume?.cursor);
   const controller = new AbortController();
   const { signal } = controller;
   let open = true;
@@ -1742,16 +1749,28 @@ export function streamInbox(
           sink.enqueue(ndjson(event));
           if (backlog(sink) > MAX_INBOX_BACKLOG_BYTES) controller.abort();
         }
-        write({ kind: "snapshot", inbox: previous });
+        function writeChange(
+          before: typeof previous | undefined,
+          next: typeof previous,
+          reconnect = false,
+        ) {
+          const cursor = replay?.checkpoint(next);
+          if (!before) {
+            write({ kind: "snapshot", inbox: next, ...(cursor && { cursor }) });
+            return;
+          }
+          const changes = diffInbox(before, next);
+          if (reconnect && cursor && !changes.length) write({ kind: "resumed", cursor });
+          for (const [index, change] of changes.entries())
+            write(index === changes.length - 1 && cursor ? { ...change, cursor } : change);
+        }
+        writeChange(checkpoint, previous, true);
         const unsubscribe = agents.subscribe(() => {
           if (signal.aborted) return;
           if (!access.active()) return controller.abort();
           const projected = agents.current();
           if (!projected) return controller.abort();
-          for (const event of diffInbox(previous, projected.inbox)) {
-            write(event);
-            if (signal.aborted) return;
-          }
+          writeChange(previous, projected.inbox);
           previous = projected.inbox;
         });
         const unwatch = access.watch(controller);

@@ -125,6 +125,7 @@ const RESET: TerminalStreamEvent = { kind: "data", data: new Uint8Array([0x1b, 0
 interface Lease {
   grid: TerminalGrid;
   /** Grids this lease put on the PTY recently (attach and resizes), to tell core's echoes from foreign sizes. */
+  readonly expected?: CoreObservationRoute;
   readonly sent: { grid: TerminalGrid; at: number }[];
   cell?: readonly [number, number];
   released: boolean;
@@ -263,12 +264,14 @@ export class TerminalStreams {
     reference: TerminalReference,
     grid: TerminalGrid,
     signal: AbortSignal,
+    expected?: CoreObservationRoute,
   ): Promise<TerminalStreamLease> {
     const stream = this.#stream(reference);
     let settle!: () => void;
     const closed = new Promise<void>((resolve) => (settle = resolve));
     const lease: Lease = {
       grid,
+      ...(expected && { expected }),
       sent: [{ grid, at: performance.now() }],
       released: false,
       settle,
@@ -288,6 +291,7 @@ export class TerminalStreams {
     const channel = this.#open(stream, { mode: "active", owner: lease, history: undefined });
     try {
       await this.#attached(channel);
+      if (expected && !sameRoute(channel.route, expected)) throw new TerminalUnavailable();
     } catch (error) {
       release();
       throw error;
@@ -667,7 +671,8 @@ export class TerminalStreams {
         break;
       }
     }
-    if (!channel?.send) return false;
+    if (!channel?.send || (lease.expected && !sameRoute(channel.route, lease.expected)))
+      return false;
     if (command.kind === "facts") lease.cell = command.cell;
     if (!channel.send(command)) return false;
     if (command.kind === "resize") {

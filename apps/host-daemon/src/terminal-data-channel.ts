@@ -23,6 +23,7 @@ import { TerminalUnavailable, type TerminalControl } from "@sigo/terminals/serve
 import { MountImages, openImageLanding, type OpenImageLanding } from "./terminal-data-images.ts";
 import { OutputBudget } from "./terminal-output-budget.ts";
 import { TerminalOutputScheduler } from "./terminal-output-scheduler.ts";
+import { TerminalReplay } from "./terminal-replay.ts";
 import type { WorkbenchAccess } from "./workbench.ts";
 
 // Terminal data channel (SIGO-284, ADR-0028): one channel carries multiple terminals, forwarding raw bytes
@@ -98,6 +99,7 @@ interface Mount {
   /** Cell size in device pixels last declared by the client (revision 2 `cell`); reported to core whenever this mount holds a lease (SIGO-353). */
   cell?: { width: number; height: number };
   images?: MountImages;
+  replay?: ReturnType<TerminalReplay["open"]>;
   /** Resolves once the control projection is ready (first control event) or the mount ends; early takes wait for it (review B8). */
   watching: Promise<void>;
   settleWatching: () => void;
@@ -106,6 +108,7 @@ interface Mount {
 export class TerminalDataChannels {
   readonly #options: TerminalDataChannelOptions;
   readonly #channels = new Set<DataChannel>();
+  readonly #replay = new TerminalReplay();
 
   constructor(options: TerminalDataChannelOptions) {
     this.#options = options;
@@ -124,7 +127,7 @@ export class TerminalDataChannels {
 
   /** Open a channel (caller has already called `authorize`): sends `hello` first, then mounts, takes, and writes input per received records. */
   open(access: WorkbenchAccess, transport: RecordTransport): OpenChannel {
-    const channel = new DataChannel(this.#options, access, transport, () =>
+    const channel = new DataChannel(this.#options, this.#replay, access, transport, () =>
       this.#channels.delete(channel),
     );
     this.#channels.add(channel);
@@ -136,12 +139,14 @@ export class TerminalDataChannels {
   closeAll(reason: ChannelEndReason): void {
     // Each channel removes itself from the Set on end; deleting the current entry during Set iteration is safe.
     for (const channel of this.#channels) channel.end(reason);
+    this.#replay.closeAll();
   }
 }
 
 class DataChannel implements OpenChannel {
   readonly #options: TerminalDataChannelOptions;
   readonly #access: WorkbenchAccess;
+  readonly #replay: TerminalReplay;
   readonly #transport: RecordTransport;
   readonly #lifetime = new AbortController();
   readonly #mounts = new Map<number, Mount>();
@@ -160,12 +165,14 @@ class DataChannel implements OpenChannel {
 
   constructor(
     options: TerminalDataChannelOptions,
+    replay: TerminalReplay,
     access: WorkbenchAccess,
     transport: RecordTransport,
     release: () => void,
   ) {
     this.#options = options;
     this.#access = access;
+    this.#replay = replay;
     this.#transport = transport;
     this.#release = release;
     this.#outputScheduler = new TerminalOutputScheduler({
@@ -233,6 +240,7 @@ class DataChannel implements OpenChannel {
     this.#cleanup?.();
     for (const mount of this.#mounts.values()) {
       mount.images?.dispose();
+      mount.replay?.release(reason === undefined || reason === "backlog");
       mount.controller.abort();
     }
     this.#mounts.clear();
@@ -267,8 +275,7 @@ class DataChannel implements OpenChannel {
   }
 
   async #handle(record: MountRecord): Promise<void> {
-    if (record.kind === "mount")
-      return this.#mount(record.mountId, record.reference, record.visible, record.screenOnly);
+    if (record.kind === "mount") return this.#mount(record);
     const mount = this.#mounts.get(record.mountId);
     if (!mount) {
       // A late cell size changes nothing and needs no answer.
@@ -284,6 +291,7 @@ class DataChannel implements OpenChannel {
         this.#mounts.delete(mount.id);
         this.#outputScheduler.dropMount(mount.id);
         mount.images?.dispose();
+        mount.replay?.release(false);
         mount.controller.abort();
         this.#send({ kind: "unmounted", mountId: mount.id, reason: "unmounted" });
         return;
@@ -291,7 +299,12 @@ class DataChannel implements OpenChannel {
         this.#setVisible(mount, record.visible);
         return;
       case "take":
-        return this.#take(mount, record.takeId, { cols: record.cols, rows: record.rows });
+        return this.#take(
+          mount,
+          record.takeId,
+          { cols: record.cols, rows: record.rows },
+          record.resume,
+        );
       case "input":
         this.#input(mount, record);
         return;
@@ -508,7 +521,13 @@ class DataChannel implements OpenChannel {
     return mount.images;
   }
 
-  #mount(id: number, reference: TerminalReference, visible: boolean, screenOnly = false) {
+  #mount({
+    mountId: id,
+    reference,
+    visible,
+    screenOnly = false,
+    resume,
+  }: Extract<UpstreamRecord, { kind: "mount" }>) {
     if (this.#mounts.has(id)) return this.end("protocol_error");
     if (this.#mounts.size >= MAX_MOUNTS) {
       this.#send({ kind: "unmounted", mountId: id, reason: "limit" });
@@ -524,6 +543,14 @@ class DataChannel implements OpenChannel {
       epoch: 0,
       ...pendingWatch(),
     };
+    if (resume)
+      mount.replay = this.#replay.open(
+        this.#options.terminalControl,
+        reference,
+        this.#access.controlScopeId,
+        historyFor(mount),
+        resume.cursor,
+      );
     this.#mounts.set(id, mount);
     this.#outputScheduler.registerMount(
       id,
@@ -543,26 +570,40 @@ class DataChannel implements OpenChannel {
     // Replay depth follows the client engine tier: `recent` for visible mounts, `background` for background mounts (review B1);
     // herdr-core empirically retains ~2630 lines, so `recent` covers everything.
     // All mounts of a terminal (on any channel) share its single core stream (ADR-0049 decision 8).
-    const events = terminalControl.observe(
-      mount.reference,
-      signal,
-      (route) => {
-        const previous = mount.route;
-        mount.route = route;
-        // Instance changed under the same address (e.g. `keep` restart): cancel uncommitted image pastes so paths are not written to the new instance (ADR-0027).
-        if (previous && (previous.pid !== route.pid || previous.createdMs !== route.createdMs))
-          mount.images?.supersede();
-      },
-      mount.screenOnly
-        ? {}
-        : { history: TERMINAL_HISTORY_LINES[mount.visible ? "recent" : "background"] },
-    );
+    const history = historyFor(mount);
+    const onRoute = (route: CoreObservationRoute) => {
+      const previous = mount.route;
+      mount.route = route;
+      if (previous && (previous.pid !== route.pid || previous.createdMs !== route.createdMs))
+        mount.images?.supersede();
+    };
+    const replay = mount.replay;
+    const events =
+      replay?.events ??
+      terminalControl.observe(
+        mount.reference,
+        signal,
+        onRoute,
+        history === undefined ? {} : { history },
+      );
     let reason: UnmountReason = "terminal_ended";
     let unwatch: (() => void) | undefined;
     try {
       let next = await events.next();
+      if (replay) {
+        const route = replay.route();
+        if (route) onRoute(route);
+      }
       if (!next.done && !signal.aborted) {
         this.#send({ kind: "mounted", mountId: mount.id });
+        if (replay)
+          this.#send({
+            kind: "resume_started",
+            mountId: mount.id,
+            id: replay.id,
+            offset: replay.offset,
+            snapshot: replay.snapshot,
+          });
         // Confirm mount succeeded on the first event before attaching the control projection: its snapshot immediately follows `mounted`.
         unwatch = terminalControl.watch(
           mount.reference,
@@ -603,6 +644,7 @@ class DataChannel implements OpenChannel {
       void events.return(undefined).catch(() => undefined);
     }
     if (signal.aborted || this.#mounts.get(mount.id) !== mount) return;
+    replay?.release(false);
     this.#outputScheduler.flushMount(mount.id);
     this.#outputScheduler.dropMount(mount.id);
     this.#mounts.delete(mount.id);
@@ -661,7 +703,7 @@ class DataChannel implements OpenChannel {
    * background mount only presizes (SIGO-299). Replies with `takeId` and the new epoch on success, or with
    * the outcome and current state on conflict or core unavailability. Never retries automatically.
    */
-  async #take(mount: Mount, takeId: number, grid: { cols: number; rows: number }) {
+  async #take(mount: Mount, takeId: number, grid: { cols: number; rows: number }, resume?: true) {
     // Immediate take right after mount (client presizes once layout is ready): wait for control projection so the
     // receipt is not dropped before `control` arrives. If the mount failed earlier, `unmounted` was already sent.
     if (!mount.last) {
@@ -674,6 +716,12 @@ class DataChannel implements OpenChannel {
     };
     const { streamId, generation } = mount;
     if (!streamId || !generation || !this.#access.mayControl()) return reply("unavailable");
+    const expected = resume ? mount.replay?.route() : undefined;
+    if (
+      resume &&
+      (!expected || !mount.visible || !mount.replay?.allowsInput() || mount.last.owner === "other")
+    )
+      return reply("conflict");
     // Take on a background mount is a presize (SIGO-299): updates PTY dimensions with a suspended lease without
     // acquiring attention; an attention-acquiring take reports visible first.
     if (!mount.visible) {
@@ -696,6 +744,7 @@ class DataChannel implements OpenChannel {
       { streamId, generation: mount.generation ?? generation },
       grid,
       this.#access.holder(),
+      expected,
     );
     if (typeof result === "string") return reply(result);
     if (result.generation !== mount.generation) return reply("conflict");
@@ -703,6 +752,12 @@ class DataChannel implements OpenChannel {
     this.#facts(mount);
     reply("taken");
   }
+}
+
+function historyFor(mount: Mount) {
+  return mount.screenOnly
+    ? undefined
+    : TERMINAL_HISTORY_LINES[mount.visible ? "recent" : "background"];
 }
 
 function pendingWatch(): Pick<Mount, "watching" | "settleWatching"> {

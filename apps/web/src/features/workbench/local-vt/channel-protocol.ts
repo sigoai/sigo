@@ -204,6 +204,12 @@ export const fromChannelSchema = z.discriminatedUnion("t", [
    */
   z.strictObject({ t: z.literal("retake"), mountId }),
   /** Input could not be sent (take rejected, rejected again after resend, unwritable). */
+  z.strictObject({ t: z.literal("recovering"), mountId }),
+  z.strictObject({
+    t: z.literal("reconnectInput"),
+    mountId,
+    reason: z.enum(["capacity", "expired", "changed"]),
+  }),
   z.strictObject({ t: z.literal("unsent"), mountId, bytes: z.number().int().min(0) }),
   /** Input sent but receipt lost (in flight at unmount, or Host daemon reported lost receipt): outcome unknown, do not replay (SIGO-260). */
   z.strictObject({ t: z.literal("unknown"), mountId, bytes: z.number().int().min(0) }),

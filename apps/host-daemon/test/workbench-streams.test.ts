@@ -1,4 +1,4 @@
-import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
+import { inboxEventSchema, type InboxEntry, type TerminalInbox } from "@sigo/terminals/contract";
 import { expect, test, vi } from "vitest";
 
 import { streamInbox } from "../src/workbench.ts";
@@ -152,4 +152,40 @@ test("请求方中止（渲染进程放弃 fetch，没走 cancel）：Inbox 流�
   request.abort();
   expect(agents.listeners.size).toBe(0);
   await expect(reader.read()).resolves.toEqual({ done: true, value: undefined });
+});
+
+test("Inbox resumes with changes since its checkpoint and falls back when the sequence is unknown", async () => {
+  const agents = fakeInbox();
+  const access = workbenchWindow().access;
+  const first = streamInbox(agents.source, access, undefined, {})
+    .body?.pipeThrough(new TextDecoderStream())
+    .getReader();
+  if (!first) throw new Error("Missing Inbox stream");
+  const start = inboxEventSchema.parse((await readLines(first, 1))[0]);
+  expect(start).toMatchObject({ kind: "snapshot", cursor: { seq: 1 } });
+  if (!start.cursor) throw new Error("Missing Inbox cursor");
+  await first.cancel();
+  agents.publish({ entries: [{ ...bulkyEntry("t1"), title: "Current request" }], fallback: null });
+
+  const resumed = streamInbox(agents.source, access, undefined, { cursor: start.cursor })
+    .body?.pipeThrough(new TextDecoderStream())
+    .getReader();
+  if (!resumed) throw new Error("Missing resumed Inbox stream");
+  expect(await readLines(resumed, 1)).toEqual([
+    expect.objectContaining({
+      kind: "entry",
+      entry: expect.objectContaining({ title: "Current request" }),
+      cursor: { id: start.cursor.id, seq: 2 },
+    }),
+  ]);
+  await resumed.cancel();
+
+  const fallback = streamInbox(agents.source, access, undefined, {
+    cursor: { ...start.cursor, seq: 999 },
+  })
+    .body?.pipeThrough(new TextDecoderStream())
+    .getReader();
+  if (!fallback) throw new Error("Missing fallback Inbox stream");
+  expect(await readLines(fallback, 1)).toEqual([expect.objectContaining({ kind: "snapshot" })]);
+  await fallback.cancel();
 });

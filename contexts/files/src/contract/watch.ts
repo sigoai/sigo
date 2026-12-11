@@ -1,6 +1,12 @@
 import { z } from "zod";
 
 import { validateRelativePath } from "./paths.ts";
+import {
+  filesWatchResumeSchema,
+  filesWatchStartedSchema,
+  type FilesWatchResume,
+  type FilesWatchStarted,
+} from "./resume.ts";
 
 // Watch operation wire schemas and helpers for the Files channel (ADR-0038, SIGO-423).
 
@@ -82,12 +88,14 @@ export type FilesWatchRequest = {
   readonly id: number;
   readonly op: "watch";
   readonly root: string;
+  readonly resume?: FilesWatchResume | undefined;
 };
 
 export type FilesWatchOkResponse = {
   readonly id: number;
   readonly op: "watch.ok";
   readonly root: string;
+  readonly resume?: FilesWatchStarted | undefined;
 };
 
 export type FilesWatchEventResponse = FilesWatchEvent & {
@@ -102,12 +110,14 @@ export const filesWatchRequestSchema: z.ZodType<FilesWatchRequest> = z.strictObj
   id: requestIdSchema,
   op: z.literal("watch"),
   root: rootHandleSchema,
+  resume: filesWatchResumeSchema.optional(),
 });
 
 export const filesWatchOkResponseSchema: z.ZodType<FilesWatchOkResponse> = z.strictObject({
   id: requestIdSchema,
   op: z.literal("watch.ok"),
   root: rootHandleSchema,
+  resume: filesWatchStartedSchema.optional(),
 });
 
 export const filesWatchEventResponseSchema: z.ZodType<FilesWatchEventResponse> = z.strictObject({

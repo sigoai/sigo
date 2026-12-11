@@ -64,12 +64,22 @@ class Reader {
     this.#offset += 4;
     return value;
   }
-  time(): number {
+  #f64(): number {
     this.#need(8);
     const value = this.#view.getFloat64(this.#offset, true);
     this.#offset += 8;
+    return value;
+  }
+  time(): number {
+    const value = this.#f64();
     if (!Number.isFinite(value) || value <= 0) outOfRange("write time");
     return value;
+  }
+  cursor(): { id: string; offset: number } {
+    const id = this.str();
+    const offset = this.#f64();
+    if (!id || !Number.isSafeInteger(offset) || offset < 0) outOfRange("resume cursor");
+    return { id, offset };
   }
   id(name: string, min = 1): number {
     const value = this.u32();
@@ -138,7 +148,8 @@ function readUpstream(code: number, reader: Reader): UpstreamRecord {
   if (code === 0x09) return { kind: "budget", bytesPerSecond: reader.u32() };
   const mountId = reader.id("mountId");
   switch (code) {
-    case 0x01: {
+    case 0x01:
+    case 0x0e: {
       const flags = reader.u8();
       if (flags > 3) outOfRange("mount flags");
       const reference = terminalReferenceSchema.safeParse({
@@ -153,15 +164,23 @@ function readUpstream(code: number, reader: Reader): UpstreamRecord {
         visible: (flags & 1) === 1,
         reference: reference.data,
         ...((flags & 2) === 2 && { screenOnly: true }),
+        ...(code === 0x0e && { resume: reader.flag("cursor") ? { cursor: reader.cursor() } : {} }),
       };
     }
     case 0x02:
       return { kind: "unmount", mountId };
     case 0x03:
       return { kind: "visibility", mountId, visible: reader.flag("visible") };
-    case 0x04: {
+    case 0x04:
+    case 0x0f: {
       const takeId = reader.id("takeId");
-      return { kind: "take", mountId, takeId, ...reader.grid() };
+      return {
+        kind: "take",
+        mountId,
+        takeId,
+        ...reader.grid(),
+        ...(code === 0x0f && { resume: true }),
+      };
     }
     case 0x05: {
       const epoch = reader.id("epoch");
@@ -254,6 +273,13 @@ function readDownstream(code: number, reader: Reader): DownstreamRecord {
   if (code === 0x48) return { kind: "end", reason: reader.code(CHANNEL_END_REASONS, "end reason") };
   const mountId = reader.id("mountId");
   switch (code) {
+    case 0x4c:
+      return {
+        kind: "resume_started",
+        mountId,
+        ...reader.cursor(),
+        snapshot: reader.flag("snapshot"),
+      };
     case 0x42:
       return { kind: "mounted", mountId };
     case 0x43:
@@ -326,7 +352,7 @@ function readControl(mountId: number, reader: Reader): ControlRecord {
 }
 
 const DOWNSTREAM_CODES: ReadonlySet<number> = new Set([
-  0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b,
+  0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c,
 ]);
 
 /** Decode the body of a single upstream record (type + fields, without length prefix). */

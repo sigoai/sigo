@@ -24,6 +24,7 @@ import {
   type FilesPathIndex,
   type FilesReader,
   type FilesWatcher,
+  FilesReplayStreams,
   type FileTargetLocation,
   type ManagedFilesRoot,
   type RemoteFilesPoller,
@@ -226,6 +227,7 @@ export class FilesChannels {
   readonly #options: FilesChannelsOptions;
   readonly #reader: FilesReader;
   readonly #watcher: FilesWatcher;
+  readonly #replay = new FilesReplayStreams();
   readonly #changesTracker: FilesChangesTracker;
   readonly #remotePoller: RemoteFilesPoller;
   readonly #pathIndex: FilesPathIndex;
@@ -367,6 +369,7 @@ export class FilesChannels {
     let cleanup: (() => void) | undefined;
     const session = createFilesChannelSession({
       reader: this.#reader,
+      replay: { streams: this.#replay, scope: access.controlScopeId },
       watcher: this.#watcher,
       changesTracker: this.#changesTracker,
       remotePoller: this.#remotePoller,
@@ -401,6 +404,7 @@ export class FilesChannels {
       session.end(reason);
     }
     this.#agentWriteTracker.dispose();
+    this.#replay.closeAll();
     this.#remotePoller.closeAll();
     this.#changesTracker.closeAll();
     this.#pathIndex.dispose();

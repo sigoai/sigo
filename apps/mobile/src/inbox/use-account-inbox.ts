@@ -1,5 +1,6 @@
 import { AccountInboxStore, type AccountComputer } from "@sigo/environment/client";
 import { useAccountInbox as useInbox } from "@sigo/environment/headless";
+import { InboxResume } from "@sigo/terminals/client";
 import { useEffect, useState } from "react";
 
 import { refusalMessages } from "../account/computer-screen.tsx";
@@ -39,16 +40,20 @@ export function useAccountInbox(
   computers: readonly AccountComputer[] | undefined,
   active: boolean,
 ) {
-  const [feed] = useState(
-    () =>
-      new AccountInboxStore(
-        (environmentId, signal) =>
-          subscribeInbox(relayConnectionFor(service, environmentId), signal),
-        refusalOf,
-        undefined,
-        createMobileInboxSnapshotCache(service.origin),
-      ),
-  );
+  const [feed] = useState(() => {
+    const resumes = new WeakMap<ReturnType<typeof relayConnectionFor>, InboxResume>();
+    return new AccountInboxStore(
+      (environmentId, signal) => {
+        const connection = relayConnectionFor(service, environmentId);
+        const resume = resumes.get(connection) ?? new InboxResume();
+        resumes.set(connection, resume);
+        return subscribeInbox(connection, signal, resume);
+      },
+      refusalOf,
+      undefined,
+      createMobileInboxSnapshotCache(service.origin),
+    );
+  });
   useEffect(() => {
     if (!active) return;
     feed.resume();
