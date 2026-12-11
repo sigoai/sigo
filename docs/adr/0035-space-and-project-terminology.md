@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0056
 ---
 
 # Space Is the Shared Container, Project Is the Local Workbench
