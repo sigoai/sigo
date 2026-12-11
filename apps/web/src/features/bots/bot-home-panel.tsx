@@ -205,7 +205,7 @@ export function BotHomePanel({
   const isPaused = bot.status === "paused" || isQuotaExhausted;
   const envLabel = bot.runtime === "cloud" ? "cloud environment" : "this computer";
   const statusLine = isQuotaExhausted
-    ? "Paused · cloud time used up"
+    ? "Paused · cloud time used up today"
     : offlineInfo
       ? offlineInfo.queuedCount > 0
         ? `${offlineInfo.computerName} offline · ${offlineInfo.queuedCount} ${offlineInfo.queuedCount === 1 ? "event" : "events"} queued`
@@ -348,7 +348,7 @@ export function BotHomePanel({
         </span>
         {showWarning80 && (
           <span data-slot="bot-home-quota-notice" className="text-label text-fg-subtle">
-            {remainingPct}% cloud time left this month
+            {remainingPct}% cloud time left today
           </span>
         )}
 

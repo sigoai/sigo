@@ -76,31 +76,29 @@ export const cloudEnvironments: Table<
   (table) => [index("cloud_environments_account_id_idx").on(table.accountId)],
 );
 
-/** Account-scoped cloud runtime plan and monthly allowance (Decision 0054). */
+/** Account-scoped cloud runtime plan and daily allowance (ADR-0046, Decision 0054). */
 export const cloudAccountPlans: Table<
   "cloud_account_plans",
   {
     accountId: IsPrimaryKey<NotNull<Text<"account_id">>>;
     plan: NotNull<Text<"plan">>;
-    monthlyLimitSeconds: NotNull<Int<"monthly_limit_seconds">>;
-    trialEndsAt: Timestamp<"trial_ends_at">;
+    dailyLimitSeconds: NotNull<Int<"daily_limit_seconds">>;
     updatedAt: NotNull<Timestamp<"updated_at">>;
   }
 > = sqliteTable("cloud_account_plans", {
   accountId: text("account_id").primaryKey(),
   plan: text("plan").notNull(),
-  monthlyLimitSeconds: integer("monthly_limit_seconds").notNull(),
-  trialEndsAt: timestamp("trial_ends_at"),
+  dailyLimitSeconds: integer("daily_limit_seconds").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
 
-/** Monthly aggregated active container runtime bucket per account (`YYYY-MM`). */
+/** Daily aggregated active container runtime bucket per account (`YYYY-MM-DD` UTC). */
 export const cloudRuntimeBuckets: Table<
   "cloud_runtime_buckets",
   {
     id: IsPrimaryKey<NotNull<Text<"id">>>;
     accountId: NotNull<Text<"account_id">>;
-    month: NotNull<Text<"month">>;
+    day: NotNull<Text<"day">>;
     plan: NotNull<Text<"plan">>;
     limitSeconds: NotNull<Int<"limit_seconds">>;
     usedSeconds: NotNull<Int<"used_seconds">>;
@@ -113,7 +111,7 @@ export const cloudRuntimeBuckets: Table<
   {
     id: text("id").primaryKey(),
     accountId: text("account_id").notNull(),
-    month: text("month").notNull(),
+    day: text("day").notNull(),
     plan: text("plan").notNull(),
     limitSeconds: integer("limit_seconds").notNull(),
     usedSeconds: integer("used_seconds").notNull(),
@@ -121,9 +119,7 @@ export const cloudRuntimeBuckets: Table<
     exhaustedAt: timestamp("exhausted_at"),
     updatedAt: timestamp("updated_at").notNull(),
   },
-  (table) => [
-    uniqueIndex("cloud_runtime_buckets_account_month_idx").on(table.accountId, table.month),
-  ],
+  (table) => [uniqueIndex("cloud_runtime_buckets_account_day_idx").on(table.accountId, table.day)],
 );
 
 /** Idempotent container runtime settlement ledger keyed by `settlement_id`. */
@@ -133,7 +129,7 @@ export const cloudRuntimeLedger: Table<
     settlementId: IsPrimaryKey<NotNull<Text<"settlement_id">>>;
     accountId: NotNull<Text<"account_id">>;
     environmentId: NotNull<Text<"environment_id">>;
-    month: NotNull<Text<"month">>;
+    day: NotNull<Text<"day">>;
     seconds: NotNull<Int<"seconds">>;
     recordedAt: NotNull<Timestamp<"recorded_at">>;
   }
@@ -143,12 +139,12 @@ export const cloudRuntimeLedger: Table<
     settlementId: text("settlement_id").primaryKey(),
     accountId: text("account_id").notNull(),
     environmentId: text("environment_id").notNull(),
-    month: text("month").notNull(),
+    day: text("day").notNull(),
     seconds: integer("seconds").notNull(),
     recordedAt: timestamp("recorded_at").notNull(),
   },
   (table) => [
-    index("cloud_runtime_ledger_account_month_idx").on(table.accountId, table.month),
+    index("cloud_runtime_ledger_account_day_idx").on(table.accountId, table.day),
     index("cloud_runtime_ledger_environment_idx").on(table.environmentId, table.recordedAt),
   ],
 );

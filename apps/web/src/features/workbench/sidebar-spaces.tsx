@@ -354,7 +354,7 @@ export function ComputerSpaces({
         <p className="m-0 px-2 text-body-sm text-fg-subtle">
           {computer.isCloud
             ? computer.quotaExhausted
-              ? "Paused; cloud hours used up."
+              ? "Paused; today's cloud time used up."
               : computer.cloudState === "waking"
                 ? "Waking up…"
                 : "Hibernated; wakes automatically when needed."

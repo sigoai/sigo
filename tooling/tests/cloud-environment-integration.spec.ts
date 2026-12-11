@@ -218,6 +218,12 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
         archivePageSize: 2,
       });
 
+      // Upgrade account to Pro before provisioning cloud-1 (Free accounts cannot provision cloud computers per ADR-0046).
+      await updateCloudPlan(
+        { ...cloudOptions, adminSecret: TEST_CLOUD_ADMIN_SECRET },
+        { plan: "pro" },
+      );
+
       // Provision cloud-1 in CloudEnvironmentDO (starts in Hibernated state).
       const provisioned = await createCloudEnvironment(cloudOptions, {
         environmentId: cloudComp.environmentId,
@@ -271,10 +277,10 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
       // Sync E2E snapshot key (as a trusted device does while online).
       const snapKey = await getBotSnapshotKey(cloudComp.botTransport);
 
-      // Exhaust 100% monthly cloud quota while cloud-1 remains Hibernated!
+      // Exhaust 100% daily cloud quota while cloud-1 remains Hibernated!
       await updateCloudPlan(
         { ...cloudOptions, adminSecret: TEST_CLOUD_ADMIN_SECRET },
-        { plan: "trial", monthlyLimitSeconds: 60 },
+        { plan: "pro", dailyLimitSeconds: 60 },
       );
       const exhaustRes = await service.fetch(
         `/v1/cloud/environments/${cloudComp.environmentId}/heartbeat`,
@@ -396,10 +402,10 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
       expect(envStatusAfterReads.containerInstanceId).toBeNull();
 
       // ---- Part 2: E2E Encrypted Local -> Cloud Migration + Atomic Webhook Repointing ----
-      // Upgrade plan so Cloud is active for receiving migrated Bot & webhooks.
+      // Restore Pro daily quota so Cloud is active for receiving migrated Bot & webhooks.
       await updateCloudPlan(
         { ...cloudOptions, adminSecret: TEST_CLOUD_ADMIN_SECRET },
-        { plan: "pro", monthlyLimitSeconds: 720_000 },
+        { plan: "pro", dailyLimitSeconds: 3600 },
       );
 
       const localBotCreated = await createBot(localComp.botTransport, {

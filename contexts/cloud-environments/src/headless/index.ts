@@ -7,22 +7,7 @@ import {
 
 export { CLOUD_ENVIRONMENTS_NAMESPACE, CLOUD_ENVIRONMENTS_TABLE_PREFIX };
 
-const MONTHS_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-/** Formats cloud runtime seconds as human-readable hours (e.g. `"0.8 hours"`, `"162 hours"`). */
+/** Formats cloud runtime seconds as human-readable hours (e.g. `"0.8 hours"`, `"4 hours"`). */
 export function formatCloudHours(seconds: number): string {
   const safe = Math.max(0, seconds);
   const hours = safe / 3600;
@@ -34,7 +19,7 @@ export function formatCloudHours(seconds: number): string {
   return `${tenths.toFixed(1)} hours`;
 }
 
-/** Formats remaining cloud runtime seconds (e.g. `"4 h 12 min left"`, `"45 min left"`). */
+/** Formats remaining cloud runtime seconds (e.g. `"4 h 12 min left"`, `"48 min left"`). */
 export function formatRemainingQuota(remainingSeconds: number): string {
   const safe = Math.max(0, Math.floor(remainingSeconds));
   const totalMinutes = Math.floor(safe / 60);
@@ -49,12 +34,13 @@ export function formatRemainingQuota(remainingSeconds: number): string {
   return `${hours} h ${minutes} min left`;
 }
 
-/** Formats an ISO reset timestamp as `"Jan 1"`. */
-export function formatQuotaResetDate(isoDate: string): string {
+/** Formats a daily ISO reset timestamp in local wall-clock time (e.g. `"8:00"` or `"0:00"`). */
+export function formatQuotaResetTime(isoDate: string): string {
   const parsed = new Date(isoDate);
-  if (Number.isNaN(parsed.getTime())) return "next month";
-  const month = MONTHS_SHORT[parsed.getUTCMonth()] ?? "Jan";
-  return `${month} ${parsed.getUTCDate()}`;
+  if (Number.isNaN(parsed.getTime())) return "tomorrow";
+  const hours = parsed.getHours();
+  const minutes = String(parsed.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
 }
 
 /** Returns integer remaining percentage (0..100) for the 80% Bot home status notice. */
@@ -82,31 +68,30 @@ export interface NewBotRuntimeChoice {
 }
 
 /**
- * Computes default Bot creation runtime choice per Design Decision 0054:
+ * Computes default Bot creation runtime choice per ADR-0046 and Design Decision 0054:
  * - Online local computer exists -> default to local.
- * - All local computers offline & cloud quota available -> default to cloud with remaining trial/plan quota.
- * - Cloud quota exhausted -> lock cloud option and offer "Upgrade to Pro".
+ * - All local computers offline & paid daily cloud quota available -> default to cloud.
+ * - Free plan or today's cloud time exhausted -> lock cloud option.
  */
 export function resolveNewBotRuntimeChoice(input: {
   readonly hasOnlineLocal: boolean;
   readonly cloudUsage?: CloudUsageSummary | undefined;
 }): NewBotRuntimeChoice {
   const usage = input.cloudUsage;
-  const cloudLocked = Boolean(usage?.exhausted);
+  const isFree = usage?.plan === "free";
+  const cloudLocked = Boolean(usage && (isFree || usage.exhausted));
   const defaultRuntime: "local" | "cloud" =
     !input.hasOnlineLocal && usage !== undefined && !cloudLocked ? "cloud" : "local";
 
   let cloudNote = "Created automatically on first pick";
   if (usage) {
-    if (cloudLocked) {
-      cloudNote =
-        usage.plan === "trial" || usage.trialEnded
-          ? "Free trial used up"
-          : "Monthly cloud hours used up";
-    } else if (usage.plan === "trial") {
-      cloudNote = `Free trial: ${formatRemainingQuota(usage.remainingSeconds)} · created automatically on first pick`;
+    if (isFree) {
+      cloudNote = "Not on Free";
+    } else if (cloudLocked) {
+      cloudNote = "Today's cloud time used up";
     } else {
-      cloudNote = `${formatRemainingQuota(usage.remainingSeconds)} this month · created automatically on first pick`;
+      const planLabel = usage.plan === "max" ? "Max" : "Pro";
+      cloudNote = `${planLabel} · ${formatRemainingQuota(usage.remainingSeconds)} today`;
     }
   }
 
@@ -114,18 +99,16 @@ export function resolveNewBotRuntimeChoice(input: {
 }
 
 /**
- * Local-only users never see unsolicited cloud upgrade prompts (Decision 0054):
- * sidebar plan badges appear only when signed into an account with a cloud plan or cloud environment.
+ * Local-only and Free users never see unsolicited cloud upgrade badges (ADR-0046, Decision 0054):
+ * sidebar plan badges appear only when signed into a paid Pro or Max plan.
  */
 export function shouldShowPlanBadge(input: {
   readonly signedIn: boolean;
   readonly cloudUsage?: CloudUsageSummary | undefined;
-}): "Pro" | "Trial" | undefined {
+}): "Pro" | "Max" | undefined {
   if (!input.signedIn || !input.cloudUsage) return undefined;
   if (input.cloudUsage.plan === "pro") return "Pro";
-  if (input.cloudUsage.plan === "trial" && input.cloudUsage.environments.length > 0) {
-    return "Trial";
-  }
+  if (input.cloudUsage.plan === "max") return "Max";
   return undefined;
 }
 

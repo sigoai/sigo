@@ -49,7 +49,7 @@ export class CloudRequestError extends Error {
   }
 }
 
-/** Fetches the signed-in account's monthly cloud usage summary and Cloud environments list. */
+/** Fetches the signed-in account's daily cloud usage summary and Cloud environments list. */
 export async function fetchCloudUsage(
   options: CloudClientOptions,
   signal?: AbortSignal,
@@ -117,7 +117,7 @@ export async function createCloudEnvironment(
   return cloudEnvironmentStatusSchema.parse(await response.json());
 }
 
-/** Requests wake-up for a Hibernated Cloud environment (returns 402 if monthly quota is exhausted). */
+/** Requests wake-up for a Hibernated Cloud environment (returns 402 if daily quota is exhausted). */
 export async function wakeCloudEnvironment(
   options: CloudClientOptions,
   environmentId: string,
@@ -244,8 +244,7 @@ export async function updateCloudPlan(
   options: CloudClientOptions & { readonly adminSecret?: string | undefined },
   input: {
     readonly plan: CloudPlanTier;
-    readonly monthlyLimitSeconds?: number | undefined;
-    readonly trialEndsAt?: number | null | undefined;
+    readonly dailyLimitSeconds?: number | undefined;
   },
 ): Promise<CloudUsageSummary> {
   const response = await resolveFetch(options.fetch)(

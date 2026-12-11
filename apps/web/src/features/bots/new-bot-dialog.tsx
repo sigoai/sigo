@@ -149,7 +149,11 @@ export function NewBotDialog({
     const trimmedName = name.trim();
     if (!trimmedName || submitting) return;
     if (runtime === "cloud" && runtimeChoice.cloudLocked) {
-      toast.error("Cloud hours used up. Upgrade to Pro or choose Local.");
+      toast.error(
+        cloudUsage.data?.plan === "free"
+          ? "Cloud computer is not included on Free. Upgrade to Pro or choose Local."
+          : "Today's cloud computer time is used up. Upgrade your plan or choose Local.",
+      );
       return;
     }
     const hasImports = Boolean(imports.soul || imports.memory || imports.agents);
@@ -372,9 +376,9 @@ export function NewBotDialog({
                 className="flex items-center justify-between gap-2 rounded-card bg-fill-regular px-3.5 py-2 text-label text-fg-muted"
               >
                 <span>
-                  {cloudUsage.data?.plan === "trial" || cloudUsage.data?.trialEnded
-                    ? "Cloud trial hours used up."
-                    : "Monthly cloud hours used up."}
+                  {cloudUsage.data?.plan === "free"
+                    ? "Cloud computer is not included on Free."
+                    : "Today's cloud computer time is used up."}
                 </span>
                 <Link
                   {...settingsLink("plan")}
@@ -382,7 +386,7 @@ export function NewBotDialog({
                   data-slot="new-bot-upgrade-link"
                   className="font-semibold text-accent! no-underline hover:underline"
                 >
-                  Upgrade to Pro
+                  {cloudUsage.data?.plan === "pro" ? "Upgrade to Max" : "Upgrade to Pro"}
                 </Link>
               </div>
             )}

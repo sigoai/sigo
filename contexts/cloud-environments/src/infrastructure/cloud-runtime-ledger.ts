@@ -26,33 +26,35 @@ import {
 
 export type CloudEnvironmentsDatabase = DrizzleD1Database<Record<string, unknown>>;
 
-export function currentMonthKey(nowMs: number = Date.now()): string {
+export function currentDayKey(nowMs: number = Date.now()): string {
   const date = new Date(nowMs);
   const year = date.getUTCFullYear();
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-export function nextMonthResetIso(nowMs: number = Date.now()): string {
+export function nextDayResetIso(nowMs: number = Date.now()): string {
   const date = new Date(nowMs);
-  const next = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1, 0, 0, 0, 0));
+  const next = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1, 0, 0, 0, 0),
+  );
   return next.toISOString();
 }
 
-function bucketId(accountId: string, month: string): string {
-  return `${accountId}:${month}`;
+function bucketId(accountId: string, day: string): string {
+  return `${accountId}:${day}`;
 }
 
 export interface AccountPlanRecord {
   accountId: string;
   plan: CloudPlanTier;
-  monthlyLimitSeconds: number;
-  trialEndsAt: number | null;
+  dailyLimitSeconds: number;
 }
 
 /**
- * Ensures an account has a plan record. New accounts default to the `trial` tier with the
- * standard monthly trial runtime allowance unless explicitly configured.
+ * Ensures an account has a plan record. New accounts default to the `free` tier (0s/day cloud
+ * computer time per ADR-0046) unless explicitly configured.
  */
 export async function getOrInitAccountPlan(
   db: CloudEnvironmentsDatabase,
@@ -68,26 +70,23 @@ export async function getOrInitAccountPlan(
     return {
       accountId: existing.accountId,
       plan: cloudPlanTierSchema.parse(existing.plan),
-      monthlyLimitSeconds: existing.monthlyLimitSeconds,
-      trialEndsAt: existing.trialEndsAt ? existing.trialEndsAt.getTime() : null,
+      dailyLimitSeconds: existing.dailyLimitSeconds,
     };
   }
-  const defaultLimit = DEFAULT_PLAN_LIMITS_SECONDS.trial;
+  const defaultLimit = DEFAULT_PLAN_LIMITS_SECONDS.free;
   await db
     .insert(cloudAccountPlans)
     .values({
       accountId,
-      plan: "trial",
-      monthlyLimitSeconds: defaultLimit,
-      trialEndsAt: null,
+      plan: "free",
+      dailyLimitSeconds: defaultLimit,
       updatedAt: new Date(nowMs),
     })
     .onConflictDoNothing({ target: cloudAccountPlans.accountId });
   return {
     accountId,
-    plan: "trial",
-    monthlyLimitSeconds: defaultLimit,
-    trialEndsAt: null,
+    plan: "free",
+    dailyLimitSeconds: defaultLimit,
   };
 }
 
@@ -96,19 +95,14 @@ export async function setAccountPlan(
   input: {
     accountId: string;
     plan: CloudPlanTier;
-    monthlyLimitSeconds?: number;
-    trialEndsAt?: number | null;
+    dailyLimitSeconds?: number;
   },
   nowMs: number = Date.now(),
 ): Promise<AccountPlanRecord> {
-  const limitSeconds = input.monthlyLimitSeconds ?? DEFAULT_PLAN_LIMITS_SECONDS[input.plan];
-  const trialEndsAtDate =
-    input.trialEndsAt === null || input.trialEndsAt === undefined
-      ? null
-      : new Date(input.trialEndsAt);
+  const limitSeconds = input.dailyLimitSeconds ?? DEFAULT_PLAN_LIMITS_SECONDS[input.plan];
   const nowDate = new Date(nowMs);
-  const month = currentMonthKey(nowMs);
-  const id = bucketId(input.accountId, month);
+  const day = currentDayKey(nowMs);
+  const id = bucketId(input.accountId, day);
 
   await db.batch([
     db
@@ -116,16 +110,14 @@ export async function setAccountPlan(
       .values({
         accountId: input.accountId,
         plan: input.plan,
-        monthlyLimitSeconds: limitSeconds,
-        trialEndsAt: trialEndsAtDate,
+        dailyLimitSeconds: limitSeconds,
         updatedAt: nowDate,
       })
       .onConflictDoUpdate({
         target: cloudAccountPlans.accountId,
         set: {
           plan: input.plan,
-          monthlyLimitSeconds: limitSeconds,
-          trialEndsAt: trialEndsAtDate,
+          dailyLimitSeconds: limitSeconds,
           updatedAt: nowDate,
         },
       }),
@@ -134,7 +126,7 @@ export async function setAccountPlan(
       .values({
         id,
         accountId: input.accountId,
-        month,
+        day,
         plan: input.plan,
         limitSeconds,
         usedSeconds: 0,
@@ -155,8 +147,7 @@ export async function setAccountPlan(
   return {
     accountId: input.accountId,
     plan: input.plan,
-    monthlyLimitSeconds: limitSeconds,
-    trialEndsAt: trialEndsAtDate ? trialEndsAtDate.getTime() : null,
+    dailyLimitSeconds: limitSeconds,
   };
 }
 
@@ -260,27 +251,23 @@ export async function updateCloudEnvironmentMirror(
 
 function computeUsageSummary(input: {
   accountId: string;
-  month: string;
+  day: string;
   plan: AccountPlanRecord;
   usedSeconds: number;
   limitSeconds: number;
   nowMs: number;
   environments: CloudEnvironmentSummary[];
 }): CloudUsageSummary {
-  const trialEnded =
-    input.plan.plan === "trial" &&
-    input.plan.trialEndsAt !== null &&
-    input.nowMs >= input.plan.trialEndsAt;
   const limitSeconds = Math.max(0, input.limitSeconds);
   const usedSeconds = Math.max(0, input.usedSeconds);
-  const remainingSeconds = trialEnded ? 0 : Math.max(0, limitSeconds - usedSeconds);
+  const remainingSeconds = Math.max(0, limitSeconds - usedSeconds);
   const usageRatio = limitSeconds > 0 ? usedSeconds / limitSeconds : 1;
-  const exhausted = trialEnded || limitSeconds <= 0 || usedSeconds >= limitSeconds;
-  const warning80 = exhausted || (limitSeconds > 0 && usageRatio >= CLOUD_QUOTA_WARNING_RATIO);
+  const exhausted = limitSeconds <= 0 || usedSeconds >= limitSeconds;
+  const warning80 = limitSeconds > 0 && (exhausted || usageRatio >= CLOUD_QUOTA_WARNING_RATIO);
 
   return {
     accountId: input.accountId,
-    month: input.month,
+    day: input.day,
     plan: input.plan.plan,
     limitSeconds,
     usedSeconds,
@@ -288,21 +275,20 @@ function computeUsageSummary(input: {
     usageRatio,
     warning80,
     exhausted,
-    trialEnded,
-    resetsAt: nextMonthResetIso(input.nowMs),
+    resetsAt: nextDayResetIso(input.nowMs),
     environments: input.environments,
   };
 }
 
-/** Fetches the account's current monthly cloud runtime usage summary and Cloud environment list. */
+/** Fetches the account's current daily cloud runtime usage summary and Cloud environment list. */
 export async function getCloudUsage(
   db: CloudEnvironmentsDatabase,
   accountId: string,
   nowMs: number = Date.now(),
 ): Promise<CloudUsageSummary> {
   const plan = await getOrInitAccountPlan(db, accountId, nowMs);
-  const month = currentMonthKey(nowMs);
-  const id = bucketId(accountId, month);
+  const day = currentDayKey(nowMs);
+  const id = bucketId(accountId, day);
 
   const [bucketRows, environments] = await Promise.all([
     db.select().from(cloudRuntimeBuckets).where(eq(cloudRuntimeBuckets.id, id)).limit(1),
@@ -311,10 +297,10 @@ export async function getCloudUsage(
   const bucket = bucketRows[0];
   return computeUsageSummary({
     accountId,
-    month,
+    day,
     plan,
     usedSeconds: bucket?.usedSeconds ?? 0,
-    limitSeconds: bucket?.limitSeconds ?? plan.monthlyLimitSeconds,
+    limitSeconds: bucket?.limitSeconds ?? plan.dailyLimitSeconds,
     nowMs,
     environments,
   });
@@ -329,7 +315,7 @@ export interface RecordRuntimeUsageResult {
 
 /**
  * Idempotently meters active container runtime seconds into `cloud_runtime_ledger` and
- * updates the account's monthly `cloud_runtime_buckets` total. Replaying the same
+ * updates the account's daily `cloud_runtime_buckets` total. Replaying the same
  * `settlementId` never double-charges the bucket.
  */
 export async function recordRuntimeUsage(
@@ -345,19 +331,19 @@ export async function recordRuntimeUsage(
   const nowMs = input.nowMs ?? Date.now();
   const safeSeconds = Math.max(0, Math.floor(input.seconds));
   const plan = await getOrInitAccountPlan(db, input.accountId, nowMs);
-  const month = currentMonthKey(nowMs);
-  const id = bucketId(input.accountId, month);
+  const day = currentDayKey(nowMs);
+  const id = bucketId(input.accountId, day);
   const nowDate = new Date(nowMs);
 
-  // Ensure the monthly bucket exists before updating.
+  // Ensure the daily bucket exists before updating.
   await db
     .insert(cloudRuntimeBuckets)
     .values({
       id,
       accountId: input.accountId,
-      month,
+      day,
       plan: plan.plan,
-      limitSeconds: plan.monthlyLimitSeconds,
+      limitSeconds: plan.dailyLimitSeconds,
       usedSeconds: 0,
       warningNotifiedAt: null,
       exhaustedAt: null,
@@ -376,7 +362,7 @@ export async function recordRuntimeUsage(
       settlementId: input.settlementId,
       accountId: input.accountId,
       environmentId: input.environmentId,
-      month,
+      day,
       seconds: safeSeconds,
       recordedAt: nowDate,
     })
