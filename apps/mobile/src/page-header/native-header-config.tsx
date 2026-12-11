@@ -86,20 +86,25 @@ function AndroidBarItem({ item }: { readonly item: PageHeaderItem }) {
         {...(item.disabled === true && { disabled: true })}
         {...(item.kind === "button" && item.testID !== undefined && { testID: item.testID })}
       />
-    ) : item.kind === "button" ? (
+    ) : (
+      <Text className="text-body font-semibold text-fg">{item.title}</Text>
+    );
+  if (item.kind === "button" && item.icon === undefined) {
+    // Text button (e.g. Settings `Done`): the label itself is the touch target.
+    return (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={item.accessibilityLabel}
         onPress={item.onPress}
-        {...(item.disabled === true && { disabled: true })}
-        {...(item.testID !== undefined && { testID: item.testID })}
+        hitSlop={8}
         style={styles.textButton}
+        {...(item.disabled === true && { disabled: true, accessibilityState: { disabled: true } })}
+        {...(item.testID !== undefined && { testID: item.testID })}
       >
-        <Text className="text-body font-semibold text-accent">{item.title}</Text>
+        {trigger}
       </Pressable>
-    ) : (
-      <Text className="text-body font-semibold text-fg">{item.title}</Text>
     );
+  }
   if (item.kind === "button") return trigger;
   const checked = item.actions.findIndex((action) => action.checked === true);
   return (

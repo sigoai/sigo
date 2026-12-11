@@ -24,8 +24,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | scroll=top | ios | partial | 1 |
 | scroll=top | android | partial | 1 |
-| scroll=scrolled | ios | not-started | 0 |
-| scroll=scrolled | android | not-started | 0 |
+| scroll=scrolled | ios | partial | 0 |
+| scroll=scrolled | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export/IOSSettings/`, 2×, not committed):
 

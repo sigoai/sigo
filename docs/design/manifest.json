@@ -3049,8 +3049,18 @@
         "scroll": "scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "legacyDeviations": [
+        {
+          "what": "Native form sheet with a large Settings title that collapses on scroll and a native Done is implemented (SIGO-662) and covered by Settings and back-priority tests; simulator open/scrolled/dismissed screenshots and the design-review side-by-side are not captured yet",
+          "reason": "Device verification on iOS 27 / Android simulators is batched into the SIGO-657 cleanup and full design review",
+          "ticket": "SIGO-664"
+        }
+      ]
     },
     {
       "board": "IOSSettings",
@@ -3058,8 +3068,18 @@
         "scroll": "scrolled"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "legacyDeviations": [
+        {
+          "what": "Full-screen modal with the pinned M3 top app bar (elevated on scroll) and Done is implemented (SIGO-662) and covered by Settings and back-priority tests; simulator open/scrolled/dismissed screenshots and the design-review side-by-side are not captured yet",
+          "reason": "Device verification on iOS 27 / Android simulators is batched into the SIGO-657 cleanup and full design review",
+          "ticket": "SIGO-664"
+        }
+      ]
     },
     {
       "board": "IOSPair",
