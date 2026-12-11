@@ -13,6 +13,7 @@ import {
   type GetProofDiffResponse,
   BOT_MODEL_NOT_READY_STATUS,
 } from "@sigo/bots/contract";
+import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useRef, useState, type ComponentRef } from "react";
 import {
@@ -41,11 +42,7 @@ import {
 } from "../ui/index.ts";
 import { BotHomeContent, BotHomeSheet } from "./bot-home-sheet.tsx";
 import { BotModelFixCard, BotReadinessStatus } from "./bot-model-fix-card.tsx";
-import {
-  BotModelSection,
-  useCodingPlanSignIn,
-  useDiscoveryRefreshOnForeground,
-} from "./bot-model-section.tsx";
+import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import {
   LivePreviewModal,
   ProofDiffModal,
@@ -53,6 +50,7 @@ import {
   type ActiveLivePreviewGrant,
 } from "./live-preview-sheet.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
+import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import {
   formatRecordingElapsed,
   mergeDictatedDraft,
@@ -303,7 +301,7 @@ export function BotChatScreen({
   const codingPlanSignIn = useCodingPlanSignIn(
     service,
     environmentId,
-    bot?.runtime === "cloud" ? "the cloud computer" : "this computer",
+    botComputerName(bot?.runtime),
     onOpenTerminal,
   );
   const modelSettings = bot && (
@@ -311,7 +309,7 @@ export function BotChatScreen({
       service={service}
       environmentId={environmentId}
       botId={bot.id}
-      computerLabel={bot.runtime === "cloud" ? "the cloud computer" : "this computer"}
+      computerLabel={botComputerName(bot.runtime)}
       modelReadiness={state.modelReadiness}
       onOpenTerminal={handleOpenTerminalFromHome}
     />

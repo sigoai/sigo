@@ -1,6 +1,6 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
 import {
-  brainAdapterForCliKind,
+  codingPlanTarget,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
   type ModelCredentialSummary,
@@ -8,10 +8,13 @@ import {
   type ModelReadinessState,
 } from "@sigo/model-access/contract";
 import {
+  READINESS_DOT_CLASSES,
+  botModelTypeOf,
   readinessAction,
+  readinessCheckedNote,
   readinessLabel,
   readinessTone,
-  type ReadinessTone,
+  type BotModelType,
 } from "@sigo/model-access/headless";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -24,7 +27,7 @@ import {
   toast,
 } from "../../ui/index.ts";
 import { useNow } from "../workbench/use-now.ts";
-import { BotCredentialForm, PROVIDER_LABELS, type CredentialMode } from "./bot-credential-form.tsx";
+import { BotCredentialForm, PROVIDER_LABELS } from "./bot-credential-form.tsx";
 import {
   ModelAccessRequestError,
   useModelAccessMutations,
@@ -33,25 +36,10 @@ import {
 import { useCodingPlanSignIn } from "./use-coding-plan-sign-in.ts";
 import { useDiscoveryRefreshOnMount } from "./use-discovery-refresh.ts";
 
-type BotModelType = "plan" | CredentialMode;
-
 const TYPE_LABELS: Readonly<Record<BotModelType, string>> = {
   plan: "Coding plan",
   byok_api: "API key",
   custom_https: "Custom endpoint",
-};
-
-const CODING_PLAN_MODEL_IDS: Readonly<Record<CliSubscriptionKind, string>> = {
-  "claude-code": "claude-sonnet-4-5",
-  codex: "gpt-5-codex",
-  antigravity: "antigravity-pro",
-};
-
-const DOT_TONES: Readonly<Record<ReadinessTone, string>> = {
-  done: "bg-status-done",
-  attention: "bg-status-attention",
-  absent: "border border-fg-subtle",
-  danger: "bg-danger",
 };
 
 function ReadinessDot({ state }: { state: ModelReadinessState }) {
@@ -60,7 +48,7 @@ function ReadinessDot({ state }: { state: ModelReadinessState }) {
       aria-hidden="true"
       className={cn(
         "box-border size-1.75 flex-none rounded-capsule",
-        DOT_TONES[readinessTone(state)],
+        READINESS_DOT_CLASSES[readinessTone(state)],
       )}
     />
   );
@@ -94,18 +82,6 @@ function RadioMark({ on }: { on: boolean }) {
       {on && <span className="size-2 rounded-capsule bg-accent" />}
     </span>
   );
-}
-
-function checkedNote(checkedAt: number | null, now: number): string {
-  if (checkedAt === null) return "not checked yet";
-  const minutes = Math.floor(Math.max(0, now - checkedAt) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  return `${Math.floor(minutes / 60)} h ago`;
-}
-
-function typeOf(mode: string | undefined): BotModelType {
-  return mode === "byok_api" || mode === "custom_https" ? mode : "plan";
 }
 
 function credentialReadiness(credential: ModelCredentialSummary): ModelReadiness {
@@ -297,7 +273,7 @@ export function BotModelSettingsSection({
   }
 
   const brain = overview.botModel?.brain;
-  const modelType = chosenType ?? typeOf(brain?.mode);
+  const modelType = chosenType ?? botModelTypeOf(brain?.mode);
   const readiness = modelReadiness ?? overview.readiness;
   const credentials = overview.credentials.filter((item) => item.mode === modelType);
 
@@ -305,12 +281,7 @@ export function BotModelSettingsSection({
     updateSlots.mutate(
       {
         botId,
-        brain: {
-          mode: "subscription_cli",
-          provider: brainAdapterForCliKind(codingPlan),
-          modelId: CODING_PLAN_MODEL_IDS[codingPlan],
-          cliKind: codingPlan,
-        },
+        brain: codingPlanTarget(codingPlan),
       },
       { onError: () => toast.error("Could not change the Bot model.") },
     );
@@ -461,8 +432,8 @@ export function BotModelSettingsSection({
       )}
 
       <p data-slot="bot-model-footnote" className="m-0 px-1 text-caption text-fg-subtle">
-        Checked on {computerLabel} {checkedNote(readiness?.checkedAt ?? null, now)}. Routines use
-        the same model.
+        Checked on {computerLabel} {readinessCheckedNote(readiness?.checkedAt ?? null, now)}.
+        Routines use the same model.
       </p>
     </section>
   );

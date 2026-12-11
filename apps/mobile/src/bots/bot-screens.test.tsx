@@ -145,11 +145,13 @@ vi.mock("../ui/patterns/home-tab-bar/homeTabContext.ts", () => ({
 const mockConvState = vi.hoisted(() => ({
   current: undefined as unknown as BotConversationActions,
 }));
+vi.mock("./use-discovery-refresh.ts", () => ({
+  useDiscoveryRefreshOnForeground: () => undefined,
+}));
 vi.mock("./bot-model-section.tsx", async () => {
   const { createElement } = await import("react");
   return {
     BotModelSection: (props: Record<string, unknown>) => createElement("BotModelSection", props),
-    useDiscoveryRefreshOnForeground: () => undefined,
     useCodingPlanSignIn: () => ({ pending: false, start: vi.fn() }),
   };
 });

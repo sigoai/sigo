@@ -33,6 +33,36 @@ export function readinessLabel(
   return label;
 }
 
+/** Dot style per readiness tone, in design token classes both clients share (decision 0119). */
+export const READINESS_DOT_CLASSES: Readonly<Record<ReadinessTone, string>> = {
+  done: "bg-status-done",
+  attention: "bg-status-attention",
+  absent: "border border-fg-subtle",
+  danger: "bg-danger",
+};
+
+/** The three Bot model types in Bot settings: a coding plan, an API key, or a custom endpoint. */
+export type BotModelType = "plan" | "byok_api" | "custom_https";
+
+/** The Bot model type a saved selection's mode belongs to. */
+export function botModelTypeOf(mode: string | undefined): BotModelType {
+  return mode === "byok_api" || mode === "custom_https" ? mode : "plan";
+}
+
+/** Where a Bot runs, as a sentence object (`Sign in opens a terminal on ...`). */
+export function botComputerName(runtime: "local" | "cloud" | undefined): string {
+  return runtime === "cloud" ? "the cloud computer" : "this computer";
+}
+
+/** How long ago readiness was checked, for the `Checked on ... ago` footnote. */
+export function readinessCheckedNote(checkedAt: number | null, now: number): string {
+  if (checkedAt === null) return "not checked yet";
+  const minutes = Math.floor(Math.max(0, now - checkedAt) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  return `${Math.floor(minutes / 60)} h ago`;
+}
+
 export function readinessTone(state: ModelReadinessState): ReadinessTone {
   switch (state) {
     case "ready":
@@ -79,6 +109,8 @@ export interface ReadinessFixCopy {
   readonly body: string;
   /** A command to show with Copy (the agent's install command). */
   readonly command?: string;
+  /** What the toast says once `command` is copied. */
+  readonly copiedNotice?: string;
   /** A quiet note beside the actions (the reset time of a reached limit). */
   readonly note?: string;
   readonly actions: readonly ReadinessFixAction[];
@@ -133,7 +165,11 @@ export function readinessFixCopy(
         body: compact
           ? `Install it on ${computerName}. Sigo notices on its own.`
           : "Install it, then come back. Sigo notices on its own; there is nothing to rescan.",
-        ...(fix?.kind === "install" && fix.command !== undefined && { command: fix.command }),
+        ...(fix?.kind === "install" &&
+          fix.command !== undefined && {
+            command: fix.command,
+            copiedNotice: "Copied the install command.",
+          }),
         actions: [
           otherModel(false),
           { kind: "install_guide", label: "Install guide", primary: true },

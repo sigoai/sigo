@@ -14,6 +14,7 @@ import {
 } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { remainingQuotaPercent } from "@sigo/cloud-environments/headless";
+import { botComputerName } from "@sigo/model-access/headless";
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -400,7 +401,7 @@ export function BotHomePanel({
             <BotModelSettingsSection
               environmentId={environmentId}
               botId={bot.id}
-              computerLabel={bot.runtime === "cloud" ? "the cloud computer" : "this computer"}
+              computerLabel={botComputerName(bot.runtime)}
               modelReadiness={modelReadiness}
             />
 

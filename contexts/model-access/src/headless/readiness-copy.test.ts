@@ -2,7 +2,11 @@ import { describe, expect, test } from "vitest";
 
 import type { ModelReadiness } from "../contract.ts";
 import {
+  READINESS_DOT_CLASSES,
+  botComputerName,
+  botModelTypeOf,
   readinessAction,
+  readinessCheckedNote,
   readinessFixCopy,
   readinessLabel,
   readinessTone,
@@ -89,6 +93,7 @@ describe("fix card copy in the composer position (decision 0119)", () => {
       title: "Codex is not installed on the cloud computer",
       body: "Install it, then come back. Sigo notices on its own; there is nothing to rescan.",
       command: "npm install -g @openai/codex",
+      copiedNotice: "Copied the install command.",
       actions: [
         { kind: "open_model_settings", label: "Choose another model", primary: false },
         { kind: "install_guide", label: "Install guide", primary: true },
@@ -149,5 +154,37 @@ describe("fix card copy in the composer position (decision 0119)", () => {
     expect(copy?.title).toBe("Codex is not installed");
     expect(copy?.body).toBe("Install it on the cloud computer. Sigo notices on its own.");
     expect(copy?.actions[0]?.label).toBe("Other model");
+  });
+});
+
+describe("shared Bot model settings helpers (decision 0119)", () => {
+  test("names the computer a Bot runs on as a sentence object", () => {
+    expect(botComputerName("cloud")).toBe("the cloud computer");
+    expect(botComputerName("local")).toBe("this computer");
+    expect(botComputerName(undefined)).toBe("this computer");
+  });
+
+  test("says how long ago readiness was checked", () => {
+    const now = 10 * 60 * 60_000;
+    expect(readinessCheckedNote(null, now)).toBe("not checked yet");
+    expect(readinessCheckedNote(now - 20_000, now)).toBe("just now");
+    expect(readinessCheckedNote(now - 5 * 60_000, now)).toBe("5 min ago");
+    expect(readinessCheckedNote(now - 3 * 60 * 60_000, now)).toBe("3 h ago");
+  });
+
+  test("groups a Bot model mode into the three model types", () => {
+    expect(botModelTypeOf("byok_api")).toBe("byok_api");
+    expect(botModelTypeOf("custom_https")).toBe("custom_https");
+    expect(botModelTypeOf("subscription_cli")).toBe("plan");
+    expect(botModelTypeOf(undefined)).toBe("plan");
+  });
+
+  test("maps every readiness tone to its dot style", () => {
+    expect(READINESS_DOT_CLASSES).toEqual({
+      done: "bg-status-done",
+      attention: "bg-status-attention",
+      absent: "border border-fg-subtle",
+      danger: "bg-danger",
+    });
   });
 });

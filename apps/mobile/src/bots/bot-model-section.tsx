@@ -1,7 +1,7 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
 import {
-  brainAdapterForCliKind,
   CODING_PLAN_SETUP,
+  codingPlanTarget,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
   type ModelCredentialSummary,
@@ -9,24 +9,25 @@ import {
   type ModelReadinessState,
 } from "@sigo/model-access/contract";
 import {
-  claimDiscoveryRefresh,
+  READINESS_DOT_CLASSES,
+  botModelTypeOf,
   modelAccessOverviewQueryOptions,
   readinessAction,
+  readinessCheckedNote,
   readinessLabel,
   readinessTone,
   useModelAccessMutations,
-  type ReadinessTone,
+  type BotModelType,
 } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Alert, AppState, Linking, Pressable, Text, View } from "react-native";
+import { Alert, Linking, Pressable, Text, View } from "react-native";
 
 import { createMobileBotTransport } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { Button, Segmented } from "../ui/index.ts";
-
-type BotModelType = "plan" | "byok_api" | "custom_https";
+import { useDiscoveryRefreshOnMount, useRefetchOnReadinessPush } from "./use-discovery-refresh.ts";
 
 const TYPE_OPTIONS = [
   { value: "plan", label: "Coding plan" },
@@ -34,35 +35,12 @@ const TYPE_OPTIONS = [
   { value: "custom_https", label: "Custom endpoint" },
 ] as const satisfies readonly { value: BotModelType; label: string }[];
 
-const CODING_PLAN_MODEL_IDS: Readonly<Record<CliSubscriptionKind, string>> = {
-  "claude-code": "claude-sonnet-4-5",
-  codex: "gpt-5-codex",
-  antigravity: "antigravity-pro",
-};
-
-const DOT_TONES: Readonly<Record<ReadinessTone, string>> = {
-  done: "bg-status-done",
-  attention: "bg-status-attention",
-  absent: "border border-fg-subtle",
-  danger: "bg-danger",
-};
-
-function typeOf(mode: string | undefined): BotModelType {
-  return mode === "byok_api" || mode === "custom_https" ? mode : "plan";
-}
-
-function checkedNote(checkedAt: number | null, now: number): string {
-  if (checkedAt === null) return "not checked yet";
-  const minutes = Math.floor(Math.max(0, now - checkedAt) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  return `${Math.floor(minutes / 60)} h ago`;
-}
-
 function ReadinessNote({ readiness }: { readiness: ModelReadiness | BotModelReadiness }) {
   return (
     <View className="flex-row items-center gap-1.5" testID={`readiness-${readiness.state}`}>
-      <View className={`size-2 rounded-full ${DOT_TONES[readinessTone(readiness.state)]}`} />
+      <View
+        className={`size-2 rounded-full ${READINESS_DOT_CLASSES[readinessTone(readiness.state)]}`}
+      />
       <Text className="text-label text-fg-muted">{readinessLabel(readiness)}</Text>
     </View>
   );
@@ -136,7 +114,7 @@ export function BotModelSection({
   const connection = relayConnectionFor(service, environmentId);
   const transport = createMobileBotTransport(connection);
   const overviewQuery = useQuery(modelAccessOverviewQueryOptions(connection.id, transport, botId));
-  const { detectClis, updateSlots } = useModelAccessMutations(connection.id, transport);
+  const { updateSlots } = useModelAccessMutations(connection.id, transport);
   const signIn = useCodingPlanSignIn(service, environmentId, computerLabel, onOpenTerminal);
   const [chosenType, setChosenType] = useState<BotModelType | undefined>(undefined);
   // Ticks the `Checked ... ago` footnote.
@@ -146,16 +124,8 @@ export function BotModelSection({
     return () => clearInterval(timer);
   }, []);
 
-  const { mutate: detect } = detectClis;
-  useEffect(() => {
-    detect();
-  }, [detect]);
-
-  const { refetch } = overviewQuery;
-  const pushedFingerprint = modelReadiness ? JSON.stringify(modelReadiness) : "";
-  useEffect(() => {
-    if (pushedFingerprint) void refetch();
-  }, [pushedFingerprint, refetch]);
+  useDiscoveryRefreshOnMount(service, environmentId);
+  useRefetchOnReadinessPush(modelReadiness, overviewQuery.refetch);
 
   const overview = overviewQuery.data;
   if (!overview) {
@@ -170,19 +140,14 @@ export function BotModelSection({
   }
 
   const brain = overview.botModel?.brain;
-  const modelType = chosenType ?? typeOf(brain?.mode);
+  const modelType = chosenType ?? botModelTypeOf(brain?.mode);
   const readiness = modelReadiness ?? overview.readiness;
   const credentials = overview.credentials.filter((item) => item.mode === modelType);
 
   function selectCodingPlan(codingPlan: CliSubscriptionKind) {
     updateSlots.mutate({
       botId,
-      brain: {
-        mode: "subscription_cli",
-        provider: brainAdapterForCliKind(codingPlan),
-        modelId: CODING_PLAN_MODEL_IDS[codingPlan],
-        cliKind: codingPlan,
-      },
+      brain: codingPlanTarget(codingPlan),
     });
   }
 
@@ -291,30 +256,11 @@ export function BotModelSection({
         </View>
       )}
       <Text className="px-1 text-label text-fg-subtle">
-        Checked on {computerLabel} {checkedNote(readiness?.checkedAt ?? null, now)}. Routines use
-        the same model.
+        Checked on {computerLabel} {readinessCheckedNote(readiness?.checkedAt ?? null, now)}.
+        Routines use the same model.
       </Text>
     </View>
   );
-}
-
-/**
- * Refresh host runtime discovery when the app returns to the foreground while a Bot is open
- * (ADR-0057), at most once per `DISCOVERY_REFRESH_INTERVAL_MS`.
- */
-export function useDiscoveryRefreshOnForeground(service: URL, environmentId: string): void {
-  const connection = relayConnectionFor(service, environmentId);
-  const { mutate } = useModelAccessMutations(
-    connection.id,
-    createMobileBotTransport(connection),
-  ).detectClis;
-  const key = connection.id;
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active" && claimDiscoveryRefresh(key)) mutate();
-    });
-    return () => subscription.remove();
-  }, [key, mutate]);
 }
 
 /**

@@ -1,23 +1,17 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
 import type { CliSubscriptionKind } from "@sigo/model-access/contract";
 import {
+  READINESS_DOT_CLASSES,
+  botComputerName,
   readinessFixCopy,
   readinessLabel,
   readinessTone,
-  type ReadinessTone,
 } from "@sigo/model-access/headless";
 import * as Clipboard from "expo-clipboard";
 import { Linking, Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Icon } from "../ui/index.ts";
-
-const DOT_TONES: Readonly<Record<ReadinessTone, string>> = {
-  done: "bg-status-done",
-  attention: "bg-status-attention",
-  absent: "border border-fg-subtle",
-  danger: "bg-danger",
-};
 
 /** Model readiness after the Bot's name in the top bar (IOSBotChat `model`, decision 0119). */
 export function BotReadinessStatus({ readiness }: { readonly readiness: BotModelReadiness }) {
@@ -28,7 +22,9 @@ export function BotReadinessStatus({ readiness }: { readonly readiness: BotModel
       testID="bot-chat-readiness"
       className="flex-row items-center gap-1.5"
     >
-      <View className={`size-2 rounded-full ${DOT_TONES[readinessTone(readiness.state)]}`} />
+      <View
+        className={`size-2 rounded-full ${READINESS_DOT_CLASSES[readinessTone(readiness.state)]}`}
+      />
       <Text className="text-caption font-medium text-fg-muted">{readinessLabel(readiness)}</Text>
     </View>
   );
@@ -58,7 +54,7 @@ export function BotModelFixCard({
   const colors = useThemeColors();
   const copy = readinessFixCopy(readiness, {
     botName,
-    computerName: runtime === "cloud" ? "the cloud computer" : "this computer",
+    computerName: botComputerName(runtime),
     compact: true,
   });
   if (!copy) return null;

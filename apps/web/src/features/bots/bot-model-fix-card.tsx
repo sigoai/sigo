@@ -1,12 +1,13 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
 import { byokProviderIdSchema } from "@sigo/model-access/contract";
 import {
+  READINESS_DOT_CLASSES,
+  botComputerName,
   readinessFixCopy,
   readinessLabel,
   readinessTone,
   type ReadinessFixAction,
   type ReadinessFixCopy,
-  type ReadinessTone,
 } from "@sigo/model-access/headless";
 import { Copy, Sparkle } from "lucide-react";
 
@@ -15,13 +16,6 @@ import { cn } from "../../ui/lib/utils.ts";
 import { PROVIDER_LABELS } from "./bot-credential-form.tsx";
 import { useModelAccessOverview } from "./model-access-api.ts";
 import { useCodingPlanSignIn } from "./use-coding-plan-sign-in.ts";
-
-const DOT_TONES: Readonly<Record<ReadinessTone, string>> = {
-  done: "bg-status-done",
-  attention: "bg-status-attention",
-  absent: "border border-fg-subtle",
-  danger: "bg-danger",
-};
 
 /**
  * Model readiness after the Bot's name in the header (decision 0119): quiet while `Ready`, one
@@ -40,7 +34,7 @@ export function BotReadinessStatus({ readiness }: { readonly readiness: BotModel
         aria-hidden="true"
         className={cn(
           "box-border size-1.75 flex-none rounded-capsule",
-          DOT_TONES[readinessTone(readiness.state)],
+          READINESS_DOT_CLASSES[readinessTone(readiness.state)],
         )}
       />
       {readinessLabel(readiness)}
@@ -154,7 +148,7 @@ export function BotModelFix({
   const provider = byokProviderIdSchema.safeParse(credential?.provider);
   const copy = readinessFixCopy(readiness, {
     botName,
-    computerName: runtime === "cloud" ? "the cloud computer" : "this computer",
+    computerName: botComputerName(runtime),
     providerName: provider.success ? PROVIDER_LABELS[provider.data] : undefined,
   });
   if (!copy) return null;
@@ -163,7 +157,7 @@ export function BotModelFix({
     <BotModelFixCard
       copy={copy}
       busyAction={signIn.pending ? "sign_in" : undefined}
-      onCopyCommand={(command) => copyCommand(command, "Copied the install command.")}
+      onCopyCommand={(command) => copyCommand(command, copy.copiedNotice ?? "Copied.")}
       onAction={(action) => {
         if (action.kind === "install_guide" && fix?.kind === "install") {
           window.open(fix.guideUrl, "_blank", "noopener,noreferrer");
