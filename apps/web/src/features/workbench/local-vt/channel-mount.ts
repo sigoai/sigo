@@ -332,7 +332,8 @@ export class ChannelMount {
         const data = this.#reconnectInput.drain();
         if (data.length) this.#write({ kind: "input", data, resent: true });
       } else this.#reconnectInput.reject();
-    } else if (this.#uplink.pendingTake !== RESUME_TAKE_ID) {
+    } else if (this.#uplink.pendingTake === RESUME_TAKE_ID) return;
+    else {
       // The normal control snapshot follows resume_started. Only typing on this existing mount can request a guarded take.
       const grid = this.#resumeGrid ?? this.#drawn;
       if (

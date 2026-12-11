@@ -632,7 +632,11 @@ test("reconnect writes disconnected keys in order only after guarded control is 
   const take = sent.at(-1);
   expect(take).toMatchObject({ kind: "take", resume: true, cols: 80, rows: 24 });
   if (take?.kind !== "take") throw new Error("Missing guarded take");
+  // Control projections can reach the client before the correlated take receipt.
+  control("none", 2);
   mount.input(bytes("three"));
+  control("self", 2);
+  expect(inputs()).toEqual([]);
   control("self", 2, { takeId: take.takeId, take: "taken" });
   expect(inputs()).toEqual(["2:onetwothree"]);
 });
