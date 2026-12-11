@@ -37,7 +37,7 @@ const PaneCardChromeContext = createContext<
 interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   /** Status icon; `attention` adds a `status-attention-ring`, `exited` swaps to a red cross and `fg-muted` title. */
   status: PaneCardStatus;
-  /** Identity of the terminal shown (see `StatusDot` `pingKey`): its In progress ping does not replay when the card remounts with an unchanged status. */
+  /** Identity of the terminal shown (see `StatusDot` `pingKey`); the header shows In progress as the shared braille spinner. */
   pingKey?: string | undefined;
   /** Focused card: `surface-card`; unfocused: `surface-card-dim`. Both use `elevation-rest` (no lift on focus) and keep full content opacity. */
   focused: boolean;
@@ -306,7 +306,7 @@ function PaneStatusIcon({
         className="size-2 flex-none rounded-capsule border border-fg-subtle"
       />
     );
-  return <StatusDot status={status} pingKey={pingKey} />;
+  return <StatusDot status={status} pingKey={pingKey} spin />;
 }
 
 export { AgentMark, PaneCard, PaneCardChromeContext };

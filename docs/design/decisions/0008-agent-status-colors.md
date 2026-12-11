@@ -13,10 +13,10 @@ Agent status is the most important information in the interface.
 
 ## Decision
 
-Agent status is first-class and uses uniform 6px solid circular dots (revised 2026-12-04; ripple lifecycle revised 2026-12-09 and Inbox braille spinner added 2026-12-11 per [ADR-0049](../../adr/0049-viewport-pooled-zero-frame-presentation.md)):
+Agent status is first-class and uses uniform 6px solid circular dots (revised 2026-12-04; ripple lifecycle revised 2026-12-09 and braille spinner added to the Inbox and pane headers 2026-12-11 per [ADR-0049](../../adr/0049-viewport-pooled-zero-frame-presentation.md)):
 
 - **`Needs you`**: red (`--status-attention`), static 6px solid circle (plus `--status-attention-ring` outline on pane cards).
-- **`In progress`**: amber-yellow (`--status-active`), 6px solid circle with a concentric ripple (`1.25s`, `scale 1 -> 2.6`). Pane headers play 3 ripples on entering `In progress` and then settle. On Web and Desktop, the open Inbox sidebar instead shows a 5x8px amber-yellow braille spinner cycling the 10 frames `U+280B U+2819 U+2839 U+2838 U+283C U+2834 U+2826 U+2827 U+2807 U+280F` at 3 frames per second from one shared clock, so every spinner changes on the same frame; it keeps moving while the window is unfocused and stops while the page is hidden. Reduce Motion keeps the solid dot.
+- **`In progress`**: amber-yellow (`--status-active`), 6px solid circle with a concentric ripple (`1.25s`, `scale 1 -> 2.6`). On Web and Desktop, pane headers and the open Inbox sidebar show a 5x8px amber-yellow braille spinner cycling the 10 frames `U+280B U+2819 U+2839 U+2838 U+283C U+2834 U+2826 U+2827 U+2807 U+280F` at 3 frames per second from one shared clock, so every spinner changes on the same frame; it keeps moving while the window is unfocused and stops while the page is hidden. Reduce Motion keeps the solid dot.
 - **`Done`**: green (`--status-done`), static 6px solid circle.
 - **`Idle`**: no status indicator rendered in Inbox rows or pane headers (text stays muted gray via `--status-idle`).
 

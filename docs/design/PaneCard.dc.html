@@ -12,7 +12,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
-@keyframes ping { 0% { transform: scale(1); opacity: .85; } 45% { opacity: .45; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
 body{margin:0}
 </style>
 </helmet>
@@ -39,7 +38,8 @@ body{margin:0}
       <span aria-hidden="true" style="width: 6px; height: 6px; margin: 4px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span>
     </sc-if>
     <sc-if value="{{isActive}}" hint-placeholder-val="{{ false }}">
-      <span aria-hidden="true" style="position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 6px; height: 6px; margin: 4px"><span style="position: absolute; inset: 0; border-radius: var(--radius-capsule); background: var(--status-active); opacity: .85; animation: ping 1.25s cubic-bezier(0, 0, 0.2, 1) infinite"></span><span style="position: relative; width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-active)"></span></span>
+      <!-- In progress: 3 FPS braille spinner (decision 0008); the board shows frame U+2839 -->
+      <span aria-hidden="true" data-slot="status-spinner" style="display: grid; place-items: center; flex: none; width: 8px; height: 8px; margin: 3px; color: var(--status-active)"><svg viewBox="0 0 5 8" width="5" height="8" style="display: block; fill: currentColor"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></span>
     </sc-if>
     <sc-if value="{{isExited}}" hint-placeholder-val="{{ false }}">
       <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.5" fill="var(--danger)"></circle><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round"></path></svg>

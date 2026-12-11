@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:a0b3eaf80c231671`
+- Source hash: `sha256:a76b5df6d97366f7`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -268,6 +268,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “−{{diffRemoved}}”
     - if `{{isAttention}}`
     - if `{{isActive}}`
+      - svg
     - if `{{isExited}}`
       - svg
     - if `{{hasViewSwitch}}`

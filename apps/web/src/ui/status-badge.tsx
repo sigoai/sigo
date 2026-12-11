@@ -53,7 +53,7 @@ interface StatusDotProps extends Omit<React.ComponentProps<"span">, "children"> 
    * with an unchanged status do not replay it (ADR-0049). Unkeyed glyphs ping when mounted In progress.
    */
   pingKey?: string | undefined;
-  /** Show In progress as a continuously turning braille spinner (Inbox sidebar). Other glyphs play three ripple pulses. */
+  /** Show In progress as a continuously turning braille spinner (Inbox sidebar, pane headers). Other glyphs play three ripple pulses. */
   spin?: boolean;
 }
 
@@ -138,7 +138,7 @@ function subscribeSpinner(element: HTMLSpanElement | null) {
 }
 
 /**
- * In progress in the Inbox sidebar: a 3 FPS braille spinner (decision 0008). The shared `spinnerClock` sets `data-frame` and CSS lights
+ * In progress in the Inbox sidebar and pane headers: a 3 FPS braille spinner (decision 0008). The shared `spinnerClock` sets `data-frame` and CSS lights
  * that frame's dots, so React never re-renders per frame and every spinner changes on the same composited frame.
  * Reduce Motion hides the spinner and keeps the solid dot.
  */

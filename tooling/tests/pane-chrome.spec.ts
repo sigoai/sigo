@@ -182,10 +182,9 @@ async function checkPanes(page: Page, core: Core, terminals: { ask: string; plai
   await expect(activeGroup.locator('[data-slot="status-ping"]')).toHaveCount(0);
   const firstFrame = await inboxSpinner.getAttribute("data-frame");
   await expect(inboxSpinner).not.toHaveAttribute("data-frame", firstFrame ?? "");
-  await expect(plain.locator('[data-slot="status-ping"]')).toHaveCSS(
-    "animation-iteration-count",
-    "3",
-  );
+  // The pane header shows the same spinner, lifted above the canvas title bar, which leaves the In progress glyph box empty.
+  await expect(plain.locator('[data-slot="status-spinner"]')).toBeVisible();
+  await expect(plain.locator('[data-slot="status-ping"]')).toHaveCount(0);
   await activeGroup.getByRole("button", { name: "In progress 1" }).click();
   await expect(inboxSpinner).toHaveCount(0);
   await activeGroup.getByRole("button", { name: "In progress 1" }).click();
