@@ -127,7 +127,7 @@ function permissionsCheck(directory: string, startCommand: string): DoctorCheck 
   }
 }
 
-function coreCheck(core: HostDaemonDiagnostics["core"]): DoctorCheck {
+function coreCheck(core: HostDaemonDiagnostics["core"], managed: boolean): DoctorCheck {
   if (core.state === "reachable")
     return pass("core", "reachable", "The Host daemon can reach herdr-core.");
   if (core.state === "not_found")
@@ -148,8 +148,10 @@ function coreCheck(core: HostDaemonDiagnostics["core"]): DoctorCheck {
     return fail(
       "core",
       "unreachable",
-      "The Host daemon could not connect to its configured HC_SOCKET. Confirm the address and restart the daemon.",
-      "sigo daemon restart",
+      managed
+        ? "The Host daemon could not connect to its configured HC_SOCKET. Correct its configuration and restart the service."
+        : "The Host daemon could not connect to its configured HC_SOCKET. Stop the foreground daemon and start it with a working socket.",
+      managed ? "sigo daemon restart" : "sigo daemon run",
     );
   if (core.source === "selected")
     return fail(
@@ -269,7 +271,13 @@ async function nativeChecks(
         version,
       ];
     }
-    return [daemon, coreCheck(health.core), relayCheck(health.relay), permissions, version];
+    return [
+      daemon,
+      coreCheck(health.core, registration.code === "registered_running"),
+      relayCheck(health.relay),
+      permissions,
+      version,
+    ];
   } catch (error) {
     if (error instanceof EnvironmentUpdateRequired)
       return unavailable(

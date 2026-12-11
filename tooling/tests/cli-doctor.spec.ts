@@ -202,7 +202,7 @@ test("doctor reports live Core, Relay, and signed-in account checks and identifi
     const disconnected = await runDoctor(automation);
     expect(disconnected.checks).toMatchObject({
       daemon: { status: "pass", code: "running" },
-      core: { status: "fail", code: "unreachable", next: "sigo daemon restart" },
+      core: { status: "fail", code: "unreachable", next: "sigo daemon run" },
       relay: { status: "fail", code: "disconnected", next: "sigo daemon logs" },
       account: { status: "fail", code: "service_unreachable" },
       link: { status: "fail", code: "link_unverified" },
