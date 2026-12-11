@@ -2,7 +2,7 @@ import { createHash, sign } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createEnvironment, link } from "../../apps/server/test/environments.ts";
@@ -27,7 +27,27 @@ import {
 } from "../../contexts/cloud-environments/src/contract.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+
+async function setTheme(page: Page, theme: "dark" | "light") {
+  await page.emulateMedia({ colorScheme: theme });
+  await page.evaluate((next) => {
+    localStorage.setItem("sigo.theme", next);
+    document.documentElement.dataset.theme = next;
+    document.documentElement.style.colorScheme = next;
+  }, theme);
+  await page.waitForTimeout(150);
+}
+
+async function expectDialogA11yInvariants(page: Page) {
+  const dialog = page.locator('[data-slot="new-bot-dialog"]');
+  await expect(dialog.getByRole("radiogroup", { name: "Runs on" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Change avatar" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+  const nestedCount = await dialog.locator("button a, a button, button button").count();
+  expect(nestedCount).toBe(0);
+}
 
 function signEnvRequest(
   environment: ReturnType<typeof createEnvironment>,
@@ -510,6 +530,140 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await expect(novaRow).toBeVisible();
       await expect(novaRow).toHaveAttribute("title", /MacBook Pro offline/);
 
+      // 2b. Verify DeskBotNew dialog card states on Pro (local online + local offline) and Free (Not on Free + Upgrade to Pro).
+      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      const proDialog = page.locator('[data-slot="new-bot-dialog"]');
+      await expect(proDialog).toBeVisible();
+      await expect(proDialog).not.toContainText(
+        /Cloud environment|Free trial|this month|free forever/i,
+      );
+      await expect(proDialog.getByRole("radio", { name: /Local/ })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await expect(proDialog.getByRole("radio", { name: /Cloud computer/ })).toBeEnabled();
+      await expect(proDialog).toContainText("Keeps working while the computer sleeps · 1 h a day");
+      await expect(proDialog.locator('[data-slot="bot-runtime-cloud-quota"]')).toHaveText(
+        "Pro · 36 min left today",
+      );
+      await expectDialogA11yInvariants(page);
+
+      // Capture DeskBotNew env=local (desktop & web) in dark and light themes.
+      for (const theme of ["dark", "light"] as const) {
+        await setTheme(page, theme);
+        await recordDesignShot(page, {
+          board: "DeskBotNew",
+          state: { platform: "desktop", step: "dialog", env: "local" },
+          theme,
+        });
+        await recordDesignShot(page, {
+          board: "DeskBotNew",
+          state: { platform: "web", step: "dialog", env: "local" },
+          theme,
+        });
+        if (reviewOut) {
+          await page.screenshot({
+            path: join(reviewOut, `DeskBotNew__dialog-local.${theme}.png`),
+          });
+        }
+      }
+      await setTheme(page, "dark");
+      await proDialog.getByRole("button", { name: "Close" }).click();
+      await expect(proDialog).toBeHidden();
+
+      // Filter Spaces to offline "MacBook Pro" -> New Bot defaults to Cloud computer (DeskBotNew env=cloudTrial).
+      await sidebar.locator('[data-slot="computer-filter"]').click();
+      await page.getByRole("menuitemradio", { name: "MacBook Pro" }).click();
+      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      const offlineProDialog = page.locator('[data-slot="new-bot-dialog"]');
+      await expect(offlineProDialog).toBeVisible();
+      await expect(offlineProDialog.getByRole("radio", { name: /Cloud computer/ })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await expect(offlineProDialog.locator('[data-slot="bot-runtime-local-note"]')).toContainText(
+        "MacBook Pro offline",
+      );
+      for (const theme of ["dark", "light"] as const) {
+        await setTheme(page, theme);
+        await recordDesignShot(page, {
+          board: "DeskBotNew",
+          state: { platform: "desktop", step: "dialog", env: "cloudTrial" },
+          theme,
+        });
+        if (reviewOut) {
+          await page.screenshot({
+            path: join(reviewOut, `DeskBotNew__dialog-cloudTrial.${theme}.png`),
+          });
+        }
+      }
+      await setTheme(page, "dark");
+      await offlineProDialog.getByRole("button", { name: "Close" }).click();
+      await expect(offlineProDialog).toBeHidden();
+      await sidebar.locator('[data-slot="computer-filter"]').click();
+      await page.getByRole("menuitemradio", { name: "All computers" }).click();
+
+      // Switch account to Free temporarily -> verify New Bot Cloud computer card locks with "Not on Free" + "Upgrade to Pro".
+      const freePlanRes = await service.fetch("/v1/cloud/plan", {
+        method: "PUT",
+        headers: {
+          ...authHeaders,
+          [CLOUD_ADMIN_SECRET_HEADER]: TEST_CLOUD_ADMIN_SECRET,
+        },
+        body: JSON.stringify({ plan: "free" }),
+      });
+      expect(freePlanRes.status).toBe(200);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await sidebar.locator('[data-slot="bots-add-button"]').click();
+      const freeDialog = page.locator('[data-slot="new-bot-dialog"]');
+      await expect(freeDialog).toBeVisible();
+      await expect(freeDialog.locator('[data-slot="bot-runtime-cloud-option"]')).toBeDisabled();
+      await expect(freeDialog.locator('[data-slot="bot-runtime-cloud-option"]')).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await expect(freeDialog.locator('[data-slot="bot-runtime-cloud-quota"]')).toHaveText(
+        "Not on Free",
+      );
+      await expect(freeDialog.locator('[data-slot="new-bot-upgrade-link"]')).toHaveText(
+        "Upgrade to Pro",
+      );
+      await expectDialogA11yInvariants(page);
+      for (const theme of ["dark", "light"] as const) {
+        await setTheme(page, theme);
+        await recordDesignShot(page, {
+          board: "DeskBotNew",
+          state: { platform: "desktop", step: "dialog", env: "cloudExhausted" },
+          theme,
+        });
+        if (reviewOut) {
+          await page.screenshot({
+            path: join(reviewOut, `DeskBotNew__dialog-cloudExhausted.${theme}.png`),
+          });
+        }
+      }
+      await setTheme(page, "dark");
+      // Clicking "Upgrade to Pro" closes New Bot dialog and navigates to Settings -> Plan and usage.
+      await freeDialog.locator('[data-slot="new-bot-upgrade-link"]').click();
+      await expect(freeDialog).toBeHidden();
+      await expect(page.locator('[data-slot="plan-and-usage"]')).toHaveAttribute(
+        "data-plan-state",
+        "free",
+      );
+      await page.getByRole("button", { name: "Close settings" }).click();
+
+      // Restore Pro plan to continue the daily quota progression checks.
+      const restoreProRes = await service.fetch("/v1/cloud/plan", {
+        method: "PUT",
+        headers: {
+          ...authHeaders,
+          [CLOUD_ADMIN_SECRET_HEADER]: TEST_CLOUD_ADMIN_SECRET,
+        },
+        body: JSON.stringify({ plan: "pro" }),
+      });
+      expect(restoreProRes.status).toBe(200);
+      await page.reload({ waitUntil: "domcontentloaded" });
+
       // 3. Click `Pro` badge -> opens Settings -> `Plan and usage` (`pro` daily state)!
       await sidebar.locator('[data-slot="account-plan-badge"]').click();
       const planPanel = page.locator('[data-slot="plan-and-usage"]');
@@ -637,9 +791,13 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       const newBotDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(newBotDialog).toBeVisible();
       await expect(newBotDialog.locator('[data-slot="bot-runtime-cloud-option"]')).toBeDisabled();
+      await expect(newBotDialog.locator('[data-slot="bot-runtime-cloud-quota"]')).toHaveText(
+        "Today's cloud time used up",
+      );
       await expect(newBotDialog.locator('[data-slot="new-bot-upgrade-link"]')).toHaveText(
         "Upgrade to Max",
       );
+      await expectDialogA11yInvariants(page);
 
       // 7. Upgrade to Max (4h/day) -> badge updates to Max and daily quota unlocks immediately!
       const maxPlanRes = await service.fetch("/v1/cloud/plan", {

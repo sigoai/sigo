@@ -38,25 +38,16 @@ test.describe("Bot model access, CLI detection, and quota settings (SIGO-374)", 
 
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
-      // 1. Open DeskBotNew and verify auto-detected local coding CLI collapsed default + "Change" expansion.
+      // 1. Open DeskBotNew and verify the Agent selector row is removed while the detected local CLI appears in the Local card note.
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await sidebar.locator('[data-slot="bots-empty-new"]').click();
 
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(dialog).toBeVisible();
-
-      const agentSelector = dialog.locator('[data-slot="bot-agent-selector"]');
-      await expect(agentSelector).toHaveAttribute("data-agent-detected", "true");
-      await expect(agentSelector).toContainText("Detected locally · uses your own subscription");
-
-      // Expand via "Change" and verify Codex is detected while allowing switching.
-      await agentSelector.getByRole("button", { name: "Change" }).click();
-      await expect(
-        dialog.locator('[data-slot="bot-agent-option"][data-agent-id="codex"]'),
-      ).toHaveAttribute("data-detected", "true");
-      await dialog.locator('[data-slot="bot-agent-option"][data-agent-id="codex"]').click();
-      await agentSelector.getByRole("button", { name: "Done" }).click();
-      await expect(agentSelector).toContainText("Codex");
+      await expect(dialog.locator('[data-slot="bot-agent-selector"]')).toHaveCount(0);
+      await expect(dialog.locator('[data-slot="bot-runtime-local-note"]')).toContainText(
+        /online · (Claude Code|Codex|Antigravity)$/,
+      );
 
       // Create the Bot.
       await dialog.getByRole("button", { name: /Create/ }).click();
