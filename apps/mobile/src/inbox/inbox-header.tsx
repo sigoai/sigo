@@ -1,5 +1,5 @@
 import type { PageHeader, PageHeaderItem } from "../page-header/page-header.ts";
-import { FilterChips, type FilterHeaderOption } from "../ui/index.ts";
+import { FilterChips, type FilterChipOption } from "../ui/index.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
 import { isOffline, type ComputerFilter } from "./inbox-view.ts";
 
@@ -23,7 +23,7 @@ function filterOf(value: string): ComputerFilter {
 
 function filterOptions(
   inboxes: readonly ComputerInbox[],
-): (FilterHeaderOption & { readonly testID: string })[] {
+): (FilterChipOption & { readonly triggerLabel?: string; readonly testID: string })[] {
   return [
     { value: ALL, label: "All computers", testID: "inbox-filter-all" },
     ...inboxes.map((inbox) => ({

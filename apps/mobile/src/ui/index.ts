@@ -92,7 +92,6 @@ export { QrCard, type QrCardSize } from "./primitives/qr-card/QrCard.tsx";
 
 // patterns: composed primitives, still zero business logic.
 export { Field, type FieldProps, type FieldSize } from "./patterns/field/Field.tsx";
-export { SearchField, type SearchFieldProps } from "./patterns/search-field/SearchField.tsx";
 export {
   TextareaField,
   type TextareaFieldProps,
@@ -116,7 +115,6 @@ export {
   type SheetHeaderIconAction,
 } from "./patterns/sheet-header/SheetHeader.tsx";
 export { BackButton } from "./patterns/back-button/BackButton.tsx";
-export { Header, type HeaderBarIcon, type HeaderProps } from "./patterns/header/Header.tsx";
 export { BottomActionBar } from "./patterns/bottom-action-bar/BottomActionBar.tsx";
 export { HoldButton } from "./patterns/hold-button/HoldButton.tsx";
 export { Callout, type CalloutAction, type CalloutTone } from "./patterns/callout/Callout.tsx";
@@ -138,17 +136,13 @@ export { SwipeTabs, type SwipeTabSpec } from "./patterns/swipe-tabs/SwipeTabs.ts
 export { ActionCard } from "./patterns/action-card/ActionCard.tsx";
 export { ListItem, useListItemInsets } from "./patterns/list-item/ListItem.tsx";
 export { ListSectionHeader } from "./patterns/list-section-header/ListSectionHeader.tsx";
-// Inbox summary card (decision 0036) and filterable header.
+// Inbox summary card (decision 0036) and Android filter chips under the native top app bar (decision 0125).
 export { SummaryCard, type SummaryCardProps } from "./patterns/summary-card/SummaryCard.tsx";
-export { FilterHeader } from "./patterns/filter-header/FilterHeader.tsx";
-export { FilterChips } from "./patterns/filter-header/FilterChips.tsx";
-export type {
-  FilterHeaderOption,
-  FilterHeaderProps,
-  HeaderAction,
-} from "./patterns/filter-header/filterHeaderProps.ts";
-// Android top app bar (M3 small top app bar); iOS uses large titles and does not import this.
-export { TopAppBar } from "./patterns/top-app-bar/TopAppBar.android.tsx";
+export {
+  FilterChips,
+  type FilterChipOption,
+  type FilterChipsProps,
+} from "./patterns/filter-chips/FilterChips.tsx";
 // Home bottom tab bar: iOS / Android share system NativeTabs.
 export { HomeTabBar } from "./patterns/home-tab-bar/HomeTabBar.tsx";
 export { useHomeTabBottomInset } from "./patterns/home-tab-bar/homeTabContext.ts";

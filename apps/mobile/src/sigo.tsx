@@ -60,7 +60,6 @@ import {
   dismissMobileDetail,
   hasMobileDetail,
   initialMobileNavigation,
-  mobileBackLabel,
   mobileRootTitle,
   openBotFromHome,
   openBotFromPush,
@@ -91,7 +90,7 @@ import {
   NoTerminalSelected,
   terminalPageHeader,
   type TerminalView,
-} from "./split/terminal-detail-header.tsx";
+} from "./split/terminal-page-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
 import {
   chooseTerminalView,
@@ -661,13 +660,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     </View>
   );
 
-  function renderDetailContent(
-    entry: MobileDetailEntry,
-    index: number,
-    isTop: boolean,
-    entryVisible: boolean,
-  ) {
-    const entryBackLabel = mobileBackLabel(nav, index);
+  function renderDetailContent(entry: MobileDetailEntry, isTop: boolean, entryVisible: boolean) {
     if (entry.kind === "bot") {
       if (!service) return null;
       return (
@@ -680,8 +673,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           active={foreground.active && entryVisible}
           tablet={layout.split}
           now={now}
-          backLabel={entryBackLabel}
-          onBack={popDetail}
           onOpenTerminal={(reference, title) =>
             selectTerminalFromBot(terminalLink(service, reference.environmentId, reference), title)
           }
@@ -729,7 +720,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     ? []
     : nav.stack.flatMap((entry, index) => {
         const isTop = index === nav.stack.length - 1;
-        const content = renderDetailContent(entry, index, isTop, isTop);
+        const content = renderDetailContent(entry, isTop, isTop);
         if (!content) return [];
         return [{ key: entry.key, content, header: detailPageHeader(entry) }];
       });
@@ -807,7 +798,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
               {nav.stack.map((entry, index) => {
                 const isTop = index === nav.stack.length - 1;
                 const entryVisible = isTop && inlineReply === undefined;
-                const content = renderDetailContent(entry, index, isTop, entryVisible);
+                const content = renderDetailContent(entry, isTop, entryVisible);
                 if (!content) return null;
                 return (
                   <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>

@@ -219,8 +219,6 @@ export function BotChatScreen({
   active,
   tablet = false,
   now,
-  backLabel = "Back to Bots",
-  onBack,
   onOpenTerminal,
   onDeleted,
   onViewPlans,
@@ -239,8 +237,6 @@ export function BotChatScreen({
   /** iPad split layout: renders a collapsible right-hand Bot home column instead of a bottom sheet. */
   readonly tablet?: boolean | undefined;
   readonly now: number;
-  readonly backLabel?: string | undefined;
-  readonly onBack?: (() => void) | undefined;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
   readonly onDeleted?: (() => void) | undefined;
   readonly onViewPlans?: (() => void) | undefined;
@@ -459,11 +455,6 @@ export function BotChatScreen({
     return (
       <View className="flex-1 items-center justify-center gap-3 bg-surface-grouped p-6">
         <Text className="text-title font-semibold text-fg">This Bot was deleted</Text>
-        {onBack && (
-          <Button variant="secondary" onPress={onBack}>
-            {backLabel}
-          </Button>
-        )}
       </View>
     );
   }

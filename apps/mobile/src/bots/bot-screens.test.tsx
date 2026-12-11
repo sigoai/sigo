@@ -1058,8 +1058,6 @@ describe("BotChatScreen (IOSBotChat)", () => {
                   botId="iris"
                   active
                   now={3000}
-                  backLabel="Back to Inbox"
-                  onBack={vi.fn()}
                   onOpenTerminal={vi.fn()}
                 />
               ),
@@ -1100,13 +1098,62 @@ describe("BotChatScreen (IOSBotChat)", () => {
           active
           tablet
           now={3000}
-          onBack={vi.fn()}
           onOpenTerminal={vi.fn()}
         />,
       ),
     );
     expect(byTestId(remounted, "bot-chat-input").props.value).toBe("Keep this bot draft");
     act(() => remounted.unmount());
+  });
+
+  it("leaves navigation out of a deleted Bot's page: the pinned native bar owns back (SIGO-664)", () => {
+    mockConvState.current = {
+      state: {
+        bot: sampleBot("iris"),
+        items: [],
+        documents: [],
+        tasks: [],
+        decisionCards: [],
+        delegatedAnswers: [],
+        proofs: [],
+        activeTurn: null,
+        deleted: true,
+      },
+      loading: false,
+      error: null,
+      sending: false,
+      answeringCardId: null,
+      previewBusy: false,
+      sendMessage: vi.fn(async () => undefined),
+      answerCard: vi.fn(),
+      replyCard: vi.fn(),
+      correctDelegated: vi.fn(),
+      updateBotAction: vi.fn(),
+      updatePolicy: vi.fn(),
+      saveDocument: vi.fn(),
+      removeBot: vi.fn(),
+      openPreview: vi.fn(),
+      fetchDiff: vi.fn(),
+    };
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="env-cloud"
+          environmentName="Cloud"
+          botId="iris"
+          active
+          now={3000}
+          onOpenTerminal={vi.fn()}
+        />,
+      ),
+    );
+    expect(
+      root.container.queryAll((n) => n.props.children === "This Bot was deleted"),
+    ).not.toHaveLength(0);
+    expect(root.container.queryAll((n) => typeof n.props.onPress === "function")).toHaveLength(0);
+    act(() => root.unmount());
   });
 
   it("shows firstMessage starters and guardrails for a newly created Bot, sends the tapped starter, opens settings via View, and hides starters after the first user message", async () => {

@@ -274,21 +274,3 @@ const ROOT_TITLE: Record<HomeTab, string> = {
 export function mobileRootTitle(tab: HomeTab): string {
   return ROOT_TITLE[tab];
 }
-
-const ROOT_BACK_LABEL: Record<HomeTab, string> = {
-  inbox: "Back to Inbox",
-  bots: "Back to Bots",
-  spaces: "Back to Spaces",
-};
-
-/** Accessible back button label describing where popping the given detail stack entry returns. */
-export function mobileBackLabel(
-  state: MobileNavigationState,
-  index = state.stack.length - 1,
-): string {
-  if (index >= 1) {
-    const previous = state.stack[index - 1];
-    if (previous?.kind === "bot") return "Back to Bot";
-  }
-  return ROOT_BACK_LABEL[state.tab];
-}

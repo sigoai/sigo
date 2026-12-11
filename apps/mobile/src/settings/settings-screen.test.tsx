@@ -66,7 +66,6 @@ vi.mock("../ui/index.ts", () => ({
   SettingsGroup: "SettingsGroup",
   SettingsRow: "SettingsRow",
   Toggle: "Toggle",
-  TopAppBar: "TopAppBar",
 }));
 
 import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing.ts";

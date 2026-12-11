@@ -686,10 +686,10 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(screenStackItems(renderer)).toHaveLength(2);
     expect(botChat(renderer)).toBeDefined();
 
-    // Now JS back button pops Bot, and a subsequent late native onDismissed for Bot is also a safe no-op.
+    // Now hardware back pops Bot in JS, and a subsequent late native onDismissed for Bot is also a safe no-op.
     const botItem = screenStackItems(renderer)[1]!;
     const dismissBot = botItem.props.onDismissed as () => void;
-    act(() => (botChat(renderer)?.props.onBack as () => void)());
+    expect(dispatchBack()).toBe(true);
     expect(screenStackItems(renderer)).toHaveLength(1);
     expect(botChat(renderer)).toBeUndefined();
     expect(mocks.botUnmounts).toBe(1);
@@ -712,7 +712,6 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     );
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(botChat(renderer)?.props.tablet).toBe(false);
-    expect(botChat(renderer)?.props.backLabel).toBe("Back to Bots");
     const botDraftTarget = {
       serviceOrigin: SERVICE.origin,
       environmentId: botRef.environmentId,
@@ -738,10 +737,11 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     act(() => renderer.unmount());
   });
 
-  it("passes Inbox vs Bots backLabel to BotChatScreen and ignores a stale onDismissed after re-pushing the same terminal", () => {
+  it("leaves Bot chat back to the native bar (no in-content back props) and ignores a stale onDismissed after re-pushing the same terminal", () => {
     const { renderer } = renderShell();
 
-    // Open a Bot while on the Inbox tab -> backLabel must say "Back to Inbox".
+    // Open a Bot while on the Inbox tab: the system back button (pinned native bar) returns, so the page gets no
+    // in-content back props (SIGO-664).
     expect(accountHome(renderer).props.tab).toBe("inbox");
     act(() =>
       (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
@@ -750,14 +750,14 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
         true,
       ),
     );
-    expect(botChat(renderer)?.props.backLabel).toBe("Back to Inbox");
+    expect(botChat(renderer)?.props).not.toHaveProperty("backLabel");
+    expect(botChat(renderer)?.props).not.toHaveProperty("onBack");
 
-    // Push a terminal on top of the Bot (system back to the Bot); the underlying Bot still says "Back to Inbox".
+    // Push a terminal on top of the Bot (system back to the Bot).
     const ref = { environmentId: "env-1", coreId: "core-1", address: "t-same" };
     act(() =>
       (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Same Term"),
     );
-    expect(botChat(renderer)?.props.backLabel).toBe("Back to Inbox");
 
     // Capture the first terminal's native onDismissed, pop it, then immediately re-push the exact same terminal.
     const firstDismiss = screenStackItems(renderer)[2]!.props.onDismissed as () => void;
@@ -774,9 +774,10 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(terminalObserver(renderer)).toBeDefined();
     expect(screenStackItems(renderer)).toHaveLength(3);
 
-    // Pop back to Inbox, switch to Bots tab, and open a Bot -> backLabel must say "Back to Bots".
+    // Pop back to Inbox, switch to Bots tab, and open a Bot: still no in-content back props.
     nativeBack(renderer);
-    act(() => (botChat(renderer)?.props.onBack as () => void)());
+    nativeBack(renderer);
+    expect(botChat(renderer)).toBeUndefined();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
     act(() =>
       (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
@@ -785,7 +786,8 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
         true,
       ),
     );
-    expect(botChat(renderer)?.props.backLabel).toBe("Back to Bots");
+    expect(botChat(renderer)?.props).not.toHaveProperty("backLabel");
+    expect(botChat(renderer)?.props).not.toHaveProperty("onBack");
     act(() => renderer.unmount());
   });
 });

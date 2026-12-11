@@ -50,7 +50,6 @@ vi.mock("../ui/index.ts", () => ({
   Callout: "Callout",
   EmptyState: "EmptyState",
   FilterChips: "FilterChips",
-  FilterHeader: "FilterHeader",
   Icon: "Icon",
   IconHero: "IconHero",
   Inset: "Inset",
@@ -193,7 +192,6 @@ describe("Inbox native pinned navigation bar (iOS)", () => {
     expect(scroll.props.contentInsetAdjustmentBehavior).toBe("automatic");
     // System insets already include the tab bar, so only the content gap remains.
     expect(scroll.props.contentContainerStyle).toEqual({ paddingBottom: 24 });
-    expect(renderer.container.queryAll((node) => node.type === "FilterHeader")).toHaveLength(0);
     expect(renderer.container.queryAll((node) => node.type === "FilterChips")).toHaveLength(0);
     act(() => renderer.unmount());
   });
@@ -208,7 +206,6 @@ describe("Inbox native pinned navigation bar (iOS)", () => {
     );
     // One native bar for the column: the sidebar Inbox draws no stack or header of its own.
     expect(renderer.container.queryAll((node) => node.type === "ScreenStackItem")).toHaveLength(1);
-    expect(renderer.container.queryAll((node) => node.type === "FilterHeader")).toHaveLength(0);
     const header = stackItemHeader(renderer.container, "sidebar");
     expect(header).toMatchObject({ hidden: false, title: "Inbox", largeTitle: true });
     act(() => {

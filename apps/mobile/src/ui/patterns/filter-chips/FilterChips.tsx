@@ -3,13 +3,24 @@
 import { ScrollView, StyleSheet } from "react-native";
 
 import { Chip } from "../../primitives/chip/Chip.tsx";
-import type { FilterHeaderProps } from "./filterHeaderProps.ts";
+/** Single filter chip. */
+export interface FilterChipOption {
+  readonly value: string;
+  readonly label: string;
+  readonly testID?: string;
+}
 
-export function FilterChips({
-  filter,
-}: {
-  readonly filter: Omit<NonNullable<FilterHeaderProps["filter"]>, "testID">;
-}) {
+export interface FilterChipsProps {
+  readonly filter: {
+    /** Accessibility label of the chip row, e.g. "Filter by computer". */
+    readonly label: string;
+    readonly options: readonly FilterChipOption[];
+    readonly value: string;
+    readonly onSelect: (value: string) => void;
+  };
+}
+
+export function FilterChips({ filter }: FilterChipsProps) {
   return (
     <ScrollView
       horizontal

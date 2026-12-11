@@ -1395,8 +1395,7 @@ describe("TerminalObserver 断线保帧", () => {
     expect(more).toMatchObject({ kind: "button", icon: "ellipsis-horizontal" });
     act(() => more?.kind === "button" && more.onPress());
     expect(tools.open).toHaveBeenCalledTimes(1);
-    // Phone draws no in-content header bar or glass trigger; the native bar owns back, title, and More.
-    expect(phone.container.queryAll((element) => element.type === "Header")).toHaveLength(0);
+    // Phone draws no in-content glass trigger; the native bar owns back, title, and More.
     expect(phone.container.queryAll((element) => element.type === "ToolsTrigger")).toHaveLength(0);
     expect("onSpaces" in toolsMenu(phone).props).toBe(false);
 
@@ -1426,7 +1425,6 @@ describe("TerminalObserver 断线保帧", () => {
     expect(
       published.at(-1)?.right?.find((item) => item.accessibilityLabel === "More"),
     ).toBeDefined();
-    expect(tablet.container.queryAll((element) => element.type === "Header")).toHaveLength(0);
     expect(tablet.container.queryAll((element) => element.type === "ToolsTrigger")).toHaveLength(0);
     act(() => tablet.unmount());
   });

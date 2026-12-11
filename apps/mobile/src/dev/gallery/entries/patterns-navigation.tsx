@@ -10,17 +10,13 @@ import {
   ContextMenu,
   Field,
   FilterChips,
-  FilterHeader,
-  Header,
   HomeTabBar,
   InfoSheet,
   Menu,
-  SearchField,
   SheetHeader,
   SwipeTabs,
   TerminalKeyBar,
   TextareaField,
-  TopAppBar,
 } from "../../../ui/index.ts";
 import {
   FILTER_OPTIONS,
@@ -43,11 +39,6 @@ function FieldDemo({ initial, secure }: { initial: string; secure?: boolean }) {
       {...(secure === true && { secure })}
     />
   );
-}
-
-function SearchFieldDemo({ initial }: { initial: string }) {
-  const [value, setValue] = useState(initial);
-  return <SearchField value={value} onChangeText={setValue} placeholder="Search terminals" />;
 }
 
 function TextareaDemo({ variant }: { variant: "box" | "grouped" }) {
@@ -93,23 +84,6 @@ function ChoiceSheetDemo() {
       value={value}
       onSelect={setValue}
       testID="gallery-choice-sheet"
-    />
-  );
-}
-
-function FilterHeaderDemo() {
-  const [value, setValue] = useState<string>("all");
-  return (
-    <FilterHeader
-      title="Inbox"
-      filter={{
-        label: "Filter",
-        options: FILTER_OPTIONS,
-        value,
-        onSelect: setValue,
-        testID: "gallery-filter",
-      }}
-      actions={[{ icon: "search", accessibilityLabel: "Search", onPress: noop }]}
     />
   );
 }
@@ -189,13 +163,6 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
       { label: "Empty", render: () => <FieldDemo initial="" /> },
       { label: "Filled + clear", render: () => <FieldDemo initial="https://relay.example.com" /> },
       { label: "secure", render: () => <FieldDemo initial="gallery-secret" secure /> },
-    ],
-  },
-  {
-    component: "SearchField",
-    states: [
-      { label: "Empty", render: () => <SearchFieldDemo initial="" /> },
-      { label: "With query", render: () => <SearchFieldDemo initial="herdbeat" /> },
     ],
   },
   {
@@ -306,57 +273,8 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
     states: [{ label: "Default", render: () => <BackButton onPress={noop} /> }],
   },
   {
-    component: "Header",
-    states: [
-      { label: "Title", render: () => <Header title="My computers" /> },
-      {
-        label: "large + trailing icon",
-        render: () => (
-          <Header
-            title="Inbox"
-            large
-            rightIcons={[{ name: "search", accessibilityLabel: "Search", onPress: noop }]}
-          />
-        ),
-      },
-      {
-        label: "Back + trailing label + subtitle",
-        render: () => (
-          <Header
-            title={SPACE}
-            left={<BackButton onPress={noop} />}
-            rightLabel="Done"
-            onRightLabelPress={noop}
-            sub={<Text className="text-caption text-fg-muted">MacBook Pro · Online</Text>}
-            border
-          />
-        ),
-      },
-    ],
-  },
-  {
-    component: "FilterHeader",
-    states: [{ label: "Filter + actions", render: () => <FilterHeaderDemo /> }],
-  },
-  {
     component: "FilterChips",
     states: [{ label: "Content row under native bar", render: () => <FilterChipsDemo /> }],
-  },
-  {
-    component: "TopAppBar",
-    states: [
-      { label: "Title", render: () => <TopAppBar title="Settings" /> },
-      {
-        label: "Back + actions",
-        render: () => (
-          <TopAppBar
-            title={SPACE}
-            onBack={noop}
-            actions={[{ icon: "ellipsis-vertical", accessibilityLabel: "More", onPress: noop }]}
-          />
-        ),
-      },
-    ],
   },
   { component: "HomeTabBar", states: [{ label: "With badge", render: () => <HomeTabBarDemo /> }] },
   {

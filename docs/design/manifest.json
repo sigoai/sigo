@@ -2792,7 +2792,7 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/split/terminal-detail-header.tsx#TerminalDetailHeader"
+        "component": "apps/mobile/src/split/terminal-page-header.tsx#terminalPageHeader"
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented",
