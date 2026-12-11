@@ -9,7 +9,6 @@
 // release (split destructive changes across two releases).
 //
 // Manual rollback restores a recorded set of verified Worker versions in reverse deploy order.
-import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -30,6 +29,7 @@ import {
   sameDeployments,
   sameVersions,
   versionsOf,
+  versionsSchema,
   writeBaseline,
   writeRollbackRecord,
   type Baseline,
@@ -40,6 +40,7 @@ import {
 import {
   accountId,
   readDeployments,
+  waitForDeployments,
   workerName,
   workerSha,
   type Deployments,
@@ -55,22 +56,10 @@ import {
   type Target,
 } from "./plan.ts";
 import { requestPublic, smoke } from "./smoke.ts";
+import { deployWorker, wrangler } from "./wrangler.ts";
 
-const ROOT = resolve(import.meta.dirname, "../../..");
 const PROBE_TIMEOUT_MS = 180_000;
 const PROBE_INTERVAL_MS = 5_000;
-
-function wrangler(directory: string, args: readonly string[], artifact?: string) {
-  const config = artifact
-    ? resolve(artifact, directory, "wrangler.json")
-    : resolve(ROOT, directory, "wrangler.jsonc");
-  const result = spawnSync("pnpm", ["exec", "wrangler", ...args, "--config", config], {
-    cwd: resolve(ROOT, "tooling/release"),
-    stdio: "inherit",
-  });
-  if (result.status !== 0)
-    throw new Error(`wrangler ${args.join(" ")} failed in ${directory} (exit ${result.status})`);
-}
 
 function summary(line: string) {
   console.log(line);
@@ -176,14 +165,27 @@ async function requireDeployments(env: ReleaseEnvironment, token?: string): Prom
 
 async function verifyRelease(
   env: ReleaseEnvironment,
-  sha: string,
-  deployments: Deployments,
+  { sha, versions }: VerifiedVersions,
+  token?: string,
 ): Promise<Baseline> {
+  const deployments = await waitForDeployments(env, versions, token);
   const origins = ORIGINS[env];
   await Promise.all(TARGETS.map((target) => waitForSha(target.probe(origins), sha)));
   await smoke(origins);
-  if (!sameDeployments(deployments, await requireDeployments(env))) {
-    throw new Error(`Active Worker deployments changed during ${env} verification`);
+  const observed = await requireDeployments(env, token);
+  const changes = TARGETS.flatMap(({ name }) => {
+    const expected = deployments[name];
+    const actual = observed[name];
+    return expected.id === actual.id && expected.version === actual.version
+      ? []
+      : [
+          `${name}: expected deployment ${expected.id} (version ${expected.version}), observed ${actual.id} (version ${actual.version})`,
+        ];
+  });
+  if (changes.length > 0) {
+    throw new Error(
+      `Active Worker deployments changed during ${env} verification: ${changes.join("; ")}`,
+    );
   }
   summary(`- ${env} smoke passed`);
   return { schema: 2, sha, deployments };
@@ -240,14 +242,6 @@ function activateVersion(
   ]);
 }
 
-async function verifyVersionSet(env: ReleaseEnvironment, set: VerifiedVersions) {
-  const deployments = await requireDeployments(env);
-  if (!sameVersions(set.versions, versionsOf(deployments))) {
-    throw new Error(`The requested Worker version set is not active in ${env}`);
-  }
-  return verifyRelease(env, set.sha, deployments);
-}
-
 async function restoreWorkers(
   env: ReleaseEnvironment,
   attempted: readonly Target[],
@@ -268,7 +262,7 @@ async function restoreWorkers(
     }
   }
   try {
-    const verified = await verifyVersionSet(env, previous);
+    const verified = await verifyRelease(env, previous);
     summary(`- ${env} restoration verified at ${previous.sha}`);
     await recordProduction(env, verified);
     return true;
@@ -363,34 +357,16 @@ async function deploy(
   summary("- D1 migrations applied");
 
   const deployed: Target[] = [];
+  const versions: Partial<Versions> = {};
   let verified: Baseline;
   try {
     for (const target of TARGETS) {
-      const vars = target.runtimeVars
-        ? ["--var", `SIGO_RELEASE_SHA:${sha}`, "--var", `SIGO_RELEASE:${release}`]
-        : [];
       deployed.push(target);
-      const output = resolve(artifact, target.directory, "dist");
-      const entry = target.runtimeVars ? [resolve(output, "index.js")] : ["--assets", output];
-      wrangler(
-        target.directory,
-        [
-          "deploy",
-          ...entry,
-          "--no-bundle",
-          "--no-autoconfig",
-          "--env",
-          env,
-          "--name",
-          workerName(target.name, env),
-          ...vars,
-        ],
-        artifact,
-      );
+      versions[target.name] = deployWorker(target, env, sha, release, artifact);
       await waitForSha(target.probe(origins), sha);
       summary(`- ${target.name} live at ${target.probe(origins)}`);
     }
-    verified = await verifyRelease(env, sha, await requireDeployments(env));
+    verified = await verifyRelease(env, { sha, versions: versionsSchema.parse(versions) }, token);
     for (const [target, deployment] of Object.entries(verified.deployments)) {
       summary(`- ${target} verified deployment: ${deployment.id} (version ${deployment.version})`);
     }
@@ -455,7 +431,7 @@ async function rollback(env: ReleaseEnvironment) {
       activateVersion(env, target, version, "Manual rollback");
       summary(`- ${target.name} restored version ${version} in ${env}`);
     }
-    verified = await verifyVersionSet(env, targetSet);
+    verified = await verifyRelease(env, targetSet);
   } catch (error) {
     if (destination === "previous") {
       const restored = await restoreWorkers(

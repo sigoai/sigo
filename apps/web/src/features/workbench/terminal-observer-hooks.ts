@@ -7,7 +7,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { useLoadingPeekInput } from "./peek/use-loading-peek-input.ts";
-import { registerTerminalPaneTarget } from "./terminal-pane-targets.ts";
+import { captureTerminalAttachment, registerTerminalPaneTarget } from "./terminal-pane-targets.ts";
 import type {
   ShellAdoption,
   TerminalShell,
@@ -80,11 +80,14 @@ export function useStandaloneTerminalTarget({
       title,
       getControlSnapshot: () =>
         connection.current?.localVt?.controlSnapshot() ?? { owner: "none", epoch: 0 },
+      captureAttachment: () => captureTerminalAttachment(connection),
       guardedPaste: (text, options) => {
         const localVt = connection.current?.localVt;
         if (!localVt) return Promise.resolve({ status: "aborted", reason: "unavailable" });
         return localVt.guardedPaste(text, options);
       },
+      bindFileUpload: (expected, signal) =>
+        connection.current?.localVt?.bindFileUpload(expected, signal),
       focus: () => focusNow(),
     });
     accessSignal?.addEventListener("abort", unregister, { once: true });
@@ -135,7 +138,13 @@ export function usePeekInput({
   visible,
   enter,
 }: {
-  peek: { readonly focusRoot: RefObject<HTMLElement | null>; readonly ready: boolean } | undefined;
+  peek:
+    | {
+        readonly focusRoot: RefObject<HTMLElement | null>;
+        readonly ready: boolean;
+        readonly takeControlOnOpen?: boolean | undefined;
+      }
+    | undefined;
   viewport: RefObject<HTMLDivElement | null>;
   connection: RefObject<ViewerConnection | null>;
   canInput: boolean;
@@ -152,7 +161,11 @@ export function usePeekInput({
     canInput && Boolean(peek?.ready) && viewing,
   );
   const focusInput = useEffectEvent(() => {
-    if (peek?.focusRoot.current === document.activeElement) enter();
+    if (
+      peek?.focusRoot.current === document.activeElement ||
+      (peek?.takeControlOnOpen && viewport.current === document.activeElement)
+    )
+      enter();
   });
   useEffect(() => {
     if (peek?.ready && viewing && visible) focusInput();

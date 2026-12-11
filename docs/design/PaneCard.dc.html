@@ -12,13 +12,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
-@keyframes ping { 0% { transform: scale(1); opacity: .85; } 45% { opacity: .45; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
 body{margin:0}
 </style>
 </helmet>
 <section aria-label="{{ariaLabel}}" class="{{themeClass}}" style="{{cardStyle}}">
-  <!-- Title row (decision 0085): hidden when the card is the only pane in its tab; the tab already names it, and DeskShell's title bar carries the meta, view switch and Pane menu -->
-  <sc-if value="{{head}}" hint-placeholder-val="{{ true }}">
+  <!-- Title row: every pane card has one, also when it is the only pane in its tab (decision 0115) -->
   <div style="{{headStyle}}">
     <span role="img" aria-label="{{agentName}}" title="{{agentName}}" style="width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--fg-muted)">
       <sc-if value="{{isColorAgent}}" hint-placeholder-val="{{ true }}">
@@ -39,7 +37,8 @@ body{margin:0}
       <span aria-hidden="true" style="width: 6px; height: 6px; margin: 4px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span>
     </sc-if>
     <sc-if value="{{isActive}}" hint-placeholder-val="{{ false }}">
-      <span aria-hidden="true" style="position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 6px; height: 6px; margin: 4px"><span style="position: absolute; inset: 0; border-radius: var(--radius-capsule); background: var(--status-active); opacity: .85; animation: ping 1.25s cubic-bezier(0, 0, 0.2, 1) infinite"></span><span style="position: relative; width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-active)"></span></span>
+      <!-- In progress: 3 FPS braille spinner (decision 0008); the board shows frame U+2839 -->
+      <span aria-hidden="true" data-slot="status-spinner" style="display: grid; place-items: center; flex: none; width: 8px; height: 8px; margin: 3px; color: var(--status-active)"><svg viewBox="0 0 5 8" width="5" height="8" style="display: block; fill: currentColor"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></span>
     </sc-if>
     <sc-if value="{{isExited}}" hint-placeholder-val="{{ false }}">
       <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.5" fill="var(--danger)"></circle><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round"></path></svg>
@@ -62,7 +61,6 @@ body{margin:0}
     </sc-if>
     <button type="button" aria-label="Pane menu" aria-haspopup="menu" aria-expanded="{{menuExpanded}}" style="{{menuBtnStyle}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
   </div>
-  </sc-if>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
     <div role="menu" aria-label="Pane menu" style="position: absolute; z-index: 3; top: 30px; right: 8px; width: 248px; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px">
@@ -276,7 +274,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"head":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"footer":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"footerMore":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"footer":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"footerMore":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -347,8 +345,8 @@ class Component extends DCLogic {
     const muted = exited || !!offline || !!interrupted;
 
     // Focus is shown by surface only (white surface-card vs surface-card-dim); every pane keeps the same elevation-rest shadow, with no lift on focus; the amber stroke only marks items awaiting your action (Foundations section 5)
-    // Decision 0055: pane corner radius 14, thin stroke with soft shadow; awaiting action switches to a 1.5px amber stroke (0024)
-    const shadow = (attention ? '0 0 0 1.5px var(--status-attention-ring)' : '0 0 0 .5px var(--line-hair)') + ', var(--elevation-rest)';
+    // Decision 0055: pane corner radius 14, thin stroke with soft shadow; awaiting action switches to a 1.5px attention stroke (0024), only while the pane is not focused (0116): a focused pane says it inside
+    const shadow = (attention && !focused ? '0 0 0 1.5px var(--status-attention-ring)' : '0 0 0 .5px var(--line-hair)') + ', var(--elevation-rest)';
     const surface = focused ? 'var(--surface-card)' : 'var(--surface-card-dim)';
     const cardStyle = 'height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-panel); overflow: hidden; background: ' + surface + '; box-shadow: ' + shadow + '; z-index: ' + (focused ? '1' : '0') + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;';
     // Header order (2026-12-04): agent mark leads, then title and meta, then the status icon; the mark tells which agent runs here, status trails as a badge.
@@ -426,7 +424,7 @@ class Component extends DCLogic {
     const tState = transfer ? transfer.state : '';
     const transferActions = !transfer ? [] : (
       tState === 'uploading' ? [{ label: 'Cancel', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
-      : tState === 'failed' ? [{ label: 'Choose again…', style: btnBase + ' font-weight: 500; background: var(--surface-float); box-shadow: var(--elevation-rest); color: var(--fg);' }, { label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
+      : (tState === 'failed' || tState === 'partial') ? [{ label: 'Choose again…', style: btnBase + ' font-weight: 500; background: var(--surface-float); box-shadow: var(--elevation-rest); color: var(--fg);' }, { label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
       : tState === 'unknown' ? [{ label: 'View terminal', style: btnBase + ' font-weight: 500; background: var(--surface-float); box-shadow: var(--elevation-rest); color: var(--fg);' }, { label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
       : [{ label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]);
 
@@ -457,7 +455,6 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       requestMode: this.props.requestMode ?? 'options',
-      head: this.props.head ?? true,
       title,
       meta: this.props.meta ?? 'claude · sigo-13 · feat/sigo-13',
       agentName: agentInfo.name, agentImg: agentInfo.img, isColorAgent: !isShellAgent, isShellAgent,
@@ -497,7 +494,7 @@ class Component extends DCLogic {
       transfer: transfer ? { title: transfer.title ?? '', meta: transfer.meta ?? '', progress: transfer.progress ?? 0, detail: transfer.detail ?? '' } : { title: '', meta: '', progress: 0, detail: '' },
       hasTransferProgress: tState === 'uploading', hasTransferDetail: !!(transfer && transfer.detail),
       transferBarStyle: 'display: block; height: 100%; border-radius: var(--radius-capsule); background: var(--accent); width: ' + (transfer ? (transfer.progress ?? 0) : 0) + '%;',
-      transferIconColor: tState === 'failed' ? 'var(--danger)' : tState === 'unknown' ? 'var(--status-attention)' : tState === 'done' ? 'var(--status-done)' : 'var(--fg-muted)',
+      transferIconColor: tState === 'failed' ? 'var(--danger)' : tState === 'unknown' ? 'var(--status-attention)' : (tState === 'done' || tState === 'partial') ? 'var(--status-done)' : 'var(--fg-muted)',
       transferActions,
       hasMarks: !!(marks && marks.ticks && marks.ticks.length),
       markTicks: ((marks && marks.ticks) || []).map((t, i) => ({ style: 'position: absolute; left: 1px; right: 1px; height: 2px; border-radius: var(--radius-capsule); top: ' + (t * 100).toFixed(1) + '%; background: ' + (marks.currentTick === i ? 'var(--accent)' : 'var(--fg-subtle)') + ';' })),

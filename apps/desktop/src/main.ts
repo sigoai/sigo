@@ -11,7 +11,7 @@ import {
   DESKTOP_WORKBENCH_SCHEME,
 } from "@sigo/accounts/contract";
 import { CORE_POWER_PATH, type CorePowerEventKind } from "@sigo/environment/contract";
-import type { HandoffPresence } from "@sigo/terminals/contract";
+import { terminalReferenceSchema, type HandoffPresence } from "@sigo/terminals/contract";
 import {
   app,
   BrowserWindow,
@@ -37,7 +37,11 @@ import {
   type AgentAccount,
   type AgentLaunch,
 } from "./agent-session.ts";
-import { readTerminalClipboard } from "./clipboard-image.ts";
+import {
+  clipboardFileId,
+  createTerminalClipboard,
+  terminalClipboardMode,
+} from "./clipboard-files.ts";
 import { CompanionClient, findServingCompanion, type OwnerSession } from "./companion-client.ts";
 import { CompanionEnvironment } from "./companion-environment.ts";
 import { CompanionHost } from "./companion-host.ts";
@@ -51,6 +55,7 @@ import { officialService } from "./official-service.ts";
 import { DesktopProcessLog } from "./process-log.ts";
 import { QuitGuard } from "./quit-guard.ts";
 import { forgetLegacyDeviceKeys, issueRelayGrant, readRelayCredential } from "./relay-account.ts";
+import { stageScreenshotDrop } from "./screenshot-drop.ts";
 import { createDesktopShortcutMenu, shortcutChannels } from "./shortcuts.ts";
 import {
   conversationsChannels,
@@ -230,7 +235,13 @@ async function start() {
 
   // Current workbench window; declared early because host state callbacks may fire synchronously before a window opens.
   let window:
-    | { view: BrowserWindow; lifetime: AbortController; companion: OwnerSession }
+    | {
+        view: BrowserWindow;
+        lifetime: AbortController;
+        companion: OwnerSession;
+        terminalClipboard: ReturnType<typeof createTerminalClipboard>;
+        screenshotRequests: Map<string, AbortController>;
+      }
     | undefined;
   // Tray is created once Account is ready; earlier state changes are picked up by its initial refresh.
   let tray: SigoTray | undefined;
@@ -454,20 +465,64 @@ async function start() {
     )
       throw new Error("Invalid local workbench sender.");
   }
-  ipcMain.handle("workbench-clipboard-read", (event) => {
+  function focusedWorkbench(event: IpcMainInvokeEvent) {
     assertWorkbench(event);
-    if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
-    return readTerminalClipboard();
-  });
+    const current = window;
+    if (!current?.view.isFocused()) throw new Error("Workbench window is not focused.");
+    return current;
+  }
+  ipcMain.handle("workbench-clipboard-read", (event, mode: unknown) =>
+    focusedWorkbench(event).terminalClipboard.read(terminalClipboardMode.parse(mode)),
+  );
+  ipcMain.handle("workbench-clipboard-read-file", (event, selection: unknown, item: unknown) =>
+    focusedWorkbench(event).terminalClipboard.readFile(
+      clipboardFileId.parse(selection),
+      clipboardFileId.parse(item),
+    ),
+  );
   ipcMain.handle("workbench-clipboard-read-text", (event) => {
-    assertWorkbench(event);
-    if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
+    focusedWorkbench(event);
     return clipboard.readText();
   });
   ipcMain.handle("workbench-clipboard-write-text", (event, value: unknown) => {
-    assertWorkbench(event);
-    if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
-    return clipboard.writeText(z.string().parse(value));
+    const current = focusedWorkbench(event);
+    const text = z.string().parse(value);
+    current.terminalClipboard.invalidate();
+    return clipboard.writeText(text);
+  });
+  const screenshotRequestId = z.uuid();
+  ipcMain.handle(
+    "workbench-stage-screenshot",
+    async (event, target: unknown, path: unknown, request: unknown) => {
+      assertWorkbench(event);
+      const current = window;
+      if (!current || current.lifetime.signal.aborted)
+        throw new Error("Workbench window is closed.");
+      const id = screenshotRequestId.parse(request);
+      if (current.screenshotRequests.has(id)) throw new Error("Screenshot request already exists.");
+      const controller = new AbortController();
+      current.screenshotRequests.set(id, controller);
+      try {
+        return await stageScreenshotDrop(
+          environment,
+          terminalReferenceSchema.parse(target),
+          z.string().min(1).max(4096).parse(path),
+          AbortSignal.any([current.lifetime.signal, controller.signal, AbortSignal.timeout(15000)]),
+        );
+      } finally {
+        current.screenshotRequests.delete(id);
+      }
+    },
+  );
+  ipcMain.on("workbench-cancel-screenshot", (event, request: unknown) => {
+    try {
+      assertWorkbench(event);
+    } catch {
+      // Renderer cancellation may arrive after the Workbench has navigated or closed.
+      return;
+    }
+    const id = screenshotRequestId.safeParse(request);
+    if (id.success) window?.screenshotRequests.get(id.data)?.abort();
   });
   ipcMain.on(terminalRecordsChannels.connect, (event) => {
     try {
@@ -835,7 +890,20 @@ async function start() {
     quitGuard.watch(view);
     const lifetime = new AbortController();
     // One Local owner session per window: independent takeover scope; its observation streams close with `lifetime` on window close.
-    window = { view, lifetime, companion: companionClient.session() };
+    const terminalClipboard = createTerminalClipboard();
+    window = {
+      view,
+      lifetime,
+      companion: companionClient.session(),
+      terminalClipboard,
+      screenshotRequests: new Map(),
+    };
+    view.on("blur", terminalClipboard.invalidate);
+    view.webContents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) terminalClipboard.invalidate();
+    });
+    view.webContents.on("render-process-gone", terminalClipboard.invalidate);
+    view.once("closed", terminalClipboard.invalidate);
     // Never open new windows; web and mailto links clicked in a Terminal are handed to the system browser.
     view.webContents.setWindowOpenHandler(({ url }) => {
       const target = externalLinkTarget(url);

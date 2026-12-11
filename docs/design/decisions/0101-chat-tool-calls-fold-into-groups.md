@@ -7,6 +7,8 @@ date: 2026-12-10
 
 # 0101 Chat tool calls: two or more in a row fold into one line, live and finished
 
+> Partly superseded by [0117](./0117-chat-task-board-and-status-line.md) (2026-12-11): plan calls (`TodoWrite`, `update_plan`) no longer draw tool rows; the plan shows in the task board.
+
 ## Background
 
 [0030](./0030-chat-tool-calls-and-thinking.md) and [0088](./0088-chat-tool-row-states.md) give every tool call and thinking block its own line. Real turns run dozens of calls between two messages. One exploration (`ls`, `grep`, four Python scripts) filled the pane with twenty-odd lines, half of them `Thinking` with nothing to open, because Claude Code writes thinking blocks whose text is omitted. The messages the user reads got pushed apart.

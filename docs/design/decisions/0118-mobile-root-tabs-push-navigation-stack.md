@@ -1,11 +1,11 @@
 ---
-id: 0111
+id: 0118
 title: "Mobile navigation: Root Tabs with native Push detail stack, clean cold start to Inbox, and per-terminal in-memory drafts"
 group: Mobile (decided 2026-12-11)
 date: 2026-12-11
 ---
 
-# 0111 Mobile navigation: Root Tabs with native Push detail stack, clean cold start to Inbox, and per-terminal in-memory drafts
+# 0118 Mobile navigation: Root Tabs with native Push detail stack, clean cold start to Inbox, and per-terminal in-memory drafts
 
 > 2026-12-11: replaces the legacy "Home overlays Terminal" phone shell (`Back to terminal` header bar and persisted `sigo.last-terminal-link` cold-start restore) with a standard native Root Tabs -> Push detail stack, clean cold starts, and per-terminal in-memory drafts (`SIGO-612`).
 

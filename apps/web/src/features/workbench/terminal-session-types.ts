@@ -1,8 +1,7 @@
-// Shared types and pure calculations for terminal observation Panes: connection status, Pane connection object, takeover checks, and grid sizing.
-// Lifecycle lives in terminal-session.ts; data channel, input, and Take control live in local-vt/local-vt-link.ts (ADR-0028).
 import type { TerminalView } from "@sigo/terminal-view";
 import type {
   ControlHolder,
+  FileUploadStatus,
   InboxEntry,
   TerminalGrid,
   TerminalReference,
@@ -10,17 +9,22 @@ import type {
 import type { ReactNode, RefObject } from "react";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
+// Shared types and pure calculations for terminal observation Panes: connection status, Pane connection object, takeover checks, and grid sizing.
+// Lifecycle lives in terminal-session.ts; data channel, input, and Take control live in local-vt/local-vt-link.ts (ADR-0028).
+import type { TerminalFilePasteHandler } from "../files/terminal-file-upload.ts";
 import type { terminalLook } from "../settings/terminal-appearance.ts";
 import type { TargetLoss } from "./machine-target-status.ts";
 import type { PaneConnection } from "./pane-chrome.tsx";
 import type { WorkbenchTerminalSession } from "./terminal-runtime/workbench-terminal-session.ts";
 import type { PanePosition } from "./workspace-position.ts";
 
-/** Peek stays passive until intentional input and retains the live frame on terminal exit. */
+/** Overlay session policy: Peek stays passive until input, whereas Scratch takes control on open (Decision 0113). */
 export interface PeekSessionPolicy {
   readonly onOwnership: (owned: boolean) => void;
   readonly onEnd: (retained: boolean) => void;
   readonly onReady: () => void;
+  /** When true (Scratch terminal), opening counts as attention and immediately takes control at the sheet size. */
+  readonly takeControlOnOpen?: boolean | undefined;
 }
 
 export type ViewStatus = PaneConnection;
@@ -35,13 +39,15 @@ export interface TerminalControlSnapshot {
 export interface GuardedPasteOptions {
   /** Control snapshot captured when the user initiated selection/drag/menu; aborts if another device took control since. */
   readonly expectedControl?: TerminalControlSnapshot | undefined;
+  /** File upload can commit only under the lease captured before any bytes were sent. */
+  readonly heldEpoch?: number;
 }
 
 export type GuardedPasteResult =
   | { readonly status: "sent" }
   | {
       readonly status: "aborted";
-      readonly reason: "taken_over" | "unavailable";
+      readonly reason: "taken_over" | "unavailable" | "too_large";
       readonly holder?: ControlHolder | undefined;
     }
   | { readonly status: "unknown" };
@@ -50,6 +56,25 @@ export type GuardedPasteResult =
 export interface TakeoverNotice {
   holder: ControlHolder | undefined;
   banner: boolean;
+}
+
+export type FileLandingResult = Exclude<FileUploadStatus, { result: "progress" }>;
+
+/** Control was lost before submitting a file path. The new holder may arrive in a later record. */
+export class TerminalFileControlChange {
+  readonly control: Promise<TerminalControlSnapshot | undefined>;
+
+  constructor(control: Promise<TerminalControlSnapshot | undefined>) {
+    this.control = control;
+  }
+}
+
+export interface TerminalFileUploadBinding {
+  readonly signal: AbortSignal;
+  getControlSnapshot(): TerminalControlSnapshot;
+  upload(file: File, onProgress: (received: number) => void): Promise<FileLandingResult>;
+  insert(text: string): Promise<GuardedPasteResult>;
+  dispose(): void;
 }
 
 export interface ViewerConnection {
@@ -81,6 +106,11 @@ export interface ViewerConnection {
     pasteImage(image: Blob, bracketed: boolean, signal: AbortSignal): Promise<"written" | "unsent">;
     /** Current control ownership snapshot for guarded paste conflict checks (SIGO-431). */
     controlSnapshot(): TerminalControlSnapshot;
+    captureMount(): () => boolean;
+    bindFileUpload(
+      expected: TerminalControlSnapshot,
+      signal: AbortSignal,
+    ): TerminalFileUploadBinding | undefined;
     /**
      * Guarded single-line text paste over the terminal data channel (ADR-0028, Decision 0012, SIGO-431):
      * strips CR/LF so Enter is never pressed, implicitly takes control when Observing, and aborts without
@@ -88,9 +118,10 @@ export interface ViewerConnection {
      */
     guardedPaste(text: string, options?: GuardedPasteOptions): Promise<GuardedPasteResult>;
     /**
-     * Entry point for "Pane became visible" (SIGO-291, ADR-0016 revision): `true` means attention gained, so send Take control + RESIZE
-     * with this Pane's dimensions without waiting for a receipt; background mounts (`false`) do not take control or alter another holder's PTY size.
-     * Persistent mount and Tab switching (SIGO-290) call this when the Pane actually enters the screen.
+     * Entry point for "Pane became visible" (SIGO-291, ADR-0016): passive attention, so `true` only fills a vacant terminal no other viewer
+     * resized (Take control + RESIZE without waiting for a receipt); keyboard focus on the Pane is what claims a held terminal. Background
+     * mounts (`false`) do not take control or alter another holder's PTY size. Persistent mount and Tab switching (SIGO-290) call this when
+     * the Pane actually enters the screen.
      */
     visibilityChanged(visible: boolean): void;
     /** Font size or family changed: cell size changed while Pane size did not; reflow cols/rows to the new cell size (and resize PTY if holding control). */
@@ -135,6 +166,7 @@ export interface TerminalObserverProps {
     readonly ready: boolean;
     readonly onReady: () => void;
     readonly onGrid: (grid: TerminalGrid | undefined) => void;
+    readonly takeControlOnOpen?: boolean | undefined;
   };
   onConnectionEnd: () => void;
   /** Layout Pane: scroll position is persisted locally under this key; omitted in Terminal Peek. */
@@ -143,6 +175,9 @@ export interface TerminalObserverProps {
   paneFontSize?: number | undefined;
   /** Layout Panes place size and control hints in their own header bar; Terminal Peek owns its own header. */
   frame?: (chrome: TerminalChrome, view: ReactNode) => ReactNode;
+  localFilePaths: boolean;
+  onPasteFiles?: TerminalFilePasteHandler;
+
   /**
    * Whether the outer Pane card is focused (decision 0023): terminal background follows card surface so the whole card brightens on focus change.
    * Terminal Peek has no Pane card.
@@ -196,9 +231,9 @@ export function cardSurface(container: HTMLElement | null) {
 }
 
 /**
- * This client currently has attention: page is in the foreground and window is focused. When gaining attention, Take control using this client's dimensions
- * (GLOSSARY "Take control", ADR-0016), matching tmux `window-size latest`: size follows the most recently viewed client so the active viewer has no dead space.
- * Caller separately checks whether the Pane itself is visible (background-mounted Tabs do not count).
+ * This client currently has attention: page is in the foreground and window is focused. A precondition for any Take control (GLOSSARY
+ * "Take control", ADR-0016); which events claim the grid is decided by the attention kind in `LocalVtAttention`. Caller separately checks
+ * whether the Pane itself is visible (background-mounted Tabs do not count).
  */
 export function hasAttention() {
   return document.visibilityState === "visible" && document.hasFocus();

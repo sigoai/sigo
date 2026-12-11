@@ -71,28 +71,6 @@ export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
     reason: "Error state value uses danger text on fill-regular surface (4.27; token)",
   },
   {
-    entry: "request-card",
-    rule: "color-contrast",
-    themes: light,
-    nodes: 3,
-    reason:
-      'Light "Waiting for reply · N min" uses status-attention on status-attention-dim (4.45, just under 4.5; token, SIGO-142)',
-  },
-  {
-    entry: "chat-thread",
-    rule: "color-contrast",
-    themes: light,
-    nodes: 2,
-    reason: "Same as request-card: request card wait label inside ChatThread",
-  },
-  {
-    entry: "pane-card-chat",
-    rule: "color-contrast",
-    themes: light,
-    nodes: 2,
-    reason: "Same as request-card: request card wait label inside PaneCard chat view",
-  },
-  {
     entry: "number-field",
     rule: "target-size",
     themes: both,

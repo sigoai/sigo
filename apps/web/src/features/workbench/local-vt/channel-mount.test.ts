@@ -551,3 +551,62 @@ test("guarded input (SIGO-431): resolves accepted when held, aborts without reta
     result: "aborted",
   });
 });
+
+test("an older Companion never receives a file upload record", () => {
+  const { mount, control, sent, posted } = setup({ revision: 3 });
+  control("self", 5);
+  mount.uploadFile({
+    t: "fileUpload",
+    mountId: 7,
+    pasteId: 20,
+    epoch: 5,
+    name: "report.log",
+    data: bytes("report"),
+  });
+  expect(sent).toEqual([]);
+  expect(posted.at(-1)).toEqual({
+    t: "fileUploaded",
+    mountId: 7,
+    pasteId: 20,
+    status: { result: "unsupported" },
+  });
+});
+
+test("a held file upload and its final paste never move to a new lease", () => {
+  const { mount, control, sent, posted } = setup({ revision: 4 });
+  control("self", 5);
+  mount.uploadFile({
+    t: "fileUpload",
+    mountId: 7,
+    pasteId: 20,
+    epoch: 5,
+    name: "report.log",
+    data: bytes("report"),
+  });
+  mount.fileUploaded({ pasteId: 20, result: "progress", received: 6 });
+  control("other", 6);
+  control("self", 7);
+  mount.fileUploaded({ pasteId: 20, result: "done", path: "/files/report.log" });
+  mount.guardedInput(21, bytes("/files/report.log "), 5);
+
+  expect(sent).toEqual([
+    {
+      kind: "file_upload",
+      mountId: 7,
+      pasteId: 20,
+      epoch: 5,
+      name: "report.log",
+      total: 6,
+      offset: 0,
+      data: bytes("report"),
+    },
+    { kind: "paste_cancel", mountId: 7, pasteId: 20 },
+  ]);
+  expect(
+    posted.filter((message) => message.t === "fileUploaded" || message.t === "guardedInput"),
+  ).toEqual([
+    { t: "fileUploaded", mountId: 7, pasteId: 20, status: { result: "progress", received: 6 } },
+    { t: "fileUploaded", mountId: 7, pasteId: 20, status: { result: "rejected" } },
+    { t: "guardedInput", mountId: 7, guardedId: 21, result: "aborted" },
+  ]);
+});

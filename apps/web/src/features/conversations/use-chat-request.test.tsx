@@ -1,6 +1,6 @@
 import { NO_INBOX_MARK, type InboxEntry, type InboxRequest } from "@sigo/terminals/contract";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { previewRequest, replyToRequest } from "../inbox/inbox-api.ts";
@@ -42,6 +42,10 @@ function mount(initial: InboxEntry) {
   );
 }
 
+beforeEach(() => {
+  vi.mocked(previewRequest).mockResolvedValue({ status: "current", tail: [], agent: null });
+});
+
 afterEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
@@ -59,7 +63,31 @@ describe("useChatRequest", () => {
 
     await act(async () => hook.rerender({ current: entry("working") }));
     expect(hook.result.current.request).toBeUndefined();
-    expect(previewRequest).not.toHaveBeenCalled();
+    // Only the live card's read of the terminal tail; nobody is asked who answered.
+    expect(previewRequest).toHaveBeenCalledOnce();
+  });
+
+  test("a card with bare keys shows the terminal's last lines; a bridge's options replace them", async () => {
+    vi.mocked(previewRequest).mockResolvedValue({
+      status: "current",
+      tail: ["Run mkdir -p /tmp/x?", "› 1. Yes, proceed", "  2. No"],
+      agent: null,
+    });
+    const permission = { options: [{ key: "1" as const, text: "Allow" }] };
+    const hook = renderHook(
+      ({ asked }: { asked: typeof permission | undefined }) =>
+        useChatRequest(client, entry("blocked"), attention, true, asked),
+      { initialProps: { asked: undefined as typeof permission | undefined } },
+    );
+    await waitFor(() =>
+      expect(hook.result.current.request?.tail).toEqual([
+        "Run mkdir -p /tmp/x?",
+        "› 1. Yes, proceed",
+        "  2. No",
+      ]),
+    );
+    hook.rerender({ asked: permission });
+    expect(hook.result.current.request?.tail).toBeUndefined();
   });
 
   test("a Chat bridge's permission request offers its options and keeps them once settled", async () => {

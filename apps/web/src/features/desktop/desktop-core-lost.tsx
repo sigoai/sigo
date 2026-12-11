@@ -60,7 +60,7 @@ export function DesktopCoreLost({
       aria-label="Can't reach local core"
       data-slot="desktop-core-lost"
       data-scope="local_core"
-      className="core-lost-banner absolute top-2 left-1/2 z-20 flex w-[min(35rem,calc(100%-2rem))] -translate-x-1/2 flex-col gap-3 rounded-card bg-surface-popover p-panel-p font-sans text-body text-fg shadow-lift"
+      className="core-lost-banner pointer-events-auto absolute top-2 left-1/2 z-40 flex w-[min(35rem,calc(100%-2rem))] -translate-x-1/2 flex-col gap-3 rounded-card bg-surface-popover p-panel-p font-sans text-body text-fg shadow-lift"
     >
       <div className="flex items-start gap-3">
         <AlertTriangle aria-hidden="true" className="mt-px size-4.5 flex-none text-danger" />

@@ -14,6 +14,7 @@ import {
   useFilesTreeState,
   useShallow,
   useFilesWatch,
+  type FilesFocusedRootTarget,
 } from "@sigo/files/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQueryClient } from "@tanstack/react-query";
@@ -27,6 +28,11 @@ import {
 } from "../desktop/desktop-workbench.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { remoteFilesScope } from "../security/access-scopes.ts";
+import {
+  resolveEffectiveFocusedRoot,
+  toRootTargetPayload,
+  useFocusedRoot,
+} from "../workbench/focused-root.ts";
 import { useFocusedTerminal } from "../workbench/focused-terminal.ts";
 import { useShortcutHint } from "../workbench/shortcuts.ts";
 import { getTerminalPaneTarget } from "../workbench/terminal-pane-targets.ts";
@@ -210,12 +216,20 @@ export function FilesRail({
   const workbench = useWorkbench();
   const stores = useWorkbenchStores();
   const focusedTerminal = useFocusedTerminal();
+  const focusedRoot = useFocusedRoot();
   const hint = useShortcutHint("toggle-files");
 
-  const targetEnvId = focusedTerminal?.environmentId ?? workbench.environmentId;
-  const terminalKey = focusedTerminal
-    ? `${focusedTerminal.coreId}:${focusedTerminal.address}`
-    : undefined;
+  const effectiveRoot = resolveEffectiveFocusedRoot(focusedRoot, focusedTerminal);
+
+  const targetEnvId = effectiveRoot?.environmentId ?? workbench.environmentId;
+  const terminalKey =
+    effectiveRoot?.kind === "terminal"
+      ? `${effectiveRoot.coreId}:${effectiveRoot.address}`
+      : effectiveRoot?.kind === "file"
+        ? `file:${effectiveRoot.coreId}:${effectiveRoot.path}`
+        : effectiveRoot?.kind === "space"
+          ? `space:${effectiveRoot.coreId}:${effectiveRoot.spaceId}`
+          : undefined;
   const envClient = computerClient(workbench, targetEnvId);
   const targetEnvironmentKey = environmentKey(envClient.target);
   const isRemoteComputer = envClient.target.via === "relay";
@@ -252,6 +266,10 @@ export function FilesRail({
     };
   }, [open, channelClient, isOffline, queryClient]);
 
+  const loaderRoot: FilesFocusedRootTarget | undefined = effectiveRoot
+    ? toRootTargetPayload(effectiveRoot)
+    : undefined;
+
   useFilesDirectoryLoader({
     queryClient,
     environmentKey: targetEnvironmentKey,
@@ -262,13 +280,7 @@ export function FilesRail({
     model,
     offline: isOffline,
     refreshToken,
-    focusedTerminal: focusedTerminal
-      ? {
-          environmentId: focusedTerminal.environmentId,
-          coreId: focusedTerminal.coreId,
-          address: focusedTerminal.address,
-        }
-      : undefined,
+    focusedRoot: loaderRoot,
     displayMeta: {
       computerName: isRemoteComputer ? computerName : undefined,
       isRemoteComputer,

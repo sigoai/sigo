@@ -87,7 +87,6 @@ export const GALLERY_REQUEST = {
   waitedSince: GALLERY_NOW.getTime() - 4 * 60_000,
   now: GALLERY_NOW.getTime(),
   question: 'Mark them as "unverified items" and advance to done?',
-  others: 1,
 } as const;
 
 export const GALLERY_REQUEST_OPTIONS = [

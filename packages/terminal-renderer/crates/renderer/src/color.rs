@@ -3,7 +3,10 @@
 //! - Default fg -> theme foreground; 0-15 -> theme palette; 16-255 -> xterm color cube and grayscale ramp; truecolor verbatim.
 //! - Default bg resolves to 0,0,0, and a 0,0,0 bg is not drawn so the theme background (pane surface) shows through. Explicit pure black bg also shows through --
 //!   this matches the existing renderer (ghostty-web treats 0,0,0 as unset); the new renderer keeps parity first, and changing it requires a separate ticket.
-//! - Inverse: bg takes fg and text takes (resolved) bg; faint: halves text coverage.
+//! - Inverse swaps the resolved colors, including the actual default surface.
+//! - Text on an explicit or inverse background is adjusted when its contrast is too low; faint halves text coverage.
+
+use std::sync::OnceLock;
 
 use crate::grid::{Cell, Color, attrs};
 
@@ -62,6 +65,63 @@ fn extended(index: u8) -> Rgb {
     )
 }
 
+/// Relative luminance lookup avoids repeated gamma conversion during cell painting.
+fn luminance(color: Rgb) -> f64 {
+    static LINEAR: OnceLock<[f64; 256]> = OnceLock::new();
+    let values = LINEAR.get_or_init(|| {
+        std::array::from_fn(|index| {
+            let value = index as f64 / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    0.2126 * values[color.0 as usize]
+        + 0.7152 * values[color.1 as usize]
+        + 0.0722 * values[color.2 as usize]
+}
+
+fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Preserve the original hue where possible, moving toward the better contrasting endpoint.
+fn readable_text(text: Rgb, background: Rgb) -> Rgb {
+    const MINIMUM: f64 = 4.5;
+    if contrast(text, background) >= MINIMUM {
+        return text;
+    }
+    let white = Rgb(255, 255, 255);
+    let target = if contrast(white, background) >= contrast(Rgb::BLACK, background) {
+        white
+    } else {
+        Rgb::BLACK
+    };
+    let blend = |step: u16| {
+        let channel = |from: u8, to: u8| {
+            ((u16::from(from) * (255 - step) + u16::from(to) * step) / 255) as u8
+        };
+        Rgb(
+            channel(text.0, target.0),
+            channel(text.1, target.1),
+            channel(text.2, target.2),
+        )
+    };
+    let (mut low, mut high) = (0, 255);
+    while low + 1 < high {
+        let middle = (low + high) / 2;
+        if contrast(blend(middle), background) >= MINIMUM {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    blend(high)
+}
+
 impl Theme {
     fn resolve(&self, color: Color, fallback: Rgb) -> Rgb {
         match color {
@@ -75,24 +135,43 @@ impl Theme {
     /// Resolved colors actually painted for a cell.
     pub fn paint(&self, cell: &Cell) -> Paint {
         let fg = self.resolve(cell.fg, self.foreground);
-        let bg = self.resolve(cell.bg, Rgb::BLACK);
-        let (background, text) = if cell.attrs & attrs::INVERSE != 0 {
-            (fg, bg)
+        let inverse = cell.attrs & attrs::INVERSE != 0;
+        let bg = self.resolve(cell.bg, if inverse { self.background } else { Rgb::BLACK });
+        let (background, text) = if inverse { (fg, bg) } else { (bg, fg) };
+        let background = if background == Rgb::BLACK {
+            self.background
         } else {
-            (bg, fg)
+            background
+        };
+        // Box, block and Powerline glyphs draw colored shapes, not text (the same exclusions as xterm.js minimum contrast).
+        let graphic = matches!(cell.text.0, 0x2500..=0x259f | 0xe0a4..=0xe0d6);
+        let text = if (inverse || cell.bg != Color::Default) && !graphic && cell.text.0 > 32 {
+            readable_text(text, background)
+        } else {
+            text
+        };
+        let faint = cell.attrs & attrs::FAINT != 0;
+        let mixed = |foreground: u8, background: u8| {
+            ((u16::from(foreground) + u16::from(background)) / 2) as u8
+        };
+        let faint_text = Rgb(
+            mixed(text.0, background.0),
+            mixed(text.1, background.1),
+            mixed(text.2, background.2),
+        );
+        let coverage = if faint
+            && (graphic
+                || (!inverse && cell.bg == Color::Default)
+                || contrast(faint_text, background) >= 3.0)
+        {
+            128
+        } else {
+            255
         };
         Paint {
-            background: if background == Rgb::BLACK {
-                self.background
-            } else {
-                background
-            },
+            background,
             text,
-            coverage: if cell.attrs & attrs::FAINT != 0 {
-                128
-            } else {
-                255
-            },
+            coverage,
         }
     }
 }
@@ -178,8 +257,7 @@ mod tests {
         let theme = theme();
         let inverse = theme.paint(&cell(Color::Palette(1), Color::Default, attrs::INVERSE));
         assert_eq!(inverse.background, Rgb(255, 0, 0));
-        // Existing renderer: default bg resolves to black, so inverse video produces black text.
-        assert_eq!(inverse.text, Rgb::BLACK);
+        assert!(contrast(inverse.text, inverse.background) >= 4.5);
         assert_eq!(
             theme
                 .paint(&cell(Color::Default, Color::Default, attrs::FAINT))
@@ -191,6 +269,45 @@ mod tests {
                 .paint(&cell(Color::Default, Color::Default, 0))
                 .coverage,
             255
+        );
+    }
+    #[test]
+    fn light_theme_inverse_uses_the_actual_surface() {
+        let theme = Theme {
+            foreground: Rgb(39, 39, 42),
+            background: Rgb(252, 252, 253),
+            ..Theme::default()
+        };
+        let paint = theme.paint(&cell(Color::Default, Color::Default, attrs::INVERSE));
+        assert_eq!(paint.background, theme.foreground);
+        assert_eq!(paint.text, theme.background);
+    }
+
+    #[test]
+    fn explicit_backgrounds_keep_text_readable_without_recoloring_graphics() {
+        let theme = Theme {
+            foreground: Rgb(39, 39, 42),
+            background: Rgb(252, 252, 253),
+            ..Theme::default()
+        };
+        let background = Color::Rgb(56, 60, 68);
+        for foreground in [Color::Default, Color::Rgb(180, 83, 9)] {
+            let paint = theme.paint(&cell(foreground, background, 0));
+            assert_eq!(paint.background, Rgb(56, 60, 68));
+            assert!(contrast(paint.text, paint.background) >= 4.5);
+        }
+        let faint = theme.paint(&cell(Color::Default, background, attrs::FAINT));
+        assert_eq!(faint.coverage, 255);
+        let legible = theme.paint(&cell(Color::Rgb(255, 255, 255), background, 0));
+        assert_eq!(legible.text, Rgb(255, 255, 255));
+        for glyph in [0x2588, 0xe0b0] {
+            let mut graphic = cell(Color::Rgb(56, 60, 68), background, 0);
+            graphic.text = TextKey(glyph);
+            assert_eq!(theme.paint(&graphic).text, Rgb(56, 60, 68));
+        }
+        assert_eq!(
+            theme.paint(&cell(Color::Default, Color::Default, 0)).text,
+            theme.foreground
         );
     }
 }

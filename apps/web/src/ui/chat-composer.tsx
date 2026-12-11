@@ -33,6 +33,9 @@ import { Spinner } from "./spinner.tsx";
 // `@` at the start or after a space, then the typed part up to the caret.
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
 const SEARCH_DELAY_MS = 120;
+/** Elements in the composer box that keep their own press: everything else focuses the text. */
+const COMPOSER_CONTROLS =
+  "button, a, input, textarea, select, label, [role='listbox'], [role='menu'], [role='option']";
 // A paste this long stands in the draft as `[Pasted text #1 +42 lines]`, like Claude Code's own input, and goes out
 // in full. shortcut: thresholds picked by feel, not taken from Claude Code; tune if they feel off.
 const PASTE_COLLAPSE_CHARS = 800;
@@ -86,9 +89,15 @@ function ChatComposer({
   onStop,
   settings,
   onSetting,
+  question,
+  refused,
 }: ChatComposerOptions & {
   onSend: (text: string) => void | Promise<boolean>;
   onTerminal?: (() => void) | undefined;
+  /** A request waiting on the user, above the text field and a hairline (decision 0117). */
+  question?: React.ReactNode;
+  /** While set, sending is refused and this is the placeholder, such as `Pick an option to continue`. */
+  refused?: string | undefined;
 }) {
   const [draft, setDraft] = useState("");
   const [stopping, setStopping] = useState(false);
@@ -166,6 +175,7 @@ function ChatComposer({
   }
 
   function send() {
+    if (refused) return;
     const typed = draft
       .trim()
       .replace(PASTED, (label, id) => pastes.current.get(Number(id)) ?? label);
@@ -254,6 +264,12 @@ function ChatComposer({
   return (
     <div
       data-slot="chat-composer"
+      // A press anywhere in the box that is not a control focuses the text (0114); the field keyboard users reach is the textarea itself.
+      onMouseDown={(event) => {
+        if (!(event.target instanceof Element) || event.target.closest(COMPOSER_CONTROLS)) return;
+        event.preventDefault();
+        input.current?.focus();
+      }}
       onDragOver={(event) => {
         if (attachImage && event.dataTransfer.types.includes("Files")) event.preventDefault();
       }}
@@ -280,6 +296,9 @@ function ChatComposer({
           selected={active}
           onPick={insert}
         />
+      )}
+      {question && (
+        <div className="pb-2.5 shadow-[inset_0_-1px_0_var(--line-hair)]">{question}</div>
       )}
       <ComposerImages images={images.images} onRemove={images.remove} />
       <label className="flex px-2">
@@ -316,8 +335,8 @@ function ChatComposer({
           aria-autocomplete={searchFiles || listCommands ? "list" : undefined}
           aria-controls={menu ? listId : undefined}
           aria-activedescendant={menu ? `${listId}-${active}` : undefined}
-          placeholder={`Message ${agentName}; sending takes control`}
-          className="field-sizing-content max-h-40 min-h-5 flex-1 resize-none border-0 bg-transparent p-0 text-body leading-5 text-fg outline-none placeholder:text-fg-subtle"
+          placeholder={refused ?? `Message ${agentName}; sending takes control`}
+          className="field-sizing-content max-h-40 min-h-5.5 flex-1 resize-none border-0 bg-transparent p-0 text-body-lg leading-5.5 text-fg outline-none placeholder:text-fg-subtle"
         />
       </label>
       <div className="flex h-8 items-center gap-2">
@@ -415,11 +434,11 @@ function ChatComposer({
             type="button"
             aria-label="Send"
             title="Send (⏎) · New line (⇧⏎)"
-            disabled={blank}
+            disabled={blank || refused !== undefined}
             onClick={send}
             className={cn(
               SLOT,
-              blank
+              blank || refused
                 ? "cursor-default bg-fill-regular text-fg-muted"
                 : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
             )}

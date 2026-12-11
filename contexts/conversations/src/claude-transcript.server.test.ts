@@ -263,6 +263,7 @@ describe("parseClaudeLine tool calls", () => {
       tool: "command",
       name: "Bash",
       text: "pnpm check",
+      description: "Run checks",
       at: "2026-12-09T03:00:00.000Z",
     });
     expect(only(call("Read", { file_path: "/w/a.ts", limit: 20 }))).toMatchObject({
@@ -554,5 +555,116 @@ describe("parseClaudeLine subagents", () => {
     ).toMatchObject({
       entries: [{ status: "failed", text: "boom", exitCode: 2 }],
     });
+  });
+});
+
+describe("parseClaudeLine plan", () => {
+  const at = "2026-12-11T02:00:00.000Z";
+  const call = (uuid: string, name: string, input: Record<string, unknown>) =>
+    JSON.stringify({
+      type: "assistant",
+      uuid,
+      timestamp: at,
+      message: { id: `m-${uuid}`, content: [{ type: "tool_use", id: `t-${uuid}`, name, input }] },
+    });
+  const result = (uuid: string, content: string, toolUseResult: unknown) =>
+    JSON.stringify({
+      type: "user",
+      uuid,
+      timestamp: at,
+      message: { content: [{ type: "tool_result", tool_use_id: `t-${uuid}`, content }] },
+      toolUseResult,
+    });
+
+  it("draws no rows for the task tools and reads each change from its result (Claude Code 2.1.229)", () => {
+    expect(
+      parseClaudeLine(
+        call("c1", "TaskCreate", {
+          subject: "Run pnpm check",
+          description: "Run the full gate",
+          activeForm: "Running pnpm check",
+        }),
+      ),
+    ).toEqual({ kind: "ignored" });
+    expect(
+      parseClaudeLine(call("u1", "TaskUpdate", { taskId: "1", status: "in_progress" })),
+    ).toEqual({ kind: "ignored" });
+    expect(
+      parseClaudeLine(
+        result("r1", "Task #1 created successfully: Run pnpm check", {
+          task: { id: "1", subject: "Run pnpm check" },
+        }),
+      ),
+    ).toEqual({
+      kind: "entries",
+      entries: [
+        {
+          id: "r1",
+          kind: "plan",
+          replace: false,
+          tasks: [{ key: "1", text: "Run pnpm check", status: "pending" }],
+          at,
+        },
+      ],
+    });
+    expect(
+      parseClaudeLine(
+        result("r2", "Updated task #1 status", {
+          success: true,
+          taskId: "1",
+          updatedFields: ["status"],
+          statusChange: { from: "pending", to: "in_progress" },
+        }),
+      ),
+    ).toEqual({
+      kind: "entries",
+      entries: [
+        {
+          id: "r2",
+          kind: "plan",
+          replace: false,
+          tasks: [{ key: "1", status: "in_progress" }],
+          at,
+        },
+      ],
+    });
+  });
+
+  it("reads TodoWrite's whole list as the plan", () => {
+    const todos = [
+      { content: "Read the code", status: "completed", activeForm: "Reading the code" },
+      { content: "Write the fix", status: "in_progress", activeForm: "Writing the fix" },
+    ];
+    expect(parseClaudeLine(call("w1", "TodoWrite", { todos }))).toEqual({
+      kind: "entries",
+      entries: [
+        {
+          id: "w1",
+          kind: "plan",
+          replace: true,
+          tasks: [
+            { key: "1", text: "Read the code", active: "Reading the code", status: "completed" },
+            { key: "2", text: "Write the fix", active: "Writing the fix", status: "in_progress" },
+          ],
+          at,
+        },
+      ],
+    });
+  });
+
+  it("keeps another tool's result as a result, even with a task-shaped toolUseResult", () => {
+    const parsed = parseClaudeLine(
+      result("r3", "file contents", { task: { id: "1", subject: "Run pnpm check" } }),
+    );
+    expect(parsed.kind === "entries" && parsed.entries[0]?.kind).toBe("tool_result");
+    // An update that moved no status changes nothing on the board.
+    const renamed = parseClaudeLine(
+      result("r4", "Updated task #1 subject", {
+        success: true,
+        taskId: "1",
+        updatedFields: ["subject"],
+      }),
+    );
+    expect(renamed.kind === "entries" && renamed.entries[0]?.kind).toBe("tool_result");
   });
 });

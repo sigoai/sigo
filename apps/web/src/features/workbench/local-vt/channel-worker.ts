@@ -286,6 +286,9 @@ function receive(key: string, record: DownstreamRecord) {
     }
     case "mounted":
       return;
+    case "file_uploaded":
+      mounts.get(record.mountId)?.fileUploaded(record);
+      return;
     case "paste":
       if (mounts.has(record.mountId))
         post({
@@ -498,7 +501,8 @@ function handle(message: ToChannel) {
       const mount = mounts.get(message.mountId);
       if (mount) {
         prioritize(message.mountId);
-        if (message.guardedId !== undefined) mount.guardedInput(message.guardedId, message.data);
+        if (message.guardedId !== undefined)
+          mount.guardedInput(message.guardedId, message.data, message.heldEpoch);
         else mount.input(message.data, message.trace, message.local);
       } else if (message.guardedId !== undefined) {
         post({
@@ -508,6 +512,18 @@ function handle(message: ToChannel) {
           result: "aborted",
         });
       }
+      return;
+    }
+    case "fileUpload": {
+      const mount = mounts.get(message.mountId);
+      if (mount) mount.uploadFile(message);
+      else
+        post({
+          t: "fileUploaded",
+          mountId: message.mountId,
+          pasteId: message.pasteId,
+          status: { result: "rejected" },
+        });
       return;
     }
     case "image": {

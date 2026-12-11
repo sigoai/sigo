@@ -203,6 +203,14 @@ export type FilesRootOpenFileRequest = {
   readonly path: string;
 };
 
+export type FilesRootOpenSpaceRequest = {
+  readonly id: number;
+  readonly op: "root.open_space";
+  readonly environmentId: string;
+  readonly coreId: string;
+  readonly spaceId: string;
+};
+
 export type FilesDirListRequest = {
   readonly id: number;
   readonly op: "dir.list";
@@ -232,6 +240,7 @@ const nonEmptyRelativePathSchema: z.ZodType<string> = z
 export type FilesRequestHeader =
   | FilesRootOpenRequest
   | FilesRootOpenFileRequest
+  | FilesRootOpenSpaceRequest
   | FilesTerminalResolveRequest
   | FilesDirListRequest
   | FilesFileReadRequest
@@ -255,6 +264,13 @@ export const filesRequestHeaderSchema: z.ZodType<FilesRequestHeader> = z.discrim
     environmentId: z.string().min(1).max(256),
     coreId: z.string().min(1).max(256),
     path: z.string().min(1).max(4096),
+  }),
+  z.strictObject({
+    id: requestIdSchema,
+    op: z.literal("root.open_space"),
+    environmentId: z.string().min(1).max(256),
+    coreId: z.string().min(1).max(256),
+    spaceId: z.string().min(1).max(256),
   }),
   z.strictObject({
     id: requestIdSchema,

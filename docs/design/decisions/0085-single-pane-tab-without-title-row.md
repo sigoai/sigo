@@ -1,11 +1,13 @@
 ---
 id: 0085
 title: "Single-pane tab: the card drops its title row; meta, view switch and Pane menu move to the title bar"
-group: Pane cards (decided 2026-12-08)
+group: Pane cards (decided 2026-12-08, superseded by 0115)
 date: 2026-12-08
 ---
 
 # 0085 Single-pane tab: the card drops its title row; meta, view switch and Pane menu move to the title bar
+
+> Superseded by [0115](./0115-pane-title-row-stays-on-the-card.md) (2026-12-10): every pane card keeps its title row; the title bar holds no pane controls.
 
 ## Background
 

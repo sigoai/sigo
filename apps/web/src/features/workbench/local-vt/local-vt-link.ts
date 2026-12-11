@@ -2,9 +2,10 @@
 // - The data channel worker owns the WebSocket directly; raw bytes from core go into wasm libghostty-vt in the parse worker without touching the main thread;
 // - The renderer reads the screen SAB written by the parse worker directly (the worker draws whenever the generation changes);
 // - The input layer runs on the main thread: keys are encoded by the main-thread libghostty encoder using the current SAB mode and written straight to the data channel;
-// - Takeover follows the ADR-0016 revision (SIGO-291): background mounts do not count as gaining attention; only when a pane becomes visible (`viewer.localVt.visibilityChanged(true)`,
-//   visible on mount, or window foregrounded) is a single "takeover + RESIZE" sent without waiting for ack; the local screen reflows immediately to the pane size in the channel worker,
-//   and subsequent input is queued after that takeover ack (new epoch). Pane resizes or another client taking control do not count as gaining attention, avoiding ping-pong resizing.
+// - Takeover follows ADR-0016 (aligned with herdr-app): user attention on this pane (keyboard focus moving into it, a pointer press on the screen, or input)
+//   sends a single "takeover + RESIZE" without waiting for ack; the local screen reflows immediately to the pane size in the channel worker, and subsequent input
+//   is queued after that takeover ack (new epoch). Becoming visible, mounting, and window foregrounding are passive (fill only a vacant terminal at this size);
+//   hover, scroll, pane resizes, and another client taking control never claim, avoiding ping-pong resizing.
 // - Presized PTY (SIGO-299, ADR-0016 2026-12-03 revision): for background-mounted terminals in the local environment, after window geometry settles, the stage presizes the PTY
 //   per layout (background mount takeover: lease suspended, no input accepted) so programs redraw off-screen; terminals held by other devices are left alone. If size still mismatches on click
 //   (reclaimed by another client), stage prepare handles fallback: keep the old screen and switch once the program finishes redrawing at the new size.
@@ -88,7 +89,7 @@ export async function observeLocalVt(
   const stream = new LocalVtStream({ element, renderer, channel, ports });
   const attention = new LocalVtAttention({
     ...ports,
-    inputOnly: Boolean(ports.peek),
+    inputOnly: Boolean(ports.peek && !ports.peek.takeControlOnOpen),
     onOwnership: ports.peek?.onOwnership,
     mount: () => stream.mount,
     pty: () => stream.pty,
@@ -115,15 +116,21 @@ export async function observeLocalVt(
   const attentionListener = listenForAttention(ports, attention);
   ports.viewer.localVt = {
     pasteImage: input.pasteImage,
+    bindFileUpload: input.bindFileUpload,
     controlSnapshot: () => attention.controlSnapshot(),
+    captureMount() {
+      const mount = stream.mount;
+      return () => mount !== undefined && mount === stream.mount;
+    },
     guardedPaste: input.guardedPaste,
     visibilityChanged(visible) {
       if (!visible) attention.hidden();
       stream.lease?.setVisible(visible);
       stream.mount?.setVisible(stream.drawing());
       stream.drawingChanged();
-      // Pane becoming visible counts as gaining attention: take control at this pane's size (without waiting for ack).
-      if (visible) attention.claim(true);
+      // Becoming visible is passive: the focused pane claims through its keyboard focus.
+      // Scratch (`takeControlOnOpen`) claims immediately on summon.
+      if (visible) attention.claim(ports.peek?.takeControlOnOpen ? "user" : "passive");
     },
     viewportChanged() {
       attentionListener.rebind();
@@ -154,31 +161,91 @@ export async function observeLocalVt(
   return () => stream.release();
 }
 
-/** Match size to pane and monitor attention: resize PTY when holding control; take control on attention (window foregrounded, page visible). */
+/** Window restoring focus to the element it last had is passive (herdr-app: "Restoring the window's focus handle is passive"). */
+const RESTORE_FOCUS_MS = 100;
+
+let passiveFocusDepth = 0;
+
+/** Run programmatic focus restoration (e.g. closing Scratch or Peek) passively so `focusin` does not steal control from another device. */
+export function withPassiveFocus<T>(run: () => T): T {
+  passiveFocusDepth += 1;
+  try {
+    return run();
+  } finally {
+    passiveFocusDepth -= 1;
+  }
+}
+
+/**
+ * Match size to pane and monitor attention: keyboard focus moving into this pane and pointer presses on its screen claim the grid (user attention);
+ * window foregrounding and the page becoming visible only fill a vacant terminal (passive).
+ */
 function listenForAttention(
   ports: LocalVtPorts,
   attention: LocalVtAttention,
 ): { rebind(): void; stop(): void } {
   const resizeObserver = new ResizeObserver(() => attention.resized());
-  let observed = ports.viewport();
-  if (observed) resizeObserver.observe(observed);
-  const onAttention = () => attention.claim(true);
-  const onVisibility = () => {
-    if (document.visibilityState === "visible") attention.claim(true);
+  // The browser re-fires focus on the active element when the window is activated: that is not the user moving focus.
+  let windowInactive = !document.hasFocus();
+  let activatedAt = Number.NEGATIVE_INFINITY;
+  const onWindowBlur = () => {
+    windowInactive = true;
   };
-  window.addEventListener("focus", onAttention);
+  const onWindowFocus = () => {
+    windowInactive = false;
+    activatedAt = performance.now();
+    attention.claim("passive");
+  };
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") attention.claim("passive");
+  };
+  const onFocus = (event: FocusEvent) => {
+    // Focus moving within the pane (viewport to its input) is not new attention.
+    const from = event.relatedTarget;
+    if (from instanceof Node && observed?.contains(from)) return;
+    if (windowInactive || performance.now() - activatedAt < RESTORE_FOCUS_MS) return;
+    // Terminal Peek opens Observing: focusing it does not claim; its first key, paste, or screen click does.
+    // Scratch (`takeControlOnOpen`) counts focus as attention.
+    if (ports.peek && !ports.peek.takeControlOnOpen) return;
+    // Programmatic focus return after closing an overlay (Scratch, Peek) is passive: never steal from another device.
+    if (passiveFocusDepth > 0) {
+      attention.claim("passive");
+      return;
+    }
+    attention.claim("user");
+  };
+  const onPointerDown = (event: PointerEvent) => {
+    if (!event.isPrimary) return;
+    attention.claim("user");
+  };
+  let observed: HTMLDivElement | null = null;
+  const bind = (next: HTMLDivElement | null) => {
+    if (observed) {
+      resizeObserver.unobserve(observed);
+      observed.removeEventListener("focusin", onFocus);
+      observed.removeEventListener("pointerdown", onPointerDown, { capture: true });
+    }
+    observed = next;
+    if (next) {
+      resizeObserver.observe(next);
+      next.addEventListener("focusin", onFocus);
+      next.addEventListener("pointerdown", onPointerDown, { capture: true });
+    }
+  };
+  bind(ports.viewport());
+  window.addEventListener("blur", onWindowBlur);
+  window.addEventListener("focus", onWindowFocus);
   document.addEventListener("visibilitychange", onVisibility);
   return {
     rebind() {
       const next = ports.viewport();
-      if (next === observed) return;
-      if (observed) resizeObserver.unobserve(observed);
-      observed = next;
-      if (next) resizeObserver.observe(next);
+      if (next !== observed) bind(next);
     },
     stop() {
+      bind(null);
       resizeObserver.disconnect();
-      window.removeEventListener("focus", onAttention);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     },
   };

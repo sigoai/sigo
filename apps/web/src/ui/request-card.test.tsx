@@ -14,7 +14,6 @@ describe("RequestCard", () => {
         waitedSince={0}
         now={4 * minute + 10_000}
         question='Mark them as "unverified items" and advance to done?'
-        others={1}
         onKey={onKey}
         onTerminal={onTerminal}
       />,
@@ -22,10 +21,8 @@ describe("RequestCard", () => {
     const card = screen.getByRole("region", { name: "Waiting for reply" });
     expect(card).toHaveAttribute("data-request-mode", "keys");
     expect(card).toHaveTextContent("Waiting for reply · 4 min");
-    expect(card).toHaveTextContent("1 more needs you");
-    const kbd = screen.getByText("⌘J");
-    expect(kbd.tagName).toBe("KBD");
-    expect(kbd).toHaveClass("rounded-capsule", "bg-fill-regular");
+    // Desktop leaves the count of other waiting terminals to the sidebar and Inbox (decision 0116).
+    expect(card).not.toHaveTextContent("more need");
     expect(card).toHaveTextContent("Keys go directly to the terminal");
 
     for (const [name, key] of [
@@ -40,18 +37,33 @@ describe("RequestCard", () => {
     }
     expect(card.querySelector("[aria-pressed='true'], [aria-selected='true']")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Handle in terminal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
     expect(onTerminal).toHaveBeenCalledOnce();
   });
 
-  test("options mode: renders option rows and sends the selected option key", () => {
+  test("keys mode shows the terminal's last lines without blank lines at either end", () => {
+    render(
+      <RequestCard
+        waitedSince={null}
+        now={0}
+        question="Action Required"
+        tail={["", "Run mkdir -p /tmp/x?", "  1. Yes, proceed", "  2. No", "", ""]}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Terminal").textContent).toBe(
+      "Run mkdir -p /tmp/x?\n  1. Yes, proceed\n  2. No",
+    );
+  });
+
+  test("options mode: one row per option, the first marked as focused, and a press sends its key", () => {
     const onKey = vi.fn();
     render(
       <RequestCard
         waitedSince={0}
         now={30_000}
         question="Next step?"
-        others={0}
         options={[
           { key: "1", text: "Mark as unverified, advance to done" },
           { key: "2", text: "Wait for me to finish testing on Android" },
@@ -63,89 +75,101 @@ describe("RequestCard", () => {
     const card = screen.getByRole("region", { name: "Waiting for reply" });
     expect(card).toHaveAttribute("data-request-mode", "options");
     expect(card).toHaveTextContent("Waiting for reply · just now");
-    expect(card).not.toHaveTextContent("more need");
     expect(screen.queryByRole("button", { name: "Send Enter" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Handle in terminal" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open in terminal" })).toBeNull();
 
-    const optionsGroup = screen.getByRole("group", { name: "Options" });
-    expect(optionsGroup).toBeInTheDocument();
-
-    const optionButton = screen.getByRole("button", {
-      name: "2 Wait for me to finish testing on Android",
-    });
-    expect(optionButton).toHaveClass("h-8", "rounded-capsule", "bg-surface-popover", "shadow-rest");
-    fireEvent.click(optionButton);
+    const [first, second] = screen.getAllByRole("button");
+    expect(first).toHaveAccessibleName("1 Mark as unverified, advance to done");
+    expect(first).toHaveTextContent("›");
+    expect(first).toHaveAttribute("tabindex", "0");
+    expect(second).toHaveAttribute("tabindex", "-1");
+    expect(second).not.toHaveTextContent("›");
+    fireEvent.click(
+      screen.getByRole("button", { name: "2 Wait for me to finish testing on Android" }),
+    );
     expect(onKey).toHaveBeenCalledWith("2");
   });
 
-  test("a permission request shows the tool it asks about opened to the change (decision 0106)", () => {
+  test("options mode: arrows move the focus around the rows and 1-9 pick the nth option", () => {
+    const onKey = vi.fn();
     render(
       <RequestCard
         waitedSince={0}
         now={0}
-        question="Allow Write hello.txt?"
-        others={0}
+        question="Next step?"
         options={[
-          { key: "1", text: "Allow" },
-          { key: "2", text: "Deny" },
+          { key: "1", text: "Advance" },
+          { key: "2", text: "Wait" },
         ]}
-        tool={{
-          id: "t1",
-          kind: "edit",
-          label: "Edit",
-          summary: "hello.txt",
-          counts: { added: 1, removed: 0 },
-          defaultExpanded: true,
-          block: {
-            label: "Changes",
-            lines: [{ num: "1", sign: "+", parts: [{ text: "hello" }] }],
-          },
-        }}
-        onKey={vi.fn()}
+        onKey={onKey}
         onTerminal={vi.fn()}
       />,
     );
-    const card = screen.getByRole("region", { name: "Waiting for reply" });
-    expect(card).toHaveTextContent("hello.txt");
-    expect(screen.getByLabelText("Changes")).toHaveTextContent("hello");
-    expect(screen.getByRole("button", { name: "1 Allow" })).toBeInTheDocument();
+    const [first, second] = screen.getAllByRole("button");
+    first?.focus();
+    fireEvent.keyDown(first!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(second);
+    expect(second).toHaveTextContent("›");
+    fireEvent.keyDown(second!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second!, { key: "1" });
+    expect(onKey).toHaveBeenCalledExactlyOnceWith("1");
+    fireEvent.keyDown(second!, { key: "9" });
+    expect(onKey).toHaveBeenCalledOnce();
   });
 
-  test("pluralizes remaining waiting count when more than one other terminal waits", () => {
-    render(
-      <RequestCard
-        waitedSince={0}
-        now={2 * 60 * minute}
-        question="Continue?"
-        others={3}
-        onKey={vi.fn()}
-        onTerminal={vi.fn()}
-      />,
-    );
-    const card = screen.getByRole("region", { name: "Waiting for reply" });
-    expect(card).toHaveTextContent("Waiting for reply · 2 hr");
-    expect(card).toHaveTextContent("3 more need you");
+  test("the first option takes the keyboard only when it is already in the same thread", () => {
+    function Page({ asking }: { asking: boolean }) {
+      return (
+        <>
+          <input aria-label="Elsewhere" />
+          <div data-slot="chat-thread">
+            {asking && (
+              <RequestCard
+                waitedSince={0}
+                now={0}
+                question="Q?"
+                options={[{ key: "1", text: "Advance" }]}
+                onKey={vi.fn()}
+                onTerminal={vi.fn()}
+              />
+            )}
+            <textarea aria-label="Draft" />
+          </div>
+        </>
+      );
+    }
+    const { rerender } = render(<Page asking={false} />);
+    // A pane in the background leaves the keyboard where it is.
+    const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" });
+    elsewhere.focus();
+    rerender(<Page asking />);
+    expect(document.activeElement).toBe(elsewhere);
+
+    rerender(<Page asking={false} />);
+    screen.getByRole("textbox", { name: "Draft" }).focus();
+    rerender(<Page asking />);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "1 Advance" }));
   });
 
-  test("settled elsewhere: neutral card says who answered and what, with nothing left to press", () => {
+  test("settled elsewhere: says who answered and what, with nothing left to press", () => {
     const onKey = vi.fn();
     const { rerender } = render(
       <RequestCard
         waitedSince={0}
         now={minute}
         question="Push now?"
-        others={2}
         settled={{ device: "iPhone", answer: { key: "esc" } }}
         onKey={onKey}
         onTerminal={vi.fn()}
       />,
     );
     const card = screen.getByRole("region", { name: "Answered" });
-    expect(card).toHaveClass("bg-fill-faint", "ring-line-hair");
     expect(screen.getByRole("status")).toHaveTextContent("Answered on iPhone · just now");
     expect(card).toHaveTextContent("Push now?");
     expect(card).toHaveTextContent("esc");
-    expect(card).not.toHaveTextContent("more need you");
     expect(screen.queryAllByRole("button")).toHaveLength(0);
 
     rerender(
@@ -153,7 +177,6 @@ describe("RequestCard", () => {
         waitedSince={0}
         now={minute}
         question="Pick one"
-        others={0}
         options={[{ key: "2", text: "Wait for me" }]}
         settled={{ device: null }}
         onKey={onKey}
@@ -170,7 +193,6 @@ describe("RequestCard", () => {
         waitedSince={null}
         now={0}
         question="Pick one"
-        others={0}
         options={[{ key: "2", text: "Wait for me" }]}
         settled={{ device: "Pixel", answer: { key: "2" } }}
         onKey={vi.fn()}

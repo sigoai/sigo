@@ -109,6 +109,7 @@ export {
   type FilesRootOpenFileRequest,
   type FilesRootOpenRequest,
   type FilesRootOpenResponse,
+  type FilesRootOpenSpaceRequest,
 } from "./contract/protocol.ts";
 export {
   FILES_MAX_OPEN_WATCHED_FILES,

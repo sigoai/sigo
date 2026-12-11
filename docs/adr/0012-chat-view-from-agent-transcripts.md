@@ -4,7 +4,7 @@ status: accepted
 
 # Chat View: Always a View of a Core Terminal, Fed by Transcripts or a Chat Bridge
 
-Sigo positions itself as an ADE built on Herdr. Agent terminals can switch between the terminal view (TUI) and a [Chat view](../../GLOSSARY.md) with message bubbles, Markdown, collapsible tool calls, and a bottom composer. This matters most on mobile, where a 40-column terminal plus IME is cramped. Products like t3code and Orca get a richer chat by having the app itself run the agent through a structured protocol. This ADR decides how far Sigo follows them. The deciding constraints are each vendor's rules for third-party products, and the preference for a stable, efficient design over feature parity: gaps that follow from these physical limits are accepted.
+Sigo positions itself as an AI workbench built on Herdr ([ADR-0055](./0055-ai-workbench-positioning.md); originally framed as an "ADE"). Agent terminals can switch between the terminal view (TUI) and a [Chat view](../../GLOSSARY.md) with message bubbles, Markdown, collapsible tool calls, and a bottom composer. This matters most on mobile, where a 40-column terminal plus IME is cramped. Products like t3code and Orca get a richer chat by having the app itself run the agent through a structured protocol. This ADR decides how far Sigo follows them. The deciding constraints are each vendor's rules for third-party products, and the preference for a stable, efficient design over feature parity: gaps that follow from these physical limits are accepted.
 
 Facts verified locally and against vendor docs (2026-11-27, see [agent chat sources research](../research/agent-chat-sources.md); updated 2026-12-08/09, with the [chat view prototype findings](../prototypes/chat-view/FINDINGS.md)):
 

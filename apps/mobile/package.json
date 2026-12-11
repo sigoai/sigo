@@ -27,6 +27,7 @@
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
     "@sigo/bots": "workspace:*",
+    "@sigo/brand": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/conversations": "workspace:*",
     "@sigo/design-tokens": "workspace:*",

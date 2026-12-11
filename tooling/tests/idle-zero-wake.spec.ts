@@ -13,13 +13,14 @@ import {
 import { PERF_LANE_SKIP, perfLane } from "./perf-lane.ts";
 
 // SIGO-531 (ADR-0049 decisions 6 and 7): zero-wake regression gates for the perf lane, on a real isolated core.
-// 1. Visible settled idle: a foreground Tab holding an `In progress` agent plays its 3-pulse status ripple after each of 3 state
-//    transitions, then rests. Once the ripples settle with no terminal output, no CSS animation keeps running and the page schedules
-//    (almost) no animation frames and submits no GPU work. Catches an infinite ripple or a timer/rAF loop that keeps waking an idle page.
+// 1. Visible quiet page with Inbox closed: a foreground Tab holding an `In progress` agent shows its braille spinner after each of 3 state
+//    transitions. With no terminal output, only the shared 3 FPS spinner clock changes the page: no CSS animation runs, the page schedules
+//    (almost) no animation frames, and the canvas submits no GPU work. Catches an infinite CSS animation, a rAF loop, or a spinner that
+//    repaints the terminal canvas.
 // 2. Hidden-Tab flood: terminals in a hidden Tab stream colored CJK/ASCII text and rotate their OSC 0 titles at 10 Hz while the visible
 //    Tab stays silent. The single foreground canvas submits no GPU work and no hidden terminal refreshes its view. Catches background
 //    panes that keep a frame-counter wait (`Atomics.waitAsync`) or schedule follow frames, and background output that presents the canvas.
-// Each gate carries a positive control (ripple seen running; typing and showing the flooded Tab do submit and refresh) so a broken
+// Each gate carries a positive control (spinner frame advancing; typing and showing the flooded Tab do submit and refresh) so a broken
 // probe cannot pass as zero.
 // Rerun:
 //   pnpm build:test && SIGO_TEST_PERF=1 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
@@ -166,7 +167,7 @@ test.describe("Zero wake @perf", () => {
   test.skip(!hc, "Requires SIGO_TEST_HC for real terminals.");
   test.skip(!perfLane, PERF_LANE_SKIP);
 
-  test("In progress ripple settles: a visible idle Tab runs no animation, ~0 frames, and 0 GPU submits", async ({
+  test("Pane spinner with Inbox closed: a visible quiet Tab runs no CSS animation, ~0 frames, and 0 GPU submits", async ({
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-zero-wake-ripple-");
@@ -208,26 +209,33 @@ test.describe("Zero wake @perf", () => {
       await installWakeProbe(page);
       local = await startLocalEnvironment({ root, coreSocket: socket });
       await openWorkbench(page, local);
+      await page
+        .locator('[data-slot="sidebar-inbox"]')
+        .getByRole("button", { name: /^Inbox/ })
+        .click();
 
-      // 3 transitions into In progress, each replaying the 3-pulse ripple; the ripple must be seen running (positive control).
-      let seenRipple = 0;
-      for (const states of ["working", "idle working", "idle working"]) {
-        for (const state of states.split(" ")) appendFileSync(control, `${state}\n`);
-        await expect
-          .poll(async () => (await runningAnimations(page)).ping, { timeout: 10_000 })
-          .toBeGreaterThan(0);
-        seenRipple += 1;
-        await page.waitForTimeout(1500);
+      const activePaneDot = page.locator(
+        '[data-slot="pane-card-head"] [data-slot="status-dot"][data-tone="active"]',
+      );
+      for (let turn = 0; turn < 3; turn++) {
+        if (turn > 0) {
+          appendFileSync(control, "idle\n");
+          await expect(activePaneDot).toHaveCount(0);
+        }
+        appendFileSync(control, "working\n");
+        await expect(activePaneDot).toHaveCount(1);
+        await expect(activePaneDot.locator('[data-slot="status-spinner"]')).toBeVisible();
       }
-      expect(seenRipple).toBe(3);
-      // 3 x 1.25 s after the last transition the ripple has rested.
-      await expect
-        .poll(async () => (await runningAnimations(page)).ping, { timeout: 10_000 })
-        .toBe(0);
       await page.waitForTimeout(1000);
+      const spinner = activePaneDot.locator('[data-slot="status-spinner"]');
+      const frames = new Set<string | null>();
 
       const before = await probe(page);
-      await page.waitForTimeout(SAMPLE_MS);
+      const deadline = Date.now() + SAMPLE_MS;
+      while (Date.now() < deadline) {
+        frames.add(await spinner.getAttribute("data-frame"));
+        await page.waitForTimeout(250);
+      }
       const after = await probe(page);
       const animations = await runningAnimations(page);
       const seconds = SAMPLE_MS / 1000;
@@ -235,8 +243,9 @@ test.describe("Zero wake @perf", () => {
         rafPerSecond: (after.raf - before.raf) / seconds,
         submitsPerSecond: (after.submits - before.submits) / seconds,
         runningAnimations: animations.running,
+        spinnerFrames: frames.size,
       };
-      console.info("ZERO_WAKE_RIPPLE", JSON.stringify(report));
+      console.info("ZERO_WAKE_SPINNER", JSON.stringify(report));
 
       // Positive control: typing in the visible pane presents through the probed WebGPU queue.
       const typed = await probe(page);
@@ -247,7 +256,9 @@ test.describe("Zero wake @perf", () => {
         })
         .toBeGreaterThan(0);
 
-      expect(report.runningAnimations, "running animations on a settled idle page").toEqual([]);
+      // Positive control: the shared clock kept the spinner moving through the sample.
+      expect(report.spinnerFrames, "spinner frames seen while sampling").toBeGreaterThan(3);
+      expect(report.runningAnimations, "running animations on a quiet page").toEqual([]);
       expect(report.rafPerSecond).toBeLessThanOrEqual(IDLE_RAF_PER_SECOND);
       expect(report.submitsPerSecond).toBe(0);
     } finally {

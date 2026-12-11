@@ -16,7 +16,7 @@ body{margin:0}
 </style>
 </helmet>
 <!-- Chat composer at the bottom of ChatThread (decisions 0032, 0055, 0090, 0097): a two-row floating box, text on top and a toolbar below, like desktop chat apps -->
-<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px">
+<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
   <div style="margin: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px">
 
     <!-- @ file picker: opens above the composer at the caret; arrows move, Enter inserts a chip, esc closes -->
@@ -53,18 +53,18 @@ body{margin:0}
       <!-- Text on top: one line when empty, grows to eight lines, then scrolls -->
       <sc-if value="{{isIdle}}" hint-placeholder-val="{{ true }}">
           <label style="display: flex; padding: 0 8px">
-            <span style="{{s.srOnly}}">Message claude</span>
-            <textarea rows="1" placeholder="Message claude; sending takes control" style="flex: 1; height: 20px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 13px; line-height: 20px"></textarea>
+            <span style="{{s.srOnly}}">Message Claude Code</span>
+            <textarea rows="1" placeholder="Message Claude Code" style="flex: 1; height: 22px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 22px"></textarea>
           </label>
       </sc-if>
       <sc-if value="{{isTyping}}" hint-placeholder-val="{{ false }}">
-          <div role="textbox" aria-multiline="true" aria-label="Message claude" style="{{s.text}}">Keep the failed dot in danger.<br>Interrupted rows use the hollow idle ring, and both say why at the end of the summary.<br>Then run pnpm check and tell me what still fails.<span style="{{s.caret}}"></span></div>
+          <div role="textbox" aria-multiline="true" aria-label="Message Claude Code" style="{{s.text}}">Keep the failed dot in danger.<br>Interrupted rows use the hollow idle ring, and both say why at the end of the summary.<br>Then run pnpm check and tell me what still fails.<span style="{{s.caret}}"></span></div>
       </sc-if>
       <sc-if value="{{isMention}}" hint-placeholder-val="{{ false }}">
-          <div role="combobox" aria-expanded="true" aria-controls="chat-files" aria-label="Message claude" style="{{s.text}}">Compare <span style="color: var(--accent)">@chat-</span><span style="{{s.caret}}"></span></div>
+          <div role="combobox" aria-expanded="true" aria-controls="chat-files" aria-label="Message Claude Code" style="{{s.text}}">Compare <span style="color: var(--accent)">@chat-</span><span style="{{s.caret}}"></span></div>
       </sc-if>
       <sc-if value="{{isImage}}" hint-placeholder-val="{{ false }}">
-          <div role="textbox" aria-multiline="true" aria-label="Message claude" style="{{s.text}}">Fix the clipping in <span style="{{s.chip}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>chat-thread.tsx</span>, see screenshots<span style="{{s.caret}}"></span></div>
+          <div role="textbox" aria-multiline="true" aria-label="Message Claude Code" style="{{s.text}}">Fix the clipping in <span style="{{s.chip}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>chat-thread.tsx</span>, see screenshots<span style="{{s.caret}}"></span></div>
       </sc-if>
       <!-- Toolbar: + adds an image or a file reference on the left; upload status and Send on the right -->
       <div style="{{s.toolbar}}">
@@ -105,7 +105,7 @@ class Component extends DCLogic {
       status: uploading ? 'Uploading 1 image · sends when it finishes' : '',
       s: {
         box: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
-        text: 'min-height: 20px; padding: 0 8px; font-size: 13px; line-height: 20px; color: var(--fg); white-space: normal;',
+        text: 'min-height: 22px; padding: 0 8px; font-size: 14px; line-height: 22px; color: var(--fg); white-space: normal;',
         toolbar: 'height: 32px; display: flex; align-items: center; gap: 8px;',
         plus: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
         status: 'flex: 1; min-width: 0; text-align: right; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',

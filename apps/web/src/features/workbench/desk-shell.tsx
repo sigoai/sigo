@@ -52,6 +52,12 @@ const IDLE_SNAPSHOT: ShellMotionSnapshot = {
 };
 
 const ShellMotionContext = createContext<ShellMotionController | null>(null);
+const DeskShellElementContext = createContext<HTMLDivElement | null>(null);
+
+/** Live DeskShell root element for root-stacking overlays aligned to DeskShell grid areas (e.g. DesktopCoreLost above portaled Scratch). */
+export function useDeskShellElement(): HTMLDivElement | null {
+  return use(DeskShellElementContext);
+}
 
 /** Live DeskShell dual-rail spring controller; null when rendered outside a DeskShell. */
 export function useShellMotionController(): ShellMotionController | null {
@@ -253,6 +259,7 @@ export function DeskShell({
   const effectiveFilesOpen = hasFilesRail && (filesOpen ?? true);
   const shellRef = useRef<HTMLDivElement>(null);
   const stores = useOptionalWorkbenchStores();
+  const [shellElement, setShellElement] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const root = shellRef.current;
     if (!stores || !root) return;
@@ -329,64 +336,69 @@ export function DeskShell({
 
   return (
     <ShellMotionContext value={hasSidebar ? controller : null}>
-      <div
-        ref={shellRef}
-        className={hasSidebar ? "workbench-shell" : "contents"}
-        data-sidebar={hasSidebar ? (sidebarCollapsed ? "collapsed" : "expanded") : undefined}
-        data-sidebar-phase={hasSidebar ? snapshot.left.phase : undefined}
-        data-files={
-          hasSidebar && hasFilesRail ? (effectiveFilesOpen ? "open" : "closed") : undefined
-        }
-        data-files-phase={hasSidebar && hasFilesRail ? snapshot.right.phase : undefined}
-        data-files-overlay={
-          hasSidebar && hasFilesRail && snapshot.right.overlay ? "true" : undefined
-        }
-        data-shell-animating={hasSidebar && snapshot.animating ? "true" : undefined}
-        data-shell-dragging={hasSidebar && snapshot.dragging ? "true" : undefined}
-        data-core={hasSidebar && dimMain ? "lost" : undefined}
-        data-update-banner={hasSidebar && hasBanner ? "true" : undefined}
-      >
-        {sidebar}
-        {hasBanner &&
-          (hasSidebar ? (
-            <div className="workbench-update-banner" data-slot="desktop-update-banner">
-              {banner}
+      <DeskShellElementContext value={hasSidebar ? shellElement : null}>
+        <div
+          ref={(node) => {
+            shellRef.current = node;
+            setShellElement(node);
+          }}
+          className={hasSidebar ? "workbench-shell" : "contents"}
+          data-sidebar={hasSidebar ? (sidebarCollapsed ? "collapsed" : "expanded") : undefined}
+          data-sidebar-phase={hasSidebar ? snapshot.left.phase : undefined}
+          data-files={
+            hasSidebar && hasFilesRail ? (effectiveFilesOpen ? "open" : "closed") : undefined
+          }
+          data-files-phase={hasSidebar && hasFilesRail ? snapshot.right.phase : undefined}
+          data-files-overlay={
+            hasSidebar && hasFilesRail && snapshot.right.overlay ? "true" : undefined
+          }
+          data-shell-animating={hasSidebar && snapshot.animating ? "true" : undefined}
+          data-shell-dragging={hasSidebar && snapshot.dragging ? "true" : undefined}
+          data-core={hasSidebar && dimMain ? "lost" : undefined}
+          data-update-banner={hasSidebar && hasBanner ? "true" : undefined}
+        >
+          {sidebar}
+          {hasBanner &&
+            (hasSidebar ? (
+              <div className="workbench-update-banner" data-slot="desktop-update-banner">
+                {banner}
+              </div>
+            ) : (
+              banner
+            ))}
+          {children}
+          {hasSidebar && hasFilesRail && (
+            <div className="workbench-files-track" data-slot="files-rail-track">
+              {effectiveFilesOpen && (
+                <div
+                  role="separator"
+                  tabIndex={0}
+                  aria-orientation="vertical"
+                  aria-label="Resize files panel"
+                  aria-valuemin={FILES_MIN_WIDTH}
+                  aria-valuemax={FILES_MAX_WIDTH}
+                  aria-valuenow={snapshot.right.fullWidth}
+                  data-slot="files-resize-handle"
+                  className="workbench-files-resize-handle"
+                  onPointerDown={resizeHandle.onPointerDown}
+                  onKeyDown={resizeHandle.onKeyDown}
+                />
+              )}
+              <div className="workbench-files-inner">{filesRail}</div>
             </div>
-          ) : (
-            banner
-          ))}
-        {children}
-        {hasSidebar && hasFilesRail && (
-          <div className="workbench-files-track" data-slot="files-rail-track">
-            {effectiveFilesOpen && (
-              <div
-                role="separator"
-                tabIndex={0}
-                aria-orientation="vertical"
-                aria-label="Resize files panel"
-                aria-valuemin={FILES_MIN_WIDTH}
-                aria-valuemax={FILES_MAX_WIDTH}
-                aria-valuenow={snapshot.right.fullWidth}
-                data-slot="files-resize-handle"
-                className="workbench-files-resize-handle"
-                onPointerDown={resizeHandle.onPointerDown}
-                onKeyDown={resizeHandle.onKeyDown}
-              />
-            )}
-            <div className="workbench-files-inner">{filesRail}</div>
-          </div>
-        )}
-        {hasSidebar && leftAnchor && (
-          <div className="workbench-anchor workbench-anchor-left" data-slot="shell-left-anchor">
-            {leftAnchor}
-          </div>
-        )}
-        {hasSidebar && rightAnchor && (
-          <div className="workbench-anchor workbench-anchor-right" data-slot="shell-right-anchor">
-            {rightAnchor}
-          </div>
-        )}
-      </div>
+          )}
+          {hasSidebar && leftAnchor && (
+            <div className="workbench-anchor workbench-anchor-left" data-slot="shell-left-anchor">
+              {leftAnchor}
+            </div>
+          )}
+          {hasSidebar && rightAnchor && (
+            <div className="workbench-anchor workbench-anchor-right" data-slot="shell-right-anchor">
+              {rightAnchor}
+            </div>
+          )}
+        </div>
+      </DeskShellElementContext>
     </ShellMotionContext>
   );
 }

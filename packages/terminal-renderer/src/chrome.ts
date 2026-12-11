@@ -252,7 +252,8 @@ function statusPrimitives(
   tokens: ChromeTokens,
 ): ChromePrimitive[] {
   const { metrics, colors } = tokens;
-  if (status === "idle") return [];
+  // In progress keeps its glyph box, but the DOM title bar draws the animated braille spinner there above the canvas (decision 0008).
+  if (status === "idle" || status === "active") return [];
   if (status === "exited") {
     const size = metrics.exitedIcon;
     return [

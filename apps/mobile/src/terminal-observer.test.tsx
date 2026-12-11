@@ -21,6 +21,11 @@ import { TerminalObserver } from "./terminal-observer.tsx";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
 
+vi.mock("react-native-reanimated", async () => {
+  const { createReanimatedMock } = await import("./test/reanimated.ts");
+  return createReanimatedMock();
+});
+
 vi.mock("react-native-quick-base64", () => ({
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
   fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
@@ -46,7 +51,11 @@ vi.mock("expo", async () => {
 });
 
 vi.mock("react-native", () => ({
-  AccessibilityInfo: { announceForAccessibility: vi.fn() },
+  AccessibilityInfo: {
+    addEventListener: () => ({ remove: () => undefined }),
+    announceForAccessibility: vi.fn(),
+    isReduceMotionEnabled: async () => true,
+  },
   ActivityIndicator: "ActivityIndicator",
   AppState: {
     currentState: "active",
@@ -424,6 +433,36 @@ describe("TerminalObserver 断线保帧", () => {
     expect(onAccessRequired).not.toHaveBeenCalled();
   });
 
+  it("shows the centered opening status until the first terminal frame arrives", async () => {
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
+    const opening = byTestID(renderer, "terminal-loading");
+    expect(textOf(opening)).toBe("Opening terminal...");
+    expect(opening.props).toMatchObject({
+      accessible: true,
+      accessibilityLabel: "Opening terminal...",
+      accessibilityRole: "progressbar",
+      accessibilityState: { busy: true },
+    });
+    await openTerminal(renderer);
+    act(() => stream.push(resizeEvent));
+    await flush();
+    expect(textOf(byTestID(renderer, "terminal-loading"))).toBe("Opening terminal...");
+    act(() => stream.push({ kind: "data", data: new Uint8Array() }));
+    await flush();
+    expect(byTestID(renderer, "terminal-loading")).toBeDefined();
+
+    act(() => stream.push(dataEvent));
+    await flush();
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-loading"),
+    ).toHaveLength(0);
+    expect(mounts.count).toBe(1);
+    act(() => renderer.unmount());
+  });
+
   it("shows honest empty state without prior frame when initial connection fails", async () => {
     vi.mocked(openTerminalChannel).mockImplementation(
       openWith(async function* () {
@@ -454,6 +493,42 @@ describe("TerminalObserver 断线保帧", () => {
     expect(
       renderer.container.queryAll((element) => element.props.testID === "terminal-draft-notice"),
     ).toHaveLength(0);
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-loading"),
+    ).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it("shows centered reconnecting status when retrying before any frame arrived", async () => {
+    const initial = new TerminalStream();
+    const retry = new TerminalStream();
+    vi.mocked(openTerminalChannel)
+      .mockImplementationOnce(openWith(() => initial.events()))
+      .mockImplementation(openWith(() => retry.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const env = environment();
+    env.join.mockImplementation(() => new Promise(() => undefined));
+    const onAccessRequired = vi.fn();
+    act(() => renderer.render(<Harness environment={env} onAccessRequired={onAccessRequired} />));
+    await openTerminal(renderer);
+    act(() => initial.end());
+    await flush();
+    expect(env.join).toHaveBeenCalledOnce();
+    expect(byTestID(renderer, "terminal-no-frame")).toBeDefined();
+
+    act(() =>
+      renderer.render(
+        <Harness environment={env} onAccessRequired={onAccessRequired} reconnectToken={1} />,
+      ),
+    );
+    await flush();
+    expect(textOf(byTestID(renderer, "terminal-loading"))).toBe("Reconnecting...");
+    expect(byTestID(renderer, "terminal-composer").props.statusLabel).toBe("Unsent");
+    expect(byTestID(renderer, "terminal-draft-notice")).toBeDefined();
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-connection-banner"),
+    ).toHaveLength(0);
+    expect(mounts.count).toBe(1);
     act(() => renderer.unmount());
   });
 
@@ -902,6 +977,12 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
 
     // First frame not ready: still blocks sending, native terminal not remounted, replyUnconfirmed preserved without auto-replay
     expect(mounts.count).toBe(1);
+    const banner = byTestID(renderer, "terminal-connection-banner");
+    expect(textOf(banner)).toContain("Reconnecting...");
+    expect(banner.props.accessibilityState).toMatchObject({ busy: true });
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-loading"),
+    ).toHaveLength(0);
     const composerBeforeFrame = byTestID(renderer, "terminal-composer");
     expect(composerBeforeFrame.props.ready).toBe(false);
     act(() => (composerBeforeFrame.props.onSend as () => void)());

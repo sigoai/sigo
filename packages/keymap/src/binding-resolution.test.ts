@@ -553,3 +553,102 @@ test("macOS 录制花括号时核对默认上一标签，已有显式字符仍�
     "toggle-sidebar",
   );
 });
+
+test("toggle-scratch defaults to Ctrl+`, can be rebound, and detects conflicts", () => {
+  const layout = new Map([["Backquote", "`"]]);
+  const ctrlBackquote: ShortcutPress = {
+    key: "`",
+    code: "Backquote",
+    ctrlKey: true,
+    altKey: false,
+    metaKey: false,
+    shiftKey: false,
+    character: "`",
+  };
+  const supported = ["toggle-scratch", "toggle-files"] as const;
+
+  for (const environment of [
+    { host: "web", platform: "macos", layout },
+    { host: "web", platform: "linux", layout },
+  ] as const satisfies readonly ShortcutBindingEnvironment[]) {
+    const defaults = resolveShortcutBindings(environment, supported, []);
+    expect(defaults.issues.size).toBe(0);
+    expect(
+      matchEffectiveShortcut(defaults, environment, "terminal", ctrlBackquote, () => true),
+    ).toBe("toggle-scratch");
+  }
+
+  for (const environment of [
+    { host: "desktop", platform: "macos", layout },
+    { host: "desktop", platform: "windows", layout },
+    { host: "desktop", platform: "linux", layout },
+  ] as const satisfies readonly ShortcutBindingEnvironment[]) {
+    const defaults = resolveShortcutBindings(environment, supported, []);
+    expect(defaults.issues.size).toBe(0);
+    expect(
+      matchEffectiveShortcut(defaults, environment, "terminal", ctrlBackquote, () => true),
+    ).toBe("toggle-scratch");
+    expect(
+      matchEffectiveShortcut(defaults, environment, "workbench", ctrlBackquote, () => true),
+    ).toBe("toggle-scratch");
+  }
+
+  const webMac = {
+    host: "web",
+    platform: "macos",
+    layout,
+  } as const satisfies ShortcutBindingEnvironment;
+  const reboundPress: ShortcutPress = {
+    key: "\\",
+    code: "Backslash",
+    ctrlKey: true,
+    altKey: false,
+    metaKey: false,
+    shiftKey: false,
+  };
+  const rebound = resolveShortcutBindings(webMac, supported, [
+    {
+      action: "toggle-scratch",
+      scope: "terminal",
+      kind: "bind",
+      trigger: { kind: "character", key: "\\", modifiers: ["Control"] },
+    },
+  ]);
+  expect(rebound.issues.size).toBe(0);
+  expect(
+    matchEffectiveShortcut(rebound, webMac, "terminal", ctrlBackquote, () => true),
+  ).toBeUndefined();
+  expect(matchEffectiveShortcut(rebound, webMac, "terminal", reboundPress, () => true)).toBe(
+    "toggle-scratch",
+  );
+
+  const conflictedByChar = resolveShortcutBindings(webMac, supported, [
+    {
+      action: "toggle-files",
+      scope: "terminal",
+      kind: "bind",
+      trigger: { kind: "character", key: "`", modifiers: ["Control"] },
+    },
+  ]);
+  expect(conflictedByChar.issues.get("toggle-files")).toEqual({
+    reason: "conflict",
+    conflicts: ["toggle-scratch"],
+  });
+  expect(conflictedByChar.issues.get("toggle-scratch")).toEqual({
+    reason: "conflict",
+    conflicts: ["toggle-files"],
+  });
+
+  const conflictedByPhysical = resolveShortcutBindings(webMac, supported, [
+    {
+      action: "toggle-files",
+      scope: "terminal",
+      kind: "bind",
+      trigger: { kind: "physical", code: "Backquote", modifiers: ["Control"] },
+    },
+  ]);
+  expect(conflictedByPhysical.issues.get("toggle-files")).toEqual({
+    reason: "conflict",
+    conflicts: ["toggle-scratch"],
+  });
+});

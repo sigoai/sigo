@@ -110,7 +110,7 @@ describe("layoutPaneChrome", () => {
   });
 
   test("places mark, title, subtitle, status dot, and menu like the PaneCard header", () => {
-    const primitives = layoutPaneChrome(chrome(), TOKENS, 400, MEASURE);
+    const primitives = layoutPaneChrome(chrome({ status: "done" }), TOKENS, 400, MEASURE);
     expect(primitives).toContainEqual({
       kind: "icon",
       vector: MARK,
@@ -144,7 +144,7 @@ describe("layoutPaneChrome", () => {
       width: 6,
       height: 6,
       radius: [3, 3, 3, 3],
-      fill: color(12),
+      fill: color(13),
     });
     expect(primitives).toContainEqual({
       kind: "icon",
@@ -154,6 +154,16 @@ describe("layoutPaneChrome", () => {
       size: 14,
       tint: color(10),
     });
+  });
+
+  test("In progress reserves the status glyph box but leaves the spinner to the DOM title bar", () => {
+    const active = layoutPaneChrome(chrome(), TOKENS, 400, MEASURE);
+    const done = layoutPaneChrome(chrome({ status: "done" }), TOKENS, 400, MEASURE);
+    expect(
+      active.some((primitive) => primitive.kind === "rect" && primitive.fill === color(12)),
+    ).toBe(false);
+    // Same layout otherwise: the title and subtitle keep room for the glyph box.
+    expect(texts(active)).toEqual(texts(done));
   });
 
   test("narrow cards ellipsize the subtitle before the title", () => {

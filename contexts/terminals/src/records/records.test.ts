@@ -27,6 +27,31 @@ const bytes = (value: string) => new Uint8Array(Buffer.from(value.replace(/\s+/g
 
 const reference = { environmentId: "env-1", coreId: "core-1", address: "t7" };
 
+test("round trips an empty upload and a landing path without adding a PTY write", () => {
+  const upload: UpstreamRecord = {
+    kind: "file_upload",
+    mountId: 1,
+    pasteId: 5,
+    epoch: 3,
+    name: "empty.txt",
+    total: 0,
+    offset: 0,
+    data: new Uint8Array(),
+  };
+  const landed: DownstreamRecord = {
+    kind: "file_uploaded",
+    mountId: 1,
+    pasteId: 5,
+    result: "done",
+    path: "/files/empty.txt",
+  };
+  expect(decodeTerminalRecords(encodeTerminalRecord(upload), "up")).toEqual([upload]);
+  expect(decodeTerminalRecords(encodeTerminalRecord(landed), "down")).toEqual([landed]);
+  expect(() => encodeTerminalRecord({ ...upload, name: "../elsewhere" })).toThrow(
+    TerminalRecordError,
+  );
+});
+
 const upstream: UpstreamRecord[] = [
   { kind: "mount", mountId: 1, visible: true, reference },
   { kind: "mount", mountId: 2, visible: false, reference: { ...reference, address: "dev/t3" } },

@@ -24,7 +24,7 @@ export type SendToTerminalOutcome =
   | { readonly status: "sent"; readonly text: string }
   | {
       readonly status: "aborted";
-      readonly reason: "taken_over" | "unavailable" | "empty";
+      readonly reason: "taken_over" | "unavailable" | "empty" | "too_large";
       readonly holderName?: string | undefined;
     }
   | { readonly status: "unknown" };
@@ -54,7 +54,7 @@ export function encodeGuardedPasteBytes(raw: string, bracketed: boolean): Uint8A
   return encoder.encode(payload);
 }
 
-function holderDisplayName(holder: ControlHolder | undefined): string | undefined {
+export function holderDisplayName(holder: ControlHolder | undefined): string | undefined {
   if (!holder) return undefined;
   if (holder.kind === "computer") return "This computer";
   return holder.name ?? undefined;
@@ -104,9 +104,9 @@ export function joinRootAndRelativePath(
  * if another device took control before or during send.
  */
 export async function sendTextToTerminalTarget(
-  target: TerminalSendTarget | undefined,
+  target: Pick<TerminalSendTarget, "getControlSnapshot" | "guardedPaste"> | undefined,
   rawText: string,
-  options?: GuardedPasteOptions,
+  options?: GuardedPasteOptions & { readonly beforeSend?: () => void },
 ): Promise<SendToTerminalOutcome> {
   const safe = sanitizeSingleLinePasteText(rawText);
   if (safe.length === 0) {
@@ -124,6 +124,7 @@ export async function sendTextToTerminalTarget(
       ...(holderName && { holderName }),
     };
   }
+  options?.beforeSend?.();
   const result = await target.guardedPaste(safe, options);
   if (result.status === "sent") {
     return { status: "sent", text: safe };

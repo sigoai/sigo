@@ -188,5 +188,29 @@ describe("桌面默认解析", () => {
     expect(desktopShortcutLabel("command-palette", "macos")).toBe("⇧⌘P");
     expect(desktopShortcutLabel("settings", "linux")).toBe("");
     expect(desktopShortcutLabel("next-attention", "windows")).toBe("");
+    expect(desktopShortcutLabel("toggle-scratch", "macos")).toBe("⌃`");
+    expect(desktopShortcutLabel("toggle-scratch", "windows")).toBe("Ctrl+`");
+    expect(desktopShortcutLabel("toggle-scratch", "linux")).toBe("Ctrl+`");
+  });
+
+  test("toggle-scratch defaults to Ctrl+` on all platforms without being treated as a browser host key", () => {
+    const ctrlBackquote = { ...press("Backquote", { ctrlKey: true }), key: "`" };
+    expect(isShortcutId("toggle-scratch")).toBe(true);
+    expect(webShortcutChord("toggle-scratch", true)).toBe("Ctrl+`");
+    expect(webShortcutChord("toggle-scratch", false)).toBe("Ctrl+`");
+    expect(matchWebShortcut(ctrlBackquote, true)).toBe("toggle-scratch");
+    expect(matchWebShortcut(ctrlBackquote, false)).toBe("toggle-scratch");
+    expect(matchWebShortcut(ctrlBackquote, true, "`")).toBe("toggle-scratch");
+    expect(matchWebShortcut(ctrlBackquote, true, "§")).toBeUndefined();
+    expect(matchWebShortcut({ ...ctrlBackquote, shiftKey: true }, true)).toBeUndefined();
+    expect(matchWebShortcut({ ...ctrlBackquote, metaKey: true }, true)).toBeUndefined();
+    expect(isWebHostKey(ctrlBackquote, true)).toBe(false);
+    expect(isWebHostKey(ctrlBackquote, false)).toBe(false);
+    expect(
+      resolveDesktopShortcut({ ...ctrlBackquote, character: "`" }, "macos", ["toggle-scratch"]),
+    ).toBe("toggle-scratch");
+    expect(
+      resolveDesktopShortcut({ ...ctrlBackquote, character: "`" }, "linux", ["toggle-scratch"]),
+    ).toBe("toggle-scratch");
   });
 });

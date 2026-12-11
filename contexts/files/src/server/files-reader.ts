@@ -61,6 +61,17 @@ export interface FilesRootOpenFileTarget {
   readonly path: string;
 }
 
+export interface FilesRootOpenSpaceTarget {
+  readonly environmentId: string;
+  readonly coreId: string;
+  readonly spaceId: string;
+}
+
+export type ResolveSpaceLocation = (
+  target: FilesRootOpenSpaceTarget,
+  signal: AbortSignal,
+) => Promise<TerminalLocation | undefined>;
+
 export interface FilesRootForFileResult {
   readonly root: FilesRootInfo;
   readonly relativePath: string;
@@ -103,6 +114,8 @@ export interface FilesReaderOptions {
   readonly resolveFileTarget?: ResolveFileTarget | undefined;
   /** Server-side authorization check for `root.open_file` (must verify active LayoutDocument file block or live terminal root). */
   readonly authorizeFilePanePath?: AuthorizeFilePanePath | undefined;
+  /** Optional resolver mapping a Space (Project repository) to a directory on the target core for empty tabs (SIGO-606). */
+  readonly resolveSpace?: ResolveSpaceLocation | undefined;
   readonly maxDirEntries?: number | undefined;
   readonly maxChainDepth?: number | undefined;
   readonly rootOpenDeadlineMs?: number | undefined;
@@ -140,6 +153,7 @@ export interface FilesReader {
     target: FilesRootOpenFileTarget,
     signal: AbortSignal,
   ): Promise<FilesRootForFileResult>;
+  openRootForSpace?(target: FilesRootOpenSpaceTarget, signal: AbortSignal): Promise<FilesRootInfo>;
   resolveTerminalPath?(
     reference: TerminalReference,
     target: FilesTerminalPathTarget,
@@ -472,6 +486,20 @@ export function createFilesReader(options: FilesReaderOptions): FilesReader {
             ? registerScopedFileRoot(resolved, relativePath)
             : registerResolvedRoot(resolved);
         return { root, relativePath };
+      });
+    },
+
+    async openRootForSpace(target, signal): Promise<FilesRootInfo> {
+      return runWithDeadline(signal, rootOpenDeadlineMs, async (opSignal) => {
+        const location = options.resolveSpace
+          ? await options.resolveSpace(target, opSignal)
+          : undefined;
+        if (!location) {
+          throw new FilesServiceError("root_not_found", "Project folder could not be found.");
+        }
+        const targetSource = selectSourceForLocation(location);
+        const resolved = await targetSource.resolveRoot(location.cwd, opSignal);
+        return registerResolvedRoot(resolved);
       });
     },
 

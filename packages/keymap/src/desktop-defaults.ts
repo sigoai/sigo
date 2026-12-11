@@ -73,6 +73,7 @@ export const DESKTOP_DEFAULTS = {
   "keyboard-settings": ["workbench", "", "", ""],
   "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
   "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
+  "toggle-scratch": ["workbench", "Ctrl+`", "Ctrl+`", "Ctrl+`"],
   "next-attention": ["workbench", "Meta+j", "", ""],
   copy: ["terminal", "Meta+c", "Ctrl+Shift+c", "Ctrl+Shift+c"],
   paste: ["terminal", "Meta+v", "Ctrl+Shift+v", "Ctrl+Shift+v"],

@@ -330,7 +330,7 @@
 /* Pane title bars on the canvas (SIGO-303, drawn natively from tokens and card metadata since SIGO-529): once the canvas shows the title bar surface and
    ink, the DOM title bar keeps layout, semantics, and hit targets;
    its static ink (`data-chrome-paint`) turns transparent (opacity keeps it in the accessibility tree), and its interactive layers -- buttons with their focus
-   rings, hover and open-menu fills, and the In progress ping -- are lifted above the canvas (which sits at z-index 1). */
+   rings, hover and open-menu fills, and the In progress spinner, whose glyph box the canvas leaves empty -- are lifted above the canvas (which sits at z-index 1). */
 .workspace-stage[data-canvas-chrome] [data-slot="pane-card-head"] [data-chrome-paint] {
   opacity: 0;
 }
@@ -344,7 +344,10 @@
   position: relative;
   z-index: 2;
 }
-.workspace-stage[data-canvas-chrome] [data-slot="pane-card-head"] [data-slot="status-ping"] {
+.workspace-stage[data-canvas-chrome]
+  [data-slot="pane-card-head"]
+  [data-slot="status-dot"][data-tone="active"] {
+  position: relative;
   z-index: 2;
 }
 /* Pane drag-to-rearrange (Decision 0082, PaneCard board): global grabbing cursor while dragging,
@@ -704,6 +707,15 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
+}
+/* Floating core-lost overlay (local DesktopCoreLost & remote RemoteCoreLostBanner): sibling of WorkbenchLayer and ScratchSheet (z-35) so z-40 stays above zoomed Scratch and below modals (z-60). */
+.workbench-core-lost-layer {
+  grid-area: panes;
+  position: relative;
+  z-index: 40;
+  pointer-events: none;
+  min-width: 0;
+  min-height: 0;
 }
 /* DeskStateCoreLost: when the local core disconnects, a floating card overlays the top of the pane area while the last frame below is dimmed, desaturated, and ignores pointer events.
    The tab bar is dimmed the same way (except the expand button when the sidebar is collapsed); sidebar remains usable. */

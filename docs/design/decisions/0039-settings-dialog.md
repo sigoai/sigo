@@ -9,7 +9,7 @@ date: 2026-11-29
 
 ## Background
 
-Settings used to be a full page: a left navigation with a "Back to workbench" link, and content on the right. Opening settings took you away from the workbench, so terminals and agents were out of sight. Changing the theme or font size also meant you could not see how it looked on the workbench. The reference ADEs and terminals (Kero, Herdr, the Claude desktop app) all present settings as a large dialog stacked over the main UI.
+Settings used to be a full page: a left navigation with a "Back to workbench" link, and content on the right. Opening settings took you away from the workbench, so terminals and agents were out of sight. Changing the theme or font size also meant you could not see how it looked on the workbench. The reference agent tools and terminals (Kero, Herdr, the Claude desktop app) all present settings as a large dialog stacked over the main UI.
 
 ## Decision
 

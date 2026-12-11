@@ -1,5 +1,7 @@
 export { AGY_BRIDGE_APP, ANTIGRAVITY_APP, CLAUDE_CODE_APP, CODEX_APP } from "./contract/agents.ts";
 export {
+  PLAN_MAX_TASKS,
+  PLAN_TASK_MAX_CHARS,
   conversationEntrySchema,
   conversationToolKindSchema,
   type ConversationEntry,

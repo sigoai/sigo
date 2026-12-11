@@ -14,7 +14,8 @@ const {
 const TARGET = "SigoNotificationService";
 const APP_GROUP = "group.sh.sigo.app";
 const SOURCE = path.join(__dirname, "notification-service");
-const FILES = ["NotificationService.swift", "Info.plist", `${TARGET}.entitlements`];
+const GROUP_FILES = ["NotificationService.swift", `${TARGET}.entitlements`];
+const FILES = [...GROUP_FILES, "Info.plist"];
 
 function withAppEntitlements(config) {
   return withEntitlementsPlist(config, (mod) => {
@@ -44,7 +45,8 @@ function withExtensionTarget(config) {
     const project = mod.modResults;
     if (project.pbxTargetByName(TARGET)) return mod;
     const bundleId = `${config.ios.bundleIdentifier}.NotificationService`;
-    const group = project.addPbxGroup(FILES, TARGET, TARGET);
+    // INFOPLIST_FILE already locates the plist. The group helper deduplicates paths across targets.
+    const group = project.addPbxGroup(GROUP_FILES, TARGET, TARGET);
     project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
     const target = project.addTarget(TARGET, "app_extension", TARGET, bundleId);
     project.addBuildPhase(

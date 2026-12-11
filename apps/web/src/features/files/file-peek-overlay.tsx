@@ -432,6 +432,8 @@ function FilePeekOverlayOpen({
     if (event.isComposing || event.keyCode === 229) return;
 
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Scratch overlays File Peek; keys typed inside Scratch (including Esc and Cmd+Enter) belong to Scratch.
+    if (active?.closest("[data-scratch-sheet]")) return;
     const inMenu = Boolean(active?.closest('[role="menu"], [data-slot="file-peek-menu"]'));
     const inPeek = Boolean(active && sheetRef.current?.contains(active));
 

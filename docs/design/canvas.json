@@ -331,6 +331,22 @@
       "title": "Component · ChatComposer chat composer",
       "is_interactive": true
     },
+    "ChatAgentSettings.dc.html": {
+      "x": 4560,
+      "y": -2120,
+      "w": 640,
+      "h": 600,
+      "title": "Component · ChatAgentSettings chat agent settings",
+      "is_interactive": true
+    },
+    "ChatTextSize.dc.html": {
+      "x": 4560,
+      "y": -1480,
+      "w": 640,
+      "h": 460,
+      "title": "Component · ChatTextSize chat text size",
+      "is_interactive": true
+    },
     "DeskSettingsNav.dc.html": {
       "x": 5200,
       "y": -3600,
@@ -796,6 +812,15 @@
       "w": 390,
       "h": 844,
       "title": "iOS · Join a Space"
+    },
+    "ScratchTerminal.dc.html": {
+      "x": 62000,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Scratch terminal",
+      "expand": "fill",
+      "is_interactive": true
     }
   },
   "createdOnFiles": {
@@ -941,6 +966,8 @@
     "ChatToolGroup.dc.html",
     "ChatBlocks.dc.html",
     "ChatComposer.dc.html",
+    "ChatAgentSettings.dc.html",
+    "ChatTextSize.dc.html",
     "DeskSettingsNav.dc.html",
     "TerminalViewport.dc.html",
     "TerminalKeyboardAccess.dc.html",
@@ -978,19 +1005,9 @@
     "FilePeek.dc.html",
     "FilePeekWide.dc.html",
     "TerminalPeek.dc.html",
-    "DeskPlans.dc.html",
-    "LimitNotice.dc.html",
-    "DeskCheckout.dc.html",
-    "DeskModels.dc.html",
-    "ModelNeededCard.dc.html",
-    "DeskDowngrade.dc.html",
-    "PlanBanner.dc.html",
-    "DeskSpaceTransfer.dc.html",
-    "IOSPaywall.dc.html",
-    "DeskAccessTokens.dc.html",
-    "WebSpaceJoin.dc.html",
     "DeskInboxSpaceItems.dc.html",
-    "IOSSpaceJoin.dc.html"
+    "IOSSpaceJoin.dc.html",
+    "ScratchTerminal.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

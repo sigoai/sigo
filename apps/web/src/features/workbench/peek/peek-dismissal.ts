@@ -9,6 +9,7 @@ export function getPeekPointerDismissal(
   if (sheet?.contains(target) || keepOpenSelectors.some((selector) => target.closest(selector))) {
     return "keep-open";
   }
+  if (target.closest("[data-scratch-sheet], [data-scratch-toggle]")) return "keep-open";
   if (sheet?.matches(".terminal-peek") && target.closest("[data-workbench-settings]"))
     return "keep-open";
   const receivesFocus = target.closest(

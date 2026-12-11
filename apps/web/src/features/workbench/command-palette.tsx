@@ -51,6 +51,7 @@ import {
   isApple,
   isComposingKey,
   runShortcut,
+  shortcutAvailableNow,
   useShortcut,
 } from "./shortcuts.ts";
 // Cmd+K command palette (MainCards board F3 / DeskPalette): shared by the sidebar search trigger and Cmd+K.
@@ -398,6 +399,13 @@ export function CommandPalette({
       const run = captureTargetedShortcut(id, stores);
       if (!run) return;
       closeAction.current = { generation, run };
+      onOpenChange();
+      return;
+    }
+    if (id === "toggle-scratch") {
+      // Tear down the palette focus trap before toggling Scratch so opening focuses Scratch and closing returns focus to the prior pane.
+      if (!shortcutAvailableNow(id)) return;
+      closeAction.current = { generation, run: () => runShortcut(id, stores) };
       onOpenChange();
       return;
     }

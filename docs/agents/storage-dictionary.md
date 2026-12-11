@@ -274,6 +274,7 @@ See the [Client Persisted Store Registry](#client-persisted-store-registry) for 
 - `sigo:files-rail-open` → `true` / `false` (`chrome-preferences.ts`), device-local Files rail visibility toggle.
 - `sigo:files-rail-width` → integer pixel width in `[220, 480]` validated with Zod (`shell-motion.ts`), device-local remembered Files rail width.
 - `sigo:files-peek-width` → integer pixel width in `[420, 4000]` validated with Zod (`file-peek-state.ts`), device-local remembered File Peek width. File contents are strictly memory-only in TanStack Query (never persisted to `localStorage`, `sessionStorage`, or IndexedDB; sensitive files are never prefetched or cached).
+- `sigo:scratch-height` → integer pixel height in `[120, 4000]` validated with Zod (`scratch-state.ts`), device-local remembered Scratch terminal sheet height (clamped dynamically to `[min(120, gridHeight), floor(gridHeight * 0.85)]` on open; absent falls back to 40% of the pane grid height). Terminal output and sessions stay in `herdr-core` and are never persisted here.
 - `sigo:debug:tab-retention` / `sigo:debug:space-switch` → deprecated and no longer read ([ADR-0028](../adr/0028-local-terminal-presentation.md)).
 - `sigo:dev-hud` → `"1"` enables the developer HUD (`dev-hud-runtime.ts`, read once on load; off by default in production).
 - `sigo:new-terminal:last-run` → `claude` | `codex` | `opencode` | `shell` (`new-terminal.tsx`), device-local.

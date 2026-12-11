@@ -13,7 +13,7 @@ The Chat input at the bottom of [ChatThread](../../../apps/web/src/ui/chat-threa
   - `surface-float` with `elevation-rest` and a 0.5px `line-hair` ring, min height 44.
   - One line: a full capsule, padding 4 / 4 / 4 / 16.
   - Several lines or attachments: `radius-bubble`, padding 10 / 4 / 4 / 14, text above, send button bottom-aligned on the right.
-- Text: 13 / 20 `fg`. `@` references become inline chips (20px, `fill-strong`, `radius-inner`, file icon, monospace 11.5px name); a reference being typed shows in `accent`.
+- Text: 14 / 22 `fg` at the default font size (decision [0116](../../design/decisions/0116-chat-quiet-by-default.md)). `@` references become inline chips (20px, `fill-strong`, `radius-inner`, file icon, monospace 11.5px name); a reference being typed shows in `accent`.
 - Send: 36px circle on `fill-primary` with an `fg-on-primary` arrow.
 - Image strip, inside the box above the text:
   - 56 × 56 thumbnails with `radius-row` and a 0.5px `line-hair` ring, 8px apart.
@@ -43,6 +43,8 @@ None. The iOS composer is part of `IOSChat`.
 
 Code also takes `onSend`, the file search used by the picker, and the image upload flow from [ADR-0027](../../adr/0027-terminal-image-paste.md).
 
+`question` puts a request at the top of the box, above the text field and a `line-hair` rule (decision [0117](../../design/decisions/0117-chat-task-board-and-status-line.md)); ChatThread passes its [RequestCard](../../../apps/web/src/ui/request-card.spec.md). `refused` keeps the field but refuses to send, with its text as the placeholder (`Pick an option to continue`, `Answer in the terminal to continue`): Enter does nothing and Send stays disabled.
+
 ## Tokens
 
 - `surface-card`: board background
@@ -71,6 +73,7 @@ Code also takes `onSend`, the file search used by the picker, and the image uplo
 ## Accessibility
 
 - The text field has the accessible name `Message claude`. While the picker is open it is a `combobox` with `aria-expanded="true"` and `aria-controls` pointing at the `listbox`; picker rows are `option`s with `aria-selected`.
+- Pressing anywhere in the box that is not a control focuses the text field (decision 0114).
 - `⏎` sends, `⇧⏎` adds a line, IME composition `Enter` only commits composition, and `esc` closes the picker without clearing the draft.
 - Thumbnails are `role="img"` with `Pasted image N` labels (plus `uploading` while uploading) inside a labelled group; each remove button is labelled `Remove image N`.
 - The caption is a `status` region, so upload progress and failures are announced.

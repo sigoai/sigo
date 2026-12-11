@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Chat agent settings</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Settings each agent supplies (decision 0114): one selector per setting the agent takes by command; choices and current values come from the agent's own files and record -->
+<div class="{{themeClass}}" style="position: relative; min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
+
+  <!-- Radio menu above its selector: titled with the setting's name, each choice's description under its name, the setting's note last -->
+  <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="{{menu.title}}" style="position: absolute; left: {{menu.left}}; bottom: 96px; width: 320px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
+      <div style="padding: 6px 8px 4px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{menu.title}}</div>
+      <sc-for list="{{menu.items}}" as="c" hint-placeholder-count="5">
+        <sc-if value="{{c.ruleBefore}}" hint-placeholder-val="{{ false }}">
+          <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-hair)"></div>
+        </sc-if>
+        <div role="menuitemradio" aria-checked="{{c.checked}}" style="{{c.row}}">
+          <span style="display: flex; flex-direction: column; min-width: 0; flex: 1">
+            <span style="{{c.nameStyle}}">{{c.name}}</span>
+            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{c.description}}</span>
+          </span>
+          <sc-if value="{{c.isChecked}}" hint-placeholder-val="{{ false }}">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+          </sc-if>
+        </div>
+      </sc-for>
+      <sc-if value="{{menu.hasMore}}" hint-placeholder-val="{{ false }}">
+        <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-hair)"></div>
+        <div role="menuitem" style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-row); font-size: 13px">
+          <span style="flex: 1">More models in terminal</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M5 11l6-6M6 5h5v5"></path></svg>
+        </div>
+      </sc-if>
+      <sc-if value="{{menu.hasNote}}" hint-placeholder-val="{{ false }}">
+        <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-hair)"></div>
+        <div style="padding: 4px 8px 6px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">{{menu.note}}</div>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <!-- Tooltip while the agent works -->
+  <sc-if value="{{working}}" hint-placeholder-val="{{ false }}">
+    <div role="tooltip" style="position: absolute; left: 56px; bottom: 56px; padding: 4px 8px; border-radius: var(--radius-inner); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 11px; line-height: 16px; white-space: nowrap">Available when Claude is idle</div>
+  </sc-if>
+
+  <div style="margin: 10px 12px 12px">
+    <div style="box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+      <label style="display: flex; padding: 0 8px">
+        <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message {{agentName}}</span>
+        <textarea rows="1" placeholder="Message {{agentName}}" style="flex: 1; height: 22px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 22px"></textarea>
+      </label>
+      <!-- Toolbar: + on the left, then the agent's settings; status and Send (or Stop while the agent works) on the right -->
+      <div style="height: 32px; display: flex; align-items: center; gap: 8px">
+        <button type="button" aria-label="Add image or file" aria-haspopup="menu" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+        </button>
+        <div role="group" aria-label="{{agent}} settings" style="display: flex; align-items: center; gap: 2px; min-width: 0">
+          <sc-for list="{{controls}}" as="c" hint-placeholder-count="3">
+            <button type="button" aria-haspopup="menu" aria-expanded="{{c.expanded}}" aria-label="{{c.aria}}" aria-disabled="{{disabled}}" title="{{c.title}}" style="{{c.style}}">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{c.label}}</span>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg>
+            </button>
+          </sc-for>
+        </div>
+        <span role="status" style="flex: 1; min-width: 0; text-align: right; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis"></span>
+        <sc-if value="{{working}}" hint-placeholder-val="{{ false }}">
+          <button type="button" aria-label="Stop" title="Stop the agent's turn" style="width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary)">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor"></rect></svg>
+          </button>
+        </sc-if>
+        <sc-if value="{{idle}}" hint-placeholder-val="{{ true }}">
+          <button type="button" aria-label="Send" title="Send (⏎) · New line (⇧⏎)" style="width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
+          </button>
+        </sc-if>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["claude","modelMenu","effortMenu","working","codex","codexModelMenu","codexEffortMenu","permissionsMenu"],"default":"claude"},"$preview":{"width":640,"height":600}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const state = this.props.state ?? 'claude';
+    const codex = state === 'codex' || state === 'codexModelMenu' || state === 'codexEffortMenu' || state === 'permissionsMenu';
+    const working = state === 'working';
+    // Selector look from decision 0109: caption text, fg-muted, at most 160px; an open selector keeps the hover fill
+    const look = (open) =>
+      'height: 28px; max-width: 160px; min-width: 0; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; ' +
+      (open ? 'background: var(--fill-hover); color: var(--fg);' : 'background: transparent; color: ' + (working ? 'var(--fg-disabled);' : 'var(--fg-muted);'));
+    const control = (setting, label, open) => ({ label, title: setting, aria: setting + ': ' + label, expanded: open ? 'true' : 'false', style: look(open) });
+    // Values and choices come from each agent's own files and record (decision 0114); all copy below is the agent's own
+    const controls = codex
+      ? [
+          control('Model', 'GPT-6.1 Terra', state === 'codexModelMenu'),
+          control('Effort', 'xhigh', state === 'codexEffortMenu'),
+          control('Permissions', 'Default', state === 'permissionsMenu')
+        ]
+      : [
+          control('Model', 'Opus 5.5', state === 'modelMenu'),
+          control('Effort', 'High', state === 'effortMenu')
+        ];
+    const choice = (name, description, checked, extra) => ({
+      name, description, checked: checked ? 'true' : 'false', isChecked: checked, ruleBefore: !!(extra && extra.ruleBefore),
+      nameStyle: 'font-size: 13px; line-height: 18px;' + (extra && extra.danger ? ' color: var(--danger);' : ''),
+      row: 'display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: var(--radius-row);' + (checked ? ' background: var(--fill-selected);' : '')
+    });
+    const menu = (title, left, items, note, hasMore) => ({ title, left, items, note: note || '', hasNote: !!note, hasMore: !!hasMore });
+    const menus = {
+      modelMenu: menu('Model', '56px', [
+        choice('Default', 'Use the default model', false),
+        choice('Opus', 'Most capable for ambitious work', true),
+        choice('Sonnet', 'Most efficient for everyday tasks', false),
+        choice('Haiku', 'Fastest for quick answers', false),
+        // Listed by Claude Code for this account (its settings cache)
+        choice('Fable', 'Most capable for your hardest and longest-running tasks', false)
+      ], 'Claude Code also keeps this as its default for new sessions', true),
+      effortMenu: menu('Effort', '128px', [
+        choice('Low', 'Quick, straightforward implementation with minimal overhead', false),
+        choice('Medium', 'Balanced approach with standard implementation and testing', false),
+        choice('High', 'Comprehensive implementation with extensive testing and documentation', true),
+        choice('Extra high', 'Deeper reasoning than high, just below max', false),
+        choice('Max', 'Maximum capability with deepest reasoning', false)
+      ], 'For this session only'),
+      // Codex's model catalog: the models it lists, in its order
+      codexModelMenu: menu('Model', '56px', [
+        choice('GPT-6.2-Sol', 'Fast, go-to model for coding and everyday work.', false),
+        choice('GPT-6.2-Astra', 'Our most capable model for complex coding and professional work.', false),
+        choice('GPT-6.1 Terra', 'Efficient model that excels at visual understanding and computer use.', true),
+        choice('GPT-6.1-Sol', 'Previous generation model for coding and everyday work.', false),
+        choice('GPT-6-Astra', 'Previous generation model for complex coding and professional work.', false),
+        choice('GPT-6-Luna', 'Fast and affordable model for easier tasks.', false)
+      ], 'For this session only'),
+      // The levels the current model supports, from the catalog
+      codexEffortMenu: menu('Effort', '160px', [
+        choice('low', 'Fast responses with lighter reasoning', false),
+        choice('medium', 'Balances speed and reasoning depth for everyday tasks', false),
+        choice('high', 'Greater reasoning depth for complex problems', false),
+        choice('xhigh', 'Extra high reasoning depth for complex problems', true),
+        choice('max', 'Maximum reasoning depth for the hardest problems', false),
+        choice('ultra', 'Maximum reasoning with automatic task delegation', false)
+      ], 'For this session only'),
+      permissionsMenu: menu('Permissions', '212px', [
+        choice('Read Only', 'Codex can read files in the current workspace. Approval is required to edit files or access the internet.', false),
+        choice('Default', 'Codex can read and edit files in the current workspace, and run commands. Approval is required to access the internet or edit other files.', true),
+        choice('Full Access', 'Codex can edit files outside this workspace and access the internet without asking for approval. Exercise caution when using.', false, { ruleBefore: true, danger: true })
+      ])
+    };
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      agent: codex ? 'codex' : 'claude', agentName: codex ? 'Codex' : 'Claude Code',
+      controls,
+      working, idle: !working,
+      disabled: working ? 'true' : 'false',
+      menuOpen: state in menus, menu: menus[state] ?? menus.modelMenu
+    };
+  }
+}
+</script>
+</body>
+</html>

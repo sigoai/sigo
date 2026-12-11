@@ -102,7 +102,7 @@ export interface StagePaneBinding {
    * If size still mismatches right before switching to this tab (reclaimed by another client, or just attached before pre-sizing): resize to layout and wait for redraw. Returns undefined if already matching.
    * Cancels preparation if `signal` aborts (user clicked elsewhere).
    */
-  prepare?(signal: AbortSignal): Promise<void> | undefined;
+  prepare?(signal: AbortSignal, focused: boolean): Promise<void> | undefined;
 }
 
 /** Viewport position inside a card: distances from viewport content box to card edges, and screen origin relative to viewport content box (CSS pixels). */
@@ -427,13 +427,14 @@ export class CanvasStage implements ShellStageObserver {
 
   /**
    * Before switching to `key` (SIGO-299 fallback): resize any terminals in the tab whose dimensions still mismatch and wait for redraws.
+   * Only `focusedPane` claims a terminal another viewer leads (the switch is user attention for it alone, ADR-0016).
    * Returns undefined when all match (switches in the same frame); wait timeout is enforced by the caller.
    */
-  prepare(key: TabKey, signal: AbortSignal): Promise<void> | undefined {
+  prepare(key: TabKey, signal: AbortSignal, focusedPane?: string): Promise<void> | undefined {
     const waits: Promise<void>[] = [];
     for (const entry of this.#panes.values()) {
       if (entry.tab !== key) continue;
-      const wait = entry.prepare?.(signal);
+      const wait = entry.prepare?.(signal, entry.pane === focusedPane);
       if (wait) waits.push(wait);
     }
     return waits.length ? Promise.all(waits).then(() => undefined) : undefined;

@@ -5,9 +5,11 @@ import {
   CONTROL_OWNERS,
   controlHolderSchema,
   MAX_TERMINAL_IMAGE_BYTES,
+  MAX_TERMINAL_UPLOAD_PATH_BYTES,
   PASTE_RESULTS,
   TAKE_RESULTS,
   terminalImageTypeSchema,
+  terminalUploadNameSchema,
   UNMOUNT_REASONS,
 } from "@sigo/terminals/contract";
 import { z } from "zod";
@@ -101,6 +103,7 @@ export const toChannelSchema = z.discriminatedUnion("t", [
     local: z.literal(true).optional(),
     /** When set, input is a guarded paste (SIGO-431): never retries/retakes on stale_epoch and reports its outcome via `guardedInput`. */
     guardedId: mountId.optional(),
+    heldEpoch: mountId.optional(),
   }),
   /**
    * Whole image (ADR-0027, SIGO-288): worker splits into image records, ordered in the same queue as input with the sending epoch;
@@ -116,6 +119,14 @@ export const toChannelSchema = z.discriminatedUnion("t", [
       (data) => data.byteLength > 0 && data.byteLength <= MAX_TERMINAL_IMAGE_BYTES,
       "image size",
     ),
+  }),
+  z.strictObject({
+    t: z.literal("fileUpload"),
+    mountId,
+    pasteId: mountId,
+    name: terminalUploadNameSchema,
+    epoch: mountId,
+    data: bytes.refine((data) => data.byteLength <= MAX_TERMINAL_IMAGE_BYTES),
   }),
   /** Main thread cannot retake after input rejection (pane is hidden): discard inputs waiting to resend and reply `unsent` (SIGO-300). */
   z.strictObject({ t: z.literal("dropUnsent"), mountId }),
@@ -227,6 +238,19 @@ export const fromChannelSchema = z.discriminatedUnion("t", [
     pasteId: mountId,
     /** `unknown`: chunks already sent without result before mount ended (SIGO-260), only between worker and main thread. */
     result: z.enum([...PASTE_RESULTS, "unknown"]),
+  }),
+  z.strictObject({
+    t: z.literal("fileUploaded"),
+    mountId,
+    pasteId: mountId,
+    status: z.discriminatedUnion("result", [
+      z.strictObject({ result: z.literal("progress"), received: count }),
+      z.strictObject({
+        result: z.literal("done"),
+        path: z.string().max(MAX_TERMINAL_UPLOAD_PATH_BYTES),
+      }),
+      z.strictObject({ result: z.enum(["rejected", "failed", "unsupported"]) }),
+    ]),
   }),
   /** Local history read result (packed in the same format as screen SAB). */
   z.strictObject({
