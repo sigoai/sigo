@@ -8,6 +8,7 @@ import { environmentKeyFingerprint, type IssuedTicket } from "@sigo/access/contr
 import { Access, localWorkbenchUrl, LocalOwnerAuth, ServiceDiscovery } from "@sigo/access/server";
 import {
   blockTaintedWritesRule,
+  type BrainModelRef,
   createBotToolPackRegistry,
   createCapabilityGate,
   requireGuardrailForExternalSendRule,
@@ -19,7 +20,6 @@ import {
   createBotFileStore,
   createBotService,
   createBotStore,
-  createDefaultBotResponder,
   type BotService,
 } from "@sigo/bots/server";
 import {
@@ -71,7 +71,6 @@ import {
 import { InboxMarks, Notifications, PUSH_REGISTRATION_CASCADE } from "@sigo/notifications/server";
 import {
   createBrainProviderRegistry,
-  createFauxBrainProvider,
   createNodeCliSubprocessPort,
   createPiBrainAdapter,
   DEFAULT_CLI_TURN_DEADLINES,
@@ -123,10 +122,7 @@ import {
   type CloudReporter,
 } from "./cloud-reporter.ts";
 import { createCodingPlanSignIn } from "./coding-plan-sign-in.ts";
-import {
-  createConnectorAwareBotResponder,
-  createConnectorGuardrailBridge,
-} from "./connectors-api.ts";
+import { createConnectorGuardrailBridge } from "./connectors-api.ts";
 import {
   conversationsChannelRegistration,
   ConversationsChannels,
@@ -170,11 +166,7 @@ import {
   suspendTasksForQuotaWindow,
   syncCredentialsIntoBrainRegistry,
 } from "./model-access-runtime.ts";
-import {
-  createRoutineAwareBotResponder,
-  createRoutinesRuntime,
-  type CompanionRoutinesTestOptions,
-} from "./routines-runtime.ts";
+import { createRoutinesRuntime, type CompanionRoutinesTestOptions } from "./routines-runtime.ts";
 import { createSkillsBotBridge } from "./skills-api.ts";
 import { handleStreamUpgrade, type StreamChannelRegistration } from "./stream-socket.ts";
 import {
@@ -244,7 +236,6 @@ export interface CompanionOptions {
     readonly fetchFn?: typeof globalThis.fetch | undefined;
     readonly lookupHost?: HostLookupFn | undefined;
     readonly allowLoopbackForTests?: boolean | undefined;
-    readonly hostedConfigured?: boolean | undefined;
     readonly masterKey?: Uint8Array | undefined;
     readonly timerScheduler?: QuotaTimerScheduler | undefined;
     readonly now?: (() => number) | undefined;
@@ -324,6 +315,16 @@ export type CompanionStart =
   | { kind: "already_running"; holder: CompanionHolder };
 
 /** Rejection reply (JSON error code) for the local listener entrypoint. */
+/**
+ * Placeholder Bot service model: every Bot turn resolves the Bot's own model through
+ * `resolveBotBrainModelRef` (ADR-0057), which throws for `No model`, so this ref never reaches a
+ * provider. Production registers no scripted model.
+ */
+const BOT_MODEL_RESOLVED_PER_TURN: BrainModelRef = {
+  provider: "sigo-bot-model",
+  modelId: "resolved-per-turn",
+};
+
 function refuse(response: ServerResponse, status: number, error: string) {
   response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   response.end(JSON.stringify({ error }));
@@ -463,9 +464,6 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     }),
     ...(options.modelAccess?.allowLoopbackForTests !== undefined && {
       allowLoopbackForTests: options.modelAccess.allowLoopbackForTests,
-    }),
-    ...(options.modelAccess?.hostedConfigured !== undefined && {
-      hostedConfigured: options.modelAccess.hostedConfigured,
     }),
     ...(options.modelAccess?.timerScheduler !== undefined && {
       timerScheduler: options.modelAccess.timerScheduler,
@@ -623,14 +621,6 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     blockTaintedWritesRule(),
     requireGuardrailForExternalSendRule(),
   ]);
-  // Scripted responder for Bots with no model selected; removed by SIGO-640.
-  const botProvider = createFauxBrainProvider({
-    tokensPerSecond: 160,
-    defaultResponder: createRoutineAwareBotResponder(
-      createConnectorAwareBotResponder(createDefaultBotResponder()),
-    ),
-  });
-  providerRegistry.registerFauxProvider(botProvider);
   providerRegistry.registerCliSubscriptionProviders({
     // Every coding plan turn ends: deadlines stop a silent agent, and each turn reports for the turn log.
     subprocess: superviseCliTurns(
@@ -676,10 +666,9 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
   const botBrainEngine = await createPiBrainAdapter({
     engineDbPath: join(stateDirectory, "pi-engine.sqlite"),
     providerRegistry,
-    resolveBotModel: (botId, defaultModel, slot) =>
+    resolveBotModel: (botId, _configuredModel, slot) =>
       resolveBotBrainModelRef({
         botId,
-        defaultModel,
         ...(slot !== undefined && { slot }),
         modelAccess,
         registry: providerRegistry,
@@ -746,7 +735,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     store: botStore,
     files: botFiles,
     engine: botBrainEngine,
-    model: botProvider.modelRef,
+    model: BOT_MODEL_RESOLVED_PER_TURN,
     toolPackNames: [
       BOT_CORE_TOOL_PACK_NAME,
       SKILLS_TOOL_PACK_NAME,
@@ -782,8 +771,6 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     refreshModelReadiness: async () => {
       await modelAccess.refreshHostRuntimes();
     },
-    // Transitional: the scripted responder still answers Bots with No model (removed by SIGO-640).
-    sendWithoutModel: true,
   });
   botsRef = bots;
   const botSnapshots = createBotSnapshotPublisher({

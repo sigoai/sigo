@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { DefaultBotResponderRequest } from "@sigo/bots/server";
+import type { DefaultBotResponderRequest } from "@sigo/bots/testing";
 import { updateModelSlots } from "@sigo/model-access/client";
 import {
   codingPlanTarget,

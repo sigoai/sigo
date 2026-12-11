@@ -50,7 +50,6 @@ export {
   type DetectedCliAgent,
   type HostRuntimeStatus,
   type GetQuotaResponse,
-  type HostedCircuitState,
   type ModelAccessMode,
   type ModelAccessOverviewRequest,
   type ModelAccessOverviewResponse,
@@ -72,11 +71,6 @@ export {
   type UpsertModelCredentialRequest,
   type UpsertModelCredentialResponse,
 } from "./contract.ts";
-export {
-  createHostedCircuitBreaker,
-  type HostedCircuitBreaker,
-  type HostedCircuitBreakerOptions,
-} from "./domain/circuit-breaker.ts";
 export {
   isPrivateOrReservedIp,
   validateCustomEndpointUrl,

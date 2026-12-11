@@ -25,7 +25,11 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
     let localEnv: LocalEnvironment | undefined;
 
     try {
-      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      localEnv = await startLocalEnvironment({
+        root,
+        coreSocket: core.socketPath,
+        scriptedCodingAgent: true,
+      });
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 

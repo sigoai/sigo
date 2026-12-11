@@ -57,8 +57,6 @@ import {
   renderCompactionMirrorSection,
   verifyConstraintCandidates,
 } from "./compaction.ts";
-import { resolveFauxModels } from "./faux-models.ts";
-import type { FauxBrainProviderHandle } from "./faux-provider.ts";
 import {
   buildToolPackExtensions,
   SigoToolWakeSignal,
@@ -116,10 +114,11 @@ const SigoParkedToolsDoc = defineDoc<{
 export interface PiBrainAdapterOptions {
   /** Absolute path to the isolated disposable `pi-engine.sqlite` file. */
   readonly engineDbPath: string;
-  /** Deterministic faux provider handle (for unit tests; mutually exclusive with `providerRegistry`). */
-  readonly provider?: FauxBrainProviderHandle;
-  /** Multi-provider registry supporting BYOK, custom HTTPS, and personal subscription CLI adapters. */
-  readonly providerRegistry?: BrainProviderRegistryHandle;
+  /**
+   * Multi-provider registry supporting BYOK, custom HTTPS, and personal subscription CLI adapters.
+   * Tests register a scripted provider through `@sigo/pi-brain-adapter/testing`.
+   */
+  readonly providerRegistry: BrainProviderRegistryHandle;
   /** Optional dynamic model resolver overriding per-Bot model selection from `@sigo/model-access` slots. */
   readonly resolveBotModel?: (
     botId: string,
@@ -306,16 +305,8 @@ export async function createPiBrainAdapter(
   mkdirSync(dirname(options.engineDbPath), { recursive: true });
 
   const clock = options.now ?? (() => Date.now());
-  const registryBinding = options.providerRegistry
-    ? resolveProviderRegistryBinding(options.providerRegistry)
-    : undefined;
-  const models: Models = registryBinding
-    ? registryBinding.models
-    : options.provider
-      ? resolveFauxModels(options.provider)
-      : (() => {
-          throw new Error("createPiBrainAdapter requires either `provider` or `providerRegistry`.");
-        })();
+  const registryBinding = resolveProviderRegistryBinding(options.providerRegistry);
+  const models: Models = registryBinding.models;
   const registry = createRegistry();
 
   // In-memory lookup maps hydrated on open and kept in sync with `SigoBotRegistryDoc` / `SigoBotMetaDoc`.
@@ -327,14 +318,14 @@ export async function createPiBrainAdapter(
   const lastMirrorByBot = new Map<string, CompactionMirrorRecord>();
   let harnessRef: Harness | undefined;
 
-  registryBinding?.setSessionScopeResolver((sessionId) => {
+  registryBinding.setSessionScopeResolver((sessionId) => {
     const botId =
       (sessionId ? providerSessionToBotId.get(sessionId) : undefined) ?? sessionId ?? "default";
     const compactionEpoch = botCompactionEpochs.get(botId) ?? 0;
     return { botId, compactionEpoch };
   });
 
-  if (registryBinding && options.toolPacks) {
+  if (options.toolPacks) {
     const toolPacks = options.toolPacks;
     registryBinding.setBridgeToolExecutor(async ({ botId, callId, name, arguments: args }) => {
       const tool = toolPacks
@@ -469,7 +460,7 @@ export async function createPiBrainAdapter(
           lastMirrorByBot.set(botId, mirror);
           botCompactionEpochs.set(botId, nextEpoch);
           options.compactionMirror?.save(mirror);
-          await registryBinding?.invalidateBotCliSessions(botId, nextEpoch);
+          await registryBinding.invalidateBotCliSessions(botId, nextEpoch);
 
           return { kind: "summary", summary };
         },
@@ -774,7 +765,7 @@ export async function createPiBrainAdapter(
       for (const [sessionId, ownerBotId] of providerSessionToBotId.entries()) {
         if (ownerBotId === botId) providerSessionToBotId.delete(sessionId);
       }
-      await registryBinding?.invalidateBotCliSessions(botId);
+      await registryBinding.invalidateBotCliSessions(botId);
       await harness.commit(async (tx) => {
         const botRegistry = await tx.doc(SigoBotRegistryDoc);
         delete botRegistry.bots[botId];

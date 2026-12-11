@@ -71,12 +71,11 @@ export function syncCredentialsIntoBrainRegistry(
 
 /**
  * Resolve the model for one Bot turn through the single `resolveBotModel` entry (ADR-0057).
- * Any unavailable selection throws its typed `ModelAccessError`; there is no fallback across billing modes.
- * Only a Bot with no model selected still gets `defaultModel` (transitional, removed by SIGO-640).
+ * Any unavailable selection, `No model` included, throws its typed `ModelAccessError`; there is no
+ * fallback across billing modes and no scripted model.
  */
 export function resolveBotBrainModelRef(options: {
   readonly botId: string;
-  readonly defaultModel: BrainModelRef;
   readonly slot?: "brain" | "routineCheap" | undefined;
   readonly modelAccess: ModelAccessService;
   readonly registry: BrainProviderRegistryHandle;
@@ -87,7 +86,6 @@ export function resolveBotBrainModelRef(options: {
     registeredProviders: new Set(options.registry.listProviderIds()),
   });
   if (resolution.ok) return resolution.model;
-  if (resolution.error.error.kind === "no_model") return options.defaultModel;
   throw resolution.error;
 }
 

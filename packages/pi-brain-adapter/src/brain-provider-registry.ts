@@ -5,8 +5,6 @@ import { createModels, createProvider, hasApi } from "@earendil-works/pi-ai/mode
 
 import type { CliMcpToolExecutor } from "./cli-mcp-bridge.ts";
 import type { CliSubprocessPort, SubscriptionCliAdapterKind } from "./cli-subprocess-port.ts";
-import { resolveFauxModels } from "./faux-models.ts";
-import type { FauxBrainProviderHandle } from "./faux-provider.ts";
 import {
   createSubscriptionCliProvider,
   type CliSessionCursor,
@@ -52,11 +50,10 @@ export interface RegisterAnthropicByokProviderOptions {
 
 /**
  * Pi-free multi-provider registry handle passed into `createPiBrainAdapter`.
- * Supports dynamic registration of faux, personal subscription CLI, BYOK, and custom HTTPS providers
+ * Supports dynamic registration of personal subscription CLI, BYOK, and custom HTTPS providers
  * without leaking `@earendil-works/*` types outside `@sigo/pi-brain-adapter` (ADR-0031, ADR-0032).
  */
 export interface BrainProviderRegistryHandle {
-  registerFauxProvider(handle: FauxBrainProviderHandle): void;
   registerCliSubscriptionProviders(options: RegisterCliSubscriptionProvidersOptions): void;
   registerOpenAiCompatibleProvider(options: RegisterOpenAiCompatibleProviderOptions): void;
   registerAnthropicByokProvider(options: RegisterAnthropicByokProviderOptions): void;
@@ -69,6 +66,8 @@ export interface BrainProviderRegistryHandle {
 
 interface InternalRegistryBinding {
   readonly models: MutableModels;
+  /** Add a provider to the registry; test support uses it to register a scripted provider. */
+  addProvider(provider: Provider): void;
   setSessionScopeResolver(resolver: SessionScopeResolver): void;
   setBridgeToolExecutor(executor: CliMcpToolExecutor | undefined): void;
   invalidateBotCliSessions(botId: string, keepEpoch?: number): Promise<void>;
@@ -79,6 +78,7 @@ const registryBindings = new WeakMap<BrainProviderRegistryHandle, InternalRegist
 /** Internal lookup used by `createPiBrainAdapter` to obtain the bound `pi-ai` `Models` collection. */
 export function resolveProviderRegistryBinding(handle: BrainProviderRegistryHandle): {
   readonly models: Models;
+  addProvider(provider: Provider): void;
   setSessionScopeResolver(resolver: SessionScopeResolver): void;
   setBridgeToolExecutor(executor: CliMcpToolExecutor | undefined): void;
   invalidateBotCliSessions(botId: string, keepEpoch?: number): Promise<void>;
@@ -129,13 +129,6 @@ export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
   };
 
   const handle: BrainProviderRegistryHandle = {
-    registerFauxProvider(fauxHandle: FauxBrainProviderHandle): void {
-      const fauxModels = resolveFauxModels(fauxHandle);
-      for (const provider of fauxModels.getProviders()) {
-        models.setProvider(provider);
-      }
-    },
-
     registerCliSubscriptionProviders(options: RegisterCliSubscriptionProvidersOptions): void {
       const { subprocess } = options;
       const specs: readonly {
@@ -317,6 +310,9 @@ export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
 
   registryBindings.set(handle, {
     models,
+    addProvider(provider) {
+      models.setProvider(provider);
+    },
     setSessionScopeResolver(resolver) {
       scopeResolver = resolver;
     },

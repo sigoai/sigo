@@ -150,5 +150,16 @@ export const MODEL_ACCESS_MIGRATIONS: NamespaceMigrationSet = {
         ALTER TABLE model_bot_models_v4 RENAME TO model_bot_models;
       `,
     },
+    {
+      version: 5,
+      name: "drop_hosted_bot_models",
+      // ADR-0057: Hosted is no longer a Bot model mode until the Free model ships. A Bot on Hosted
+      // has No model; a Hosted Routine model follows the Bot model again.
+      sql: `
+        DELETE FROM model_bot_models WHERE json_extract(brain_json, '$.mode') = 'hosted';
+        UPDATE model_bot_models SET routine_cheap_json = NULL
+          WHERE json_extract(routine_cheap_json, '$.mode') = 'hosted';
+      `,
+    },
   ],
 };

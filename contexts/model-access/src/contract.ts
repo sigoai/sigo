@@ -29,13 +29,11 @@ export const MODEL_ACCESS_API_PATHS: {
   signIn: "/api/models/sign-in",
 };
 
-/** Orthogonal model billing/access modes (ADR-0032); never silently fall back across modes. */
-export const MODEL_ACCESS_MODES = [
-  "subscription_cli",
-  "byok_api",
-  "custom_https",
-  "hosted",
-] as const;
+/**
+ * Orthogonal model billing/access modes (ADR-0032); never silently fall back across modes. A Sigo
+ * hosted mode returns with the Free model (ADR-0057), not before.
+ */
+export const MODEL_ACCESS_MODES = ["subscription_cli", "byok_api", "custom_https"] as const;
 export type ModelAccessMode = (typeof MODEL_ACCESS_MODES)[number];
 export const modelAccessModeSchema: z.ZodType<ModelAccessMode> = z.enum(MODEL_ACCESS_MODES);
 
@@ -403,21 +401,6 @@ export interface ConsolidatedWakeBatch {
   readonly resumedAt: number;
 }
 
-/** Hosted routing circuit breaker snapshot. */
-export interface HostedCircuitState {
-  readonly state: "closed" | "open" | "half_open";
-  readonly consecutiveFailures: number;
-  readonly openedAt: number | null;
-  readonly nextAttemptAt: number | null;
-}
-
-export const hostedCircuitStateSchema: z.ZodType<HostedCircuitState> = z.object({
-  state: z.enum(["closed", "open", "half_open"]),
-  consecutiveFailures: z.number().int().nonnegative(),
-  openedAt: z.number().int().nullable(),
-  nextAttemptAt: z.number().int().nullable(),
-});
-
 // ---- Request & Response Wire Schemas ----
 
 export interface ModelAccessOverviewRequest {
@@ -439,8 +422,6 @@ export interface ModelAccessOverviewResponse {
   /** The requested Bot's Model readiness; absent when no Bot was requested. */
   readonly readiness?: ModelReadiness | undefined;
   readonly quotaWindows: readonly QuotaWindowState[];
-  readonly hostedCircuit: HostedCircuitState;
-  readonly hostedConfigured: boolean;
 }
 
 export const modelAccessOverviewResponseSchema: z.ZodType<ModelAccessOverviewResponse> = z.object({
@@ -451,8 +432,6 @@ export const modelAccessOverviewResponseSchema: z.ZodType<ModelAccessOverviewRes
   botModel: modelSlotConfigSchema.optional(),
   readiness: modelReadinessSchema.optional(),
   quotaWindows: z.array(quotaWindowStateSchema),
-  hostedCircuit: hostedCircuitStateSchema,
-  hostedConfigured: z.boolean(),
 });
 
 export interface DetectCliAgentsResponse {

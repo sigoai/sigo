@@ -72,7 +72,6 @@ function input(overrides: Partial<BotModelResolutionInput>): BotModelResolutionI
     discovery: [],
     credentials: [],
     exhaustedSubscriptions: new Set(),
-    hosted: { configured: false, circuitOpen: false },
     registeredProviders: ALL_CLI_PROVIDERS,
     ...overrides,
   };
@@ -209,28 +208,6 @@ describe("resolveBotModel", () => {
         kind: "credential_missing",
         code: "credential_provider_missing",
       });
-    });
-  });
-
-  describe("hosted", () => {
-    const target: ModelSlotTarget = {
-      mode: "hosted",
-      provider: "sigo-hosted",
-      modelId: "sigo-brain-default",
-    };
-
-    test.each([
-      ["not configured", { configured: false, circuitOpen: false }, "billing_disabled"],
-      ["circuit open", { configured: true, circuitOpen: true }, "circuit_open"],
-      [
-        "configured without a registered provider",
-        { configured: true, circuitOpen: false },
-        "billing_disabled",
-      ],
-    ])("%s yields %s", (_label, hosted, kind) => {
-      expect(
-        expectError(resolveBotModel(input({ selection: selectionOf(target), hosted }))),
-      ).toMatchObject({ kind, billingMode: "hosted" });
     });
   });
 

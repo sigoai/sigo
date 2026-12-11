@@ -9,8 +9,8 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 
 // SIGO-638: a Bot whose model is not Ready never gets a doomed turn (ADR-0057, decision 0119).
 // The header shows the readiness and a fix card sits in the composer position with Send disabled
-// (Companion daemon tests cover the server refusing a send that adds nothing), and New Bot shows
-// the coding plan Companion picks automatically.
+// for every readiness, `No model` included (Companion daemon tests cover the server refusing a
+// send that adds nothing), and New Bot shows the coding plan Companion picks automatically.
 
 const chatShot = (page: Page, model: string) =>
   recordDesignShot(page.locator('main[aria-label$=" session"]'), {
@@ -70,6 +70,12 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       await expect(header.locator('[data-slot="bot-header-readiness"]')).toHaveText("No model");
       const fixCard = page.locator('[data-slot="bot-model-fix-card"]');
       await expect(fixCard).toContainText("Nova has no model yet");
+      const novaComposer = page.getByLabel("Message Nova");
+      await novaComposer.fill("Hello");
+      await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+      await novaComposer.press("Enter");
+      await expect(novaComposer).toHaveValue("Hello");
+      await expect(page.locator('[data-slot="bot-user-message"]')).toHaveCount(0);
       await chatShot(page, "noModel");
       await fixCard.getByRole("button", { name: "Open model settings" }).click();
       await expect(

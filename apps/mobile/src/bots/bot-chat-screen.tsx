@@ -478,11 +478,7 @@ export function BotChatScreen({
   const queuedEvents = conv.queuedEvents ?? 0;
   // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card.
   const modelReadiness = isQuotaExhausted ? undefined : state.modelReadiness;
-  // Transitional: `No model` still sends because the scripted responder answers it (removed by SIGO-640).
-  const modelNotReady =
-    modelReadiness !== undefined &&
-    modelReadiness.state !== "ready" &&
-    modelReadiness.state !== "no_model";
+  const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
   const canSend =
     !readOnly && !isQuotaExhausted && !modelNotReady && !conv.sending && draft.trim().length > 0;
 

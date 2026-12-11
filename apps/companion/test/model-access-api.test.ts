@@ -635,4 +635,26 @@ describe("Bot model resolution through the Companion daemon (ADR-0057)", () => {
     expect(assistantAfter).toBe(assistantBefore);
     expect(codingPlan.recordedRequests).toHaveLength(0);
   });
+
+  test("Hosted is not a Bot model the owner can save: the save is refused and nothing is stored", async () => {
+    const codingPlan = createFakeCodingPlan({ installed: [] });
+    const { botTransport, modelTransport, rawPost } = await startTestCompanion({
+      modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
+    });
+    const created = await createBot(botTransport, {
+      name: "Coder",
+      preset: "blank",
+      avatar: { seed: 8, tone: 2 },
+    });
+
+    const response = await rawPost("/api/models/slots/update", {
+      botId: created.bot.id,
+      brain: { mode: "hosted", provider: "sigo-hosted", modelId: "sigo-hosted-default" },
+    });
+
+    expect(response.status).toBe(400);
+    const overview = await getModelAccessOverview(modelTransport, { botId: created.bot.id });
+    expect(overview.botModel).toBeUndefined();
+    expect(overview.readiness).toMatchObject({ state: "no_model" });
+  });
 });

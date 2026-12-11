@@ -171,12 +171,6 @@ export interface BotServiceOptions {
    * `Ready`, so an agent installed or signed in outside Sigo is noticed by that send (ADR-0057).
    */
   readonly refreshModelReadiness?: () => Promise<void>;
-  /**
-   * Transitional: let sends through for a Bot with `No model`, which the scripted responder still
-   * answers in the production assembly (removed by SIGO-640, which refuses them like any other
-   * readiness that is not `Ready`).
-   */
-  readonly sendWithoutModel?: boolean;
   readonly now?: () => number;
 }
 
@@ -305,200 +299,6 @@ export interface BotService {
   finalizeImportedBot(botId: string): Promise<void>;
   waitForTurnIdle(botId?: string): Promise<void>;
   close(): Promise<void>;
-}
-
-/**
- * Pure request shape accepted by `createDefaultBotResponder`, mirroring `FauxRecordedRequest`
- * without importing `@sigo/pi-brain-adapter` (preserving ADR-0031 package boundaries).
- */
-export interface DefaultBotResponderRequest {
-  readonly systemPrompt: string;
-  readonly messages: readonly {
-    readonly role: "user" | "assistant" | "toolResult" | "system";
-    readonly text: string;
-    readonly toolName?: string;
-    readonly toolCallId?: string;
-  }[];
-  readonly toolNames: readonly string[];
-}
-
-export type DefaultBotResponderStep =
-  | { readonly kind: "text"; readonly text: string }
-  | {
-      readonly kind: "tool_call";
-      readonly id?: string;
-      readonly name: string;
-      readonly args: Record<string, unknown>;
-      readonly text?: string;
-    };
-
-/**
- * Deterministic default responder for Stage 2 Companion runtime before real provider drivers (Stage 5).
- * Calls `bot_update_memory` when the user asks the Bot to remember something, and otherwise replies
- * concisely referencing the Bot's identity and the user's message(s) (including steered interjections).
- */
-export function createDefaultBotResponder(): (
-  request: DefaultBotResponderRequest,
-) => DefaultBotResponderStep {
-  return (request) => {
-    const soulMatch = /<soul>[\s\S]*?^#\s+([^\n]+)/m.exec(request.systemPrompt);
-    const botName = soulMatch?.[1]?.trim() || "Bot";
-
-    const lastMsg = request.messages[request.messages.length - 1];
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "bot_update_memory") {
-      if (
-        lastMsg.text.toLowerCase().includes("declined") ||
-        lastMsg.text.toLowerCase().includes("refused")
-      ) {
-        return {
-          kind: "text",
-          text: lastMsg.text,
-        };
-      }
-      return {
-        kind: "text",
-        text: `Got it — I saved that to MEMORY.md and will apply it going forward.`,
-      };
-    }
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "save_skill") {
-      return {
-        kind: "text",
-        text: lastMsg.text,
-      };
-    }
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "read_skill") {
-      const priorUser = request.messages.toReversed().find((m) => m.role === "user");
-      if (
-        priorUser &&
-        /save\s+skill\s+([a-z0-9-]+)\s*:\s*(.+)/i.test(priorUser.text) &&
-        request.toolNames.includes("save_skill")
-      ) {
-        const match = /save\s+skill\s+([a-z0-9-]+)\s*:\s*(.+)/i.exec(priorUser.text);
-        if (match?.[1] && match[2]) {
-          const slug = match[1].toLowerCase();
-          const body = match[2].trim();
-          return {
-            kind: "tool_call",
-            id: `skill_save_${randomBytes(4).toString("hex")}`,
-            name: "save_skill",
-            args: {
-              slug,
-              name: slug,
-              description: body.slice(0, 140),
-              body: `# ${slug}\n\n${body}`,
-            },
-          };
-        }
-      }
-      return {
-        kind: "text",
-        text: `${botName} loaded the requested skill and is ready to apply it.`,
-      };
-    }
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "bot_create_task") {
-      return {
-        kind: "text",
-        text: `Got it — ${lastMsg.text}. I am working on it now and will surface any decisions here.`,
-      };
-    }
-
-    // Collect trailing user messages since the last assistant/tool message (captures steered interjections too).
-    const trailingUserTexts: string[] = [];
-    for (let i = request.messages.length - 1; i >= 0; i -= 1) {
-      const msg = request.messages[i];
-      if (!msg) continue;
-      if (msg.role === "user") trailingUserTexts.unshift(msg.text.trim());
-      else break;
-    }
-    const combinedUser = trailingUserTexts.join(" / ").trim();
-    const lastUser = trailingUserTexts[trailingUserTexts.length - 1] ?? "";
-
-    const rememberMatch =
-      /(?:^|\n)(?:please\s+)?(?:remember|save to memory|note in memory)[:\s-]+([^\n<]+)/i.exec(
-        lastUser,
-      );
-    if (rememberMatch?.[1] && request.toolNames.includes("bot_update_memory")) {
-      const entry = rememberMatch[1].trim();
-      return {
-        kind: "tool_call",
-        id: `mem_call_${randomBytes(4).toString("hex")}`,
-        name: "bot_update_memory",
-        args: {
-          entry,
-          summary: `Saved to MEMORY.md: ${entry}`,
-        },
-      };
-    }
-
-    const readSkillMatch = /^read\s+skill\s+([a-z0-9-]+)\b/i.exec(lastUser);
-    if (readSkillMatch?.[1] && request.toolNames.includes("read_skill")) {
-      return {
-        kind: "tool_call",
-        id: `skill_read_${randomBytes(4).toString("hex")}`,
-        name: "read_skill",
-        args: { slug: readSkillMatch[1].toLowerCase() },
-      };
-    }
-
-    const saveSkillMatch =
-      /(?:^|\n|User request:\s*)save\s+skill\s+([a-z0-9-]+)\s*:\s*([^\n<]+)/i.exec(lastUser);
-    if (saveSkillMatch?.[1] && saveSkillMatch[2] && request.toolNames.includes("save_skill")) {
-      const slug = saveSkillMatch[1].toLowerCase();
-      const body = saveSkillMatch[2].trim();
-      return {
-        kind: "tool_call",
-        id: `skill_save_${randomBytes(4).toString("hex")}`,
-        name: "save_skill",
-        args: {
-          slug,
-          name: slug,
-          description: body.slice(0, 140),
-          body: `# ${slug}\n\n${body}`,
-        },
-      };
-    }
-
-    const slashSkillMatch = /^\[Invoked skill \/([a-z0-9-]+) \((.+)\)\]/i.exec(lastUser);
-    if (slashSkillMatch?.[1] && slashSkillMatch[2]) {
-      const slug = slashSkillMatch[1];
-      const skillName = slashSkillMatch[2];
-      const requestLine = /User request:\s*([^\n]+)/i.exec(lastUser)?.[1]?.trim();
-      return {
-        kind: "text",
-        text: requestLine
-          ? `${botName} applied /${slug} (${skillName}) to: "${requestLine}".`
-          : `${botName} loaded /${slug} (${skillName}) and is ready to proceed.`,
-      };
-    }
-
-    const taskMatch = /^(?:task|fix|implement|investigate|upgrade|work on):\s*(.+)$/i.exec(
-      lastUser,
-    );
-    if (taskMatch?.[1] && request.toolNames.includes("bot_create_task")) {
-      const title = taskMatch[1].trim().slice(0, 180);
-      return {
-        kind: "tool_call",
-        id: `task_call_${randomBytes(4).toString("hex")}`,
-        name: "bot_create_task",
-        args: {
-          title,
-          acceptanceCriteria: [`Complete: ${title}`],
-        },
-      };
-    }
-
-    if (trailingUserTexts.length > 1) {
-      return {
-        kind: "text",
-        text: `${botName} updated course with your follow-up: "${combinedUser}".`,
-      };
-    }
-
-    return {
-      kind: "text",
-      text: `${botName} received: "${lastUser || "your message"}". Ready for the next step.`,
-    };
-  };
 }
 
 /** Construct the authoritative `@sigo/bots` application service. */
@@ -789,12 +589,10 @@ export function createBotService(options: BotServiceOptions): BotService {
    */
   async function requireReadyModel(bot: BotSummary): Promise<void> {
     const readinessOf = options.modelReadiness;
-    const canSend = (state: BotModelReadiness["state"]) =>
-      state === "ready" || (state === "no_model" && options.sendWithoutModel === true);
-    if (!readinessOf || canSend(readinessOf(bot.id).state)) return;
+    if (!readinessOf || readinessOf(bot.id).state === "ready") return;
     await options.refreshModelReadiness?.().catch(() => undefined);
     const readiness = readinessOf(bot.id);
-    if (canSend(readiness.state)) return;
+    if (readiness.state === "ready") return;
     publishedReadiness.delete(bot.id);
     publishModelReadiness([bot.id]);
     throw new BotModelNotReadyError(bot.name, readiness);

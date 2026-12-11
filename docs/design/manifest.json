@@ -4137,17 +4137,7 @@
         "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "exceptions": [
-        {
-          "state": {
-            "model": "noModel"
-          },
-          "what": "Send stays enabled under the `No model` fix card.",
-          "reason": "The scripted responder still answers Bots with no model until SIGO-640 removes it; Companion refuses every other readiness that is not Ready.",
-          "ticket": "SIGO-638"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan"
     },
     {
       "board": "DeskBotChat",
@@ -4430,17 +4420,7 @@
         "component": "apps/mobile/src/bots/bot-model-fix-card.tsx#BotModelFixCard"
       },
       "status": "implemented",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "model": "noModel"
-          },
-          "what": "Send stays enabled under the `No model` fix card.",
-          "reason": "The scripted responder still answers Bots with no model until SIGO-640 removes it.",
-          "ticket": "SIGO-638"
-        }
-      ]
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",

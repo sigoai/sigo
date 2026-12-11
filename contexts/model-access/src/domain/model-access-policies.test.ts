@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
-import { createHostedCircuitBreaker } from "./circuit-breaker.ts";
 import { isPrivateOrReservedIp, validateCustomEndpointUrl } from "./endpoint-guard.ts";
 import { normalizeModelError } from "./error-normalization.ts";
 
-describe("model-access endpoint guard, probe, CLI detection, circuit breaker, and billing isolation", () => {
+describe("model-access endpoint guard, probe, CLI detection, and billing isolation", () => {
   it("rejects non-HTTPS URLs, private/loopback IPs, metadata hosts, and DNS resolving to private IPs", async () => {
     expect(isPrivateOrReservedIp("127.0.0.1")).toBe(true);
     expect(isPrivateOrReservedIp("10.0.0.5")).toBe(true);
@@ -100,32 +99,6 @@ describe("model-access endpoint guard, probe, CLI detection, circuit breaker, an
       },
     });
     expect(validRes.ok).toBe(true);
-  });
-
-  it("trips hosted circuit breaker after repeated failures and recovers via half-open probe", () => {
-    let currentTime = 10_000;
-    const breaker = createHostedCircuitBreaker({
-      failureThreshold: 3,
-      resetTimeoutMs: 30_000,
-      now: () => currentTime,
-    });
-
-    expect(breaker.canAttempt()).toBe(true);
-    breaker.recordFailure();
-    breaker.recordFailure();
-    expect(breaker.snapshot().state).toBe("closed");
-
-    breaker.recordFailure();
-    expect(breaker.snapshot().state).toBe("open");
-    expect(breaker.canAttempt()).toBe(false);
-
-    currentTime += 30_001;
-    expect(breaker.canAttempt()).toBe(true);
-    expect(breaker.snapshot().state).toBe("half_open");
-
-    breaker.recordSuccess();
-    expect(breaker.snapshot().state).toBe("closed");
-    expect(breaker.snapshot().consecutiveFailures).toBe(0);
   });
 
   it("normalizes quota errors", () => {

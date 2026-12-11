@@ -67,8 +67,6 @@ function stateForError(error: NormalizedModelError): ModelReadinessState {
     case "auth_failed":
       return "credential_rejected";
     default:
-      // The hosted option is hidden until the Free model exists (ADR-0057): a leftover hosted
-      // selection reads as no usable model.
       return "no_model";
   }
 }
@@ -117,7 +115,6 @@ export function botModelReadiness(input: ModelReadinessInput): ModelReadiness {
     discovery: input.discovery,
     credentials: input.credentials,
     exhaustedSubscriptions,
-    hosted: { configured: false, circuitOpen: false },
   });
   const state = resolution.ok ? "ready" : stateForError(resolution.error.error);
   return {

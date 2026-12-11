@@ -301,4 +301,39 @@ describe("model-access migrations, envelope encryption, and store", () => {
       sqlite.close();
     }
   });
+
+  it("drops Hosted selections: a Bot on Hosted reads as No model and a Hosted Routine model follows the Bot model", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-model-store-"));
+    dirs.push(dir);
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
+    try {
+      const beforeHostedRemoval = {
+        ...MODEL_ACCESS_MIGRATIONS,
+        migrations: MODEL_ACCESS_MIGRATIONS.migrations.filter((m) => m.version <= 4),
+      };
+      runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, beforeHostedRemoval]);
+      const hosted = JSON.stringify({
+        mode: "hosted",
+        provider: "sigo-hosted",
+        modelId: "sigo-brain-default",
+      });
+      const codex = JSON.stringify(codingPlanTarget("codex"));
+      sqlite.run(
+        `INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
+         VALUES ('bot_hosted', ?, NULL, 10), ('bot_hosted_routine', ?, ?, 20)`,
+        hosted,
+        codex,
+        hosted,
+      );
+
+      runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
+
+      const store = createModelAccessStore(sqlite, "env-local-1", loadOrCreateMasterKey(dir));
+      expect(store.getBotModel("bot_hosted")).toBeUndefined();
+      expect(store.getRoutineModelOverride("bot_hosted_routine")).toBeUndefined();
+      expect(store.getBotModel("bot_hosted_routine")?.routineCheap.cliKind).toBe("codex");
+    } finally {
+      sqlite.close();
+    }
+  });
 });

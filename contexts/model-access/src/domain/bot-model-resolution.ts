@@ -36,7 +36,6 @@ export interface BotModelResolutionInput {
   readonly credentials: readonly ModelCredentialSummary[];
   /** Subscription keys whose coding plan quota window is currently exhausted. */
   readonly exhaustedSubscriptions: ReadonlySet<string>;
-  readonly hosted: { readonly configured: boolean; readonly circuitOpen: boolean };
   /**
    * Provider IDs currently registered in the brain provider registry. Omitted when only checking
    * whether the selection can answer on the environment (Model readiness), not brain wiring.
@@ -140,41 +139,6 @@ function resolveCodingPlanTarget(
   return { ok: true, model: { provider: adapter, modelId: target.modelId } };
 }
 
-function resolveHostedTarget(
-  target: ModelSlotTarget,
-  input: BotModelResolutionInput,
-): BotModelResolution {
-  if (!input.hosted.configured) {
-    return fail({
-      kind: "billing_disabled",
-      code: "hosted_not_configured",
-      message: "Sigo Hosted model routing is not enabled on this environment.",
-      retryable: false,
-      billingMode: "hosted",
-    });
-  }
-  if (input.hosted.circuitOpen) {
-    return fail({
-      kind: "circuit_open",
-      code: "hosted_circuit_open",
-      message:
-        "Hosted model routing is temporarily paused by circuit breaker after repeated failures.",
-      retryable: true,
-      billingMode: "hosted",
-    });
-  }
-  if (input.registeredProviders && !input.registeredProviders.has(target.provider)) {
-    return fail({
-      kind: "billing_disabled",
-      code: "hosted_provider_unavailable",
-      message: "No Sigo Hosted model provider is available on this environment.",
-      retryable: false,
-      billingMode: "hosted",
-    });
-  }
-  return { ok: true, model: { provider: target.provider, modelId: target.modelId } };
-}
-
 /**
  * The single Bot model resolution (ADR-0057): map the Bot's selection, host runtime discovery,
  * saved credentials, and registered brain providers to a model reference, or a typed
@@ -197,7 +161,5 @@ export function resolveBotModel(input: BotModelResolutionInput): BotModelResolut
       return resolveCredentialTarget(target, input);
     case "subscription_cli":
       return resolveCodingPlanTarget(target, input);
-    case "hosted":
-      return resolveHostedTarget(target, input);
   }
 }

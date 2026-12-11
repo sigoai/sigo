@@ -109,6 +109,31 @@ async function newBot(api: BotApiTransport, name = "Iris") {
 }
 
 describe("sending to a Bot whose model is not Ready (ADR-0057)", () => {
+  test("a Bot with No model refuses the send: no turn, no conversation item, no scripted reply", async () => {
+    const plan = createFakeCodingPlan({ installed: [] });
+    const { api, post } = await startTestCompanion(withFake(plan));
+    const bot = await newBot(api);
+    const before = await getBot(api, bot.id);
+    expect(before.modelReadiness?.state).toBe("no_model");
+
+    const response = await post(BOT_API_PATHS.message, {
+      botId: bot.id,
+      text: "Hello",
+      operationId: "op-no-model",
+    });
+
+    expect(response.status).toBe(412);
+    expect(await response.json()).toMatchObject({
+      error: "model_not_ready",
+      modelReadiness: { state: "no_model", fix: { kind: "open_model_settings" } },
+    });
+    const after = await getBot(api, bot.id);
+    expect(after.items).toEqual(before.items);
+    expect(after.activeTurn).toBeNull();
+    expect(after.decisionCards).toEqual([]);
+    expect(plan.recordedRequests).toHaveLength(0);
+  });
+
   test("a Bot whose coding plan is not installed refuses the send: no turn, no conversation item, the readiness in the reply", async () => {
     const plan = createFakeCodingPlan({ installed: [] });
     const { api, post } = await startTestCompanion(withFake(plan));

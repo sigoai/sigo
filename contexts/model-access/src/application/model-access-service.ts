@@ -10,24 +10,17 @@ import {
   type ConsolidatedWakeBatch,
   type DetectedCliAgent,
   type GetQuotaResponse,
-  type HostedCircuitState,
   type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
   type ModelReadiness,
   type ModelSlotConfig,
   type ModelSlotKind,
-  type NormalizedModelError,
   type QuotaWindowState,
   type UpdateModelSlotsRequest,
   type UpsertModelCredentialRequest,
 } from "../contract.ts";
 import { resolveBotModel, type BotModelResolution } from "../domain/bot-model-resolution.ts";
-import {
-  createHostedCircuitBreaker,
-  type HostedCircuitBreaker,
-} from "../domain/circuit-breaker.ts";
 import type { HostLookupFn } from "../domain/endpoint-guard.ts";
-import { normalizeModelError } from "../domain/error-normalization.ts";
 import { ModelAccessError } from "../domain/model-access-error.ts";
 import { botModelReadiness, codingPlanReadiness } from "../domain/model-readiness.ts";
 import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
@@ -65,10 +58,6 @@ export interface ModelAccessServiceOptions {
   readonly lookupHost?: HostLookupFn | undefined;
   /** Strictly for automated loopback HTTPS provider stub tests. */
   readonly allowLoopbackForTests?: boolean | undefined;
-  /** Whether Sigo Hosted model routing is enabled on this environment. */
-  readonly hostedConfigured?: boolean | undefined;
-  readonly hostedCircuitFailureThreshold?: number | undefined;
-  readonly hostedCircuitResetTimeoutMs?: number | undefined;
   readonly timerScheduler?: QuotaTimerScheduler | undefined;
   readonly onQuotaExhausted?: ((window: QuotaWindowState) => void | Promise<void>) | undefined;
   readonly onQuotaResume?:
@@ -94,7 +83,6 @@ export interface ModelAccessService {
   readonly environmentId: string;
   readonly store: ModelAccessStore;
   readonly quota: QuotaManager;
-  readonly hostedCircuit: HostedCircuitBreaker;
 
   /**
    * Run host runtime discovery again and store its coding plans, so Bot settings, the Create menu,
@@ -157,10 +145,6 @@ export interface ModelAccessService {
   getNextWakeAt(): number | undefined;
   waitForPendingWake(): Promise<void>;
 
-  recordHostedSuccess(): void;
-  recordHostedFailure(error: unknown): NormalizedModelError;
-  hostedCircuitState(): HostedCircuitState;
-
   close(): void;
 }
 
@@ -168,17 +152,6 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
   const clock = options.now ?? (() => Date.now());
   const masterKey = options.masterKey ?? loadOrCreateMasterKey(options.stateDirectory);
   const store = createModelAccessStore(options.sqlite, options.environmentId, masterKey);
-  const hostedConfigured = options.hostedConfigured === true;
-
-  const hostedCircuit = createHostedCircuitBreaker({
-    ...(options.hostedCircuitFailureThreshold !== undefined && {
-      failureThreshold: options.hostedCircuitFailureThreshold,
-    }),
-    ...(options.hostedCircuitResetTimeoutMs !== undefined && {
-      resetTimeoutMs: options.hostedCircuitResetTimeoutMs,
-    }),
-    now: clock,
-  });
 
   const quota = createQuotaManager({
     store,
@@ -227,7 +200,6 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
     environmentId: options.environmentId,
     store,
     quota,
-    hostedCircuit,
 
     async refreshHostRuntimes(refresh) {
       if (refresh?.fresh && probing) await probing.catch(() => undefined);
@@ -255,8 +227,6 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         ...(botModel !== undefined && { botModel }),
         ...(botId !== undefined && { readiness: readinessOf(botId) }),
         quotaWindows,
-        hostedCircuit: hostedCircuit.snapshot(),
-        hostedConfigured,
       };
     },
 
@@ -414,7 +384,6 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         discovery: store.listCliDetections(),
         credentials: store.listCredentials(),
         exhaustedSubscriptions: quota.exhaustedSubscriptionKeys(),
-        hosted: { configured: hostedConfigured, circuitOpen: !hostedCircuit.canAttempt() },
         registeredProviders,
       });
     },
@@ -445,27 +414,6 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
 
     waitForPendingWake(): Promise<void> {
       return quota.waitForPendingWake();
-    },
-
-    recordHostedSuccess(): void {
-      hostedCircuit.recordSuccess();
-    },
-
-    recordHostedFailure(error: unknown): NormalizedModelError {
-      hostedCircuit.recordFailure();
-      const normalized = normalizeModelError(error, "hosted", clock());
-      if (!hostedCircuit.canAttempt()) {
-        return {
-          ...normalized,
-          kind: "circuit_open",
-          code: "hosted_circuit_open",
-        };
-      }
-      return normalized;
-    },
-
-    hostedCircuitState(): HostedCircuitState {
-      return hostedCircuit.snapshot();
     },
 
     close(): void {

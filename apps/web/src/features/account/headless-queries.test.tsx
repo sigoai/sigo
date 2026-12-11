@@ -105,13 +105,6 @@ describe("Bot settings public queries", () => {
         detectedClis: [],
         codingPlans: [],
         quotaWindows: [],
-        hostedCircuit: {
-          state: "closed",
-          consecutiveFailures: 0,
-          openedAt: null,
-          nextAttemptAt: null,
-        },
-        hostedConfigured: false,
       },
     },
   ])(

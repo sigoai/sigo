@@ -35,11 +35,8 @@ import {
 import { afterEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import {
-  createFauxBrainProvider,
-  createPiBrainAdapter,
-  type PiBrainAdapterOptions,
-} from "./index.ts";
+import { createPiBrainAdapter, type PiBrainAdapterOptions } from "./index.ts";
+import { createFauxBrainProvider, createFauxProviderRegistry } from "./testing/index.ts";
 
 const tempDirs: string[] = [];
 
@@ -304,7 +301,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
 
       const engine = await createPiBrainAdapter({
         engineDbPath,
-        provider: faux,
+        providerRegistry: createFauxProviderRegistry(faux),
       });
 
       const ensured = await engine.ensureBotSession("bot-alpha", {
@@ -355,7 +352,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
       // Reopen against the same pi-engine.sqlite: operationId deduplication still holds!
       const engine2 = await createPiBrainAdapter({
         engineDbPath,
-        provider: faux,
+        providerRegistry: createFauxProviderRegistry(faux),
       });
       const afterRestart = await engine2.submitEvent({
         botId: "bot-alpha",
@@ -414,7 +411,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
 
       const engine = await createPiBrainAdapter({
         engineDbPath,
-        provider: faux,
+        providerRegistry: createFauxProviderRegistry(faux),
         toolPacks: registry,
         toolIdempotency: domain.idempotency,
       });
@@ -528,7 +525,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
 
       const engine1 = await createPiBrainAdapter({
         engineDbPath,
-        provider: faux1,
+        providerRegistry: createFauxProviderRegistry(faux1),
         toolPacks: registry,
         toolIdempotency: domain.idempotency,
         capabilityGate: createCapabilityGate([]),
@@ -566,7 +563,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
 
       const engine2 = await createPiBrainAdapter({
         engineDbPath,
-        provider: faux2,
+        providerRegistry: createFauxProviderRegistry(faux2),
         toolPacks: registry,
         toolIdempotency: domain.idempotency,
       });
@@ -651,7 +648,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
 
       const adapterOptions: PiBrainAdapterOptions = {
         engineDbPath,
-        provider: faux1,
+        providerRegistry: createFauxProviderRegistry(faux1),
         compactionMirror: domain.compactionMirror,
         recoverySeed: domain.recoverySeed,
         compactionKeepRecentTokens: 1,
@@ -754,7 +751,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
 
       const engine2 = await createPiBrainAdapter({
         engineDbPath,
-        provider: faux2,
+        providerRegistry: createFauxProviderRegistry(faux2),
         compactionMirror: domain.compactionMirror,
         recoverySeed: domain.recoverySeed,
       });
@@ -832,7 +829,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
 
     const engine = await createPiBrainAdapter({
       engineDbPath,
-      provider: faux,
+      providerRegistry: createFauxProviderRegistry(faux),
       toolPacks: registry,
     });
 
@@ -876,7 +873,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
 
     const engine = await createPiBrainAdapter({
       engineDbPath,
-      provider: faux,
+      providerRegistry: createFauxProviderRegistry(faux),
     });
 
     await engine.ensureBotSession("bot-delete", {
@@ -919,7 +916,7 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
     // After reopen, the deleted bot stays removed from SigoBotRegistryDoc.
     const engine2 = await createPiBrainAdapter({
       engineDbPath,
-      provider: faux,
+      providerRegistry: createFauxProviderRegistry(faux),
     });
     const inspected = await engine2.inspectBot("bot-delete");
     expect(inspected.activeTasks).toBe(0);

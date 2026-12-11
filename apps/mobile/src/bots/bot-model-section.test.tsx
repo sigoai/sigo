@@ -89,13 +89,6 @@ describe("mobile Bot settings, Bot model section (decision 0119)", () => {
       ],
       readiness: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: Date.now() },
       quotaWindows: [],
-      hostedCircuit: {
-        state: "closed",
-        consecutiveFailures: 0,
-        openedAt: null,
-        nextAttemptAt: null,
-      },
-      hostedConfigured: false,
     };
     const client = createTestQueryClient();
     const root = createRoot();

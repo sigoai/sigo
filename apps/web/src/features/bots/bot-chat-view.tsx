@@ -550,11 +550,7 @@ export function BotChatView({
 
   // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card instead.
   const modelReadiness = isQuotaExhausted ? undefined : view.modelReadiness;
-  // Transitional: `No model` still sends because the scripted responder answers it (removed by SIGO-640).
-  const modelNotReady =
-    modelReadiness !== undefined &&
-    modelReadiness.state !== "ready" &&
-    modelReadiness.state !== "no_model";
+  const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
 
   function openModelSettings() {
     setHomeInSettings(true);

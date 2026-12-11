@@ -1,12 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import type { BotDecisionAnswer, BotDecisionCardView, BotSummary } from "@sigo/bots/contract";
-import type {
-  BotService,
-  DefaultBotResponderRequest,
-  DefaultBotResponderStep,
-  PreprocessedUserMessage,
-} from "@sigo/bots/server";
+import type { BotService, PreprocessedUserMessage } from "@sigo/bots/server";
 import {
   environmentWebhookAckPath,
   environmentWebhookMailboxPath,
@@ -547,86 +542,6 @@ export function createRoutinesRuntime(deps: {
     beforeDecisionSettled,
     onDecisionSettled,
     scrubUserMessage: scrubUserMessageImpl,
-  };
-}
-
-/**
- * Wrap the default Bot responder so conversational prompts like `"create a daily routine"` or
- * `"set up a webhook routine"` invoke `propose_routine_create` and open an inline `SettingsCard`.
- */
-export function createRoutineAwareBotResponder(
-  baseResponder: (request: DefaultBotResponderRequest) => DefaultBotResponderStep,
-): (request: DefaultBotResponderRequest) => DefaultBotResponderStep {
-  return (request) => {
-    const lastMsg = request.messages[request.messages.length - 1];
-    if (
-      lastMsg?.role === "toolResult" &&
-      (lastMsg.toolName === "propose_routine_create" ||
-        lastMsg.toolName === "propose_routine_update" ||
-        lastMsg.toolName === "propose_routine_delete" ||
-        lastMsg.toolName === "list_routines")
-    ) {
-      return {
-        kind: "text",
-        text: lastMsg.text,
-      };
-    }
-
-    if (lastMsg?.role === "user") {
-      const text = lastMsg.text.trim();
-      if (/\blist\s+routines\b/i.test(text) && request.toolNames.includes("list_routines")) {
-        return {
-          kind: "tool_call",
-          id: `rtn_list_${randomBytes(4).toString("hex")}`,
-          name: "list_routines",
-          args: {},
-        };
-      }
-      if (
-        /\b(create|set up|schedule|add)\b.*\b(webhook)\b.*\b(routine|trigger|automation)?\b/i.test(
-          text,
-        ) &&
-        request.toolNames.includes("propose_routine_create")
-      ) {
-        return {
-          kind: "tool_call",
-          id: `rtn_wh_${randomBytes(4).toString("hex")}`,
-          name: "propose_routine_create",
-          args: {
-            name: "Inbound webhook triage",
-            instructions: text,
-            trigger: { kind: "webhook" },
-            modelSlot: "routineCheap",
-          },
-        };
-      }
-      if (
-        /\b(create|set up|schedule|add)\b.*\b(routine|cron|daily|hourly|automation)\b/i.test(
-          text,
-        ) &&
-        request.toolNames.includes("propose_routine_create")
-      ) {
-        const isHourly = /\bhourly\b/i.test(text);
-        return {
-          kind: "tool_call",
-          id: `rtn_sched_${randomBytes(4).toString("hex")}`,
-          name: "propose_routine_create",
-          args: {
-            name: isHourly ? "Hourly check-in" : "Daily triage",
-            instructions: text,
-            trigger: {
-              kind: "schedule",
-              scheduleKind: "cron",
-              cron: isHourly ? "0 * * * *" : "0 9 * * 1-5",
-              timezone: "UTC",
-            },
-            modelSlot: "routineCheap",
-          },
-        };
-      }
-    }
-
-    return baseResponder(request);
   };
 }
 

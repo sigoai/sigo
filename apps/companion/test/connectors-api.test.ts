@@ -11,7 +11,7 @@ import {
   sendBotMessage,
   type BotApiTransport,
 } from "@sigo/bots/client";
-import { createDefaultBotResponder } from "@sigo/bots/server";
+import { createConnectorAwareBotResponder, createDefaultBotResponder } from "@sigo/bots/testing";
 import { buildOAuthCallbackRedirect } from "@sigo/cloud-environments/contract";
 import {
   approveMcpDrift,
@@ -30,7 +30,6 @@ import {
 } from "@sigo/connectors/client";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import { createConnectorAwareBotResponder } from "../src/connectors-api.ts";
 import { startCompanion, type Companion } from "../src/daemon.ts";
 import { createFakeCodingPlan, type FakeCodingPlan } from "./fake-coding-plan.ts";
 

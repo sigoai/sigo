@@ -1,5 +1,5 @@
 import type { JsonValue } from "@earendil-works/chord/json";
-import type { Message, TranscriptContext } from "@earendil-works/pi-ai";
+import type { Message, Models, TranscriptContext } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import {
   fauxAssistantMessage,
@@ -12,7 +12,16 @@ import {
 import { contentText, getSystemMessageText } from "@earendil-works/pi-ai/utils/text";
 import type { BrainModelRef } from "@sigo/bot-tooling";
 
-import { bindFauxModels } from "./faux-models.ts";
+const providerModels = new WeakMap<FauxBrainProviderHandle, Models>();
+
+/** Resolve the `pi-ai` `Models` instance registered for a `FauxBrainProviderHandle`. */
+export function resolveFauxModels(handle: FauxBrainProviderHandle): Models {
+  const models = providerModels.get(handle);
+  if (!models) {
+    throw new Error("Invalid FauxBrainProviderHandle: create it via createFauxBrainProvider().");
+  }
+  return models;
+}
 
 /** Simplified recorded message snapshot exposed by `FauxBrainProviderHandle` (Pi-free). */
 export interface FauxRecordedMessage {
@@ -246,6 +255,6 @@ export function createFauxBrainProvider(
       faux.setResponses(scriptedQueue.length > 0 || defaultResponder ? [makeFallbackStep()] : []);
     },
   };
-  bindFauxModels(handle, models);
+  providerModels.set(handle, models);
   return handle;
 }

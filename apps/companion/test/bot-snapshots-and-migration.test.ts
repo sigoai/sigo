@@ -22,7 +22,7 @@ import {
   botReadArchivePagePlaintextSchema,
   botReadSnapshotPlaintextSchema,
 } from "@sigo/bots/contract";
-import { createDefaultBotResponder } from "@sigo/bots/server";
+import { createDefaultBotResponder } from "@sigo/bots/testing";
 import {
   botArchivePageAad,
   botMigrationSnapshotAad,

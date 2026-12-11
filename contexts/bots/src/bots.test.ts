@@ -31,9 +31,9 @@ import {
   createBotFileStore,
   createBotService,
   createBotStore,
-  createDefaultBotResponder,
   BotServiceError,
 } from "./server.ts";
+import { createDefaultBotResponder } from "./testing/index.ts";
 
 const tempDirs: string[] = [];
 

@@ -72,7 +72,11 @@ test.describe("Bots (SIGO-370)", () => {
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({ root, coreSocket: socket });
+      localEnv = await startLocalEnvironment({
+        root,
+        coreSocket: socket,
+        scriptedCodingAgent: true,
+      });
       await localEnv.signIn(pageA);
       await localEnv.signIn(pageB);
 

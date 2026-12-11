@@ -12,7 +12,7 @@ import {
   sendBotMessage,
   type BotApiTransport,
 } from "@sigo/bots/client";
-import { createDefaultBotResponder } from "@sigo/bots/server";
+import { createDefaultBotResponder, createRoutineAwareBotResponder } from "@sigo/bots/testing";
 import {
   encodeBase64,
   sealWebhookPayload,
@@ -39,10 +39,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion } from "../src/daemon.ts";
-import {
-  createRoutineAwareBotResponder,
-  type CompanionRoutinesTestOptions,
-} from "../src/routines-runtime.ts";
+import type { CompanionRoutinesTestOptions } from "../src/routines-runtime.ts";
 import { createFakeCodingPlan, type FakeCodingPlan } from "./fake-coding-plan.ts";
 
 let root: string;

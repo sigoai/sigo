@@ -73,8 +73,6 @@ function overviewWith(partial: Partial<ModelAccessOverviewResponse>): ModelAcces
     detectedClis: [],
     codingPlans: [signIn, notFound("codex", "Codex"), notFound("antigravity", "Antigravity")],
     quotaWindows: [],
-    hostedCircuit: { state: "closed", consecutiveFailures: 0, openedAt: null, nextAttemptAt: null },
-    hostedConfigured: false,
     ...partial,
   };
 }
