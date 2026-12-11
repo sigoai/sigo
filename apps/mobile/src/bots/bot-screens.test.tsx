@@ -3,6 +3,7 @@ import {
   DEFAULT_GUARDRAILS_SUMMARY,
   type BotConversationItem,
   type BotSummary,
+  type CreateBotRequest,
 } from "@sigo/bots/contract";
 import { act } from "react";
 import { createRoot } from "test-renderer";
@@ -36,6 +37,7 @@ vi.mock("../ui/index.ts", async () => {
   const { BotAvatar } = await import("../ui/primitives/bot-avatar/BotAvatar.tsx");
   const { BotDecisionCard } = await import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx");
   const { Button } = await import("../ui/primitives/button/Button.tsx");
+  const { Input } = await import("../ui/primitives/input/Input.tsx");
   const { useSheet } = await import("../ui/infra/sheet/useSheet.ts");
   const host = (name: string) => (props: Record<string, unknown>) =>
     createElement(name, props, props.children as never);
@@ -43,6 +45,7 @@ vi.mock("../ui/index.ts", async () => {
     BotAvatar,
     BotDecisionCard,
     Button,
+    Input,
     useSheet,
     Icon: host("Icon"),
     Chip: host("Chip"),
@@ -98,6 +101,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
     surfaceGrouped: "#000",
     surfaceCard: "#1C1C1E",
     surfaceCardDim: "#1A1A20",
+    surfaceModal: "#1C1C1E",
     surfaceSidebar: "#111113",
     surfaceGlass: "#222",
     lineGlass: "#444",
@@ -111,6 +115,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
     accent: "#8B93FF",
     accentDim: "#8B93FF20",
     fillKey: "#2C2C2E",
+    fillPrimary: "#FFF",
     fillStrong: "#333",
     fillRegular: "#222",
     fillSelected: "#FFFFFF1A",
@@ -507,9 +512,100 @@ describe("BotChatScreen (IOSBotChat)", () => {
     act(() => root.unmount());
   });
 
-  it("defaults NewBotModal to Cloud and auto-provisions when all local computers are offline", async () => {
+  it("renders simplified NewBotModal without templates, responsibility, Agent row, or import, and reflects Free plan cloud lock and Upgrade to Pro", () => {
+    const onClose = vi.fn();
+    const onUpgrade = vi.fn();
+    const root = createRoot();
+    act(() => {
+      root.render(
+        <NewBotModal
+          visible
+          computers={[{ id: "local-1", name: "MacBook Pro", online: true }]}
+          cloudUsage={{
+            accountId: "acct_1",
+            day: "2026-12-11",
+            plan: "free",
+            limitSeconds: 0,
+            usedSeconds: 0,
+            remainingSeconds: 0,
+            usageRatio: 0,
+            warning80: false,
+            exhausted: true,
+            resetsAt: "2026-12-12T00:00:00.000Z",
+            environments: [],
+          }}
+          existingCount={0}
+          onClose={onClose}
+          onUpgrade={onUpgrade}
+          onCreate={vi.fn(async () => undefined)}
+        />,
+      );
+    });
+
+    const treeText = JSON.stringify(root.container.toJSON());
+
+    // Removed elements must not appear.
+    for (const removedId of [
+      "new-bot-preset-issue-to-pr",
+      "new-bot-preset-blank",
+      "new-bot-responsibility-input",
+      "new-bot-agent-toggle",
+      "new-bot-import-toggle",
+      "new-bot-import-input",
+      "new-bot-cancel",
+    ]) {
+      expect(root.container.queryAll((n) => n.props.testID === removedId)).toHaveLength(0);
+    }
+    expect(treeText).not.toContain("Cloud environment");
+    expect(treeText).not.toContain("Free trial");
+    expect(treeText).not.toContain("free forever");
+    expect(treeText).not.toContain("this month");
+
+    // Kept board elements: default name Nova, Change avatar, Close, Runs on cards, Create.
+    expect(byTestId(root, "new-bot-name-input").props.value).toBe("Nova");
+    expect(byTestId(root, "new-bot-shuffle-avatar").props.accessibilityLabel).toBe("Change avatar");
+    expect(byTestId(root, "new-bot-close").props.accessibilityLabel).toBe("Close");
+    expect(byTestId(root, "new-bot-runtime-local").props.accessibilityState).toEqual(
+      expect.objectContaining({ checked: true }),
+    );
+    expect(JSON.stringify(byTestId(root, "new-bot-runtime-local-note").children)).toContain(
+      "MacBook Pro online",
+    );
+
+    // Free plan locks Cloud computer with "Not on Free" and "Upgrade to Pro".
+    const cloudRadio = byTestId(root, "new-bot-runtime-cloud");
+    expect(cloudRadio.props.disabled).toBe(true);
+    expect(cloudRadio.props.accessibilityState).toEqual(
+      expect.objectContaining({ checked: false, disabled: true }),
+    );
+    expect(treeText).toContain("Cloud computer");
+    expect(JSON.stringify(byTestId(root, "new-bot-runtime-cloud-note").children)).toContain(
+      "Not on Free",
+    );
+
+    // Tapping Upgrade to Pro closes the sheet and navigates to the upgrade flow.
+    const upgradeLink = byTestId(root, "new-bot-upgrade-link");
+    expect(upgradeLink.props.accessibilityLabel).toBe("Upgrade to Pro");
+    act(() => upgradeLink.props.onPress());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onUpgrade).toHaveBeenCalledTimes(1);
+
+    // Clearing Name disables Create via resolveNewBotCreateDisabledReason.
+    act(() => byTestId(root, "new-bot-name-input").props.onChangeText("   "));
+    expect(byTestId(root, "new-bot-submit").props.disabled).toBe(true);
+
+    act(() => root.unmount());
+  });
+
+  it("defaults NewBotModal to Cloud on Pro when local is offline, emits blank CreateBotRequest, and hands off to BotChatScreen with starters", async () => {
     const onProvisionCloud = vi.fn(async () => "cloud-auto-1");
-    const onCreate = vi.fn(async () => undefined);
+    const onClose = vi.fn();
+    let createdRequest: CreateBotRequest | undefined;
+    let openedEnvId: string | undefined;
+    const onCreate = vi.fn(async (envId: string, request: CreateBotRequest) => {
+      openedEnvId = envId;
+      createdRequest = request;
+    });
     const root = createRoot();
     act(() => {
       root.render(
@@ -521,9 +617,143 @@ describe("BotChatScreen (IOSBotChat)", () => {
             day: "2026-12-11",
             plan: "pro",
             limitSeconds: 3_600,
-            usedSeconds: 0,
-            remainingSeconds: 3_600,
-            usageRatio: 0,
+            usedSeconds: 720,
+            remainingSeconds: 2_880,
+            usageRatio: 0.2,
+            warning80: false,
+            exhausted: false,
+            resetsAt: "2026-12-12T00:00:00.000Z",
+            environments: [],
+          }}
+          existingCount={0}
+          onClose={onClose}
+          onProvisionCloud={onProvisionCloud}
+          onCreate={onCreate}
+        />,
+      );
+    });
+
+    expect(byTestId(root, "new-bot-runtime-cloud").props.accessibilityState).toEqual(
+      expect.objectContaining({ checked: true, disabled: false }),
+    );
+    expect(JSON.stringify(byTestId(root, "new-bot-runtime-local-note").children)).toContain(
+      "MacBook Pro offline",
+    );
+    expect(JSON.stringify(byTestId(root, "new-bot-runtime-cloud-note").children)).toContain(
+      "Pro · 48 min left today",
+    );
+
+    // Swap avatar before creating.
+    act(() => byTestId(root, "new-bot-shuffle-avatar").props.onPress());
+
+    await act(async () => {
+      await byTestId(root, "new-bot-submit").props.onPress();
+    });
+
+    expect(onProvisionCloud).toHaveBeenCalledTimes(1);
+    expect(openedEnvId).toBe("cloud-auto-1");
+    expect(createdRequest).toEqual(
+      expect.objectContaining({
+        name: "Nova",
+        preset: "blank",
+        responsibility: "",
+        runtime: "cloud",
+        agentDriver: "claude-code",
+      }),
+    );
+    expect(createdRequest).not.toHaveProperty("imports");
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Entering the created Bot conversation displays starters and guardrails.
+    mockConvState.current = {
+      state: {
+        bot: sampleBot("nova-cloud", {
+          name: "Nova",
+          preset: "blank",
+          responsibility: "",
+          runtime: "cloud",
+          needsYouCount: 0,
+          inProgressCount: 0,
+        }),
+        items: [
+          {
+            kind: "system_notice",
+            id: "n-cloud",
+            botId: "nova-cloud",
+            seq: 1,
+            code: "created",
+            text: "Just created · running on the cloud computer",
+            createdAt: 1000,
+          },
+          {
+            kind: "assistant_message",
+            id: "a-cloud",
+            botId: "nova-cloud",
+            turnId: "t-open",
+            seq: 2,
+            text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+            createdAt: 1000,
+          },
+        ],
+        documents: [],
+        tasks: [],
+        decisionCards: [],
+        delegatedAnswers: [],
+        proofs: [],
+        activeTurn: null,
+        deleted: false,
+      },
+      loading: false,
+      error: null,
+      sending: false,
+      answeringCardId: null,
+      previewBusy: false,
+      sendMessage: vi.fn(async () => undefined),
+      answerCard: vi.fn(),
+      replyCard: vi.fn(),
+      correctDelegated: vi.fn(),
+      updateBotAction: vi.fn(),
+      updatePolicy: vi.fn(),
+      saveDocument: vi.fn(),
+      removeBot: vi.fn(),
+      openPreview: vi.fn(),
+      fetchDiff: vi.fn(),
+    };
+    act(() => {
+      root.render(
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="cloud-auto-1"
+          environmentName="Cloud computer"
+          online
+          botId="nova-cloud"
+          active
+          now={2000}
+          onOpenTerminal={vi.fn()}
+        />,
+      );
+    });
+    expect(byTestId(root, "bot-first-message-starters")).toBeDefined();
+    expect(byTestId(root, "bot-first-message-guardrails")).toBeDefined();
+    act(() => root.unmount());
+  });
+
+  it("handles Max daily allowance and Pro daily quota exhaustion via the shared headless helper", () => {
+    const root = createRoot();
+    // Max plan with remaining daily quota.
+    act(() => {
+      root.render(
+        <NewBotModal
+          visible
+          computers={[{ id: "local-1", name: "MacBook Pro", online: true }]}
+          cloudUsage={{
+            accountId: "acct_1",
+            day: "2026-12-11",
+            plan: "max",
+            limitSeconds: 14_400,
+            usedSeconds: 3_600,
+            remainingSeconds: 10_800,
+            usageRatio: 0.25,
             warning80: false,
             exhausted: false,
             resetsAt: "2026-12-12T00:00:00.000Z",
@@ -531,21 +761,121 @@ describe("BotChatScreen (IOSBotChat)", () => {
           }}
           existingCount={0}
           onClose={vi.fn()}
-          onProvisionCloud={onProvisionCloud}
+          onCreate={vi.fn(async () => undefined)}
+        />,
+      );
+    });
+    expect(JSON.stringify(root.container.toJSON())).toContain("4 h a day");
+    expect(JSON.stringify(byTestId(root, "new-bot-runtime-cloud-note").children)).toContain(
+      "Max · 3 hours left today",
+    );
+    expect(byTestId(root, "new-bot-runtime-cloud").props.disabled).toBe(false);
+
+    // Exhausted Pro plan locks Cloud computer and offers Upgrade to Max.
+    act(() => {
+      root.render(
+        <NewBotModal
+          visible
+          computers={[{ id: "local-1", name: "MacBook Pro", online: false }]}
+          cloudUsage={{
+            accountId: "acct_1",
+            day: "2026-12-11",
+            plan: "pro",
+            limitSeconds: 3_600,
+            usedSeconds: 3_600,
+            remainingSeconds: 0,
+            usageRatio: 1,
+            warning80: true,
+            exhausted: true,
+            resetsAt: "2026-12-12T00:00:00.000Z",
+            environments: [],
+          }}
+          existingCount={0}
+          onClose={vi.fn()}
+          onCreate={vi.fn(async () => undefined)}
+        />,
+      );
+    });
+    expect(byTestId(root, "new-bot-runtime-cloud").props.disabled).toBe(true);
+    expect(byTestId(root, "new-bot-runtime-local").props.accessibilityState).toEqual(
+      expect.objectContaining({ checked: true }),
+    );
+    expect(JSON.stringify(byTestId(root, "new-bot-runtime-cloud-note").children)).toContain(
+      "Today's cloud time used up",
+    );
+    expect(byTestId(root, "new-bot-upgrade-link").props.accessibilityLabel).toBe("Upgrade to Max");
+    act(() => root.unmount());
+  });
+
+  it("supports selecting among multiple online local computers, closing, and resetting state on reopen", async () => {
+    const onClose = vi.fn();
+    const onCreate = vi.fn(async () => undefined);
+    const computers = [
+      { id: "local-1", name: "MacBook Pro", online: true },
+      { id: "local-2", name: "Mac Studio", online: true },
+    ];
+    const root = createRoot();
+    act(() => {
+      root.render(
+        <NewBotModal
+          visible
+          computers={computers}
+          existingCount={0}
+          onClose={onClose}
           onCreate={onCreate}
         />,
       );
     });
 
-    expect(byTestId(root, "new-bot-runtime-cloud").props.on).toBe(true);
+    // Multiple online local computers show selector chips and update the Local card note.
+    act(() => byTestId(root, "new-bot-env-local-2").props.onPress());
+    expect(JSON.stringify(byTestId(root, "new-bot-runtime-local-note").children)).toContain(
+      "Mac Studio online",
+    );
+    act(() => byTestId(root, "new-bot-name-input").props.onChangeText("Atlas"));
+
     await act(async () => {
       await byTestId(root, "new-bot-submit").props.onPress();
     });
-    expect(onProvisionCloud).toHaveBeenCalledTimes(1);
     expect(onCreate).toHaveBeenCalledWith(
-      "cloud-auto-1",
-      expect.objectContaining({ runtime: "cloud" }),
+      "local-2",
+      expect.objectContaining({
+        name: "Atlas",
+        preset: "blank",
+        responsibility: "",
+        runtime: "local",
+        agentDriver: "claude-code",
+      }),
     );
+
+    // Close button invokes onClose.
+    act(() => byTestId(root, "new-bot-close").props.onPress());
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    // Reopening resets Name back to Nova.
+    act(() => {
+      root.render(
+        <NewBotModal
+          visible={false}
+          computers={computers}
+          existingCount={1}
+          onClose={onClose}
+          onCreate={onCreate}
+        />,
+      );
+    });
+    act(() => {
+      root.render(
+        <NewBotModal
+          visible
+          computers={computers}
+          existingCount={1}
+          onClose={onClose}
+          onCreate={onCreate}
+        />,
+      );
+    });
+    expect(byTestId(root, "new-bot-name-input").props.value).toBe("Nova");
     act(() => root.unmount());
   });
 

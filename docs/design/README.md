@@ -28,7 +28,7 @@ The state column lists the switchable `data-props` attributes of the board, othe
 
 The implementation column is computed from the recorded conformance results (`conformance <passing>/<states>`, exceptions left out): implemented when every state passes, partial otherwise. Records without any compared state keep their hand-maintained status and legacy deviations until their first result.
 
-Coverage: 103 boards, 336 records, implemented 186, partial 58, not started 92; 0 computed from conformance, 336 hand-maintained.
+Coverage: 103 boards, 336 records, implemented 187, partial 57, not started 92; 0 computed from conformance, 336 hand-maintained.
 
 ### Foundations
 
@@ -360,7 +360,7 @@ Coverage: 103 boards, 336 records, implemented 186, partial 58, not started 92; 
 | [iOS · Settings](./IOSSettings.dc.html)                                      | —                                                                                     | iOS      | [SettingsScreen](../../apps/mobile/src/settings/settings-screen.tsx), fixture `manual:verify-mobile`                | implemented · legacy deviations 6                |
 |                                                                              | —                                                                                     | Android  | [SettingsScreen](../../apps/mobile/src/settings/settings-screen.tsx), fixture `manual:verify-mobile`                | implemented · legacy deviations 6                |
 | [iOS · Scan to sign in](./IOSPair.dc.html)                                   | —                                                                                     | iOS      | [PairScreen](../../apps/mobile/src/account/pair-screen.tsx), fixture `manual:verify-mobile`                         | implemented                                      |
-| [iOS · Bots](./IOSBotsList.dc.html)                                          | platform=ios, bots=empty / populated / localOffline / quotaExhausted                  | iOS      | [BotsListScreen](../../apps/mobile/src/bots/bots-list-screen.tsx), fixture `manual:verify-mobile`                   | partial · legacy deviations 1                    |
+| [iOS · Bots](./IOSBotsList.dc.html)                                          | platform=ios, bots=empty / populated / localOffline / quotaExhausted                  | iOS      | [BotsListScreen](../../apps/mobile/src/bots/bots-list-screen.tsx), fixture `manual:verify-mobile`                   | implemented                                      |
 |                                                                              | platform=android, bots=empty / populated                                              | Android  | [BotsListScreen](../../apps/mobile/src/bots/bots-list-screen.tsx), fixture `manual:verify-mobile`                   | implemented                                      |
 | [iOS · Bot session](./IOSBotChat.dc.html)                                    | page=chat, sheet=none / half / full, voice=idle                                       | iOS      | [BotChatScreen](../../apps/mobile/src/bots/bot-chat-screen.tsx), fixture `manual:verify-mobile`                     | implemented                                      |
 |                                                                              | page=chat, sheet=none, voice=recording / transcribed                                  | iOS      | [BotChatScreen](../../apps/mobile/src/bots/bot-chat-screen.tsx), fixture `manual:verify-mobile`                     | partial · legacy deviations 1                    |
@@ -719,10 +719,6 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 
 - Legacy: Right-hand Bot home panel labels the second tab 'Materials' (per Decision 0051) instead of 'Library'. Reason: Decision 0051 specifies 'Materials' as the canonical tab name for Delivery evidence, SOUL.md, and MEMORY.md (SIGO-373 · Desktop platform=desktop, panel=closed / tasks / library, env=online, Web platform=web, panel=tasks, env=online)
 - Legacy: Offline strip CTA uses full label 'Move to cloud environment' and quota lock card CTA uses plural 'View plans'. Reason: Matches SIGO-379 acceptance criteria wording verbatim while keeping capsule button geometry and --accent primary hierarchy (SIGO-379 · Desktop platform=desktop, panel=closed, env=localOffline / quotaExhausted)
-
-### iOS · Bots (IOSBotsList)
-
-- Legacy: Supports empty, populated, paused, offline, and quota-exhausted desaturated row states; live offline read-snapshot hydration and quota exhaustion ledger wiring land in SIGO-379. Reason: Stage 6 (SIGO-379) owns encrypted R2 read-snapshot offline browsing and Cloud quota enforcement (SIGO-378 · iOS platform=ios, bots=empty / populated / localOffline / quotaExhausted)
 
 ### iOS · Bot session (IOSBotChat)
 
