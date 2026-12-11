@@ -169,93 +169,94 @@ export function SettingsScreen({
       onRequestClose={onDone}
     >
       <PageStack header={settingsPageHeader(onDone, scrolled)}>
-        <View style={styles.screen} className="bg-surface-grouped" testID="settings">
-          <FormScrollView
-            className="bg-surface-grouped"
-            contentContainerClassName="p-4 gap-6"
-            {...scrollProps}
+        {/* The ScrollView is the stack item's first view, so UIKit tracks it for the large-title collapse. */}
+        <FormScrollView
+          testID="settings"
+          style={styles.screen}
+          className="bg-surface-grouped"
+          contentContainerClassName="p-4 gap-6"
+          {...scrollProps}
+        >
+          <SettingsGroup caption="Account">
+            <SettingsRow
+              label={account.name}
+              sub={`${account.email} · ${official ? "official server" : `custom server ${service.host}`}`}
+              leading={<RowIcon name="person-circle-outline" />}
+              chevron
+              accessibilityRole="button"
+              onPress={onOpenAccount}
+              testID="settings-account"
+            />
+          </SettingsGroup>
+          <SettingsGroup
+            caption="Computers"
+            footer="Install Sigo on a computer and sign in with the same account to add it."
           >
-            <SettingsGroup caption="Account">
-              <SettingsRow
-                label={account.name}
-                sub={`${account.email} · ${official ? "official server" : `custom server ${service.host}`}`}
-                leading={<RowIcon name="person-circle-outline" />}
-                chevron
-                accessibilityRole="button"
-                onPress={onOpenAccount}
-                testID="settings-account"
-              />
-            </SettingsGroup>
-            <SettingsGroup
-              caption="Computers"
-              footer="Install Sigo on a computer and sign in with the same account to add it."
-            >
-              {computers?.length ? (
-                computers.map((computer) => {
-                  const sub = computerSub(
-                    computer,
-                    inboxes.find((inbox) => inbox.computer.id === computer.id),
-                    readAt,
-                  );
-                  return (
-                    <SettingsRow
-                      key={computer.id}
-                      label={computer.name}
-                      sub={sub}
-                      leading={<StatusDot online={computer.online} />}
-                      chevron={computer.online}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${computer.name}, ${sub}`}
-                      {...(computer.online && { onPress: () => onOpenComputer(computer) })}
-                      testID={`settings-computer-${computer.id}`}
-                    />
-                  );
-                })
-              ) : (
-                <SettingsRow label={computers ? "No computers yet" : "Loading computers…"} />
-              )}
-            </SettingsGroup>
-            <TerminalFontSetting />
-            <SettingsGroup caption="Notifications">
-              <SettingsRow
-                label="Needs you"
-                sub={notificationStatus ?? "Checking system notification settings…"}
-                leading={<RowIcon name="notifications-outline" />}
-                chevron
-                accessibilityRole="button"
-                accessibilityLabel={`Needs you, ${notificationStatus ?? ""}, open system notification settings`}
-                onPress={() => void openNotificationSettings().catch(() => undefined)}
-                testID="settings-notification-status"
-              />
-              <SettingsRow
-                label="Done"
-                sub="Notify only when away from computer"
-                leading={<RowIcon name="checkmark-circle-outline" />}
-                control={
-                  <Toggle
-                    on={preferences.doneOnlyWhenAway}
-                    onChange={(on) => void changeDoneOnlyWhenAway(on)}
-                    accessibilityLabel="Done, notify only when away from computer"
-                    testID="settings-done-only-when-away"
+            {computers?.length ? (
+              computers.map((computer) => {
+                const sub = computerSub(
+                  computer,
+                  inboxes.find((inbox) => inbox.computer.id === computer.id),
+                  readAt,
+                );
+                return (
+                  <SettingsRow
+                    key={computer.id}
+                    label={computer.name}
+                    sub={sub}
+                    leading={<StatusDot online={computer.online} />}
+                    chevron={computer.online}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${computer.name}, ${sub}`}
+                    {...(computer.online && { onPress: () => onOpenComputer(computer) })}
+                    testID={`settings-computer-${computer.id}`}
                   />
-                }
-              />
-            </SettingsGroup>
-            {syncFailed && (
-              <Callout tone="destructive" alert testID="settings-push-sync-failed">
-                Could not sync notification settings to all computers. Check your network and toggle
-                again.
-              </Callout>
+                );
+              })
+            ) : (
+              <SettingsRow label={computers ? "No computers yet" : "Loading computers…"} />
             )}
-            <SettingsGroup caption="Input">
-              <SettingsRow
-                label="Key bar"
-                leading={<RowIcon name="keypad-outline" />}
-                value={`${QUICK_REPLY_KEYS.length} keys`}
-              />
-            </SettingsGroup>
-          </FormScrollView>
-        </View>
+          </SettingsGroup>
+          <TerminalFontSetting />
+          <SettingsGroup caption="Notifications">
+            <SettingsRow
+              label="Needs you"
+              sub={notificationStatus ?? "Checking system notification settings…"}
+              leading={<RowIcon name="notifications-outline" />}
+              chevron
+              accessibilityRole="button"
+              accessibilityLabel={`Needs you, ${notificationStatus ?? ""}, open system notification settings`}
+              onPress={() => void openNotificationSettings().catch(() => undefined)}
+              testID="settings-notification-status"
+            />
+            <SettingsRow
+              label="Done"
+              sub="Notify only when away from computer"
+              leading={<RowIcon name="checkmark-circle-outline" />}
+              control={
+                <Toggle
+                  on={preferences.doneOnlyWhenAway}
+                  onChange={(on) => void changeDoneOnlyWhenAway(on)}
+                  accessibilityLabel="Done, notify only when away from computer"
+                  testID="settings-done-only-when-away"
+                />
+              }
+            />
+          </SettingsGroup>
+          {syncFailed && (
+            <Callout tone="destructive" alert testID="settings-push-sync-failed">
+              Could not sync notification settings to all computers. Check your network and toggle
+              again.
+            </Callout>
+          )}
+          <SettingsGroup caption="Input">
+            <SettingsRow
+              label="Key bar"
+              leading={<RowIcon name="keypad-outline" />}
+              value={`${QUICK_REPLY_KEYS.length} keys`}
+            />
+          </SettingsGroup>
+        </FormScrollView>
       </PageStack>
     </Modal>
   );

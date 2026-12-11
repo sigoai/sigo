@@ -24,6 +24,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({
     fg: "#000000",
+    accent: "#5B5BD6",
     fgMuted: "#666666",
     fgSubtle: "#888888",
     surfaceCanvas: "#FFFFFF",
@@ -58,6 +59,21 @@ describe("PageStack native header mapping", () => {
     expect(stackItemHeader(renderer.container)).toEqual({ hidden: true });
     const content = renderer.container.queryAll((node) => node.type === "Content")[0];
     expect(content?.parent?.props.style).toEqual([{ flex: 1 }, { paddingTop: 47 }]);
+    act(() => renderer.unmount());
+  });
+
+  it("keeps the bold system Done style below iOS 26, tinted with the accent", () => {
+    platform.Version = "18.4";
+    const renderer = page({
+      title: "Settings",
+      right: [
+        { kind: "button", title: "Done", variant: "done", accessibilityLabel: "Done", onPress: vi.fn() },
+      ],
+    });
+    expect(barItem(stackItemHeader(renderer.container), "Done")).toMatchObject({
+      variant: "done",
+      tintColor: "#5B5BD6",
+    });
     act(() => renderer.unmount());
   });
 
@@ -104,10 +120,12 @@ describe("PageStack native header mapping", () => {
     });
     const header = stackItemHeader(renderer.container);
     expect(header).toMatchObject({ title: "Settings", backTitle: "Inbox", color: "#000000" });
+    // iOS 26+: the board's Done is a glass capsule with an accent label, the native plain item tinted.
     expect(barItem(header, "Done")).toMatchObject({
       type: "button",
       title: "Done",
-      variant: "done",
+      variant: "plain",
+      tintColor: "#5B5BD6",
     });
     const more = barItem(header, "More");
     expect(more).toMatchObject({ icon: { type: "sfSymbol", name: "ellipsis" } });

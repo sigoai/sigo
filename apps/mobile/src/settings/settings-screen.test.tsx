@@ -38,6 +38,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({
     fillRegular: "#000",
     fg: "#000",
+    accent: "#55f",
     statusDone: "#0f0",
     fgSubtle: "#888",
     surfaceCanvas: "#fff",
@@ -120,7 +121,8 @@ describe("SettingsScreen sheet (decision 0125)", () => {
     const header = stackItemHeader(renderer.container);
     expect(header).toMatchObject({ hidden: false, title: "Settings", largeTitle: true });
     const done = barItem(header, "Done");
-    expect(done).toMatchObject({ type: "button", title: "Done", variant: "done" });
+    // iOS 26: the native plain glass capsule with the accent label (board IOSSettings).
+    expect(done).toMatchObject({ type: "button", title: "Done", variant: "plain", tintColor: "#55f" });
     expect(header.headerRightBarButtonItems).toHaveLength(1);
     if (done?.type !== "button") throw new Error("Done is not a button");
     act(() => done.onPress());

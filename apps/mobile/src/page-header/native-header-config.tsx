@@ -27,6 +27,8 @@ export interface NativeHeaderEnvironment {
   readonly liquidGlass: boolean;
   readonly colors: {
     readonly fg: string;
+    /** Tint of confirm (`done`) items. */
+    readonly accent: string;
     readonly surfaceCanvas: string;
     readonly surfaceCard: string;
   };
@@ -37,7 +39,7 @@ export function hiddenHeaderConfig(title?: string): ScreenStackHeaderConfigProps
   return title === undefined ? { hidden: true } : { hidden: true, title };
 }
 
-function iosBarItem(item: PageHeaderItem): HeaderBarButtonItem {
+function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderBarButtonItem {
   const shared = {
     accessibilityLabel: item.accessibilityLabel,
     ...(item.title !== undefined && { title: item.title }),
@@ -51,7 +53,12 @@ function iosBarItem(item: PageHeaderItem): HeaderBarButtonItem {
       ...shared,
       type: "button",
       onPress: item.onPress,
-      ...(item.variant === "done" && { variant: "done" as const }),
+      // Confirm items carry the accent. iOS 26+ draws them as the native plain glass capsule (board IOSSettings),
+      // since the system `done` style there is a filled prominent capsule; below 26 `done` is the bold label.
+      ...(item.variant === "done" && {
+        variant: env.liquidGlass ? ("plain" as const) : ("done" as const),
+        tintColor: env.colors.accent,
+      }),
     };
   }
   const selection = item.actions.some((action) => action.checked !== undefined);
@@ -236,9 +243,9 @@ export function nativeHeaderConfig(
     largeTitle: header.titleMode === "large",
     ...iosAppearance(header, env),
     ...(header.left !== undefined &&
-      header.left.length > 0 && { headerLeftBarButtonItems: header.left.map(iosBarItem) }),
+      header.left.length > 0 && { headerLeftBarButtonItems: header.left.map((item) => iosBarItem(item, env)) }),
     ...(header.right !== undefined &&
-      header.right.length > 0 && { headerRightBarButtonItems: header.right.map(iosBarItem) }),
+      header.right.length > 0 && { headerRightBarButtonItems: header.right.map((item) => iosBarItem(item, env)) }),
   };
 }
 
