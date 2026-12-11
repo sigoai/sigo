@@ -731,7 +731,11 @@ const BotChatContent = memo(function BotChatContent({
             }
             if (item.kind === "activity_summary") {
               return (
-                <ActivitySummaryBlock item={item} onCorrectDelegated={conv.correctDelegated} />
+                <ActivitySummaryBlock
+                  key={item.id}
+                  item={item}
+                  onCorrectDelegated={conv.correctDelegated}
+                />
               );
             }
             if (item.kind === "decision_card") {
@@ -747,6 +751,7 @@ const BotChatContent = memo(function BotChatContent({
               return (
                 <View>
                   <BotDecisionCard
+                    key={card.id}
                     card={card}
                     currentDeviceLabel={mobileDeviceLabel().name}
                     timeLabel={formatBotRelativeTime(card.createdAt, now)}
