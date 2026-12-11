@@ -13,6 +13,9 @@ import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { markInboxEntry } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
+import { PageStack } from "../page-header/page-stack.tsx";
+import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
+import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import {
   Button,
@@ -26,7 +29,7 @@ import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerUnreachable } from "./computer-unreachable.tsx";
 import { BotInboxSections } from "./inbox-bot-rows.tsx";
 import { HandoffCard } from "./inbox-handoff.tsx";
-import { InboxHeader } from "./inbox-header.tsx";
+import { InboxFilterChips, InboxHeader, inboxPageHeader } from "./inbox-header.tsx";
 import { InboxPushRegistration } from "./inbox-push-registration.tsx";
 import type { RowContext } from "./inbox-rows.tsx";
 import { InboxSections } from "./inbox-sections.tsx";
@@ -47,7 +50,7 @@ import { useVerification, type InboxVerification } from "./use-inbox-verificatio
 export { useVerification, type InboxVerification } from "./use-inbox-verification.ts";
 
 // Mobile Inbox tab (IOSInbox / AndroidInbox): online entries merge by agent state, offline entries show pre-disconnect state grouped by computer;
-// top header filters by computer. Tapping a notification or blocked entry first verifies with that computer that the request is still active before opening the terminal.
+// the pinned native bar (phones, decision 0125) or the sidebar header (iPad) filters by computer. Tapping a notification or blocked entry first verifies with that computer that the request is still active before opening the terminal.
 // Read and snooze marks live on each computer (Inbox marks) and stay consistent across Trusted devices; this view sends marks and receives updates over the Inbox stream.
 
 function sameTerminal(a: TerminalReference, b: TerminalReference) {
@@ -153,6 +156,8 @@ export function InboxScreen({
   workspaceHandlers?: WorkspaceInboxHandlers | undefined;
 }) {
   const tabInset = useHomeTabBottomInset();
+  const platform = useMobilePlatform();
+  const { scrolled, scrollProps } = usePageScrolled();
   const [chosen, setFilter] = useState<ComputerFilter>({ kind: "all" });
   /** Open Quick reply: triggered by long-pressing a Needs you entry or from a notification (entry is the current one for that terminal). */
   const [replying, setReplying] = useState<{ entry: InboxEntry; request: InboxRequest }>();
@@ -317,19 +322,31 @@ export function InboxScreen({
   const onConfirmDevice = computersState?.onConfirmDevice;
   const showNoComputerGuide =
     showEmpty && inboxes.length === 0 && accountName !== undefined && onConfirmDevice !== undefined;
-  return (
+  const content = (
     <>
       <ScrollView
         {...(showNoComputerGuide && { className: "bg-surface-grouped" })}
-        contentContainerStyle={{ paddingBottom: tabInset + 24 }}
+        {...(!sidebar && {
+          // System insets cover the pinned bar, status bar, and tab bar; also drive large-title collapse and
+          // status-bar scroll-to-top. The iPad sidebar has no native bar yet and keeps manual insets.
+          contentInsetAdjustmentBehavior: "automatic" as const,
+          ...scrollProps,
+        })}
+        contentContainerStyle={{ paddingBottom: (sidebar ? tabInset : 0) + 24 }}
         testID="inbox-screen"
       >
-        <InboxHeader
-          inboxes={inboxes}
-          filter={filter}
-          onFilter={setFilter}
-          onSettings={onSettings}
-        />
+        {sidebar ? (
+          <InboxHeader
+            inboxes={inboxes}
+            filter={filter}
+            onFilter={setFilter}
+            onSettings={onSettings}
+          />
+        ) : (
+          platform === "android" && (
+            <InboxFilterChips inboxes={inboxes} filter={filter} onFilter={setFilter} />
+          )
+        )}
         {handoff && (
           <HandoffCard
             handoff={handoff.handoff}
@@ -484,6 +501,21 @@ export function InboxScreen({
         />
       )}
     </>
+  );
+  if (sidebar) return content;
+  return (
+    <PageStack
+      header={inboxPageHeader({
+        inboxes,
+        filter,
+        onFilter: setFilter,
+        onSettings,
+        platform,
+        scrolled,
+      })}
+    >
+      {content}
+    </PageStack>
   );
 }
 

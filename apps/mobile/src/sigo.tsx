@@ -61,6 +61,7 @@ import {
   hasMobileDetail,
   initialMobileNavigation,
   mobileBackLabel,
+  mobileRootTitle,
   openBotFromHome,
   openBotFromPush,
   openTerminalDeepLink,
@@ -785,11 +786,15 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         <MobileScreenStack
           root={
             <>
-              {pushBanner}
+              {/* Signed in, the root has no top padding (tab pages own native bars), so the banner pads the status bar. */}
+              {pushBanner && (
+                <SafeAreaView edges={signedIn ? ["top"] : []}>{pushBanner}</SafeAreaView>
+              )}
               {home}
             </>
           }
-          rootBottomSafeArea={!signedIn}
+          rootTitle={mobileRootTitle(nav.tab)}
+          rootSafeArea={!signedIn}
           screens={narrowScreens}
           onDismiss={dismissDetail}
         />

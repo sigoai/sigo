@@ -141,6 +141,7 @@ export { ListSectionHeader } from "./patterns/list-section-header/ListSectionHea
 // Inbox summary card (decision 0036) and filterable header.
 export { SummaryCard, type SummaryCardProps } from "./patterns/summary-card/SummaryCard.tsx";
 export { FilterHeader } from "./patterns/filter-header/FilterHeader.tsx";
+export { FilterChips } from "./patterns/filter-header/FilterChips.tsx";
 export type {
   FilterHeaderOption,
   FilterHeaderProps,

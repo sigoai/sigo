@@ -4002,8 +4002,23 @@
         "scroll": "scrolled"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "Native pinned bar is implemented (SIGO-658) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
+          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; react-native-screens UIMenu and iOS 27 bar minimization still need on-device confirmation",
+          "ticket": "SIGO-664"
+        },
+        {
+          "what": "The board's top app bar Search action is not implemented; the bar carries the Settings action only",
+          "reason": "Inbox has no search feature on phones today; adding one is outside the native bar migration (SIGO-657 Out of Scope)",
+          "ticket": "SIGO-658"
+        }
+      ]
     },
     {
       "board": "IOSTerminal",
@@ -6563,8 +6578,18 @@
         "scroll": "scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "Native pinned bar is implemented (SIGO-658) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
+          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; react-native-screens UIMenu and iOS 27 bar minimization still need on-device confirmation",
+          "ticket": "SIGO-664"
+        }
+      ]
     },
     {
       "board": "IOSInbox",
@@ -6572,8 +6597,18 @@
         "computerFilter": "menu|single"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "Native pinned bar is implemented (SIGO-658) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
+          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; react-native-screens UIMenu and iOS 27 bar minimization still need on-device confirmation",
+          "ticket": "SIGO-664"
+        }
+      ]
     },
     {
       "board": "ScratchTerminal",

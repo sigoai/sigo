@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | pins=none, scroll=top | android | partial | 0 |
 | pins=pinned / menu, scroll=top | android | not-started | 0 |
-| scroll=scrolled | android | not-started | 0 |
+| scroll=scrolled | android | partial | 0 |
 
 State screenshots (run `pnpm design:render AndroidInbox` into `docs/design/export/AndroidInbox/`, 2×, not committed):
 

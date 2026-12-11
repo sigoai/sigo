@@ -41,6 +41,7 @@ import type { WorkspaceInboxHandlers } from "./inbox/inbox-workspace-rows.tsx";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
 import { useLiveActivitySync } from "./live-activity.ts";
+import { PageStack } from "./page-header/page-stack.tsx";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
@@ -380,7 +381,7 @@ export function HomeTabs({
         <SafeAreaView
           style={styles.root}
           className="bg-surface-grouped"
-          edges={split ? [] : ["bottom"]}
+          edges={split ? [] : ["top", "bottom"]}
         >
           <SettingsScreen
             service={service}
@@ -407,8 +408,10 @@ export function HomeTabs({
             selected={tab}
             onSelect={onTab}
             inbox={inbox}
-            bots={botsTab}
-            spaces={spaces}
+            // Every tab root is a single-item native stack (decision 0125). Bots and Spaces keep their in-content
+            // headers until SIGO-659 / SIGO-660 give them a `PageHeader`; PageStack pads the status bar meanwhile.
+            bots={<PageStack>{botsTab}</PageStack>}
+            spaces={<PageStack>{spaces}</PageStack>}
             hidden={settings}
           />
         ) : (

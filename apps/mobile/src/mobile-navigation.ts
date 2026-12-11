@@ -264,6 +264,17 @@ export function clearMobileNavigationEnvironment(
   };
 }
 
+const ROOT_TITLE: Record<HomeTab, string> = {
+  inbox: "Inbox",
+  bots: "Bots",
+  spaces: "Spaces",
+};
+
+/** Title of the root tab page; native stacks use it as the system back title of the first pushed detail. */
+export function mobileRootTitle(tab: HomeTab): string {
+  return ROOT_TITLE[tab];
+}
+
 const ROOT_BACK_LABEL: Record<HomeTab, string> = {
   inbox: "Back to Inbox",
   bots: "Back to Bots",

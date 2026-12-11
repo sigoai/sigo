@@ -552,12 +552,18 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     const rootItem = screenStackItems(renderer)[0]!;
     expect(rootItem.props.screenId).toBe("root");
     expect(rootItem.props.activityState).toBe(2);
-    expect(rootItem.props.headerConfig).toEqual({ hidden: true });
+    // Root header stays hidden (each tab hosts its own native bar) but carries the active tab title so
+    // the first pushed detail gets the system back title "Inbox" / "Bots" / "Spaces".
+    expect(rootItem.props.headerConfig).toEqual({ hidden: true, title: "Inbox" });
     expect(rootItem.props.gestureEnabled).toBe(false);
     expect(rootItem.props.fullScreenSwipeEnabled).toBe(false);
 
     // Push Bot, then Terminal on top of Bot: 3 native ScreenStackItems mounted simultaneously.
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toEqual({
+      hidden: true,
+      title: "Bots",
+    });
     act(() =>
       (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
         { environmentId: "env-1", botId: "bot-1" },

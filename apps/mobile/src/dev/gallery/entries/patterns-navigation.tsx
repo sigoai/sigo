@@ -9,6 +9,7 @@ import {
   ChoiceSheet,
   ContextMenu,
   Field,
+  FilterChips,
   FilterHeader,
   Header,
   HomeTabBar,
@@ -109,6 +110,15 @@ function FilterHeaderDemo() {
         testID: "gallery-filter",
       }}
       actions={[{ icon: "search", accessibilityLabel: "Search", onPress: noop }]}
+    />
+  );
+}
+
+function FilterChipsDemo() {
+  const [value, setValue] = useState<string>("all");
+  return (
+    <FilterChips
+      filter={{ label: "Filter by computer", options: FILTER_OPTIONS, value, onSelect: setValue }}
     />
   );
 }
@@ -327,6 +337,10 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
   {
     component: "FilterHeader",
     states: [{ label: "Filter + actions", render: () => <FilterHeaderDemo /> }],
+  },
+  {
+    component: "FilterChips",
+    states: [{ label: "Content row under native bar", render: () => <FilterChipsDemo /> }],
   },
   {
     component: "TopAppBar",
