@@ -1,0 +1,254 @@
+import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
+import type { HomeTab } from "./home-tabs.tsx";
+import type { MobileDestination } from "./mobile-launch.ts";
+import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
+
+// UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Projects) with
+// pushed detail screens up to depth 2: [], [bot], [terminal], or [bot, terminal].
+// Each detail entry carries a stable `key` so native ScreenStack Push/Pop transitions (SIGO-616)
+// can render `state.stack` directly without reshaping state.
+
+export interface MobileBotDetail {
+  readonly kind: "bot";
+  readonly key: string;
+  readonly ref: SelectedBotRef;
+  readonly environmentName: string;
+  readonly online: boolean;
+}
+
+export interface MobileTerminalDetail {
+  readonly kind: "terminal";
+  readonly key: string;
+  readonly link: TerminalLink;
+  readonly title: string | undefined;
+  readonly place: TerminalPlace | undefined;
+  readonly fromInbox: boolean;
+}
+
+export type MobileDetailEntry = MobileBotDetail | MobileTerminalDetail;
+
+export interface MobileNavigationState {
+  readonly tab: HomeTab;
+  readonly stack: readonly MobileDetailEntry[];
+}
+
+export interface OpenTerminalFromHomeInput {
+  readonly link: TerminalLink;
+  readonly fromInbox: boolean;
+  readonly originTab?: HomeTab | undefined;
+  readonly title?: string | undefined;
+  readonly place?: TerminalPlace | undefined;
+}
+
+export interface OpenBotInput {
+  readonly ref: SelectedBotRef;
+  readonly environmentName: string;
+  readonly online: boolean;
+}
+
+export interface OpenTerminalFromBotInput {
+  readonly link: TerminalLink;
+  readonly title?: string | undefined;
+  readonly place?: TerminalPlace | undefined;
+}
+
+function botEntry({ ref, environmentName, online }: OpenBotInput): MobileBotDetail {
+  return {
+    kind: "bot",
+    key: `bot:${ref.environmentId}:${ref.botId}`,
+    ref,
+    environmentName,
+    online,
+  };
+}
+
+function terminalEntry(
+  current: TerminalLink | undefined,
+  link: TerminalLink,
+  fromInbox: boolean,
+  title: string | undefined,
+  place: TerminalPlace | undefined,
+): MobileTerminalDetail {
+  const stableLink = reuseTerminalLink(current, link) ?? link;
+  return {
+    kind: "terminal",
+    key: `terminal:${stableLink.href}`,
+    link: stableLink,
+    title,
+    place,
+    fromInbox,
+  };
+}
+
+function currentTerminalLink(state: MobileNavigationState): TerminalLink | undefined {
+  const top = topMobileDetail(state);
+  return top?.kind === "terminal" ? top.link : undefined;
+}
+
+export function initialMobileNavigation(
+  destination: MobileDestination | undefined,
+): MobileNavigationState {
+  if (destination?.kind === "terminal") {
+    return {
+      tab: "inbox",
+      stack: [terminalEntry(undefined, destination.link, false, undefined, undefined)],
+    };
+  }
+  return { tab: "inbox", stack: [] };
+}
+
+export function topMobileDetail(state: MobileNavigationState): MobileDetailEntry | undefined {
+  return state.stack.at(-1);
+}
+
+export function hasMobileDetail(state: MobileNavigationState): boolean {
+  return state.stack.length > 0;
+}
+
+export function selectMobileTab(state: MobileNavigationState, tab: HomeTab): MobileNavigationState {
+  if (state.tab === tab) return state;
+  return { ...state, tab };
+}
+
+export function openTerminalFromHome(
+  state: MobileNavigationState,
+  input: OpenTerminalFromHomeInput,
+): MobileNavigationState {
+  const entry = terminalEntry(
+    currentTerminalLink(state),
+    input.link,
+    input.fromInbox,
+    input.title,
+    input.place,
+  );
+  return {
+    tab: input.originTab ?? state.tab,
+    stack: [entry],
+  };
+}
+
+export function openBotFromHome(
+  state: MobileNavigationState,
+  input: OpenBotInput,
+): MobileNavigationState {
+  return {
+    tab: state.tab,
+    stack: [botEntry(input)],
+  };
+}
+
+export function openTerminalFromBot(
+  state: MobileNavigationState,
+  input: OpenTerminalFromBotInput,
+): MobileNavigationState {
+  const entry = terminalEntry(
+    currentTerminalLink(state),
+    input.link,
+    false,
+    input.title,
+    input.place,
+  );
+  const bot = state.stack[0];
+  if (bot?.kind === "bot") {
+    return {
+      tab: state.tab,
+      stack: [bot, entry],
+    };
+  }
+  return {
+    tab: state.tab,
+    stack: [entry],
+  };
+}
+
+export function popMobileNavigation(state: MobileNavigationState): MobileNavigationState {
+  if (state.stack.length === 0) return state;
+  return {
+    tab: state.tab,
+    stack: state.stack.slice(0, -1),
+  };
+}
+
+/** Reset detail stack to a terminal deep link with Inbox as the pop root. */
+export function openTerminalDeepLink(
+  state: MobileNavigationState,
+  link: TerminalLink,
+): MobileNavigationState {
+  const entry = terminalEntry(currentTerminalLink(state), link, false, undefined, undefined);
+  return {
+    tab: "inbox",
+    stack: [entry],
+  };
+}
+
+/** Reset detail stack to a Bot conversation from a push notification with Bots as the pop root. */
+export function openBotFromPush(
+  _state: MobileNavigationState,
+  input: OpenBotInput,
+): MobileNavigationState {
+  return {
+    tab: "bots",
+    stack: [botEntry(input)],
+  };
+}
+
+/** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Projects", sigo://inbox). */
+export function resetMobileNavigationToTab(
+  state: MobileNavigationState,
+  tab: HomeTab,
+): MobileNavigationState {
+  if (state.stack.length === 0 && state.tab === tab) return state;
+  return { tab, stack: [] };
+}
+
+/**
+ * Idempotently dismiss a detail entry (and anything above it) by its stable key.
+ * Keeps native ScreenStack interactive-pop syncing safe from double-popping.
+ */
+export function dismissMobileDetail(
+  state: MobileNavigationState,
+  key: string,
+): MobileNavigationState {
+  const index = state.stack.findIndex((entry) => entry.key === key);
+  if (index === -1) return state;
+  return {
+    tab: state.tab,
+    stack: state.stack.slice(0, index),
+  };
+}
+
+/** Clear all pushed details when signing out or losing access to the active service. */
+export function clearMobileNavigationService(state: MobileNavigationState): MobileNavigationState {
+  if (state.stack.length === 0 && state.tab === "inbox") return state;
+  return { tab: "inbox", stack: [] };
+}
+
+/** Remove Bot conversations for a revoked Environment while leaving TerminalScreen mounted to display its refusal UI. */
+export function clearMobileNavigationEnvironment(
+  state: MobileNavigationState,
+  environmentId: string,
+): MobileNavigationState {
+  const next = state.stack.filter(
+    (entry) => !(entry.kind === "bot" && entry.ref.environmentId === environmentId),
+  );
+  if (next.length === state.stack.length) return state;
+  return {
+    tab: state.tab,
+    stack: next,
+  };
+}
+
+const ROOT_BACK_LABEL: Record<HomeTab, string> = {
+  inbox: "Back to Inbox",
+  bots: "Back to Bots",
+  spaces: "Back to Projects",
+};
+
+/** Accessible back button label describing where popping the top detail screen returns. */
+export function mobileBackLabel(state: MobileNavigationState): string {
+  if (state.stack.length >= 2) {
+    const previous = state.stack[state.stack.length - 2];
+    if (previous?.kind === "bot") return "Back to Bot";
+  }
+  return ROOT_BACK_LABEL[state.tab];
+}

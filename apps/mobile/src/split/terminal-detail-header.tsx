@@ -11,7 +11,7 @@ import {
   supportsLiquidGlass,
 } from "../ui/index.ts";
 
-// Terminal detail header (IOSTerminal / IPadSplit / IOSChat): back to Inbox, real terminal title, working directory · computer subtitle,
+// Terminal detail header (IOSTerminal / IPadSplit / IOSChat): back button popping the nav stack, real terminal title, working directory · computer subtitle,
 // More menu, and "another device recently typed" notice. For an agent terminal with Chat, the title is the view switch (decision 0095):
 // the subtitle starts with the current view and a chevron, and tapping it opens a Terminal / Chat menu. Pane indicators are omitted.
 // Phone header is centered; iPad right pane is left-aligned with no back button (left sidebar remains visible).
@@ -32,6 +32,8 @@ export interface TerminalDetailHeaderProps {
   readonly title: string;
   readonly subtitle: string;
   readonly onBack?: (() => void) | undefined;
+  /** Accessible label for the back button; defaults to "Back". */
+  readonly backLabel?: string | undefined;
   /** Trailing actions like "More" on the right; reserves equal width when omitted to keep the title centered. */
   readonly trailing?: ReactNode;
   /** Notice below the header (another device recently typed). */
@@ -42,13 +44,19 @@ export interface TerminalDetailHeaderProps {
     | undefined;
 }
 
-/** Back to Inbox: system Liquid Glass circle on iOS 26+, solid circular arrow on older iOS and Android. */
-function BackToInbox({ onPress }: { readonly onPress: () => void }) {
+/** Stack back button: system Liquid Glass circle on iOS 26+, solid circular arrow on older iOS and Android. */
+function BackButton({
+  onPress,
+  label = "Back",
+}: {
+  readonly onPress: () => void;
+  readonly label?: string | undefined;
+}) {
   if (supportsLiquidGlass(Platform))
     return (
       <GlassIconButton
         name="arrow-back"
-        accessibilityLabel="Back to Inbox"
+        accessibilityLabel={label}
         onPress={onPress}
         testID="terminal-back-inbox"
       />
@@ -58,7 +66,7 @@ function BackToInbox({ onPress }: { readonly onPress: () => void }) {
       name="arrow-back"
       tone="strong"
       size={36}
-      accessibilityLabel="Back to Inbox"
+      accessibilityLabel={label}
       onPress={onPress}
       testID="terminal-back-inbox"
     />
@@ -70,6 +78,7 @@ export function TerminalDetailHeader({
   title,
   subtitle,
   onBack,
+  backLabel,
   trailing,
   notice,
   view,
@@ -99,7 +108,7 @@ export function TerminalDetailHeader({
   return (
     <View style={{ backgroundColor: colors.surfaceTerminal }} testID="terminal-detail-header">
       <View style={phone ? styles.phoneRow : styles.tabletRow}>
-        {phone ? onBack && <BackToInbox onPress={onBack} /> : null}
+        {phone ? onBack && <BackButton onPress={onBack} label={backLabel} /> : null}
         {view ? (
           <View style={styles.menu}>
             <Menu

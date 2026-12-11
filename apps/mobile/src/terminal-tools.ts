@@ -1,8 +1,8 @@
 // Actions and info rows for the terminal "More" menu (pure functions, React-free): consolidates
-// reading screen text, panning/scrolling history, copying the link, and returning to Spaces;
+// reading screen text, panning/scrolling history, and copying the link;
 // address, core, and working directory remain as menu info.
 
-export type TerminalToolKey = "read" | "history" | "copy" | "spaces";
+export type TerminalToolKey = "read" | "history" | "copy";
 
 export interface TerminalToolOption {
   readonly value: TerminalToolKey;
@@ -14,12 +14,10 @@ export function terminalToolOptions({
   canRead,
   canToggleHistory,
   historyOn,
-  canGoSpaces,
 }: {
   readonly canRead: boolean;
   readonly canToggleHistory: boolean;
   readonly historyOn: boolean;
-  readonly canGoSpaces: boolean;
 }): TerminalToolOption[] {
   return [
     ...(canRead ? [{ value: "read" as const, label: "Read screen text" }] : []),
@@ -32,7 +30,6 @@ export function terminalToolOptions({
         ]
       : []),
     { value: "copy", label: "Copy terminal link" },
-    ...(canGoSpaces ? [{ value: "spaces" as const, label: "Back to Projects" }] : []),
   ];
 }
 

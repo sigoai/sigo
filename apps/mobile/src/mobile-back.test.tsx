@@ -26,11 +26,9 @@ import { mobileBackTarget, useMobileBack } from "./mobile-back.ts";
 interface BackProps {
   enabled?: boolean;
   pairing?: boolean;
-  hasTerminal?: boolean;
-  overlay?: boolean;
+  canPop?: boolean;
   onClosePairing?: () => void;
-  onCloseOverlay?: () => void;
-  onOpenInbox?: () => void;
+  onPop?: () => void;
 }
 
 const noop = () => undefined;
@@ -38,20 +36,16 @@ const noop = () => undefined;
 function Probe({
   enabled = true,
   pairing = false,
-  hasTerminal = true,
-  overlay = false,
+  canPop = true,
   onClosePairing = noop,
-  onCloseOverlay = noop,
-  onOpenInbox = noop,
+  onPop = noop,
 }: BackProps) {
   useMobileBack({
     enabled,
     pairing,
-    hasTerminal,
-    overlay,
+    canPop,
     onClosePairing,
-    onCloseOverlay,
-    onOpenInbox,
+    onPop,
   });
   return null;
 }
@@ -69,103 +63,80 @@ afterEach(() => {
 });
 
 describe("mobileBackTarget", () => {
-  it("扫码页 > 盖层回终端 > 终端回 Inbox > 交系统", () => {
-    expect(mobileBackTarget({ pairing: true, hasTerminal: true, overlay: false })).toBe(
-      "close-pairing",
-    );
-    expect(mobileBackTarget({ pairing: false, hasTerminal: true, overlay: true })).toBe(
-      "close-overlay",
-    );
-    expect(mobileBackTarget({ pairing: false, hasTerminal: true, overlay: false })).toBe(
-      "open-inbox",
-    );
-    expect(mobileBackTarget({ pairing: false, hasTerminal: false, overlay: false })).toBe("system");
+  it("prioritizes pairing > detail stack pop > system", () => {
+    expect(mobileBackTarget({ pairing: true, canPop: true })).toBe("close-pairing");
+    expect(mobileBackTarget({ pairing: true, canPop: false })).toBe("close-pairing");
+    expect(mobileBackTarget({ pairing: false, canPop: true })).toBe("pop");
+    expect(mobileBackTarget({ pairing: false, canPop: false })).toBe("system");
   });
 });
 
 describe("useMobileBack", () => {
-  it("终端在前台时回 Inbox 并消费事件", () => {
-    const onOpenInbox = vi.fn();
+  it("pops the detail stack and consumes back when a detail screen is open", () => {
+    const onPop = vi.fn();
     const renderer = createRoot();
-    act(() => renderer.render(<Probe onOpenInbox={onOpenInbox} />));
+    act(() => renderer.render(<Probe canPop onPop={onPop} />));
     expect(dispatchBack()).toBe(true);
-    expect(onOpenInbox).toHaveBeenCalledTimes(1);
+    expect(onPop).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
   });
 
-  it("首页盖在终端上时退回终端，不再重复打开 Inbox", () => {
-    const onCloseOverlay = vi.fn();
-    const onOpenInbox = vi.fn();
+  it("hands back to the system to exit when on a root tab", () => {
+    const onPop = vi.fn();
+    const renderer = createRoot();
+    act(() => renderer.render(<Probe canPop={false} onPop={onPop} />));
+    expect(dispatchBack()).toBe(false);
+    expect(onPop).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+  });
+
+  it("closes the pairing screen before popping any detail stack", () => {
+    const onClosePairing = vi.fn();
+    const onPop = vi.fn();
     const renderer = createRoot();
     act(() =>
-      renderer.render(<Probe overlay onCloseOverlay={onCloseOverlay} onOpenInbox={onOpenInbox} />),
+      renderer.render(<Probe pairing canPop onClosePairing={onClosePairing} onPop={onPop} />),
     );
     expect(dispatchBack()).toBe(true);
-    expect(onCloseOverlay).toHaveBeenCalledTimes(1);
-    expect(onOpenInbox).not.toHaveBeenCalled();
-    act(() => renderer.unmount());
-  });
-
-  it("没有终端（冷启动首页）时交系统退出", () => {
-    const onOpenInbox = vi.fn();
-    const renderer = createRoot();
-    act(() => renderer.render(<Probe hasTerminal={false} onOpenInbox={onOpenInbox} />));
-    expect(dispatchBack()).toBe(false);
-    expect(onOpenInbox).not.toHaveBeenCalled();
-    act(() => renderer.unmount());
-  });
-
-  it("扫码页打开时先关扫码页", () => {
-    const onClosePairing = vi.fn();
-    const renderer = createRoot();
-    act(() => renderer.render(<Probe pairing onClosePairing={onClosePairing} />));
-    expect(dispatchBack()).toBe(true);
     expect(onClosePairing).toHaveBeenCalledTimes(1);
+    expect(onPop).not.toHaveBeenCalled();
     act(() => renderer.unmount());
   });
 
-  it("iPad 双栏不注册返回处理", () => {
+  it("does not register a back handler in iPad split layout", () => {
     const renderer = createRoot();
     act(() => renderer.render(<Probe enabled={false} />));
     expect(handlers).toHaveLength(0);
     act(() => renderer.unmount());
   });
 
-  it("盖层变化不重新注册，后挂载的 Spaces 详情 / 设置页仍先消费返回", () => {
-    const onCloseOverlay = vi.fn();
-    const onOpenInbox = vi.fn();
+  it("does not re-register on stack changes so later-mounted Settings and Project detail handlers keep priority", () => {
+    const onPop = vi.fn();
     const renderer = createRoot();
-    act(() =>
-      renderer.render(<Probe overlay onCloseOverlay={onCloseOverlay} onOpenInbox={onOpenInbox} />),
-    );
+    act(() => renderer.render(<Probe canPop={false} onPop={onPop} />));
     expect(handlers).toHaveLength(1);
 
-    // Simulate later-opened settings / Space detail screens: they register their own back handlers.
+    // Simulate later-mounted Settings / Project detail screens registering their own back handlers.
     const childBack = vi.fn(() => true);
     const child = { handler: childBack, active: true };
     handlers.push(child);
 
-    // Overlay state changes (e.g., returning and reopening a Terminal) must not re-order the shell back handler behind child screens.
-    act(() =>
-      renderer.render(
-        <Probe overlay={false} onCloseOverlay={onCloseOverlay} onOpenInbox={onOpenInbox} />,
-      ),
-    );
+    // Changing stack depth must not re-order the shell handler behind child screens.
+    act(() => renderer.render(<Probe canPop onPop={onPop} />));
     expect(handlers).toHaveLength(2);
     expect(dispatchBack()).toBe(true);
     expect(childBack).toHaveBeenCalledTimes(1);
-    expect(onOpenInbox).not.toHaveBeenCalled();
-    expect(onCloseOverlay).not.toHaveBeenCalled();
+    expect(onPop).not.toHaveBeenCalled();
 
-    // Once the settings screen closes, the shell back handler takes effect again.
+    // Once the child screen closes, the shell handler pops the detail stack.
     handlers.splice(handlers.indexOf(child), 1);
     expect(dispatchBack()).toBe(true);
-    expect(onOpenInbox).toHaveBeenCalledTimes(1);
+    expect(onPop).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
     expect(handlers).toHaveLength(0);
   });
 
-  it("卸载后不再吞掉返回", () => {
+  it("stops handling back after unmount", () => {
     const renderer = createRoot();
     act(() => renderer.render(<Probe />));
     act(() => renderer.unmount());

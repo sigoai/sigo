@@ -192,7 +192,8 @@ interface HarnessProps {
   tablet?: boolean;
   visible?: boolean;
   keyboardInput?: boolean;
-  onInbox?: () => void;
+  onBack?: () => void;
+  backLabel?: string;
   onSpaces?: () => void;
 }
 
@@ -208,7 +209,8 @@ function Harness({
   tablet = false,
   visible = true,
   keyboardInput = false,
-  onInbox,
+  onBack,
+  backLabel,
   onSpaces,
 }: HarnessProps) {
   const [draft, setDraft] = useState(initialDraft);
@@ -245,7 +247,8 @@ function Harness({
       tablet={tablet}
       visible={visible}
       keyboardInput={keyboardInput}
-      {...(onInbox && { onInbox })}
+      {...(onBack && { onBack })}
+      {...(backLabel && { backLabel })}
       {...(onSpaces && { onSpaces })}
     />
   );
@@ -739,29 +742,45 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
   });
 
-  it("手机页头返回 Inbox，iPad 双栏不显示返回键", async () => {
+  it("wires phone header back and omits back button on iPad split, while keeping Back to Projects out of More menu", async () => {
     vi.mocked(openTerminalChannel).mockImplementation(
       openWith(async function* () {
         yield* [];
         return undefined;
       }),
     );
-    const onInbox = vi.fn();
+    const onBack = vi.fn();
+    const onSpaces = vi.fn();
     const phone = createRoot({ textComponentTypes: ["Text"] });
     act(() =>
       phone.render(
-        <Harness environment={environment()} onAccessRequired={vi.fn()} onInbox={onInbox} />,
+        <Harness
+          environment={environment()}
+          onAccessRequired={vi.fn()}
+          onBack={onBack}
+          backLabel="Back to Projects"
+          onSpaces={onSpaces}
+        />,
       ),
     );
     expect(header(phone).props.layout).toBe("phone");
+    expect(header(phone).props.backLabel).toBe("Back to Projects");
     act(() => (header(phone).props.onBack as () => void)());
-    expect(onInbox).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(1);
+    const toolsMenu = (header(phone).props.trailing as { props: Record<string, unknown> }).props;
+    expect("onSpaces" in toolsMenu).toBe(false);
     act(() => phone.unmount());
 
     const tablet = createRoot({ textComponentTypes: ["Text"] });
     act(() =>
       tablet.render(
-        <Harness environment={environment()} onAccessRequired={vi.fn()} tablet onInbox={onInbox} />,
+        <Harness
+          environment={environment()}
+          onAccessRequired={vi.fn()}
+          tablet
+          onBack={onBack}
+          onSpaces={onSpaces}
+        />,
       ),
     );
     expect(header(tablet).props.layout).toBe("tablet");

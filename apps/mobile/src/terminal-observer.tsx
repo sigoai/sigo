@@ -179,7 +179,8 @@ export function TerminalObserver({
   onViewing,
   onRetry,
   reconnectToken = 0,
-  onInbox,
+  onBack,
+  backLabel,
   onSpaces,
   tablet = false,
   headerHidden = false,
@@ -217,9 +218,11 @@ export function TerminalObserver({
   onRetry: () => void;
   /** Incremented on each user reconnect to trigger stream reattachment without changing key, keeping the previous frame in the native view. */
   reconnectToken?: number | undefined;
-  /** Phone header "Back to Inbox": covers the terminal with Home while keeping the terminal mounted. */
-  onInbox?: (() => void) | undefined;
-  /** Phone "More" menu action "Back to Projects"; omitted on iPad where the sidebar stays visible. */
+  /** Phone header back action popping the navigation stack; omitted on iPad where the sidebar stays visible. */
+  onBack?: (() => void) | undefined;
+  /** Accessible label for the phone header back button. */
+  backLabel?: string | undefined;
+  /** Phone recovery action "Back to Projects" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
   /** iPad right pane: left-aligned header with no back button. */
   tablet?: boolean;
@@ -1062,15 +1065,6 @@ export function TerminalObserver({
       historyOn={scrollHistory}
       onReadScreen={() => void readScreen()}
       onToggleHistory={() => setScrollHistory((current) => !current)}
-      onSpaces={
-        tablet
-          ? undefined
-          : onSpaces &&
-            (() => {
-              clipboard.current?.cancel();
-              onSpaces();
-            })
-      }
     />
   );
 
@@ -1091,13 +1085,14 @@ export function TerminalObserver({
             layout={tablet ? "tablet" : "phone"}
             title={title}
             subtitle={subtitle}
+            backLabel={backLabel}
             onBack={
               tablet
                 ? undefined
-                : onInbox &&
+                : onBack &&
                   (() => {
                     clipboard.current?.cancel();
-                    onInbox();
+                    onBack();
                   })
             }
             trailing={toolsMenu}
@@ -1142,7 +1137,15 @@ export function TerminalObserver({
             reconnecting={reconnecting && !upstreamBlocked}
             retryExhausted={retryExhausted}
             onRetry={onRetry}
-            onSpaces={tablet ? undefined : onSpaces}
+            onSpaces={
+              tablet
+                ? undefined
+                : onSpaces &&
+                  (() => {
+                    clipboard.current?.cancel();
+                    onSpaces();
+                  })
+            }
           />
         )}
         {pasteNotice && (

@@ -49,12 +49,28 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
-import type { HomeTab } from "./home-tabs.tsx";
 import { useNow, type InboxVerification, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName, terminalPlace } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
 import { useMobileBack } from "./mobile-back.ts";
 import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
+import {
+  clearMobileNavigationEnvironment,
+  clearMobileNavigationService,
+  hasMobileDetail,
+  initialMobileNavigation,
+  mobileBackLabel,
+  openBotFromHome,
+  openBotFromPush,
+  openTerminalDeepLink,
+  openTerminalFromBot,
+  openTerminalFromHome,
+  popMobileNavigation,
+  resetMobileNavigationToTab,
+  selectMobileTab,
+  topMobileDetail,
+  type MobileNavigationState,
+} from "./mobile-navigation.ts";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
 import {
@@ -82,14 +98,13 @@ import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import {
-  reuseTerminalLink,
   terminalLink,
   terminalPlaceSubtitle,
   type TerminalLink,
   type TerminalPlace,
 } from "./terminal-link.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
-import { Button, Callout, Card, FormScrollView, Header } from "./ui/index.ts";
+import { Button, Callout, Card, FormScrollView } from "./ui/index.ts";
 import { SheetPresenceProvider } from "./ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
 function TerminalScreen({
@@ -103,6 +118,8 @@ function TerminalScreen({
   tablet,
   headerHidden,
   visible,
+  backLabel,
+  onBack,
   onInbox,
   onSpaces,
   onViewing,
@@ -120,7 +137,12 @@ function TerminalScreen({
   /** Hide header in phone landscape when the keyboard is shown. */
   headerHidden: boolean;
   visible: boolean;
+  backLabel: string;
+  /** Phone header back action: pops the detail stack to the originating screen. */
+  onBack: () => void;
+  /** Chat view RequestCard "N more" jump: clears the detail stack and switches to Inbox. */
   onInbox: () => void;
+  /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Projects. */
   onSpaces: () => void;
   onViewing: (viewing: boolean) => void;
   /** iPad split layout: terminal view receives hardware keyboard directly; first keypress triggers implicit take control. */
@@ -175,7 +197,8 @@ function TerminalScreen({
           layout={tablet ? "tablet" : "phone"}
           title={title}
           subtitle={terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId)}
-          onBack={tablet ? undefined : onInbox}
+          backLabel={backLabel}
+          onBack={tablet ? undefined : onBack}
         />
         <FormScrollView contentContainerClassName="p-4 gap-3">
           <Callout tone="destructive" alert testID="terminal-refused">
@@ -229,7 +252,8 @@ function TerminalScreen({
                 link.reference.address,
                 link.reference.coreId,
               )}
-              onBack={tablet ? undefined : onInbox}
+              backLabel={backLabel}
+              onBack={tablet ? undefined : onBack}
               view={viewSwitch}
             />
           )
@@ -258,7 +282,8 @@ function TerminalScreen({
           latestPaste.current = paste;
         },
       }}
-      onInbox={onInbox}
+      onBack={onBack}
+      backLabel={backLabel}
       onSpaces={onSpaces}
       onViewing={onViewing}
       tablet={tablet}
@@ -314,10 +339,9 @@ function InlineReplyPanel({
   );
 }
 
-function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunch> }) {
+export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunch> }) {
   const accountCache = useQueryClient();
   const { destination } = launch;
-  const initialLink = destination?.kind === "terminal" ? destination.link : undefined;
   const { width, height } = useWindowDimensions();
   const windowLayout = useSplitLayout();
   /** Enable split layout only after sign-in: welcome, sign-in, and unreachable service screens render full-screen. */
@@ -331,25 +355,11 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
     focusManager.setFocused(foreground.active);
     onlineManager.setOnline(network.online);
   }, [foreground.active, network.online]);
-  const [link, setLink] = useState(initialLink);
-  /** Active Bot conversation (full-screen on phone, right pane on iPad). */
-  const [activeBot, setActiveBot] = useState<{
-    readonly ref: SelectedBotRef;
-    readonly environmentName: string;
-    readonly online: boolean;
-  }>();
+  const [nav, setNav] = useState<MobileNavigationState>(() => initialMobileNavigation(destination));
   const now = useNow();
-  /** Terminal title known at open time; deep links lack a title and fall back to address. */
-  const [linkTitle, setLinkTitle] = useState<string>();
-  /** Working directory and computer name known at open time; header subtitle falls back to address · core when absent. */
-  const [linkPlace, setLinkPlace] = useState<TerminalPlace>();
   /** Inline quick reply open in the iPad right pane. */
   const [inlineReply, setInlineReply] = useState<InlineQuickReply>();
-  const [fromInbox, setFromInbox] = useState(false);
   const [viewed, setViewed] = useState<TerminalReference>();
-  /** When a terminal is open, home (Inbox / Spaces) overlays it; the terminal stays mounted so drafts are preserved. */
-  const [overlay, setOverlay] = useState(destination?.kind === "inbox");
-  const [tab, setTab] = useState<HomeTab>("inbox");
   /** Expanded state of the Spaces section on wide windows (iPad); collapsing stops layout polling (SIGO-195 review A9). */
   const [spacesOpen, setSpacesOpen] = useState(true);
   const [verification, setVerification] = useState<InboxVerification>();
@@ -389,19 +399,14 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
         if (scope.origin !== serviceOrigin) return;
         if (scope.kind === "service") {
           setSignedIn(false);
-          setLink(undefined);
-          setLinkTitle(undefined);
-          setLinkPlace(undefined);
-          setActiveBot(undefined);
+          setNav(clearMobileNavigationService);
           setInlineReply(undefined);
           setVerification(undefined);
           setViewed(undefined);
           setPaired(undefined);
           setActiveSpace(undefined);
         } else {
-          setActiveBot((current) =>
-            current?.ref.environmentId === scope.environmentId ? undefined : current,
-          );
+          setNav((current) => clearMobileNavigationEnvironment(current, scope.environmentId));
           setInlineReply((current) =>
             current?.entry.reference.environmentId === scope.environmentId ? undefined : current,
           );
@@ -422,8 +427,9 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       // The handoff can replace the Account session even if the computer rejects the ticket.
       await resetServiceAccountQueries(accountCache, target.origin);
     }
-    selectLink(undefined);
-    setTab("spaces");
+    setNav((current) => resetMobileNavigationToTab(current, "spaces"));
+    setInlineReply(undefined);
+    setVerification(undefined);
     setPairing(undefined);
     setPaired((current) => ({
       computer: { id: code.environmentId, name: code.computer },
@@ -431,30 +437,52 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
     }));
   }
 
-  function selectLink(
-    next: TerminalLink | undefined,
+  function selectTerminalFromHome(
+    next: TerminalLink,
     viaInbox = false,
     title?: string,
     place?: TerminalPlace,
   ) {
-    // Reuse the existing link object when href matches so observation streams and take-control receipts are not recreated on reopening the same terminal (SIGO-202 A3).
-    setLink((current) => reuseTerminalLink(current, next));
-    setActiveBot(undefined);
-    setLinkTitle(title);
-    setLinkPlace(place);
+    setNav((current) =>
+      openTerminalFromHome(current, {
+        link: next,
+        fromInbox: viaInbox,
+        originTab: viaInbox ? "inbox" : "spaces",
+        title,
+        place,
+      }),
+    );
     setInlineReply(undefined);
-    setFromInbox(viaInbox);
-    setOverlay(false);
     setVerification(undefined);
     push.dismiss();
   }
 
-  function selectBot(ref: SelectedBotRef, environmentName: string, online: boolean) {
-    setActiveBot({ ref, environmentName, online });
+  function selectTerminalFromBot(next: TerminalLink, title?: string, place?: TerminalPlace) {
+    setNav((current) => openTerminalFromBot(current, { link: next, title, place }));
     setInlineReply(undefined);
-    setOverlay(false);
     setVerification(undefined);
     push.dismiss();
+  }
+
+  function selectBotFromHome(ref: SelectedBotRef, environmentName: string, online: boolean) {
+    setNav((current) => openBotFromHome(current, { ref, environmentName, online }));
+    setInlineReply(undefined);
+    setVerification(undefined);
+    push.dismiss();
+  }
+
+  function popDetail() {
+    setNav(popMobileNavigation);
+  }
+
+  function goToInbox() {
+    setNav((current) => resetMobileNavigationToTab(current, "inbox"));
+    setInlineReply(undefined);
+  }
+
+  function goToSpaces() {
+    setNav((current) => resetMobileNavigationToTab(current, "spaces"));
+    setInlineReply(undefined);
   }
 
   function handleSignedIn(nextSignedIn: boolean) {
@@ -480,20 +508,24 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
         });
         return;
       }
-      setActiveBot(undefined);
-      setTab("inbox");
-      setOverlay(true);
+      goToInbox();
       void accountCache.invalidateQueries({ queryKey: spacesQueryKeys.inbox(pushService.origin) });
       return;
     }
     if (bot) {
-      setTab("bots");
-      selectBot({ environmentId: bot.environmentId, botId: bot.botId }, bot.botName, true);
+      setNav((current) =>
+        openBotFromPush(current, {
+          ref: { environmentId: bot.environmentId, botId: bot.botId },
+          environmentName: bot.botName,
+          online: true,
+        }),
+      );
+      setInlineReply(undefined);
+      setVerification(undefined);
+      push.dismiss();
       return;
     }
-    setActiveBot(undefined);
-    setTab("inbox");
-    setOverlay(true);
+    goToInbox();
     setVerification(
       target && environmentId ? { environmentId, target, ...(reply && { reply }) } : undefined,
     );
@@ -502,9 +534,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   const openIncoming = useEffectEvent((input: string) => {
     const next = readMobileLink(input, service);
     if (next?.kind === "inbox") {
-      setActiveBot(undefined);
-      setTab("inbox");
-      setOverlay(true);
+      goToInbox();
     } else if (next?.kind === "space_join") {
       if (next.service && service?.origin !== next.service.origin) {
         serviceChoice.choose(next.service);
@@ -514,7 +544,10 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
     } else if (next?.kind === "pair") {
       setPairing({ code: next.code });
     } else if (next?.kind === "terminal") {
-      selectLink(next.link);
+      setNav((current) => openTerminalDeepLink(current, next.link));
+      setInlineReply(undefined);
+      setVerification(undefined);
+      push.dismiss();
     }
   });
 
@@ -523,25 +556,15 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
     return () => urls.remove();
   }, []);
 
-  // Hardware back on phones is handled by the home shell: pairing -> close overlay to terminal -> terminal back to Inbox -> OS.
-  // Terminal screen no longer registers back so it cannot swallow presses when home overlays it (SIGO-202 A1).
+  const hasDetail = hasMobileDetail(nav);
+
+  // Hardware back on phones follows the navigation stack: pairing -> pop top detail -> OS exit on root tabs.
   useMobileBack({
     enabled: !layout.split,
     pairing: pairing !== undefined,
-    hasTerminal: link !== undefined || activeBot !== undefined,
-    overlay,
+    canPop: hasDetail,
     onClosePairing: () => setPairing(undefined),
-    onCloseOverlay: () => setOverlay(false),
-    onOpenInbox: () => {
-      if (activeBot) {
-        setActiveBot(undefined);
-        setTab("bots");
-        setOverlay(true);
-        return;
-      }
-      setTab("inbox");
-      setOverlay(true);
-    },
+    onPop: popDetail,
   });
 
   if (pairing)
@@ -553,19 +576,20 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       />
     );
 
-  // Narrow window: when a terminal or Bot is open, home (Inbox / Bots / Spaces) overlays it; in split layout both panes are visible simultaneously with no overlay.
-  const hasDetail = link !== undefined || activeBot !== undefined;
-  const showHome = !hasDetail || overlay;
-  const botVisible = activeBot !== undefined && (layout.split ? !inlineReply : !overlay);
-  const terminalVisible = !botVisible && (layout.split ? !inlineReply : !overlay);
-  // In split layout, inline reply only covers the detail view while keeping stream and input state; narrow windows pause the stream only when covered by home.
-  const terminalActive = layout.split ? !activeBot : terminalVisible;
-  // In split mode, Spaces polls only when expanded; in narrow windows, only when the Spaces tab overlays the terminal (reviewer N7, SIGO-195 review A9).
+  // Narrow window: Root Tabs (Inbox / Bots / Projects) push detail screens onto the stack and unmount them on pop.
+  // Wide window (iPad split): sidebar and detail pane stay visible side by side with the same navigation state.
+  const top = topMobileDetail(nav);
+  const topTerminal = top?.kind === "terminal" ? top : undefined;
+  const topBot = top?.kind === "bot" ? top : undefined;
+  const showHome = !hasDetail;
+  const backLabel = mobileBackLabel(nav);
+  const terminalVisible = topTerminal !== undefined && !(layout.split && inlineReply !== undefined);
+  // In split mode, Spaces polls only when expanded; in narrow windows, only when the Spaces root tab is visible (SIGO-195 review A9).
   const spacesActive = spacesPollingActive({
     foreground: foreground.active,
     split: layout.split,
     spacesOpen,
-    tab,
+    tab: nav.tab,
     showHome,
   });
 
@@ -574,10 +598,13 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       key={`${service.origin}:${paired?.nonce ?? 0}`}
       service={service}
       split={layout.split}
-      selected={layout.split && !activeBot ? link?.reference : undefined}
-      selectedBot={layout.split ? activeBot?.ref : undefined}
+      selected={layout.split && topTerminal ? topTerminal.link.reference : undefined}
+      selectedBot={layout.split && topBot ? topBot.ref : undefined}
       viewed={
-        terminalVisible && link && viewed && sameTerminalReference(link.reference, viewed)
+        terminalVisible &&
+        topTerminal &&
+        viewed &&
+        sameTerminalReference(topTerminal.link.reference, viewed)
           ? viewed
           : undefined
       }
@@ -587,8 +614,8 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
       networkEpoch={network.reconnectEpoch}
       spacesOpen={spacesOpen}
       onSpacesOpen={setSpacesOpen}
-      tab={tab}
-      onTab={setTab}
+      tab={nav.tab}
+      onTab={(nextTab) => setNav((current) => selectMobileTab(current, nextTab))}
       verification={verification}
       initialComputer={paired?.computer}
       onScan={() => setPairing({})}
@@ -606,9 +633,9 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
         setSpaceJoinService(service);
         setSpaceJoin({ kind: "removed", spaceName });
       }}
-      onOpenBot={selectBot}
+      onOpenBot={selectBotFromHome}
       onOpenTerminal={(reference, viaInbox, title, place) =>
-        selectLink(
+        selectTerminalFromHome(
           terminalLink(service, reference.environmentId, reference),
           viaInbox,
           title,
@@ -649,97 +676,75 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
         <SplitShell
           layout={layout}
           showSidebar={showHome}
-          sidebar={
-            <>
-              {!layout.split && link && overlay && (
-                <Header
-                  title=""
-                  left={
-                    <Button size="small" variant="secondary" onPress={() => setOverlay(false)}>
-                      Back to terminal
-                    </Button>
-                  }
-                />
-              )}
-              {home}
-            </>
-          }
+          sidebar={home}
           detail={
             <>
-              {activeBot && service && (
-                <View style={botVisible ? styles.screen : styles.hidden}>
-                  <BotChatScreen
-                    key={`${activeBot.ref.environmentId}:${activeBot.ref.botId}`}
-                    service={service}
-                    environmentId={activeBot.ref.environmentId}
-                    environmentName={activeBot.environmentName}
-                    online={activeBot.online}
-                    botId={activeBot.ref.botId}
-                    active={foreground.active && botVisible}
-                    tablet={layout.split}
-                    now={now}
-                    onBack={() => {
-                      setActiveBot(undefined);
-                      setTab("bots");
-                      setOverlay(true);
-                    }}
-                    onOpenTerminal={(reference, title) =>
-                      selectLink(
-                        terminalLink(service, reference.environmentId, reference),
-                        false,
-                        title,
-                      )
-                    }
-                    onDeleted={() => {
-                      setActiveBot(undefined);
-                      setTab("bots");
-                      setOverlay(true);
-                    }}
-                  />
-                </View>
-              )}
-              {link && (
-                <View style={terminalVisible ? styles.screen : styles.hidden}>
-                  <TerminalScreen
-                    key={link.href}
-                    link={link}
-                    title={linkTitle ?? link.reference.address}
-                    place={linkPlace}
-                    active={foreground.active && terminalActive && !push.pending}
-                    resume={foreground.resume}
-                    networkEpoch={network.reconnectEpoch}
-                    fromInbox={fromInbox}
-                    onViewing={(viewing) =>
-                      setViewed((previous) =>
-                        viewing
-                          ? link.reference
-                          : previous && sameTerminalReference(link.reference, previous)
-                            ? undefined
-                            : previous,
-                      )
-                    }
-                    tablet={layout.split}
-                    headerHidden={!layout.split && width > height && keyboardVisible}
-                    visible={terminalVisible}
-                    onInbox={() => {
-                      setTab("inbox");
-                      setOverlay(true);
-                    }}
-                    onSpaces={() => {
-                      setTab("spaces");
-                      setOverlay(true);
-                    }}
-                    keyboardInput={layout.split && terminalVisible}
-                  />
-                </View>
-              )}
+              {nav.stack.map((entry, index) => {
+                const isTop = index === nav.stack.length - 1;
+                const entryVisible = isTop && !(layout.split && inlineReply !== undefined);
+                if (entry.kind === "bot") {
+                  if (!service) return null;
+                  return (
+                    <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>
+                      <BotChatScreen
+                        service={service}
+                        environmentId={entry.ref.environmentId}
+                        environmentName={entry.environmentName}
+                        online={entry.online}
+                        botId={entry.ref.botId}
+                        active={foreground.active && entryVisible}
+                        tablet={layout.split}
+                        now={now}
+                        onBack={popDetail}
+                        onOpenTerminal={(reference, title) =>
+                          selectTerminalFromBot(
+                            terminalLink(service, reference.environmentId, reference),
+                            title,
+                          )
+                        }
+                        onDeleted={popDetail}
+                      />
+                    </View>
+                  );
+                }
+                return (
+                  <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>
+                    <TerminalScreen
+                      link={entry.link}
+                      title={entry.title ?? entry.link.reference.address}
+                      place={entry.place}
+                      active={foreground.active && isTop && !push.pending}
+                      resume={foreground.resume}
+                      networkEpoch={network.reconnectEpoch}
+                      fromInbox={entry.fromInbox}
+                      onViewing={(viewing) =>
+                        setViewed((previous) =>
+                          viewing
+                            ? entry.link.reference
+                            : previous && sameTerminalReference(entry.link.reference, previous)
+                              ? undefined
+                              : previous,
+                        )
+                      }
+                      tablet={layout.split}
+                      headerHidden={!layout.split && width > height && keyboardVisible}
+                      visible={entryVisible}
+                      backLabel={backLabel}
+                      onBack={popDetail}
+                      onInbox={goToInbox}
+                      onSpaces={goToSpaces}
+                      keyboardInput={layout.split && entryVisible}
+                    />
+                  </View>
+                );
+              })}
               {layout.split && inlineReply && service && (
                 <InlineReplyPanel
                   service={service}
                   reply={inlineReply}
                   onClose={() => setInlineReply(undefined)}
                   onOpenTerminal={() =>
-                    selectLink(
+                    selectTerminalFromHome(
                       terminalLink(
                         service,
                         inlineReply.entry.reference.environmentId,
@@ -752,7 +757,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
                   }
                 />
               )}
-              {layout.split && !link && !activeBot && !inlineReply && <NoTerminalSelected />}
+              {layout.split && !hasDetail && !inlineReply && <NoTerminalSelected />}
             </>
           }
         />
@@ -773,11 +778,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
               setSpaceJoin(undefined);
               await viewerInfo?.signOut();
             }}
-            onGoToInbox={() => {
-              setActiveBot(undefined);
-              setTab("inbox");
-              setOverlay(true);
-            }}
+            onGoToInbox={goToInbox}
             onRequestSignIn={() => {
               if (spaceJoin) {
                 setPendingJoinAfterSignIn({
