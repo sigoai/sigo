@@ -1,0 +1,318 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { BOT_API_PATHS } from "@sigo/bots/contract";
+import {
+  CoreSessions,
+  coreSocketSource,
+  loadAccountLink,
+  loadRelayIdentity,
+} from "@sigo/environment/server";
+import { readRelayOrigin } from "@sigo/relay/contract";
+import { loadProgramResolver } from "@sigo/terminals/server";
+
+import { botRuntimeRoute, BOT_ROUTE_GROUPS } from "./bot-runtime-routes.ts";
+import { checkBotRuntimeStorage, createBotRuntime, type BotRuntime } from "./bot-runtime.ts";
+import type { HostDaemonOptions } from "./daemon.ts";
+import { readJson, reject, send } from "./http-io.ts";
+import { createLivePreviewBroker, type LivePreviewBroker } from "./live-preview.ts";
+import { findBotsUsingSubscription } from "./model-access-runtime.ts";
+import {
+  runtimePreviewHttpSchema,
+  runtimePreviewRequestSchema,
+  runtimeQuotaInputSchema,
+  runtimeRelayFrameSchema,
+  runtimeRequestSchema,
+} from "./runtime-worker-contract.ts";
+import {
+  listenPrivateWorkerSocket,
+  MAX_INTERNAL_BODY_BYTES,
+  sendParent,
+  waitForParentDisconnect,
+  WORKER_PROTOCOL,
+  type WorkerConfig,
+} from "./worker-transport.ts";
+
+export interface RuntimeWorkerOptions {
+  readonly openBotStore: NonNullable<HostDaemonOptions["openBotStore"]>;
+}
+
+function publishPush(current: BotRuntime) {
+  sendParent({
+    type: "push",
+    alerts: current.botPushSource.listAlerts(),
+    activity: current.botPushSource.liveActivity(),
+  });
+}
+
+export async function runRuntimeWorker(
+  path: string,
+  config: WorkerConfig,
+  workerOptions: RuntimeWorkerOptions,
+): Promise<void> {
+  const { stateDirectory, environmentId, coreSockets } = config;
+  const storage = checkBotRuntimeStorage(workerOptions.openBotStore);
+  let runtime: BotRuntime | undefined;
+  let loops: readonly Promise<unknown>[] = [];
+  let sessions: CoreSessions | undefined;
+  let shutdown: AbortController | undefined;
+  let unsubscribePush: (() => void) | undefined;
+  let livePreview: Promise<LivePreviewBroker> | undefined;
+  let stateTimer: NodeJS.Timeout | undefined;
+  let lastState = "";
+  let accepting = false;
+  let lifecycle = Promise.resolve();
+  const pending = new Set<Promise<void>>();
+  const streams = new Set<ServerResponse>();
+
+  function serviceOrigin() {
+    if (config.serviceOrigin) return new URL(config.serviceOrigin);
+    const link = loadAccountLink(stateDirectory);
+    return link && readRelayOrigin(link.service);
+  }
+
+  function publishState(current: BotRuntime) {
+    const wakeTimes = [
+      current.botBrainEngine.getWakeState().nextWakeAt,
+      current.routines.getNextScheduledWakeAt(),
+      current.modelAccess.getNextWakeAt(),
+    ].filter((time): time is number => typeof time === "number" && Number.isFinite(time));
+    const state = {
+      type: "state",
+      nextWakeAt: wakeTimes.length ? Math.min(...wakeTimes) : null,
+      exhausted: current.modelAccess
+        .getQuotaSnapshot()
+        .windows.filter(({ status }) => status === "exhausted")
+        .map(({ subscriptionKey, exhaustedAt, resetsAt, probeCount }) => ({
+          subscriptionKey,
+          exhaustedAt,
+          resetsAt: resetsAt ?? null,
+          probeCount,
+        })),
+    };
+    const serialized = JSON.stringify(state);
+    if (lastState === serialized) return;
+    lastState = serialized;
+    sendParent(state);
+  }
+
+  async function activate() {
+    if (runtime) return;
+    const resolveProgram = await loadProgramResolver();
+    sessions = new CoreSessions(coreSockets ?? coreSocketSource(stateDirectory), {
+      persistent: true,
+      environmentId,
+      projection: { resolveProgram },
+    });
+    if (!sessions.projection) throw new Error("Runtime worker requires an Environment projection.");
+    const current = await createBotRuntime({
+      options: {
+        host: "cli",
+        port: 0,
+        stateDirectory,
+        openBotStore: workerOptions.openBotStore,
+      },
+      environmentId,
+      coreSessions: sessions,
+      projection: sessions.projection,
+      identity: await loadRelayIdentity(stateDirectory),
+      serviceOrigin,
+    });
+    runtime = current;
+    shutdown = new AbortController();
+    const { signal } = shutdown;
+    loops = [
+      current.botRunSupervisor.start(signal),
+      current.codingPlanSignIn.start(signal),
+      current.routinesRuntime.startScheduler(signal),
+    ].map((loop) =>
+      loop.catch((error: unknown) => {
+        if (!signal.aborted) console.error("Runtime loop failed.", error);
+      }),
+    );
+    unsubscribePush = current.botPushSource.subscribe(() => publishPush(current));
+    publishPush(current);
+    publishState(current);
+    stateTimer = setInterval(() => publishState(current), 1_000);
+    stateTimer.unref();
+    accepting = true;
+  }
+
+  async function quiesce() {
+    accepting = false;
+    for (const stream of streams) stream.destroy();
+    await Promise.allSettled(pending);
+    clearInterval(stateTimer);
+    unsubscribePush?.();
+    shutdown?.abort();
+    sessions?.close();
+    await Promise.allSettled(loops);
+    await runtime?.close();
+    runtime = undefined;
+    (await livePreview?.catch(() => undefined))?.close();
+    livePreview = undefined;
+  }
+
+  async function preview() {
+    livePreview ??= (async () => {
+      const broker = createLivePreviewBroker();
+      try {
+        await broker.startIsolatedServer();
+        return broker;
+      } catch (error) {
+        broker.close();
+        throw error;
+      }
+    })();
+    return livePreview;
+  }
+
+  async function serveRuntime(
+    request: IncomingMessage,
+    response: ServerResponse,
+    current: BotRuntime,
+  ) {
+    switch (request.url) {
+      case "/relay-ready":
+        current.routinesRuntime.onRelayReady((frame) => sendParent({ type: "relay", frame }));
+        current.botSnapshots.schedulePublish();
+        return send(response, 200, {});
+      case "/relay-frame": {
+        const { frame } = runtimeRelayFrameSchema.parse(
+          await readJson(request, MAX_INTERNAL_BODY_BYTES),
+        );
+        current.routinesRuntime.onRelayControlFrame(frame, (reply) =>
+          sendParent({ type: "relay", frame: reply }),
+        );
+        return send(response, 200, {});
+      }
+      case "/publish-snapshots":
+        return send(response, 200, await current.botSnapshots.publishAllNow());
+      case "/quota": {
+        const { subscriptionKey, resetsAt } = runtimeQuotaInputSchema.parse(
+          await readJson(request),
+        );
+        const window = current.modelAccess
+          .getQuotaSnapshot()
+          .windows.find((candidate) => candidate.subscriptionKey === subscriptionKey);
+        if (window?.status !== "exhausted" || window.resetsAt !== resetsAt) {
+          current.modelAccess.reportQuotaExhausted({
+            subscriptionKey,
+            ...(resetsAt !== null && { resetsAt }),
+            reason: "Agent limit used up",
+            affectedBotIds: findBotsUsingSubscription(
+              current.bots,
+              current.modelAccess,
+              subscriptionKey,
+              [],
+            ),
+          });
+          publishState(current);
+        }
+        return send(response, 200, {});
+      }
+      case "/preview-relay": {
+        const parsed = runtimePreviewRequestSchema.parse(
+          await readJson(request, MAX_INTERNAL_BODY_BYTES),
+        );
+        return send(response, 200, await (await preview()).handleTunneledRequest(parsed));
+      }
+      case "/preview-http": {
+        const { url, method } = runtimePreviewHttpSchema.parse(await readJson(request));
+        request.url = url;
+        request.method = method;
+        return (await preview()).handleMainOriginHttp(request, response);
+      }
+    }
+    const route = botRuntimeRoute(request.url ?? "");
+    if (!route) return reject(response, 404, "not_found");
+
+    const { actorId, actorLabel, body } = runtimeRequestSchema.parse(
+      await readJson(request, MAX_INTERNAL_BODY_BYTES),
+    );
+    const lifecycle = new AbortController();
+    const abort = () => lifecycle.abort();
+    response.once("close", abort);
+    if (response.destroyed) abort();
+
+    try {
+      const usesPreview = BOT_ROUTE_GROUPS.some(
+        ({ routes, needs }) =>
+          request.url !== undefined &&
+          routes[request.url] === route &&
+          needs.includes("livePreview"),
+      );
+      const broker = usesPreview ? await preview() : undefined;
+      await route.action(
+        request,
+        response,
+        {
+          ...current,
+          environmentId,
+          get livePreview() {
+            if (!broker) throw new Error("Live Preview is unavailable.");
+            return broker;
+          },
+          runBotMigrationTransaction: (run) => current.botsSqlite.transaction(run),
+        },
+        body,
+        {
+          actorId,
+          actorLabel,
+          active: () => !lifecycle.signal.aborted,
+          watch(controller) {
+            const close = () => controller.abort();
+            if (lifecycle.signal.aborted) close();
+            else lifecycle.signal.addEventListener("abort", close, { once: true });
+            return () => lifecycle.signal.removeEventListener("abort", close);
+          },
+        },
+      );
+    } finally {
+      response.off("close", abort);
+    }
+  }
+
+  const server = await listenPrivateWorkerSocket(path, (request, response) => {
+    if (request.method !== "POST") return reject(response, 405, "method_not_allowed");
+    if (request.url === "/health") {
+      return send(response, 200, {
+        protocol: WORKER_PROTOCOL,
+        role: "runtime",
+        storage,
+      });
+    }
+    if (request.url === "/activate" || request.url === "/quiesce") {
+      const transition = lifecycle.then(request.url === "/activate" ? activate : quiesce);
+      lifecycle = transition.catch(() => undefined);
+      void transition.then(
+        () => send(response, 200, {}),
+        (error: unknown) => {
+          console.error("Runtime worker lifecycle failed.", error);
+          reject(response, 503, "runtime_unavailable");
+        },
+      );
+      return;
+    }
+    if (!accepting || !runtime) return reject(response, 503, "runtime_unavailable");
+    if (request.url === BOT_API_PATHS.stream) streams.add(response);
+    const handled = serveRuntime(request, response, runtime).catch((error: unknown) => {
+      console.error("Runtime request failed.", error);
+      if (!response.headersSent) reject(response, 500, "runtime_failed");
+      else response.destroy();
+    });
+    pending.add(handled);
+    void handled.then(() => {
+      pending.delete(handled);
+      streams.delete(response);
+    });
+  });
+  sendParent("listening");
+  await waitForParentDisconnect(async () => {
+    await lifecycle.catch(() => undefined);
+    await quiesce();
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  });
+}

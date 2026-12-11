@@ -1,0 +1,351 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
+import { setTimeout as delay } from "node:timers/promises";
+
+import type { PreviewProxyRequest, PreviewProxyResponse } from "@sigo/cloud-environments/contract";
+import type { BotPushSource } from "@sigo/notifications/server";
+
+import type { ApiCaller, ApiOptions } from "./api-context.ts";
+import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
+import { reject } from "./http-io.ts";
+import {
+  runtimeEventSchema,
+  runtimePreviewReplySchema,
+  runtimeSnapshotReplySchema,
+} from "./runtime-worker-contract.ts";
+import type { PreparedStreams, StreamsSupervisor } from "./streams-supervisor.ts";
+import { MAX_WORKBENCH_BODY_BYTES } from "./workbench.ts";
+import { prepareWorker, type WorkerProcess } from "./worker-process.ts";
+import { requestWorkerJson, workerRequest, type WorkerConfig } from "./worker-transport.ts";
+
+export interface RuntimeSupervisorOptions {
+  readonly executable: string;
+  readonly currentExecutable?: () => Promise<string | undefined>;
+  readonly watchCurrent?: boolean;
+}
+
+export interface RuntimeSupervisor {
+  readonly pushSource: BotPushSource;
+  nextWakeAt(): number | null;
+  exhausted(
+    subscriptionKey: string,
+  ): { readonly exhaustedAt: number; readonly resetsAt: number | null } | undefined;
+  reportQuota(subscriptionKey: string, resetsAt: number | null): void;
+  publishSnapshots(): Promise<{
+    readonly published: boolean;
+    readonly presenceSeq: number | null;
+    readonly botsPublished: number;
+  }>;
+  onRelayReady(send: (frame: string) => void): void;
+  onRelayFrame(frame: string): void;
+  relayPreview(request: PreviewProxyRequest): Promise<PreviewProxyResponse>;
+  previewHttp(request: IncomingMessage, response: ServerResponse): Promise<void>;
+  serveRoute(
+    request: IncomingMessage,
+    response: ServerResponse,
+    route: BotScopeRoute,
+    caller: ApiCaller,
+    api: Pick<ApiOptions, "access" | "origin" | "watchCore">,
+  ): Promise<void>;
+  start(): Promise<void>;
+  upgrade(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+interface RuntimeWorker {
+  readonly process: WorkerProcess;
+  forwardEvents(): void;
+}
+
+export function createRuntimeSupervisor(
+  options: RuntimeSupervisorOptions,
+  config: WorkerConfig,
+  log: (message: string) => void,
+  streams: StreamsSupervisor,
+): RuntimeSupervisor {
+  const shutdown = new AbortController();
+  let active: RuntimeWorker | undefined;
+  let executable = options.executable;
+  let operations = Promise.resolve();
+  let rejectedExecutable: string | undefined;
+  let pendingUpgrade: Promise<void> | undefined;
+  let watch: NodeJS.Timeout | undefined;
+  let relaySend: ((frame: string) => void) | undefined;
+  let alerts: ReturnType<BotPushSource["listAlerts"]> = [];
+  let activity: ReturnType<BotPushSource["liveActivity"]> = { running: 0, waiting: 0 };
+  let runtimeState:
+    | Extract<ReturnType<typeof runtimeEventSchema.parse>, { type: "state" }>
+    | undefined;
+  const pushListeners = new Set<() => void>();
+
+  function enqueue(operation: () => Promise<void>): Promise<void> {
+    const running = operations.then(() => {
+      shutdown.signal.throwIfAborted();
+      return operation();
+    });
+    operations = running.catch(() => undefined);
+    return running;
+  }
+
+  function worker() {
+    const current = active?.process;
+    if (!current || current.signal.aborted) throw new Error("Runtime worker is unavailable.");
+    return current;
+  }
+
+  function rpc(path: string, body?: unknown) {
+    return requestWorkerJson(worker().path, path, body);
+  }
+
+  function notifyWorker(path: string, body?: unknown) {
+    void Promise.resolve()
+      .then(() => rpc(path, body))
+      .catch(() => undefined);
+  }
+
+  async function prepare(file: string): Promise<RuntimeWorker> {
+    let current: RuntimeWorker | undefined;
+    let push: Extract<ReturnType<typeof runtimeEventSchema.parse>, { type: "push" }> | undefined;
+    let state: Extract<ReturnType<typeof runtimeEventSchema.parse>, { type: "state" }> | undefined;
+    const process = await prepareWorker({
+      executable: file,
+      config,
+      role: "runtime",
+      signal: shutdown.signal,
+      onMessage(message) {
+        const event = runtimeEventSchema.safeParse(message);
+        if (!event.success) return;
+        switch (event.data.type) {
+          case "push":
+            push = event.data;
+            break;
+          case "state":
+            state = event.data;
+            break;
+          case "relay":
+            if (current && current === active) relaySend?.(event.data.frame);
+            return;
+        }
+        if (current && current === active) current.forwardEvents();
+      },
+    });
+    current = {
+      process,
+      forwardEvents() {
+        runtimeState = state;
+        if (push) {
+          alerts = push.alerts;
+          activity = push.activity;
+          push = undefined;
+          for (const notify of pushListeners) notify();
+        }
+      },
+    };
+    return current;
+  }
+
+  function publish(next: RuntimeWorker) {
+    active = next;
+    executable = next.process.executable;
+    next.forwardEvents();
+    log(`Runtime worker active (pid ${next.process.pid}).`);
+    if (relaySend) notifyWorker("/relay-ready");
+    void next.process.exited.then((reason) => {
+      if (active !== next || shutdown.signal.aborted) return;
+      active = undefined;
+      runtimeState = undefined;
+      log(`Runtime worker exited (${reason}); restarting.`);
+      void enqueue(async () => {
+        await next.process.stop();
+        while (!shutdown.signal.aborted) {
+          await delay(250, undefined, { signal: shutdown.signal });
+          if (active) return;
+          try {
+            await startWorker(executable);
+            return;
+          } catch {
+            log("Runtime worker restart failed; retrying.");
+            await delay(750, undefined, { signal: shutdown.signal });
+          }
+        }
+      }).catch(() => undefined);
+    });
+  }
+
+  async function startWorker(file: string) {
+    const candidate = await prepare(file);
+    try {
+      await candidate.process.activate();
+      publish(candidate);
+    } catch (error) {
+      await candidate.process.stop();
+      throw error;
+    }
+  }
+
+  async function rollForward() {
+    const previous = active;
+    const target = await options.currentExecutable?.();
+    if (!previous || !target || target === executable || target === rejectedExecutable) return;
+    log("Checking the candidate Runtime and Streams workers.");
+    let candidate: RuntimeWorker | undefined;
+    let candidateStreams: PreparedStreams | undefined;
+    let transferring = false;
+    try {
+      candidate = await prepare(target);
+      if (candidate.process.health.storage !== previous.process.health.storage)
+        throw new Error(
+          "The Runtime schema changed and requires a new installed service executable.",
+        );
+      candidateStreams = await streams.prepare(target);
+      transferring = true;
+      // Stop admission while the old generation drains. It still owns the store until quiesce acknowledges.
+      active = undefined;
+      await previous.process.quiesce();
+      await candidate.process.activate();
+      candidateStreams.promote();
+      publish(candidate);
+      rejectedExecutable = undefined;
+    } catch (error) {
+      rejectedExecutable = target;
+      await candidate?.process.stop();
+      await candidateStreams?.dispose();
+      log(
+        `Runtime worker upgrade rolled back: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      if (!transferring) return;
+      try {
+        await previous.process.activate();
+        publish(previous);
+      } catch {
+        await previous.process.stop();
+        await startWorker(executable);
+      }
+      return;
+    }
+    log("Promoted the candidate Runtime and Streams workers.");
+    await previous.process.stop().catch((error: unknown) => log(String(error)));
+  }
+
+  async function forward(
+    path: string,
+    response: ServerResponse,
+    body: unknown,
+    signal?: AbortSignal,
+  ) {
+    const closed = new AbortController();
+    const abort = () => closed.abort();
+    response.once("close", abort);
+    if (response.destroyed) abort();
+    try {
+      const current = worker();
+      const upstream = await workerRequest(current.path, path, {
+        body,
+        signal: AbortSignal.any([closed.signal, current.signal, ...(signal ? [signal] : [])]),
+      }).response;
+      response.writeHead(upstream.statusCode ?? 502, upstream.headers);
+      await pipeline(upstream, response);
+    } catch {
+      if (!response.headersSent && !response.destroyed)
+        reject(response, 503, "runtime_unavailable");
+      else response.destroy();
+    } finally {
+      response.off("close", abort);
+    }
+  }
+
+  function upgrade() {
+    pendingUpgrade ??= enqueue(rollForward).finally(() => {
+      pendingUpgrade = undefined;
+    });
+    return pendingUpgrade;
+  }
+  return {
+    pushSource: {
+      listAlerts: () => alerts,
+      liveActivity: () => activity,
+      subscribe(listener) {
+        pushListeners.add(listener);
+        return () => {
+          pushListeners.delete(listener);
+        };
+      },
+    },
+    nextWakeAt: () => runtimeState?.nextWakeAt ?? null,
+    exhausted(subscriptionKey) {
+      const window = runtimeState?.exhausted.find(
+        (entry) => entry.subscriptionKey === subscriptionKey,
+      );
+      if (!window) return undefined;
+      return {
+        exhaustedAt: window.exhaustedAt ?? Date.now(),
+        resetsAt: window.probeCount === 0 ? window.resetsAt : null,
+      };
+    },
+    reportQuota: (subscriptionKey, resetsAt) =>
+      notifyWorker("/quota", { subscriptionKey, resetsAt }),
+    publishSnapshots: async () => runtimeSnapshotReplySchema.parse(await rpc("/publish-snapshots")),
+    onRelayReady(send) {
+      relaySend = send;
+      notifyWorker("/relay-ready");
+    },
+    onRelayFrame: (frame) => notifyWorker("/relay-frame", { frame }),
+    relayPreview: async (request) =>
+      runtimePreviewReplySchema.parse(await rpc("/preview-relay", request)),
+    previewHttp: (request, response) =>
+      forward("/preview-http", response, { url: request.url, method: request.method }),
+    async serveRoute(request, response, route, caller, api) {
+      if (request.method !== "POST") {
+        response.setHeader("Allow", "POST");
+        return reject(response, 405, "method_not_allowed");
+      }
+      if (
+        Number(request.headers["content-length"]) > (route.maxBodyBytes ?? MAX_WORKBENCH_BODY_BYTES)
+      ) {
+        request.resume();
+        return reject(response, 413, "payload_too_large");
+      }
+      const authorized = await authorizeBotRoute(
+        request,
+        response,
+        api,
+        caller,
+        route.maxBodyBytes,
+      );
+      if (!authorized) return;
+      const { access, body } = authorized;
+      const lifetime = new AbortController();
+      const unwatch = access.watch(lifetime);
+      if (!access.active()) lifetime.abort();
+      try {
+        await forward(
+          request.url ?? "/",
+          response,
+          { actorId: access.actorId, actorLabel: access.actorLabel, body },
+          lifetime.signal,
+        );
+      } finally {
+        unwatch();
+      }
+    },
+    async start() {
+      await enqueue(async () => {
+        await streams.start(executable);
+        await startWorker(executable);
+      });
+      if (options.watchCurrent) {
+        await upgrade();
+        watch = setInterval(() => void upgrade().catch(() => undefined), 1_000);
+        watch.unref();
+      }
+    },
+    upgrade,
+    async stop() {
+      shutdown.abort();
+      clearInterval(watch);
+      await operations;
+      await active?.process.stop();
+      await streams.stop();
+    },
+  };
+}

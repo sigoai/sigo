@@ -30,7 +30,7 @@ export interface LocalRuntime {
   hostDaemon: HostDaemonStatus;
 }
 
-export interface ApiOptions extends WorkbenchOptions {
+export interface ApiOptions extends WorkbenchOptions, BotRuntimeApiOptions {
   access: Access;
   terminalDataChannels?: TerminalDataChannels;
   origin: URL;
@@ -51,6 +51,10 @@ export interface ApiOptions extends WorkbenchOptions {
   localRuntime: LocalRuntime;
   /** Local owner "Add phone": issues an AddDeviceTicket (`/api/access/tickets/issue`). */
   issueTicket: OwnerAccessOptions["issueTicket"];
+}
+
+export interface BotRuntimeApiOptions {
+  environmentId: string;
   /** Authoritative Bot domain service backed by `bots.sqlite`, `SOUL.md`/`MEMORY.md`, and `BrainEnginePort`. */
   bots: BotService;
   /** Authenticated Live Preview grant & proxy broker for Delivery evidence previews (SIGO-373). */

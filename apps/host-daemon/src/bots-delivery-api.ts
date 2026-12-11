@@ -10,7 +10,8 @@ import {
 } from "@sigo/bots/contract";
 import { BotServiceError } from "@sigo/bots/server";
 
-import type { ApiOptions, ApiRoute } from "./api-context.ts";
+import type { BotRuntimeApiOptions } from "./api-context.ts";
+import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { reject, send } from "./http-io.ts";
 
@@ -26,7 +27,7 @@ function handleDeliveryError(response: ServerResponse, error: unknown): void {
 
 async function handleSubmitDelivery(
   response: ServerResponse,
-  options: ApiOptions,
+  options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
   const parsed = submitDeliveryProofRequestSchema.safeParse(body);
@@ -41,7 +42,7 @@ async function handleSubmitDelivery(
 
 async function handleListProofs(
   response: ServerResponse,
-  options: ApiOptions,
+  options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
   const parsed = listDeliveryProofsRequestSchema.safeParse(body);
@@ -54,7 +55,7 @@ async function handleListProofs(
 
 async function handleGetProofDiff(
   response: ServerResponse,
-  options: ApiOptions,
+  options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
   const parsed = getProofDiffRequestSchema.safeParse(body);
@@ -79,7 +80,7 @@ async function handleGetProofDiff(
 
 async function handleOpenOrWakePreview(
   response: ServerResponse,
-  options: ApiOptions,
+  options: BotRuntimeApiOptions,
   body: unknown,
   actorId: string,
   forceWake: boolean,
@@ -167,7 +168,7 @@ async function handleOpenOrWakePreview(
 }
 
 /** Dedicated Host daemon routes for Delivery evidence (`Proof`) and view-only diffs (SIGO-373). */
-export const BOT_DELIVERY_ROUTES: Readonly<Record<string, ApiRoute>> = {
+export const BOT_DELIVERY_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [BOT_API_PATHS.submitDelivery]: createBotScopeRoute((_req, res, options, body) =>
     handleSubmitDelivery(res, options, body),
   ),
@@ -180,7 +181,7 @@ export const BOT_DELIVERY_ROUTES: Readonly<Record<string, ApiRoute>> = {
 };
 
 /** Authenticated Live Preview routes for Delivery evidence; they also need the Live Preview listener (ADR-0049 decision 8). */
-export const LIVE_PREVIEW_ROUTES: Readonly<Record<string, ApiRoute>> = {
+export const LIVE_PREVIEW_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [BOT_API_PATHS.openPreview]: createBotScopeRoute((_req, res, options, body, access) =>
     handleOpenOrWakePreview(res, options, body, access.actorId, false),
   ),

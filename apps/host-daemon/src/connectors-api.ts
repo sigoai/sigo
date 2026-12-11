@@ -21,7 +21,8 @@ import {
 } from "@sigo/connectors/contract";
 import { ConnectorServiceError, type OpenConnectorGuardrailInput } from "@sigo/connectors/server";
 
-import type { ApiOptions, ApiRoute } from "./api-context.ts";
+import type { BotRuntimeApiOptions } from "./api-context.ts";
+import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { reject, send } from "./http-io.ts";
 
@@ -40,18 +41,18 @@ function connectorRoute(
   action: (
     request: IncomingMessage,
     response: ServerResponse,
-    options: ApiOptions,
+    options: BotRuntimeApiOptions,
     body: unknown,
     actorLabel: string,
   ) => Promise<void>,
-): ApiRoute {
+): BotScopeRoute {
   return createBotScopeRoute((request, response, options, body, access) =>
     action(request, response, options, body, access.actorLabel),
   );
 }
 
 /** Host daemon API routes for `@sigo/connectors` (`Connected services`, PKCE OAuth, grants, and frozen-manifest MCP). */
-export const CONNECTOR_ROUTES: Readonly<Record<string, ApiRoute>> = {
+export const CONNECTOR_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [CONNECTOR_API_PATHS.list]: connectorRoute(async (_req, res, options, body) => {
     const parsed = listConnectorsRequestSchema.safeParse(body ?? {});
     if (!parsed.success) return reject(res, 400, "invalid_request");

@@ -17,7 +17,7 @@ import { WebSocket } from "ws";
 import {
   ensurePrivateSocketDirectory,
   environmentSocketPath,
-  verifyPrivateEnvironmentSocket,
+  resolvePrivateEnvironmentSocket,
 } from "./protocol-socket-path.ts";
 
 export { environmentSocketPath };
@@ -27,9 +27,16 @@ export async function readNativeDaemonStatus(
   hello: EnvironmentHello,
   signal: AbortSignal,
 ): Promise<HostDaemonHolder> {
-  const path = environmentSocketPath(stateDirectory);
+  return readDaemonStatusAt(environmentSocketPath(stateDirectory), hello, signal);
+}
+
+export async function readDaemonStatusAt(
+  path: string,
+  hello: EnvironmentHello,
+  signal: AbortSignal,
+): Promise<HostDaemonHolder> {
   ensurePrivateSocketDirectory(dirname(path));
-  verifyPrivateEnvironmentSocket(path);
+  resolvePrivateEnvironmentSocket(path);
   signal.throwIfAborted();
   const socket = new WebSocket(`ws+unix://${path}:${ENVIRONMENT_RPC_PATH}`, {
     perMessageDeflate: false,

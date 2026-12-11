@@ -8,6 +8,7 @@ export interface CliRuntime {
   readonly accountKeychain?: AccountKeychain;
   readonly chatCommand: readonly string[];
   readonly openBotStore?: NonNullable<HostDaemonOptions["openBotStore"]>;
+  readonly compiledExecutable?: string;
   readonly stageWorkbench?: () => Promise<{ directory: string; dispose: () => Promise<void> }>;
 }
 

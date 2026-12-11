@@ -16,7 +16,8 @@ import {
 } from "@sigo/routines/contract";
 import { RoutineServiceError } from "@sigo/routines/server";
 
-import type { ApiOptions, ApiRoute } from "./api-context.ts";
+import type { BotRuntimeApiOptions } from "./api-context.ts";
+import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { reject, send } from "./http-io.ts";
 
@@ -37,17 +38,17 @@ function routineRoute(
   action: (
     request: IncomingMessage,
     response: ServerResponse,
-    options: ApiOptions,
+    options: BotRuntimeApiOptions,
     body: unknown,
   ) => Promise<void>,
-): ApiRoute {
+): BotScopeRoute {
   return createBotScopeRoute((request, response, options, body) =>
     action(request, response, options, body),
   );
 }
 
 /** Host daemon API routes for `@sigo/routines` (`Triggers and automations`, Schedule, Condition, and Webhook). */
-export const ROUTINE_ROUTES: Readonly<Record<string, ApiRoute>> = {
+export const ROUTINE_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [ROUTINE_API_PATHS.list]: routineRoute(async (_req, res, options, body) => {
     const parsed = listRoutinesRequestSchema.safeParse(body ?? {});
     if (!parsed.success) return reject(res, 400, "invalid_request");

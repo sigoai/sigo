@@ -32,12 +32,22 @@ export interface StreamChannelRegistration {
 }
 
 export interface StreamUpgradeOptions {
+  readonly delegate?: StreamTransport | undefined;
   readonly api: Pick<ApiOptions, "access" | "watchCore" | "origin">;
   /** Host / Origin rules on the local listener (`loopbackRefusal` invoked as a non-GET request). */
   refusal(request: IncomingMessage): string | undefined;
   /** Identifies the caller: Trusted device if arriving via Relay tunnel, otherwise Local owner cookie; undefined if neither. */
   caller(request: IncomingMessage): ApiCaller | undefined;
 }
+
+export type StreamTransport = (
+  request: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  channel: StreamChannelRegistration,
+  access: WorkbenchAccess,
+  maxMessageBytes: number,
+) => void;
 
 /** Standard `observe`-purpose authorization for streaming channels (terminal data channel, Files channel). */
 export function authorizeObserveUpgrade(
@@ -96,6 +106,8 @@ export function handleStreamUpgrade(
     );
 
   const maxMessageBytes = channel.route.maxMessageBytes ?? DEFAULT_MAX_STREAM_MESSAGE_BYTES;
+  if (options.delegate)
+    return options.delegate(request, socket, head, channel, access, maxMessageBytes);
   acceptWebSocket(request, socket, head, channel.route.protocol, maxMessageBytes, (ws) =>
     channel.open(access, ws),
   );
