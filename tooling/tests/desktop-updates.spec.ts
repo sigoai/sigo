@@ -529,6 +529,24 @@ test("Desktop update restart hides connection notices through exit and restores 
     await window.screenshot({ path: join(evidenceDir("SIGO-680"), "install-failed.png") });
     await window.getByRole("button", { name: "Close settings" }).dispatchEvent("click");
     await expect(terminal).toBeVisible();
+    // Wait for the service to recover from the first attempt before measuring the second restart.
+    await expect
+      .poll(
+        () =>
+          window.evaluate(async () => {
+            const response = await fetch("/api/companion", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            });
+            return response.ok;
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+    await expect(
+      window.getByText(/connection (lost|closed)|reconnecting/i).filter({ visible: true }),
+    ).toHaveCount(0, { timeout: 15_000 });
 
     const shownConnectionNotices: string[] = [];
     await window.exposeFunction("recordConnectionNotice", (text: string) => {
