@@ -1,40 +1,73 @@
-// Page-declared headers (SIGO-661, design decision 0125). A stack host declares a first-frame `PageHeader` so the
-// native bar is visible from the first render (measured layouts such as the terminal viewport must not resize when
-// the bar appears). The page itself often knows more (live terminal name, view switch, More menu); it refines the
-// header by rendering `PageHeaderDeclaration` / calling `usePageHeader`, which replaces the host's fallback while
-// the page is mounted. Pages without a host (tests, iPad panes without a stack) publish into nothing.
-import { createContext, use, useLayoutEffect, useState } from "react";
+// Page header slot (SIGO-659, design decision 0125): lets a pushed page refine the native bar its stack host
+// declared, for header parts that only the page knows (e.g. the Bot chat name capsule, which needs the loaded Bot
+// and opens the page's own Bot home sheet). The host keeps declaring a visible header from the first frame, so the
+// bar never appears late and measured content below it does not jump; the page only patches fields on top.
+//
+// Usage:
+// - Host: `const { header, publish } = usePageHeaderSlotHost(baseHeader)`, render the merged `header`, and wrap
+//   the page in `<PageHeaderSlotProvider publish={publish} barInset={...}>` (`publish={undefined}` = no bar).
+// - Page: `const { hosted } = usePublishPageHeader(patch)`; when `hosted` is false the page has no native bar
+//   (e.g. the iPad split detail until SIGO-663) and keeps drawing its in-content header.
+import { createContext, use, useLayoutEffect, useState, type ReactNode } from "react";
 
 import type { PageHeader } from "./page-header.ts";
 
-type PublishPageHeader = (header: PageHeader | undefined) => void;
+/** Header fields a page may override on top of its host's declaration. */
+export type PageHeaderPatch = Partial<
+  Pick<PageHeader, "title" | "titleView" | "left" | "right" | "scrolled">
+>;
 
-const PageHeaderSlotContext = createContext<PublishPageHeader | undefined>(undefined);
+type Publish = (patch: PageHeaderPatch) => () => void;
 
-/** Provider stack hosts (and tests) wrap page content in to receive page-declared headers. */
-export const PageHeaderSlotProvider = PageHeaderSlotContext;
+// Two contexts so the page only re-renders when the bar inset changes: `publish` is stable for the host's lifetime.
+const PublishContext = createContext<Publish | undefined>(undefined);
+const BarInsetContext = createContext(0);
 
-/** Host side: the effective header is the page-declared one, else the host's first-frame `fallback`. */
-export function usePageHeaderSlot(fallback: PageHeader | undefined) {
-  const [declared, setDeclared] = useState<PageHeader | undefined>();
-  return { header: declared ?? fallback, publish: setDeclared as PublishPageHeader };
+/** Host side: merges the page's published patch into the host-declared header. */
+export function usePageHeaderSlotHost(base: PageHeader | undefined): {
+  readonly header: PageHeader | undefined;
+  readonly publish: Publish;
+} {
+  const [patch, setPatch] = useState<PageHeaderPatch | undefined>(undefined);
+  const [publish] = useState<Publish>(() => (next: PageHeaderPatch) => {
+    setPatch(next);
+    return () => setPatch(undefined);
+  });
+  const header = base === undefined || patch === undefined ? base : { ...base, ...patch };
+  return { header, publish };
 }
 
 /**
- * Page side: declares this page's header to the nearest stack host. Published in a layout effect so the refined
- * header lands before the frame is painted; cleared on unmount so the host falls back to its own header.
+ * Wraps a hosted page. `barInset` is the height of the pinned bar content scrolls under (iOS, content behind the
+ * bar), in points; 0 when content is laid out below the bar.
  */
-export function usePageHeader(header: PageHeader | undefined): void {
-  const publish = use(PageHeaderSlotContext);
-  useLayoutEffect(() => {
-    if (!publish) return;
-    publish(header);
-    return () => publish(undefined);
-  }, [publish, header]);
+export function PageHeaderSlotProvider({
+  publish,
+  barInset,
+  children,
+}: {
+  readonly publish: Publish | undefined;
+  readonly barInset: number;
+  readonly children: ReactNode;
+}) {
+  return (
+    <PublishContext value={publish}>
+      <BarInsetContext value={barInset}>{children}</BarInsetContext>
+    </PublishContext>
+  );
 }
 
-/** Component form of `usePageHeader`, for screens that return early before their hooks would run. */
-export function PageHeaderDeclaration({ header }: { readonly header: PageHeader | undefined }) {
-  usePageHeader(header);
-  return null;
+/**
+ * Page side: publishes `patch` into the enclosing stack host's native bar before paint. Returns whether a native
+ * bar hosts the page (otherwise the page draws its own header) and the bar inset to add when scrolling a row to
+ * the top edge so the bar does not cover it.
+ */
+export function usePublishPageHeader(patch: PageHeaderPatch): {
+  readonly hosted: boolean;
+  readonly barInset: number;
+} {
+  const publish = use(PublishContext);
+  const barInset = use(BarInsetContext);
+  useLayoutEffect(() => publish?.(patch), [publish, patch]);
+  return { hosted: publish !== undefined, barInset };
 }

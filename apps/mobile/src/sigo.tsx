@@ -76,6 +76,7 @@ import {
 } from "./mobile-navigation.ts";
 import { MobileScreenStack, type MobileStackEntry } from "./mobile-stack.tsx";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
 import {
@@ -747,9 +748,10 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         const isTop = index === nav.stack.length - 1;
         const content = renderDetailContent(entry, index, isTop, isTop);
         if (!content) return [];
-        // Terminal declares its native bar from the first frame so the PTY viewport is measured below it once
-        // (SIGO-661); the terminal screen refines it with the live title, view switch, and More.
-        const header =
+        // Pinned native bars are declared from the first frame (decision 0125) so measured content (the PTY viewport)
+        // never jumps: Terminal (SIGO-661) refines it with the live title, view switch, and More; Bot chat (SIGO-659)
+        // adds the Bot name capsule.
+        const header: PageHeader | undefined =
           entry.kind === "terminal"
             ? terminalPageHeader({
                 title: entry.title ?? entry.link.reference.address,
@@ -759,7 +761,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
                   entry.link.reference.coreId,
                 ),
               })
-            : undefined;
+            : entry.kind === "bot"
+              ? { title: "Bot" }
+              : undefined;
         return [{ key: entry.key, content, header }];
       });
 

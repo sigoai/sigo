@@ -4717,7 +4717,7 @@
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "IOSBotsList",
@@ -4731,7 +4731,7 @@
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "IOSBotsList",
@@ -4740,8 +4740,18 @@
         "scroll": "scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "Native pinned bar is implemented (SIGO-659) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
+          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; large-title collapse, scroll edge effect, and Android elevation on scroll need on-device confirmation",
+          "ticket": "SIGO-664"
+        }
+      ]
     },
     {
       "board": "IOSBotsList",
@@ -4750,8 +4760,18 @@
         "scroll": "scrolled"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "Native pinned bar is implemented (SIGO-659) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
+          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; large-title collapse, scroll edge effect, and Android elevation on scroll need on-device confirmation",
+          "ticket": "SIGO-664"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
@@ -4768,7 +4788,7 @@
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "IOSBotChat",
@@ -4803,7 +4823,14 @@
         "component": "apps/mobile/src/bots/bot-decision-screen.tsx#BotDecisionScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "legacyDeviations": [
+        {
+          "what": "The bar keeps a trailing Open terminal item that the board's card navigation bar does not show",
+          "reason": "The pre-migration top bar carried this action; SIGO-659 moves existing bar actions into native header items rather than dropping them (the card body keeps its own Open terminal button too)",
+          "ticket": "SIGO-659"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
@@ -4857,8 +4884,18 @@
         "scroll": "scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "Native pinned bar is implemented (SIGO-659) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
+          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; large-title collapse, scroll edge effect, and Android elevation on scroll need on-device confirmation",
+          "ticket": "SIGO-664"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",

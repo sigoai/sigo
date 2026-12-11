@@ -27,13 +27,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal, scroll=top | ios | partial | 0 |
+| page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal, scroll=top | ios | implemented | 0 |
 | page=chat, sheet=none, voice=recording / transcribed, scroll=top | ios | partial | 0 |
 | page=card, scroll=top | ios | partial | 0 |
 | page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected, scroll=top | ios | implemented | 0 |
 | page=chat, sheet=settings, voice=idle, model=ready / noModel / signIn / keyRejected, scroll=top | ios | implemented | 0 |
 | page=chat, sheet=none, voice=idle, turn=modelError / interrupted, scroll=top | ios | not-started | 0 |
-| page=chat / card, scroll=scrolled | ios | not-started | 0 |
+| page=chat / card, scroll=scrolled | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 

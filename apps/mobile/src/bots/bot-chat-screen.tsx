@@ -31,6 +31,8 @@ import {
 
 import { EnvironmentError } from "../environment-api.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
+import { usePublishPageHeader } from "../page-header/page-header-slot.tsx";
+import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
 import {
@@ -276,6 +278,7 @@ export function BotChatScreen({
   >(undefined);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const { scrolled, scrollProps } = usePageScrolled();
   const cardOffsetsRef = useRef<Map<string, number>>(new Map());
   const dragOriginY = useRef<number | null>(null);
 
@@ -374,7 +377,8 @@ export function BotChatScreen({
     if (matchingCard) {
       const y = cardOffsetsRef.current.get(matchingCard.id);
       if (y !== undefined) {
-        scrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+        // Rows scroll under the translucent bar, so keep the card 16pt below it.
+        scrollRef.current?.scrollTo({ y: Math.max(-barInset, y - 16 - barInset), animated: true });
       }
     }
   }
@@ -411,6 +415,41 @@ export function BotChatScreen({
       void homeSheet.present();
     }
   }
+
+  const isQuotaExhausted =
+    quotaExhaustedProp || Boolean(conv.quotaExhausted) || bot?.status === "quota_exhausted";
+  // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card.
+  const modelReadiness = isQuotaExhausted ? undefined : state.modelReadiness;
+  const nameCapsule = bot && (
+    <Pressable
+      testID="bot-chat-name-capsule"
+      accessibilityRole="button"
+      accessibilityLabel={`${bot.name} home`}
+      accessibilityState={{ expanded: tablet ? tabletHomeOpen : false }}
+      onPress={toggleHome}
+      style={[
+        styles.nameCapsule,
+        {
+          backgroundColor: colors.surfaceGlass ?? colors.surfaceCard,
+          borderColor: colors.lineGlass ?? colors.lineHair,
+        },
+      ]}
+    >
+      <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" />
+      <Text numberOfLines={1} className="text-body font-semibold text-fg">
+        {bot.name}
+      </Text>
+      {modelReadiness && <BotReadinessStatus readiness={modelReadiness} />}
+      <Icon accessible={false} name="chevron-down" size={12} color={colors.fgSubtle} />
+    </Pressable>
+  );
+  // Pinned native bar (IOSBotChat, decision 0125): the narrow stack declares a visible standard bar with the system
+  // back button from the first frame; this page adds the Bot name (also the next page's back title) and the capsule.
+  const { hosted, barInset } = usePublishPageHeader({
+    ...(bot && { title: bot.name }),
+    ...(nameCapsule && { titleView: nameCapsule }),
+    scrolled,
+  });
 
   if (conv.loading && !bot) {
     return <LoadingPanel label="Loading Bot conversation" />;
@@ -469,13 +508,9 @@ export function BotChatScreen({
     onDeleted?.();
   }
 
-  const isQuotaExhausted =
-    quotaExhaustedProp || Boolean(conv.quotaExhausted) || bot?.status === "quota_exhausted";
   const readOnly = !online || conv.readOnlySource === "snapshot";
   const localOffline = !isQuotaExhausted && bot?.runtime === "local" && readOnly;
   const queuedEvents = conv.queuedEvents ?? 0;
-  // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card.
-  const modelReadiness = isQuotaExhausted ? undefined : state.modelReadiness;
   const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
   const canSend =
     !readOnly && !isQuotaExhausted && !modelNotReady && !conv.sending && draft.trim().length > 0;
@@ -504,51 +539,30 @@ export function BotChatScreen({
   return (
     <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
       <View className="flex-1">
-        {/* Top bar: Back button + centered Bot name capsule */}
-        <View className="flex-row items-center gap-2 px-4 py-2.5">
-          {!tablet && onBack ? (
-            <GlassIconButton
-              name="chevron-back"
-              accessibilityLabel={backLabel}
-              testID="bot-chat-back"
-              onPress={onBack}
-            />
-          ) : (
-            <View className="w-[44px]" />
-          )}
-
-          <View className="flex-1 items-center">
-            {bot && (
-              <Pressable
-                testID="bot-chat-name-capsule"
-                accessibilityRole="button"
-                accessibilityLabel={`${bot.name} home`}
-                accessibilityState={{ expanded: tablet ? tabletHomeOpen : false }}
-                onPress={toggleHome}
-                style={[
-                  styles.nameCapsule,
-                  {
-                    backgroundColor: colors.surfaceGlass ?? colors.surfaceCard,
-                    borderColor: colors.lineGlass ?? colors.lineHair,
-                  },
-                ]}
-              >
-                <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" />
-                <Text numberOfLines={1} className="text-body font-semibold text-fg">
-                  {bot.name}
-                </Text>
-                {modelReadiness && <BotReadinessStatus readiness={modelReadiness} />}
-                <Icon accessible={false} name="chevron-down" size={12} color={colors.fgSubtle} />
-              </Pressable>
+        {/* No native bar (iPad split detail until SIGO-663): in-content top bar with the Bot name capsule */}
+        {!hosted && (
+          <View className="flex-row items-center gap-2 px-4 py-2.5">
+            {!tablet && onBack ? (
+              <GlassIconButton
+                name="chevron-back"
+                accessibilityLabel={backLabel}
+                testID="bot-chat-back"
+                onPress={onBack}
+              />
+            ) : (
+              <View className="w-[44px]" />
             )}
+            <View className="flex-1 items-center">{nameCapsule}</View>
+            <View className="w-[44px]" />
           </View>
-
-          <View className="w-[44px]" />
-        </View>
+        )}
 
         {/* Conversation timeline */}
         <ScrollView
           ref={scrollRef}
+          // Under the pinned bar the system insets the timeline; the composer below stays pinned to the bottom.
+          contentInsetAdjustmentBehavior="automatic"
+          {...scrollProps}
           contentContainerClassName="gap-3 px-4 pb-6 pt-2"
           testID="bot-chat-timeline"
         >
