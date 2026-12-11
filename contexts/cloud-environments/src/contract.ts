@@ -22,17 +22,17 @@ export const SEALED_WEBHOOK_TABLE_PREFIX = "webhook_" as const;
 export const CLOUD_ENVIRONMENT_STATES = ["running", "hibernated", "waking"] as const;
 export type CloudEnvironmentState = (typeof CLOUD_ENVIRONMENT_STATES)[number];
 
-export const CLOUD_PLAN_TIERS = ["free", "trial", "pro"] as const;
+export const CLOUD_PLAN_TIERS = ["free", "pro", "max"] as const;
 export type CloudPlanTier = (typeof CLOUD_PLAN_TIERS)[number];
 
-/** Default monthly cloud runtime limits in seconds (free local-only = 0, trial = 10h, pro = 100h). */
+/** Default daily cloud runtime limits in seconds (ADR-0046: free = 0, pro = 1h/day, max = 4h/day). */
 export const DEFAULT_PLAN_LIMITS_SECONDS: Readonly<Record<CloudPlanTier, number>> = {
   free: 0,
-  trial: 10 * 3600,
-  pro: 100 * 3600,
+  pro: 3600,
+  max: 4 * 3600,
 };
 
-/** Usage ratio at which the 80% warning state ("20% left this month") activates (Decision 0054). */
+/** Usage ratio at which the 80% daily warning state activates (ADR-0046, Decision 0054). */
 export const CLOUD_QUOTA_WARNING_RATIO = 0.8;
 
 /** Maximum inbound webhook body size accepted before sealing in Worker memory (256 KiB). */
@@ -81,8 +81,8 @@ export const cloudEnvironmentStateSchema: z.ZodEnum<{
 
 export const cloudPlanTierSchema: z.ZodEnum<{
   free: "free";
-  trial: "trial";
   pro: "pro";
+  max: "max";
 }> = z.enum(CLOUD_PLAN_TIERS);
 
 export const createCloudEnvironmentRequestSchema: z.ZodObject<{
@@ -152,12 +152,10 @@ export type CloudHeartbeatRequest = z.infer<typeof cloudHeartbeatRequestSchema>;
 
 export const updateCloudPlanRequestSchema: z.ZodObject<{
   plan: typeof cloudPlanTierSchema;
-  monthlyLimitSeconds: z.ZodOptional<z.ZodNumber>;
-  trialEndsAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+  dailyLimitSeconds: z.ZodOptional<z.ZodNumber>;
 }> = z.object({
   plan: cloudPlanTierSchema,
-  monthlyLimitSeconds: z.number().int().nonnegative().optional(),
-  trialEndsAt: z.number().int().nonnegative().nullable().optional(),
+  dailyLimitSeconds: z.number().int().nonnegative().optional(),
 });
 export type UpdateCloudPlanRequest = z.infer<typeof updateCloudPlanRequestSchema>;
 
@@ -178,7 +176,7 @@ export type CloudEnvironmentSummary = z.infer<typeof cloudEnvironmentSummarySche
 
 export const cloudUsageSummarySchema: z.ZodObject<{
   accountId: z.ZodString;
-  month: z.ZodString;
+  day: z.ZodString;
   plan: typeof cloudPlanTierSchema;
   limitSeconds: z.ZodNumber;
   usedSeconds: z.ZodNumber;
@@ -186,12 +184,11 @@ export const cloudUsageSummarySchema: z.ZodObject<{
   usageRatio: z.ZodNumber;
   warning80: z.ZodBoolean;
   exhausted: z.ZodBoolean;
-  trialEnded: z.ZodBoolean;
   resetsAt: z.ZodString;
   environments: z.ZodArray<typeof cloudEnvironmentSummarySchema>;
 }> = z.object({
   accountId: z.string(),
-  month: z.string().regex(/^\d{4}-\d{2}$/),
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   plan: cloudPlanTierSchema,
   limitSeconds: z.number().int().nonnegative(),
   usedSeconds: z.number().int().nonnegative(),
@@ -199,7 +196,6 @@ export const cloudUsageSummarySchema: z.ZodObject<{
   usageRatio: z.number().nonnegative(),
   warning80: z.boolean(),
   exhausted: z.boolean(),
-  trialEnded: z.boolean(),
   resetsAt: z.string(),
   environments: z.array(cloudEnvironmentSummarySchema),
 });

@@ -4223,7 +4223,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bots-sidebar.tsx#BotsSidebarContent"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -4244,7 +4244,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bots-sidebar.tsx#BotsSidebarContent"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -4443,15 +4443,8 @@
       "target": {
         "component": "apps/web/src/features/bots/new-bot-dialog.tsx#NewBotDialog"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Board dropped the preset chips, 'What it does', the Agent row, the import link, and Cancel; shipped NewBotDialog still has them and the first-message starter prompts replace presets. cloudTrial remaining-quota and cloudExhausted upgrade states await Cloud quota ledger integration",
-          "reason": "Dialog simplification is design-first; code follows in a later ticket. Cloud trial/quota accounting is scoped to SIGO-371+",
-          "ticket": "SIGO-370"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
+      "status": "implemented"
     },
     {
       "board": "DeskBotNew",
@@ -4464,15 +4457,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-chat-view.tsx#BotChatView"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Opening conversation renders the created divider and opening assistant message summarizing the 3 default guardrails; inline repo/connector Settings cards land in later capability stages",
-          "reason": "Inline Settings cards for repositories and connected services are scoped to SIGO-372/SIGO-375",
-          "ticket": "SIGO-370"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
+      "status": "implemented"
     },
     {
       "board": "DeskBotNew",
@@ -4485,15 +4471,8 @@
       "target": {
         "component": "apps/web/src/features/bots/new-bot-dialog.tsx#NewBotDialog"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Board dropped the preset chips, 'What it does', the Agent row, the import link, and Cancel; shipped NewBotDialog still has them and the first-message starter prompts replace presets",
-          "reason": "Matches SIGO-370 acceptance criteria and Decision 0052",
-          "ticket": "SIGO-370"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
+      "status": "implemented"
     },
     {
       "board": "DeskBotNew",
@@ -4567,14 +4546,7 @@
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Supports empty, populated, paused, offline, and quota-exhausted desaturated row states; live offline read-snapshot hydration and quota exhaustion ledger wiring land in SIGO-379",
-          "reason": "Stage 6 (SIGO-379) owns encrypted R2 read-snapshot offline browsing and Cloud quota enforcement",
-          "ticket": "SIGO-378"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSBotsList",

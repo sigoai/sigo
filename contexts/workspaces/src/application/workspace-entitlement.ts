@@ -1,4 +1,4 @@
-import type { WorkspaceInviteRole } from "../contract.ts";
+import type { WorkspaceInviteRole, WorkspacePlanTier } from "../contract.ts";
 
 // WorkspaceEntitlement port (ADR-0045, ADR-0036, ADR-0052): Workspace writes, Workspace ownership, and member joins ask it first.
 // The official Service and self-hosting both inject `alwaysAllowWorkspaceEntitlement` until subscriptions ship.
@@ -7,7 +7,7 @@ import type { WorkspaceInviteRole } from "../contract.ts";
 export const FREE_PLAN_MAX_OWNED_WORKSPACES = 1;
 export const FREE_PLAN_MAX_JOINED_MEMBER_WORKSPACES = 1;
 
-export type WorkspacePlanTier = "free" | "pro" | "max";
+export type { WorkspacePlanTier };
 
 export interface WorkspaceEntitlement {
   /** True when the Account may create or change Workspaces. */

@@ -1,46 +1,290 @@
-// Single-screen mobile Bot creation modal (Decisions 0052 & 0053; no multi-step wizard).
-// Provides template presets, swappable halftone avatar, name, optional responsibility, environment selector,
-// collapsed Agent selector, and optional file/markdown import for SOUL.md / MEMORY.md / AGENTS.md.
+// Single-screen mobile Bot creation sheet (Decisions 0052 & 0053, DeskBotNew dialog).
+// Renders only halftone avatar with change-avatar button, Name input, Runs on radiogroup
+// derived from @sigo/cloud-environments/headless, Close button, and primary Create button.
 import {
-  BOT_AGENT_DRIVERS,
-  BOT_PRESETS,
+  DEFAULT_NEW_BOT_AVATAR,
+  DEFAULT_NEW_BOT_NAME,
+  buildNewBotCreateRequest,
   nextBotAvatar,
-  type BotAgentDriver,
   type BotAvatar as BotAvatarModel,
-  type BotPresetId,
   type BotRuntimeTarget,
   type CreateBotRequest,
 } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
-import { resolveNewBotRuntimeChoice } from "@sigo/cloud-environments/headless";
+import {
+  resolveNewBotCreateDisabledReason,
+  resolveNewBotRuntimeChoice,
+  type NewBotRuntimeChoice,
+} from "@sigo/cloud-environments/headless";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { BotAvatar, Button, Callout, Chip, Icon } from "../ui/index.ts";
-
-const AGENT_LABELS: Record<BotAgentDriver, string> = {
-  "claude-code": "Claude",
-  codex: "Codex",
-  opencode: "OpenCode",
-};
+import { BotAvatar, Button, Callout, Icon, Input } from "../ui/index.ts";
 
 function initialAvatarForCount(count: number): BotAvatarModel {
-  let avatar: BotAvatarModel = BOT_PRESETS[0]?.defaultAvatar ?? { seed: 1, tone: 1 };
+  let avatar: BotAvatarModel = DEFAULT_NEW_BOT_AVATAR;
   for (let i = 0; i < count; i += 1) {
     avatar = nextBotAvatar(avatar);
   }
   return avatar;
 }
 
+export interface NewBotSheetDraftProps {
+  readonly name: string;
+  readonly avatar: BotAvatarModel;
+  readonly runtime: BotRuntimeTarget;
+  readonly onNameChange: (name: string) => void;
+  readonly onSwapAvatar: () => void;
+  readonly onRuntimeChange: (runtime: BotRuntimeTarget) => void;
+}
+
+export interface NewBotSheetViewProps {
+  readonly draft: NewBotSheetDraftProps;
+  readonly runtimeChoice: NewBotRuntimeChoice;
+  readonly submit: {
+    readonly enabled: boolean;
+    readonly pending: boolean;
+    readonly error?: string | null | undefined;
+    readonly onSubmit: () => void;
+  };
+  readonly onClose: () => void;
+  readonly onUpgrade?: (() => void) | undefined;
+}
+
+/**
+ * Pure presentation of the simplified mobile New Bot sheet (Decisions 0052 & 0053, DeskBotNew).
+ */
+export function NewBotSheetView({
+  draft,
+  runtimeChoice,
+  submit,
+  onClose,
+  onUpgrade,
+}: NewBotSheetViewProps) {
+  const colors = useThemeColors();
+  const { local, cloud } = runtimeChoice;
+  const selectedBg = colors.fillSelected ?? colors.accentDim;
+  const error = submit.error ?? null;
+
+  function selectCloud() {
+    if (!cloud.locked) {
+      draft.onRuntimeChange("cloud");
+    }
+  }
+
+  return (
+    <SafeAreaView className="flex-1 bg-surface-modal" testID="new-bot-modal">
+      <View accessible={false} style={styles.grabberRow}>
+        <View style={[styles.grabber, { backgroundColor: colors.fillStrong }]} />
+      </View>
+
+      <View style={styles.header}>
+        <Text accessibilityRole="header" className="flex-1 text-title-lg font-semibold text-fg">
+          New Bot
+        </Text>
+        <Pressable
+          testID="new-bot-close"
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          hitSlop={8}
+          onPress={onClose}
+          style={[styles.closeButton, { backgroundColor: colors.fillRegular }]}
+        >
+          <Icon accessible={false} name="close" size={14} color={colors.fgSubtle} />
+        </Pressable>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.body}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {error !== null && (
+          <Callout tone="destructive" alert testID="new-bot-error">
+            {error}
+          </Callout>
+        )}
+
+        {/* Halftone avatar + Change avatar + Name */}
+        <View className="flex-row items-center gap-3">
+          <View style={styles.avatarWrap}>
+            <BotAvatar seed={draft.avatar.seed} tone={draft.avatar.tone} size="lg" />
+            <Pressable
+              testID="new-bot-shuffle-avatar"
+              accessibilityRole="button"
+              accessibilityLabel="Change avatar"
+              hitSlop={10}
+              onPress={draft.onSwapAvatar}
+              style={[
+                styles.avatarSwapButton,
+                {
+                  backgroundColor: colors.surfaceFloat,
+                  borderColor: colors.lineHair,
+                },
+              ]}
+            >
+              <Icon accessible={false} name="refresh" size={12} color={colors.fgMuted} />
+            </Pressable>
+          </View>
+          <View className="min-w-0 flex-1 gap-1.5">
+            <Text className="text-label text-fg-muted">Name</Text>
+            <Input
+              testID="new-bot-name-input"
+              accessibilityLabel="Name"
+              value={draft.name}
+              onChangeText={draft.onNameChange}
+              placeholder="Name your Bot"
+              autoFocus
+              returnKeyType="done"
+              className="min-h-[40px] rounded-full bg-fill-regular px-4 text-body text-fg"
+            />
+          </View>
+        </View>
+
+        {/* Runs on radiogroup */}
+        <View className="gap-2">
+          <Text className="text-label text-fg-muted">Runs on</Text>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Runs on"
+            testID="new-bot-runtime-section"
+            className="gap-2.5"
+          >
+            <Pressable
+              testID="new-bot-runtime-local"
+              accessibilityRole="radio"
+              accessibilityLabel={`${local.title}. ${local.description}. ${local.note}`}
+              accessibilityState={{
+                checked: draft.runtime === "local",
+                selected: draft.runtime === "local",
+              }}
+              onPress={() => draft.onRuntimeChange("local")}
+              style={[
+                styles.runtimeCard,
+                draft.runtime === "local"
+                  ? [
+                      styles.runtimeCardSelected,
+                      { backgroundColor: selectedBg, borderColor: colors.accent },
+                    ]
+                  : [styles.runtimeCardUnselected, { backgroundColor: colors.fillRegular }],
+              ]}
+            >
+              <View className="flex-row items-center gap-2">
+                <Icon accessible={false} name="laptop-outline" size={16} color={colors.fg} />
+                <Text className="flex-1 text-body font-semibold text-fg">{local.title}</Text>
+              </View>
+              <Text className="text-label text-fg-muted">{local.description}</Text>
+              <Text testID="new-bot-runtime-local-note" className="text-label text-fg-subtle">
+                {local.note}
+              </Text>
+            </Pressable>
+
+            <View
+              style={[
+                styles.runtimeCard,
+                draft.runtime === "cloud"
+                  ? [
+                      styles.runtimeCardSelected,
+                      { backgroundColor: selectedBg, borderColor: colors.accent },
+                    ]
+                  : [styles.runtimeCardUnselected, { backgroundColor: colors.fillRegular }],
+              ]}
+            >
+              <View className="flex-row items-center gap-2">
+                <Pressable
+                  testID="new-bot-runtime-cloud"
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${cloud.title}. ${cloud.description}. ${cloud.note}`}
+                  accessibilityState={{
+                    checked: draft.runtime === "cloud",
+                    selected: draft.runtime === "cloud",
+                    disabled: cloud.locked,
+                  }}
+                  disabled={cloud.locked}
+                  onPress={selectCloud}
+                  className="flex-1 flex-row items-center gap-2"
+                >
+                  <Icon
+                    accessible={false}
+                    name="cloud-outline"
+                    size={16}
+                    color={cloud.locked ? colors.fgMuted : colors.fg}
+                  />
+                  <Text
+                    className={`flex-1 text-body font-semibold ${
+                      cloud.locked ? "text-fg-muted" : "text-fg"
+                    }`}
+                  >
+                    {cloud.title}
+                  </Text>
+                </Pressable>
+                {cloud.upgradeLabel !== undefined && (
+                  <Pressable
+                    testID="new-bot-upgrade-link"
+                    accessibilityRole="button"
+                    accessibilityLabel={cloud.upgradeLabel}
+                    hitSlop={8}
+                    onPress={() => {
+                      onClose();
+                      onUpgrade?.();
+                    }}
+                  >
+                    <Text className="text-label font-medium text-accent">{cloud.upgradeLabel}</Text>
+                  </Pressable>
+                )}
+              </View>
+              <Pressable
+                accessible={false}
+                disabled={cloud.locked}
+                onPress={selectCloud}
+                className="gap-0.5"
+              >
+                <Text className="text-label text-fg-muted">{cloud.description}</Text>
+                <Text
+                  testID="new-bot-runtime-cloud-note"
+                  className={`text-label ${
+                    cloud.noteTone === "muted" ? "text-fg-muted" : "text-fg-subtle"
+                  }`}
+                >
+                  {cloud.note}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <Button
+          variant="accent"
+          size="large"
+          full
+          testID="new-bot-submit"
+          disabled={!submit.enabled}
+          loading={submit.pending}
+          onPress={submit.onSubmit}
+        >
+          {submit.pending ? "Creating…" : "Create"}
+        </Button>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+/**
+ * Connected single-screen mobile New Bot modal.
+ * Delegates runtime defaults, copy, lock state, and validation to @sigo/cloud-environments/headless.
+ */
 export function NewBotModal({
   visible,
   computers,
   cloudUsage,
   existingCount,
   onClose,
+  onUpgrade,
   onProvisionCloud,
   onCreate,
 }: {
@@ -49,72 +293,72 @@ export function NewBotModal({
   readonly cloudUsage?: CloudUsageSummary | undefined;
   readonly existingCount: number;
   readonly onClose: () => void;
+  readonly onUpgrade?: (() => void) | undefined;
   readonly onProvisionCloud?: (() => Promise<string>) | undefined;
   readonly onCreate: (environmentId: string, request: CreateBotRequest) => Promise<void>;
 }) {
-  const colors = useThemeColors();
   const cloudEnvIds = new Set((cloudUsage?.environments ?? []).map((env) => env.environmentId));
-  const onlineLocalComputers = computers.filter((item) => item.online && !cloudEnvIds.has(item.id));
-  const runtimeChoice = resolveNewBotRuntimeChoice({
-    hasOnlineLocal: onlineLocalComputers.length > 0,
-    cloudUsage,
-  });
-  const [preset, setPreset] = useState<BotPresetId>("issue-to-pr");
+  const localComputers = computers.filter((item) => !cloudEnvIds.has(item.id));
+  const onlineLocalComputers = localComputers.filter((item) => item.online);
+  const selectedLocalComputer = onlineLocalComputers[0] ?? localComputers[0];
+
+  const [name, setName] = useState(DEFAULT_NEW_BOT_NAME);
   const [avatar, setAvatar] = useState<BotAvatarModel>(() => initialAvatarForCount(existingCount));
-  const [name, setName] = useState("Iris");
-  const [responsibility, setResponsibility] = useState("");
-  const [runtime, setRuntime] = useState<BotRuntimeTarget>(runtimeChoice.defaultRuntime);
-  const [environmentId, setEnvironmentId] = useState<string>(onlineLocalComputers[0]?.id ?? "");
-  const [agentDriver, setAgentDriver] = useState<BotAgentDriver>("claude-code");
-  const [agentExpanded, setAgentExpanded] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const [importText, setImportText] = useState("");
+  const [selectedRuntime, setSelectedRuntime] = useState<BotRuntimeTarget | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [wasVisible, setWasVisible] = useState(visible);
 
-  const selectedLocalEnvId = onlineLocalComputers.some((item) => item.id === environmentId)
-    ? environmentId
-    : (onlineLocalComputers[0]?.id ?? "");
-  const canUseCloud =
-    !runtimeChoice.cloudLocked &&
-    Boolean((cloudUsage?.environments.length ?? 0) > 0 || onProvisionCloud);
-  const canSubmit =
-    Boolean(name.trim()) &&
-    !submitting &&
-    (runtime === "cloud" ? canUseCloud : Boolean(selectedLocalEnvId));
-
-  function selectPreset(id: BotPresetId) {
-    setPreset(id);
-    const definition = BOT_PRESETS.find((item) => item.id === id);
-    if (definition && (!name.trim() || BOT_PRESETS.some((p) => p.defaultName === name))) {
-      setName(definition.defaultName);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) {
+      setName(DEFAULT_NEW_BOT_NAME);
+      setAvatar(initialAvatarForCount(existingCount));
+      setSelectedRuntime(null);
+      setError(null);
     }
   }
 
+  const runtimeChoice = resolveNewBotRuntimeChoice({
+    hasOnlineLocal: onlineLocalComputers.length > 0,
+    ...(selectedLocalComputer !== undefined && { computerName: selectedLocalComputer.name }),
+    cloudUsage,
+  });
+
+  const runtime: BotRuntimeTarget =
+    selectedRuntime === "cloud" && runtimeChoice.cloud.locked
+      ? runtimeChoice.defaultRuntime
+      : (selectedRuntime ?? runtimeChoice.defaultRuntime);
+
+  const targetLocalEnvId = selectedLocalComputer?.id ?? "";
+  const disabledReason = resolveNewBotCreateDisabledReason({
+    name,
+    runtime,
+    choice: runtimeChoice,
+  });
+  const canUseCloud =
+    !runtimeChoice.cloud.locked &&
+    Boolean((cloudUsage?.environments.length ?? 0) > 0 || onProvisionCloud);
+  const canSubmit =
+    !submitting &&
+    disabledReason === undefined &&
+    (runtime === "cloud" ? canUseCloud : Boolean(targetLocalEnvId));
+
   async function submit() {
-    const trimmedName = name.trim();
-    if (!trimmedName || !canSubmit) return;
+    if (!canSubmit) return;
     setSubmitting(true);
     setError(null);
     try {
-      let targetEnvId = selectedLocalEnvId;
+      let targetEnvId = targetLocalEnvId;
       if (runtime === "cloud") {
         const existingCloudId = cloudUsage?.environments[0]?.environmentId;
         targetEnvId = existingCloudId ?? (onProvisionCloud ? await onProvisionCloud() : "");
       }
       if (!targetEnvId) {
-        setError("No target environment is available right now.");
+        setError("No target computer is available right now.");
         return;
       }
-      const request: CreateBotRequest = {
-        name: trimmedName,
-        preset,
-        avatar,
-        runtime,
-        agentDriver,
-        ...(responsibility.trim().length > 0 && { responsibility: responsibility.trim() }),
-        ...(importText.trim().length > 0 && { imports: { soul: importText.trim() } }),
-      };
+      const request = buildNewBotCreateRequest({ name, avatar, runtime });
       await onCreate(targetEnvId, request);
       onClose();
     } catch {
@@ -131,224 +375,62 @@ export function NewBotModal({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <SafeAreaView className="flex-1 bg-surface-grouped" testID="new-bot-modal">
-        <View
-          style={[styles.header, { borderBottomColor: colors.lineHair }]}
-          className="flex-row items-center justify-between px-4 py-3"
-        >
-          <Button size="small" variant="ghost" testID="new-bot-cancel" onPress={onClose}>
-            Cancel
-          </Button>
-          <Text className="text-title font-semibold text-fg">New Bot</Text>
-          <Pressable
-            testID="new-bot-import-toggle"
-            accessibilityRole="button"
-            onPress={() => setImportOpen((open) => !open)}
-          >
-            <Text className="text-label font-medium text-accent">
-              {importOpen ? "Hide import" : "Import"}
-            </Text>
-          </Pressable>
-        </View>
-
-        <ScrollView contentContainerClassName="gap-4 p-4 pb-10">
-          {error !== null && (
-            <Callout tone="destructive" alert testID="new-bot-error">
-              {error}
-            </Callout>
-          )}
-
-          {onlineLocalComputers.length === 0 && !canUseCloud && (
-            <Callout tone="warning" testID="new-bot-no-computer">
-              {runtimeChoice.cloudLocked
-                ? "Cloud hours used up. Upgrade to Pro or bring a local computer online."
-                : "No online computer is connected right now. Bring a computer online to create a Bot."}
-            </Callout>
-          )}
-
-          {/* Presets */}
-          <View className="gap-2">
-            <Text className="text-label font-semibold text-fg-muted">Template</Text>
-            <View className="flex-row flex-wrap gap-2">
-              {BOT_PRESETS.map((item) => (
-                <Chip
-                  key={item.id}
-                  on={preset === item.id}
-                  testID={`new-bot-preset-${item.id}`}
-                  onPress={() => selectPreset(item.id)}
-                >
-                  {item.label}
-                </Chip>
-              ))}
-            </View>
-          </View>
-
-          {/* Avatar + Name */}
-          <View className="flex-row items-center gap-3 rounded-card bg-surface-card p-3.5">
-            <View className="items-center gap-1.5">
-              <BotAvatar seed={avatar.seed} tone={avatar.tone} size="lg" />
-              <Pressable
-                testID="new-bot-shuffle-avatar"
-                accessibilityRole="button"
-                accessibilityLabel="Shuffle avatar"
-                onPress={() => setAvatar((current) => nextBotAvatar(current))}
-                className="flex-row items-center gap-1 rounded-full bg-fill-regular px-2 py-0.5"
-              >
-                <Icon accessible={false} name="refresh" size={12} color={colors.fgMuted} />
-                <Text className="text-caption text-fg-muted">Swap</Text>
-              </Pressable>
-            </View>
-            <View className="min-w-0 flex-1 gap-1">
-              <Text className="text-label text-fg-subtle">Name</Text>
-              <TextInput
-                testID="new-bot-name-input"
-                value={name}
-                onChangeText={setName}
-                placeholder="Bot name"
-                placeholderTextColor={colors.fgSubtle}
-                className="min-h-[40px] rounded-xl bg-surface-card-dim px-3 text-title text-fg"
-              />
-            </View>
-          </View>
-
-          {/* Responsibility */}
-          <View className="gap-1.5 rounded-card bg-surface-card p-3.5">
-            <Text className="text-label text-fg-subtle">What it is responsible for (optional)</Text>
-            <TextInput
-              testID="new-bot-responsibility-input"
-              value={responsibility}
-              onChangeText={setResponsibility}
-              placeholder="e.g. Triage Sentry alerts and open tested fixes"
-              placeholderTextColor={colors.fgSubtle}
-              multiline
-              className="min-h-[64px] rounded-xl bg-surface-card-dim px-3 py-2 text-body text-fg"
-            />
-          </View>
-
-          {/* Runtime environment selector: Local vs Cloud (Decision 0054) */}
-          <View
-            className="gap-2 rounded-card bg-surface-card p-3.5"
-            testID="new-bot-runtime-section"
-          >
-            <Text className="text-label text-fg-subtle">Runs on</Text>
-            <View className="flex-row flex-wrap gap-2">
-              <Chip
-                on={runtime === "local"}
-                testID="new-bot-runtime-local"
-                onPress={() => setRuntime("local")}
-              >
-                Local
-              </Chip>
-              <Chip
-                on={runtime === "cloud"}
-                testID="new-bot-runtime-cloud"
-                onPress={() => {
-                  if (!runtimeChoice.cloudLocked) setRuntime("cloud");
-                }}
-              >
-                Cloud environment
-              </Chip>
-            </View>
-            <Text testID="new-bot-runtime-note" className="text-caption text-fg-subtle">
-              {runtime === "cloud"
-                ? runtimeChoice.cloudNote
-                : onlineLocalComputers.length > 0
-                  ? "Free forever · pauses when this computer sleeps or goes offline"
-                  : "Local computers are currently offline"}
-            </Text>
-            {runtimeChoice.cloudLocked && (
-              <Text
-                testID="new-bot-cloud-upgrade-note"
-                className="text-caption font-semibold text-accent"
-              >
-                Upgrade to Pro in Settings → Plan and usage to add cloud hours.
-              </Text>
-            )}
-            {runtime === "local" && onlineLocalComputers.length > 0 && (
-              <View className="flex-row flex-wrap gap-2 pt-1">
-                {onlineLocalComputers.map((computer) => (
-                  <Chip
-                    key={computer.id}
-                    on={selectedLocalEnvId === computer.id}
-                    testID={`new-bot-env-${computer.id}`}
-                    onPress={() => setEnvironmentId(computer.id)}
-                  >
-                    {computer.name}
-                  </Chip>
-                ))}
-              </View>
-            )}
-          </View>
-
-          {/* Collapsed Agent selector */}
-          <View className="gap-2 rounded-card bg-surface-card p-3.5">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-body text-fg">{`Agent · ${AGENT_LABELS[agentDriver]}`}</Text>
-              <Pressable
-                testID="new-bot-agent-toggle"
-                accessibilityRole="button"
-                onPress={() => setAgentExpanded((current) => !current)}
-              >
-                <Text className="text-label font-medium text-accent">
-                  {agentExpanded ? "Done" : "Change"}
-                </Text>
-              </Pressable>
-            </View>
-            {agentExpanded && (
-              <View className="flex-row flex-wrap gap-2 pt-1">
-                {BOT_AGENT_DRIVERS.map((driver) => (
-                  <Chip
-                    key={driver}
-                    on={agentDriver === driver}
-                    testID={`new-bot-agent-${driver}`}
-                    onPress={() => setAgentDriver(driver)}
-                  >
-                    {AGENT_LABELS[driver]}
-                  </Chip>
-                ))}
-              </View>
-            )}
-          </View>
-
-          {importOpen && (
-            <View className="gap-1.5 rounded-card bg-surface-card p-3.5">
-              <Text className="text-label text-fg-subtle">
-                Paste SOUL.md, MEMORY.md, or AGENTS.md content
-              </Text>
-              <TextInput
-                testID="new-bot-import-input"
-                value={importText}
-                onChangeText={setImportText}
-                placeholder="# Instructions..."
-                placeholderTextColor={colors.fgSubtle}
-                multiline
-                className="min-h-[88px] rounded-xl bg-surface-card-dim px-3 py-2 font-mono text-label text-fg"
-              />
-            </View>
-          )}
-
-          <Text className="px-1 text-caption text-fg-subtle">
-            3 guardrails enabled by default: no unapproved merge to main, pause on sign-in or 2FA,
-            and task duration limit.
-          </Text>
-
-          <Button
-            variant="primary"
-            full
-            testID="new-bot-submit"
-            disabled={!canSubmit}
-            onPress={() => void submit()}
-          >
-            {submitting ? "Creating…" : "Create Bot"}
-          </Button>
-        </ScrollView>
-      </SafeAreaView>
+      <NewBotSheetView
+        draft={{
+          name,
+          avatar,
+          runtime,
+          onNameChange: setName,
+          onSwapAvatar: () => setAvatar((current) => nextBotAvatar(current)),
+          onRuntimeChange: setSelectedRuntime,
+        }}
+        runtimeChoice={runtimeChoice}
+        submit={{
+          enabled: canSubmit,
+          pending: submitting,
+          error,
+          onSubmit: () => void submit(),
+        }}
+        onClose={onClose}
+        onUpgrade={onUpgrade}
+      />
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  grabberRow: { alignItems: "center", paddingTop: 8, paddingBottom: 2 },
+  grabber: { width: 36, height: 5, borderRadius: 999 },
   header: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
+  closeButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  body: { gap: 20, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24 },
+  avatarWrap: { position: "relative", flexShrink: 0 },
+  avatarSwapButton: {
+    position: "absolute",
+    right: -4,
+    bottom: -4,
+    width: 24,
+    height: 24,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  runtimeCard: { gap: 3, borderRadius: 16 },
+  runtimeCardSelected: { borderWidth: 2, paddingHorizontal: 14, paddingVertical: 12 },
+  runtimeCardUnselected: { borderWidth: 0, paddingHorizontal: 16, paddingVertical: 14 },
+  footer: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 20 },
 });

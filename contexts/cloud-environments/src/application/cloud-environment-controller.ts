@@ -54,7 +54,7 @@ export interface RuntimeUsageRecordResult extends QuotaCheckResult {
   applied: boolean;
 }
 
-/** Monthly runtime quota & idempotent settlement port backed by `CloudRuntimeLedger` on D1. */
+/** Daily runtime quota & idempotent settlement port backed by `CloudRuntimeLedger` on D1. */
 export interface RuntimeMeterPort {
   checkQuota(accountId: string, nowMs: number): Promise<QuotaCheckResult>;
   recordUsage(input: {
@@ -332,7 +332,7 @@ export class CloudEnvironmentController {
 
   /**
    * Wakes the Cloud environment container, coalescing concurrent callers onto a single boot.
-   * Refuses to boot when monthly cloud quota is 100% exhausted.
+   * Refuses to boot when daily cloud quota is 100% exhausted.
    */
   wake(input: { reason?: string } = {}): Promise<CloudWakeResult> {
     if (this.inFlightWake) return this.inFlightWake;

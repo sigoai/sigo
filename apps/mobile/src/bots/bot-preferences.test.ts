@@ -90,7 +90,7 @@ describe("mobile Bot list preferences and row projection (IOSBotsList)", () => {
     expect(rows[0]?.subtitle).toBe("MacBook offline · 2 queued");
 
     expect(rows[1]?.desaturated).toBe(true);
-    expect(rows[1]?.subtitle).toBe("Paused · cloud time used up");
+    expect(rows[1]?.subtitle).toBe("Paused · cloud time used up today");
 
     // Muting hides amber badge count without deleting or pausing the Bot.
     expect(rows[2]?.muted).toBe(true);

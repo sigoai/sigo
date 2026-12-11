@@ -1,5 +1,6 @@
 import {
   formatBotRelativeTime,
+  isBotFirstMessageState,
   type BotAutonomyLevel,
   type BotConversationItem,
   type BotDecisionAnswer,
@@ -8,7 +9,7 @@ import {
   type BotProofMedia,
   type BotTerminalRef,
 } from "@sigo/bots/contract";
-import { formatQuotaResetDate } from "@sigo/cloud-environments/headless";
+import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { applySlashSkillSelection, slashSuggestionsForDraft } from "@sigo/skills/headless";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -52,6 +53,7 @@ import { SlashSkillMenu } from "../skills/slash-skill-menu.tsx";
 import { useNow } from "../workbench/use-now.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
+import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
 import { BotModelFix, BotReadinessStatus } from "./bot-model-fix-card.tsx";
@@ -307,28 +309,22 @@ export function BotOfflineStrip({
 }
 
 /**
- * 100% monthly quota / trial-ended lock card replacing the composer while keeping history, tasks,
- * delivery evidence, and terminals viewable (DeskBotChat `env=quotaExhausted`, Decision 0054).
+ * 100% daily quota lock card replacing the composer while keeping history, tasks,
+ * delivery evidence, and terminals viewable (DeskBotChat `env=quotaExhausted`, ADR-0046, Decision 0054).
  */
 export function BotQuotaLockCard({
   botName,
-  trialEnded,
-  resetDateLabel,
+  resetTimeLabel,
   onViewPlans,
   onMoveBackToLocal,
 }: {
   readonly botName: string;
-  readonly trialEnded: boolean;
-  readonly resetDateLabel?: string | undefined;
+  readonly resetTimeLabel?: string | undefined;
   readonly onViewPlans: () => void;
   readonly onMoveBackToLocal: () => void;
 }) {
-  const title = trialEnded
-    ? `Free trial has ended; ${botName} paused`
-    : `Monthly cloud time used up; ${botName} paused`;
-  const body = trialEnded
-    ? "New events are queued until you upgrade. History, tasks, delivery evidence and terminals stay viewable."
-    : `New events are queued${resetDateLabel ? ` and resume on ${resetDateLabel}` : ""}. History, tasks, delivery evidence and terminals stay viewable.`;
+  const title = `Today's cloud computer time is used up; ${botName} paused`;
+  const body = `New events are queued${resetTimeLabel ? ` and resume at ${resetTimeLabel}` : " and resume tomorrow"}. History, tasks, delivery evidence and terminals stay viewable.`;
   return (
     <section
       aria-label={`${botName} paused`}
@@ -391,8 +387,7 @@ export function BotChatView({
   const desktopBridge = useDesktopBridge();
   const cloudUsage = useCloudUsage();
   const [homeOpen, setHomeOpen] = useState(false);
-  // `Open model settings` remounts the Home panel straight into Bot settings.
-  const [homeInSettings, setHomeInSettings] = useState(false);
+  const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
@@ -533,27 +528,33 @@ export function BotChatView({
     !isQuotaExhausted && cloudEnv !== undefined && cloudEnv.state === "hibernated";
   const isPaused = bot.status === "paused";
   const pillNote = isQuotaExhausted
-    ? "Cloud environment · paused"
+    ? "Cloud computer · paused"
     : isLocalOffline
       ? "Local · offline"
       : isCloudHibernated
-        ? "Cloud environment · hibernated"
+        ? "Cloud computer · hibernated"
         : isPaused
           ? "Paused"
           : bot.runtime === "cloud"
-            ? "Cloud environment"
+            ? "Cloud computer"
             : "Local";
+  const isFirstMessage = isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
   const computerName = offlineComputerName || cloudEnv?.name || "This computer";
-  const resetDateLabel = cloudUsage.data
-    ? formatQuotaResetDate(cloudUsage.data.resetsAt)
+  const resetTimeLabel = cloudUsage.data
+    ? formatQuotaResetTime(cloudUsage.data.resetsAt)
     : undefined;
 
   // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card instead.
   const modelReadiness = isQuotaExhausted ? undefined : view.modelReadiness;
   const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
 
-  function openModelSettings() {
-    setHomeInSettings(true);
+  function handleToggleHome() {
+    setHomeSettingsOpen(false);
+    setHomeOpen((open) => !open);
+  }
+
+  function openBotSettings() {
+    setHomeSettingsOpen(true);
     setHomeOpen(true);
   }
 
@@ -752,9 +753,15 @@ export function BotChatView({
     );
   }
 
-  async function handleSaveDocument(kind: BotDocumentKind, content: string) {
+  async function handleSaveDocument(
+    kind: BotDocumentKind,
+    content: string,
+    options?: { readonly silent?: boolean | undefined },
+  ) {
     await saveDocument.mutateAsync({ kind, content });
-    toast.success(`Saved ${kind === "soul" ? "SOUL.md" : "MEMORY.md"}`);
+    if (!options?.silent) {
+      toast.success(`Saved ${kind === "soul" ? "SOUL.md" : "MEMORY.md"}`);
+    }
   }
 
   function handleTogglePause() {
@@ -817,10 +824,7 @@ export function BotChatView({
             data-slot="bot-header-capsule"
             aria-expanded={homeOpen}
             aria-controls="bot-home"
-            onClick={() => {
-              setHomeInSettings(false);
-              setHomeOpen((open) => !open);
-            }}
+            onClick={handleToggleHome}
             className="flex h-8.5 cursor-pointer items-center gap-2 rounded-capsule border-0 bg-surface-popover pr-3.5 pl-2 text-body-lg text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" muted={isPaused} />
@@ -834,10 +838,7 @@ export function BotChatView({
               aria-label="Home"
               aria-pressed={homeOpen}
               aria-controls="bot-home"
-              onClick={() => {
-                setHomeInSettings(false);
-                setHomeOpen((open) => !open);
-              }}
+              onClick={handleToggleHome}
               className={cn(
                 "grid size-8.5 cursor-pointer place-items-center rounded-capsule border-0 shadow-rest ring-1 ring-line-hair transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
                 homeOpen
@@ -873,7 +874,7 @@ export function BotChatView({
                   <div
                     key={item.id}
                     role="separator"
-                    aria-label="Notice"
+                    aria-label={item.code === "created" ? "New" : "Notice"}
                     className="flex items-center gap-2.5 text-caption text-fg-subtle"
                   >
                     <span className="h-px flex-1 bg-line-hair" />
@@ -913,7 +914,7 @@ export function BotChatView({
                     previewBusy={proofId !== undefined && previewBusyProofId === proofId}
                     onAnswer={(answer) => handleAnswerCard(card, answer)}
                     botName={bot.name}
-                    onOpenModelSettings={openModelSettings}
+                    onOpenModelSettings={openBotSettings}
                     onStartReply={() => setReplyingToCard(card)}
                     onReply={(text) => replyDecision.mutate({ cardId: card.id, text })}
                     {...(terminal && { onOpenTerminal: () => handleOpenTerminal(terminal) })}
@@ -978,6 +979,20 @@ export function BotChatView({
                 </p>
               );
             })}
+
+            {isFirstMessage && (
+              <BotFirstMessagePrompts
+                disabled={
+                  !canReadLive ||
+                  isPaused ||
+                  isQuotaExhausted ||
+                  modelNotReady ||
+                  sendMessage.isPending
+                }
+                onSelectStarter={handleSend}
+                onViewGuardrails={openBotSettings}
+              />
+            )}
 
             {activeTurn && (
               <div
@@ -1074,8 +1089,7 @@ export function BotChatView({
           {isQuotaExhausted ? (
             <BotQuotaLockCard
               botName={bot.name}
-              trialEnded={Boolean(cloudUsage.data?.trialEnded) || cloudUsage.data?.plan === "trial"}
-              resetDateLabel={resetDateLabel}
+              resetTimeLabel={resetTimeLabel}
               onViewPlans={() => void navigate(settingsLink("plan"))}
               onMoveBackToLocal={() => setMigrationDirection("to_local")}
             />
@@ -1121,7 +1135,7 @@ export function BotChatView({
                   botName={bot.name}
                   runtime={bot.runtime}
                   readiness={modelReadiness}
-                  onOpenModelSettings={openModelSettings}
+                  onOpenModelSettings={openBotSettings}
                 />
               )}
               <SlashSkillMenu
@@ -1139,7 +1153,9 @@ export function BotChatView({
                 placeholder={
                   replyingToCard
                     ? `Reply to ${replyingToCard.payload.title}…`
-                    : "Assign work, type / to invoke a skill, or say a settings change"
+                    : isFirstMessage
+                      ? `Message ${bot.name}`
+                      : "Assign work, type / to invoke a skill, or say a settings change"
                 }
                 onSend={handleSend}
               />
@@ -1150,8 +1166,6 @@ export function BotChatView({
 
       {homeOpen && (
         <BotHomePanel
-          key={homeInSettings ? "settings" : "home"}
-          initialSettingsOpen={homeInSettings}
           modelReadiness={view.modelReadiness}
           environmentId={environmentId}
           bot={bot}
@@ -1163,7 +1177,12 @@ export function BotChatView({
           updatingBot={updateBot.isPending}
           updatingPolicy={updatePolicy.isPending}
           deletingBot={deleteBot.isPending}
-          onClose={() => setHomeOpen(false)}
+          onClose={() => {
+            setHomeOpen(false);
+            setHomeSettingsOpen(false);
+          }}
+          settingsOpen={homeSettingsOpen}
+          onSettingsOpenChange={setHomeSettingsOpen}
           onSelectTask={handleSelectTask}
           onOpenProofDiff={(proof) => handleOpenDiff(proof.id)}
           onOpenProofMedia={(proof) => setMediaViewer({ title: proof.title, media: proof.media })}

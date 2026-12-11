@@ -54,6 +54,8 @@ export interface BotHomePanelProps {
   readonly onTogglePause: () => Promise<void>;
   readonly onDeleteBot: () => Promise<void>;
   readonly inSheet?: boolean | undefined;
+  readonly settingsOpen?: boolean | undefined;
+  readonly onSettingsOpenChange?: ((open: boolean) => void) | undefined;
   /** Open straight into Bot settings (for example from `Open model settings` on an `Error` card). */
   readonly initialSettingsOpen?: boolean | undefined;
   /** The `Bot model` section shown first in Bot settings (decision 0122). */
@@ -73,12 +75,23 @@ export function BotHomeContent({
   onTogglePause,
   onDeleteBot,
   inSheet = false,
+  settingsOpen: settingsOpenProp,
+  onSettingsOpenChange,
   initialSettingsOpen = false,
   modelSettings,
 }: BotHomePanelProps) {
   const colors = useThemeColors();
   const [activeTab, setActiveTab] = useState<HomeTab>("tasks");
-  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
+  const [internalSettingsOpen, setInternalSettingsOpen] = useState(initialSettingsOpen);
+  const settingsOpen = settingsOpenProp ?? internalSettingsOpen;
+  function setSettingsOpen(next: boolean | ((current: boolean) => boolean)) {
+    const resolved = typeof next === "function" ? next(settingsOpen) : next;
+    if (onSettingsOpenChange) {
+      onSettingsOpenChange(resolved);
+    } else {
+      setInternalSettingsOpen(resolved);
+    }
+  }
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [editingDoc, setEditingDoc] = useState<BotDocumentKind | null>(null);
   const [docDraft, setDocDraft] = useState("");

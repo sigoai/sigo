@@ -65,7 +65,7 @@ export function buildMobileBotRows(
 
     let subtitle: string;
     if (quotaExhausted) {
-      subtitle = "Paused · cloud time used up";
+      subtitle = "Paused · cloud time used up today";
     } else if (localOffline) {
       const queued = entry.queuedEvents ?? 0;
       subtitle =

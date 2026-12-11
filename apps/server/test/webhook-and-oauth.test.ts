@@ -182,7 +182,9 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
   });
 
   test("seals webhooks in Worker memory, stores zero plaintext, delivers/acks over RelayConnector, and repoints atomically on migration", async () => {
-    service = await startService();
+    service = await startService({
+      bindings: { SIGO_CLOUD_ADMIN_SECRET: TEST_CLOUD_ADMIN_SECRET },
+    });
     const d1 = await service.d1();
     const account = await createTestAccount(d1);
     const envA = createEnvironment();
@@ -194,6 +196,20 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
       Authorization: `Bearer ${account.sessionToken}`,
       "Content-Type": "application/json",
     };
+
+    assert.equal(
+      (
+        await service.fetch("/v1/cloud/plan", {
+          method: "PUT",
+          headers: {
+            ...authHeaders,
+            [CLOUD_ADMIN_SECRET_HEADER]: TEST_CLOUD_ADMIN_SECRET,
+          },
+          body: JSON.stringify({ plan: "pro" }),
+        })
+      ).status,
+      200,
+    );
 
     // Provision envA as a Cloud environment so we verify webhook wake-up behavior too.
     assert.equal(
@@ -398,21 +414,39 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
       "Content-Type": "application/json",
     };
 
-    // Free plan (0s cloud limit) -> immediately quota-exhausted.
+    // Provision while on Pro, then move to Free (0s daily limit) -> immediately quota-exhausted.
+    assert.equal(
+      (
+        await service.fetch("/v1/cloud/plan", {
+          method: "PUT",
+          headers: {
+            ...authHeaders,
+            [CLOUD_ADMIN_SECRET_HEADER]: TEST_CLOUD_ADMIN_SECRET,
+          },
+          body: JSON.stringify({ plan: "pro" }),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await service.fetch("/v1/cloud/environments", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ environmentId: env.id, name: "cloud-locked" }),
+        })
+      ).status,
+      201,
+    );
     const planRes = await service.fetch("/v1/cloud/plan", {
       method: "PUT",
       headers: {
         ...authHeaders,
         [CLOUD_ADMIN_SECRET_HEADER]: TEST_CLOUD_ADMIN_SECRET,
       },
-      body: JSON.stringify({ plan: "free", monthlyLimitSeconds: 0 }),
+      body: JSON.stringify({ plan: "free", dailyLimitSeconds: 0 }),
     });
     assert.equal(planRes.status, 200);
-    await service.fetch("/v1/cloud/environments", {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ environmentId: env.id, name: "cloud-locked" }),
-    });
 
     const keys = await generateIngressKeyPair();
     const routeId = randomUUID();

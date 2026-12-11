@@ -173,19 +173,34 @@ export function countMemoryNotes(markdown: string): number {
   return count;
 }
 
-/** Build the Bot's opening greeting in its single continuous conversation (Decision 0052). */
-export function buildOpeningAssistantMessage(options: {
-  readonly name: string;
-  readonly preset: BotPresetId;
-  readonly responsibility: string;
-}): string {
-  const presetDef = getBotPreset(options.preset);
-  const summary = options.responsibility.trim()
-    ? options.responsibility.trim()
-    : presetDef.openingSummary;
-  return [
-    `I am ${options.name}. ${summary}`,
-    "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.",
-    "Tell me what to work on, or share rules you want me to remember in MEMORY.md.",
-  ].join("\n\n");
+/** Default Bot name pre-filled in the single-screen New Bot creation flow (DeskBotNew). */
+export const DEFAULT_NEW_BOT_NAME = "Nova";
+
+/** Default Bot halftone avatar pre-filled in the single-screen New Bot creation flow (DeskBotNew). */
+export const DEFAULT_NEW_BOT_AVATAR: BotAvatar = { seed: 5, tone: 5 };
+
+/** Fixed starter prompts shown in a newly created Bot's first message (DeskBotNew board). */
+export const BOT_CONVERSATION_STARTERS: readonly string[] = [
+  "Take issues assigned to me and open PRs with evidence",
+  "Watch Sentry and fix new errors on a branch",
+  "Review PRs against their checklist",
+] as const;
+
+/** Default three-guardrails summary displayed beneath first-message starters (DeskBotNew board). */
+export const DEFAULT_GUARDRAILS_SUMMARY =
+  "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.";
+
+/** Format the created separator copy for a newly created Bot (DeskBotNew board). */
+export function formatBotCreatedNotice(
+  runtime: "local" | "cloud",
+  computerName?: string | null,
+): string {
+  const runtimeLabel =
+    runtime === "cloud" ? "the cloud computer" : computerName?.trim() || "this computer";
+  return `Just created · running on ${runtimeLabel}`;
+}
+
+/** Build the Bot's opening greeting in its single continuous conversation (DeskBotNew board, Decision 0052). */
+export function buildOpeningAssistantMessage(name: string): string {
+  return `I am ${name}. What should I take on? Pick a starter, or just tell me in your own words.`;
 }

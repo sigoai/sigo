@@ -17,12 +17,22 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { streamBots, type BotApiTransport } from "./client.ts";
 import {
+  BOT_CONVERSATION_STARTERS,
   BOT_PRESETS,
+  DEFAULT_GUARDRAILS_SUMMARY,
+  DEFAULT_NEW_BOT_AVATAR,
+  DEFAULT_NEW_BOT_NAME,
+  MAX_BOT_DOCUMENT_CHARS,
   botHalftonePath,
+  buildNewBotCreateRequest,
+  buildOpeningAssistantMessage,
+  formatBotCreatedNotice,
   formatWorkedDuration,
+  isBotFirstMessageState,
   isBotUnread,
   nextBotAvatar,
   partitionSidebarBots,
+  type BotConversationItem,
   type BotStreamEvent,
 } from "./contract.ts";
 import {
@@ -282,7 +292,14 @@ describe("@sigo/bots server vertical slice", () => {
       expect(created.bot.memoryNoteCount).toBe(1);
       expect(created.items).toHaveLength(2);
       expect(created.items[0]?.kind).toBe("system_notice");
+      expect(created.items[0]?.kind === "system_notice" && created.items[0].text).toBe(
+        "Just created · running on MacBook Pro",
+      );
       expect(created.items[1]?.kind).toBe("assistant_message");
+      expect(created.items[1]?.kind === "assistant_message" && created.items[1].text).toBe(
+        "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+      );
+      expect(isBotFirstMessageState({ items: created.items })).toBe(true);
 
       const soulOnDisk = readFileSync(files.documentPath(created.bot.id, "soul"), "utf8");
       const memoryOnDisk = readFileSync(files.documentPath(created.bot.id, "memory"), "utf8");
@@ -594,6 +611,159 @@ describe("@sigo/bots server vertical slice", () => {
       const detail = service.getBot(created.bot.id);
       expect(detail?.items.filter((i) => i.kind === "assistant_message")).toHaveLength(1);
       expect(detail?.activeTurn).toBeNull();
+    } finally {
+      await service.close();
+      sqlite.close();
+    }
+  });
+
+  test("first-message contract: canonical starters, guardrails summary, created notice, and state detection", async () => {
+    expect(BOT_CONVERSATION_STARTERS).toEqual([
+      "Take issues assigned to me and open PRs with evidence",
+      "Watch Sentry and fix new errors on a branch",
+      "Review PRs against their checklist",
+    ]);
+    expect(DEFAULT_GUARDRAILS_SUMMARY).toBe(
+      "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.",
+    );
+    expect(formatBotCreatedNotice("local", "MacBook Pro")).toBe(
+      "Just created · running on MacBook Pro",
+    );
+    expect(formatBotCreatedNotice("local", "   ")).toBe("Just created · running on this computer");
+    expect(formatBotCreatedNotice("cloud", "MacBook Pro")).toBe(
+      "Just created · running on the cloud computer",
+    );
+    expect(buildOpeningAssistantMessage("Nova")).toBe(
+      "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+    );
+    expect(MAX_BOT_DOCUMENT_CHARS).toBe(256_000);
+    expect(DEFAULT_NEW_BOT_NAME).toBe("Nova");
+    expect(DEFAULT_NEW_BOT_AVATAR).toEqual({ seed: 5, tone: 5 });
+    const builtDefault = buildNewBotCreateRequest({
+      name: "  Nova  ",
+      avatar: DEFAULT_NEW_BOT_AVATAR,
+      runtime: "local",
+    });
+    expect(builtDefault).toEqual({
+      name: "Nova",
+      preset: "blank",
+      avatar: { seed: 5, tone: 5 },
+      responsibility: "",
+      runtime: "local",
+      agentDriver: "claude-code",
+    });
+    expect("imports" in builtDefault).toBe(false);
+    expect(
+      buildNewBotCreateRequest({
+        name: "Shipper",
+        avatar: { seed: 2, tone: 3 },
+        runtime: "cloud",
+        agentDriver: "codex",
+      }),
+    ).toEqual({
+      name: "Shipper",
+      preset: "blank",
+      avatar: { seed: 2, tone: 3 },
+      responsibility: "",
+      runtime: "cloud",
+      agentDriver: "codex",
+    });
+
+    const baseItems: BotConversationItem[] = [
+      {
+        kind: "system_notice",
+        id: "n1",
+        botId: "bot_1",
+        seq: 1,
+        code: "created",
+        text: "Just created · running on MacBook Pro",
+        createdAt: 1000,
+      },
+      {
+        kind: "assistant_message",
+        id: "a1",
+        botId: "bot_1",
+        seq: 2,
+        turnId: "t1",
+        text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+        createdAt: 1000,
+      },
+    ];
+    expect(isBotFirstMessageState({ items: baseItems })).toBe(true);
+    expect(
+      isBotFirstMessageState({
+        items: [
+          ...baseItems,
+          {
+            kind: "decision_card",
+            id: "d1",
+            botId: "bot_1",
+            seq: 3,
+            cardId: "card_connect",
+            createdAt: 1001,
+          },
+        ],
+      }),
+    ).toBe(true);
+    expect(isBotFirstMessageState({ items: baseItems, hasEarlierMessages: true })).toBe(false);
+    expect(
+      isBotFirstMessageState({
+        items: baseItems,
+        activeTurn: {
+          turnId: "t2",
+          status: "streaming",
+          partialText: "",
+          startedAt: 2000,
+          updatedAt: 2000,
+        },
+      }),
+    ).toBe(false);
+    const firstStarter = BOT_CONVERSATION_STARTERS[0];
+    expect(firstStarter).toBe("Take issues assigned to me and open PRs with evidence");
+    expect(
+      isBotFirstMessageState({
+        items: [
+          ...baseItems,
+          {
+            kind: "user_message",
+            id: "u1",
+            botId: "bot_1",
+            seq: 3,
+            turnId: "t2",
+            text: firstStarter ?? "",
+            steered: false,
+            createdAt: 2000,
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect(isBotFirstMessageState({ items: baseItems.slice(1) })).toBe(false);
+
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots-cloud.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const store = createBotStore(sqlite);
+    const files = createBotFileStore(join(dir, "bots-cloud"));
+    const stub = createStubBrainEngine();
+    const service = createBotService({
+      environmentId: "env-cloud-1",
+      environmentName: "cloud-1",
+      store,
+      files,
+      engine: stub.engine,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    });
+    try {
+      const cloudBot = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 5, tone: 5 },
+        runtime: "cloud",
+      });
+      expect(cloudBot.items[0]?.kind === "system_notice" && cloudBot.items[0].text).toBe(
+        "Just created · running on the cloud computer",
+      );
+      expect(isBotFirstMessageState({ items: cloudBot.items })).toBe(true);
     } finally {
       await service.close();
       sqlite.close();

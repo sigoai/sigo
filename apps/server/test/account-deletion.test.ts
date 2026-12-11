@@ -69,14 +69,14 @@ async function seedCleanupResources(
     db
       .prepare("INSERT INTO cloud_environments VALUES (?, ?, 'cloud', 'hibernated', ?, 1, 1)")
       .bind(environmentId, accountId, backup),
-    db.prepare("INSERT INTO cloud_account_plans VALUES (?, 'free', 0, null, 1)").bind(accountId),
+    db.prepare("INSERT INTO cloud_account_plans VALUES (?, 'free', 0, 1)").bind(accountId),
     db
       .prepare(
-        "INSERT INTO cloud_runtime_buckets VALUES (?, ?, '2026-12', 'free', 60, 1, null, null, 1)",
+        "INSERT INTO cloud_runtime_buckets VALUES (?, ?, '2026-12-11', 'free', 60, 1, null, null, 1)",
       )
       .bind(environmentId, accountId),
     db
-      .prepare("INSERT INTO cloud_runtime_ledger VALUES (?, ?, ?, '2026-12', 1, 1)")
+      .prepare("INSERT INTO cloud_runtime_ledger VALUES (?, ?, ?, '2026-12-11', 1, 1)")
       .bind(environmentId, accountId, environmentId),
     db
       .prepare("INSERT INTO bot_presence_snapshots VALUES (?, ?, 1, null, 'test', 1)")

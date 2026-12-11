@@ -60,7 +60,6 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       await expect(modelLine).toContainText("No model ready");
       await expect(modelLine.getByRole("button", { name: "Choose…" })).toBeVisible();
       await newBotShot(page, "noModel");
-      await dialog.locator('[data-preset="blank"]').click();
       await dialog.getByLabel("Name").fill("Nova");
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
@@ -90,7 +89,6 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       await expect(modelLine).toContainText("Codex");
       await expect(modelLine).toContainText("Coding plan · Ready · picked automatically");
       await newBotShot(page, "autoPicked");
-      await dialog.locator('[data-preset="blank"]').click();
       await dialog.getByLabel("Name").fill("Iris");
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();

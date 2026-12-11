@@ -9,7 +9,11 @@ import {
   botReadArchivePagePath,
   botReadSnapshotAad,
   buildOAuthCallbackRedirect,
+  CLOUD_PLAN_TIERS,
+  cloudPlanTierSchema,
+  cloudUsageSummarySchema,
   decryptE2eJson,
+  DEFAULT_PLAN_LIMITS_SECONDS,
   encryptE2eJson,
   generateIngressKeyPair,
   generateSnapshotKey,
@@ -25,6 +29,7 @@ import {
   readWebhookRoutePath,
   sealWebhookPayload,
   sha256Hex,
+  updateCloudPlanRequestSchema,
 } from "./contract.ts";
 
 describe("X25519 sealed-box webhook encryption", () => {
@@ -290,5 +295,62 @@ describe("E2E snapshot and migration bundle encryption", () => {
     const migrationId = "66666666-6666-4666-8666-666666666666";
     assert.equal(readMigrationStagePath(migrationStagePath(migrationId)), migrationId);
     assert.equal(readMigrationStagePath("/v1/cloud/migrations/not-a-uuid"), undefined);
+  });
+});
+
+describe("daily cloud plan and usage contract (ADR-0046)", () => {
+  test("defines free, pro, and max tiers with 0h, 1h, and 4h daily limits and rejects trial", () => {
+    assert.deepEqual(CLOUD_PLAN_TIERS, ["free", "pro", "max"]);
+    assert.deepEqual(DEFAULT_PLAN_LIMITS_SECONDS, {
+      free: 0,
+      pro: 3600,
+      max: 14_400,
+    });
+    assert.equal(cloudPlanTierSchema.safeParse("free").success, true);
+    assert.equal(cloudPlanTierSchema.safeParse("pro").success, true);
+    assert.equal(cloudPlanTierSchema.safeParse("max").success, true);
+    assert.equal(cloudPlanTierSchema.safeParse("trial").success, false);
+  });
+
+  test("validates daily plan update requests and daily usage summaries without trial or month fields", () => {
+    assert.deepEqual(updateCloudPlanRequestSchema.parse({ plan: "max", dailyLimitSeconds: 7200 }), {
+      plan: "max",
+      dailyLimitSeconds: 7200,
+    });
+    assert.equal(updateCloudPlanRequestSchema.safeParse({ plan: "trial" }).success, false);
+
+    const parsed = cloudUsageSummarySchema.parse({
+      accountId: "acc_1",
+      day: "2026-12-11",
+      plan: "pro",
+      limitSeconds: 3600,
+      usedSeconds: 1800,
+      remainingSeconds: 1800,
+      usageRatio: 0.5,
+      warning80: false,
+      exhausted: false,
+      resetsAt: "2026-12-12T00:00:00.000Z",
+      environments: [],
+    });
+    assert.equal(parsed.day, "2026-12-11");
+    assert.equal("trialEnded" in parsed, false);
+    assert.equal("month" in parsed, false);
+
+    assert.equal(
+      cloudUsageSummarySchema.safeParse({
+        accountId: "acc_1",
+        day: "2026-12",
+        plan: "pro",
+        limitSeconds: 3600,
+        usedSeconds: 0,
+        remainingSeconds: 3600,
+        usageRatio: 0,
+        warning80: false,
+        exhausted: false,
+        resetsAt: "2026-12-12T00:00:00.000Z",
+        environments: [],
+      }).success,
+      false,
+    );
   });
 });

@@ -2,7 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
+import { z } from "zod";
 
+import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -52,7 +54,7 @@ test.describe("Bots (SIGO-370)", () => {
   test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
   test.setTimeout(90_000);
 
-  test("Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete", async ({
+  test("Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete", async ({
     browser,
   }) => {
     const root = mkdtempSync("/tmp/sigo-bots-e2e-");
@@ -62,7 +64,7 @@ test.describe("Bots (SIGO-370)", () => {
 
     const contextA = await browser.newContext({
       viewport: { width: 1440, height: 900 },
-      ...(captureDir && { deviceScaleFactor: 2 }),
+      ...((captureDir || process.env.SIGO_DESIGN_SHOTS) && { deviceScaleFactor: 2 }),
     });
     const contextB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const pageA = await contextA.newPage();
@@ -91,67 +93,74 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(emptyNewBot).toContainText("New Bot");
       await capturePair(pageA, "DeskShell__bots-empty");
 
-      // 2. Open DeskBotNew via command palette -> New Bot, verify dialog opens, then close and reopen via sidebar `+`.
+      // 2. Open DeskBotNew via command palette -> New Bot, verify simplified dialog & dismissal (Close + Esc), then reopen via sidebar `+`.
       let palette = await openPalette(pageA);
       await palette.getByRole("option", { name: /New Bot/ }).click();
       const dialog = pageA.locator('[data-slot="new-bot-dialog"]');
       await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+
+      // Legacy template chips, responsibility input, agent selector, import input, and Cancel must not exist.
+      await expect(dialog.getByRole("radiogroup", { name: "Templates" })).toHaveCount(0);
+      await expect(dialog.locator('[data-slot="bot-preset-chip"]')).toHaveCount(0);
+      await expect(dialog.getByLabel(/What it does/i)).toHaveCount(0);
+      await expect(dialog.locator('[data-slot="bot-agent-selector"]')).toHaveCount(0);
+      await expect(dialog.locator('[data-slot="bot-import-input"]')).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+
+      // Legacy terminology must not appear anywhere in the dialog.
+      await expect(dialog).not.toContainText(
+        /Cloud environment|Free trial|this month|free forever/i,
+      );
+
+      // Dismiss with header Close button, reopen via sidebar `+`, dismiss with Escape, reopen once more.
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await expect(dialog).toBeHidden();
+
+      await sidebarA.locator('[data-slot="bots-add-button"]').click();
+      await expect(dialog).toBeVisible();
+      await pageA.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
 
       await sidebarA.locator('[data-slot="bots-add-button"]').click();
       await expect(dialog).toBeVisible();
       await capturePair(pageA, "DeskBotNew__dialog");
 
-      // Verify all 4 preset chips exist and switch presets.
-      const presetChips = dialog.locator('[data-slot="bot-preset-chip"]');
-      await expect(presetChips).toHaveCount(4);
-      await expect(dialog.locator('[data-preset="issue-to-pr"]')).toHaveAttribute(
+      // Verify Runs on radiogroup accessibility and default Name + Create disabled when Name is empty.
+      const runsOn = dialog.getByRole("radiogroup", { name: "Runs on" });
+      await expect(runsOn).toBeVisible();
+      await expect(runsOn.getByRole("radio", { name: /Local/ })).toHaveAttribute(
         "aria-checked",
         "true",
       );
-      await dialog.locator('[data-preset="sentry-hotfix"]').click();
-      await expect(dialog.getByLabel("Name")).toHaveValue("Sentry on-call");
-      await dialog.locator('[data-preset="pr-acceptance"]').click();
-      await expect(dialog.getByLabel("Name")).toHaveValue("PR acceptance");
-      await dialog.locator('[data-preset="blank"]').click();
-      await expect(dialog.getByLabel("Name")).toHaveValue("");
-      await dialog.locator('[data-preset="issue-to-pr"]').click();
-      await expect(dialog.getByLabel("Name")).toHaveValue("Nova");
+      await expect(runsOn.getByRole("radio", { name: /Cloud computer/ })).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+      await expect(runsOn.getByRole("radio", { name: /Cloud computer/ })).toBeDisabled();
+      await expect(dialog).toContainText("Not on Free");
+      await expect(dialog.locator('[data-slot="new-bot-upgrade-link"]')).toHaveText(
+        "Upgrade to Pro",
+      );
+
+      const nameInput = dialog.getByLabel("Name");
+      await expect(nameInput).toHaveValue("Nova");
+      await expect(nameInput).toBeFocused();
+      await nameInput.fill("   ");
+      await expect(dialog.getByRole("button", { name: /^Create/ })).toBeDisabled();
 
       // Cycle halftone avatar and verify SVG path/tone updates without emoji.
       const avatarEl = dialog.locator('[data-slot="bot-avatar"]');
       const initialTone = await avatarEl.getAttribute("data-tone");
       const initialPath = await avatarEl.locator("path").getAttribute("d");
-      await dialog.locator('[data-slot="change-avatar-button"]').click();
+      await dialog.getByRole("button", { name: "Change avatar" }).click();
       const nextTone = await avatarEl.getAttribute("data-tone");
       const nextPath = await avatarEl.locator("path").getAttribute("d");
       expect(nextTone).not.toBe(initialTone);
       expect(nextPath).not.toBe(initialPath);
 
-      // Import SOUL.md, MEMORY.md, and AGENTS.md from local fixture files.
-      const importDir = join(root, "imports");
-      mkdirSync(importDir, { recursive: true });
-      const soulFile = join(importDir, "SOUL.md");
-      const memoryFile = join(importDir, "MEMORY.md");
-      const agentsFile = join(importDir, "AGENTS.md");
-      writeFileSync(
-        soulFile,
-        "# Imported Soul\nPrefer small, well-tested pull requests.\n",
-        "utf8",
-      );
-      writeFileSync(memoryFile, "# Memory\n- Baseline imported note.\n", "utf8");
-      writeFileSync(agentsFile, "Run pnpm check before opening a PR.\n", "utf8");
-
-      await dialog
-        .locator('[data-slot="bot-import-input"]')
-        .setInputFiles([soulFile, memoryFile, agentsFile]);
-      await expect(dialog.locator('[data-slot="bot-imported-files"]')).toContainText("SOUL.md");
-      await expect(dialog.locator('[data-slot="bot-imported-files"]')).toContainText("MEMORY.md");
-      await expect(dialog.locator('[data-slot="bot-imported-files"]')).toContainText("AGENTS.md");
-
       // Customize name and submit -> lands directly in the Bot's single continuous conversation.
-      await dialog.getByLabel("Name").fill("PR Shipper");
+      await nameInput.fill("PR Shipper");
+      await expect(dialog.getByRole("button", { name: /^Create/ })).toBeEnabled();
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
       await expect(pageA).toHaveURL(/\/computers\/[^/]+\/bots\/bot_[a-f0-9]+$/);
@@ -162,12 +171,7 @@ test.describe("Bots (SIGO-370)", () => {
       const botDir = join(root, "state", "bots", botId);
       expect(existsSync(join(botDir, "SOUL.md"))).toBe(true);
       expect(existsSync(join(botDir, "MEMORY.md"))).toBe(true);
-      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain(
-        "Prefer small, well-tested pull requests.",
-      );
-      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain(
-        "Run pnpm check before opening a PR.",
-      );
+      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain("# PR Shipper");
 
       // Sidebar now shows single-line Bot row with halftone avatar, name, tooltip preview, and zero unread dots.
       const botRowA = sidebarA.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
@@ -177,7 +181,74 @@ test.describe("Bots (SIGO-370)", () => {
       expect(tooltipPreview && tooltipPreview.length > 0).toBe(true);
       expect(await botRowA.locator('[data-slot="bot-avatar"]').count()).toBe(1);
 
-      // 3. Send a regular message and verify live reply + persistence across reload.
+      // 2b. Newly created Bot conversation shows DeskBotNew firstMessage state:
+      // "New" separator, opening greeting, 3 starters, and default guardrails row with "View".
+      const createdSeparator = pageA.getByRole("separator", { name: "New" });
+      await expect(createdSeparator).toBeVisible();
+      await expect(createdSeparator).toContainText(/^Just created · running on .+/);
+      await expect(pageA.locator('[data-slot="bot-assistant-message"]').first()).toContainText(
+        "I am PR Shipper. What should I take on? Pick a starter, or just tell me in your own words.",
+      );
+      const startersGroup = pageA.getByRole("group", { name: "Starters" });
+      await expect(startersGroup).toBeVisible();
+      await expect(startersGroup.getByRole("button")).toHaveCount(3);
+      const firstStarterText = "Take issues assigned to me and open PRs with evidence";
+      await expect(startersGroup.getByRole("button", { name: firstStarterText })).toBeVisible();
+      await expect(
+        startersGroup.getByRole("button", {
+          name: "Watch Sentry and fix new errors on a branch",
+        }),
+      ).toBeVisible();
+      await expect(
+        startersGroup.getByRole("button", { name: "Review PRs against their checklist" }),
+      ).toBeVisible();
+      const guardrailsLine = pageA.locator('[data-slot="bot-first-message-guardrails"]');
+      await expect(guardrailsLine).toContainText(
+        "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.",
+      );
+
+      await setTheme(pageA, "dark");
+      await recordDesignShot(pageA, {
+        board: "DeskBotNew",
+        state: { platform: "desktop", step: "firstMessage", env: "local" },
+        theme: "dark",
+      });
+      await setTheme(pageA, "light");
+      await recordDesignShot(pageA, {
+        board: "DeskBotNew",
+        state: { platform: "desktop", step: "firstMessage", env: "local" },
+        theme: "light",
+      });
+      await setTheme(pageA, "dark");
+      await capturePair(pageA, "DeskBotNew__firstMessage");
+
+      // Clicking "View" on the guardrails line opens Bot Home directly in Settings showing Guardrails.
+      await guardrailsLine.getByRole("button", { name: "View" }).click();
+      const initialHomePanel = pageA.locator('[data-slot="bot-home-panel"]');
+      await expect(initialHomePanel).toBeVisible();
+      await expect(initialHomePanel.getByRole("region", { name: "Guardrails" })).toBeVisible();
+      await initialHomePanel.getByRole("button", { name: "Collapse home" }).click();
+      await expect(initialHomePanel).toBeHidden();
+
+      // Clicking a starter sends it as the first user message and hides starters permanently (including after reload).
+      await startersGroup.getByRole("button", { name: firstStarterText }).click();
+      await expect(pageA.locator('[data-slot="bot-user-message"]').first()).toContainText(
+        firstStarterText,
+      );
+      await expect(startersGroup).toHaveCount(0);
+      await expect(pageA.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
+        `PR Shipper received: "${firstStarterText}"`,
+        { timeout: 15_000 },
+      );
+
+      await pageA.reload({ waitUntil: "domcontentloaded" });
+      await expect(pageA.locator('[data-slot="bot-user-message"]').first()).toContainText(
+        firstStarterText,
+        { timeout: 15_000 },
+      );
+      await expect(pageA.getByRole("group", { name: "Starters" })).toHaveCount(0);
+
+      // 3. Send a regular follow-up message and verify live reply + persistence.
       const composer = pageA.getByLabel("Message PR Shipper");
       await composer.fill("Check the latest PR status.");
       await composer.press("Enter");
@@ -185,7 +256,7 @@ test.describe("Bots (SIGO-370)", () => {
         "Check the latest PR status.",
       );
       await expect(pageA.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
-        'Imported Soul received: "Check the latest PR status."',
+        'PR Shipper received: "Check the latest PR status."',
         { timeout: 15_000 },
       );
 
@@ -324,6 +395,125 @@ test.describe("Bots (SIGO-370)", () => {
     } finally {
       await contextA.close();
       await contextB.close();
+      await localEnv?.dispose();
+      try {
+        core.stop();
+      } catch {
+        // Core may already have exited during cleanup.
+      }
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+test.describe("Bot Materials import (SIGO-644)", () => {
+  test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
+  test.setTimeout(90_000);
+
+  test("imports SOUL.md and MEMORY.md in Bot Materials and rejects AGENTS.md", async ({ page }) => {
+    const root = mkdtempSync("/tmp/sigo-bot-materials-import-");
+    const socket = join(root, "core.sock");
+    const core = isolatedCore(root, socket);
+    let localEnv: LocalEnvironment | undefined;
+
+    try {
+      const terminals = core.start();
+      await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
+
+      localEnv = await startLocalEnvironment({ root, coreSocket: socket });
+      await localEnv.signIn(page);
+      await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
+
+      const owner = await localEnv.owner();
+      const createRes = await owner("/api/bots/create", {
+        name: "Materials Bot",
+        preset: "blank",
+        avatar: { seed: 3, tone: 2 },
+      });
+      expect(createRes.status).toBe(200);
+      const { bot } = z.object({ bot: z.object({ id: z.string() }) }).parse(await createRes.json());
+      const botDir = join(root, "state", "bots", bot.id);
+
+      const sidebar = sidebarOf(page);
+      const botRow = sidebar.locator(`[data-slot="bot-row"][data-bot-id="${bot.id}"]`);
+      await expect(botRow).toBeVisible({ timeout: 20_000 });
+      await botRow.click();
+
+      // Open Bot home panel (Materials tab is selected by default when there are no tasks).
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      const homePanel = page.locator('[data-slot="bot-home-panel"]');
+      await expect(homePanel).toBeVisible();
+      await expect(homePanel.getByRole("tab", { name: "Materials" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+
+      // Prepare local markdown files for import.
+      const importDir = join(root, "imports");
+      mkdirSync(importDir, { recursive: true });
+      const soulFile = join(importDir, "soul.md");
+      const memoryFile = join(importDir, "MEMORY.md");
+      const agentsFile = join(importDir, "AGENTS.md");
+      const soulContent = "# Imported Soul\nAlways keep pull requests focused and tested.\n";
+      const memoryContent = "# Imported Memory\n- Prefer pnpm over npm.\n";
+      writeFileSync(soulFile, soulContent, "utf8");
+      writeFileSync(memoryFile, memoryContent, "utf8");
+      writeFileSync(agentsFile, "# Repo Agents\nDo not import into Bot Materials.\n", "utf8");
+
+      // Import SOUL.md (lowercase) and MEMORY.md together via Materials.
+      await expect(homePanel.locator('[data-slot="bot-materials-import-button"]')).toBeVisible();
+      await homePanel
+        .locator('[data-slot="bot-materials-import-input"]')
+        .setInputFiles([soulFile, memoryFile]);
+
+      await expect(page.getByText("Imported 2 files")).toBeVisible({ timeout: 10_000 });
+
+      // Both files are persisted on disk through the existing save path.
+      await expect
+        .poll(() => readFileSync(join(botDir, "SOUL.md"), "utf8"))
+        .toContain("Always keep pull requests focused and tested.");
+      await expect
+        .poll(() => readFileSync(join(botDir, "MEMORY.md"), "utf8"))
+        .toContain("Prefer pnpm over npm.");
+
+      // Imported content is immediately visible and editable in Materials.
+      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]').click();
+      const editor = homePanel.locator('[data-slot="bot-document-editor"]');
+      await expect(editor).toHaveValue(soulContent);
+      const editedSoul = `${soulContent}- Verified editable after import.\n`;
+      await editor.fill(editedSoul);
+      await homePanel.getByRole("button", { name: "Save" }).click();
+      await expect(
+        homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]'),
+      ).toBeVisible();
+      await expect
+        .poll(() => readFileSync(join(botDir, "SOUL.md"), "utf8"))
+        .toContain("Verified editable after import.");
+
+      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="memory"]').click();
+      await expect(homePanel.locator('[data-slot="bot-document-editor"]')).toHaveValue(
+        memoryContent,
+      );
+      await homePanel.getByRole("button", { name: "Back to Materials" }).click();
+
+      // Importing AGENTS.md is rejected with a user-visible toast and leaves disk files untouched.
+      await homePanel.locator('[data-slot="bot-materials-import-input"]').setInputFiles(agentsFile);
+      await expect(
+        page.getByText("Rejected AGENTS.md. Only SOUL.md and MEMORY.md can be imported."),
+      ).toBeVisible({ timeout: 10_000 });
+      expect(existsSync(join(botDir, "AGENTS.md"))).toBe(false);
+      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toBe(editedSoul);
+      expect(readFileSync(join(botDir, "MEMORY.md"), "utf8")).toBe(memoryContent);
+
+      // Reload confirms imported Materials persist cleanly.
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await expect(homePanel).toBeVisible();
+      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="memory"]').click();
+      await expect(homePanel.locator('[data-slot="bot-document-editor"]')).toHaveValue(
+        memoryContent,
+      );
+    } finally {
       await localEnv?.dispose();
       try {
         core.stop();

@@ -3,8 +3,11 @@
 // top Bot name capsule opening the two-detent BotHomeSheet (phone) or collapsible right column (iPad),
 // "Open terminal" handoff, in-app authenticated Live Preview WebView, and hold-to-dictate voice input (draft only).
 import {
+  BOT_CONVERSATION_STARTERS,
+  DEFAULT_GUARDRAILS_SUMMARY,
   formatBotRelativeTime,
   formatWorkedDuration,
+  isBotFirstMessageState,
   type BotActivityEntry,
   type BotConversationItem,
   type BotDecisionCardView,
@@ -210,8 +213,7 @@ export function BotChatScreen({
   environmentName,
   online = true,
   quotaExhausted: quotaExhaustedProp = false,
-  trialEnded = false,
-  resetDateLabel,
+  resetTimeLabel,
   botId,
   active,
   tablet = false,
@@ -230,8 +232,7 @@ export function BotChatScreen({
   readonly environmentName: string;
   readonly online?: boolean | undefined;
   readonly quotaExhausted?: boolean | undefined;
-  readonly trialEnded?: boolean | undefined;
-  readonly resetDateLabel?: string | undefined;
+  readonly resetTimeLabel?: string | undefined;
   readonly botId: string;
   readonly active: boolean;
   /** iPad split layout: renders a collapsible right-hand Bot home column instead of a bottom sheet. */
@@ -249,9 +250,8 @@ export function BotChatScreen({
 }) {
   const colors = useThemeColors();
   const homeSheet = useSheet();
-  // `Open model settings` remounts Bot home straight into Bot settings.
-  const [homeInSettings, setHomeInSettings] = useState(false);
   const [tabletHomeOpen, setTabletHomeOpen] = useState(false);
+  const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
   const [draft, setDraft] = useBotDraft({
     serviceOrigin: service.origin,
     environmentId,
@@ -394,19 +394,19 @@ export function BotChatScreen({
     void voice.release();
   }
 
-  function toggleHome() {
-    setHomeInSettings(false);
+  function openBotSettings() {
+    setHomeSettingsOpen(true);
     if (tablet) {
-      setTabletHomeOpen((open) => !open);
+      setTabletHomeOpen(true);
     } else {
       void homeSheet.present();
     }
   }
 
-  function openModelSettings() {
-    setHomeInSettings(true);
+  function toggleHome() {
+    setHomeSettingsOpen(false);
     if (tablet) {
-      setTabletHomeOpen(true);
+      setTabletHomeOpen((open) => !open);
     } else {
       void homeSheet.present();
     }
@@ -479,6 +479,27 @@ export function BotChatScreen({
   const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
   const canSend =
     !readOnly && !isQuotaExhausted && !modelNotReady && !conv.sending && draft.trim().length > 0;
+  const startersDisabled = readOnly || isQuotaExhausted || modelNotReady || conv.sending;
+  const isFirstMessage = isBotFirstMessageState({
+    items: state.items,
+    activeTurn: state.activeTurn,
+    hasEarlierMessages: conv.hasEarlierMessages,
+  });
+
+  async function handleSelectStarter(starter: string) {
+    if (startersDisabled) return;
+    setNotice(null);
+    voice.clearTranscribedHint();
+    try {
+      await conv.sendMessage(starter);
+    } catch (error: unknown) {
+      if (error instanceof EnvironmentError && error.status === BOT_MODEL_NOT_READY_STATUS) {
+        setDraft(starter);
+        return;
+      }
+      setNotice("Could not send message. Please check your connection and try again.");
+    }
+  }
 
   return (
     <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
@@ -620,7 +641,7 @@ export function BotChatScreen({
                     }}
                     onReply={(text) => void conv.replyCard(card.id, text)}
                     {...(bot && { botName: bot.name })}
-                    onOpenModelSettings={openModelSettings}
+                    onOpenModelSettings={openBotSettings}
                     {...(terminalRef && {
                       onOpenTerminal: () => onOpenTerminal(terminalRef, card.payload.title),
                     })}
@@ -649,11 +670,62 @@ export function BotChatScreen({
               );
             }
             return (
-              <Text key={item.id} className="text-center text-caption text-fg-subtle">
-                {item.text}
-              </Text>
+              <View
+                key={item.id}
+                accessibilityLabel={item.code === "created" ? "New" : "Notice"}
+                className="flex-row items-center gap-2.5"
+              >
+                <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
+                <Text className="text-center text-caption text-fg-subtle">{item.text}</Text>
+                <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
+              </View>
             );
           })}
+
+          {isFirstMessage && (
+            <>
+              <View
+                testID="bot-first-message-starters"
+                accessibilityLabel="Starters"
+                className="items-start gap-2"
+              >
+                {BOT_CONVERSATION_STARTERS.map((starter, index) => (
+                  <Pressable
+                    key={starter}
+                    testID={`bot-starter-${index}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: startersDisabled }}
+                    disabled={startersDisabled}
+                    onPress={() => void handleSelectStarter(starter)}
+                    style={[
+                      styles.starterPill,
+                      {
+                        backgroundColor: colors.fillRegular,
+                        opacity: startersDisabled ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    <Text className="text-body text-fg">{starter}</Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <View testID="bot-first-message-guardrails" className="flex-row items-center gap-1.5">
+                <Icon accessible={false} name="shield-outline" size={13} color={colors.fgMuted} />
+                <Text className="flex-1 text-label text-fg-muted">
+                  {DEFAULT_GUARDRAILS_SUMMARY}
+                </Text>
+                <Pressable
+                  testID="bot-guardrails-view-button"
+                  accessibilityRole="button"
+                  onPress={openBotSettings}
+                  hitSlop={8}
+                >
+                  <Text className="text-label font-medium text-accent">View</Text>
+                </Pressable>
+              </View>
+            </>
+          )}
 
           {state.activeTurn !== null && (
             <View testID="bot-chat-streaming" className="gap-1">
@@ -673,14 +745,10 @@ export function BotChatScreen({
             >
               <View className="gap-1">
                 <Text className="text-body font-semibold text-fg">
-                  {trialEnded
-                    ? `Free trial has ended; ${bot?.name ?? "Bot"} paused`
-                    : `Monthly cloud time used up; ${bot?.name ?? "Bot"} paused`}
+                  {`Today's cloud computer time is used up; ${bot?.name ?? "Bot"} paused`}
                 </Text>
                 <Text className="text-label text-fg-muted">
-                  {trialEnded
-                    ? "New events are queued until you upgrade. History, tasks, delivery evidence and terminals stay viewable."
-                    : `New events are queued${resetDateLabel ? ` and resume on ${resetDateLabel}` : ""}. History, tasks, delivery evidence and terminals stay viewable.`}
+                  {`New events are queued${resetTimeLabel ? ` and resume at ${resetTimeLabel}` : " and resume tomorrow"}. History, tasks, delivery evidence and terminals stay viewable.`}
                 </Text>
               </View>
               <View className="flex-row justify-end gap-2">
@@ -731,7 +799,7 @@ export function BotChatScreen({
                   botName={bot.name}
                   runtime={bot.runtime}
                   readiness={modelReadiness}
-                  onOpenModelSettings={openModelSettings}
+                  onOpenModelSettings={openBotSettings}
                   onSignIn={(codingPlan) => codingPlanSignIn.start(codingPlan)}
                   signingIn={codingPlanSignIn.pending}
                 />
@@ -879,8 +947,6 @@ export function BotChatScreen({
           ]}
         >
           <BotHomeContent
-            key={homeInSettings ? "settings" : "home"}
-            initialSettingsOpen={homeInSettings}
             modelSettings={modelSettings}
             bot={bot}
             tasks={state.tasks}
@@ -893,6 +959,8 @@ export function BotChatScreen({
             onToggleGuardrail={handleToggleGuardrail}
             onTogglePause={handleTogglePause}
             onDeleteBot={handleDeleteBot}
+            settingsOpen={homeSettingsOpen}
+            onSettingsOpenChange={setHomeSettingsOpen}
           />
         </View>
       )}
@@ -900,7 +968,6 @@ export function BotChatScreen({
       {/* Phone two-detent Bot home sheet */}
       {!tablet && bot && (
         <BotHomeSheet
-          initialSettingsOpen={homeInSettings}
           modelSettings={modelSettings}
           controller={homeSheet}
           bot={bot}
@@ -914,6 +981,8 @@ export function BotChatScreen({
           onToggleGuardrail={handleToggleGuardrail}
           onTogglePause={handleTogglePause}
           onDeleteBot={handleDeleteBot}
+          settingsOpen={homeSettingsOpen}
+          onSettingsOpenChange={setHomeSettingsOpen}
         />
       )}
 
@@ -981,5 +1050,16 @@ const styles = StyleSheet.create({
   tabletHomeColumn: {
     width: 320,
     borderLeftWidth: StyleSheet.hairlineWidth,
+  },
+  separatorLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+  },
+  starterPill: {
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
   },
 });

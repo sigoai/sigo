@@ -48,7 +48,7 @@ export interface Computer {
   isCloud?: boolean | undefined;
   /** Managed Cloud environment runtime state (`running`, `hibernated`, `waking`). */
   cloudState?: CloudEnvironmentState | undefined;
-  /** True when monthly cloud quota is 100% exhausted (viewing stays unlocked; continued work paused). */
+  /** True when daily cloud quota is 100% exhausted (viewing stays unlocked; continued work paused). */
   quotaExhausted?: boolean | undefined;
 }
 
