@@ -615,7 +615,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       key={`${service.origin}:${paired?.nonce ?? 0}`}
       service={service}
       split={layout.split}
-      selected={layout.split && topTerminal ? topTerminal.link.reference : undefined}
+      selected={layout.split && terminalVisible ? topTerminal.link.reference : undefined}
       selectedBot={layout.split && topBot ? topBot.ref : undefined}
       viewed={
         terminalVisible &&

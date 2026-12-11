@@ -302,27 +302,30 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
       await expect.poll(readScratchScreen, { timeout: 10_000 }).toContain("SIGO_608_BEFORE_LOSS");
 
       // Freeze and drop Companion -> core connections to trigger DeskStateCoreLost.
+      await page.clock.install();
       proxy.setFreezeControl(true);
       proxy.closeAllConnections();
 
       const lostCard = page.locator('[data-slot="desktop-core-lost"]');
-      await expect(lostCard).toBeVisible({ timeout: 20_000 });
-      await expect(page.locator(".workbench-shell")).toHaveAttribute("data-core", "lost");
+      await expect(page.getByRole("status").filter({ hasText: /^Reconnecting…$/ })).toHaveCount(1, {
+        timeout: 20_000,
+      });
+      await page.clock.fastForward(30_000);
+      await expect(lostCard).toBeVisible();
 
-      // Outer sheet stays opaque over the grid; interior dims, desaturates, and ignores input.
+      // The sheet frame stays opaque while its terminal dims and ignores input.
       await expect(scratchSheet).toBeVisible();
       const scratchContent = scratchSheet.locator(".scratch-sheet-content");
       await expect(scratchSheet).toHaveCSS("opacity", "1");
-      await expect(scratchContent).toHaveCSS("opacity", "0.45");
-      await expect(scratchContent).toHaveCSS("filter", /saturate\(0\)/);
+      await expect(scratchContent).toHaveCSS("opacity", "0.75");
       await expect(scratchContent).toHaveCSS("pointer-events", "none");
       await expect(scratchContent).toHaveAttribute("inert", "");
       const sheetZIndex = await scratchSheet.evaluate((el) => Number(getComputedStyle(el).zIndex));
 
-      // Tab-strip Scratch entry wrapper also dims under data-core="lost".
+      // The tab-strip Scratch entry stays readable while its button is disabled.
       const entryWrap = page.locator('[data-slot="scratch-entry"]');
-      await expect(entryWrap).toHaveCSS("opacity", "0.45");
-      await expect(entryWrap).toHaveCSS("pointer-events", "none");
+      await expect(entryWrap).toHaveCSS("opacity", "1");
+      await expect(entryWrap.getByRole("button")).toBeDisabled();
 
       // Floating core-lost card stacks above Scratch (z-40 > z-35) and is unobstructed.
       const cardZIndex = await lostCard.evaluate((el) => Number(getComputedStyle(el).zIndex));

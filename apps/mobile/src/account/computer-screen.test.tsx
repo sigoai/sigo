@@ -302,13 +302,17 @@ describe("ComputerScreen unified environment projection stream and failure scope
       freshness: "stale",
     });
     await flush();
-    expect(textOf(byTestID(renderer, "computer-banner-local_core"))).toContain("Local core lost");
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "computer-banner-local_core"),
+    ).toHaveLength(0);
     expect(byTestID(renderer, "unplaced-terminal-core-local-t1")).toBeDefined();
 
     // Environment transport lost: switches to transport banner while preserving the directory.
     stream.fail(new Error("relay closed"));
     await flush();
-    expect(textOf(byTestID(renderer, "computer-banner-transport"))).toContain("Connection lost");
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "computer-banner-transport"),
+    ).toHaveLength(0);
     expect(byTestID(renderer, "unplaced-terminal-core-local-t1")).toBeDefined();
     expect(listTerminalsMock).not.toHaveBeenCalled();
 

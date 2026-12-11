@@ -226,11 +226,23 @@ export function WorkbenchArea({
 }
 
 /** A mounted layer in the main area: lays out normally in the background, just clipped, inert to input, and skipped by screen readers. */
-export function WorkbenchLayer({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+export function WorkbenchLayer({
+  hidden,
+  connectionNotice,
+  dimPanes,
+  children,
+}: {
+  hidden: boolean;
+  connectionNotice?: "grace" | "reconnecting" | "warning" | undefined;
+  dimPanes?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div
       className="workbench-layer"
       data-layer-hidden={hidden || undefined}
+      data-connection-notice={connectionNotice}
+      data-dim-panes={dimPanes || undefined}
       inert={hidden}
       aria-hidden={hidden || undefined}
     >

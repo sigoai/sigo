@@ -131,6 +131,11 @@ test("desktop core switch updates workbench and managed Companion and persists a
   await coreB.stop();
   cores.splice(cores.indexOf(coreB), 1);
   await window.reload();
+  await window.clock.install();
+  await expect(window.getByRole("status").filter({ hasText: /^Reconnecting…$/ })).toHaveCount(1, {
+    timeout: 20_000,
+  });
+  await window.clock.fastForward(30_000);
   const lost = window.getByRole("region", { name: "Can't reach local core" });
   await expect(lost.getByRole("alert")).toContainText("core-b.sock is not responding");
   await expect(terminalLink(window, "core-a")).toHaveCount(0);

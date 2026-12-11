@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:6260d8999a0021dc`
+- Source hash: `sha256:df1e8872e5047a01`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -361,6 +361,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button” “{{workEmpty.primary}}”
       - if `{{workEmpty.hasSecondary}}`
         - button type=“button” “{{workEmpty.secondary}}”
+  - if `{{hasNeutralWorkNotice}}`
+    - div role=“status” “{{workNotice.title}}”
   - if `{{hasWorkNotice}}`
     - div role=“alert”
       - svg
@@ -369,9 +371,11 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{workNotice.countdown}}”
       - “{{workNotice.note}}”
       - button type=“button” “{{workNotice.primary}}”
-      - button type=“button” “{{workNotice.secondary}}”
-      - each `{{workNoticeHint}}` as `h` “{{h.t}}”
-      - a “{{workNotice.link}}”
+      - if `{{hasWorkNoticeSecondary}}`
+        - button type=“button” “{{workNotice.secondary}}”
+      - if `{{hasWorkNoticeFooter}}`
+        - each `{{workNoticeHint}}` as `h` “{{h.t}}”
+        - a “{{workNotice.link}}”
   - if `{{hasToast}}`
     - div role=“status”
       - “{{toast.text}}”

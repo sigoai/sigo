@@ -428,7 +428,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
   const machineOffline = isMachineTargetOffline(machine);
   const now = useNow(presented && machineOffline);
   const targetLoss = machineTargetLoss(machine, now, actions.refreshTerminals);
-  const lost = Boolean(coreLink.computer) || Boolean(targetLoss);
+  const lost = Boolean(targetLoss);
   const rerun = useMutation({
     mutationFn: () => rerunTerminal(client, reference),
     // New terminal is written into layout by Environment: re-reading layout swaps the Pane to the new terminal (remounted via key), and refreshes the directory too.
@@ -707,16 +707,8 @@ const WorkbenchPane = memo(function WorkbenchPane({
           pingKey={address ? inboxTerminalKey(reference) : undefined}
           title={title}
           agent={agent}
-          meta={
-            offline
-              ? (targetLoss?.name ?? coreLink.computer?.name ?? "")
-              : (chrome?.otherInput ?? baseMeta)
-          }
-          metaText={
-            offline
-              ? (targetLoss?.name ?? coreLink.computer?.name ?? "")
-              : (chrome?.otherInputText ?? baseMeta)
-          }
+          meta={offline ? (targetLoss?.name ?? "") : (chrome?.otherInput ?? baseMeta)}
+          metaText={offline ? (targetLoss?.name ?? "") : (chrome?.otherInputText ?? baseMeta)}
           caption={chrome?.caption}
           grid={chrome?.gridSize}
           offline={offline}

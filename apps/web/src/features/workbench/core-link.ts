@@ -16,15 +16,9 @@ export interface ReconnectSnapshot {
   recoveries: number;
 }
 
-/** Remote computer environment transport lost or host core unreachable: computer name, scope, disconnect start time, and "Retry" for the pane loss bar. */
-export interface ComputerLoss {
-  name: string;
-  since: number;
-  retrying: boolean;
+export interface PaneInterruption {
+  failed: boolean;
   retry: () => void;
-  scope?: "client_transport" | "local_core" | undefined;
-  state?: string | undefined;
-  message?: string | undefined;
 }
 
 export interface CoreLink {
@@ -37,8 +31,9 @@ export interface CoreLink {
   probeEnvironment?: (() => void) | undefined;
   /** Display name of the computer hosting this workbench layer (used for remote FilePeek loading footers). */
   computerName?: string | undefined;
-  /** Remote computer loss (Web only); desktop local core disconnection does not go through here. */
-  computer?: ComputerLoss | undefined;
+  environmentInterrupted?: boolean;
+  showConnectionNotice?: boolean;
+  reportInterruption?: (id: string, interruption: PaneInterruption | undefined) => void;
 }
 
 export const CoreLinkContext = createContext<CoreLink>({ lost: false, recoveries: 0 });
@@ -102,21 +97,4 @@ export function useCoreReconnect({
     },
     retryNow: () => void onRetry(),
   };
-}
-
-/**
- * Web: record the disconnect start time when a remote computer's transport or host core is lost after a directory was previously read.
- * Panes need no recovery count here: remote data channels remount themselves (ADR-0028) and core loss counts through `useCoreReconnect`.
- */
-export function useComputerLoss(
-  lost: boolean,
-  disconnectedAt: number,
-): { lost: boolean; since: number } {
-  const [state, setState] = useState({ lost: false, since: 0 });
-  if (lost !== state.lost) {
-    const next = { lost, since: lost ? disconnectedAt : 0 };
-    setState(next);
-    return next;
-  }
-  return state;
 }

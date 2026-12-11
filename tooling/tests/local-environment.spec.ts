@@ -143,10 +143,14 @@ test("local browser opens workbench directly, switches core in Settings, inspect
     await expect(page.getByRole("region", { name: "Tab bar" })).toBeVisible({
       timeout: 20_000,
     });
+    await page.clock.install();
     await beta.stop();
     betaRunning = false;
     const lost = page.getByRole("region", { name: "Can't reach local core" });
-    await expect(lost).toBeVisible({ timeout: 30_000 });
+    const reconnecting = page.getByRole("status").filter({ hasText: /^Reconnecting…$/ });
+    await expect(reconnecting).toHaveCount(1, { timeout: 20_000 });
+    await page.clock.fastForward(30_000);
+    await expect(lost).toBeVisible();
     await expect(lost).toContainText("beta.sock is not responding");
     await page.getByRole("button", { name: "View connection log" }).click();
     const log = page

@@ -1,3 +1,4 @@
+import { useConnectionNotice } from "@sigo/environment/headless";
 import { useStore } from "@sigo/state/react";
 import {
   ImagePasteFailure,
@@ -93,7 +94,6 @@ import {
   createTerminalModeTracker,
   DEFAULT_TERMINAL_MODES,
   Divider,
-  Spinner,
   StatePanel,
   Tag,
   TerminalKeyBar,
@@ -135,7 +135,7 @@ async function waitForObserverGrid(
       () => finish(new Error("Device cannot display the current terminal size.")),
       nativeResizeTimeoutMs,
     );
-    const abort = () => finish(new Error("Terminal connection closed."));
+    const abort = () => finish(new Error("Terminal attachment canceled."));
     function finish(error?: Error) {
       finished = true;
       clearTimeout(timeout);
@@ -387,10 +387,30 @@ export function TerminalObserver({
   const upstreamBlocked =
     connectionIssue !== undefined &&
     (connectionIssue.scope === "machine_target" || connectionIssue.scope === "local_core");
-  const showInlineReconnect = reconnectingWithFrame && !upstreamBlocked && !connectionProbe;
   const identityMismatch = Boolean(connectionIssue?.identityMismatch);
+  const connectionInterrupted =
+    status === "reconnecting" ||
+    status === "disconnected" ||
+    Boolean(connectionIssue?.blocking) ||
+    environmentState?.transport === "relay_disconnected" ||
+    environmentState?.transport === "reconnecting";
+  const connectionNotice = useConnectionNotice(
+    connectionInterrupted,
+    status === "unavailable" ||
+      status === "failed" ||
+      identityMismatch ||
+      environmentState?.projection?.localCore.lastErrorCode === "identity_changed",
+  );
   const inputBlocked =
     status !== "observing" || connectionProbe || Boolean(connectionIssue?.blocking);
+  // A terminal stream can close while the computer's directory connection stays healthy.
+  useEffect(() => {
+    if (!active || !visible || status !== "disconnected" || upstreamBlocked || connectionProbe)
+      return;
+    const timer = setTimeout(() => setAutoReconnect((current) => current + 1), 1_000);
+    return () => clearTimeout(timer);
+  }, [active, visible, status, upstreamBlocked, connectionProbe]);
+
   const [screenText, setScreenText] = useState<string>();
   const accessRequired = useEffectEvent(onAccessRequired);
   const prevUpstreamBlocked = useRef(false);
@@ -890,7 +910,7 @@ export function TerminalObserver({
       if (fitsGrid(current, grid)) return;
       const size = viewportSize(grid, current);
       await new Promise<void>((resolve, reject) => {
-        if (signal.aborted) throw new Error("Terminal connection closed.");
+        if (signal.aborted) throw new Error("Terminal attachment canceled.");
         const done = (error?: Error) => {
           clearTimeout(timeout);
           signal.removeEventListener("abort", abort);
@@ -898,7 +918,7 @@ export function TerminalObserver({
           if (error) reject(error);
           else resolve();
         };
-        const abort = () => done(new Error("Terminal connection closed."));
+        const abort = () => done(new Error("Terminal attachment canceled."));
         const timeout = setTimeout(
           () => done(new Error("Device cannot display the current terminal size.")),
           nativeResizeTimeoutMs,
@@ -1150,19 +1170,16 @@ export function TerminalObserver({
   // editable input when the terminal is unavailable or remote identity mismatches. Keep any existing draft
   // read-only and note it will not replay; hide the composer completely when no draft exists in those states.
   const unavailable = status === "unavailable";
-  const bannerVisible =
-    !connectionProbe && (failed || reconnectingWithFrame || Boolean(connectionIssue?.blocking));
-  const showCenteredLoading =
-    attaching && lastFrameAt === undefined && !connectionProbe && !bannerVisible;
-  const loadingLabel = status === "reconnecting" ? "Reconnecting..." : "Opening terminal...";
+  const bannerVisible = connectionNotice === "reconnecting" || connectionNotice === "warning";
+  const showCenteredLoading = attaching && lastFrameAt === undefined && !connectionInterrupted;
+  const loadingLabel = "Opening terminal...";
   const composerVisible =
     (!unavailable &&
       !identityMismatch &&
       (status === "observing" || reconnectingWithFrame || Boolean(connectionIssue?.blocking))) ||
     draft !== "";
   const composerReadOnly = (unavailable || identityMismatch) && draft !== "";
-  const showUnsentDraftNotice =
-    (bannerVisible || (showCenteredLoading && status === "reconnecting")) && draft !== "";
+  const showUnsentDraftNotice = connectionNotice === "warning" && draft !== "";
   const draftNotice = showUnsentDraftNotice ? (
     <View testID="terminal-draft-notice" className="px-1">
       <Text className="text-label text-fg-muted">
@@ -1269,12 +1286,6 @@ export function TerminalObserver({
             <Text className="text-label text-fg-muted">{hint}</Text>
           </View>
         )}
-        {connectionProbe && (
-          <View style={styles.statusRow}>
-            <Spinner tone="neutral" accessibilityLabel="Checking access" />
-            <Text style={{ color: colors.fgMuted }}>Checking connection…</Text>
-          </View>
-        )}
         {bannerVisible && (
           <TerminalConnectionBanner
             issue={
@@ -1288,8 +1299,7 @@ export function TerminalObserver({
               }
             }
             lastFrameAt={lastFrameAt}
-            reconnecting={showInlineReconnect}
-            animate={active && visible}
+            reconnecting={connectionNotice === "reconnecting"}
             retryExhausted={retryExhausted}
             onRetry={onRetry}
             onSpaces={
@@ -1325,7 +1335,7 @@ export function TerminalObserver({
           </View>
         )}
         {/* Fixed key: conditional sibling banners/alerts must not cause React to remount the native terminal and lose the last frame. */}
-        <View key="terminal-frame" style={styles.terminalFrame}>
+        <View key="terminal-frame" testID="terminal-frame" style={styles.terminalFrame}>
           <GestureDetector gesture={fontGesture}>
             <View style={[styles.terminalPane, { backgroundColor: colors.surfaceTerminal }]}>
               <TerminalViewportScroll
@@ -1420,9 +1430,10 @@ export function TerminalObserver({
                     })}
                 />
               )}
-              {lastFrameAt !== undefined && sendDisabled && !showInlineReconnect && (
+              {lastFrameAt !== undefined && bannerVisible && (
                 // Native terminal is a Metal surface: do not apply opacity to its container (prevents rendering); dim with a matching translucent scrim.
                 <View
+                  testID="terminal-frame-scrim"
                   pointerEvents="none"
                   style={[StyleSheet.absoluteFill, styles.frameScrim]}
                   className="bg-surface-terminal"
@@ -1461,7 +1472,7 @@ export function TerminalObserver({
               <Text className="text-body text-fg-muted">{loadingLabel}</Text>
             </View>
           )}
-          {failed && lastFrameAt === undefined && (
+          {(status === "failed" || unavailable) && lastFrameAt === undefined && (
             <View
               style={[
                 StyleSheet.absoluteFill,

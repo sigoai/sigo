@@ -60,6 +60,7 @@ export interface LocalVtPorts {
   /** Reported whenever a new frame is painted. */
   readonly onFrame?: ((at: number) => void) | undefined;
   readonly expireHidden: () => void;
+  readonly onDrop: () => void;
   /**
    * Remote environment via Relay (SIGO-293): streams mount/unmount per policy (all in current Space, 8 most recently viewed, 2 MB/s per environment),
    * auto-remounts on drop, and clears screen on revocation; omitted for the local environment (always mounted).
@@ -71,8 +72,6 @@ export interface RemoteVtPorts {
   readonly policy: RemoteMountPolicy;
   /** Transport material for this environment (called once per channel open). */
   readonly link: RecordLinkSource;
-  /** Transport dropped (not revoked): retain screen for auto-remount while prompting workbench to re-fetch this environment and show the offline banner if unreachable. */
-  readonly dropped: () => void;
   readonly revoked?: () => void;
 }
 
@@ -116,6 +115,7 @@ export async function observeLocalVt(
   const attentionListener = listenForAttention(ports, attention);
   ports.viewer.localVt = {
     pasteImage: input.pasteImage,
+    retry: () => stream.retry(),
     bindFileUpload: input.bindFileUpload,
     controlSnapshot: () => attention.controlSnapshot(),
     captureMount() {

@@ -132,7 +132,7 @@ async function opacity(page: Page, selector: string) {
     .evaluate((element) => getComputedStyle(element).opacity);
 }
 
-test("desktop local core disconnect: banner overlays dimmed last frame with reconnect countdown and clears on recovery @desktop", async () => {
+test("desktop local core disconnect moves from grace to reconnecting to Retry and clears on recovery @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1" || !hc,
     "需要可运行 Electron 的图形会话及隔离测试用的 hc。",
@@ -156,8 +156,25 @@ test("desktop local core disconnect: banner overlays dimmed last frame with reco
   await expect.poll(() => screen(pane.locator("canvas")), { timeout: 20_000 }).toContain("FRAME");
   expect(await opacity(page, ".workbench-tree")).toBe("1");
 
-  // Core stops responding: banner appears over dimmed last frame.
+  // At first the workbench stays visually unchanged, showing a single neutral notice after three seconds.
+  await page.clock.install();
   core.freeze();
+  const outage = page.locator('.workbench-layer[data-connection-notice="grace"]');
+  await expect(outage).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.getByText("Terminal connection closed.")).toHaveCount(0);
+  await expect(page.locator('[data-slot="workbench-connection-banner"]')).toHaveCount(0);
+  expect(await opacity(page, ".workbench-tree")).toBe("1");
+  await page.screenshot({ path: evidence("desktop-core-grace.png") });
+  await page.clock.fastForward(3_000);
+  const reconnecting = page.getByRole("status").filter({ hasText: /^Reconnecting…$/ });
+  await expect(reconnecting).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Inbox disconnected", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("Terminal connection closed.")).toHaveCount(0);
+  await expect(page.locator(".workbench-tree").first()).toHaveCSS("opacity", "0.75");
+  await page.screenshot({ path: evidence("desktop-core-reconnecting.png") });
+
+  await page.clock.fastForward(27_000);
   const lost = page.getByRole("region", { name: "Can't reach local core" });
   await expect(lost).toBeVisible({ timeout: 20_000 });
   await expect(lost.getByRole("alert")).toContainText(`${core.socket} is not responding`, {
@@ -185,17 +202,13 @@ test("desktop local core disconnect: banner overlays dimmed last frame with reco
   await expect(pane).toHaveCount(1);
   await expect(pane.locator("canvas")).toBeVisible();
   expect(await screen(pane.locator("canvas"))).toContain("FRAME");
-  expect(await opacity(page, ".workbench-tree")).toBe("0.45");
+  expect(await opacity(page, ".workbench-tree")).toBe("0.75");
   // Sidebar and footer stay usable.
   await expect(page.getByLabel("Footer").getByRole("link", { name: "Settings" })).toBeVisible();
   expect(await opacity(page, ".workbench-sidebar")).toBe("1");
   await page.screenshot({ path: evidence("desktop-core-lost.png") });
 
-  // Backoff retries increment over time.
-  const retries = async () =>
-    Number((await lost.textContent())?.match(/Retried (\d+) times?/)?.[1]);
-  const first = await retries();
-  await expect.poll(retries, { timeout: 30_000 }).toBeGreaterThan(first);
+  await expect(lost.getByRole("button", { name: "Retry", exact: true })).toHaveCount(1);
 
   // Connection log dialog lists entries newest first.
   await page.getByRole("button", { name: "View connection log" }).click();

@@ -158,19 +158,19 @@ describe("connection-scope four-scope failure classification", () => {
       }),
     );
     expect(coreLost?.scope).toBe("local_core");
-    expect(coreLost?.title).toContain("Local core lost");
+    expect(coreLost?.title).toBe("Could not reconnect");
 
     // Initial 503 core_unavailable (no projection yet): still attributed to local_core rather than transport loss.
     const initialCoreUnavailable = resolveComputerBanner(
       makeStoreState({ phase: "loading", projection: undefined, coreUnavailable: true }),
     );
     expect(initialCoreUnavailable?.scope).toBe("local_core");
-    expect(initialCoreUnavailable?.title).toContain("Local core lost");
+    expect(initialCoreUnavailable?.title).toBe("Could not reconnect");
 
     // Environment transport lost.
     const transportLost = resolveComputerBanner(makeStoreState({ transport: "reconnecting" }));
     expect(transportLost?.scope).toBe("transport");
-    expect(transportLost?.title).toContain("Connection lost");
+    expect(transportLost?.title).toBe("Could not reconnect");
     expect(transportLost?.detail).toContain("Showing the last loaded Spaces and terminals");
   });
 

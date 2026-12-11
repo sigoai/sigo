@@ -128,6 +128,8 @@ export interface ViewerConnection {
     cellChanged(): void;
     /** Shell viewport mounted or unmounted (runtime-owned session, ADR-0049): rebind the scroll viewport, stage measurement, and resize observation. */
     viewportChanged(): void;
+    /** Retry a disconnected mount without clearing the last displayed frame. */
+    retry?(): boolean;
     /** Can Redraw when holding control and visible. */
     canRedraw(): boolean;
     /** Trigger a full-screen program Redraw (temporarily decrement PTY rows by one then restore); returns false if not sent. */

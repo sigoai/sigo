@@ -1,4 +1,5 @@
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
+import { useConnectionNotice } from "@sigo/environment/headless";
 import { computerSpaces } from "@sigo/layout/client";
 import type { TerminalDirectory, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useState, type ReactNode } from "react";
@@ -41,6 +42,7 @@ export function ComputerScreen({
   computerName,
   active,
   networkEpoch = 0,
+  terminalShowsConnection = false,
   onOpenTerminal,
   onLeave,
 }: {
@@ -51,6 +53,7 @@ export function ComputerScreen({
   active: boolean;
   /** Network recovery counter: immediately wakes the Environment projection stream to reconnect and align with the snapshot on recovery. */
   networkEpoch?: number | undefined;
+  terminalShowsConnection?: boolean;
   /** `title`: Terminal name shown in the list; `place`: foreground cwd and computer name for the iPad right-pane subtitle. */
   onOpenTerminal: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
   /** Returns to "My computers" after cancelling from the waiting screen. */
@@ -135,7 +138,8 @@ export function ComputerScreen({
       recoveries={recoveries}
       approvals={approvals}
       active={active}
-      reconnecting={reconnecting}
+      terminalShowsConnection={terminalShowsConnection}
+      retryConnection={retry}
       onOpenTerminal={onOpenTerminal}
     />
   );
@@ -150,7 +154,8 @@ function ComputerSpaces({
   recoveries,
   approvals,
   active,
-  reconnecting,
+  terminalShowsConnection,
+  retryConnection,
   onOpenTerminal,
 }: {
   connection: EnvironmentConnection;
@@ -160,13 +165,26 @@ function ComputerSpaces({
   recoveries: number;
   approvals: ReactNode;
   active: boolean;
-  reconnecting: boolean;
+  terminalShowsConnection: boolean;
+  retryConnection: () => void;
   onOpenTerminal: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
 }) {
   const [opened, setOpened] = useState<{ coreId: string; spaceId: string }>();
   const [closedNotice, setClosedNotice] = useState(false);
   // Pause layout polling and keep the cached layout when Environment transport drops or the local core disconnects; recoveries triggers an immediate refetch.
-  const layoutsActive = active && banner?.scope !== "transport" && banner?.scope !== "local_core";
+  const interrupted = banner?.scope === "transport" || banner?.scope === "local_core";
+  const layoutsActive = active && !interrupted;
+  const phase = useConnectionNotice(
+    interrupted,
+    projection?.localCore.lastErrorCode === "identity_changed",
+  );
+  const connectionBanner = !interrupted
+    ? banner
+    : terminalShowsConnection || phase === "grace"
+      ? undefined
+      : phase === "reconnecting"
+        ? { ...banner, title: "Reconnecting…", detail: "", tone: "neutral" as const }
+        : banner;
   const layouts = useComputerLayouts(connection, directory.cores, layoutsActive, recoveries);
   const rows = computerSpaces(directory.cores, layouts.views);
   const openedSpace = findOpenedSpace(rows, opened);
@@ -196,8 +214,9 @@ function ComputerSpaces({
         directory={directory}
         layout={openedIndex >= 0 ? layouts.views[openedIndex] : undefined}
         loading={layouts.loading}
-        failed={layouts.failed}
-        banner={banner}
+        failed={layouts.failed && !interrupted}
+        banner={connectionBanner}
+        retryConnection={phase === "warning" ? retryConnection : undefined}
         machineIssue={resolveSpaceMachineIssue(projection, openedSpace.coreId)}
         active={active}
         onRetry={layouts.retry}
@@ -210,10 +229,10 @@ function ComputerSpaces({
       directory={directory}
       layouts={layouts.views}
       loading={layouts.loading}
-      failed={layouts.failed}
+      failed={layouts.failed && !interrupted}
       failedCoreIds={layouts.failedCoreIds}
-      banner={banner}
-      reconnecting={reconnecting}
+      banner={connectionBanner}
+      retryConnection={phase === "warning" ? retryConnection : undefined}
       notice={closedNotice ? "This Space was closed on another device." : undefined}
       onRetry={layouts.retry}
       approvals={approvals}

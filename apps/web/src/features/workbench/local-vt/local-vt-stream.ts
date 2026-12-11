@@ -70,6 +70,7 @@ export class LocalVtStream {
   /** First screen for this mount has arrived (ready may precede view mount). */
   #firstScreen = false;
   #firstScreenWaiters: (() => void)[] = [];
+  #reconnecting = false;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** Mount decisions (lease, attach, retained screens, Presize, unmount and end handling, backoff), taken DOM-free. */
   readonly #policy: StreamMountPolicy;
@@ -212,6 +213,16 @@ export class LocalVtStream {
   reportReady(): void {
     if (!this.#firstScreen || !this.#parts.ports.viewer.terminal) return;
     if (!this.#attention.settlePrepared()) return;
+    if (this.#reconnecting) {
+      this.#reconnecting = false;
+      const { ports } = this.#parts;
+      const view = ports.viewer.terminal;
+      if (this.#drawn) view?.resize(this.#drawn.cols, this.#drawn.rows);
+      view?.refresh();
+      ports.viewer.painted = true;
+      ports.setStatus("viewing");
+      this.#attention.claim("passive");
+    }
     this.#parts.ports.remote?.policy.screenReady(this.#address, true);
     this.#parts.ports.peek?.onReady();
   }
@@ -287,7 +298,7 @@ export class LocalVtStream {
           this.#wake();
         }
         this.#drawn = { cols: event.cols, rows: event.rows };
-        this.#parts.ports.viewer.terminal?.resize(event.cols, event.rows);
+        if (!this.#reconnecting) this.#parts.ports.viewer.terminal?.resize(event.cols, event.rows);
         // Local client determines grid (holds control or takeover sent): screen is laid out for this pane, no "full screen" zoom needed, restore base font size.
         const ownsGrid = this.#attention.ownsGrid();
         if (ownsGrid || this.#parts.ports.peek) this.#detachViewport?.commitGrid(ownsGrid);
@@ -397,30 +408,44 @@ export class LocalVtStream {
       ports.viewer.disconnect();
       return;
     }
-    if (plan.kind === "remount-later") {
-      ports.remote?.dropped();
-      return this.#reconnectLater();
-    }
+    if (plan.kind === "remount-later") return this.#reconnectLater();
     if (plan.expireHidden) ports.expireHidden();
     ports.setStatus("closed");
     ports.viewer.disconnect();
   }
 
-  /** Remote environment disconnected (not revoked): keep old screen and remount with backoff; swap to latest screen once first frame arrives. */
+  /** Remount in place, keeping the last painted screen until the new mount has a frame. */
   #reconnectLater() {
+    const { ports } = this.#parts;
     this.detach();
-    if (this.#parts.ports.signal.aborted || this.#retryTimer !== undefined) return;
+    if (ports.signal.aborted || this.#retryTimer !== undefined) return;
+    if (!this.#reconnecting) {
+      this.#reconnecting = true;
+      this.#attention.beginRecovery();
+      ports.setStatus("closed");
+      ports.reportViewers([]);
+      ports.onDrop();
+    }
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = undefined;
-      if (this.#lease?.mounted) this.attach();
+      if (!this.#lease || this.#lease.mounted) this.attach();
     }, this.#policy.nextRetryDelay());
   }
 
-  /** A remounting Relay pane keeps its shown screen until the new mount's first frame arrives. */
+  /** Retry an interrupted mount without disposing its displayed frame. */
+  retry(): boolean {
+    if (!this.#reconnecting || this.#parts.ports.signal.aborted) return false;
+    if (this.#mount) this.detach();
+    this.attach();
+    return true;
+  }
+
+  /** A remounting pane keeps its shown screen until the new mount's first frame arrives. */
   #retainsScreen(): boolean {
     return this.#policy.retainsScreen({
       screen: Boolean(this.#model),
       view: Boolean(this.#parts.ports.viewer.terminal),
+      reconnecting: this.#reconnecting,
     });
   }
 
@@ -555,8 +580,8 @@ export class LocalVtStream {
     if (viewer.terminal || !this.#model || !this.#drawn) return;
     const view = this.#mountView(this.#model, this.#drawn);
     viewer.terminal = view;
-    viewer.painted = true;
-    ports.setStatus("viewing");
+    viewer.painted = !this.#reconnecting || this.#firstScreen;
+    if (!this.#reconnecting) ports.setStatus("viewing");
     const container = ports.viewport();
     const attention = this.#attention;
     if (ports.stage && (container || ports.position))
