@@ -1,33 +1,38 @@
 import { useStore } from "@sigo/state/react";
 import { QUICK_REPLY_KEYS } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
-import { BackHandler, StyleSheet, Text, View } from "react-native";
+import { Modal, StyleSheet, View } from "react-native";
 
 import { computerStatus } from "../account/computer-status.ts";
 import { isOfficial } from "../account/service-choice.ts";
 import type { Computer } from "../account/use-computers.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
+import { useDismissOnBack } from "../mobile-back.ts";
+import type { PageHeader } from "../page-header/page-header.ts";
+import { PageStack } from "../page-header/page-stack.tsx";
+import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { syncPushPreference } from "../push-notifications.ts";
 import { terminalFontSizeStore } from "../storage/preferences-storage.ts";
 import {
-  Button,
   Callout,
   FormScrollView,
   Icon,
   SettingsGroup,
   SettingsRow,
   Toggle,
-  TopAppBar,
   type IconName,
 } from "../ui/index.ts";
 import { openNotificationSettings, useNotificationStatus } from "./notification-status.ts";
 import { setPreference, usePreferences } from "./preferences.ts";
 import { flushPreferencePending, markPreferencePending } from "./push-preference-sync.ts";
 
-// Settings screen follows the IOSSettings board on iOS and Android.
-// iOS uses top-right "Done" + large title; Android uses M3 top app bar with back button.
+// Settings screen follows the IOSSettings board on iOS and Android (design decision 0125, SIGO-662).
+// iOS: a system form sheet hosting a single-item native stack with a large "Settings" title and a native trailing
+// "Done"; swiping the sheet down also dismisses it. Android: a full-screen modal with the M3 top app bar and "Done";
+// hardware back dismisses it ahead of the navigation shell. The owner keeps the open state and mounts this only
+// while Settings is open.
 // See design README for board deviations (LAN direct connect, key bar customization, dictation, lock-screen preview toggle, icon background).
 
 const fontSizeOptions = [10, 11, 12, 13, 14, 16, 18, 20, 24];
@@ -85,25 +90,23 @@ function StatusDot({ online }: { online: boolean }) {
   );
 }
 
-function SettingsHeader({ onDone }: { onDone: () => void }) {
-  const platform = useMobilePlatform();
-  if (platform === "android") return <TopAppBar title="Settings" onBack={onDone} />;
-  return (
-    <View>
-      <View style={styles.doneBar}>
-        <Button size="regular" variant="secondary" onPress={onDone} testID="settings-done">
-          Done
-        </Button>
-      </View>
-      <Text
-        accessibilityRole="header"
-        style={styles.title}
-        className="text-display font-bold text-fg"
-      >
-        Settings
-      </Text>
-    </View>
-  );
+/** Native navigation bar description for the Settings sheet. */
+function settingsPageHeader(onDone: () => void, scrolled: boolean): PageHeader {
+  return {
+    title: "Settings",
+    titleMode: "large",
+    right: [
+      {
+        kind: "button",
+        title: "Done",
+        accessibilityLabel: "Done",
+        variant: "done",
+        onPress: onDone,
+        testID: "settings-done",
+      },
+    ],
+    scrolled,
+  };
 }
 
 export function SettingsScreen({
@@ -133,14 +136,10 @@ export function SettingsScreen({
   const [syncing, setSyncing] = useState<AbortController>();
   useEffect(() => () => syncing?.abort(), [syncing]);
 
-  // Close Settings on Android hardware back press.
-  useEffect(() => {
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      onDone();
-      return true;
-    });
-    return () => back.remove();
-  }, [onDone]);
+  const platform = useMobilePlatform();
+  const { scrolled, scrollProps } = usePageScrolled();
+  // Android hardware back closes Settings before the shell pops the stack (LIFO priority, see mobile-back.ts).
+  useDismissOnBack(onDone);
 
   async function changeDoneOnlyWhenAway(on: boolean) {
     syncing?.abort();
@@ -165,103 +164,109 @@ export function SettingsScreen({
 
   const official = isOfficial(service);
   return (
-    <View style={styles.screen} className="bg-surface-grouped" testID="settings">
-      <SettingsHeader onDone={onDone} />
-      <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4 gap-6">
-        <SettingsGroup caption="Account">
-          <SettingsRow
-            label={account.name}
-            sub={`${account.email} · ${official ? "official server" : `custom server ${service.host}`}`}
-            leading={<RowIcon name="person-circle-outline" />}
-            chevron
-            accessibilityRole="button"
-            onPress={onOpenAccount}
-            testID="settings-account"
-          />
-        </SettingsGroup>
-        <SettingsGroup
-          caption="Computers"
-          footer="Install Sigo on a computer and sign in with the same account to add it."
-        >
-          {computers?.length ? (
-            computers.map((computer) => {
-              const sub = computerSub(
-                computer,
-                inboxes.find((inbox) => inbox.computer.id === computer.id),
-                readAt,
-              );
-              return (
-                <SettingsRow
-                  key={computer.id}
-                  label={computer.name}
-                  sub={sub}
-                  leading={<StatusDot online={computer.online} />}
-                  chevron={computer.online}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${computer.name}, ${sub}`}
-                  {...(computer.online && { onPress: () => onOpenComputer(computer) })}
-                  testID={`settings-computer-${computer.id}`}
-                />
-              );
-            })
-          ) : (
-            <SettingsRow label={computers ? "No computers yet" : "Loading computers…"} />
-          )}
-        </SettingsGroup>
-        <TerminalFontSetting />
-        <SettingsGroup caption="Notifications">
-          <SettingsRow
-            label="Needs you"
-            sub={notificationStatus ?? "Checking system notification settings…"}
-            leading={<RowIcon name="notifications-outline" />}
-            chevron
-            accessibilityRole="button"
-            accessibilityLabel={`Needs you, ${notificationStatus ?? ""}, open system notification settings`}
-            onPress={() => void openNotificationSettings().catch(() => undefined)}
-            testID="settings-notification-status"
-          />
-          <SettingsRow
-            label="Done"
-            sub="Notify only when away from computer"
-            leading={<RowIcon name="checkmark-circle-outline" />}
-            control={
-              <Toggle
-                on={preferences.doneOnlyWhenAway}
-                onChange={(on) => void changeDoneOnlyWhenAway(on)}
-                accessibilityLabel="Done, notify only when away from computer"
-                testID="settings-done-only-when-away"
+    <Modal
+      visible
+      animationType="slide"
+      presentationStyle={platform === "ios" ? "formSheet" : "fullScreen"}
+      onRequestClose={onDone}
+    >
+      <PageStack header={settingsPageHeader(onDone, scrolled)}>
+        <View style={styles.screen} className="bg-surface-grouped" testID="settings">
+          <FormScrollView
+            className="bg-surface-grouped"
+            contentContainerClassName="p-4 gap-6"
+            // System insets cover the pinned bar and drive the large-title collapse.
+            contentInsetAdjustmentBehavior="automatic"
+            {...scrollProps}
+          >
+            <SettingsGroup caption="Account">
+              <SettingsRow
+                label={account.name}
+                sub={`${account.email} · ${official ? "official server" : `custom server ${service.host}`}`}
+                leading={<RowIcon name="person-circle-outline" />}
+                chevron
+                accessibilityRole="button"
+                onPress={onOpenAccount}
+                testID="settings-account"
               />
-            }
-          />
-        </SettingsGroup>
-        {syncFailed && (
-          <Callout tone="destructive" alert testID="settings-push-sync-failed">
-            Could not sync notification settings to all computers. Check your network and toggle
-            again.
-          </Callout>
-        )}
-        <SettingsGroup caption="Input">
-          <SettingsRow
-            label="Key bar"
-            leading={<RowIcon name="keypad-outline" />}
-            value={`${QUICK_REPLY_KEYS.length} keys`}
-          />
-        </SettingsGroup>
-      </FormScrollView>
-    </View>
+            </SettingsGroup>
+            <SettingsGroup
+              caption="Computers"
+              footer="Install Sigo on a computer and sign in with the same account to add it."
+            >
+              {computers?.length ? (
+                computers.map((computer) => {
+                  const sub = computerSub(
+                    computer,
+                    inboxes.find((inbox) => inbox.computer.id === computer.id),
+                    readAt,
+                  );
+                  return (
+                    <SettingsRow
+                      key={computer.id}
+                      label={computer.name}
+                      sub={sub}
+                      leading={<StatusDot online={computer.online} />}
+                      chevron={computer.online}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${computer.name}, ${sub}`}
+                      {...(computer.online && { onPress: () => onOpenComputer(computer) })}
+                      testID={`settings-computer-${computer.id}`}
+                    />
+                  );
+                })
+              ) : (
+                <SettingsRow label={computers ? "No computers yet" : "Loading computers…"} />
+              )}
+            </SettingsGroup>
+            <TerminalFontSetting />
+            <SettingsGroup caption="Notifications">
+              <SettingsRow
+                label="Needs you"
+                sub={notificationStatus ?? "Checking system notification settings…"}
+                leading={<RowIcon name="notifications-outline" />}
+                chevron
+                accessibilityRole="button"
+                accessibilityLabel={`Needs you, ${notificationStatus ?? ""}, open system notification settings`}
+                onPress={() => void openNotificationSettings().catch(() => undefined)}
+                testID="settings-notification-status"
+              />
+              <SettingsRow
+                label="Done"
+                sub="Notify only when away from computer"
+                leading={<RowIcon name="checkmark-circle-outline" />}
+                control={
+                  <Toggle
+                    on={preferences.doneOnlyWhenAway}
+                    onChange={(on) => void changeDoneOnlyWhenAway(on)}
+                    accessibilityLabel="Done, notify only when away from computer"
+                    testID="settings-done-only-when-away"
+                  />
+                }
+              />
+            </SettingsGroup>
+            {syncFailed && (
+              <Callout tone="destructive" alert testID="settings-push-sync-failed">
+                Could not sync notification settings to all computers. Check your network and toggle
+                again.
+              </Callout>
+            )}
+            <SettingsGroup caption="Input">
+              <SettingsRow
+                label="Key bar"
+                leading={<RowIcon name="keypad-outline" />}
+                value={`${QUICK_REPLY_KEYS.length} keys`}
+              />
+            </SettingsGroup>
+          </FormScrollView>
+        </View>
+      </PageStack>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  doneBar: {
-    height: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    paddingHorizontal: 16,
-  },
-  title: { paddingTop: 6, paddingHorizontal: 20, paddingBottom: 2 },
   rowIcon: {
     width: 30,
     height: 30,

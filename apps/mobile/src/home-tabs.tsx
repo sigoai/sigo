@@ -15,7 +15,6 @@ import {
 } from "@sigo/workspaces/headless";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useComputers } from "./account/use-computers.ts";
 import { BotDecisionScreen } from "./bots/bot-decision-screen.tsx";
@@ -206,7 +205,7 @@ export function HomeTabs({
   ).length;
   const attention =
     accountInboxView(inboxes, { kind: "all" }).attention + botAttention + workspaceItems.length;
-  /** Settings overlays all tabs while keeping them mounted so filters and expansion state are preserved on close. */
+  /** Settings sheet is open (presented over the mounted tabs). */
   const [settings, setSettings] = useState(false);
   const [newBotOpen, setNewBotOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -377,31 +376,26 @@ export function HomeTabs({
   );
   return (
     <View style={styles.root}>
+      {/* Settings is a native sheet over the mounted tabs (decision 0125), so filters and expansion state survive. */}
       {settings && (
-        <SafeAreaView
-          style={styles.root}
-          className="bg-surface-grouped"
-          edges={split ? [] : ["top", "bottom"]}
-        >
-          <SettingsScreen
-            service={service}
-            account={account}
-            computers={computers?.environments}
-            readAt={readAt}
-            inboxes={inboxes}
-            onDone={() => setSettings(false)}
-            onOpenAccount={() => {
-              setSettings(false);
-              onOpenAccount();
-            }}
-            onOpenComputer={(computer) => {
-              setSettings(false);
-              showInSpaces(computer);
-            }}
-          />
-        </SafeAreaView>
+        <SettingsScreen
+          service={service}
+          account={account}
+          computers={computers?.environments}
+          readAt={readAt}
+          inboxes={inboxes}
+          onDone={() => setSettings(false)}
+          onOpenAccount={() => {
+            setSettings(false);
+            onOpenAccount();
+          }}
+          onOpenComputer={(computer) => {
+            setSettings(false);
+            showInSpaces(computer);
+          }}
+        />
       )}
-      <View style={settings ? styles.hidden : styles.root}>
+      <View style={styles.root}>
         {!split ? (
           <HomeTabBar
             items={tabItems(attention)}
@@ -412,7 +406,6 @@ export function HomeTabs({
             // headers until SIGO-659 / SIGO-660 give them a `PageHeader`; PageStack pads the status bar meanwhile.
             bots={<PageStack>{botsTab}</PageStack>}
             spaces={<PageStack>{spaces}</PageStack>}
-            hidden={settings}
           />
         ) : (
           <View style={styles.search}>

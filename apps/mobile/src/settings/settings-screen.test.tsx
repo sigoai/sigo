@@ -1,9 +1,10 @@
-import { act } from "react";
+import { act, type ReactElement } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { handlers } = vi.hoisted(() => ({
+const { handlers, platform } = vi.hoisted(() => ({
   handlers: [] as { handler: () => boolean; active: boolean }[],
+  platform: { current: "ios" } as { current: "ios" | "android" },
 }));
 
 vi.mock("react-native", () => ({
@@ -19,16 +20,29 @@ vi.mock("react-native", () => ({
       };
     }),
   },
-  StyleSheet: { create: (styles: object) => styles, hairlineWidth: 1 },
+  Modal: "Modal",
+  Platform: { OS: "ios", Version: "26.0" },
+  Pressable: "Pressable",
+  StyleSheet: { create: (styles: object) => styles, hairlineWidth: 1, absoluteFill: {} },
   Text: "Text",
   View: "View",
 }));
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 34, left: 0 }),
+}));
 vi.mock("../platform/theme/themeState.ts", () => ({
-  useMobilePlatform: () => "ios",
+  useMobilePlatform: () => platform.current,
 }));
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
-  useThemeColors: () => ({ fillRegular: "#000", fg: "#000", statusDone: "#0f0", fgSubtle: "#888" }),
+  useThemeColors: () => ({
+    fillRegular: "#000",
+    fg: "#000",
+    statusDone: "#0f0",
+    fgSubtle: "#888",
+    surfaceCanvas: "#fff",
+    surfaceCard: "#f2f2f7",
+  }),
 }));
 vi.mock("./notification-status.ts", () => ({
   useNotificationStatus: () => "Notifications enabled",
@@ -55,6 +69,7 @@ vi.mock("../ui/index.ts", () => ({
   TopAppBar: "TopAppBar",
 }));
 
+import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing.ts";
 import { terminalFontSizeStore } from "../storage/preferences-storage.ts";
 import { SettingsScreen } from "./settings-screen.tsx";
 
@@ -82,6 +97,70 @@ function screen(onDone: () => void) {
 
 afterEach(() => {
   handlers.length = 0;
+  platform.current = "ios";
+});
+
+function render(onDone: () => void) {
+  const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
+  act(() => renderer.render(screen(onDone)));
+  return renderer;
+}
+
+function modal(renderer: ReturnType<typeof createRoot>) {
+  const node = renderer.container.queryAll(({ type }) => type === "Modal")[0];
+  if (!node) throw new Error("Settings modal not rendered");
+  return node;
+}
+
+describe("SettingsScreen sheet (decision 0125)", () => {
+  it("presents as an iOS form sheet whose swipe-down dismissal closes Settings", () => {
+    const onDone = vi.fn();
+    const renderer = render(onDone);
+    expect(modal(renderer).props.presentationStyle).toBe("formSheet");
+    act(() => modal(renderer).props.onRequestClose());
+    expect(onDone).toHaveBeenCalledTimes(1);
+    act(() => renderer.unmount());
+  });
+
+  it("declares a native large Settings title with a trailing Done bar item", () => {
+    const onDone = vi.fn();
+    const renderer = render(onDone);
+    const header = stackItemHeader(renderer.container);
+    expect(header).toMatchObject({ hidden: false, title: "Settings", largeTitle: true });
+    const done = barItem(header, "Done");
+    expect(done).toMatchObject({ type: "button", title: "Done", variant: "done" });
+    expect(header.headerRightBarButtonItems).toHaveLength(1);
+    if (done?.type !== "button") throw new Error("Done is not a button");
+    act(() => done.onPress());
+    expect(onDone).toHaveBeenCalledTimes(1);
+    // No self-drawn Done bar or in-content title remains.
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "settings-done"),
+    ).toHaveLength(0);
+    expect(
+      renderer.container.queryAll(({ props }) => props.accessibilityRole === "header"),
+    ).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it("presents full screen on Android with Done in the top app bar", () => {
+    platform.current = "android";
+    const onDone = vi.fn();
+    const renderer = render(onDone);
+    expect(modal(renderer).props.presentationStyle).not.toBe("formSheet");
+    const header = stackItemHeader(renderer.container);
+    expect(header).toMatchObject({ hidden: false, title: "Settings" });
+    const [right] = headerSubviews(header, "ScreenStackHeaderRightView");
+    if (!right) throw new Error("Android Done not rendered");
+    const bar = createRoot({ textComponentTypes: ["Text"] });
+    act(() => bar.render((right.props as { children: ReactElement }).children));
+    const done = bar.container.queryAll(({ props }) => props.testID === "settings-done")[0];
+    expect(done?.props.accessibilityRole).toBe("button");
+    act(() => done?.props.onPress());
+    expect(onDone).toHaveBeenCalledTimes(1);
+    act(() => bar.unmount());
+    act(() => renderer.unmount());
+  });
 });
 
 describe("SettingsScreen hardware back", () => {
