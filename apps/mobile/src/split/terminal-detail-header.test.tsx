@@ -68,7 +68,7 @@ test("uses the provided backLabel on phone and hides the back button on tablet",
         layout="phone"
         title="zsh"
         subtitle="sigo · laptop"
-        backLabel="Back to Projects"
+        backLabel="Back to Spaces"
         onBack={onBack}
       />,
     ),
@@ -76,7 +76,7 @@ test("uses the provided backLabel on phone and hides the back button on tablet",
   const backButton = phone.container.queryAll(
     (node) => node.props.testID === "terminal-back-inbox",
   )[0];
-  expect(backButton?.props.accessibilityLabel).toBe("Back to Projects");
+  expect(backButton?.props.accessibilityLabel).toBe("Back to Spaces");
   act(() => (backButton?.props.onPress as () => void)());
   expect(onBack).toHaveBeenCalledTimes(1);
   act(() => phone.unmount());
@@ -88,7 +88,7 @@ test("uses the provided backLabel on phone and hides the back button on tablet",
         layout="tablet"
         title="zsh"
         subtitle="sigo · laptop"
-        backLabel="Back to Projects"
+        backLabel="Back to Spaces"
         onBack={onBack}
       />,
     ),

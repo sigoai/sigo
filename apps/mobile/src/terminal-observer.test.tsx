@@ -817,7 +817,7 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
   });
 
-  it("wires phone header back and omits back button on iPad split, while keeping Back to Projects out of More menu", async () => {
+  it("wires phone header back and omits back button on iPad split, while keeping Back to Spaces out of More menu", async () => {
     vi.mocked(openTerminalChannel).mockImplementation(
       openWith(async function* () {
         yield* [];
@@ -833,13 +833,13 @@ describe("TerminalObserver 断线保帧", () => {
           environment={environment()}
           onAccessRequired={vi.fn()}
           onBack={onBack}
-          backLabel="Back to Projects"
+          backLabel="Back to Spaces"
           onSpaces={onSpaces}
         />,
       ),
     );
     expect(header(phone).props.layout).toBe("phone");
-    expect(header(phone).props.backLabel).toBe("Back to Projects");
+    expect(header(phone).props.backLabel).toBe("Back to Spaces");
     act(() => (header(phone).props.onBack as () => void)());
     expect(onBack).toHaveBeenCalledTimes(1);
     const toolsMenu = (header(phone).props.trailing as { props: Record<string, unknown> }).props;
