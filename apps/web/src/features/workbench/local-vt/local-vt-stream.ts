@@ -277,6 +277,7 @@ export class LocalVtStream {
         return this.#attention.programRedraws(event.redraws);
       case "size":
         this.#pty = { cols: event.cols, rows: event.rows };
+        this.#attention.ptySized(this.#pty);
         return this.#parts.ports.setGrid(this.#pty);
       case "grid": {
         const restore = this.#detachViewport?.rememberReflow(event.cols);
@@ -571,14 +572,15 @@ export class LocalVtStream {
         // Remote environments mount/unmount per policy and wait for first screen on click (SIGO-293); skip presize.
         ...(this.#policy.presizes && {
           presize: (grid: TerminalGrid) => attention.presize(grid),
-          prepare: (signal: AbortSignal) => attention.prepareRedraw(signal),
+          prepare: (signal: AbortSignal, focused: boolean) =>
+            attention.prepareRedraw(signal, focused),
         }),
       });
     this.#startFollowing();
     // Clicked before mounting (waiting for first screen): followLayout takes control once layout engine provides the grid.
     this.reportReady();
-    // Pane visible on mount (opening terminal or switching to this tab) counts as gaining attention; background mounts do not (claim checks visibility).
-    attention.claim(true);
+    // Mounting is passive (fills only a vacant terminal at this size); focus that landed on the pane earlier is held as user attention.
+    attention.claim("passive");
   }
 
   /** Terminal default background follows the mounted card surface. */
