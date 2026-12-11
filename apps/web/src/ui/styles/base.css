@@ -4,8 +4,8 @@
  */
 
 /* In progress status dot ripple: concentric 6px wave expanding to ~15.6px with held mid-wave opacity so it stays visible within the 16px status slot.
-   ADR-0049 section 7: plays 3 pulses by default, then settles into the solid dot (base opacity 0, no fill).
-   The Inbox sidebar opts into looping. All ripples pause while the window is unfocused or hidden (`data-motion-paused`). */
+   ADR-0049 section 7: pane headers play 3 pulses, then settle into the solid dot (base opacity 0, no fill).
+   Ripples pause while the window is unfocused or hidden (`data-motion-paused`). The Inbox sidebar uses the braille spinner below instead. */
 @keyframes sigo-status-ping {
   0% {
     transform: scale(1);
@@ -25,11 +25,69 @@
   opacity: 0;
   animation: sigo-status-ping 1.25s cubic-bezier(0, 0, 0.2, 1) 3;
 }
-.animate-status-ping[data-loop] {
-  animation-iteration-count: infinite;
-}
 :root[data-motion-paused] .animate-status-ping {
   animation-play-state: paused;
+}
+
+/* In progress braille spinner (decision 0008, ADR-0049 section 7): the shared spinner clock (`ui/lib/spinner-clock.ts`) writes the same
+   `data-frame` (0-9) on every spinner 3 times per second; each rule lights the dots of one frame of the braille cycle
+   U+280B U+2819 U+2839 U+2838 U+283C U+2834 U+2826 U+2827 U+2807 U+280F. No CSS animation runs, so the compositor sleeps between ticks. */
+[data-slot="status-spinner"] circle {
+  opacity: 0;
+}
+[data-slot="status-spinner"]:is(
+    [data-frame="0"],
+    [data-frame="1"],
+    [data-frame="2"],
+    [data-frame="7"],
+    [data-frame="8"],
+    [data-frame="9"]
+  )
+  [data-dot="1"],
+[data-slot="status-spinner"]:is(
+    [data-frame="0"],
+    [data-frame="6"],
+    [data-frame="7"],
+    [data-frame="8"],
+    [data-frame="9"]
+  )
+  [data-dot="2"],
+[data-slot="status-spinner"]:is(
+    [data-frame="4"],
+    [data-frame="5"],
+    [data-frame="6"],
+    [data-frame="7"],
+    [data-frame="8"],
+    [data-frame="9"]
+  )
+  [data-dot="3"],
+[data-slot="status-spinner"]:is(
+    [data-frame="0"],
+    [data-frame="1"],
+    [data-frame="2"],
+    [data-frame="3"],
+    [data-frame="4"],
+    [data-frame="9"]
+  )
+  [data-dot="4"],
+[data-slot="status-spinner"]:is(
+    [data-frame="1"],
+    [data-frame="2"],
+    [data-frame="3"],
+    [data-frame="4"],
+    [data-frame="5"]
+  )
+  [data-dot="5"],
+[data-slot="status-spinner"]:is(
+    [data-frame="2"],
+    [data-frame="3"],
+    [data-frame="4"],
+    [data-frame="5"],
+    [data-frame="6"],
+    [data-frame="7"]
+  )
+  [data-dot="6"] {
+  opacity: 1;
 }
 
 /* Pane card (decision 0023): focus uses surface; the card exposes its current surface to the body.

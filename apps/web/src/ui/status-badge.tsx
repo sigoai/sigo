@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type * as React from "react";
 
+import { spinnerClock } from "./lib/spinner-clock.ts";
 import { statusPings } from "./lib/status-pings.ts";
 import { cn } from "./lib/utils.ts";
 
@@ -43,6 +44,7 @@ interface StatusDotProps extends Omit<React.ComponentProps<"span">, "children"> 
   status: Status;
   /**
    * `glyph`: uniform 6px solid circle in Inbox rows and PaneCard headers (red for Needs you, amber-yellow for In progress, green for Done, omitted for Idle);
+   * In progress becomes a braille spinner when `spin` is set;
    * `dot`: 6px solid dot (tabs, worktrees, computer online/offline indicators — renders Idle as well).
    */
   variant?: "glyph" | "dot";
@@ -51,8 +53,8 @@ interface StatusDotProps extends Omit<React.ComponentProps<"span">, "children"> 
    * with an unchanged status do not replay it (ADR-0049). Unkeyed glyphs ping when mounted In progress.
    */
   pingKey?: string | undefined;
-  /** Loop the In progress ripple in the Inbox sidebar. Other glyphs play three pulses. */
-  loopPing?: boolean;
+  /** Show In progress as a continuously turning braille spinner (Inbox sidebar). Other glyphs play three ripple pulses. */
+  spin?: boolean;
 }
 
 /** Status indicator: purely decorative; screen readers rely on the enclosing group or StatusLabel. */
@@ -60,16 +62,16 @@ function StatusDot({
   status,
   variant = "glyph",
   pingKey,
-  loopPing = false,
+  spin = false,
   className,
   ...props
 }: StatusDotProps) {
   useEffect(() => {
-    // A looping Inbox glyph can re-arm the pane's pulse when the terminal leaves In progress.
+    // A spinning Inbox glyph can re-arm the pane's pulse when the terminal leaves In progress.
     // The pane consumes that pulse when it displays In progress.
-    if (pingKey !== undefined && variant === "glyph" && (!loopPing || status !== "active"))
+    if (pingKey !== undefined && variant === "glyph" && (!spin || status !== "active"))
       statusPings.seen(pingKey, status);
-  }, [pingKey, status, variant, loopPing]);
+  }, [pingKey, status, variant, spin]);
   if (variant === "dot")
     return (
       <span
@@ -89,8 +91,10 @@ function StatusDot({
       className={cn("grid h-4.5 w-4 flex-none place-items-center", TONE[status], className)}
       {...props}
     >
-      {status === "active" ? (
-        <ActiveGlyph key={pingKey} pingKey={pingKey} loopPing={loopPing} />
+      {status === "active" && spin ? (
+        <SpinnerGlyph />
+      ) : status === "active" ? (
+        <ActiveGlyph key={pingKey} pingKey={pingKey} />
       ) : (
         <span data-chrome-paint="" className="size-[6px] rounded-capsule bg-current" />
       )}
@@ -102,19 +106,53 @@ function StatusDot({
  * In progress: solid amber-yellow dot with a concentric wave. Reduce Motion hides the wave and keeps the solid dot.
  * `data-chrome-paint` marks the static dot for canvas-painted pane title bars (SIGO-303 / SIGO-529).
  */
-function ActiveGlyph({ pingKey, loopPing }: { pingKey: string | undefined; loopPing: boolean }) {
+function ActiveGlyph({ pingKey }: { pingKey: string | undefined }) {
   // Decided once per mount, before the dot reports In progress as seen.
   const [ping] = useState(() => pingKey === undefined || statusPings.shouldPing(pingKey));
   return (
     <span className="relative grid size-[6px] place-items-center">
-      {(loopPing || ping) && (
+      {ping && (
         <span
           data-slot="status-ping"
-          data-loop={loopPing || undefined}
           className="animate-status-ping absolute inset-0 rounded-capsule bg-current motion-reduce:hidden"
         />
       )}
       <span data-chrome-paint="" className="relative size-[6px] rounded-capsule bg-current" />
+    </span>
+  );
+}
+
+/** Braille dot positions in a 2x3 cell: dots 1-3 run down the left column, 4-6 down the right (Unicode braille numbering). */
+const BRAILLE_DOTS = [
+  { dot: 1, cx: 1, cy: 1 },
+  { dot: 2, cx: 1, cy: 4 },
+  { dot: 3, cx: 1, cy: 7 },
+  { dot: 4, cx: 4, cy: 1 },
+  { dot: 5, cx: 4, cy: 4 },
+  { dot: 6, cx: 4, cy: 7 },
+] as const;
+
+/** Stable ref callback: joins the shared clock on mount and leaves it through the returned cleanup (React 19 ref cleanup). */
+function subscribeSpinner(element: HTMLSpanElement | null) {
+  return element ? spinnerClock.subscribe(element) : undefined;
+}
+
+/**
+ * In progress in the Inbox sidebar: a 3 FPS braille spinner (decision 0008). The shared `spinnerClock` sets `data-frame` and CSS lights
+ * that frame's dots, so React never re-renders per frame and every spinner changes on the same composited frame.
+ * Reduce Motion hides the spinner and keeps the solid dot.
+ */
+function SpinnerGlyph() {
+  return (
+    <span className="grid size-[8px] place-items-center">
+      <span data-slot="status-spinner" ref={subscribeSpinner} className="motion-reduce:hidden">
+        <svg viewBox="0 0 5 8" width="5" height="8" className="block fill-current">
+          {BRAILLE_DOTS.map(({ dot, cx, cy }) => (
+            <circle key={dot} data-dot={dot} cx={cx} cy={cy} r={1} />
+          ))}
+        </svg>
+      </span>
+      <span className="hidden size-[6px] rounded-capsule bg-current motion-reduce:block" />
     </span>
   );
 }
