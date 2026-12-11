@@ -13,7 +13,10 @@ const entry =
     ? bin.sigo
     : undefined;
 if (!entry) throw new Error("@sigo/companion must declare bin.sigo.");
-const sigo = fileURLToPath(new URL(entry, companionPackage));
+const executable = process.env.SIGO_TEST_CLI ?? process.execPath;
+const entryArgs = process.env.SIGO_TEST_CLI
+  ? []
+  : [fileURLToPath(new URL(entry, companionPackage))];
 
 /** Run `sigo ...` synchronously and return exit code plus combined stdout and stderr. */
 export function runSigo(env: NodeJS.ProcessEnv, ...args: string[]) {
@@ -22,7 +25,7 @@ export function runSigo(env: NodeJS.ProcessEnv, ...args: string[]) {
 
 /** Like `runSigo`, writing `input` to stdin (e.g. a token for `sigo login --token`). */
 export function runSigoWithInput(env: NodeJS.ProcessEnv, input: string, ...args: string[]) {
-  const result = spawnSync(process.execPath, [sigo, ...args], {
+  const result = spawnSync(executable, [...entryArgs, ...args], {
     env,
     input,
     encoding: "utf8",
@@ -33,7 +36,7 @@ export function runSigoWithInput(env: NodeJS.ProcessEnv, input: string, ...args:
 
 /** Run `sigo start` and wait for it to print its local listening origin. */
 export function runCompanion(env: NodeJS.ProcessEnv, startupTimeoutMs?: number) {
-  const child = spawn(process.execPath, [sigo, "start"], {
+  const child = spawn(executable, [...entryArgs, "start"], {
     env,
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -86,7 +89,7 @@ export function runLogin(
   command: "login" | "unlink" = "login",
   timeout?: number,
 ) {
-  const child = spawn(process.execPath, [sigo, command], {
+  const child = spawn(executable, [...entryArgs, command], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
     timeout,
