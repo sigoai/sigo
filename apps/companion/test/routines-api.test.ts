@@ -111,7 +111,7 @@ async function startTestCompanion(options?: {
     ...(options?.serviceOrigin && { serviceOrigin: options.serviceOrigin }),
     ...(options?.codingPlan && {
       modelAccess: {
-        cliProbe: options.codingPlan.cliProbe,
+        loginShell: options.codingPlan.loginShell,
         cliSubprocess: options.codingPlan.cliSubprocess,
       },
     }),

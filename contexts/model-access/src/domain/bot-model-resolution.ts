@@ -97,11 +97,20 @@ function resolveCodingPlanTarget(
     });
   }
   const agent = input.discovery.find((item) => item.id === cliKind);
-  if (!agent?.detected) {
+  if (!agent || agent.status === "not_found") {
     return fail({
       kind: "cli_unavailable",
       code: "cli_unavailable",
       message: `Coding plan "${cliKind}" is not found on this computer.`,
+      retryable: false,
+      billingMode: "subscription_cli",
+    });
+  }
+  if (agent.status === "sign_in_required") {
+    return fail({
+      kind: "sign_in_required",
+      code: "sign_in_required",
+      message: `Coding plan "${cliKind}" is installed but not signed in on this computer.`,
       retryable: false,
       billingMode: "subscription_cli",
     });

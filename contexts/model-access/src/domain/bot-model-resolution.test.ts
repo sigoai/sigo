@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import type {
   CliSubscriptionKind,
   DetectedCliAgent,
+  HostRuntimeStatus,
   ModelCredentialSummary,
   ModelSlotConfig,
   ModelSlotTarget,
@@ -22,12 +23,14 @@ const CLI_ADAPTERS = {
   antigravity: "antigravity-acp",
 } as const;
 
-function discovered(id: CliSubscriptionKind, detected: boolean): DetectedCliAgent {
+function discovered(id: CliSubscriptionKind, status: HostRuntimeStatus): DetectedCliAgent {
   return {
     id,
     binary: CLI_BINARIES[id],
     displayName: id,
-    detected,
+    detected: status !== "not_found",
+    status,
+    ...(status !== "not_found" && { executablePath: `/opt/agents/bin/${CLI_BINARIES[id]}` }),
     brainAdapterKind: CLI_ADAPTERS[id],
     codingRunCommand: CLI_BINARIES[id],
     updatedAt: 1,
@@ -99,7 +102,7 @@ describe("resolveBotModel", () => {
 
     test("discovered and registered resolves to the coding plan adapter", () => {
       const result = resolveBotModel(
-        input({ selection: selectionOf(target), discovery: [discovered(cliKind, true)] }),
+        input({ selection: selectionOf(target), discovery: [discovered(cliKind, "ready")] }),
       );
       expect(result).toEqual({
         ok: true,
@@ -108,7 +111,7 @@ describe("resolveBotModel", () => {
     });
 
     test.each([
-      ["not detected", [discovered(cliKind, false)]],
+      ["not detected", [discovered(cliKind, "not_found")]],
       ["absent from discovery", []],
     ])("%s yields cli_unavailable", (_label, discovery) => {
       expect(
@@ -116,11 +119,25 @@ describe("resolveBotModel", () => {
       ).toMatchObject({ kind: "cli_unavailable", billingMode: "subscription_cli" });
     });
 
+    test("installed but signed out yields sign_in_required", () => {
+      const result = resolveBotModel(
+        input({
+          selection: selectionOf(target),
+          discovery: [discovered(cliKind, "sign_in_required")],
+        }),
+      );
+      expect(expectError(result)).toMatchObject({
+        kind: "sign_in_required",
+        code: "sign_in_required",
+        billingMode: "subscription_cli",
+      });
+    });
+
     test("quota exhausted yields quota_exhausted even when an API key exists", () => {
       const result = resolveBotModel(
         input({
           selection: selectionOf(target),
-          discovery: [discovered(cliKind, true)],
+          discovery: [discovered(cliKind, "ready")],
           credentials: [credential("cred-1", "byok_api", "anthropic")],
           exhaustedSubscriptions: new Set([`cli:${cliKind}`]),
         }),
@@ -135,7 +152,7 @@ describe("resolveBotModel", () => {
       const result = resolveBotModel(
         input({
           selection: selectionOf(target),
-          discovery: [discovered(cliKind, true)],
+          discovery: [discovered(cliKind, "ready")],
           registeredProviders: new Set(),
         }),
       );
@@ -175,7 +192,7 @@ describe("resolveBotModel", () => {
       const result = resolveBotModel(
         input({
           selection: selectionOf(target),
-          discovery: [discovered("codex", true)],
+          discovery: [discovered("codex", "ready")],
         }),
       );
       expect(expectError(result)).toMatchObject({ kind: "credential_missing", billingMode: mode });
@@ -234,7 +251,7 @@ describe("resolveBotModel", () => {
       input({
         selection: selectionOf(brain, routine),
         slot: "routineCheap",
-        discovery: [discovered("claude-code", false), discovered("codex", true)],
+        discovery: [discovered("claude-code", "not_found"), discovered("codex", "ready")],
       }),
     );
     expect(result).toEqual({

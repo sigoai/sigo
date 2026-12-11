@@ -28,9 +28,13 @@ import {
 import type { HostLookupFn } from "../domain/endpoint-guard.ts";
 import { normalizeModelError } from "../domain/error-normalization.ts";
 import { ModelAccessError } from "../domain/model-access-error.ts";
-import { detectInstalledCliAgents, type CliProbePort } from "../infrastructure/cli-detector.ts";
 import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
 import { loadOrCreateMasterKey } from "../infrastructure/envelope-crypto.ts";
+import {
+  discoverHostRuntimes,
+  undiscoveredHostRuntimes,
+  type LoginShellPort,
+} from "../infrastructure/host-runtime-discovery.ts";
 import {
   createModelAccessStore,
   type ModelAccessStore,
@@ -49,8 +53,8 @@ export interface ModelAccessServiceOptions {
   readonly stateDirectory: string;
   /** Optional injected 32-byte master key (defaults to `$SIGO_STATE_DIR/model-master.key`). */
   readonly masterKey?: Uint8Array | undefined;
-  /** Injectable CLI detector probe (defaults to host PATH + `--version`). */
-  readonly cliProbe?: CliProbePort | undefined;
+  /** The environment's login shell, which host runtime discovery runs in (ADR-0057). */
+  readonly loginShell: LoginShellPort;
   /** Injectable fetch function for custom endpoint tool-call probes. */
   readonly fetchFn?: typeof globalThis.fetch | undefined;
   /** Injectable DNS lookup for SSRF guard testing. */
@@ -128,38 +132,6 @@ const DEFAULT_CLI_MODEL_IDS: Readonly<Record<CliSubscriptionKind, string>> = {
   codex: "gpt-5-codex",
   antigravity: "antigravity-pro",
 };
-
-function defaultCliAgents(now: number): DetectedCliAgent[] {
-  return [
-    {
-      id: "claude-code",
-      binary: "claude",
-      displayName: "Claude Code",
-      detected: false,
-      brainAdapterKind: "claude-agent-sdk",
-      codingRunCommand: "claude",
-      updatedAt: now,
-    },
-    {
-      id: "codex",
-      binary: "codex",
-      displayName: "Codex",
-      detected: false,
-      brainAdapterKind: "codex-app-server",
-      codingRunCommand: "codex",
-      updatedAt: now,
-    },
-    {
-      id: "antigravity",
-      binary: "agy",
-      displayName: "Antigravity",
-      detected: false,
-      brainAdapterKind: "antigravity-acp",
-      codingRunCommand: "agy",
-      updatedAt: now,
-    },
-  ];
-}
 
 function buildDefaultSlots(
   detectedClis: readonly DetectedCliAgent[],
@@ -239,7 +211,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
 
   function currentDetectedClis(): DetectedCliAgent[] {
     const stored = store.listCliDetections();
-    return stored.length > 0 ? stored : defaultCliAgents(clock());
+    return stored.length > 0 ? stored : undiscoveredHostRuntimes(clock());
   }
 
   function currentEnvironmentSlots(): ModelSlotConfig {
@@ -264,11 +236,9 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
     hostedCircuit,
 
     async detectCliAgents() {
-      const detectedClis = await detectInstalledCliAgents({
-        ...(options.cliProbe !== undefined && { probe: options.cliProbe }),
-        now: clock,
-      });
-      store.saveCliDetections(detectedClis);
+      const discovered = await discoverHostRuntimes({ shell: options.loginShell, now: clock });
+      if (discovered) store.saveCliDetections(discovered);
+      const detectedClis = discovered ?? currentDetectedClis();
       return {
         detectedClis,
         recommendedCodingCli: pickRecommendedCodingCli(detectedClis),

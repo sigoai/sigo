@@ -38,11 +38,82 @@ describe("model-access migrations, envelope encryption, and store", () => {
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'model_%' ORDER BY name",
       );
       expect(tables.map((row) => row["name"])).toEqual([
-        "model_cli_detections",
         "model_credentials",
+        "model_host_runtimes",
         "model_quota_queue",
         "model_quota_windows",
         "model_slots",
+      ]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("persists host runtime discovery with absolute path, version, and login status", () => {
+    const { sqlite, store } = setupStore();
+    try {
+      store.saveCliDetections([
+        {
+          id: "codex",
+          binary: "codex",
+          displayName: "Codex",
+          detected: true,
+          status: "sign_in_required",
+          executablePath: "/opt/homebrew/bin/codex",
+          version: "codex-cli 0.175.0",
+          brainAdapterKind: "codex-app-server",
+          codingRunCommand: "codex",
+          updatedAt: 10,
+        },
+        {
+          id: "antigravity",
+          binary: "agy",
+          displayName: "Antigravity",
+          detected: false,
+          status: "not_found",
+          brainAdapterKind: "antigravity-acp",
+          codingRunCommand: "agy",
+          updatedAt: 10,
+        },
+      ]);
+      store.saveCliDetections([
+        {
+          id: "codex",
+          binary: "codex",
+          displayName: "Codex",
+          detected: true,
+          status: "ready",
+          executablePath: "/opt/homebrew/bin/codex",
+          version: "codex-cli 0.176.0",
+          brainAdapterKind: "codex-app-server",
+          codingRunCommand: "codex",
+          updatedAt: 20,
+        },
+      ]);
+
+      expect(store.listCliDetections()).toEqual([
+        {
+          id: "antigravity",
+          binary: "agy",
+          displayName: "Antigravity",
+          detected: false,
+          status: "not_found",
+          brainAdapterKind: "antigravity-acp",
+          codingRunCommand: "agy",
+          updatedAt: 10,
+        },
+        {
+          id: "codex",
+          binary: "codex",
+          displayName: "Codex",
+          detected: true,
+          status: "ready",
+          executablePath: "/opt/homebrew/bin/codex",
+          version: "codex-cli 0.176.0",
+          brainAdapterKind: "codex-app-server",
+          codingRunCommand: "codex",
+          updatedAt: 20,
+        },
       ]);
     } finally {
       sqlite.close();

@@ -19,6 +19,8 @@ export {
   createNodeCliSubprocessPort,
   type CliBrainMessage,
   type CliBrainToolDefinition,
+  type CliLaunch,
+  type CliLaunchRequest,
   type CliSubprocessEvent,
   type CliSubprocessPort,
   type CliSubprocessRequest,

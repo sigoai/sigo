@@ -45,6 +45,7 @@ export {
   type DeleteModelCredentialResponse,
   type DetectCliAgentsResponse,
   type DetectedCliAgent,
+  type HostRuntimeStatus,
   type GetQuotaResponse,
   type HostedCircuitState,
   type ModelAccessMode,
@@ -91,11 +92,11 @@ export {
   type BotModelResolutionInput,
 } from "./domain/bot-model-resolution.ts";
 export {
-  createSystemCliProbe,
-  detectInstalledCliAgents,
-  type CliProbePort,
-  type DetectCliAgentsOptions,
-} from "./infrastructure/cli-detector.ts";
+  discoverHostRuntimes,
+  HOST_RUNTIME_DISCOVERY_COMMAND,
+  type DiscoverHostRuntimesOptions,
+  type LoginShellPort,
+} from "./infrastructure/host-runtime-discovery.ts";
 export {
   probeCustomOpenAiEndpoint,
   type EndpointProbeOptions,

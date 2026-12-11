@@ -82,7 +82,7 @@ async function startTestCompanion(options?: {
     webAssets: assets,
     ...(options?.codingPlan && {
       modelAccess: {
-        cliProbe: options.codingPlan.cliProbe,
+        loginShell: options.codingPlan.loginShell,
         cliSubprocess: options.codingPlan.cliSubprocess,
       },
     }),

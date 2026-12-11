@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { detectInstalledCliAgents } from "../infrastructure/cli-detector.ts";
 import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
 import { createHostedCircuitBreaker } from "./circuit-breaker.ts";
 import { isPrivateOrReservedIp, validateCustomEndpointUrl } from "./endpoint-guard.ts";
@@ -101,32 +100,6 @@ describe("model-access endpoint guard, probe, CLI detection, circuit breaker, an
       },
     });
     expect(validRes.ok).toBe(true);
-  });
-
-  it("detects locally installed claude, codex, and antigravity/agy CLIs via injectable probe", async () => {
-    const detected = await detectInstalledCliAgents({
-      now: () => 5_000,
-      probe: {
-        async which(binary) {
-          if (binary === "claude") return "/usr/local/bin/claude";
-          if (binary === "agy") return "/opt/homebrew/bin/agy";
-          return undefined;
-        },
-        async version(executablePath) {
-          if (executablePath.endsWith("claude")) return "claude 1.2.3";
-          if (executablePath.endsWith("agy")) return "agy 0.9.0";
-          return undefined;
-        },
-      },
-    });
-
-    const byId = new Map(detected.map((item) => [item.id, item]));
-    expect(byId.get("claude-code")?.detected).toBe(true);
-    expect(byId.get("claude-code")?.version).toBe("claude 1.2.3");
-    expect(byId.get("codex")?.detected).toBe(false);
-    expect(byId.get("antigravity")?.detected).toBe(true);
-    expect(byId.get("antigravity")?.binary).toBe("agy");
-    expect(byId.get("antigravity")?.brainAdapterKind).toBe("antigravity-acp");
   });
 
   it("trips hosted circuit breaker after repeated failures and recovers via half-open probe", () => {

@@ -7,12 +7,12 @@ import {
   brainAdapterForCliKind,
   byokProviderIdSchema,
   cliSubscriptionKindSchema,
+  hostRuntimeStatusSchema,
   codingCliChoiceSchema,
   maskApiKey,
   modelSlotTargetSchema,
   quotaWindowStatusSchema,
   type ByokProviderId,
-  type CliSubscriptionKind,
   type CoalescedQuotaEvent,
   type CodingCliChoice,
   type DetectedCliAgent,
@@ -74,11 +74,11 @@ const quotaQueueRowSchema = z.object({
   last_seen_at: z.number().int(),
 });
 
-const cliDetectionRowSchema = z.object({
-  id: cliSubscriptionKindSchema,
+const hostRuntimeRowSchema = z.object({
+  agent_id: cliSubscriptionKindSchema,
   binary: z.string(),
   display_name: z.string(),
-  detected: z.number().int(),
+  status: hostRuntimeStatusSchema,
   executable_path: z.string().nullable(),
   version: z.string().nullable(),
   updated_at: z.number().int(),
@@ -86,17 +86,6 @@ const cliDetectionRowSchema = z.object({
 
 const stringArraySchema = z.array(z.string());
 const payloadObjectSchema = z.record(z.string(), z.unknown());
-
-function codingRunCommandForCli(id: CliSubscriptionKind): string {
-  switch (id) {
-    case "claude-code":
-      return "claude";
-    case "codex":
-      return "codex";
-    case "antigravity":
-      return "agy";
-  }
-}
 
 export interface UpsertCredentialStoreInput {
   readonly id?: string | undefined;
@@ -252,17 +241,18 @@ function mapQuotaQueueRow(row: unknown): CoalescedQuotaEvent {
   };
 }
 
-function mapCliDetectionRow(row: unknown): DetectedCliAgent {
-  const parsed = cliDetectionRowSchema.parse(row);
+function mapHostRuntimeRow(row: unknown): DetectedCliAgent {
+  const parsed = hostRuntimeRowSchema.parse(row);
   return {
-    id: parsed.id,
+    id: parsed.agent_id,
     binary: parsed.binary,
     displayName: parsed.display_name,
-    detected: parsed.detected === 1,
+    detected: parsed.status !== "not_found",
+    status: parsed.status,
     ...(parsed.executable_path !== null && { executablePath: parsed.executable_path }),
     ...(parsed.version !== null && { version: parsed.version }),
-    brainAdapterKind: brainAdapterForCliKind(parsed.id),
-    codingRunCommand: codingRunCommandForCli(parsed.id),
+    brainAdapterKind: brainAdapterForCliKind(parsed.agent_id),
+    codingRunCommand: parsed.binary,
     updatedAt: parsed.updated_at,
   };
 }
@@ -506,28 +496,28 @@ export function createModelAccessStore(
 
     listCliDetections(executor) {
       return execOf(executor)
-        .all("SELECT * FROM model_cli_detections ORDER BY id ASC")
-        .map((row) => mapCliDetectionRow(row));
+        .all("SELECT * FROM model_host_runtimes ORDER BY agent_id ASC")
+        .map((row) => mapHostRuntimeRow(row));
     },
 
     saveCliDetections(agents, executor) {
       const exec = execOf(executor);
       for (const agent of agents) {
         exec.run(
-          `INSERT INTO model_cli_detections (
-            id, binary, display_name, detected, executable_path, version, updated_at
+          `INSERT INTO model_host_runtimes (
+            agent_id, binary, display_name, status, executable_path, version, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET
+          ON CONFLICT(agent_id) DO UPDATE SET
             binary = excluded.binary,
             display_name = excluded.display_name,
-            detected = excluded.detected,
+            status = excluded.status,
             executable_path = excluded.executable_path,
             version = excluded.version,
             updated_at = excluded.updated_at`,
           agent.id,
           agent.binary,
           agent.displayName,
-          agent.detected ? 1 : 0,
+          agent.status,
           agent.executablePath ?? null,
           agent.version ?? null,
           agent.updatedAt,

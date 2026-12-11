@@ -83,6 +83,7 @@ export const NORMALIZED_MODEL_ERROR_KINDS = [
   "transient",
   "invalid_request",
   "no_model",
+  "sign_in_required",
 ] as const;
 export type NormalizedModelErrorKind = (typeof NORMALIZED_MODEL_ERROR_KINDS)[number];
 export const normalizedModelErrorKindSchema: z.ZodType<NormalizedModelErrorKind> = z.enum(
@@ -141,12 +142,25 @@ export const modelCredentialSummarySchema: z.ZodType<ModelCredentialSummary> = z
   updatedAt: z.number().int(),
 });
 
-/** Locally detected personal subscription coding CLI agent metadata. */
+/**
+ * Host runtime discovery status of one coding agent, found through the environment's login shell:
+ * `ready` (installed and signed in), `sign_in_required` (installed, its own login status check fails),
+ * or `not_found`.
+ */
+export const HOST_RUNTIME_STATUSES = ["ready", "sign_in_required", "not_found"] as const;
+export type HostRuntimeStatus = (typeof HOST_RUNTIME_STATUSES)[number];
+export const hostRuntimeStatusSchema: z.ZodType<HostRuntimeStatus> = z.enum(HOST_RUNTIME_STATUSES);
+
+/**
+ * Host runtime discovery result for one coding agent on an environment. `executablePath` is the
+ * absolute path the login shell resolved; `detected` is true whenever `status` is not `not_found`.
+ */
 export interface DetectedCliAgent {
   readonly id: CliSubscriptionKind;
   readonly binary: string;
   readonly displayName: string;
   readonly detected: boolean;
+  readonly status: HostRuntimeStatus;
   readonly executablePath?: string | undefined;
   readonly version?: string | undefined;
   readonly brainAdapterKind: CliBrainAdapterKind;
@@ -159,6 +173,7 @@ export const detectedCliAgentSchema: z.ZodType<DetectedCliAgent> = z.object({
   binary: z.string().min(1).max(64),
   displayName: z.string().min(1).max(80),
   detected: z.boolean(),
+  status: hostRuntimeStatusSchema,
   executablePath: z.string().max(4096).optional(),
   version: z.string().max(160).optional(),
   brainAdapterKind: cliBrainAdapterKindSchema,

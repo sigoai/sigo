@@ -82,5 +82,23 @@ export const MODEL_ACCESS_MIGRATIONS: NamespaceMigrationSet = {
         );
       `,
     },
+    {
+      version: 2,
+      name: "replace_cli_detections_with_host_runtimes",
+      // Host runtime discovery (ADR-0057) replaces PATH-walk detection; its rows are rediscovered at startup.
+      sql: `
+        DROP TABLE model_cli_detections;
+
+        CREATE TABLE model_host_runtimes (
+          agent_id TEXT PRIMARY KEY,
+          binary TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          executable_path TEXT,
+          version TEXT,
+          updated_at INTEGER NOT NULL
+        );
+      `,
+    },
   ],
 };

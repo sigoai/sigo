@@ -29,7 +29,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion, type CompanionOptions } from "../src/daemon.ts";
-import { codingPlanSelection, createFakeCodingPlan } from "./fake-coding-plan.ts";
+import { codingPlanSelection, createFakeCodingPlan, fakeLoginShell } from "./fake-coding-plan.ts";
 
 let root: string;
 let assets: string;
@@ -193,14 +193,7 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
 
     const { rawPost, botTransport, modelTransport } = await startTestCompanion({
       modelAccess: {
-        cliProbe: {
-          async which(binary) {
-            return binary === "codex" ? "/usr/local/bin/codex" : undefined;
-          },
-          async version() {
-            return "codex 0.42.0";
-          },
-        },
+        loginShell: fakeLoginShell({ codex: { version: "codex 0.42.0" } }),
         lookupHost: publicLookup,
         fetchFn: stubFetch,
       },
@@ -344,14 +337,7 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
 
     const { botTransport, modelTransport } = await startTestCompanion({
       modelAccess: {
-        cliProbe: {
-          async which(binary) {
-            return binary === "claude" ? "/usr/local/bin/claude" : undefined;
-          },
-          async version() {
-            return "claude 1.5.0";
-          },
-        },
+        loginShell: fakeLoginShell({ "claude-code": { version: "claude 1.5.0" } }),
         cliSubprocess: fakeCli,
       },
     });
@@ -504,14 +490,7 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     let timerCallback: (() => void) | undefined;
     const { botTransport, modelTransport, rawPost } = await startTestCompanion({
       modelAccess: {
-        cliProbe: {
-          async which(binary) {
-            return binary === "claude" ? "/usr/local/bin/claude" : undefined;
-          },
-          async version() {
-            return "claude 1.5.0";
-          },
-        },
+        loginShell: fakeLoginShell({ "claude-code": { version: "claude 1.5.0" } }),
         cliSubprocess: fakeCli,
         timerScheduler: {
           setTimeout(cb) {
@@ -576,14 +555,7 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     const { rawPost, botTransport, modelTransport } = await startTestCompanion({
       modelAccess: {
         // Simulate zero detected CLIs on this machine.
-        cliProbe: {
-          async which() {
-            return undefined;
-          },
-          async version() {
-            return undefined;
-          },
-        },
+        loginShell: fakeLoginShell({}),
       },
     });
 
@@ -627,7 +599,7 @@ describe("Bot model resolution through the Companion daemon (ADR-0057)", () => {
     const codingPlan = createFakeCodingPlan({ installed: ["codex"] });
     codingPlan.queueResponses([{ kind: "text", text: "Codex says hello." }]);
     const { botTransport, modelTransport } = await startTestCompanion({
-      modelAccess: { cliProbe: codingPlan.cliProbe, cliSubprocess: codingPlan.cliSubprocess },
+      modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
     });
 
     const created = await createBot(botTransport, {
@@ -659,7 +631,7 @@ describe("Bot model resolution through the Companion daemon (ADR-0057)", () => {
   test("a Bot that selected a coding plan that is not found gets a typed ModelAccessError and no scripted reply", async () => {
     const codingPlan = createFakeCodingPlan({ installed: [] });
     const { botTransport, modelTransport, rawPost } = await startTestCompanion({
-      modelAccess: { cliProbe: codingPlan.cliProbe, cliSubprocess: codingPlan.cliSubprocess },
+      modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
     });
 
     const created = await createBot(botTransport, {

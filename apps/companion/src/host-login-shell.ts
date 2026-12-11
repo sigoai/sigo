@@ -1,0 +1,121 @@
+import { execFile } from "node:child_process";
+import { userInfo } from "node:os";
+
+import { targetLoginArgv } from "@sigo/layout/server";
+import type { DetectedCliAgent, LoginShellPort } from "@sigo/model-access/server";
+import type { CliLaunch, CliLaunchRequest } from "@sigo/pi-brain-adapter";
+
+/** Variables a login shell starts from; everything else, `PATH` included, comes from the person's profiles. */
+const PASSED_VARIABLES = [
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+] as const;
+
+/** System directories the login shell starts with before its profiles extend `PATH`. */
+const BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+function account(): {
+  readonly shell: string;
+  readonly homedir: string;
+  readonly username: string;
+} {
+  try {
+    const info = userInfo();
+    return { shell: info.shell ?? "", homedir: info.homedir, username: info.username };
+  } catch {
+    // Some system accounts have no passwd entry; fall back to environment variables.
+    return { shell: "", homedir: "", username: "" };
+  }
+}
+
+/**
+ * The environment a login shell for this computer's user starts from. It does not inherit
+ * Companion's own environment: a Finder- or Dock-launched app has a bare `PATH`, and the person's
+ * login profiles are what put Homebrew and `~/.local/bin` on it (ADR-0057).
+ */
+export function loginShellEnvironment(
+  source: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const user = account();
+  const env: Record<string, string> = { PATH: BASE_PATH };
+  for (const name of PASSED_VARIABLES) {
+    const value = source[name];
+    if (value) env[name] = value;
+  }
+  env["HOME"] ??= user.homedir;
+  env["USER"] ??= user.username;
+  env["SHELL"] = user.shell || source["SHELL"] || "/bin/sh";
+  return env;
+}
+
+const DISCOVERY_TIMEOUT_MS = 30_000;
+
+/** This computer's login shell, the same one new terminals start in (`targetLoginArgv`). */
+export function createLocalLoginShell(): LoginShellPort {
+  return {
+    run(command) {
+      const [file, ...args] = targetLoginArgv(command);
+      return new Promise((resolve) => {
+        execFile(
+          file ?? "/bin/sh",
+          args,
+          { env: loginShellEnvironment(), timeout: DISCOVERY_TIMEOUT_MS, maxBuffer: 65_536 },
+          (error, stdout) => {
+            // A profile may exit non-zero after the probe printed; a timeout or empty output is a failure.
+            const killed = error?.killed ?? false;
+            resolve(!killed && stdout.length > 0 ? stdout : undefined);
+          },
+        );
+      });
+    },
+  };
+}
+
+/**
+ * Static POSIX launcher run inside the login shell. The program and its arguments arrive in
+ * environment variables, so no argument is ever parsed by the person's shell (zsh, bash, or fish),
+ * and the variables are removed before the agent starts. Standard streams come back from 3, 4, 5.
+ */
+const LAUNCH_SCRIPT = [
+  "p=$SIGO_CLI_EXECUTABLE; n=$SIGO_CLI_ARGC; i=0; set --",
+  'while [ "$i" -lt "$n" ]; do eval "set -- \\"\\$@\\" \\"\\${SIGO_CLI_ARG_$i}\\""; unset "SIGO_CLI_ARG_$i"; i=$((i + 1)); done',
+  "unset SIGO_CLI_EXECUTABLE SIGO_CLI_ARGC",
+  'exec "$p" "$@" <&3 >&4 2>&5 3<&- 4>&- 5>&-',
+].join("\n");
+
+const LAUNCH_COMMAND = `exec /bin/sh -c '${LAUNCH_SCRIPT}'`;
+
+/**
+ * Start coding plan processes by the absolute path host runtime discovery found, inside the login
+ * shell, never by bare command name or with Companion's environment (ADR-0057).
+ */
+export function loginShellCodingPlanLaunch(
+  discovery: () => readonly DetectedCliAgent[],
+): (request: CliLaunchRequest) => CliLaunch {
+  return ({ adapter, args, env }) => {
+    const agent = discovery().find(
+      (item) => item.brainAdapterKind === adapter && item.status !== "not_found",
+    );
+    if (!agent?.executablePath) {
+      throw new Error(`Coding plan for ${adapter} is not found on this computer.`);
+    }
+    const [file, ...shellArgs] = targetLoginArgv(LAUNCH_COMMAND);
+    const argEnv = Object.fromEntries(args.map((arg, index) => [`SIGO_CLI_ARG_${index}`, arg]));
+    return {
+      file: file ?? "/bin/sh",
+      args: shellArgs,
+      env: {
+        ...loginShellEnvironment(),
+        ...env,
+        ...argEnv,
+        SIGO_CLI_EXECUTABLE: agent.executablePath,
+        SIGO_CLI_ARGC: String(args.length),
+      },
+    };
+  };
+}

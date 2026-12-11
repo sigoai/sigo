@@ -106,21 +106,28 @@ export interface CliSubprocessPort {
   closeSession?(adapter: SubscriptionCliAdapterKind, cliSessionId: string): Promise<void>;
 }
 
-export interface NodeCliSubprocessPortOptions {
-  readonly binaries?: Partial<Record<SubscriptionCliAdapterKind, string>> | undefined;
-  readonly cwd?: string | undefined;
-  readonly executeTool?: CliMcpToolExecutor | undefined;
+/** One coding plan process to start: the adapter, its CLI arguments, and Sigo's brain-turn variables. */
+export interface CliLaunchRequest {
+  readonly adapter: SubscriptionCliAdapterKind;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
 }
 
-function defaultBinaryForAdapter(adapter: SubscriptionCliAdapterKind): string {
-  switch (adapter) {
-    case "claude-agent-sdk":
-      return "claude";
-    case "codex-app-server":
-      return "codex";
-    case "antigravity-acp":
-      return "agy";
-  }
+/** How to start a coding plan process: program, argv, and the complete environment it gets. */
+export interface CliLaunch {
+  readonly file: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+}
+
+export interface NodeCliSubprocessPortOptions {
+  /**
+   * Turn a launch request into a process. The host decides the executable (an absolute path from
+   * host runtime discovery) and the environment; throwing reports a `process_error` for the turn.
+   */
+  readonly launch: (request: CliLaunchRequest) => CliLaunch;
+  readonly cwd?: string | undefined;
+  readonly executeTool?: CliMcpToolExecutor | undefined;
 }
 
 function formatPromptPayload(request: CliSubprocessRequest): string {
@@ -293,12 +300,10 @@ function parseUsageObject(raw: unknown): CliSubprocessUsage | undefined {
  * (`claude`, `codex exec`, `agy --print`) with native shell/file tools restricted on the Bot brain path.
  */
 export function createNodeCliSubprocessPort(
-  options: NodeCliSubprocessPortOptions = {},
+  options: NodeCliSubprocessPortOptions,
 ): CliSubprocessPort {
   return {
     async *invoke(request: CliSubprocessRequest): AsyncIterable<CliSubprocessEvent> {
-      const binary =
-        options.binaries?.[request.adapter] ?? defaultBinaryForAdapter(request.adapter);
       const toolExecutor = request.executeTool ?? options.executeTool;
       let mcpBridge: CliMcpBridgeHandle | undefined;
       if (request.tools.length > 0 && toolExecutor) {
@@ -312,22 +317,38 @@ export function createNodeCliSubprocessPort(
       const prompt = formatPromptPayload(request);
       const args = buildCliArgs(request, mcpBridge?.configPath);
 
-      const child = spawn(binary, args, {
+      let launch: CliLaunch;
+      try {
+        launch = options.launch({
+          adapter: request.adapter,
+          args,
+          env: {
+            SIGO_BRAIN_MODE: "1",
+            SIGO_DISABLED_TOOLS: request.disabledNativeTools.join(","),
+            ...(request.mcpBridgeSocketPath !== undefined && {
+              SIGO_MCP_SOCKET: request.mcpBridgeSocketPath,
+            }),
+            ...(mcpBridge !== undefined && {
+              SIGO_MCP_URL: mcpBridge.url,
+              SIGO_MCP_TOKEN: mcpBridge.token,
+              SIGO_MCP_CONFIG: mcpBridge.configPath,
+            }),
+          },
+        });
+      } catch (error) {
+        await mcpBridge?.close();
+        yield {
+          kind: "error",
+          code: "process_error",
+          message: error instanceof Error ? error.message : "Coding plan could not be started.",
+        };
+        return;
+      }
+
+      const child = spawn(launch.file, launch.args, {
         cwd: options.cwd,
         stdio: ["pipe", "pipe", "pipe"],
-        env: {
-          ...process.env,
-          SIGO_BRAIN_MODE: "1",
-          SIGO_DISABLED_TOOLS: request.disabledNativeTools.join(","),
-          ...(request.mcpBridgeSocketPath !== undefined && {
-            SIGO_MCP_SOCKET: request.mcpBridgeSocketPath,
-          }),
-          ...(mcpBridge !== undefined && {
-            SIGO_MCP_URL: mcpBridge.url,
-            SIGO_MCP_TOKEN: mcpBridge.token,
-            SIGO_MCP_CONFIG: mcpBridge.configPath,
-          }),
-        },
+        env: launch.env,
       });
 
       const onAbort = () => {
@@ -338,6 +359,10 @@ export function createNodeCliSubprocessPort(
       const stderrChunks: string[] = [];
       child.stderr.on("data", (chunk: Buffer) => {
         stderrChunks.push(chunk.toString("utf8"));
+      });
+      child.once("error", (error) => {
+        // A spawn failure ends the streams; report it as the turn's stderr instead of crashing.
+        stderrChunks.push(error.message);
       });
 
       if (request.adapter === "claude-agent-sdk" || request.adapter === "codex-app-server") {

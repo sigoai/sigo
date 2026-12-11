@@ -63,7 +63,7 @@ import { cliKindForBrainAdapter, subscriptionKeyForCli } from "@sigo/model-acces
 import {
   MODEL_ACCESS_MIGRATIONS,
   createModelAccessService,
-  type CliProbePort,
+  type LoginShellPort,
   type HostLookupFn,
   type ModelAccessService,
   type QuotaTimerScheduler,
@@ -133,6 +133,7 @@ import {
   FilesChannels,
   type FilesChannelsTestOverrides,
 } from "./files-channel.ts";
+import { createLocalLoginShell, loginShellCodingPlanLaunch } from "./host-login-shell.ts";
 import {
   handleApi,
   handleLocalSession,
@@ -224,7 +225,8 @@ export interface CompanionOptions {
   inboxSnoozeMs?: number;
   /** Optional `@sigo/model-access` & CLI brain provider overrides for integration tests. */
   modelAccess?: {
-    readonly cliProbe?: CliProbePort | undefined;
+    /** Login shell host runtime discovery runs in; production uses this computer's, tests inject a fake. */
+    readonly loginShell?: LoginShellPort | undefined;
     /** Coding plan subprocess port; production uses the Node implementation, tests inject a fake here. */
     readonly cliSubprocess?: CliSubprocessPort | undefined;
     readonly fetchFn?: typeof globalThis.fetch | undefined;
@@ -440,9 +442,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     ...(options.modelAccess?.masterKey !== undefined && {
       masterKey: options.modelAccess.masterKey,
     }),
-    ...(options.modelAccess?.cliProbe !== undefined && {
-      cliProbe: options.modelAccess.cliProbe,
-    }),
+    loginShell: options.modelAccess?.loginShell ?? createLocalLoginShell(),
     ...(options.modelAccess?.fetchFn !== undefined && {
       fetchFn: options.modelAccess.fetchFn,
     }),
@@ -612,7 +612,11 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
   });
   providerRegistry.registerFauxProvider(botProvider);
   providerRegistry.registerCliSubscriptionProviders({
-    subprocess: options.modelAccess?.cliSubprocess ?? createNodeCliSubprocessPort(),
+    subprocess:
+      options.modelAccess?.cliSubprocess ??
+      createNodeCliSubprocessPort({
+        launch: loginShellCodingPlanLaunch(() => modelAccess.store.listCliDetections()),
+      }),
     onQuotaExhausted: (evt) => {
       const botsService = botsRef;
       if (

@@ -33,6 +33,7 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       sqlite,
       environmentId: "env-1",
       stateDirectory: dir,
+      loginShell: { run: async () => undefined },
       now: () => now,
       timerScheduler: {
         setTimeout(cb, delayMs) {
@@ -161,6 +162,7 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       sqlite,
       environmentId: "env-2",
       stateDirectory: dir,
+      loginShell: { run: async () => undefined },
       now: () => now,
       timerScheduler: {
         setTimeout: () => ({}),
@@ -200,6 +202,7 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       sqlite,
       environmentId: "env-3",
       stateDirectory: dir,
+      loginShell: { run: async () => undefined },
       lookupHost: async () => [{ address: "93.184.216.34", family: 4 }],
       fetchFn: async () =>
         Response.json({

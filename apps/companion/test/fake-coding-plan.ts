@@ -2,8 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import type { DefaultBotResponderRequest } from "@sigo/bots/server";
 import { updateModelSlots } from "@sigo/model-access/client";
-import type { CliSubscriptionKind, UpdateModelSlotsRequest } from "@sigo/model-access/contract";
-import type { CliProbePort } from "@sigo/model-access/server";
+import type {
+  CliSubscriptionKind,
+  HostRuntimeStatus,
+  UpdateModelSlotsRequest,
+} from "@sigo/model-access/contract";
+import type { LoginShellPort } from "@sigo/model-access/server";
 import type {
   CliSubprocessEvent,
   CliSubprocessPort,
@@ -61,9 +65,33 @@ function toResponderRequest(request: CliSubprocessRequest): DefaultBotResponderR
   };
 }
 
+/**
+ * Fake login shell answering the host runtime discovery probe: each listed coding agent is found at
+ * `/opt/fake/bin/<command>` with the given login status; unlisted agents are not found.
+ */
+export function fakeLoginShell(
+  agents: Partial<
+    Record<CliSubscriptionKind, { readonly status?: HostRuntimeStatus; readonly version?: string }>
+  >,
+): LoginShellPort {
+  return {
+    async run() {
+      return (Object.keys(BINARIES) as CliSubscriptionKind[])
+        .map((kind) => {
+          const agent = agents[kind];
+          const status = agent ? (agent.status ?? "ready") : "not_found";
+          const path = status === "not_found" ? "" : `/opt/fake/bin/${BINARIES[kind]}`;
+          const version = agent?.version ?? `${BINARIES[kind]} 1.0.0`;
+          return `sigo-host-runtime:${kind}\t${path}\t${status}\t${version}\n`;
+        })
+        .join("");
+    },
+  };
+}
+
 export interface FakeCodingPlan {
-  /** Fake discovery probe reporting only `installed` coding agents as present. */
-  readonly cliProbe: CliProbePort;
+  /** Fake login shell whose discovery reports only `installed` coding agents, all signed in. */
+  readonly loginShell: LoginShellPort;
   /** Fake coding plan subprocess port injected at the same port production uses. */
   readonly cliSubprocess: CliSubprocessPort;
   /** Every request the Bot brain sent to the coding plan, in order. */
@@ -87,17 +115,7 @@ export function createFakeCodingPlan(
   const queue: FakeCodingPlanStep[] = [];
 
   return {
-    cliProbe: {
-      async which(binary) {
-        const kind = (Object.keys(BINARIES) as CliSubscriptionKind[]).find(
-          (key) => BINARIES[key] === binary,
-        );
-        return kind && installed.has(kind) ? `/opt/fake/bin/${binary}` : undefined;
-      },
-      async version(binary) {
-        return `${binary} 1.0.0`;
-      },
-    },
+    loginShell: fakeLoginShell(Object.fromEntries([...installed].map((kind) => [kind, {}]))),
     cliSubprocess: {
       async *invoke(request): AsyncIterable<CliSubprocessEvent> {
         recordedRequests.push(request);
