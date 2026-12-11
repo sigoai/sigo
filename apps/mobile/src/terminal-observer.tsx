@@ -1,3 +1,4 @@
+import { useStore } from "@sigo/state/react";
 import {
   ImagePasteFailure,
   terminalImageNotice,
@@ -13,6 +14,7 @@ import { requireNativeView } from "expo";
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   type Dispatch,
@@ -27,8 +29,10 @@ import {
   StyleSheet,
   Text,
   View,
+  type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { GestureDetector, usePinchGesture } from "react-native-gesture-handler";
 import { fromByteArray } from "react-native-quick-base64";
 
 import { EnvironmentError } from "./environment-api.ts";
@@ -40,11 +44,17 @@ import {
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
+import { useElevations } from "./platform/theme/elevation.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import {
   TerminalDetailHeader,
   type TerminalDetailHeaderProps,
 } from "./split/terminal-detail-header.tsx";
+import {
+  MAX_TERMINAL_FONT_SIZE,
+  MIN_TERMINAL_FONT_SIZE,
+  terminalFontSizeStore,
+} from "./storage/preferences-storage.ts";
 import {
   InputRejected,
   openTerminalChannel,
@@ -63,8 +73,15 @@ import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts
 import { legacyControlKeys } from "./terminal-keys.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 import { meterClock, meterTerminal, type TerminalMeter } from "./terminal-metrics.ts";
+import {
+  decodeObserverFrame,
+  decodeObserverGrid,
+  projectObserverFrame,
+  type ObserverFrame,
+} from "./terminal-observer-frame.ts";
 import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts";
 import { holderLabel, TerminalOtherInput } from "./terminal-other-input.tsx";
+import { createTerminalReplay } from "./terminal-replay.ts";
 import { TerminalSystemPaste } from "./terminal-system-paste.tsx";
 import { TerminalToolsMenu } from "./terminal-tools-menu.tsx";
 import { TerminalViewportScroll } from "./terminal-viewport-scroll.tsx";
@@ -82,6 +99,11 @@ import {
   TerminalKeyBar,
   type TerminalModes,
 } from "./ui/index.ts";
+import type { FlowReadingPosition } from "./ui/patterns/terminal-flow/reading-position.ts";
+import {
+  TerminalFlowView,
+  type TerminalFlowViewHandle,
+} from "./ui/patterns/terminal-flow/TerminalFlowView.tsx";
 import { BrandLoadingMark } from "./ui/primitives/brand-loading-mark/BrandLoadingMark.tsx";
 
 interface GridMetrics extends TerminalGrid {
@@ -91,8 +113,64 @@ interface GridMetrics extends TerminalGrid {
 }
 
 interface TerminalSurface {
-  write(data: string): Promise<void>;
+  write(data: string): Promise<string | null | void>;
   viewportText(): Promise<string>;
+  readObserverSnapshot?(): Promise<string | null>;
+  focusObservedInput?(): Promise<boolean>;
+}
+
+const nativeResizeTimeoutMs = 5000;
+
+async function waitForObserverGrid(
+  surface: TerminalSurface,
+  grid: TerminalGrid,
+  signal: AbortSignal,
+) {
+  if (!surface.readObserverSnapshot || signal.aborted) return;
+  await new Promise<void>((resolve, reject) => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
+    let mismatched = false;
+    const timeout = setTimeout(
+      () => finish(new Error("Device cannot display the current terminal size.")),
+      nativeResizeTimeoutMs,
+    );
+    const abort = () => finish(new Error("Terminal connection closed."));
+    function finish(error?: Error) {
+      finished = true;
+      clearTimeout(timeout);
+      clearTimeout(retry);
+      signal.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else resolve();
+    }
+    async function check() {
+      let raw: string | null = null;
+      try {
+        raw = (await surface.readObserverSnapshot?.()) ?? null;
+      } catch {
+        // Older native views can reject an unsupported snapshot call.
+      }
+      if (finished) return;
+      const current = decodeObserverGrid(raw ?? null);
+      if (current) mismatched = !fitsGrid(current, grid);
+      if (!mismatched) finish();
+      else retry = setTimeout(() => void check(), 16);
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    void check();
+  });
+}
+
+async function readObserverFrame(surface: TerminalSurface, grid: TerminalGrid | undefined) {
+  try {
+    const raw = await surface.readObserverSnapshot?.();
+    const frame = decodeObserverFrame(raw ?? null);
+    return frame && fitsGrid(grid, frame) ? frame : undefined;
+  } catch {
+    // The native surface is still usable if projection is unsupported or the capture fails.
+    return undefined;
+  }
 }
 
 /** In-flight operation: taking control, resizing, or sending. */
@@ -143,7 +221,8 @@ function sameHolder(left: ControlHolder | undefined, right: ControlHolder | unde
 
 const NativeTerminal = requireNativeView<{
   readOnly: boolean;
-  style: ViewStyle;
+  allowTerminalReplies: boolean;
+  style: StyleProp<ViewStyle>;
   theme: { background: string; foreground: string; cursorColor: string };
   ref: Ref<TerminalSurface>;
   onResize: (event: { nativeEvent: GridMetrics }) => void;
@@ -241,6 +320,12 @@ export function TerminalObserver({
   const draft = controlledDraft ?? storedDraft;
   const setDraft = controlledSetDraft ?? setStoredDraft;
   const terminal = useRef<TerminalSurface>(null);
+  const flowView = useRef<TerminalFlowViewHandle>(null);
+  const readingPosition = useRef<FlowReadingPosition>(undefined);
+  const getReadingPosition = () => readingPosition.current;
+  const saveReadingPosition = (position: FlowReadingPosition) => {
+    readingPosition.current = position;
+  };
   const viewer = useRef<Viewer | undefined>(undefined);
   const attemptSeq = useRef(0);
   const clipboard = useRef<TerminalClipboardOperation | undefined>(undefined);
@@ -257,6 +342,10 @@ export function TerminalObserver({
   const [ready, setReady] = useState(false);
   const [viewport, setViewport] = useState(initialViewport);
   const [observedGrid, setObservedGrid] = useState<GridMetrics>();
+  const fontSize = useStore(terminalFontSizeStore, (value) => value);
+  const [previewFontSize, setPreviewFontSize] = useState<number>();
+  const pinch = useRef<{ start: number; current: number }>(undefined);
+  const [observerFrame, setObserverFrame] = useState<ObserverFrame>();
   const [status, setStatus] = useState<TerminalPaneStatus>("connecting");
   const [autoReconnect, setAutoReconnect] = useState(0);
   const [control, setControl] = useState<{
@@ -346,28 +435,69 @@ export function TerminalObserver({
   }, [viewing]);
   const canRead = status === "observing" || lastFrameAt !== undefined;
   const controlling = status === "observing" && !inputBlocked && control?.writable;
+  const flowColumns = preferredGrid?.cols;
+  const flow =
+    observerFrame && flowColumns ? projectObserverFrame(observerFrame, flowColumns) : undefined;
+  const displayedFlow = controlling || scrollHistory ? undefined : flow;
   const colors = useThemeColors();
+  const terminalElevation = useElevations();
   const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
+
+  // Match the measured native pitch to JetBrains Mono's 0.6em advance.
+  const baseFontPoints = observedGrid ? Math.round(observedGrid.cellWidth / 0.6) : undefined;
+  const fontScale =
+    baseFontPoints === undefined ? 1 : (previewFontSize ?? fontSize) / baseFontPoints;
+
+  function measureGridForConnection(connection: Viewer | undefined) {
+    const frame = bounds.current;
+    const cells = metrics.current;
+    const cols = frame && cells ? Math.floor(frame.width / (cells.cellWidth * fontScale)) : 0;
+    const rows = frame && cells ? Math.floor(frame.height / (cells.cellHeight * fontScale)) : 0;
+    const grid = cols > 0 && rows > 0 ? { cols, rows } : undefined;
+    if (connection) {
+      if (grid) connection.preferredGrid = grid;
+      else delete connection.preferredGrid;
+    }
+    return grid;
+  }
 
   function measureGrid() {
     const grid = measureGridForConnection(viewer.current);
     setPreferredGrid((current) => (grid && fitsGrid(current, grid) ? current : grid));
   }
 
-  function measureGridForConnection(connection: Viewer | undefined) {
-    const frame = bounds.current;
-    const cells = metrics.current;
-    if (!frame || !cells || frame.width < cells.cellWidth || frame.height < cells.cellHeight) {
-      if (connection) delete connection.preferredGrid;
-      return;
-    }
-    const grid = {
-      cols: Math.floor(frame.width / cells.cellWidth),
-      rows: Math.floor(frame.height / cells.cellHeight),
-    };
-    if (connection) connection.preferredGrid = grid;
-    return grid;
-  }
+  const measureFontGrid = useEffectEvent(measureGrid);
+  const initializeConnectionGrid = useEffectEvent(measureGridForConnection);
+  useLayoutEffect(() => {
+    measureFontGrid();
+  }, [fontScale]);
+
+  const fontGesture = usePinchGesture({
+    enabled: baseFontPoints !== undefined,
+    runOnJS: true,
+    onActivate: () => {
+      const start = terminalFontSizeStore.getState();
+      pinch.current = { start, current: start };
+      setPreviewFontSize(start);
+    },
+    onUpdate: ({ scale }) => {
+      const gesture = pinch.current;
+      if (!gesture) return;
+      gesture.current = Math.min(
+        MAX_TERMINAL_FONT_SIZE,
+        Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(gesture.start * scale)),
+      );
+      setPreviewFontSize(gesture.current);
+    },
+    onFinalize: ({ canceled }) => {
+      const gesture = pinch.current;
+      pinch.current = undefined;
+      setPreviewFontSize(undefined);
+      if (gesture && !canceled && gesture.start !== gesture.current) {
+        terminalFontSizeStore.setState(gesture.current);
+      }
+    },
+  });
 
   function syncControl(connection: Viewer) {
     if (connection.control)
@@ -647,7 +777,7 @@ export function TerminalObserver({
   function sendKeys(base64: string) {
     const connection = viewer.current;
     // While disconnected, reconnecting, awaiting the first frame, or blocked upstream, the stale frame is for inspection only: reject input and never buffer for replay.
-    if (inputBlocked || !connection || !connection.firstFrameReceived) return;
+    if (!keyboardInput || inputBlocked || !connection || !connection.firstFrameReceived) return;
     const bytes = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
     enqueueKeys(connection, bytes);
   }
@@ -742,7 +872,7 @@ export function TerminalObserver({
     const { signal } = controller;
     const attemptId = ++attemptSeq.current;
     const connection: Viewer = { attemptId, signal, firstFrameReceived: false };
-    measureGridForConnection(connection);
+    initializeConnectionGrid(connection);
     viewer.current = connection;
     const appState = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
@@ -771,7 +901,7 @@ export function TerminalObserver({
         const abort = () => done(new Error("Terminal connection closed."));
         const timeout = setTimeout(
           () => done(new Error("Device cannot display the current terminal size.")),
-          5000,
+          nativeResizeTimeoutMs,
         );
         signal.addEventListener("abort", abort, { once: true });
         waiting.current = (next) => {
@@ -797,32 +927,55 @@ export function TerminalObserver({
         if (signal.aborted) return;
         connection.channel = channel;
         if (currentVisible() !== opened) channel.setVisible(!opened);
-        let sized = false;
+        const replay = createTerminalReplay();
+        let sourceGrid: TerminalGrid | undefined;
+        let parserGrid: TerminalGrid | undefined;
+        let resetParser = attemptId !== 1;
         for await (const event of channel.events) {
           if (signal.aborted) return;
           if (event.kind === "control") {
             controlChanged(connection, event);
           } else if (event.kind === "resize") {
-            await resize(event);
-            if (signal.aborted) return;
-            setObservedGrid(metrics.current);
-            sized = true;
+            sourceGrid = event;
+            if (!fitsGrid(parserGrid, event)) parserGrid = undefined;
+            if (!resetParser) {
+              await resize(event);
+              if (signal.aborted) return;
+              if (connection.firstFrameReceived) setObservedGrid(metrics.current);
+            }
           } else if (event.kind === "data") {
-            if (!sized) throw new Error("Environment has not sent terminal size yet.");
+            if (!sourceGrid) throw new Error("Environment has not sent terminal size yet.");
             if (event.data.length === 0) continue;
-            // Native view receives terminal bytes as base64 (bridge passes strings only).
-            const data = fromByteArray(event.data);
-            if (modeTracker.current.consume(atob(data)))
-              setTerminalModes(modeTracker.current.state);
+            let data = replay.receive(atob(fromByteArray(event.data)));
+            if (data === undefined) continue;
             const surface = terminal.current;
             if (!surface) return;
-            // Preserve byte order and cap each bridge write at 48 KiB.
-            for (let offset = 0; offset < data.length; offset += 65536) {
+            if (resetParser) await resize(sourceGrid);
+            if (!fitsGrid(parserGrid, sourceGrid)) {
+              // The view can report its new size before Ghostty resizes the parser.
+              await waitForObserverGrid(surface, sourceGrid, signal);
               if (signal.aborted || viewer.current !== connection) return;
-              await surface.write(data.slice(offset, offset + 65536));
+              parserGrid = sourceGrid;
             }
+            if (resetParser) {
+              // Replace the parser's scrollback with the fresh core replay.
+              data = "\x1bc" + data;
+              resetParser = false;
+            }
+            if (modeTracker.current.consume(data)) setTerminalModes(modeTracker.current.state);
+            // Preserve byte order and cap each bridge write at 48 KiB.
+            for (let offset = 0; offset < data.length; offset += 49152) {
+              if (signal.aborted || viewer.current !== connection) return;
+              await surface.write(btoa(data.slice(offset, offset + 49152)));
+            }
+            const frame = writable(connection)
+              ? undefined
+              : await readObserverFrame(surface, sourceGrid);
             meter.output();
             if (signal.aborted || viewer.current !== connection) return;
+            if (frame?.layout === "pending") continue;
+            setObserverFrame(frame);
+            setObservedGrid(metrics.current);
             const isFirstFrame = !connection.firstFrameReceived;
             connection.firstFrameReceived = true;
             lastFrameAtRef.current = Date.now();
@@ -980,6 +1133,10 @@ export function TerminalObserver({
 
   async function readScreen() {
     clipboard.current?.cancel();
+    if (flowView.current) {
+      setScreenText(flowView.current.readText());
+      return;
+    }
     try {
       const screen = await terminal.current?.viewportText();
       if (screen !== undefined) setScreenText(screen);
@@ -1062,7 +1219,9 @@ export function TerminalObserver({
       folder={place?.folder}
       computer={place?.computer}
       canRead={canRead}
-      canToggleHistory={status === "observing"}
+      canToggleHistory={
+        status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true)
+      }
       historyOn={scrollHistory}
       onReadScreen={() => void readScreen()}
       onToggleHistory={() => setScrollHistory((current) => !current)}
@@ -1167,58 +1326,126 @@ export function TerminalObserver({
         )}
         {/* Fixed key: conditional sibling banners/alerts must not cause React to remount the native terminal and lose the last frame. */}
         <View key="terminal-frame" style={styles.terminalFrame}>
-          <View style={[styles.terminalPane, { backgroundColor: colors.surfaceTerminal }]}>
-            <TerminalViewportScroll
-              grid={
-                (status === "observing" && !controlling) || reconnectingWithFrame
-                  ? observedGrid
-                  : undefined
-              }
-              onLayout={({ nativeEvent }) => {
-                bounds.current = nativeEvent.layout;
-                measureGrid();
-              }}
-            >
-              <ScrollView nestedScrollEnabled scrollEnabled={!scrollHistory}>
-                <NativeTerminal
-                  // While disconnected or reconnecting, the stale frame is inspection-only and rejects input, including iPad hardware keyboard.
-                  readOnly={!keyboardInput || sendDisabled}
-                  onInput={({ nativeEvent }) => sendKeys(nativeEvent.data)}
-                  // Terminal palette follows theme via terminal-* tokens so dark/light switches recolor the native view in place.
-                  theme={{
-                    background: colors.surfaceTerminal,
-                    foreground: colors.fgTerminal,
-                    cursorColor: colors.fgTerminal,
+          <GestureDetector gesture={fontGesture}>
+            <View style={[styles.terminalPane, { backgroundColor: colors.surfaceTerminal }]}>
+              <TerminalViewportScroll
+                grid={
+                  !displayedFlow &&
+                  ((status === "observing" && !controlling) || reconnectingWithFrame)
+                    ? observedGrid && {
+                        cols: observedGrid.cols,
+                        cellWidth: observedGrid.cellWidth * fontScale,
+                      }
+                    : undefined
+                }
+                onLayout={({ nativeEvent }) => {
+                  bounds.current = nativeEvent.layout;
+                  measureGrid();
+                }}
+                covered={displayedFlow !== undefined}
+              >
+                <ScrollView
+                  nestedScrollEnabled
+                  pinchGestureEnabled={false}
+                  scrollEnabled={!scrollHistory}
+                >
+                  <View
+                    style={{
+                      width: viewport.width * fontScale,
+                      height: viewport.height * fontScale,
+                    }}
+                  >
+                    <NativeTerminal
+                      // While disconnected or reconnecting, the stale frame is inspection-only and rejects input, including iPad hardware keyboard.
+                      readOnly={!keyboardInput || sendDisabled}
+                      // Core answers terminal queries on behalf of mobile clients.
+                      allowTerminalReplies={false}
+                      onInput={({ nativeEvent }) => sendKeys(nativeEvent.data)}
+                      // Terminal palette follows theme via terminal-* tokens so dark/light switches recolor the native view in place.
+                      theme={{
+                        background: colors.surfaceTerminal,
+                        foreground: colors.fgTerminal,
+                        cursorColor: colors.fgTerminal,
+                      }}
+                      style={[
+                        viewport,
+                        {
+                          position: "absolute",
+                          transform: [{ scale: fontScale }],
+                          transformOrigin: "top left",
+                        },
+                      ]}
+                      ref={terminal}
+                      onResize={({ nativeEvent }) => {
+                        if (
+                          !(
+                            nativeEvent.cellWidth > 0 &&
+                            nativeEvent.cellHeight > 0 &&
+                            nativeEvent.pixel > 0
+                          )
+                        )
+                          return;
+                        metrics.current = nativeEvent;
+                        waiting.current?.(nativeEvent);
+                        measureGrid();
+                        setReady(true);
+                      }}
+                      onTextSelection={({ nativeEvent }) => setScreenText(nativeEvent.text)}
+                    />
+                  </View>
+                </ScrollView>
+              </TerminalViewportScroll>
+              {displayedFlow && observedGrid && preferredGrid && baseFontPoints !== undefined && (
+                <TerminalFlowView
+                  ref={flowView}
+                  getReadingPosition={getReadingPosition}
+                  saveReadingPosition={saveReadingPosition}
+                  pixel={observedGrid.pixel}
+                  flow={displayedFlow}
+                  cellWidth={observedGrid.cellWidth * fontScale}
+                  cellHeight={observedGrid.cellHeight * fontScale}
+                  fontPoints={Math.min(baseFontPoints, observedGrid.cellWidth / 0.6) * fontScale}
+                  visibleRows={preferredGrid.rows}
+                  background={colors.surfaceTerminal}
+                  foreground={colors.fgTerminal}
+                  onReadText={(text) => {
+                    clipboard.current?.cancel();
+                    setScreenText(text);
                   }}
-                  style={viewport}
-                  ref={terminal}
-                  onResize={({ nativeEvent }) => {
-                    if (
-                      !(
-                        nativeEvent.cellWidth > 0 &&
-                        nativeEvent.cellHeight > 0 &&
-                        nativeEvent.pixel > 0
-                      )
-                    )
-                      return;
-                    metrics.current = nativeEvent;
-                    waiting.current?.(nativeEvent);
-                    measureGrid();
-                    setReady(true);
-                  }}
-                  onTextSelection={({ nativeEvent }) => setScreenText(nativeEvent.text)}
+                  {...(keyboardInput &&
+                    !sendDisabled && {
+                      onFocusInput: () => {
+                        void terminal.current?.focusObservedInput?.().catch(() => undefined);
+                      },
+                    })}
                 />
-              </ScrollView>
-            </TerminalViewportScroll>
-            {lastFrameAt !== undefined && sendDisabled && !showInlineReconnect && (
-              // Native terminal is a Metal surface: do not apply opacity to its container (prevents rendering); dim with a matching translucent scrim.
-              <View
-                pointerEvents="none"
-                style={[StyleSheet.absoluteFill, styles.frameScrim]}
-                className="bg-surface-terminal"
-              />
-            )}
-          </View>
+              )}
+              {lastFrameAt !== undefined && sendDisabled && !showInlineReconnect && (
+                // Native terminal is a Metal surface: do not apply opacity to its container (prevents rendering); dim with a matching translucent scrim.
+                <View
+                  pointerEvents="none"
+                  style={[StyleSheet.absoluteFill, styles.frameScrim]}
+                  className="bg-surface-terminal"
+                />
+              )}
+              {previewFontSize !== undefined && (
+                <View pointerEvents="none" style={styles.zoomOverlay}>
+                  <View
+                    testID="terminal-font-size"
+                    className="items-center gap-0.5 rounded-banner bg-surface-tooltip px-5 py-3"
+                    style={{ boxShadow: terminalElevation.overlay }}
+                  >
+                    <Text className="text-headline font-semibold tabular-nums text-fg-on-tooltip">
+                      {`${previewFontSize} pt`}
+                    </Text>
+                    <Text className="text-caption text-fg-on-tooltip opacity-80">
+                      This phone only
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </View>
+          </GestureDetector>
           {showCenteredLoading && (
             <View
               testID="terminal-loading"

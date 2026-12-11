@@ -65,6 +65,17 @@ export const botPreferencesStore = createPersistedStore({
   register: true,
 });
 
+export const MIN_TERMINAL_FONT_SIZE = 4;
+export const MAX_TERMINAL_FONT_SIZE = 64;
+
+export const terminalFontSizeStore = createPersistedStore({
+  key: { name: "sigo.terminal-font-size", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.int().min(MIN_TERMINAL_FONT_SIZE).max(MAX_TERMINAL_FONT_SIZE),
+  storage: sqlite,
+  defaultValue: 13,
+  register: true,
+});
+
 const TERMINAL_VIEWS_KEPT = 100;
 const terminalViewsKey = {
   name: "sigo.terminal-views",

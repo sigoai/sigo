@@ -1,0 +1,109 @@
+diff --git a/include/ghostty/vt/terminal.h b/include/ghostty/vt/terminal.h
+index b67e4c6..1b9cd2c 100644
+--- a/include/ghostty/vt/terminal.h
++++ b/include/ghostty/vt/terminal.h
+@@ -1181,6 +1181,20 @@ GHOSTTY_API void ghostty_terminal_vt_write(GhosttyTerminal terminal,
+                                 const uint8_t* data,
+                                 size_t len);
+ 
++/**
++ * Capture the observing layout from the terminal's current parser state.
++ *
++ * On success, out_ptr owns a NUL-terminated UTF-8 JSON buffer of out_len
++ * bytes, excluding the terminator. Free it with
++ * ghostty_free(NULL, *out_ptr, *out_len + 1).
++ *
++ * On failure, out_ptr is NULL and out_len is zero.
++ */
++GHOSTTY_API GhosttyResult sigo_ghostty_terminal_observer_snapshot(
++    GhosttyTerminal terminal, float font_size, uint8_t** out_ptr,
++    size_t* out_len);
++
++
+ /**
+  * Scroll the terminal viewport.
+  *
+diff --git a/src/lib_vt.zig b/src/lib_vt.zig
+index e01cdbb..58146c6 100644
+--- a/src/lib_vt.zig
++++ b/src/lib_vt.zig
+@@ -260,6 +260,7 @@ comptime {
+         @export(&c.terminal_resize, .{ .name = "ghostty_terminal_resize" });
+         @export(&c.terminal_set, .{ .name = "ghostty_terminal_set" });
+         @export(&c.terminal_vt_write, .{ .name = "ghostty_terminal_vt_write" });
++        @export(&c.terminal.observer_snapshot, .{ .name = "sigo_ghostty_terminal_observer_snapshot" });
+         @export(&c.terminal_scroll_viewport, .{ .name = "ghostty_terminal_scroll_viewport" });
+         @export(&c.terminal_compression_activity, .{ .name = "ghostty_terminal_compression_activity" });
+         @export(&c.terminal_compress, .{ .name = "ghostty_terminal_compress" });
+diff --git a/src/terminal/c/terminal.zig b/src/terminal/c/terminal.zig
+index 439b2e0..a8cf0c1 100644
+--- a/src/terminal/c/terminal.zig
++++ b/src/terminal/c/terminal.zig
+@@ -321,6 +321,26 @@ pub fn vt_write(
+     wrapper.stream.nextSlice(ptr[0..len]);
+ }
+ 
++pub fn observer_snapshot(
++    terminal: Terminal,
++    font_size: f32,
++    out_ptr: *?[*]u8,
++    out_len: *usize,
++) callconv(lib.calling_conv) Result {
++    out_ptr.* = null;
++    out_len.* = 0;
++
++    const t = zigTerminal(terminal) orelse return .invalid_value;
++    if (!std.math.isFinite(font_size) or font_size <= 0) return .invalid_value;
++
++    const alloc = lib.alloc.default(null);
++    const bytes = @import("../observer_snapshot.zig").capture(alloc, t, font_size) catch
++        return .no_value;
++    out_ptr.* = bytes.ptr;
++    out_len.* = bytes.len;
++    return .success;
++}
++
+ pub fn compression_activity(
+     terminal_: Terminal,
+     out_activity_: ?*u64,
+@@ -3613,3 +3633,40 @@ test "get_multi null keys returns invalid_value" {
+     var values = [_]?*anyopaque{@ptrCast(&cols)};
+     try testing.expectEqual(Result.invalid_value, get_multi(null, 1, null, &values, null));
+ }
++
++test "mobile snapshot uses the existing C terminal and preserves UTF-8" {
++    var terminal: Terminal = null;
++    try testing.expectEqual(Result.success, new(null, &terminal, .{
++        .cols = 9,
++        .rows = 4,
++        .max_scrollback = 100,
++    }));
++    defer free(terminal);
++
++    const data = "\x1b[1;38;2;12;34;56;48;2;1;2;3m\x1b]8;;https://example.com\x1b\\中文é🙂abcd\x1b]8;;\x1b\\";
++    // The C stream must keep partial UTF-8 and escape sequences between writes.
++    vt_write(terminal, data, data.len - 1);
++    vt_write(terminal, data[data.len - 1 ..].ptr, 1);
++    var bytes: ?[*]u8 = null;
++    var len: usize = 0;
++    try testing.expectEqual(Result.success, observer_snapshot(terminal, 14, &bytes, &len));
++    defer lib.alloc.default(null).free(bytes.?[0 .. len + 1]);
++    try testing.expectEqual(@as(u8, 0), bytes.?[len]);
++
++    const json = try std.json.parseFromSlice(std.json.Value, testing.allocator, bytes.?[0..len], .{});
++    defer json.deinit();
++    const snapshot = json.value.object;
++    try testing.expectEqualStrings("flow", snapshot.get("layout").?.string);
++    try testing.expectEqual(@as(i64, 9), snapshot.get("cols").?.integer);
++    const rows = snapshot.get("rowsInHistory").?.array.items;
++    try testing.expect(rows[0].object.get("wrapped").?.bool);
++    const cells = rows[0].object.get("cells").?.array.items;
++    try testing.expectEqualStrings("中", cells[0].object.get("text").?.string);
++    try testing.expectEqual(@as(i64, 2), cells[0].object.get("columns").?.integer);
++    try testing.expectEqualStrings("é", cells[2].object.get("text").?.string);
++    try testing.expectEqualStrings("🙂", cells[3].object.get("text").?.string);
++    try testing.expectEqualStrings("#0c2238", cells[3].object.get("foreground").?.string);
++    try testing.expectEqualStrings("#010203", cells[3].object.get("background").?.string);
++    const next_cells = rows[1].object.get("cells").?.array.items;
++    try testing.expectEqualStrings("https://example.com", next_cells[0].object.get("link").?.string);
++}
