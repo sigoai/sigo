@@ -9,6 +9,8 @@ date: 2026-12-10
 
 > Text size amended by [0116](./0116-chat-quiet-by-default.md) (2026-12-11): Chat body text is the pane's Font size (14px at the default), secondary text body − 2px, captions body − 3px.
 
+> "Only while idle" superseded by [0120](./0120-chat-working-text-only-and-settings-after-the-turn.md) (2026-12-11): the selectors take a choice while the agent works, and Sigo applies it once the agent is idle.
+
 ## Background
 
 [0109](./0109-chat-agent-settings-and-commands.md) shows an agent's settings as selectors in the composer when a Chat bridge reports them (agy). Claude Code and Codex Chat read the agent's own record and type into its terminal ([ADR-0012](../../adr/0012-chat-view-from-agent-transcripts.md)). Neither reports its settings, so their Chat can neither show nor change the model, the effort or the permissions.

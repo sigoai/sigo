@@ -784,7 +784,7 @@
       "board": "RequestCard",
       "state": {
         "platform": "desk",
-        "requestMode": "options|terminal",
+        "requestMode": "options|question|terminal",
         "settled": "false"
       },
       "platform": "desktop",

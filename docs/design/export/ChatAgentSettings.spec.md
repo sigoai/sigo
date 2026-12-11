@@ -3,7 +3,7 @@
 # Component · ChatAgentSettings chat agent settings (ChatAgentSettings)
 
 - Source: [ChatAgentSettings.dc.html](../ChatAgentSettings.dc.html)
-- Source hash: `sha256:401a662072db00c4`
+- Source hash: `sha256:9bec427e68242553`
 - Page title: Component · Chat agent settings
 - Group: Shared components
 - Preview size: 640 × 600
@@ -52,7 +52,7 @@ Does not reference shared components.
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-popover`
+`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-popover`
 
 ## Structure
 
@@ -76,9 +76,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
     - if `{{menu.hasNote}}`
       - div role=“separator”
+      - if `{{working}}` “Switches when {{agentName}} is idle”
       - “{{menu.note}}”
-- if `{{working}}`
-  - div role=“tooltip” “Available when Claude is idle”
 - button aria-label=“Add image or file” type=“button”
   - svg
 - label
@@ -103,7 +102,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “More models in terminal”
-- “Available when Claude is idle”
+- “Switches when {{agentName}} is idle”
 - “Add image or file”
 - “Message {{agentName}}”
 - “Stop”
@@ -120,12 +119,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Effort”
 - “Permissions”
 - “Default”
+- “Sonnet”
 - “Opus 5.5”
 - “High”
 - “Use the default model”
 - “Opus”
 - “Most capable for ambitious work”
-- “Sonnet”
 - “Most efficient for everyday tasks”
 - “Haiku”
 - “Fastest for quick answers”

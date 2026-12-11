@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -555,10 +556,12 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       .toBeGreaterThan(0);
     await composer.fill("see this");
     await composer.press("Enter");
-    const sentImage = chatLayer.getByText(/sigo-chat\.png' see this$/);
-    await expect(sentImage).toBeVisible({ timeout: 10_000 });
-    const savedPath = /^'([^']+)'/.exec((await sentImage.textContent()) ?? "")?.[1];
-    expect(savedPath && readFileSync(savedPath).equals(png)).toBe(true);
+    // The sent message shows its image and its text (0119 §8); the image is saved where the agent reads it.
+    await expect(chatLayer.getByText("see this", { exact: true })).toBeVisible({ timeout: 10_000 });
+    const saved = readdirSync(root, { recursive: true, encoding: "utf8" }).find((path) =>
+      path.endsWith("sigo-chat.png"),
+    );
+    expect(saved && readFileSync(join(root, saved)).equals(png)).toBe(true);
     // `/` lists Claude Code's commands and the user's own; Enter runs one, as in Claude Code's own input.
     await composer.fill("/");
     const commands = chatLayer.getByRole("listbox", { name: "Commands" });
@@ -605,10 +608,10 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await capsule.click();
     await expect(chatLayer.getByRole("button", { name: /new message/ })).toHaveCount(0);
     await expect(claudePane.getByText("appended reply")).toBeInViewport();
-    // While the agent works, a strip above the composer counts the turn's time and output tokens (decision 0093).
+    // While the agent works, the live row names what it does now and times the round, with no token count (0120).
     core("keys", claude, "w", "enter");
     const strip = chatLayer.getByRole("region", { name: "Running" });
-    await expect(strip).toContainText(/^Working\d+ s · 3\.2k tokens$/, { timeout: 15_000 });
+    await expect(strip).toContainText(/^Thinking\d+ s$/, { timeout: 15_000 });
     // Reading Chat never resizes the PTY (ADR-0012).
     expect(ptySize()).toBe(sizeBeforeChat);
 
@@ -699,6 +702,10 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(fresh).toBeVisible({ timeout: 10_000 });
     expect((await fresh.boundingBox())!.y).toBeGreaterThan((await divider.boundingBox())!.y);
     await expect(note(250)).toHaveCount(1);
+    // A sent message shows at once (0119 §7) under the live row; reload only once Claude Code has recorded it.
+    await expect(chatLayer.getByRole("region", { name: "Running" })).toHaveCount(0, {
+      timeout: 10_000,
+    });
 
     // The pane remembers Chat on this device: after a reload it opens on Chat again, on the conversation Claude is in.
     await page.reload();

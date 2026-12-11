@@ -356,8 +356,7 @@ describe("ChatComposer agent settings (decision 0109)", () => {
 
   test("shows one selector per setting the agent reports, with its current choice, and switches it", async () => {
     const user = userEvent.setup();
-    let finish: () => void = () => undefined;
-    const onSetting = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const onSetting = vi.fn();
     render(<ChatComposer onSend={vi.fn()} settings={SETTINGS} onSetting={onSetting} />);
     const model = screen.getByRole("button", { name: "Model: Gemini 4 Neon" });
     expect(screen.getByRole("button", { name: "Mode: Default" })).toBeVisible();
@@ -367,9 +366,7 @@ describe("ChatComposer agent settings (decision 0109)", () => {
     expect(screen.getByText("Faster")).toBeVisible();
     await user.click(screen.getByRole("menuitemradio", { name: /Gemini 4 Hydrogen/ }));
     expect(onSetting).toHaveBeenCalledExactlyOnceWith("model", "gemini-4-hydrogen");
-    // While the agent takes it, the selector waits; the new choice comes back with the agent's settings.
-    expect(model).toBeDisabled();
-    await act(async () => finish());
+    // The owner shows the choice at once; the selector never waits on the agent (decision 0120).
     expect(model).toBeEnabled();
   });
 
@@ -400,7 +397,7 @@ describe("ChatComposer agent settings (decision 0109)", () => {
             name: "Permissions",
             value: ":workspace",
             choices: [
-              { value: ":danger-full-access", name: "Full Access", danger: true },
+              { value: ":full-access", name: "Full Access", danger: true },
               { value: ":workspace", name: "Default" },
             ],
           },
@@ -427,7 +424,7 @@ describe("ChatComposer agent settings (decision 0109)", () => {
     expect(screen.getByText("Full Access")).toHaveClass("text-danger");
   });
 
-  test("keeps the selectors waiting while the agent works", async () => {
+  test("takes a choice while the agent works and says it switches once the agent is idle (decision 0120)", async () => {
     const user = userEvent.setup();
     const onSetting = vi.fn(async () => undefined);
     render(
@@ -439,15 +436,10 @@ describe("ChatComposer agent settings (decision 0109)", () => {
         onSetting={onSetting}
       />,
     );
-    const model = screen.getByRole("button", { name: "Model: Gemini 4 Neon" });
-    expect(model).toHaveAttribute("aria-disabled", "true");
-    await user.hover(model);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Available when Claude Code is idle",
-    );
-    await user.click(model);
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(onSetting).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Model: Gemini 4 Neon" }));
+    expect(screen.getByText("Switches when Claude Code is idle")).toBeVisible();
+    await user.click(screen.getAllByRole("menuitemradio").at(-1)!);
+    expect(onSetting).toHaveBeenCalledOnce();
   });
 
   test("shows the agent's usage as a ring named with both windows, and its card on hover", async () => {

@@ -52,16 +52,16 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("region", { name: "Waiting for reply" })).toBeNull();
   });
 
-  test("shows the running strip above the composer only while there is activity", () => {
-    renderThread({ activity: { detail: "1 m 02 s · 3.2k tokens" } });
+  test("shows the live row, before the composer, only while there is activity", () => {
+    renderThread({ activity: { detail: "1 m 02 s" } });
     const strip = screen.getByRole("region", { name: "Running" });
-    expect(strip).toHaveTextContent("Working1 m 02 s · 3.2k tokens");
+    expect(strip).toHaveTextContent("Thinking1 m 02 s");
     expect(
       strip.compareDocumentPosition(screen.getByRole("textbox", { name: "Message claude" })),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  test("names the step on the working line and folds running subagents under their count", () => {
+  test("while the agent works, its turn shows only its text and the live row ends the stream, opening to its calls (decision 0120)", () => {
     const agent = (task: string, status: "running" | "done") => ({
       type: "Explore",
       task,
@@ -71,21 +71,33 @@ describe("ChatThread", () => {
     });
     renderThread({
       entries: [
+        ...ENTRIES,
+        { kind: "user", id: "u2", text: "Map the pane code" },
+        { kind: "agent", id: "a2", spans: ["Reading the pane first."] },
+        {
+          kind: "tools",
+          id: "t2",
+          tools: [{ id: "c2", kind: "command", label: "pnpm lint", status: "done" }],
+        },
         { kind: "subagent", id: "s1", agent: agent("Map the pane code", "running") },
         { kind: "subagent", id: "s2", agent: agent("Read the board", "done") },
       ],
       activity: { step: "Editing request-card.tsx", detail: "1m 02s" },
     });
-    const line = screen.getByRole("region", { name: "Running" });
-    const fold = within(line).getByRole("button", { expanded: false });
+    const stream = screen.getByRole("region", { name: "Conversation" });
+    // This turn shows its text; its calls wait behind the live row.
+    expect(within(stream).getByText("Reading the pane first.")).toBeInTheDocument();
+    expect(within(stream).queryByText(/pnpm lint/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Subagent Explore, running" })).toBeNull();
+    const live = within(stream).getByRole("region", { name: "Running" });
+    expect(live.parentElement?.lastElementChild).toBe(live);
+    const fold = within(live).getByRole("button", { expanded: false });
     expect(fold).toHaveTextContent("Editing request-card.tsx1m 02s · 1 agent");
     fireEvent.click(fold);
-    const row = within(line).getByRole("button", { name: /Map the pane code/ });
-    const group = screen.getByRole("region", { name: "Subagent Explore, running" });
-    group.scrollIntoView = vi.fn();
-    fireEvent.click(row);
-    expect(group.scrollIntoView).toHaveBeenCalled();
-    expect(within(line).queryByText("Read the board")).toBeNull();
+    expect(within(live).getByText(/pnpm lint/)).toBeInTheDocument();
+    expect(
+      within(live).getByRole("region", { name: "Subagent Explore, running" }),
+    ).toBeInTheDocument();
   });
 
   test("shows a message sent while the agent works as queued until the transcript records it", async () => {
@@ -138,7 +150,7 @@ describe("ChatThread", () => {
     const list = () => screen.getByRole("region", { name: "Conversation" });
     expect(within(list()).getByText("hello")).toBeInTheDocument();
     expect(screen.queryByText("Queued")).toBeNull();
-    expect(screen.getByRole("region", { name: "Running" })).toHaveTextContent("Working");
+    expect(screen.getByRole("region", { name: "Running" })).toHaveTextContent("Thinking");
 
     // The transcript's message takes its place: shown once, and the line waits for the agent's own report.
     rerender(

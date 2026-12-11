@@ -9,6 +9,8 @@ date: 2026-12-11
 
 > 2026-12-11, asked for by the owner after reviewing the Chat boards side by side with Claude Code and the Claude app, in two rounds, then after trying Chat on a new conversation (§7, §8). The owner chose: finished tool calls fold away while the agent works and only the step in flight shows; edits fold while the agent works and show with a short diff when the turn ends; the working line moves into the stream as its last row; usage is a ring with the details on hover; a message sent while the agent is idle shows at once as a plain bubble, not dimmed.
 
+> §3 partly superseded by [0120](./0120-chat-working-text-only-and-settings-after-the-turn.md) (2026-12-11): while the agent works, finished runs no longer stay as quiet lines; the turn shows only its text, and the live row opens to all its calls.
+
 ## Background
 
 - **The composer is two rows.** Text sits on top and a toolbar below it ([0097](./0097-chat-composer-card-corners.md)), and 0114 adds the agent's settings to that toolbar. Claude Code's input is one line, with its mode and model on a line under the box.

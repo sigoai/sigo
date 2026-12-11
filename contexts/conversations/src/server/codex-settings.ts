@@ -1,15 +1,16 @@
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { z } from "zod";
 
 import { CONVERSATIONS_MAX_CONFIG_CHOICES, type ConversationConfigOption } from "../contract.ts";
-import { lastLines, parseJson } from "./agent-settings.ts";
+import { parseJson } from "./agent-settings.ts";
 
 // Codex's Model, Effort and Permissions for Chat (decision 0114). Models and their effort levels come from its model
-// catalog (`models_cache.json`), in its own words; the current values from the newest `turn_context` of its rollout.
-// Codex notes a change only with the next turn, so a choice sent from Chat shows until a newer turn says otherwise.
+// catalog (`models_cache.json`), in its own words; the current values from the newest settings record of its rollout:
+// `thread_settings_applied`, which Codex writes as soon as `/model` or `/permissions` takes effect and again at each
+// turn, or a turn's `turn_context`. A choice sent from Chat shows until a newer record says otherwise.
 
 type Choice = ConversationConfigOption["choices"][number];
 
@@ -61,23 +62,42 @@ const catalogSchema = z.looseObject({
 });
 type CatalogModel = z.infer<typeof catalogSchema>["models"][number];
 
-const turnContextSchema = z.looseObject({
-  type: z.literal("turn_context"),
-  payload: z.looseObject({
-    turn_id: z.string().max(128).optional(),
-    model: z.string().min(1).max(128).optional(),
-    effort: z.string().min(1).max(32).nullish(),
-    active_permission_profile: z.looseObject({ id: z.string().min(1).max(128) }).nullish(),
+const modelSchema = z.string().min(1).max(128).optional();
+const effortSchema = z.string().min(1).max(32).nullish();
+const profileSchema = z.looseObject({ id: z.string().min(1).max(128) }).nullish();
+const settingsRecordSchema = z.union([
+  z.looseObject({
+    type: z.literal("turn_context"),
+    payload: z.looseObject({
+      model: modelSchema,
+      effort: effortSchema,
+      active_permission_profile: profileSchema,
+    }),
   }),
-});
+  z.looseObject({
+    type: z.literal("event_msg"),
+    payload: z.looseObject({
+      type: z.literal("thread_settings_applied"),
+      thread_settings: z.looseObject({
+        model: modelSchema,
+        reasoning_effort: effortSchema,
+        active_permission_profile: profileSchema,
+      }),
+    }),
+  }),
+]);
 
-/** What the newest turn ran with; each part can be unknown. */
+/** What Codex runs with by its newest settings record; each part can be unknown. */
 export interface CodexCurrent {
-  readonly turn?: string | undefined;
+  /** How many settings records the rollout holds so far: a newer record changes it. */
+  readonly seen?: number | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
   readonly permissions?: string | undefined;
 }
+
+/** How much of a rollout is read at a time. */
+const CHUNK_BYTES = 1024 * 1024;
 
 /** Codex's home for a rollout it keeps under `<home>/sessions/` (or `archived_sessions/`); else `~/.codex`. */
 export function codexHomeOf(transcriptPath: string): string {
@@ -91,20 +111,61 @@ async function catalog(codexHome: string): Promise<readonly CatalogModel[]> {
   return parsed.success ? parsed.data.models : [];
 }
 
-export async function codexCurrent(transcriptPath: string): Promise<CodexCurrent> {
-  for (const line of await lastLines(transcriptPath)) {
-    if (!line.includes('"type":"turn_context"')) continue;
-    const record = turnContextSchema.safeParse(parseJson(line));
-    if (!record.success) continue;
-    const { turn_id, model, effort, active_permission_profile } = record.data.payload;
-    return {
-      turn: turn_id,
-      model,
-      effort: effort ?? undefined,
-      permissions: active_permission_profile?.id,
-    };
+function settingsOf(line: string, seen: number): CodexCurrent | undefined {
+  if (!line.includes('"turn_context"') && !line.includes('"thread_settings_applied"')) return;
+  const record = settingsRecordSchema.safeParse(parseJson(line));
+  if (!record.success) return;
+  const { data } = record;
+  const fields =
+    data.type === "turn_context"
+      ? { ...data.payload, reasoning_effort: data.payload.effort }
+      : data.payload.thread_settings;
+  return {
+    seen,
+    model: fields.model,
+    effort: fields.reasoning_effort ?? undefined,
+    permissions: fields.active_permission_profile?.id,
+  };
+}
+
+/**
+ * Follows what Codex runs with through its rollout: the whole rollout the first time, then only what was added since,
+ * as a long turn can leave its settings records megabytes back. A new rollout starts over; reads take turns.
+ */
+export function codexSettingsReader(): (transcriptPath: string) => Promise<CodexCurrent> {
+  let path: string | undefined;
+  let offset = 0;
+  let current: CodexCurrent = {};
+  async function read(transcriptPath: string): Promise<CodexCurrent> {
+    if (transcriptPath !== path) [path, offset, current] = [transcriptPath, 0, {}];
+    const handle = await open(transcriptPath, "r").catch(() => undefined);
+    if (!handle) return current;
+    try {
+      const { size } = await handle.stat();
+      if (size < offset) [offset, current] = [0, {}];
+      let carried = Buffer.alloc(0);
+      while (offset + carried.length < size) {
+        const chunk = Buffer.alloc(Math.min(CHUNK_BYTES, size - offset - carried.length));
+        await handle.read(chunk, 0, chunk.length, offset + carried.length);
+        const bytes = Buffer.concat([carried, chunk]);
+        // Only complete lines: a record still being written is read again next time.
+        const end = bytes.lastIndexOf(0x0a) + 1;
+        for (const line of bytes.subarray(0, end).toString("utf8").split("\n"))
+          current = settingsOf(line, (current.seen ?? 0) + 1) ?? current;
+        offset += end;
+        carried = bytes.subarray(end);
+      }
+      return current;
+    } finally {
+      await handle.close();
+    }
   }
-  return {};
+  let turn: Promise<unknown> = Promise.resolve();
+  return (transcriptPath) => {
+    const next = turn.then(() => read(transcriptPath));
+    turn = next.catch(() => undefined);
+    return next;
+  };
 }
 
 /** Codex's settings as Chat shows them; one whose current value is unknown is left out. */

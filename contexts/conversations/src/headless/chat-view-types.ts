@@ -58,6 +58,8 @@ interface ChatTool {
   status?: ChatToolStatus | undefined;
   /** `+N −M` on an edit row. */
   counts?: { added: number; removed: number } | undefined;
+  /** Started in the background, so it runs on after the turn until its notice (decision 0121). */
+  background?: boolean | undefined;
   /** Thinking body: paragraphs of prose. */
   thoughts?: readonly string[] | undefined;
   /** Every other body: one code surface with a footer. */

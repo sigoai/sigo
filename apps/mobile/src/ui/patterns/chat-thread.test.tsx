@@ -178,6 +178,59 @@ describe("RequestCard（iOS）", () => {
   });
 });
 
+describe("RequestCard question tool (decision 0119)", () => {
+  it("puts the header before the wait, a description under each label, and Other reply opens the terminal", () => {
+    const onKey = vi.fn();
+    const onTerminal = vi.fn();
+    const renderer = render(
+      <RequestCard
+        waitedSince={0}
+        now={20_000}
+        header="Acceptance"
+        question="Advance to done?"
+        others={0}
+        options={[
+          { key: "1", text: "Mark as unverified", description: "Android checks stay open." },
+          { key: "2", text: "Other reply…", opensTerminal: true },
+        ]}
+        onKey={onKey}
+        onTerminal={onTerminal}
+        onInbox={vi.fn()}
+      />,
+    );
+    const card = textOf(byTestID(renderer, "request-card"));
+    expect(card).toContain("Acceptance · Waiting for reply · just now");
+    expect(card).toContain("Android checks stay open.");
+    act(() => byTestID(renderer, "request-card-option-1").props.onPress());
+    expect(onKey).toHaveBeenCalledWith("1");
+    act(() => byTestID(renderer, "request-card-option-2").props.onPress());
+    expect(onTerminal).toHaveBeenCalledOnce();
+    expect(onKey).toHaveBeenCalledOnce();
+  });
+
+  it("with several questions offers only the terminal", () => {
+    const onTerminal = vi.fn();
+    const renderer = render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Which areas?"
+        inTerminal
+        others={0}
+        onKey={vi.fn()}
+        onTerminal={onTerminal}
+        onInbox={vi.fn()}
+      />,
+    );
+    expect(textOf(byTestID(renderer, "request-card"))).toContain(
+      "The options are in the terminal; check them there, then come back",
+    );
+    expect(all(renderer, (props) => props.testID === "request-card-key-1")).toHaveLength(0);
+    act(() => byTestID(renderer, "request-card-terminal").props.onPress());
+    expect(onTerminal).toHaveBeenCalledOnce();
+  });
+});
+
 describe("ChatThread (IOSChat)", () => {
   function renderThread(props: Partial<Parameters<typeof ChatThread>[0]> = {}) {
     const handlers = {

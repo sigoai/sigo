@@ -4,15 +4,16 @@ import type {
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import {
+  CHAT_CONFIG_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
   CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
-  CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
   chatStep,
   chatViewStatus,
   toChatEntries,
+  useAgentSettings,
 } from "@sigo/conversations/headless";
 import type { ReadChatImage } from "@sigo/files/client";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
@@ -94,9 +95,10 @@ async function changeSetting(
   setConfig: PaneChatAgent["setConfig"],
   configId: string,
   value: string,
-): Promise<void> {
+): Promise<boolean> {
   const outcome = await setConfig(configId, value);
   if (outcome !== "set") toast.error(CHAT_CONFIG_FAILURE_COPY[outcome]);
+  return outcome === "set";
 }
 
 /** The thread's status and its message for a conversation state (decision 0091). */
@@ -191,6 +193,14 @@ export function PaneChatBody({
   const desktopBridge = useDesktopBridge();
   const refusesImages = state.status === "open" && state.images === false;
   const images = files?.images;
+  const { settings, onSetting } = useAgentSettings(
+    state.status === "open" ? state.config : undefined,
+    {
+      working: activity != null,
+      free: !activity && !request.request && state.status === "open",
+      setConfig: (configId, value) => changeSetting(agent.setConfig, configId, value),
+    },
+  );
   return (
     <ChatThread
       bare
@@ -226,8 +236,8 @@ export function PaneChatBody({
         // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
         onStop: activity ? () => stopTurn(agent, state, onTerminal) : undefined,
         // The agent's settings: a Chat bridge's as it reports them (0109), Claude Code's and Codex's as they keep them (0114).
-        settings: state.status === "open" ? state.config : undefined,
-        onSetting: (configId, value) => changeSetting(agent.setConfig, configId, value),
+        settings,
+        onSetting,
         usage,
       }}
       loadingOlder={state.status === "open" && state.older === "loading"}

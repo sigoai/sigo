@@ -1,4 +1,4 @@
-import { chatAgentName, chatPermission } from "@sigo/conversations/headless";
+import { chatAgentName, chatPermission, chatQuestion } from "@sigo/conversations/headless";
 import type { RepositoryProjection } from "@sigo/environment/contract";
 import { chatFileSearch, chatImageRead } from "@sigo/files/client";
 import {
@@ -455,6 +455,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
     chat.conversation.status === "open"
       ? chatPermission(chat.conversation.entries, reported?.message)
       : undefined,
+    chat.conversation.status === "open" ? chatQuestion(chat.conversation.entries) : undefined,
   );
   const chatActivity = useChatActivity(
     reported,

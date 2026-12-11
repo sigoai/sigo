@@ -12,9 +12,9 @@ import type { ConversationFeed } from "./claude-feed.ts";
 import { codexLineParser } from "./codex-rollout.ts";
 import { codexBaseHistory, readCodexReport, resolveCodexConversation } from "./codex-session.ts";
 import {
-  codexCurrent,
   codexSettingCommand,
   codexSettings,
+  codexSettingsReader,
   type CodexCurrent,
 } from "./codex-settings.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
@@ -58,11 +58,12 @@ export async function startCodexFeed(options: {
   let stopped = false;
   let current = options.sessionId;
   let transcriptPath = options.transcriptPath;
-  // What Chat last sent, shown until a turn newer than the one it was sent after says what Codex runs with.
-  let sent: { readonly after: string | undefined; readonly next: CodexCurrent } | undefined;
+  const codexCurrent = codexSettingsReader();
+  // What Chat last sent, shown until a settings record newer than the ones it was sent after says what Codex runs with.
+  let sent: { readonly after: number | undefined; readonly next: CodexCurrent } | undefined;
   const settings = followAgentSettings(async () => {
     const recorded = await codexCurrent(transcriptPath);
-    if (sent && recorded.turn !== sent.after) sent = undefined;
+    if (sent && recorded.seen !== sent.after) sent = undefined;
     return codexSettings(transcriptPath, sent?.next ?? recorded);
   }, options.onConfig);
   const onEntries = (entries: readonly ConversationEntry[]): void => {
@@ -137,12 +138,12 @@ export async function startCodexFeed(options: {
       // Only a choice Codex offers is typed into its input.
       if (!offered(settings.current(), configId, value)) return "failed";
       const recorded = await codexCurrent(transcriptPath);
-      const shown = sent && recorded.turn === sent.after ? sent.next : recorded;
+      const shown = sent && recorded.seen === sent.after ? sent.next : recorded;
       const change = await codexSettingCommand(transcriptPath, shown, configId, value);
       if (!change) return "failed";
       const outcome = configOutcome(await options.type(change.command));
       if (outcome !== "set") return outcome;
-      sent = { after: recorded.turn, next: change.next };
+      sent = { after: recorded.seen, next: change.next };
       await settings.refresh();
       return "set";
     },

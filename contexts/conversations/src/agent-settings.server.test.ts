@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { decodeConversationsResponse, type ConversationsResponse } from "./contract.ts";
 import { claudeModelLabel, claudeSettings } from "./server/claude-settings.ts";
-import { codexCurrent, codexSettingCommand, codexSettings } from "./server/codex-settings.ts";
+import {
+  codexSettingCommand,
+  codexSettings,
+  codexSettingsReader,
+} from "./server/codex-settings.ts";
 import { createConversationChannelSession } from "./server/conversation-channel-session.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
@@ -38,6 +42,19 @@ const turn = (turnId: string, model: string, effort: string, profile: string) =>
       effort,
       approval_policy: "on-request",
       active_permission_profile: { id: profile },
+    },
+  }) + "\n";
+// What Codex 0.177 writes as soon as `/model` takes effect, with no turn.
+const applied = (model: string, effort: string, profile: string) =>
+  JSON.stringify({
+    type: "event_msg",
+    payload: {
+      type: "thread_settings_applied",
+      thread_settings: {
+        model,
+        reasoning_effort: effort,
+        active_permission_profile: { id: profile },
+      },
     },
   }) + "\n";
 const levels = (...efforts: string[]) =>
@@ -147,9 +164,9 @@ describe("Codex settings", () => {
   it("lists listed models by priority, the current model's efforts, and the permission profiles", async () => {
     const rollout = await codexHome();
     await writeFile(rollout, turn("t1", "gpt-astra", "xhigh", ":workspace"));
-    const current = await codexCurrent(rollout);
+    const current = await codexSettingsReader()(rollout);
     expect(current).toEqual({
-      turn: "t1",
+      seen: 1,
       model: "gpt-astra",
       effort: "xhigh",
       permissions: ":workspace",
@@ -167,9 +184,32 @@ describe("Codex settings", () => {
     expect(permissions?.choices.at(-1)).toMatchObject({ name: "Full Access", danger: true });
   });
 
+  it("follows the newest settings record however far back a long turn left it, then only what is added", async () => {
+    const rollout = await codexHome();
+    const output = JSON.stringify({ type: "response_item", payload: { output: "x".repeat(4000) } });
+    // A turn whose output runs to megabytes after its settings records.
+    await writeFile(
+      rollout,
+      turn("t1", "gpt-sol", "low", ":workspace") + `${output}\n`.repeat(600),
+    );
+    const read = codexSettingsReader();
+    expect(await read(rollout)).toMatchObject({ seen: 1, model: "gpt-sol", effort: "low" });
+    // `/model` applied between turns; half a record still being written waits for its end.
+    const record = applied("gpt-astra", "xhigh", ":read-only");
+    await appendFile(rollout, record.slice(0, 40));
+    expect(await read(rollout)).toMatchObject({ seen: 1, model: "gpt-sol" });
+    await appendFile(rollout, record.slice(40));
+    expect(await read(rollout)).toEqual({
+      seen: 2,
+      model: "gpt-astra",
+      effort: "xhigh",
+      permissions: ":read-only",
+    });
+  });
+
   it("switches the model keeping the effort it supports, else the model's default", async () => {
     const rollout = await codexHome();
-    const current = { turn: "t1", model: "gpt-astra", effort: "medium", permissions: ":workspace" };
+    const current = { seen: 1, model: "gpt-astra", effort: "medium", permissions: ":workspace" };
     expect(await codexSettingCommand(rollout, current, "model", "gpt-sol")).toMatchObject({
       command: "/model gpt-sol --reasoning=medium",
     });

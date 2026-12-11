@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import type { ConversationEntry, ConversationToolKind } from "../contract/entry.ts";
+import type {
+  ConversationAsk,
+  ConversationEntry,
+  ConversationToolKind,
+} from "../contract/entry.ts";
 
 // Claude Code's tool calls and results, normalised into conversation entries (decision 0088). Names and result shapes
 // follow what Claude Code writes to its transcript; anything unrecognised still shows, as an `other` tool.
@@ -45,7 +49,44 @@ const SUBJECT_KEYS: Readonly<Record<string, string>> = {
   WebSearch: "query",
   Agent: "description",
   Task: "description",
+  // A watcher Claude Code runs in the background; its script is in `command`.
+  Monitor: "description",
 };
+
+/** Claude Code's question tool input (`AskUserQuestion`): one or more questions, each with labelled options. */
+const askInputSchema = z.looseObject({
+  questions: z
+    .array(
+      z.looseObject({
+        question: z.string(),
+        header: z.string().optional(),
+        options: z.array(z.looseObject({ label: z.string(), description: z.string().optional() })),
+        multiSelect: z.boolean().optional(),
+      }),
+    )
+    .min(1),
+});
+
+/** The first question as the request card shows it; the rest, or several answers, are left to the terminal. */
+function askOf(input: Record<string, unknown>): ConversationAsk | undefined {
+  const parsed = askInputSchema.safeParse(input);
+  const [first] = parsed.success ? parsed.data.questions : [];
+  if (!parsed.success || !first) return undefined;
+  return {
+    ...(first.header && { header: first.header.slice(0, 256) }),
+    question: first.question.slice(0, 4096),
+    options: first.options
+      .slice(0, 16)
+      .map(({ label, description }) =>
+        description
+          ? { label: label.slice(0, 512), description: description.slice(0, 4096) }
+          : { label: label.slice(0, 512) },
+      ),
+    ...((parsed.data.questions.length > 1 || first.multiSelect === true) && {
+      several: true as const,
+    }),
+  };
+}
 
 export function toolCallEntry(
   id: string,
@@ -61,6 +102,7 @@ export function toolCallEntry(
     cwd && value.startsWith(`${cwd}/`) ? value.slice(cwd.length + 1) : value;
   const relative = tool === "file" || tool === "edit" || block.name === "Glob";
   const agentType = tool === "agent" ? block.input.subagent_type : undefined;
+  const ask = block.name === "AskUserQuestion" ? askOf(block.input) : undefined;
   return {
     id,
     kind: "tool_call",
@@ -81,6 +123,7 @@ export function toolCallEntry(
       typeof block.input.description === "string" &&
       block.input.description !== "" && { description: block.input.description.slice(0, 256) }),
     ...(typeof agentType === "string" && { agentType: agentType.slice(0, 256) }),
+    ...(ask && { ask }),
     ...(at && { at }),
   };
 }
@@ -120,6 +163,13 @@ const editResultSchema = z.looseObject({
   content: z.string().optional(),
 });
 const interruptedResultSchema = z.looseObject({ interrupted: z.literal(true) });
+/** A command or monitor Claude Code runs in the background: its result only says it started (decision 0121). */
+const backgroundCommandSchema = z.looseObject({ backgroundTaskId: z.string().min(1).max(256) });
+// A monitor; task tools' results also carry a `taskId`, but no timeout.
+const monitorResultSchema = z.looseObject({
+  taskId: z.string().min(1).max(256),
+  timeoutMs: z.number(),
+});
 /** An Agent call's result: the subagent finished (`completed`), or went to the background and finishes later. */
 const agentResultSchema = z.looseObject({
   agentId: z.string(),
@@ -163,7 +213,18 @@ export function toolResultEntry(
   }
   const agent = agentResultSchema.safeParse(toolUseResult);
   if (agent.success && !block.isError && agent.data.status === "async_launched") {
-    return { ...base, text: "", lineCount: 0, background: true, ...stamp };
+    const taskId = agent.data.agentId.slice(0, 256);
+    return { ...base, text: "", lineCount: 0, background: true, taskId, ...stamp };
+  }
+  const command = backgroundCommandSchema.safeParse(toolUseResult);
+  const monitor = monitorResultSchema.safeParse(toolUseResult);
+  const taskId = command.success
+    ? command.data.backgroundTaskId
+    : monitor.success
+      ? monitor.data.taskId
+      : undefined;
+  if (taskId !== undefined && !block.isError && !interrupted) {
+    return { ...base, text: "", lineCount: 0, background: true, taskId, ...stamp };
   }
   if (agent.success && !block.isError && agent.data.status === "completed") {
     // The structured result holds the report as the subagent wrote it; the block text may be wrapped for the agent.

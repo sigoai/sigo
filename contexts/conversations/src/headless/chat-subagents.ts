@@ -24,19 +24,24 @@ export function subagentGroup(
     nested,
     notice,
     turnEnded,
+    stopped = false,
   }: {
     result: ToolResult | undefined;
     /** The subagent's own tool calls and results, tagged with this call. */
     nested: readonly ConversationEntry[];
     notice: Notice | undefined;
     turnEnded: boolean;
+    /** The agent stopped this background subagent itself (`TaskStop`), which writes no notice (decision 0121). */
+    stopped?: boolean;
   },
 ): ChatSubagent {
   const background = result?.background === true;
   const status: ChatSubagentStatus = background
     ? notice
       ? NOTICE_STATUS[notice.tone]
-      : "running"
+      : stopped
+        ? "interrupted"
+        : "running"
     : (result?.status ?? (turnEnded ? "interrupted" : "running"));
   const calls: ToolCall[] = [];
   const results = new Map<string, ToolResult>();

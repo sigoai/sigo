@@ -1,6 +1,6 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type { ConversationSendFailure } from "@sigo/conversations/contract";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
@@ -258,6 +258,102 @@ describe("PaneChatBody", () => {
     await user.click(screen.getByRole("menuitemradio", { name: "Plan" }));
     expect(setConfig).toHaveBeenCalledExactlyOnceWith("mode", "plan");
     expect(await screen.findByText("The agent didn't take that setting.")).toBeVisible();
+  });
+
+  describe("agent settings (decision 0120)", () => {
+    const model = (value: string) => [
+      {
+        id: "model",
+        name: "Model",
+        value,
+        choices: [
+          { value: "opus", name: "Opus" },
+          { value: "sonnet", name: "Sonnet" },
+        ],
+      },
+    ];
+    const setup = () => {
+      const setConfig = vi.fn(async () => "set" as const);
+      const body = (value: string, activity?: { detail: string }) => (
+        <PaneChatBody
+          state={{ status: "open", conversationId: "c1", entries: [], config: model(value) }}
+          request={{ request: undefined, onKey: vi.fn() }}
+          activity={activity}
+          agent={{
+            send: vi.fn(),
+            stop: vi.fn(),
+            handsBack: false,
+            uploadImage: vi.fn(),
+            commands: vi.fn(async () => []),
+            setConfig,
+            loadOlder: vi.fn(),
+            tasksFolded: undefined,
+            setTasksFolded: vi.fn(),
+          }}
+          onTerminal={vi.fn()}
+          onRetry={vi.fn()}
+        />
+      );
+      return { setConfig, body };
+    };
+    const choose = async (from: string, to: string) => {
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: `Model: ${from}` }));
+      await user.click(screen.getByRole("menuitemradio", { name: to }));
+    };
+
+    test("shows a choice at once and keeps it until the agent's record names a value", async () => {
+      const { setConfig, body } = setup();
+      const { rerender } = render(body("opus"));
+      await choose("Opus", "Sonnet");
+      expect(setConfig).toHaveBeenCalledExactlyOnceWith("model", "sonnet");
+      // Sent and taken, but not recorded yet: the selector keeps the choice rather than going back.
+      await waitFor(() => expect(setConfig).toHaveBeenCalledOnce());
+      expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeEnabled();
+      rerender(body("sonnet"));
+      expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeInTheDocument();
+      // A later switch in the terminal shows as the agent reports it.
+      rerender(body("opus"));
+      expect(screen.getByRole("button", { name: "Model: Opus" })).toBeInTheDocument();
+    });
+
+    test("goes back to the agent's value when the agent did not take the command", async () => {
+      const { setConfig, body } = setup();
+      setConfig.mockResolvedValueOnce("forbidden" as never);
+      render(body("opus"));
+      await choose("Opus", "Sonnet");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Model: Opus" })).toBeInTheDocument(),
+      );
+    });
+
+    test("holds a choice made while the agent works and sends it once the agent is idle", async () => {
+      const { setConfig, body } = setup();
+      const { rerender } = render(body("opus", { detail: "1m 02s" }));
+      await choose("Opus", "Sonnet");
+      // The selector shows the choice at once; the agent hears of it only once its turn ends.
+      expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeInTheDocument();
+      expect(setConfig).not.toHaveBeenCalled();
+      rerender(body("opus"));
+      await waitFor(() => expect(setConfig).toHaveBeenCalledExactlyOnceWith("model", "sonnet"));
+      expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeInTheDocument();
+      rerender(body("opus"));
+      expect(setConfig).toHaveBeenCalledOnce();
+    });
+
+    test("takes a held choice back when the agent's own value is chosen again, or the terminal switched", async () => {
+      const { setConfig, body } = setup();
+      const { rerender } = render(body("opus", { detail: "1m 02s" }));
+      await choose("Opus", "Sonnet");
+      await choose("Sonnet", "Opus");
+      expect(screen.getByRole("button", { name: "Model: Opus" })).toBeInTheDocument();
+      await choose("Opus", "Sonnet");
+      // Switched in the terminal meanwhile: the held choice is dropped, not sent over it.
+      rerender(body("sonnet", { detail: "1m 03s" }));
+      rerender(body("sonnet"));
+      await act(async () => undefined);
+      expect(setConfig).not.toHaveBeenCalled();
+    });
   });
 
   test("explains why Chat is unavailable and offers the terminal", () => {

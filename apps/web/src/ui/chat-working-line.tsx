@@ -1,8 +1,7 @@
-import type { ChatSubagent } from "@sigo/conversations/headless";
-import { ChevronRight, Workflow } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
+import type * as React from "react";
 
-import { chatSubagentAnchor, scrollToAnchor } from "./chat-subagent-group.tsx";
 import { cn } from "./lib/utils.ts";
 
 /** The small halftone mark (decision 0042) at 24 units: 21 S dots `[x, y, r, t]`, `t` their place along the stroke, and the 20-dot ring (`t` = -1). */
@@ -80,25 +79,30 @@ function WorkingMark() {
 }
 
 /**
- * The working line (decisions 0093, 0116, 0117): one unframed line while the agent works. The Sigo mark, what the agent
- * is doing now, then the elapsed time; running subagents fold under their count, and a row jumps to its group.
+ * The live row (decisions 0117, 0119, 0120): the stream's last row while the agent works. The Sigo mark, what the agent
+ * is doing now, then the elapsed time and how many subagents run; the turn's calls so far open under it, as the stream
+ * shows only the agent's text meanwhile.
  */
 export function ChatWorkingLine({
   step,
   detail,
-  agents,
+  agents = 0,
   defaultOpen = false,
+  children,
 }: {
   step: string;
   detail: string;
-  /** Running subagents, with the id of their group in the stream. */
-  agents: readonly { readonly id: string; readonly agent: ChatSubagent }[];
-  /** Starts with the subagent rows shown (gallery states). */
-  defaultOpen?: boolean;
+  /** How many subagents run. */
+  agents?: number | undefined;
+  /** Starts with the calls shown (gallery states). */
+  defaultOpen?: boolean | undefined;
+  /** The turn's calls so far, as the stream draws them; the row opens to them. */
+  children?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const count = agents.length;
-  const facts = count > 0 ? `${detail} · ${count} ${count === 1 ? "agent" : "agents"}` : detail;
+  const facts = [detail, agents > 0 && `${agents} ${agents === 1 ? "agent" : "agents"}`]
+    .filter(Boolean)
+    .join(" · ");
   const line = (
     <>
       <WorkingMark />
@@ -108,10 +112,8 @@ export function ChatWorkingLine({
   );
   const row = "flex h-7 items-center gap-1.5 rounded-row px-2 text-left text-fg-muted";
   return (
-    <section aria-label="Running" className="mx-3 mb-0.5 text-label leading-4">
-      {count === 0 ? (
-        <div className={row}>{line}</div>
-      ) : (
+    <section aria-label="Running" className="-mx-2 text-label leading-4">
+      {children ? (
         <button
           type="button"
           aria-expanded={open}
@@ -128,25 +130,12 @@ export function ChatWorkingLine({
             className={cn("size-2.5 flex-none text-fg-subtle", open && "rotate-90")}
           />
         </button>
+      ) : (
+        <div className={row}>{line}</div>
       )}
-      {open &&
-        agents.map(({ id, agent }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={(event) => scrollToAnchor(event.currentTarget, chatSubagentAnchor(id))}
-            className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent pr-2 pl-7.5 text-left text-fg-muted hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
-          >
-            <Workflow
-              aria-hidden="true"
-              strokeWidth={1.5}
-              className="size-3 flex-none text-fg-subtle"
-            />
-            <span className="flex-none font-medium">{agent.type}</span>
-            <span className="min-w-0 flex-1 truncate text-fg-subtle">{agent.task}</span>
-            <span className="flex-none text-fg-subtle tabular-nums">{agent.meta}</span>
-          </button>
-        ))}
+      {open && children && (
+        <div className="flex flex-col gap-1.5 px-2 pt-1.5 text-body-lg leading-5.5">{children}</div>
+      )}
     </section>
   );
 }

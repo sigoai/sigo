@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:a18ae8c91e6aca40`
+- Source hash: `sha256:fa374c278d6a5ec3`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -93,7 +93,7 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`
+`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-done`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -111,10 +111,11 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “SIGO-22 merged into the integration branch”
       - code “5a993123”
       - “. Standards and Spec reviews are running in parallel.”
-    - button aria-expanded=“false” type=“button”
-      - svg
-      - svg
-      - “Ran 1 command, read 1 file, edited 1 file”
+    - if `{{quietRun}}`
+      - button aria-expanded=“false” type=“button”
+        - svg
+        - svg
+        - “Ran 1 command, read 1 file, edited 1 file”
   - if `{{planDone}}`
     - button aria-expanded=“false” type=“button”
       - “Worked for 4m 12s”
@@ -162,12 +163,17 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{liveFacts}}”
         - svg
       - if `{{activityOpen}}`
+        - button aria-expanded=“false” type=“button”
+          - svg
+          - svg
+          - “Ran 1 command, read 1 file, edited 1 file”
         - each `{{agents}}` as `a`
-          - button aria-label=“{{a.label}}” type=“button”
-            - svg
-            - “{{a.type}}”
-            - “{{a.task}}”
-            - “{{a.meta}}”
+          - section aria-label=“Subagent {{a.type}}, running”
+            - button aria-label=“{{a.label}}” type=“button”
+              - svg
+              - “{{a.type}}”
+              - “{{a.task}}”
+              - “{{a.meta}}”
   - if `{{jumpToLatest}}`
     - button type=“button”
       - svg
@@ -178,7 +184,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “Why does a message I send here take a few seconds to show up?”
   - section aria-label=“Running”
     - svg
-    - “Working”
+    - “Thinking”
     - “0s”
 - if `{{hasNotice}}`
   - section role=“status” aria-label=“{{notice.title}}”
@@ -271,10 +277,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Queued”
 - “Also add a CHANGELOG entry when you're done.”
 - “Running”
+- “Subagent {{a.type}}, running”
 - “3 new messages”
 - “Loading conversation”
 - “Why does a message I send here take a few seconds to show up?”
-- “Working”
+- “Thinking”
 - “0s”
 - “Claude Code”
 - “~/Documents/GitHub/sigo · feat/sigo-13”
@@ -311,7 +318,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude Code 2.3.0 is newer than this Sigo supports. The terminal still works.”
 - “Couldn't load this conversation”
 - “Reading the transcript failed. The terminal is unaffected.”
-- “Available when Claude is idle”
 - “export interface ChatTool {”
 - “Model”
 - “Opus 5.5”
@@ -330,7 +336,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pick an option to continue”
 - “Message Claude Code”
 - “Reading chat-thread.tsx”
-- “Working”
+- “Thinking”
 - “SIGO-19”
 - “mobile forms”
 - “SIGO-20”

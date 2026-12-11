@@ -95,6 +95,25 @@ export const GALLERY_REQUEST_OPTIONS = [
   { key: "3", text: "Other reply…" },
 ] as const;
 
+/** RequestCard `requestMode=question` (decision 0119): Claude Code's question tool, in its own words. */
+export const GALLERY_REQUEST_QUESTION = {
+  header: "Acceptance",
+  options: [
+    {
+      key: "1",
+      text: "Mark as unverified, advance to done",
+      description: "Android checks stay open as unverified items; the ticket moves to done now.",
+    },
+    {
+      key: "2",
+      text: "Wait for Android testing",
+      description:
+        "Keep the ticket in review until observing, take control and input are tested on a device.",
+    },
+    { key: "3", text: "Other reply…", opensTerminal: true },
+  ],
+} as const;
+
 /** ChatBlocks `markdown` (decision 0089): the board's answer, as the Markdown an agent would write. */
 export const GALLERY_CHAT_BLOCKS_MARKDOWN = [
   { kind: "user", id: "u", text: "Why do tool rows lose their status after I press esc?" },
@@ -532,7 +551,7 @@ export const GALLERY_CHAT_COMPOSER = {
   attachImage: async () => undefined,
   listCommands: async () => [],
   settings: GALLERY_CHAT_SETTINGS,
-  onSetting: async () => undefined,
+  onSetting: () => undefined,
   // Board ChatComposer state=usage (decision 0119).
   usage: {
     updated: "Updated 2 min ago",

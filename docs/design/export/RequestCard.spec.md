@@ -29,7 +29,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, requestMode=options / terminal, settled=false | desktop | implemented | 0 |
+| platform=desk, requestMode=options / question / terminal, settled=false | desktop | implemented | 0 |
 | platform=ios, requestMode=options / terminal, settled=false | ios | implemented | 0 |
 | platform=desk, requestMode=options, settled=true | desktop | implemented | 0 |
 | platform=ios, settled=true, requestMode=options | ios | not-started | 0 |
@@ -41,6 +41,8 @@ State screenshots (run `pnpm design:render RequestCard` into `docs/design/export
 | --- | --- | --- |
 | platform=desk, requestMode=options, settled=false | dark | `RequestCard/platform-desk__requestMode-options__settled-false.dark.png` |
 | platform=desk, requestMode=options, settled=false | light | `RequestCard/platform-desk__requestMode-options__settled-false.light.png` |
+| platform=desk, requestMode=question, settled=false | dark | `RequestCard/platform-desk__requestMode-question__settled-false.dark.png` |
+| platform=desk, requestMode=question, settled=false | light | `RequestCard/platform-desk__requestMode-question__settled-false.light.png` |
 | platform=desk, requestMode=terminal, settled=false | dark | `RequestCard/platform-desk__requestMode-terminal__settled-false.dark.png` |
 | platform=desk, requestMode=terminal, settled=false | light | `RequestCard/platform-desk__requestMode-terminal__settled-false.light.png` |
 | platform=ios, requestMode=options, settled=false | dark | `RequestCard/platform-ios__requestMode-options__settled-false.dark.png` |
@@ -51,8 +53,6 @@ State screenshots (run `pnpm design:render RequestCard` into `docs/design/export
 | platform=desk, requestMode=options, settled=true | light | `RequestCard/platform-desk__requestMode-options__settled-true.light.png` |
 | platform=ios, requestMode=options, settled=true | dark | `RequestCard/platform-ios__requestMode-options__settled-true.dark.png` |
 | platform=ios, requestMode=options, settled=true | light | `RequestCard/platform-ios__requestMode-options__settled-true.light.png` |
-| platform=desk, requestMode=question, settled=false | dark | `RequestCard/platform-desk__requestMode-question__settled-false.dark.png` |
-| platform=desk, requestMode=question, settled=false | light | `RequestCard/platform-desk__requestMode-question__settled-false.light.png` |
 
 ## Shared components
 

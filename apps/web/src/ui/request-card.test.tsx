@@ -154,6 +154,59 @@ describe("RequestCard", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "1 Advance" }));
   });
 
+  test("question mode: the tool's header before the wait, descriptions under labels, Other reply opens the terminal (decision 0119)", () => {
+    const onKey = vi.fn();
+    const onTerminal = vi.fn();
+    render(
+      <RequestCard
+        waitedSince={0}
+        now={4 * minute}
+        header="Acceptance"
+        question="Mark them as unverified and advance to done?"
+        options={[
+          { key: "1", text: "Mark as unverified", description: "Android checks stay open." },
+          { key: "2", text: "Wait for Android testing", description: "Keep it in review." },
+          { key: "3", text: "Other reply…", opensTerminal: true },
+        ]}
+        onKey={onKey}
+        onTerminal={onTerminal}
+      />,
+    );
+    const card = screen.getByRole("region", { name: "Waiting for reply" });
+    expect(card).toHaveTextContent("Acceptance · Waiting for reply · 4 min");
+    const first = screen.getByRole("button", { name: /Mark as unverified/ });
+    expect(first).toHaveTextContent("Android checks stay open.");
+    fireEvent.click(first);
+    expect(onKey).toHaveBeenLastCalledWith("1");
+    fireEvent.click(screen.getByRole("button", { name: /Other reply/ }));
+    expect(onTerminal).toHaveBeenCalledOnce();
+    fireEvent.keyDown(first, { key: "3" });
+    expect(onTerminal).toHaveBeenCalledTimes(2);
+    expect(onKey).toHaveBeenCalledOnce();
+  });
+
+  test("terminal mode: no keys, only the way to the terminal", () => {
+    const onTerminal = vi.fn();
+    render(
+      <RequestCard
+        waitedSince={null}
+        now={0}
+        question="Which areas should the review cover?"
+        inTerminal
+        onKey={vi.fn()}
+        onTerminal={onTerminal}
+      />,
+    );
+    const card = screen.getByRole("region", { name: "Waiting for reply" });
+    expect(card).toHaveAttribute("data-request-mode", "terminal");
+    expect(card).toHaveTextContent(
+      "The options are in the terminal; check them there, then come back",
+    );
+    expect(screen.queryByRole("button", { name: "Send key 1" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
+    expect(onTerminal).toHaveBeenCalledOnce();
+  });
+
   test("settled elsewhere: says who answered and what, with nothing left to press", () => {
     const onKey = vi.fn();
     const { rerender } = render(

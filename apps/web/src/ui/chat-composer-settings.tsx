@@ -1,5 +1,4 @@
 import { ArrowUpRight, ChevronDown } from "lucide-react";
-import { useState } from "react";
 import type * as React from "react";
 
 import {
@@ -13,7 +12,6 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu.tsx";
 import { cn } from "./lib/utils.ts";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip.tsx";
 
 // The agent's settings in the row under the Chat composer (decisions 0109, 0114, 0119): one selector per setting the
 // agent supplies (model, effort, permissions...), named and listed by the agent; Sigo names none itself.
@@ -38,8 +36,8 @@ interface ChatSetting {
   }[];
 }
 
-/** Switches a setting; resolves once the agent answered, its new settings arriving through `settings`. */
-type SetChatSetting = (id: string, value: string) => Promise<void>;
+/** Switches a setting; the owner shows the choice in `settings` at once (decision 0120), so nothing waits here. */
+type SetChatSetting = (id: string, value: string) => void;
 
 const SELECTOR =
   "flex h-7 max-w-40 min-w-0 flex-none items-center gap-1 rounded-capsule border-0 bg-transparent px-2 text-label text-fg-muted outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
@@ -56,15 +54,16 @@ function ChatSettingMenus({
   onSetting: SetChatSetting;
   /** Runs a setting's `more` command in the terminal. */
   onMore?: ((command: string) => void) | undefined;
-  /** The agent is working: the selectors wait until it is idle (decision 0114). */
+  /**
+   * The agent is working: a choice still goes in, and the menu says it switches once the agent is idle, as the agents
+   * refuse or hold a switch mid-turn (decision 0120); the terminal's own picker waits too.
+   */
   busy?: boolean | undefined;
-  /** Named in the tooltip of a waiting selector. */
+  /** Named in the group and in a working agent's menu. */
   agentName: string;
   /** Back to the draft after a choice, so typing goes on. */
   onCloseAutoFocus: (event: Event) => void;
 }) {
-  // The setting the agent is taking a choice for; its selector waits meanwhile.
-  const [switching, setSwitching] = useState<string>();
   if (settings.length === 0) return null;
   return (
     <div
@@ -83,27 +82,6 @@ function ChatSettingMenus({
             <ChevronDown aria-hidden="true" className="size-3 flex-none" strokeWidth={1.6} />
           </>
         );
-        if (busy) {
-          return (
-            <TooltipProvider key={setting.id}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={`${setting.name}: ${current}`}
-                    aria-disabled="true"
-                    className={cn(SELECTOR, "cursor-default text-fg-disabled")}
-                  >
-                    {shown}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="top" align="start" showArrow={false} className={HINT}>
-                  Available when {agentName} is idle
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          );
-        }
         // Full Access and other choices the agent marks as dangerous come last, after a rule.
         const safe = setting.choices.filter((choice) => !choice.danger);
         const danger = setting.choices.filter((choice) => choice.danger);
@@ -112,10 +90,9 @@ function ChatSettingMenus({
             <DropdownMenuTrigger
               aria-label={`${setting.name}: ${current}`}
               title={setting.name}
-              disabled={switching === setting.id}
               className={cn(
                 SELECTOR,
-                "cursor-pointer hover:bg-fill-hover hover:text-fg disabled:cursor-default disabled:text-fg-subtle data-[state=open]:bg-fill-hover data-[state=open]:text-fg",
+                "cursor-pointer hover:bg-fill-hover hover:text-fg data-[state=open]:bg-fill-hover data-[state=open]:text-fg",
               )}
             >
               {shown}
@@ -132,9 +109,7 @@ function ChatSettingMenus({
               <DropdownMenuRadioGroup
                 value={setting.value}
                 onValueChange={(value) => {
-                  if (value === setting.value) return;
-                  setSwitching(setting.id);
-                  void onSetting(setting.id, value).finally(() => setSwitching(undefined));
+                  if (value !== setting.value) onSetting(setting.id, value);
                 }}
               >
                 {safe.map((choice) => (
@@ -145,7 +120,7 @@ function ChatSettingMenus({
                   <Choice key={choice.value} choice={choice} />
                 ))}
               </DropdownMenuRadioGroup>
-              {setting.more && onMore && (
+              {setting.more && onMore && !busy && (
                 <>
                   <DropdownMenuSeparator className={RULE} />
                   <DropdownMenuItem
@@ -157,10 +132,11 @@ function ChatSettingMenus({
                   </DropdownMenuItem>
                 </>
               )}
-              {setting.note && (
+              {(busy || setting.note) && (
                 <>
                   <DropdownMenuSeparator className={RULE} />
-                  <p className="m-0 px-2 pt-1 pb-1.5 text-caption text-fg-subtle">{setting.note}</p>
+                  {busy && <p className={NOTE}>Switches when {agentName} is idle</p>}
+                  {setting.note && <p className={NOTE}>{setting.note}</p>}
                 </>
               )}
             </DropdownMenuContent>
@@ -172,8 +148,7 @@ function ChatSettingMenus({
 }
 
 const RULE = "mx-2 my-1 h-[0.5px] bg-line-hair";
-const HINT =
-  "rounded-inner border-0 bg-surface-popover px-2 py-1 text-caption text-fg-on-popover shadow-overlay ring-[0.5px] ring-line-overlay";
+const NOTE = "m-0 px-2 pt-1 pb-1.5 text-caption text-fg-subtle";
 
 /** One choice: its name, and under it the agent's description of it; the current one carries the check. */
 function Choice({ choice }: { choice: ChatSetting["choices"][number] }): React.ReactNode {

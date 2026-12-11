@@ -42,9 +42,9 @@ type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
 type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal">;
 
-/** The working line (decisions 0093, 0117): what the agent is doing now, then elapsed time and tokens. */
+/** The live row (decisions 0117, 0119, 0120): what the agent is doing now, then elapsed time and tokens. */
 interface ChatActivity {
-  /** Such as `Editing request-card.tsx` (headless `chatStep`); `Working` when absent. */
+  /** Such as `Editing request-card.tsx` (headless `chatStep`); `Thinking` when absent. */
   step?: string | undefined;
   /** Such as `1m 02s · 3.2k tokens`. */
   detail: string;
@@ -61,7 +61,10 @@ interface ChatThreadProps {
   /** The request when the terminal is blocked, inside the composer (so not on a read-only thread); `options` pick its mode. */
   request?: ChatRequest | undefined;
   /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
-  /** While the agent works: the working line above the composer (decisions 0093, 0117). */
+  /**
+   * While the agent works: the live row at the end of the stream, and the turn shows only its text; its calls so far
+   * open under the row (decisions 0119, 0120).
+   */
   activity?: ChatActivity | undefined;
   /**
    * The id of the plan whose task board is folded, so the fold lasts until that plan's turn ends (decision 0117). The
@@ -151,6 +154,11 @@ function ChatThread({
   // The running turn's plan leaves the stream for the board above the composer (decision 0117).
   const last = shown.at(-1);
   const plan = last?.kind === "plan" && last.running ? last : undefined;
+  // While the agent works, its turn shows only its text: the calls wait behind the live row (decision 0120).
+  const turn = shown.slice(shown.findLastIndex((entry) => entry.kind === "user") + 1);
+  const calls = working ? turn.filter((entry) => CALL_KINDS.has(entry.kind)) : [];
+  const stream = (plan ? shown.slice(0, -1) : shown).filter((entry) => !calls.includes(entry));
+  const renderers = { renderMarkdown, renderToolLines, onOpenFile, onCopy, renderImage };
   return (
     <div
       data-slot="chat-thread"
@@ -162,15 +170,29 @@ function ChatThread({
     >
       {listed ? (
         <ChatMessageList
-          entries={[...(plan ? shown.slice(0, -1) : shown), ...queued]}
+          entries={[...stream, ...queued]}
           sends={sends}
           loadingOlder={loadingOlder}
           onLoadOlder={onLoadOlder}
-          renderMarkdown={renderMarkdown}
-          renderToolLines={renderToolLines}
-          onOpenFile={onOpenFile}
-          onCopy={onCopy}
-          renderImage={renderImage}
+          {...renderers}
+          live={
+            working && (
+              <ChatWorkingLine
+                step={working.step ?? "Thinking"}
+                detail={working.detail}
+                agents={
+                  turn.filter(
+                    (entry) => entry.kind === "subagent" && entry.agent.status === "running",
+                  ).length
+                }
+              >
+                {calls.length > 0 &&
+                  calls.map((entry) => (
+                    <ChatEntryView key={entry.id} entry={entry} {...renderers} />
+                  ))}
+              </ChatWorkingLine>
+            )
+          }
         />
       ) : status === "loading" ? (
         <ChatSkeleton />
@@ -201,17 +223,6 @@ function ChatThread({
               </m.div>
             )}
           </AnimatePresence>
-          {working && (
-            <ChatWorkingLine
-              step={working.step ?? "Working"}
-              detail={working.detail}
-              agents={shown.flatMap((entry) =>
-                entry.kind === "subagent" && entry.agent.status === "running"
-                  ? [{ id: entry.id, agent: entry.agent }]
-                  : [],
-              )}
-            />
-          )}
           {onSend && (
             <ChatComposer
               onSend={(text) => {
@@ -294,6 +305,9 @@ function usersAfter(entries: readonly ChatEntry[], after: string | undefined): n
   return entries.slice(from).filter((entry) => entry.kind === "user").length;
 }
 
+/** Entries that are the agent's process rather than its text: they fold behind the live row while it works. */
+const CALL_KINDS: ReadonlySet<ChatEntry["kind"]> = new Set(["tools", "subagent"]);
+
 /** How far from the bottom still counts as reading the latest entries. */
 const FOLLOW_SLACK = 16;
 /** How close to the top earlier messages are asked for, so they are usually in before the user gets there. */
@@ -313,12 +327,15 @@ function ChatMessageList({
   sends = 0,
   loadingOlder = false,
   onLoadOlder,
+  live,
   ...renderers
 }: {
   entries: readonly ChatEntry[];
   sends?: number;
   loadingOlder?: boolean | undefined;
   onLoadOlder?: (() => void) | undefined;
+  /** The live row, the stream's last row while the agent works. */
+  live?: React.ReactNode;
 } & EntryRenderers) {
   const listRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
@@ -404,6 +421,7 @@ function ChatMessageList({
           {entries.map((entry) => (
             <ChatEntryView key={entry.id} entry={entry} {...renderers} />
           ))}
+          {live}
         </div>
       </div>
       {unseen > 0 && (

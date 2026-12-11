@@ -291,8 +291,10 @@ function taskNotice(text: string):
   if (!/^\s*<task-notification>/.test(text)) return undefined;
   const tag = (name: string) => tagText(text, name);
   const status = tag("status");
-  const toolUseId = tag("tool-use-id");
-  const result = tag("result");
+  // A monitor's event reports what it saw, not its end, so it finishes no call; the event shows as its preview.
+  const event = status === undefined ? tag("event") : undefined;
+  const toolUseId = event === undefined ? tag("tool-use-id") : undefined;
+  const result = tag("result") ?? event;
   // A subagent's finish says how many tools it used and how long it ran (Claude Code 2.1.340).
   const count = (name: string) => {
     const value = tag(name);

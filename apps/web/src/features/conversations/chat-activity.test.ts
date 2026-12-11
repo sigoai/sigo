@@ -1,42 +1,28 @@
 import type { ConversationEntry } from "@sigo/conversations/contract";
 import { describe, expect, test } from "vitest";
 
-import { elapsedLabel, tokensLabel, turnTokens } from "./chat-activity.ts";
+import { elapsedLabel, roundStart } from "./chat-activity.ts";
 
-const usage = (message: string, output: number) => ({ message, output });
-
-describe("turnTokens", () => {
-  test("sums each model message of the current turn once, ignoring earlier turns", () => {
+describe("roundStart", () => {
+  test("is the latest message's time, a message sent mid-turn or a command included", () => {
     const entries: ConversationEntry[] = [
-      { id: "u0", kind: "user", text: "earlier" },
-      { id: "a0", kind: "assistant", text: "old", usage: usage("m0", 5000) },
-      { id: "u1", kind: "user", text: "now" },
-      { id: "t1", kind: "thinking", text: "", usage: usage("m1", 889) },
-      { id: "a1", kind: "assistant", text: "Checking.", usage: usage("m1", 889) },
-      {
-        id: "c1",
-        kind: "tool_call",
-        toolUseId: "x",
-        tool: "command",
-        name: "Bash",
-        text: "ls",
-        usage: usage("m1", 889),
-      },
-      { id: "a2", kind: "assistant", text: "Done.", usage: usage("m2", 108) },
+      { id: "u0", kind: "user", text: "earlier", at: "2026-12-11T08:00:00.000Z" },
+      { id: "a0", kind: "assistant", text: "Working on it.", at: "2026-12-11T08:00:05.000Z" },
+      { id: "u1", kind: "user", text: "also this", at: "2026-12-11T08:20:00.000Z" },
+      { id: "a1", kind: "assistant", text: "Noted.", at: "2026-12-11T08:20:03.000Z" },
     ];
-    expect(turnTokens(entries)).toBe(997);
-    // A command the user runs starts a turn too, such as a skill the agent then works on.
+    expect(roundStart(entries)).toBe(Date.parse("2026-12-11T08:20:00.000Z"));
     expect(
-      turnTokens([
+      roundStart([
         ...entries,
-        { id: "m1", kind: "command", text: "/review" },
-        { id: "a3", kind: "assistant", text: "Reviewing.", usage: usage("m3", 40) },
+        { id: "m1", kind: "command", text: "/review", at: "2026-12-11T09:00:00.000Z" },
       ]),
-    ).toBe(40);
+    ).toBe(Date.parse("2026-12-11T09:00:00.000Z"));
   });
 
-  test("is null until the agent reports any usage", () => {
-    expect(turnTokens([{ id: "u1", kind: "user", text: "hi" }])).toBeNull();
+  test("is null when the round's start is not loaded or has no time", () => {
+    expect(roundStart([{ id: "a0", kind: "assistant", text: "Still going." }])).toBeNull();
+    expect(roundStart([{ id: "u1", kind: "user", text: "hi" }])).toBeNull();
   });
 });
 
@@ -46,12 +32,5 @@ describe("labels", () => {
     expect(elapsedLabel(62_000)).toBe("1 m 02 s");
     expect(elapsedLabel(3_780_000)).toBe("1 h 03 m");
     expect(elapsedLabel(-5)).toBe("0 s");
-  });
-
-  test("tokens shorten the way the board writes them", () => {
-    expect(tokensLabel(980)).toBe("980 tokens");
-    expect(tokensLabel(3_240)).toBe("3.2k tokens");
-    expect(tokensLabel(18_400)).toBe("18.4k tokens");
-    expect(tokensLabel(1_400_000)).toBe("1.4M tokens");
   });
 });
