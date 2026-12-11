@@ -283,8 +283,12 @@ jobs:
   cli-binary:
     if: contains(fromJSON(needs.plan.outputs.jobs), 'cli-binary')
     needs: plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
     steps:
@@ -295,12 +299,43 @@ jobs:
         with:
           playwright-cache: "false"
       - uses: ./.github/actions/setup-sigo-bun
-      - run: pnpm build:e2e
+      - if: runner.os == 'Linux'
+        run: pnpm build:e2e
+      - if: runner.os == 'macOS'
+        run: |
+          pnpm build:test --filter=@sigo/cli...
+          pnpm build:cli
       - name: Require startup medians of at most 100 ms
+        if: runner.os == 'Linux'
         run: node tooling/check/measure-cli-startup.mjs
-      - run: pnpm exec playwright install --with-deps chromium
-      - uses: ./.github/actions/setup-herdr-core
+      - name: Prepare the disposable Linux user service manager
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          for attempt in {1..20}; do
+            if systemctl --user show-environment >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          systemctl --user show-environment >/dev/null
+          {
+            printf 'XDG_RUNTIME_DIR=%s\n' "$XDG_RUNTIME_DIR"
+            printf 'DBUS_SESSION_BUS_ADDRESS=%s\n' "$DBUS_SESSION_BUS_ADDRESS"
+          } >> "$GITHUB_ENV"
+      - name: Verify the native user service lifecycle
+        env:
+          SIGO_TEST_USER_SERVICES: "1"
+        run: pnpm test:e2e --project=web --workers=1 tooling/tests/daemon-service.spec.ts
+      - if: runner.os == 'Linux'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/setup-herdr-core
       - name: Verify the standalone binary against isolated core and Service
+        if: runner.os == 'Linux'
         run: pnpm test:e2e --project=web --workers=1 tooling/tests/sigo-cli.spec.ts tooling/tests/token-login.spec.ts tooling/tests/conversations-bridge.spec.ts tooling/tests/conversations-bridge-controls.spec.ts
   e2e:
     # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.

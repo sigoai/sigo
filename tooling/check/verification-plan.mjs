@@ -78,7 +78,7 @@ const CHECKS = {
     prerequisites: ["build:e2e", "herdr-core"],
     packages: ["@sigo/cli"],
     matches: (file) =>
-      /^(?:apps\/cli\/|tooling\/tests\/(?:sigo-cli|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-startup\.)/.test(
+      /^(?:apps\/cli\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-startup\.)/.test(
         file,
       ),
   },
