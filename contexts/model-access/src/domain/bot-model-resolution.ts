@@ -37,8 +37,11 @@ export interface BotModelResolutionInput {
   /** Subscription keys whose coding plan quota window is currently exhausted. */
   readonly exhaustedSubscriptions: ReadonlySet<string>;
   readonly hosted: { readonly configured: boolean; readonly circuitOpen: boolean };
-  /** Provider IDs currently registered in the brain provider registry. */
-  readonly registeredProviders: ReadonlySet<string>;
+  /**
+   * Provider IDs currently registered in the brain provider registry. Omitted when only checking
+   * whether the selection can answer on the environment (Model readiness), not brain wiring.
+   */
+  readonly registeredProviders?: ReadonlySet<string> | undefined;
 }
 
 export type BotModelResolution =
@@ -68,8 +71,17 @@ function resolveCredentialTarget(
       billingMode: target.mode,
     });
   }
+  if (credential.verifiedAt === null) {
+    return fail({
+      kind: "auth_failed",
+      code: "credential_rejected",
+      message: `The provider rejected the selected ${label}. Replace the key in the Bot model settings.`,
+      retryable: false,
+      billingMode: target.mode,
+    });
+  }
   const providerId = providerIdForCredential(credential.id);
-  if (!input.registeredProviders.has(providerId)) {
+  if (input.registeredProviders && !input.registeredProviders.has(providerId)) {
     return fail({
       kind: "credential_missing",
       code: "credential_provider_missing",
@@ -116,7 +128,7 @@ function resolveCodingPlanTarget(
     });
   }
   const adapter = brainAdapterForCliKind(cliKind);
-  if (!input.registeredProviders.has(adapter)) {
+  if (input.registeredProviders && !input.registeredProviders.has(adapter)) {
     return fail({
       kind: "cli_unavailable",
       code: "cli_runner_unavailable",
@@ -151,7 +163,7 @@ function resolveHostedTarget(
       billingMode: "hosted",
     });
   }
-  if (!input.registeredProviders.has(target.provider)) {
+  if (input.registeredProviders && !input.registeredProviders.has(target.provider)) {
     return fail({
       kind: "billing_disabled",
       code: "hosted_provider_unavailable",

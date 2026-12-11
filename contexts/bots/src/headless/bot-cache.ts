@@ -23,9 +23,28 @@ export function environmentBotsFor(client: QueryClient): EnvironmentBotsStore {
 
 export function asBotResponse(view: BotConversationViewState): GetBotResponse | undefined {
   if (!view.bot || view.deleted) return undefined;
-  const { bot, items, documents, tasks, decisionCards, delegatedAnswers, proofs, activeTurn } =
-    view;
-  return { bot, items, documents, tasks, decisionCards, delegatedAnswers, proofs, activeTurn };
+  const {
+    bot,
+    items,
+    documents,
+    tasks,
+    decisionCards,
+    delegatedAnswers,
+    proofs,
+    activeTurn,
+    modelReadiness,
+  } = view;
+  return {
+    bot,
+    items,
+    documents,
+    tasks,
+    decisionCards,
+    delegatedAnswers,
+    proofs,
+    activeTurn,
+    ...(modelReadiness !== undefined && { modelReadiness }),
+  };
 }
 
 export function setBotCatalog(

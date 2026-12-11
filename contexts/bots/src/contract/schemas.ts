@@ -536,6 +536,74 @@ export const getBotRequestSchema: z.ZodType<GetBotRequest> = z.object({
   botId: botIdSchema,
 });
 
+/**
+ * Model readiness of a Bot (ADR-0057, design decision 0119), computed by Companion and carried on
+ * the Bot view and stream. Mirrors `@sigo/model-access` `ModelReadiness`; the two contexts stay
+ * import-free of each other (ADR-0031) and Companion wires them.
+ */
+export const BOT_MODEL_READINESS_STATES = [
+  "ready",
+  "no_model",
+  "not_found",
+  "sign_in_required",
+  "limit_reached",
+  "credential_rejected",
+] as const;
+export type BotModelReadinessState = (typeof BOT_MODEL_READINESS_STATES)[number];
+
+export const BOT_CODING_PLANS = ["claude-code", "codex", "antigravity"] as const;
+export type BotCodingPlan = (typeof BOT_CODING_PLANS)[number];
+
+export type BotModelReadinessFix =
+  | { readonly kind: "open_model_settings" }
+  | {
+      readonly kind: "install";
+      readonly codingPlan: BotCodingPlan;
+      readonly command?: string | undefined;
+      readonly guideUrl: string;
+    }
+  | { readonly kind: "sign_in"; readonly codingPlan: BotCodingPlan; readonly command: string }
+  | { readonly kind: "wait_for_reset"; readonly resetsAt: number | null }
+  | { readonly kind: "replace_key"; readonly credentialId?: string | undefined };
+
+export interface BotModelReadiness {
+  readonly state: BotModelReadinessState;
+  readonly codingPlan?: BotCodingPlan | undefined;
+  readonly credentialId?: string | undefined;
+  readonly fix: BotModelReadinessFix | null;
+  readonly checkedAt: number | null;
+}
+
+const botCodingPlanSchema = z.enum(BOT_CODING_PLANS);
+
+export const botModelReadinessSchema: z.ZodType<BotModelReadiness> = z.object({
+  state: z.enum(BOT_MODEL_READINESS_STATES),
+  codingPlan: botCodingPlanSchema.optional(),
+  credentialId: z.string().min(1).max(128).optional(),
+  fix: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("open_model_settings") }),
+      z.object({
+        kind: z.literal("install"),
+        codingPlan: botCodingPlanSchema,
+        command: z.string().min(1).max(200).optional(),
+        guideUrl: z.string().url().max(400),
+      }),
+      z.object({
+        kind: z.literal("sign_in"),
+        codingPlan: botCodingPlanSchema,
+        command: z.string().min(1).max(200),
+      }),
+      z.object({ kind: z.literal("wait_for_reset"), resetsAt: z.number().int().nullable() }),
+      z.object({
+        kind: z.literal("replace_key"),
+        credentialId: z.string().min(1).max(128).optional(),
+      }),
+    ])
+    .nullable(),
+  checkedAt: z.number().int().nullable(),
+});
+
 export interface GetBotResponse {
   readonly bot: BotSummary;
   readonly items: readonly BotConversationItem[];
@@ -545,6 +613,8 @@ export interface GetBotResponse {
   readonly delegatedAnswers: readonly BotDelegatedAnswer[];
   readonly proofs: readonly BotDeliveryProof[];
   readonly activeTurn: ActiveBotTurn | null;
+  /** Absent only when the Bot runtime has no Model readiness source (tests without model access). */
+  readonly modelReadiness?: BotModelReadiness | undefined;
 }
 
 export const getBotResponseSchema: z.ZodType<GetBotResponse> = z.object({
@@ -556,6 +626,7 @@ export const getBotResponseSchema: z.ZodType<GetBotResponse> = z.object({
   delegatedAnswers: z.array(botDelegatedAnswerSchema),
   proofs: z.array(botDeliveryProofSchema),
   activeTurn: activeBotTurnSchema.nullable(),
+  modelReadiness: botModelReadinessSchema.optional(),
 });
 
 export interface SendBotMessageRequest {
@@ -993,6 +1064,12 @@ export type BotStreamEvent =
       readonly bot: BotSummary;
     }
   | {
+      readonly kind: "model_readiness_updated";
+      readonly revision: number;
+      readonly botId: string;
+      readonly modelReadiness: BotModelReadiness;
+    }
+  | {
       readonly kind: "bot_deleted";
       readonly revision: number;
       readonly botId: string;
@@ -1072,6 +1149,12 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     botId: botIdSchema,
     proof: botDeliveryProofSchema,
     bot: botSummarySchema,
+  }),
+  z.object({
+    kind: z.literal("model_readiness_updated"),
+    revision: z.number().int().nonnegative(),
+    botId: botIdSchema,
+    modelReadiness: botModelReadinessSchema,
   }),
   z.object({
     kind: z.literal("bot_deleted"),

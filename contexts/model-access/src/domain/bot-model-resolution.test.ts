@@ -60,7 +60,7 @@ function selectionOf(
   brain: ModelSlotTarget,
   routineCheap: ModelSlotTarget = brain,
 ): ModelSlotConfig {
-  return { scopeId: "bot-1", brain, routineCheap, defaultCodingCli: "claude-code", updatedAt: 1 };
+  return { botId: "bot-1", brain, routineCheap, updatedAt: 1 };
 }
 
 const ALL_CLI_PROVIDERS = new Set(["claude-agent-sdk", "codex-app-server", "antigravity-acp"]);

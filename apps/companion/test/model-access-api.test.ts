@@ -266,20 +266,19 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     });
     expect(saved.credential.keyHint).toBe("sk-l...abcd");
 
+    const createdBot = await createBot(botTransport, {
+      name: "Gateway Bot",
+      preset: "blank",
+      avatar: { seed: 11, tone: 2 },
+    });
     await updateModelSlots(modelTransport, {
-      scopeId: "environment",
+      botId: createdBot.bot.id,
       brain: {
         mode: "custom_https",
         provider: "custom",
         modelId: "custom-tool-v1",
         credentialId: saved.credential.id,
       },
-    });
-
-    const createdBot = await createBot(botTransport, {
-      name: "Gateway Bot",
-      preset: "blank",
-      avatar: { seed: 11, tone: 2 },
     });
     await sendBotMessage(botTransport, {
       botId: createdBot.bot.id,
@@ -342,17 +341,6 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
       },
     });
 
-    // Configure environment brain slot to use personal subscription claude-code.
-    await updateModelSlots(modelTransport, {
-      scopeId: "environment",
-      brain: {
-        mode: "subscription_cli",
-        provider: "claude-agent-sdk",
-        modelId: "claude-sonnet-4-5",
-        cliKind: "claude-code",
-      },
-    });
-
     // Create TWO Bots sharing this environment's claude-code subscription, each with an active task.
     const botA = await createBot(botTransport, {
       name: "Alpha",
@@ -366,6 +354,10 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
       avatar: { seed: 102, tone: 3 },
       agentDriver: "claude-code",
     });
+    // Both Bots use the same personal claude-code coding plan as their Bot model.
+    for (const bot of [botA, botB]) {
+      await updateModelSlots(modelTransport, codingPlanSelection("claude-code", bot.bot.id));
+    }
 
     await createBotTask(botTransport, {
       botId: botA.bot.id,
@@ -504,22 +496,13 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
       },
     });
 
-    await updateModelSlots(modelTransport, {
-      scopeId: "environment",
-      brain: {
-        mode: "subscription_cli",
-        provider: "claude-agent-sdk",
-        modelId: "claude-sonnet-4-5",
-        cliKind: "claude-code",
-      },
-    });
-
     const created = await createBot(botTransport, {
       name: "GuardBot",
       preset: "blank",
       avatar: { seed: 44, tone: 1 },
       agentDriver: "claude-code",
     });
+    await updateModelSlots(modelTransport, codingPlanSelection("claude-code", created.bot.id));
 
     // Exhaust quota window, enqueue an untrusted webhook payload while exhausted, then trigger quota reset.
     const reportRes = await rawPost("/api/models/quota/report", {
@@ -559,23 +542,14 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
       },
     });
 
-    // Explicitly configure brain slot to subscription_cli (codex), which is NOT installed!
-    await updateModelSlots(modelTransport, {
-      scopeId: "environment",
-      brain: {
-        mode: "subscription_cli",
-        provider: "codex-app-server",
-        modelId: "gpt-5-codex",
-        cliKind: "codex",
-      },
-    });
-
     const created = await createBot(botTransport, {
       name: "NoFallbackBot",
       preset: "blank",
       avatar: { seed: 77, tone: 2 },
       agentDriver: "codex",
     });
+    // The Bot model is Codex, which is NOT installed.
+    await updateModelSlots(modelTransport, codingPlanSelection("codex", created.bot.id));
 
     const sendRes = await rawPost("/api/bots/message", {
       botId: created.bot.id,

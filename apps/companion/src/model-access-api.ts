@@ -76,8 +76,12 @@ export const MODEL_ACCESS_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [MODEL_ACCESS_API_PATHS.updateSlots]: modelRoute(async (_req, res, options, body) => {
     const parsed = updateModelSlotsRequestSchema.safeParse(body);
     if (!parsed.success) return reject(res, 400, "invalid_request");
-    const slots = options.modelAccess.updateSlots(parsed.data);
-    return send(res, 200, { slots });
+    if (!options.bots.getBot(parsed.data.botId)) return reject(res, 404, "bot_not_found");
+    try {
+      return send(res, 200, options.modelAccess.updateSlots(parsed.data));
+    } catch (error: unknown) {
+      return sendModelError(res, error);
+    }
   }),
 
   [MODEL_ACCESS_API_PATHS.getQuota]: modelRoute(async (_req, res, options) => {

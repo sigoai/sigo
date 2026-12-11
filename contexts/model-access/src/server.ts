@@ -20,10 +20,12 @@ export {
   CLI_BRAIN_ADAPTER_KINDS,
   CLI_SUBSCRIPTION_KINDS,
   CODING_CLI_CHOICES,
+  CODING_PLAN_SETUP,
   MODEL_ACCESS_API_PATHS,
   MODEL_ACCESS_MODES,
   MODEL_ACCESS_NAMESPACE,
   MODEL_ACCESS_TABLE_PREFIX,
+  MODEL_READINESS_STATES,
   MODEL_SLOT_KINDS,
   NORMALIZED_MODEL_ERROR_KINDS,
   QUOTA_WINDOW_STATUSES,
@@ -40,6 +42,7 @@ export {
   type CliSubscriptionKind,
   type CoalescedQuotaEvent,
   type CodingCliChoice,
+  type CodingPlanReadiness,
   type ConsolidatedWakeBatch,
   type DeleteModelCredentialRequest,
   type DeleteModelCredentialResponse,
@@ -52,6 +55,9 @@ export {
   type ModelAccessOverviewRequest,
   type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
+  type ModelReadiness,
+  type ModelReadinessFix,
+  type ModelReadinessState,
   type ModelSlotConfig,
   type ModelSlotKind,
   type ModelSlotTarget,
@@ -92,6 +98,11 @@ export {
   type BotModelResolutionInput,
 } from "./domain/bot-model-resolution.ts";
 export {
+  botModelReadiness,
+  codingPlanReadiness,
+  type ModelReadinessInput,
+} from "./domain/model-readiness.ts";
+export {
   discoverHostRuntimes,
   HOST_RUNTIME_DISCOVERY_COMMAND,
   type DiscoverHostRuntimesOptions,
@@ -114,5 +125,5 @@ export {
   type ModelAccessStore,
   type UpsertCredentialStoreInput,
   type UpsertQuotaWindowStoreInput,
-  type UpsertSlotsStoreInput,
+  type UpsertBotModelStoreInput,
 } from "./infrastructure/model-access-store.ts";

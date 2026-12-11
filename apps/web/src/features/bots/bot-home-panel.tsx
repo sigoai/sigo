@@ -8,6 +8,7 @@ import {
   type BotDeliveryProof,
   type BotDocument,
   type BotDocumentKind,
+  type BotModelReadiness,
   type BotSummary,
   type BotTask,
 } from "@sigo/bots/contract";
@@ -167,9 +168,12 @@ export function BotHomePanel({
   triggersAndAutomationsSlot,
   connectedServicesSlot,
   initialSettingsOpen = false,
+  modelReadiness,
 }: {
   environmentId: string;
   bot: BotSummary;
+  /** Model readiness pushed on the Bot stream (ADR-0057). */
+  modelReadiness?: BotModelReadiness | undefined;
   tasks: readonly BotTask[];
   decisionCards?: readonly BotDecisionCardView[];
   proofs?: readonly BotDeliveryProof[];
@@ -393,6 +397,13 @@ export function BotHomePanel({
       <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-auto px-4 pb-4">
         {settingsOpen ? (
           <div className="flex flex-col gap-4">
+            <BotModelSettingsSection
+              environmentId={environmentId}
+              botId={bot.id}
+              computerLabel={bot.runtime === "cloud" ? "the cloud computer" : "this computer"}
+              modelReadiness={modelReadiness}
+            />
+
             {triggersAndAutomationsSlot}
             {connectedServicesSlot}
 
@@ -461,8 +472,6 @@ export function BotHomePanel({
                 ))}
               </div>
             </section>
-
-            <BotModelSettingsSection environmentId={environmentId} botId={bot.id} />
 
             {onOpenMigration && (
               <section

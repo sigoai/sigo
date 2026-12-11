@@ -159,6 +159,7 @@ import {
 } from "./loopback.ts";
 import {
   findBotsUsingSubscription,
+  markRejectedCredential,
   resolveBotBrainModelRef,
   resumeCoalescedQuotaBatches,
   suspendTasksForQuotaWindow,
@@ -468,6 +469,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     onCredentialsChanged: () => {
       syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
     },
+    onReadinessInputsChanged: () => botsRef?.publishModelReadiness(),
     onQuotaExhausted: async (window) => {
       if (!botsRef) return;
       await suspendTasksForQuotaWindow(
@@ -479,6 +481,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     },
     onQuotaResume: async (batches) => {
       if (!botsRef) return;
+      botsRef.publishModelReadiness();
       await resumeCoalescedQuotaBatches(
         batches,
         botsRef,
@@ -745,6 +748,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     onBotCreated: (bot) => skillsBridge.onBotCreated(bot),
     onBotDeleted: async (botId) => {
       skillsBridge.onBotDeleted(botId);
+      modelAccess.deleteBotModel(botId);
       await routines.deleteRoutinesForBot(botId);
       await botRunSupervisor.cleanupBotWorktrees(botId);
     },
@@ -755,8 +759,12 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     },
     preprocessUserMessage: (msg) =>
       routinesRuntime.scrubUserMessage(msg.text, skillsBridge.preprocessUserMessage(msg)),
-    describeTurnFailure: (input) => botTurnLog.describeTurnFailure(input),
+    describeTurnFailure: (input) => {
+      markRejectedCredential(modelAccess, input);
+      return botTurnLog.describeTurnFailure(input);
+    },
     onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
+    modelReadiness: (botId) => modelAccess.botModelReadiness(botId),
   });
   botsRef = bots;
   const botSnapshots = createBotSnapshotPublisher({

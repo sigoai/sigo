@@ -32,7 +32,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { startCompanion, type Companion } from "../src/daemon.ts";
 import {
   createFakeCodingPlan,
-  selectEnvironmentCodingPlan,
+  withCodingPlanForNewBots,
   type FakeCodingPlan,
 } from "./fake-coding-plan.ts";
 
@@ -118,9 +118,8 @@ async function startTestCompanion(options?: {
   const setCookie = exchange.headers.get("set-cookie");
   if (!setCookie) throw new Error("Expected local owner session cookie.");
   const cookie = setCookie.split(";")[0] ?? "";
-  if (options?.codingPlan) await selectEnvironmentCodingPlan({ origin, cookie });
 
-  const transport: BotApiTransport & ConnectorApiTransport = {
+  const baseTransport: BotApiTransport & ConnectorApiTransport = {
     async postJson(path, body, signal) {
       const response = await fetch(`${origin}${path}`, {
         method: "POST",
@@ -151,6 +150,9 @@ async function startTestCompanion(options?: {
       });
     },
   };
+  const transport = options?.codingPlan
+    ? withCodingPlanForNewBots(baseTransport, { origin, cookie })
+    : baseTransport;
 
   return { companion: started.companion, stateDirectory, origin, cookie, transport };
 }

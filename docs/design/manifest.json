@@ -4145,8 +4145,21 @@
         "model": "ready|noModel|notFound|signIn|limitReached|keyRejected"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
+      },
+      "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "The Bot home panel keeps its avatar header instead of a `Settings` title, and Triggers and automations, Connected services, Delegated-answer level, and Guardrails follow the Bot model section; the board draws only Bot model and Runtime environment.",
+          "reason": "SIGO-637 only rebuilds the Bot model section; the rest of Bot settings predates this board state and is unchanged.",
+          "ticket": "SIGO-637"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -4169,8 +4182,21 @@
         "model": "signIn"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
+      },
+      "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "The Bot home panel keeps its avatar header instead of a `Settings` title, and Triggers and automations, Connected services, Delegated-answer level, and Guardrails follow the Bot model section; the board draws only Bot model and Runtime environment.",
+          "reason": "SIGO-637 only rebuilds the Bot model section; the rest of Bot settings predates this board state and is unchanged.",
+          "ticket": "SIGO-637"
+        }
+      ]
     },
     {
       "board": "DeskBotNew",
@@ -4383,8 +4409,11 @@
         "model": "ready|noModel|signIn|keyRejected"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-model-section.tsx#BotModelSection"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "implemented"
     },
     {
       "board": "IOSBotChat",

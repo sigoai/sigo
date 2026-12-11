@@ -290,9 +290,9 @@ export function createRoutinesRuntime(deps: {
     },
     quota: {
       checkSlotQuota(botId, modelSlot) {
-        const slots = deps.modelAccess.getEffectiveSlots(botId);
-        const target = modelSlot === "routineCheap" ? slots.routineCheap : slots.brain;
-        if (target.mode !== "subscription_cli") return { exhausted: false };
+        const slots = deps.modelAccess.getBotModel(botId);
+        const target = modelSlot === "routineCheap" ? slots?.routineCheap : slots?.brain;
+        if (target?.mode !== "subscription_cli") return { exhausted: false };
         const subscriptionKey = subscriptionKeyForCli(target.cliKind ?? "claude-code");
         return {
           exhausted: deps.modelAccess.quota.isExhausted(subscriptionKey),

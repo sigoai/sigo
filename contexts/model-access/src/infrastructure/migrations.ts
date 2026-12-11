@@ -100,5 +100,32 @@ export const MODEL_ACCESS_MIGRATIONS: NamespaceMigrationSet = {
         );
       `,
     },
+    {
+      version: 3,
+      name: "store_bot_models_per_bot",
+      // ADR-0057: the Bot model is stored per Bot only. The environment default moves into every
+      // Bot that had none (read from the bots namespace's `bot_bots`, which Companion migrates
+      // first), then the environment scope is gone. No compatibility layer is kept.
+      sql: `
+        CREATE TABLE model_bot_models (
+          bot_id TEXT PRIMARY KEY,
+          brain_json TEXT NOT NULL,
+          routine_cheap_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
+          SELECT scope_id, brain_json, routine_cheap_json, updated_at
+          FROM model_slots WHERE scope_id <> 'environment';
+
+        INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
+          SELECT bot.id, env.brain_json, env.routine_cheap_json, env.updated_at
+          FROM bot_bots AS bot
+          JOIN model_slots AS env ON env.scope_id = 'environment'
+          WHERE bot.id NOT IN (SELECT bot_id FROM model_bot_models);
+
+        DROP TABLE model_slots;
+      `,
+    },
   ],
 };

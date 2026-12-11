@@ -30,7 +30,7 @@ Manifest records (`docs/design/manifest.json`):
 | page=chat, sheet=none, voice=recording / transcribed | ios | partial | 0 |
 | page=card | ios | implemented | 0 |
 | page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected | ios | not-started | 0 |
-| page=chat, sheet=settings, voice=idle, model=ready / noModel / signIn / keyRejected | ios | not-started | 0 |
+| page=chat, sheet=settings, voice=idle, model=ready / noModel / signIn / keyRejected | ios | implemented | 0 |
 | page=chat, sheet=none, voice=idle, turn=modelError / interrupted | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):

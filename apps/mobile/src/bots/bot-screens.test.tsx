@@ -144,6 +144,13 @@ vi.mock("../ui/patterns/home-tab-bar/homeTabContext.ts", () => ({
 const mockConvState = vi.hoisted(() => ({
   current: undefined as unknown as BotConversationActions,
 }));
+vi.mock("./bot-model-section.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    BotModelSection: (props: Record<string, unknown>) => createElement("BotModelSection", props),
+    useDiscoveryRefreshOnForeground: () => undefined,
+  };
+});
 vi.mock("./use-bot-conversation.ts", () => ({
   useBotConversation: () => mockConvState.current,
 }));

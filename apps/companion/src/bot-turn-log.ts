@@ -110,8 +110,7 @@ export function createBotTurnLog(options: {
   }
 
   function brainTarget(botId: string): ModelSlotTarget | undefined {
-    const store = options.modelAccess.store;
-    return (store.getSlots(botId) ?? store.getSlots("environment"))?.brain;
+    return options.modelAccess.getBotModel(botId)?.brain;
   }
 
   function appendLine(line: Record<string, unknown>): void {

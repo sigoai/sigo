@@ -8,13 +8,11 @@ import {
   byokProviderIdSchema,
   cliSubscriptionKindSchema,
   hostRuntimeStatusSchema,
-  codingCliChoiceSchema,
   maskApiKey,
   modelSlotTargetSchema,
   quotaWindowStatusSchema,
   type ByokProviderId,
   type CoalescedQuotaEvent,
-  type CodingCliChoice,
   type DetectedCliAgent,
   type ModelCredentialSummary,
   type ModelSlotConfig,
@@ -39,11 +37,10 @@ const credentialRowSchema = z.object({
   updated_at: z.number().int(),
 });
 
-const slotRowSchema = z.object({
-  scope_id: z.string(),
+const botModelRowSchema = z.object({
+  bot_id: z.string(),
   brain_json: z.string(),
   routine_cheap_json: z.string(),
-  default_coding_cli: codingCliChoiceSchema,
   updated_at: z.number().int(),
 });
 
@@ -99,11 +96,10 @@ export interface UpsertCredentialStoreInput {
   readonly now: number;
 }
 
-export interface UpsertSlotsStoreInput {
-  readonly scopeId: string;
+export interface UpsertBotModelStoreInput {
+  readonly botId: string;
   readonly brain: ModelSlotTarget;
   readonly routineCheap: ModelSlotTarget;
-  readonly defaultCodingCli: CodingCliChoice;
   readonly now: number;
 }
 
@@ -143,9 +139,12 @@ export interface ModelAccessStore {
   deleteCredential(id: string, executor?: SqliteExecutor): boolean;
   readDecryptedSecret(id: string, executor?: SqliteExecutor): string | undefined;
 
-  getSlots(scopeId: string, executor?: SqliteExecutor): ModelSlotConfig | undefined;
-  listSlots(executor?: SqliteExecutor): ModelSlotConfig[];
-  upsertSlots(input: UpsertSlotsStoreInput, executor?: SqliteExecutor): ModelSlotConfig;
+  getBotModel(botId: string, executor?: SqliteExecutor): ModelSlotConfig | undefined;
+  listBotModels(executor?: SqliteExecutor): ModelSlotConfig[];
+  upsertBotModel(input: UpsertBotModelStoreInput, executor?: SqliteExecutor): ModelSlotConfig;
+  deleteBotModel(botId: string, executor?: SqliteExecutor): boolean;
+  /** Mark a saved credential as rejected by its provider; saving it again clears the mark. */
+  markCredentialRejected(id: string, executor?: SqliteExecutor): boolean;
 
   listQuotaWindows(executor?: SqliteExecutor): QuotaWindowState[];
   getQuotaWindow(subscriptionKey: string, executor?: SqliteExecutor): QuotaWindowState | undefined;
@@ -186,13 +185,12 @@ function mapCredentialRow(row: unknown): ModelCredentialSummary {
   };
 }
 
-function mapSlotRow(row: unknown): ModelSlotConfig {
-  const parsed = slotRowSchema.parse(row);
+function mapBotModelRow(row: unknown): ModelSlotConfig {
+  const parsed = botModelRowSchema.parse(row);
   return {
-    scopeId: parsed.scope_id,
+    botId: parsed.bot_id,
     brain: modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json)),
     routineCheap: modelSlotTargetSchema.parse(JSON.parse(parsed.routine_cheap_json)),
-    defaultCodingCli: parsed.default_coding_cli,
     updatedAt: parsed.updated_at,
   };
 }
@@ -353,36 +351,50 @@ export function createModelAccessStore(
       return openEnvelope(parsed.encrypted_key_json, masterKey, credentialAad(environmentId, id));
     },
 
-    getSlots(scopeId, executor) {
-      const row = execOf(executor).get("SELECT * FROM model_slots WHERE scope_id = ?", scopeId);
-      return row ? mapSlotRow(row) : undefined;
+    getBotModel(botId, executor) {
+      const row = execOf(executor).get("SELECT * FROM model_bot_models WHERE bot_id = ?", botId);
+      return row ? mapBotModelRow(row) : undefined;
     },
 
-    listSlots(executor) {
+    listBotModels(executor) {
       return execOf(executor)
-        .all("SELECT * FROM model_slots ORDER BY scope_id ASC")
-        .map((row) => mapSlotRow(row));
+        .all("SELECT * FROM model_bot_models ORDER BY bot_id ASC")
+        .map((row) => mapBotModelRow(row));
     },
 
-    upsertSlots(input, executor) {
+    upsertBotModel(input, executor) {
       const exec = execOf(executor);
       exec.run(
-        `INSERT INTO model_slots (scope_id, brain_json, routine_cheap_json, default_coding_cli, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(scope_id) DO UPDATE SET
+        `INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(bot_id) DO UPDATE SET
            brain_json = excluded.brain_json,
            routine_cheap_json = excluded.routine_cheap_json,
-           default_coding_cli = excluded.default_coding_cli,
            updated_at = excluded.updated_at`,
-        input.scopeId,
+        input.botId,
         JSON.stringify(input.brain),
         JSON.stringify(input.routineCheap),
-        input.defaultCodingCli,
         input.now,
       );
-      const row = exec.get("SELECT * FROM model_slots WHERE scope_id = ?", input.scopeId);
-      if (!row) throw new Error(`Failed to persist model slots for "${input.scopeId}".`);
-      return mapSlotRow(row);
+      const row = exec.get("SELECT * FROM model_bot_models WHERE bot_id = ?", input.botId);
+      if (!row) throw new Error(`Failed to persist the Bot model for "${input.botId}".`);
+      return mapBotModelRow(row);
+    },
+
+    deleteBotModel(botId, executor) {
+      return (
+        execOf(executor).run("DELETE FROM model_bot_models WHERE bot_id = ?", botId).changes > 0
+      );
+    },
+
+    markCredentialRejected(id, executor) {
+      return (
+        execOf(executor).run(
+          "UPDATE model_credentials SET verified_at = NULL WHERE id = ? AND environment_id = ?",
+          id,
+          environmentId,
+        ).changes > 0
+      );
     },
 
     listQuotaWindows(executor) {

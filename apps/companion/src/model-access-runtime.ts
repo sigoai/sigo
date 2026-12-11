@@ -9,6 +9,7 @@ import {
 import {
   isCredentialProviderId,
   isQuotaExhaustionMessage,
+  normalizeModelError,
   parseQuotaResetTimestamp,
   providerIdForCredential,
   type ModelAccessService,
@@ -91,6 +92,25 @@ export function resolveBotBrainModelRef(options: {
 }
 
 /**
+ * When a Bot turn failed because the provider rejected the Bot's API key or custom endpoint key,
+ * record it so Model readiness shows `Key rejected` until the key is replaced (ADR-0057).
+ */
+export function markRejectedCredential(
+  modelAccess: ModelAccessService,
+  failure: {
+    readonly botId: string;
+    readonly detail?: string | undefined;
+    readonly error?: unknown;
+  },
+): void {
+  const target = modelAccess.getBotModel(failure.botId)?.brain;
+  if (target?.mode !== "byok_api" && target?.mode !== "custom_https") return;
+  if (target.credentialId === undefined) return;
+  const normalized = normalizeModelError(failure.error ?? failure.detail ?? "", target.mode);
+  if (normalized.kind === "auth_failed") modelAccess.markCredentialRejected(target.credentialId);
+}
+
+/**
  * Determine which Bots on this environment currently share a given subscription key.
  */
 export function findBotsUsingSubscription(
@@ -101,10 +121,10 @@ export function findBotsUsingSubscription(
 ): string[] {
   const ids = new Set<string>(extraBotIds);
   for (const bot of bots.listBots()) {
-    const slots = modelAccess.getEffectiveSlots(bot.id);
+    const brain = modelAccess.getBotModel(bot.id)?.brain;
     const brainSubKey =
-      slots.brain.mode === "subscription_cli"
-        ? subscriptionKeyForCli(slots.brain.cliKind ?? "claude-code")
+      brain?.mode === "subscription_cli"
+        ? subscriptionKeyForCli(brain.cliKind ?? "claude-code")
         : undefined;
     const driverSubKey =
       bot.agentDriver === "claude-code" || bot.agentDriver === "codex"

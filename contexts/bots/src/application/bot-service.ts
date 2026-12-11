@@ -36,6 +36,7 @@ import {
   type BotDeliveryProof,
   type BotDocument,
   type BotDocumentKind,
+  type BotModelReadiness,
   type BotTurnTerminalStatus,
   isTurnErrorCard,
   type BotLivePreviewSpec,
@@ -163,6 +164,8 @@ export interface BotServiceOptions {
   ) => BotTurnFailureDescription | undefined;
   /** Called once for every Bot turn that leaves `running` (structured turn log). */
   readonly onTurnSettled?: (record: BotTurnSettledRecord) => void;
+  /** Model readiness of a Bot, computed by Companion from Model access (ADR-0057). */
+  readonly modelReadiness?: (botId: string) => BotModelReadiness;
   readonly now?: () => number;
 }
 
@@ -191,6 +194,11 @@ export interface BotService {
   getRevision(): number;
   listBots(): BotSummary[];
   getBot(botId: string): GetBotResponse | undefined;
+  /**
+   * Recompute Model readiness of the given Bots (all Bots when omitted) and stream
+   * `model_readiness_updated` for each one whose readiness changed.
+   */
+  publishModelReadiness(botIds?: readonly string[]): void;
   createBot(input: CreateBotRequest): Promise<CreateBotResponse>;
   sendMessage(input: SendBotMessageRequest): Promise<SendBotMessageResponse>;
   markRead(botId: string, readSeq: number): BotSummary | undefined;
@@ -755,7 +763,28 @@ export function createBotService(options: BotServiceOptions): BotService {
       delegatedAnswers: orchestrator.listDelegatedAnswers(botId),
       proofs: orchestrator.listDeliveryProofs(botId),
       activeTurn: activeTurnSnapshot(botId),
+      ...(options.modelReadiness !== undefined && {
+        modelReadiness: options.modelReadiness(botId),
+      }),
     };
+  }
+
+  const publishedReadiness = new Map<string, string>();
+
+  function publishModelReadiness(botIds?: readonly string[]): void {
+    const readinessOf = options.modelReadiness;
+    if (!readinessOf) return;
+    for (const botId of botIds ?? listBots().map((bot) => bot.id)) {
+      if (!options.store.getBot(botId)) {
+        publishedReadiness.delete(botId);
+        continue;
+      }
+      const modelReadiness = readinessOf(botId);
+      const fingerprint = JSON.stringify(modelReadiness);
+      if (publishedReadiness.get(botId) === fingerprint) continue;
+      publishedReadiness.set(botId, fingerprint);
+      emit({ kind: "model_readiness_updated", revision: nextRev(), botId, modelReadiness });
+    }
   }
 
   async function createBot(input: CreateBotRequest): Promise<CreateBotResponse> {
@@ -1936,6 +1965,7 @@ export function createBotService(options: BotServiceOptions): BotService {
     getRevision: () => revision,
     listBots,
     getBot,
+    publishModelReadiness,
     createBot,
     sendMessage,
     markRead,

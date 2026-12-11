@@ -116,6 +116,9 @@ export {
   type SettingDecisionPayload,
 } from "./contract/tasks.ts";
 export {
+  BOT_CODING_PLANS,
+  BOT_MODEL_READINESS_STATES,
+  botModelReadinessSchema,
   BOT_AGENT_DRIVERS,
   BOT_API_PATHS,
   BOT_DOCUMENT_KINDS,
@@ -201,6 +204,10 @@ export {
   type BotDocument,
   type BotDocumentKind,
   type BotInboxResponse,
+  type BotModelReadiness,
+  type BotModelReadinessFix,
+  type BotModelReadinessState,
+  type BotCodingPlan,
   type BotPresenceSnapshotPlaintext,
   type BotReadArchivePagePlaintext,
   type BotReadArchivePageRef,

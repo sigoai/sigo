@@ -56,7 +56,6 @@ export interface ModelAccessMutations {
 export function useModelAccessMutations(
   key: string,
   transport: ModelAccessApiTransport,
-  botId?: string,
 ): ModelAccessMutations {
   const queryClient = useQueryClient();
   const policy = {
@@ -90,15 +89,10 @@ export function useModelAccessMutations(
 
   const updateSlots = useMutation({
     ...policy,
-    mutationFn: (request: UpdateModelSlotsRequest) =>
-      updateModelSlots(transport, {
-        ...(botId && !request.scopeId ? { scopeId: botId } : {}),
-        ...request,
-      }),
+    mutationFn: (request: UpdateModelSlotsRequest) => updateModelSlots(transport, request),
     onSuccess({ slots }) {
-      if (slots.scopeId === "environment") return invalidate();
       return queryClient.invalidateQueries({
-        queryKey: overviewKey(key, slots.scopeId),
+        queryKey: overviewKey(key, slots.botId),
         exact: true,
       });
     },
@@ -117,4 +111,20 @@ export function useModelAccessMutations(
     updateSlots,
     clearQuota,
   };
+}
+
+/** Minimum time between automatic host runtime discovery refreshes per environment (ADR-0057). */
+export const DISCOVERY_REFRESH_INTERVAL_MS = 30_000;
+
+const lastDiscoveryRefresh = new Map<string, number>();
+
+/**
+ * Whether an automatic discovery refresh (Bot settings opened, app focused) may run now for this
+ * environment, recording it when it may. Throttled so focus changes do not spawn a login shell each time.
+ */
+export function claimDiscoveryRefresh(key: string, now: number = Date.now()): boolean {
+  const last = lastDiscoveryRefresh.get(key);
+  if (last !== undefined && now - last < DISCOVERY_REFRESH_INTERVAL_MS) return false;
+  lastDiscoveryRefresh.set(key, now);
+  return true;
 }

@@ -61,6 +61,7 @@ import {
 } from "./bot-proof-viewers.tsx";
 import { useBotAvoidWake, useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
+import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 
 function DelegatedAnswerEntryRow({
   entry,
@@ -455,6 +456,8 @@ export function BotChatView({
   } = useBotConversation(environmentId, botId, { avoidWake, active: !waitingForUsage });
 
   const canReadLive = !waitingForUsage && readOnlySource === "live";
+  // Model readiness stays current on its own: app focus refreshes host runtime discovery (ADR-0057).
+  useDiscoveryRefreshOnFocus(environmentId, canReadLive);
   const { skills } = useBotSkills(environmentId, botId, canReadLive);
   const { claimProposalUrl, invalidate: invalidateRoutines } = useBotRoutines(
     environmentId,
@@ -1125,6 +1128,7 @@ export function BotChatView({
         <BotHomePanel
           key={homeInSettings ? "settings" : "home"}
           initialSettingsOpen={homeInSettings}
+          modelReadiness={view.modelReadiness}
           environmentId={environmentId}
           bot={bot}
           tasks={tasks}

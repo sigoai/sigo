@@ -38,6 +38,7 @@ import {
   useSheet,
 } from "../ui/index.ts";
 import { BotHomeContent, BotHomeSheet } from "./bot-home-sheet.tsx";
+import { BotModelSection, useDiscoveryRefreshOnForeground } from "./bot-model-section.tsx";
 import {
   LivePreviewModal,
   ProofDiffModal,
@@ -290,6 +291,17 @@ export function BotChatScreen({
 
   const { state } = conv;
   const bot = state.bot;
+  // Model readiness stays current on its own: returning to the app refreshes discovery (ADR-0057).
+  useDiscoveryRefreshOnForeground(service, environmentId);
+  const modelSettings = bot && (
+    <BotModelSection
+      service={service}
+      environmentId={environmentId}
+      botId={bot.id}
+      computerLabel={bot.runtime === "cloud" ? "the cloud computer" : "this computer"}
+      modelReadiness={state.modelReadiness}
+    />
+  );
   const cardsById = new Map<string, BotDecisionCardView>(
     state.decisionCards.map((card) => [card.id, card]),
   );
@@ -834,6 +846,7 @@ export function BotChatScreen({
           <BotHomeContent
             key={homeInSettings ? "settings" : "home"}
             initialSettingsOpen={homeInSettings}
+            modelSettings={modelSettings}
             bot={bot}
             tasks={state.tasks}
             documents={state.documents}
@@ -853,6 +866,7 @@ export function BotChatScreen({
       {!tablet && bot && (
         <BotHomeSheet
           initialSettingsOpen={homeInSettings}
+          modelSettings={modelSettings}
           controller={homeSheet}
           bot={bot}
           tasks={state.tasks}

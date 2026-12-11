@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import type { BotApiTransport } from "@sigo/bots/client";
+import { BOT_API_PATHS, createBotResponseSchema } from "@sigo/bots/contract";
 import type { DefaultBotResponderRequest } from "@sigo/bots/server";
 import { updateModelSlots } from "@sigo/model-access/client";
 import type {
@@ -151,10 +153,10 @@ export function createFakeCodingPlan(
   };
 }
 
-/** Model slot update selecting a coding plan for both the brain and routine slots. */
+/** Bot model update selecting a coding plan for both the Bot and its Routines. */
 export function codingPlanSelection(
   cliKind: CliSubscriptionKind,
-  scopeId: string,
+  botId: string,
 ): UpdateModelSlotsRequest {
   const target = {
     mode: "subscription_cli",
@@ -162,15 +164,35 @@ export function codingPlanSelection(
     modelId: MODEL_IDS[cliKind],
     cliKind,
   } as const;
-  return { scopeId, brain: target, routineCheap: target };
+  return { botId, brain: target, routineCheap: target };
 }
 
 /**
- * Persist a coding plan as the environment Bot model selection through the Companion model API,
- * so every Bot in the test answers through the fake coding plan.
+ * Bot API transport that selects a coding plan as the Bot model of every Bot it creates, so each
+ * Bot in the test answers through the fake coding plan. Transitional: removed by SIGO-638, whose
+ * new Bots pick the first ready coding plan on their own.
  */
-export async function selectEnvironmentCodingPlan(
+export function withCodingPlanForNewBots<T extends BotApiTransport>(
+  transport: T,
   session: { readonly origin: string; readonly cookie: string },
+  cliKind: CliSubscriptionKind = "codex",
+): T {
+  return {
+    ...transport,
+    async postJson(path, body, signal) {
+      const result = await transport.postJson(path, body, signal);
+      if (path !== BOT_API_PATHS.create) return result;
+      const created = createBotResponseSchema.parse(result);
+      await selectBotCodingPlan(session, created.bot.id, cliKind);
+      return result;
+    },
+  };
+}
+
+/** Persist a coding plan as one Bot's model through the Companion model API. */
+export async function selectBotCodingPlan(
+  session: { readonly origin: string; readonly cookie: string },
+  botId: string,
   cliKind: CliSubscriptionKind = "codex",
 ): Promise<void> {
   await updateModelSlots(
@@ -189,6 +211,6 @@ export async function selectEnvironmentCodingPlan(
         return response.json();
       },
     },
-    codingPlanSelection(cliKind, "environment"),
+    codingPlanSelection(cliKind, botId),
   );
 }

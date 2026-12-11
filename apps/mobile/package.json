@@ -34,6 +34,7 @@
     "@sigo/environment": "workspace:*",
     "@sigo/files": "workspace:*",
     "@sigo/layout": "workspace:*",
+    "@sigo/model-access": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/spaces": "workspace:*",

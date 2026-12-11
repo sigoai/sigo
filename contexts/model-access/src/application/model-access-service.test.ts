@@ -6,6 +6,7 @@ import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store"
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ConsolidatedWakeBatch, QuotaWindowState } from "../contract.ts";
+import { BOTS_TABLE_STUB } from "../infrastructure/bots-table-stub.test-support.ts";
 import { MODEL_ACCESS_MIGRATIONS } from "../infrastructure/migrations.ts";
 import { createModelAccessService } from "./model-access-service.ts";
 
@@ -22,7 +23,7 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
     const dir = mkdtempSync(join(tmpdir(), "sigo-model-service-"));
     dirs.push(dir);
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
-    runNamespaceMigrations(sqlite, [MODEL_ACCESS_MIGRATIONS]);
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
 
     let now = 1_700_000_000_000;
     const armedTimers: Array<{ delayMs: number; callback: () => void; cleared: boolean }> = [];
@@ -155,7 +156,7 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
     const dir = mkdtempSync(join(tmpdir(), "sigo-model-backoff-"));
     dirs.push(dir);
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
-    runNamespaceMigrations(sqlite, [MODEL_ACCESS_MIGRATIONS]);
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
 
     const now = 1_700_000_000_000;
     const service = createModelAccessService({
@@ -196,7 +197,7 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
     const dir = mkdtempSync(join(tmpdir(), "sigo-model-cred-"));
     dirs.push(dir);
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
-    runNamespaceMigrations(sqlite, [MODEL_ACCESS_MIGRATIONS]);
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
 
     const service = createModelAccessService({
       sqlite,
@@ -248,25 +249,43 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       expect(saved.keyHint).toBe("sk-c...9999");
       expect(saved.verifiedAt).not.toBeNull();
 
-      // Update environment routineCheap slot to use it.
-      const slots = service.updateSlots({
-        scopeId: "environment",
-        routineCheap: {
-          mode: "custom_https",
-          provider: "custom",
-          modelId: "my-tool-model",
-          credentialId: saved.id,
-        },
-      });
-      expect(slots.routineCheap.credentialId).toBe(saved.id);
+      // A Bot's Routines follow its Bot model unless set on their own.
+      const endpoint = {
+        mode: "custom_https",
+        provider: "custom",
+        modelId: "my-tool-model",
+        credentialId: saved.id,
+      } as const;
+      const { slots, readiness } = service.updateSlots({ botId: "bot-1", brain: endpoint });
+      expect(slots.routineCheap).toEqual(endpoint);
+      expect(readiness).toMatchObject({ state: "ready", credentialId: saved.id });
       const resolved = service.resolveBotModel({
-        botId: "bot-without-own-selection",
+        botId: "bot-1",
         slot: "routineCheap",
         registeredProviders: new Set([`cred:${saved.id}`]),
       });
       expect(resolved).toEqual({
         ok: true,
         model: { provider: `cred:${saved.id}`, modelId: "my-tool-model" },
+      });
+
+      // Another Bot has no model of its own: no environment default stands in (ADR-0057).
+      expect(
+        service.resolveBotModel({
+          botId: "bot-2",
+          slot: "brain",
+          registeredProviders: new Set([`cred:${saved.id}`]),
+        }),
+      ).toMatchObject({ ok: false, error: { error: { kind: "no_model" } } });
+      expect(() => service.updateSlots({ botId: "bot-2", routineCheap: endpoint })).toThrow(
+        /Choose a Bot model/,
+      );
+
+      // A provider rejecting the key shows as a rejected credential until it is saved again.
+      service.markCredentialRejected(saved.id);
+      expect(service.botModelReadiness("bot-1")).toMatchObject({
+        state: "credential_rejected",
+        fix: { kind: "replace_key", credentialId: saved.id },
       });
     } finally {
       service.close();

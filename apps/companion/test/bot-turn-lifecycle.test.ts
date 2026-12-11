@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { startCompanion, type Companion, type CompanionOptions } from "../src/daemon.ts";
-import { createFakeCodingPlan, selectEnvironmentCodingPlan } from "./fake-coding-plan.ts";
+import { createFakeCodingPlan, withCodingPlanForNewBots } from "./fake-coding-plan.ts";
 
 /** One scripted coding plan behavior per brain call. */
 type Script =
@@ -137,9 +137,8 @@ async function startTestCompanion(options: {
     body: JSON.stringify({ token }),
   });
   const cookie = exchange.headers.get("set-cookie")?.split(";")[0] ?? "";
-  await selectEnvironmentCodingPlan({ origin, cookie }, "codex");
 
-  const transport: BotApiTransport = {
+  const baseTransport: BotApiTransport = {
     async postJson(path, body, signal) {
       const response = await fetch(`${origin}${path}`, {
         method: "POST",
@@ -159,6 +158,7 @@ async function startTestCompanion(options: {
       });
     },
   };
+  const transport = withCodingPlanForNewBots(baseTransport, { origin, cookie });
   async function stop() {
     running.splice(running.indexOf(companion), 1);
     await companion.stop();

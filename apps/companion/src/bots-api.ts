@@ -148,7 +148,8 @@ function streamBotEvents(
                 event.kind === "task_updated" ||
                 event.kind === "decision_card_updated" ||
                 event.kind === "delegated_answer_updated" ||
-                event.kind === "proof_updated") &&
+                event.kind === "proof_updated" ||
+                event.kind === "model_readiness_updated") &&
               event.botId !== botId
             ) {
               return;

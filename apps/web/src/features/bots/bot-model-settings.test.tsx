@@ -1,0 +1,238 @@
+import type {
+  CodingPlanReadiness,
+  ModelAccessOverviewResponse,
+  ModelReadiness,
+} from "@sigo/model-access/contract";
+import { fireEvent, render as renderView, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
+import { BotModelSettingsSection } from "./bot-model-settings.tsx";
+
+function render(ui: ReactElement) {
+  const stores = createWorkbenchStores();
+  return renderView(ui, {
+    wrapper: ({ children }) => (
+      <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>
+    ),
+  });
+}
+
+const updateSlots = vi.fn();
+const detect = vi.fn();
+let overview: ModelAccessOverviewResponse;
+
+vi.mock("./model-access-api.ts", () => ({
+  ModelAccessRequestError: class extends Error {},
+  useModelAccessOverview: () => ({ data: overview, isError: false, refetch: vi.fn() }),
+  useModelAccessMutations: () => ({
+    detectClis: { mutate: detect, isPending: false },
+    upsertCredential: { mutate: vi.fn(), isPending: false },
+    deleteCredential: { mutate: vi.fn(), isPending: false },
+    updateSlots: { mutate: updateSlots, isPending: false },
+    clearQuota: { mutate: vi.fn(), isPending: false },
+  }),
+}));
+
+vi.mock("./use-discovery-refresh.ts", () => ({
+  useDiscoveryRefreshOnMount: () => detect(),
+}));
+
+function plan(
+  codingPlan: CodingPlanReadiness["codingPlan"],
+  displayName: string,
+  readiness: Omit<ModelReadiness, "checkedAt">,
+): CodingPlanReadiness {
+  return { codingPlan, displayName, readiness: { ...readiness, checkedAt: Date.now() } };
+}
+
+const signIn = plan("claude-code", "Claude Code", {
+  state: "sign_in_required",
+  codingPlan: "claude-code",
+  fix: { kind: "sign_in", codingPlan: "claude-code", command: "claude auth login" },
+});
+const notFound = (codingPlan: "codex" | "antigravity", name: string) =>
+  plan(codingPlan, name, {
+    state: "not_found",
+    codingPlan,
+    fix: { kind: "install", codingPlan, guideUrl: `https://example.com/${codingPlan}` },
+  });
+
+function overviewWith(partial: Partial<ModelAccessOverviewResponse>): ModelAccessOverviewResponse {
+  return {
+    environmentId: "env_local",
+    credentials: [],
+    detectedClis: [],
+    codingPlans: [signIn, notFound("codex", "Codex"), notFound("antigravity", "Antigravity")],
+    quotaWindows: [],
+    hostedCircuit: { state: "closed", consecutiveFailures: 0, openedAt: null, nextAttemptAt: null },
+    hostedConfigured: false,
+    ...partial,
+  };
+}
+
+beforeEach(() => {
+  updateSlots.mockReset();
+  detect.mockReset();
+});
+
+describe("Bot settings, Bot model section (decision 0119)", () => {
+  test("lists each coding plan with its readiness and fix, without retired copy", () => {
+    overview = overviewWith({
+      readiness: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: Date.now() },
+    });
+    const { container } = render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "Bot model" })).toBeTruthy();
+    for (const label of ["Coding plan", "API key", "Custom endpoint"]) {
+      expect(screen.getByRole("radio", { name: label })).toBeTruthy();
+    }
+    expect(
+      screen.getByText(
+        "No coding plan is ready on this computer yet. Sign in to one below, or use an API key.",
+      ),
+    ).toBeTruthy();
+    const plans = screen.getByRole("radiogroup", { name: "Coding plan" });
+    const claude = within(plans).getByRole("radio", { name: "Claude Code" });
+    expect(claude.getAttribute("aria-checked")).toBe("false");
+    expect(within(plans).getByText("Sign in required")).toBeTruthy();
+    expect(within(plans).getAllByText("Not found")).toHaveLength(2);
+    expect(within(plans).getByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(
+      within(plans).getAllByRole("link", { name: "Install guide" })[0]?.getAttribute("href"),
+    ).toBe("https://example.com/codex");
+    expect(
+      screen.getByText(/Checked on this computer just now\. Routines use the same model\./),
+    ).toBeTruthy();
+    expect(detect).toHaveBeenCalled();
+
+    const text = container.textContent ?? "";
+    for (const retired of ["Brain model slot", "BYOK", "Subscription CLI", "Hosted", "Scan CLIs"]) {
+      expect(text).not.toContain(retired);
+    }
+  });
+
+  test("a coding plan that is not ready can still be chosen as the Bot model", () => {
+    overview = overviewWith({});
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+
+    expect(updateSlots).toHaveBeenCalledWith(
+      {
+        botId: "bot_1",
+        brain: {
+          mode: "subscription_cli",
+          provider: "codex-app-server",
+          modelId: "gpt-5-codex",
+          cliKind: "codex",
+        },
+      },
+      expect.anything(),
+    );
+  });
+
+  test("the selected coding plan is checked and a reached limit names its reset", () => {
+    const resetsAt = new Date(2026, 11, 11, 14, 30).getTime();
+    overview = overviewWith({
+      codingPlans: [
+        signIn,
+        plan("codex", "Codex", {
+          state: "limit_reached",
+          codingPlan: "codex",
+          fix: { kind: "wait_for_reset", resetsAt },
+        }),
+        notFound("antigravity", "Antigravity"),
+      ],
+      botModel: {
+        botId: "bot_1",
+        brain: {
+          mode: "subscription_cli",
+          provider: "codex-app-server",
+          modelId: "m",
+          cliKind: "codex",
+        },
+        routineCheap: {
+          mode: "subscription_cli",
+          provider: "codex-app-server",
+          modelId: "m",
+          cliKind: "codex",
+        },
+        updatedAt: 1,
+      },
+    });
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    expect(screen.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/^Limit reached · resets /)).toBeTruthy();
+    expect(screen.queryByText(/No coding plan is ready/)).toBeNull();
+  });
+
+  test("a rejected API key shows Key rejected and offers Replace key", () => {
+    overview = overviewWith({
+      credentials: [
+        {
+          id: "cred-1",
+          environmentId: "env_local",
+          label: "Work Anthropic",
+          provider: "anthropic",
+          mode: "byok_api",
+          modelId: "claude-sonnet-4-5",
+          keyHint: "sk-a...4f2a",
+          verifiedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      botModel: {
+        botId: "bot_1",
+        brain: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-5",
+          credentialId: "cred-1",
+        },
+        routineCheap: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-5",
+          credentialId: "cred-1",
+        },
+        updatedAt: 1,
+      },
+    });
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    expect(screen.getByRole("radio", { name: "API key" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.getByText("Key rejected")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
+    expect(screen.getByLabelText("API key", { selector: "input" })).toBeTruthy();
+  });
+});

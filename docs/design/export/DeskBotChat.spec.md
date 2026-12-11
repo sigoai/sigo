@@ -30,9 +30,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 0 |
 | platform=web, panel=tasks, env=online | web | implemented | 0 |
 | platform=desktop, panel=closed, env=online, model=noModel / notFound / signIn / limitReached / keyRejected | desktop | not-started | 0 |
-| platform=desktop, panel=settings, env=online, model=ready / noModel / notFound / signIn / limitReached / keyRejected | desktop | not-started | 0 |
+| platform=desktop, panel=settings, env=online, model=ready / noModel / notFound / signIn / limitReached / keyRejected | desktop | implemented | 1 |
 | platform=desktop, panel=closed, env=online, turn=modelError / interrupted | desktop | not-started | 0 |
-| platform=web, panel=settings, env=online, model=signIn | web | not-started | 0 |
+| platform=web, panel=settings, env=online, model=signIn | web | implemented | 1 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 

@@ -198,22 +198,134 @@ export const modelSlotTargetSchema: z.ZodType<ModelSlotTarget> = z.object({
   cliKind: cliSubscriptionKindSchema.optional(),
 });
 
-/** Per-environment (`"environment"`) or per-Bot (`botId`) model slot assignment. */
+/**
+ * A Bot's model selection (ADR-0057): stored per Bot only, there is no environment-wide default.
+ * `routineCheap` is the model Routines of this Bot use; it follows `brain` unless set on its own.
+ */
 export interface ModelSlotConfig {
-  readonly scopeId: string;
+  readonly botId: string;
   readonly brain: ModelSlotTarget;
   readonly routineCheap: ModelSlotTarget;
-  readonly defaultCodingCli: CodingCliChoice;
   readonly updatedAt: number;
 }
 
 export const modelSlotConfigSchema: z.ZodType<ModelSlotConfig> = z.object({
-  scopeId: z.string().min(1).max(128),
+  botId: z.string().min(1).max(128),
   brain: modelSlotTargetSchema,
   routineCheap: modelSlotTargetSchema,
-  defaultCodingCli: codingCliChoiceSchema,
   updatedAt: z.number().int(),
 });
+
+/**
+ * Model readiness (ADR-0057, design decision 0119): whether a Bot model can answer on the Bot's
+ * environment right now. `credential_rejected` is the credential-invalid state of an API key or
+ * custom endpoint (UI label `Key rejected`).
+ */
+export const MODEL_READINESS_STATES = [
+  "ready",
+  "no_model",
+  "not_found",
+  "sign_in_required",
+  "limit_reached",
+  "credential_rejected",
+] as const;
+export type ModelReadinessState = (typeof MODEL_READINESS_STATES)[number];
+export const modelReadinessStateSchema: z.ZodType<ModelReadinessState> =
+  z.enum(MODEL_READINESS_STATES);
+
+/** The one machine-readable action that fixes a readiness that is not `ready`. */
+export type ModelReadinessFix =
+  | { readonly kind: "open_model_settings" }
+  | {
+      readonly kind: "install";
+      readonly codingPlan: CliSubscriptionKind;
+      readonly command?: string | undefined;
+      readonly guideUrl: string;
+    }
+  | { readonly kind: "sign_in"; readonly codingPlan: CliSubscriptionKind; readonly command: string }
+  | { readonly kind: "wait_for_reset"; readonly resetsAt: number | null }
+  | { readonly kind: "replace_key"; readonly credentialId?: string | undefined };
+
+export const modelReadinessFixSchema: z.ZodType<ModelReadinessFix> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("open_model_settings") }),
+  z.object({
+    kind: z.literal("install"),
+    codingPlan: cliSubscriptionKindSchema,
+    command: z.string().min(1).max(200).optional(),
+    guideUrl: z.string().url().max(400),
+  }),
+  z.object({
+    kind: z.literal("sign_in"),
+    codingPlan: cliSubscriptionKindSchema,
+    command: z.string().min(1).max(200),
+  }),
+  z.object({ kind: z.literal("wait_for_reset"), resetsAt: z.number().int().nullable() }),
+  z.object({ kind: z.literal("replace_key"), credentialId: z.string().min(1).max(128).optional() }),
+]);
+
+export interface ModelReadiness {
+  readonly state: ModelReadinessState;
+  /** The coding plan the selection uses, when it is one. */
+  readonly codingPlan?: CliSubscriptionKind | undefined;
+  /** The saved API key or custom endpoint the selection uses, when it is one. */
+  readonly credentialId?: string | undefined;
+  /** `null` exactly when `state` is `ready`. */
+  readonly fix: ModelReadinessFix | null;
+  /** When host runtime discovery last ran on the environment (epoch ms), or null before it ran. */
+  readonly checkedAt: number | null;
+}
+
+export const modelReadinessSchema: z.ZodType<ModelReadiness> = z.object({
+  state: modelReadinessStateSchema,
+  codingPlan: cliSubscriptionKindSchema.optional(),
+  credentialId: z.string().min(1).max(128).optional(),
+  fix: modelReadinessFixSchema.nullable(),
+  checkedAt: z.number().int().nullable(),
+});
+
+/** Readiness of one coding plan on the environment, as Bot settings lists it. */
+export interface CodingPlanReadiness {
+  readonly codingPlan: CliSubscriptionKind;
+  readonly displayName: string;
+  readonly readiness: ModelReadiness;
+}
+
+export const codingPlanReadinessSchema: z.ZodType<CodingPlanReadiness> = z.object({
+  codingPlan: cliSubscriptionKindSchema,
+  displayName: z.string().min(1).max(80),
+  readiness: modelReadinessSchema,
+});
+
+/** How to install and sign in to each coding plan's agent (fix actions of Model readiness). */
+export const CODING_PLAN_SETUP: Readonly<
+  Record<
+    CliSubscriptionKind,
+    {
+      readonly displayName: string;
+      readonly installCommand?: string;
+      readonly installGuideUrl: string;
+      readonly signInCommand: string;
+    }
+  >
+> = {
+  "claude-code": {
+    displayName: "Claude Code",
+    installCommand: "npm install -g @anthropic-ai/claude-code",
+    installGuideUrl: "https://docs.anthropic.com/en/docs/claude-code/setup",
+    signInCommand: "claude auth login",
+  },
+  codex: {
+    displayName: "Codex",
+    installCommand: "npm install -g @openai/codex",
+    installGuideUrl: "https://developers.openai.com/codex/cli",
+    signInCommand: "codex login",
+  },
+  antigravity: {
+    displayName: "Antigravity",
+    installGuideUrl: "https://antigravity.google/download",
+    signInCommand: "agy login",
+  },
+};
 
 /** Environment-scoped rolling quota window status shared across Bots on the same subscription. */
 export const QUOTA_WINDOW_STATUSES = ["ok", "exhausted"] as const;
@@ -318,9 +430,12 @@ export interface ModelAccessOverviewResponse {
   readonly environmentId: string;
   readonly credentials: readonly ModelCredentialSummary[];
   readonly detectedClis: readonly DetectedCliAgent[];
-  readonly environmentSlots: ModelSlotConfig;
-  readonly botSlots?: ModelSlotConfig | undefined;
-  readonly effectiveSlots: ModelSlotConfig;
+  /** Readiness of every coding plan on this environment. */
+  readonly codingPlans: readonly CodingPlanReadiness[];
+  /** The requested Bot's model selection; absent when it has none or no Bot was requested. */
+  readonly botModel?: ModelSlotConfig | undefined;
+  /** The requested Bot's Model readiness; absent when no Bot was requested. */
+  readonly readiness?: ModelReadiness | undefined;
   readonly quotaWindows: readonly QuotaWindowState[];
   readonly hostedCircuit: HostedCircuitState;
   readonly hostedConfigured: boolean;
@@ -330,9 +445,9 @@ export const modelAccessOverviewResponseSchema: z.ZodType<ModelAccessOverviewRes
   environmentId: z.string().min(1).max(128),
   credentials: z.array(modelCredentialSummarySchema),
   detectedClis: z.array(detectedCliAgentSchema),
-  environmentSlots: modelSlotConfigSchema,
-  botSlots: modelSlotConfigSchema.optional(),
-  effectiveSlots: modelSlotConfigSchema,
+  codingPlans: z.array(codingPlanReadinessSchema),
+  botModel: modelSlotConfigSchema.optional(),
+  readiness: modelReadinessSchema.optional(),
   quotaWindows: z.array(quotaWindowStateSchema),
   hostedCircuit: hostedCircuitStateSchema,
   hostedConfigured: z.boolean(),
@@ -400,26 +515,30 @@ export const deleteModelCredentialResponseSchema: z.ZodType<DeleteModelCredentia
     credentialId: z.string().min(1).max(128),
   });
 
+/**
+ * Save a Bot's model selection. A selection that is not ready is still saved; its readiness then
+ * shows the fix. Without a saved selection, `brain` is required and `routineCheap` follows it.
+ */
 export interface UpdateModelSlotsRequest {
-  readonly scopeId?: string | undefined;
+  readonly botId: string;
   readonly brain?: ModelSlotTarget | undefined;
   readonly routineCheap?: ModelSlotTarget | undefined;
-  readonly defaultCodingCli?: CodingCliChoice | undefined;
 }
 
 export const updateModelSlotsRequestSchema: z.ZodType<UpdateModelSlotsRequest> = z.object({
-  scopeId: z.string().min(1).max(128).optional(),
+  botId: z.string().min(1).max(128),
   brain: modelSlotTargetSchema.optional(),
   routineCheap: modelSlotTargetSchema.optional(),
-  defaultCodingCli: codingCliChoiceSchema.optional(),
 });
 
 export interface UpdateModelSlotsResponse {
   readonly slots: ModelSlotConfig;
+  readonly readiness: ModelReadiness;
 }
 
 export const updateModelSlotsResponseSchema: z.ZodType<UpdateModelSlotsResponse> = z.object({
   slots: modelSlotConfigSchema,
+  readiness: modelReadinessSchema,
 });
 
 export interface GetQuotaResponse {

@@ -59,13 +59,6 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
         modelId: "gpt-5-codex",
         cliKind: "codex",
       };
-      const slots = await owner("/api/models/slots/update", {
-        scopeId: "environment",
-        brain: codex,
-        routineCheap: codex,
-      });
-      expect(slots.status).toBe(200);
-
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
@@ -75,6 +68,14 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
       await dialog.getByLabel("Name").fill("Iris");
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
+      // Each Bot owns its model (ADR-0057): choose Codex for Iris.
+      const listed: unknown = await (await owner("/api/bots", {})).json();
+      const botId = (listed as { bots: Array<{ id: string; name: string }> }).bots.find(
+        (bot) => bot.name === "Iris",
+      )?.id;
+      expect(botId).toBeTruthy();
+      const slots = await owner("/api/models/slots/update", { botId, brain: codex });
+      expect(slots.status).toBe(200);
 
       const composer = page.getByLabel("Message Iris");
       await composer.fill("Check the JPY rounding");
