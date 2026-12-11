@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:4d4791c20535c6d4`
+- Source hash: `sha256:659ef8605b6f7b02`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,17 +17,17 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `tab` | enum | tasks / pages / designs | "tasks" |
-| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noSpaces / loading / unavailable / offline / loadError | "all" |
+| `tab` | enum | tasks / documents / designs | "tasks" |
+| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError | "all" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| tab=tasks / pages / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
-| tab=tasks / pages / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
-| tab=tasks, state=noSpaces / loading / unavailable / offline / loadError, platform=desktop | desktop | implemented | 0 |
-| tab=tasks, state=noSpaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
+| tab=tasks / documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
+| tab=tasks / documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
+| tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=desktop | desktop | implemented | 0 |
+| tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -51,24 +51,24 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=display | light | `DeskTaskList/platform-desktop__tab-tasks__state-display.light.png` |
 | platform=desktop, tab=tasks, state=bulk | dark | `DeskTaskList/platform-desktop__tab-tasks__state-bulk.dark.png` |
 | platform=desktop, tab=tasks, state=bulk | light | `DeskTaskList/platform-desktop__tab-tasks__state-bulk.light.png` |
-| platform=desktop, tab=pages, state=mine | dark | `DeskTaskList/platform-desktop__tab-pages__state-mine.dark.png` |
-| platform=desktop, tab=pages, state=mine | light | `DeskTaskList/platform-desktop__tab-pages__state-mine.light.png` |
-| platform=desktop, tab=pages, state=all | dark | `DeskTaskList/platform-desktop__tab-pages__state-all.dark.png` |
-| platform=desktop, tab=pages, state=all | light | `DeskTaskList/platform-desktop__tab-pages__state-all.light.png` |
-| platform=desktop, tab=pages, state=empty | dark | `DeskTaskList/platform-desktop__tab-pages__state-empty.dark.png` |
-| platform=desktop, tab=pages, state=empty | light | `DeskTaskList/platform-desktop__tab-pages__state-empty.light.png` |
-| platform=desktop, tab=pages, state=members | dark | `DeskTaskList/platform-desktop__tab-pages__state-members.dark.png` |
-| platform=desktop, tab=pages, state=members | light | `DeskTaskList/platform-desktop__tab-pages__state-members.light.png` |
-| platform=desktop, tab=pages, state=switcher | dark | `DeskTaskList/platform-desktop__tab-pages__state-switcher.dark.png` |
-| platform=desktop, tab=pages, state=switcher | light | `DeskTaskList/platform-desktop__tab-pages__state-switcher.light.png` |
-| platform=desktop, tab=pages, state=switcherDeleted | dark | `DeskTaskList/platform-desktop__tab-pages__state-switcherDeleted.dark.png` |
-| platform=desktop, tab=pages, state=switcherDeleted | light | `DeskTaskList/platform-desktop__tab-pages__state-switcherDeleted.light.png` |
-| platform=desktop, tab=pages, state=board | dark | `DeskTaskList/platform-desktop__tab-pages__state-board.dark.png` |
-| platform=desktop, tab=pages, state=board | light | `DeskTaskList/platform-desktop__tab-pages__state-board.light.png` |
-| platform=desktop, tab=pages, state=display | dark | `DeskTaskList/platform-desktop__tab-pages__state-display.dark.png` |
-| platform=desktop, tab=pages, state=display | light | `DeskTaskList/platform-desktop__tab-pages__state-display.light.png` |
-| platform=desktop, tab=pages, state=bulk | dark | `DeskTaskList/platform-desktop__tab-pages__state-bulk.dark.png` |
-| platform=desktop, tab=pages, state=bulk | light | `DeskTaskList/platform-desktop__tab-pages__state-bulk.light.png` |
+| platform=desktop, tab=documents, state=mine | dark | `DeskTaskList/platform-desktop__tab-documents__state-mine.dark.png` |
+| platform=desktop, tab=documents, state=mine | light | `DeskTaskList/platform-desktop__tab-documents__state-mine.light.png` |
+| platform=desktop, tab=documents, state=all | dark | `DeskTaskList/platform-desktop__tab-documents__state-all.dark.png` |
+| platform=desktop, tab=documents, state=all | light | `DeskTaskList/platform-desktop__tab-documents__state-all.light.png` |
+| platform=desktop, tab=documents, state=empty | dark | `DeskTaskList/platform-desktop__tab-documents__state-empty.dark.png` |
+| platform=desktop, tab=documents, state=empty | light | `DeskTaskList/platform-desktop__tab-documents__state-empty.light.png` |
+| platform=desktop, tab=documents, state=members | dark | `DeskTaskList/platform-desktop__tab-documents__state-members.dark.png` |
+| platform=desktop, tab=documents, state=members | light | `DeskTaskList/platform-desktop__tab-documents__state-members.light.png` |
+| platform=desktop, tab=documents, state=switcher | dark | `DeskTaskList/platform-desktop__tab-documents__state-switcher.dark.png` |
+| platform=desktop, tab=documents, state=switcher | light | `DeskTaskList/platform-desktop__tab-documents__state-switcher.light.png` |
+| platform=desktop, tab=documents, state=switcherDeleted | dark | `DeskTaskList/platform-desktop__tab-documents__state-switcherDeleted.dark.png` |
+| platform=desktop, tab=documents, state=switcherDeleted | light | `DeskTaskList/platform-desktop__tab-documents__state-switcherDeleted.light.png` |
+| platform=desktop, tab=documents, state=board | dark | `DeskTaskList/platform-desktop__tab-documents__state-board.dark.png` |
+| platform=desktop, tab=documents, state=board | light | `DeskTaskList/platform-desktop__tab-documents__state-board.light.png` |
+| platform=desktop, tab=documents, state=display | dark | `DeskTaskList/platform-desktop__tab-documents__state-display.dark.png` |
+| platform=desktop, tab=documents, state=display | light | `DeskTaskList/platform-desktop__tab-documents__state-display.light.png` |
+| platform=desktop, tab=documents, state=bulk | dark | `DeskTaskList/platform-desktop__tab-documents__state-bulk.dark.png` |
+| platform=desktop, tab=documents, state=bulk | light | `DeskTaskList/platform-desktop__tab-documents__state-bulk.light.png` |
 | platform=desktop, tab=designs, state=mine | dark | `DeskTaskList/platform-desktop__tab-designs__state-mine.dark.png` |
 | platform=desktop, tab=designs, state=mine | light | `DeskTaskList/platform-desktop__tab-designs__state-mine.light.png` |
 | platform=desktop, tab=designs, state=all | dark | `DeskTaskList/platform-desktop__tab-designs__state-all.dark.png` |
@@ -105,24 +105,24 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=display | light | `DeskTaskList/platform-web__tab-tasks__state-display.light.png` |
 | platform=web, tab=tasks, state=bulk | dark | `DeskTaskList/platform-web__tab-tasks__state-bulk.dark.png` |
 | platform=web, tab=tasks, state=bulk | light | `DeskTaskList/platform-web__tab-tasks__state-bulk.light.png` |
-| platform=web, tab=pages, state=mine | dark | `DeskTaskList/platform-web__tab-pages__state-mine.dark.png` |
-| platform=web, tab=pages, state=mine | light | `DeskTaskList/platform-web__tab-pages__state-mine.light.png` |
-| platform=web, tab=pages, state=all | dark | `DeskTaskList/platform-web__tab-pages__state-all.dark.png` |
-| platform=web, tab=pages, state=all | light | `DeskTaskList/platform-web__tab-pages__state-all.light.png` |
-| platform=web, tab=pages, state=empty | dark | `DeskTaskList/platform-web__tab-pages__state-empty.dark.png` |
-| platform=web, tab=pages, state=empty | light | `DeskTaskList/platform-web__tab-pages__state-empty.light.png` |
-| platform=web, tab=pages, state=members | dark | `DeskTaskList/platform-web__tab-pages__state-members.dark.png` |
-| platform=web, tab=pages, state=members | light | `DeskTaskList/platform-web__tab-pages__state-members.light.png` |
-| platform=web, tab=pages, state=switcher | dark | `DeskTaskList/platform-web__tab-pages__state-switcher.dark.png` |
-| platform=web, tab=pages, state=switcher | light | `DeskTaskList/platform-web__tab-pages__state-switcher.light.png` |
-| platform=web, tab=pages, state=switcherDeleted | dark | `DeskTaskList/platform-web__tab-pages__state-switcherDeleted.dark.png` |
-| platform=web, tab=pages, state=switcherDeleted | light | `DeskTaskList/platform-web__tab-pages__state-switcherDeleted.light.png` |
-| platform=web, tab=pages, state=board | dark | `DeskTaskList/platform-web__tab-pages__state-board.dark.png` |
-| platform=web, tab=pages, state=board | light | `DeskTaskList/platform-web__tab-pages__state-board.light.png` |
-| platform=web, tab=pages, state=display | dark | `DeskTaskList/platform-web__tab-pages__state-display.dark.png` |
-| platform=web, tab=pages, state=display | light | `DeskTaskList/platform-web__tab-pages__state-display.light.png` |
-| platform=web, tab=pages, state=bulk | dark | `DeskTaskList/platform-web__tab-pages__state-bulk.dark.png` |
-| platform=web, tab=pages, state=bulk | light | `DeskTaskList/platform-web__tab-pages__state-bulk.light.png` |
+| platform=web, tab=documents, state=mine | dark | `DeskTaskList/platform-web__tab-documents__state-mine.dark.png` |
+| platform=web, tab=documents, state=mine | light | `DeskTaskList/platform-web__tab-documents__state-mine.light.png` |
+| platform=web, tab=documents, state=all | dark | `DeskTaskList/platform-web__tab-documents__state-all.dark.png` |
+| platform=web, tab=documents, state=all | light | `DeskTaskList/platform-web__tab-documents__state-all.light.png` |
+| platform=web, tab=documents, state=empty | dark | `DeskTaskList/platform-web__tab-documents__state-empty.dark.png` |
+| platform=web, tab=documents, state=empty | light | `DeskTaskList/platform-web__tab-documents__state-empty.light.png` |
+| platform=web, tab=documents, state=members | dark | `DeskTaskList/platform-web__tab-documents__state-members.dark.png` |
+| platform=web, tab=documents, state=members | light | `DeskTaskList/platform-web__tab-documents__state-members.light.png` |
+| platform=web, tab=documents, state=switcher | dark | `DeskTaskList/platform-web__tab-documents__state-switcher.dark.png` |
+| platform=web, tab=documents, state=switcher | light | `DeskTaskList/platform-web__tab-documents__state-switcher.light.png` |
+| platform=web, tab=documents, state=switcherDeleted | dark | `DeskTaskList/platform-web__tab-documents__state-switcherDeleted.dark.png` |
+| platform=web, tab=documents, state=switcherDeleted | light | `DeskTaskList/platform-web__tab-documents__state-switcherDeleted.light.png` |
+| platform=web, tab=documents, state=board | dark | `DeskTaskList/platform-web__tab-documents__state-board.dark.png` |
+| platform=web, tab=documents, state=board | light | `DeskTaskList/platform-web__tab-documents__state-board.light.png` |
+| platform=web, tab=documents, state=display | dark | `DeskTaskList/platform-web__tab-documents__state-display.dark.png` |
+| platform=web, tab=documents, state=display | light | `DeskTaskList/platform-web__tab-documents__state-display.light.png` |
+| platform=web, tab=documents, state=bulk | dark | `DeskTaskList/platform-web__tab-documents__state-bulk.dark.png` |
+| platform=web, tab=documents, state=bulk | light | `DeskTaskList/platform-web__tab-documents__state-bulk.light.png` |
 | platform=web, tab=designs, state=mine | dark | `DeskTaskList/platform-web__tab-designs__state-mine.dark.png` |
 | platform=web, tab=designs, state=mine | light | `DeskTaskList/platform-web__tab-designs__state-mine.light.png` |
 | platform=web, tab=designs, state=all | dark | `DeskTaskList/platform-web__tab-designs__state-all.dark.png` |
@@ -141,8 +141,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=designs, state=display | light | `DeskTaskList/platform-web__tab-designs__state-display.light.png` |
 | platform=web, tab=designs, state=bulk | dark | `DeskTaskList/platform-web__tab-designs__state-bulk.dark.png` |
 | platform=web, tab=designs, state=bulk | light | `DeskTaskList/platform-web__tab-designs__state-bulk.light.png` |
-| platform=desktop, tab=tasks, state=noSpaces | dark | `DeskTaskList/platform-desktop__tab-tasks__state-noSpaces.dark.png` |
-| platform=desktop, tab=tasks, state=noSpaces | light | `DeskTaskList/platform-desktop__tab-tasks__state-noSpaces.light.png` |
+| platform=desktop, tab=tasks, state=noWorkspaces | dark | `DeskTaskList/platform-desktop__tab-tasks__state-noWorkspaces.dark.png` |
+| platform=desktop, tab=tasks, state=noWorkspaces | light | `DeskTaskList/platform-desktop__tab-tasks__state-noWorkspaces.light.png` |
 | platform=desktop, tab=tasks, state=loading | dark | `DeskTaskList/platform-desktop__tab-tasks__state-loading.dark.png` |
 | platform=desktop, tab=tasks, state=loading | light | `DeskTaskList/platform-desktop__tab-tasks__state-loading.light.png` |
 | platform=desktop, tab=tasks, state=unavailable | dark | `DeskTaskList/platform-desktop__tab-tasks__state-unavailable.dark.png` |
@@ -151,8 +151,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=offline | light | `DeskTaskList/platform-desktop__tab-tasks__state-offline.light.png` |
 | platform=desktop, tab=tasks, state=loadError | dark | `DeskTaskList/platform-desktop__tab-tasks__state-loadError.dark.png` |
 | platform=desktop, tab=tasks, state=loadError | light | `DeskTaskList/platform-desktop__tab-tasks__state-loadError.light.png` |
-| platform=web, tab=tasks, state=noSpaces | dark | `DeskTaskList/platform-web__tab-tasks__state-noSpaces.dark.png` |
-| platform=web, tab=tasks, state=noSpaces | light | `DeskTaskList/platform-web__tab-tasks__state-noSpaces.light.png` |
+| platform=web, tab=tasks, state=noWorkspaces | dark | `DeskTaskList/platform-web__tab-tasks__state-noWorkspaces.dark.png` |
+| platform=web, tab=tasks, state=noWorkspaces | light | `DeskTaskList/platform-web__tab-tasks__state-noWorkspaces.light.png` |
 | platform=web, tab=tasks, state=loading | dark | `DeskTaskList/platform-web__tab-tasks__state-loading.dark.png` |
 | platform=web, tab=tasks, state=loading | light | `DeskTaskList/platform-web__tab-tasks__state-loading.light.png` |
 | platform=web, tab=tasks, state=unavailable | dark | `DeskTaskList/platform-web__tab-tasks__state-unavailable.dark.png` |
@@ -164,8 +164,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, boards={{shellBoards}}, boards-active=true)
-- **DeskSpaceBar** (theme={{theme}}, platform={{platform}}, tab={{tab}}, menu={{barMenu}}, space={{barSpace}}, primary={{showPrimary}})
+- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces={{shellWorkspaces}}, workspaces-active=true)
+- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab={{tab}}, menu={{barMenu}}, workspace={{barWorkspace}}, primary={{showPrimary}})
 
 ## Token
 
@@ -176,17 +176,17 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- if `{{showSpaceBar}}`
-  - component **DeskSpaceBar**
+- if `{{showWorkspaceBar}}`
+  - component **DeskWorkspaceBar**
 - if `{{isStatus}}`
   - header
     - if `{{statusSwitcher}}`
-      - button aria-label=“Spaces, switch Space” aria-expanded=“false” type=“button”
-        - “Spaces”
+      - button aria-label=“Workspaces, switch Workspace” aria-expanded=“false” type=“button”
+        - “Workspaces”
         - svg
     - if `{{statusPlainTitle}}`
-      - h1 “Spaces”
-- main aria-label=“{{boardName}} {{tabName}}”
+      - h1 “Workspaces”
+- main aria-label=“{{workspaceName}} {{tabName}}”
   - if `{{hasTasks}}`
     - header
       - div role=“radiogroup” aria-label=“View”
@@ -329,12 +329,12 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{isEmpty}}`
     - section aria-label=“No Tasks”
       - svg
-      - h2 “No Tasks in {{boardName}} yet”
-      - p “Only you can see this Space. Capture the work and delegate it to your Bots. Invite people when you want to share it.”
+      - h2 “No Tasks in {{workspaceName}} yet”
+      - p “Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it.”
       - button type=“button” “Import GitHub Issue”
       - button type=“button” “New Task”
   - if `{{isLoading}}`
-    - section aria-label=“Loading Spaces”
+    - section aria-label=“Loading Workspaces”
       - each `{{skeletonRows}}` as `k`
   - if `{{hasStatusMessage}}`
     - section aria-label=“{{statusTitle}}”
@@ -353,8 +353,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Spaces, switch Space”
-- “Spaces”
+- “Workspaces, switch Workspace”
+- “Workspaces”
 - “View”
 - “My tasks”
 - “All tasks”
@@ -380,23 +380,23 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “3 selected”
 - “Clear selection”
 - “No Tasks”
-- “No Tasks in {{boardName}} yet”
-- “Only you can see this Space. Capture the work and delegate it to your Bots. Invite people when you want to share it.”
+- “No Tasks in {{workspaceName}} yet”
+- “Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it.”
 - “Import GitHub Issue”
 - “New Task”
-- “Loading Spaces”
+- “Loading Workspaces”
 
 ### Script (default data and state-switched copy)
 
-- “Create your first Space”
-- “A Space holds the Tasks, Pages and Designs you share with people and Bots. Only you can see it until you invite someone.”
-- “New Space”
-- “Spaces are not available on this Service”
-- “This Service does not offer Spaces yet. Bots, Projects and Inbox work as usual.”
+- “Create your first Workspace”
+- “A Workspace holds the Tasks, Documents and Designs you share with people and Bots. Only you can see it until you invite someone.”
+- “New Workspace”
+- “Workspaces are not available on this Service”
+- “This Service does not offer Workspaces yet. Bots, Spaces and Inbox work as usual.”
 - “You are offline”
-- “Spaces load again when your connection is back.”
+- “Workspaces load again when your connection is back.”
 - “Try again”
-- “Could not load Spaces”
+- “Could not load Workspaces”
 - “Something went wrong on the Service. Try again in a moment.”
 - “M”
 - “PR acceptance”
@@ -470,13 +470,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Updated”
 - “S”
 - “P”
-- “Move to another Space”
+- “Move to another Workspace”
 - “Delete”
 - “Meta+Backspace”
 - “Tasks”
-- “Pages”
+- “Documents”
 - “Designs”
-- “No Pages yet”
+- “No Documents yet”
 - “No Designs yet”
-- “Pages are shared notes your Bots can read.”
+- “Documents are shared notes your Bots can read.”
 - “Designs are generated by Bots and refined by members.”

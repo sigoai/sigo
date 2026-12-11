@@ -4,7 +4,7 @@ import {
   hostAccountEnvironmentsQueryOptions,
   hostAccountQueryOptions,
 } from "@sigo/accounts/headless";
-import { clearSessionInviteLinkSecrets } from "@sigo/spaces/headless";
+import { clearSessionInviteLinkSecrets } from "@sigo/workspaces/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { RemovableComputer, RemoveComputerOutcome } from "../computers/remove-computer.tsx";

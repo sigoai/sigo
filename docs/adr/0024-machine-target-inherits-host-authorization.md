@@ -4,7 +4,7 @@ status: accepted
 
 # Machine Targets Inherit Host Environment Authorization Without Separate Approval
 
-SIGO-195 brings Projects and terminals from `hc machine` targets into the same workbench. Remote cores do not run Sigo's Access service—`hc machine` routing, authentication, and remote execution are handled by the local core, making the machine target simply a link held by the local core. Any connected Sigo client is either the local owner or a device already trusted under the host environment's `AccessPolicy`, and every layout read/write or terminal operation on a machine target passes through the host Companion's `WorkbenchAccess` checks.
+SIGO-195 brings Spaces and terminals from `hc machine` targets into the same workbench. Remote cores do not run Sigo's Access service—`hc machine` routing, authentication, and remote execution are handled by the local core, making the machine target simply a link held by the local core. Any connected Sigo client is either the local owner or a device already trusted under the host environment's `AccessPolicy`, and every layout read/write or terminal operation on a machine target passes through the host Companion's `WorkbenchAccess` checks.
 
 ## Decision
 

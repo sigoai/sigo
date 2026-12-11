@@ -34,7 +34,7 @@ import {
 import type {
   RunSkillMountResult,
   SkillFileStore,
-  WorkspaceSkillRecord,
+  CheckoutSkillRecord,
 } from "../infrastructure/skill-file-store.ts";
 import type {
   BotSkillBindingRow,
@@ -45,7 +45,7 @@ import type {
 export type SkillServiceErrorCode =
   | "skill_not_found"
   | "official_skill_read_only"
-  | "workspace_skill_read_only"
+  | "checkout_skill_read_only"
   | "slug_conflict"
   | "invalid_skill"
   | "invalid_request";
@@ -104,18 +104,18 @@ export interface SkillService {
   deleteBotBindings(botId: string): void;
   listSkills(options?: {
     readonly botId?: string | undefined;
-    readonly workspaceRoot?: string | undefined;
+    readonly checkoutRoot?: string | undefined;
   }): SkillSummary[];
   getSkill(
     slugOrId: string,
     options?: {
       readonly botId?: string | undefined;
-      readonly workspaceRoot?: string | undefined;
+      readonly checkoutRoot?: string | undefined;
     },
   ): SkillDetail | undefined;
   getSkillCatalog(options?: {
     readonly botId?: string | undefined;
-    readonly workspaceRoot?: string | undefined;
+    readonly checkoutRoot?: string | undefined;
     readonly maxTokens?: number | undefined;
     readonly maxEntries?: number | undefined;
   }): SkillCatalogSnapshot;
@@ -127,7 +127,7 @@ export interface SkillService {
   importSkill(input: ImportSkillRequest): ImportSkillResponse;
   exportSkill(slugOrId: string, targetDirectory?: string): ExportSkillResponse;
   listVersions(skillId: string): SkillVersionRecord[];
-  discoverWorkspaceSkills(workspaceRoot: string): SkillSummary[];
+  discoverCheckoutSkills(checkoutRoot: string): SkillSummary[];
   previewCascadeRevocation(
     skillId: string,
     versionId?: string,
@@ -141,7 +141,7 @@ export interface SkillService {
   mountSkillsForRun(input: {
     readonly botId: string;
     readonly runId: string;
-    readonly workspaceRoot?: string | undefined;
+    readonly checkoutRoot?: string | undefined;
   }): RunSkillMountResult;
   cleanupRunMount(runId: string): void;
   /** Export a Bot's skills and bindings for `SIGO-379` `BotMigrationBundle`. */
@@ -200,14 +200,14 @@ function toOfficialDetail(
   };
 }
 
-function toWorkspaceSummary(record: WorkspaceSkillRecord): SkillSummary {
+function toCheckoutSummary(record: CheckoutSkillRecord): SkillSummary {
   const base = {
     id: record.id,
     slug: record.slug,
     name: record.name,
     description: record.description,
     userAuthoredDescription: true,
-    sourceKind: "workspace" as const,
+    sourceKind: "checkout" as const,
     trustStatus: "trusted" as const,
     tainted: false,
     enabled: true,
@@ -216,7 +216,7 @@ function toWorkspaceSummary(record: WorkspaceSkillRecord): SkillSummary {
     versionCount: 1,
     referenceCount: record.references.length,
     readOnly: true,
-    workspacePath: record.workspacePath,
+    checkoutPath: record.checkoutPath,
     createdAt: record.updatedAt,
     updatedAt: record.updatedAt,
   };
@@ -226,9 +226,9 @@ function toWorkspaceSummary(record: WorkspaceSkillRecord): SkillSummary {
   };
 }
 
-function toWorkspaceDetail(record: WorkspaceSkillRecord): SkillDetail {
+function toCheckoutDetail(record: CheckoutSkillRecord): SkillDetail {
   return {
-    ...toWorkspaceSummary(record),
+    ...toCheckoutSummary(record),
     skillMarkdown: record.skillMarkdown,
     references: record.references,
     versions: [],
@@ -344,7 +344,7 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
 
   function listSkills(opts?: {
     readonly botId?: string | undefined;
-    readonly workspaceRoot?: string | undefined;
+    readonly checkoutRoot?: string | undefined;
   }): SkillSummary[] {
     const botBindings = opts?.botId
       ? bindingMapFor(options.store.listBotBindings(opts.botId))
@@ -366,11 +366,11 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
       seenSlugs.add(def.slug);
     }
 
-    // 3. Optional read-only workspace `.agents/skills` discovery
-    if (opts?.workspaceRoot) {
-      for (const ws of options.files.discoverWorkspaceSkills(opts.workspaceRoot)) {
+    // 3. Optional read-only checkout `.agents/skills` discovery
+    if (opts?.checkoutRoot) {
+      for (const ws of options.files.discoverCheckoutSkills(opts.checkoutRoot)) {
         if (seenSlugs.has(ws.slug)) continue;
-        results.push(toWorkspaceSummary(ws));
+        results.push(toCheckoutSummary(ws));
         seenSlugs.add(ws.slug);
       }
     }
@@ -382,7 +382,7 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
     slugOrId: string,
     opts?: {
       readonly botId?: string | undefined;
-      readonly workspaceRoot?: string | undefined;
+      readonly checkoutRoot?: string | undefined;
     },
   ): SkillDetail | undefined {
     const botBindings = opts?.botId
@@ -399,14 +399,14 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
     const official = findOfficial(slugOrId);
     if (official) return toOfficialDetail(official, botBindings);
 
-    if (opts?.workspaceRoot) {
-      const wsSlug = slugOrId.startsWith("workspace:")
-        ? slugOrId.slice("workspace:".length)
+    if (opts?.checkoutRoot) {
+      const wsSlug = slugOrId.startsWith("checkout:")
+        ? slugOrId.slice("checkout:".length)
         : slugOrId;
       const ws = options.files
-        .discoverWorkspaceSkills(opts.workspaceRoot)
+        .discoverCheckoutSkills(opts.checkoutRoot)
         .find((item) => item.slug === wsSlug || item.id === slugOrId);
-      if (ws) return toWorkspaceDetail(ws);
+      if (ws) return toCheckoutDetail(ws);
     }
 
     return undefined;
@@ -414,13 +414,13 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
 
   function getSkillCatalog(opts?: {
     readonly botId?: string | undefined;
-    readonly workspaceRoot?: string | undefined;
+    readonly checkoutRoot?: string | undefined;
     readonly maxTokens?: number | undefined;
     readonly maxEntries?: number | undefined;
   }): SkillCatalogSnapshot {
     const skills = listSkills({
       ...(opts?.botId !== undefined && { botId: opts.botId }),
-      ...(opts?.workspaceRoot !== undefined && { workspaceRoot: opts.workspaceRoot }),
+      ...(opts?.checkoutRoot !== undefined && { checkoutRoot: opts.checkoutRoot }),
     });
     const buildOpts: BuildSkillCatalogOptions = {
       ...(opts?.maxTokens !== undefined && { maxTokens: opts.maxTokens }),
@@ -782,8 +782,8 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
     return options.store.listVersions(skillId);
   }
 
-  function discoverWorkspaceSkills(workspaceRoot: string): SkillSummary[] {
-    return options.files.discoverWorkspaceSkills(workspaceRoot).map(toWorkspaceSummary);
+  function discoverCheckoutSkills(checkoutRoot: string): SkillSummary[] {
+    return options.files.discoverCheckoutSkills(checkoutRoot).map(toCheckoutSummary);
   }
 
   function previewCascadeRevocation(
@@ -825,11 +825,11 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
   function mountSkillsForRun(input: {
     readonly botId: string;
     readonly runId: string;
-    readonly workspaceRoot?: string | undefined;
+    readonly checkoutRoot?: string | undefined;
   }): RunSkillMountResult {
     const skills = listSkills({
       botId: input.botId,
-      ...(input.workspaceRoot !== undefined && { workspaceRoot: input.workspaceRoot }),
+      ...(input.checkoutRoot !== undefined && { checkoutRoot: input.checkoutRoot }),
     });
     const toMount: Array<{
       readonly slug: string;
@@ -847,7 +847,7 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
       if (!summary.inCatalog) continue;
       const detail = getSkill(summary.id, {
         botId: input.botId,
-        ...(input.workspaceRoot !== undefined && { workspaceRoot: input.workspaceRoot }),
+        ...(input.checkoutRoot !== undefined && { checkoutRoot: input.checkoutRoot }),
       });
       if (!detail) continue;
       toMount.push({
@@ -991,7 +991,7 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
     importSkill,
     exportSkill,
     listVersions,
-    discoverWorkspaceSkills,
+    discoverCheckoutSkills,
     previewCascadeRevocation,
     executeCascadeRevocation,
     mountSkillsForRun,

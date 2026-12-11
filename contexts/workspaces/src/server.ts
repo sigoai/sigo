@@ -1,0 +1,72 @@
+export {
+  alwaysAllowWorkspaceEntitlement,
+  createPlanWorkspaceEntitlement,
+  FREE_PLAN_MAX_JOINED_MEMBER_WORKSPACES,
+  FREE_PLAN_MAX_OWNED_WORKSPACES,
+  freePlanWorkspaceEntitlement,
+  maxPlanWorkspaceEntitlement,
+  proPlanWorkspaceEntitlement,
+  type WorkspaceEntitlement,
+  type WorkspacePlanTier,
+} from "./application/workspace-entitlement.ts";
+export {
+  noOpWorkspaceMembershipEffects,
+  ZERO_MEMBER_IMPACT,
+  type MemberDemotedInput,
+  type MemberDepartingInput,
+  type WorkspaceMembershipEffects,
+} from "./application/workspace-membership-effects.ts";
+export {
+  handleWorkspacesRequest,
+  workspacesRouter,
+  type WorkspacesContext,
+} from "./application/workspaces-router.ts";
+export {
+  listAccountWorkspaceInbox,
+  markAccountNotificationRead,
+  type AccountInboxDeps,
+  type MarkNotificationReadResult,
+} from "./infrastructure/inbox-store.ts";
+export {
+  countPendingInvitationsByInviter,
+  createInvitationMembershipEffects,
+  revokePendingInvitationsByInviter,
+  type InvitationEmailDeliveryInput,
+  type InvitationEmailDeliveryStatus,
+  type SendInvitationEmail,
+  type SendWorkspaceInvitationPush,
+  type WorkspaceInvitationPushInput,
+} from "./infrastructure/invitation-store.ts";
+export type {
+  SendWorkspaceTransferPush,
+  WorkspaceTransferPushInput,
+} from "./infrastructure/transfer-store.ts";
+export {
+  admitMember,
+  checkCanJoinWorkspace,
+  checkCanOwnWorkspace,
+  countJoinedMemberWorkspaces,
+  countOwnedWorkspaces,
+  findJoinedMemberWorkspaceName,
+  type AdmitMemberInput,
+  type AdmitMemberResult,
+} from "./infrastructure/member-admission.ts";
+export {
+  resolveWorkspaceAuthors,
+  type MemberProfiles,
+  type MemberProfilesByEmails,
+} from "./infrastructure/member-store.ts";
+export {
+  listAccountDeletionBlockingWorkspaces,
+  purgeAccountWorkspaces,
+  purgeExpiredWorkspaces,
+  type AccountDeletionBlockingWorkspace,
+  type AccountDeletionPendingTransfer,
+} from "./infrastructure/workspace-deletion-store.ts";
+export {
+  findWorkspace,
+  listWorkspaces,
+  type WorkspacesDatabase,
+  type WriteContext,
+} from "./infrastructure/workspace-queries.ts";
+export { createWorkspace, type CreateWorkspaceResult } from "./infrastructure/workspace-store.ts";

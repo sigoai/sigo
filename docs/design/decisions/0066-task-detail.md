@@ -7,7 +7,7 @@ date: 2026-12-06
 
 # 0066 Task detail: one timeline on the left, properties on the right
 
-> **Amended 2026-12-06 by [ADR-0033](../../adr/0033-personal-accounts-and-boards.md).** Read "Workspace" as "Space". The Project property is removed, and GitHub references are links plus evidence captured in delivery revisions, not a live Workspace integration.
+> **Amended 2026-12-06 by [ADR-0033](../../adr/0033-personal-accounts-and-boards.md).** The Project property is removed, and GitHub references are links plus evidence captured in delivery revisions, not a live Workspace integration.
 
 > 2026-12-06, decided by the owner for SIGO-391: Task detail is a full page in the main area. The left column holds the description and one chronological timeline. The right column holds properties.
 

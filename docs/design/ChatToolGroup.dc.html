@@ -16,7 +16,7 @@ body{margin:0}
 </style>
 </helmet>
 <!-- Two or more tool calls in a row fold into one 28px line (decision 0101), live and finished alike: what ran, counted by kind,
-     then the call running now, or how many failed. Status sits on the icon as on a tool row (decision 0098). Open, the calls
+     then the call running now, or how many failed. Status sits on the icon as on a tool row (decision 0098); the running call carries the shimmer (decision 0119). Open, the calls
      list underneath as ordinary tool rows -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
   <div style="display: flex; flex-direction: column; gap: 2px">
@@ -96,7 +96,8 @@ class Component extends DCLogic {
         label: 'flex: none; color: var(--fg-muted);',
         // Open, the failed row below carries the danger; danger on fill-hover would miss 4.5:1 in light
         failed: 'flex: none; color: ' + (expanded ? 'var(--fg-muted)' : 'var(--danger)') + ';',
-        current: 'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-subtle); ' + mono,
+        // The running call's label carries the shimmer; boards draw its still frame (decision 0119)
+        current: 'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(90deg, var(--fg-subtle) 30%, var(--fg) 50%, var(--fg-subtle) 70%); -webkit-background-clip: text; background-clip: text; color: transparent; ' + mono,
         child: 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 12px; color: var(--fg-muted);',
         srOnly: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);'
       }

@@ -91,7 +91,7 @@ function credentialState(credential: ModelCredentialSummary): ModelReadinessStat
 }
 
 /**
- * `Bot model` section of mobile Bot settings (ADR-0057, decision 0119, IOSBotChat sheet=settings):
+ * `Bot model` section of mobile Bot settings (ADR-0057, decision 0122, IOSBotChat sheet=settings):
  * `Coding plan` / `API key` / `Custom endpoint`, each coding plan with its Model readiness and fix.
  * Opening it refreshes host runtime discovery on the Bot's computer.
  */
@@ -264,7 +264,7 @@ export function BotModelSection({
 }
 
 /**
- * `Sign in` for a coding plan (decision 0119): a terminal on the Bot's computer runs the agent's own login command
+ * `Sign in` for a coding plan (decision 0122): a terminal on the Bot's computer runs the agent's own login command
  * and is shown in the terminal view; readiness turns `Ready` on its own when that terminal exits.
  */
 export function useCodingPlanSignIn(

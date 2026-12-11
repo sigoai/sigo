@@ -1,7 +1,6 @@
 import { accountSessionCleanup } from "@sigo/accounts/headless";
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
-import { spacesCleanup } from "@sigo/spaces/headless";
 import {
   createAccessLifecycle,
   createAccessScopeCoordinator,
@@ -13,6 +12,7 @@ import {
   type RemoteAccessScope,
   useStore,
 } from "@sigo/state/react";
+import { workspacesCleanup } from "@sigo/workspaces/headless";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { readRemoteRefusal, RemoteAccessRefused } from "../environment/remote-refusal.ts";
@@ -308,7 +308,7 @@ export function bindWebAccessQueries(client: QueryClient): () => void {
     accountSessionCleanup,
     cloudStatusCleanup,
     botCleanup,
-    spacesCleanup,
+    workspacesCleanup,
   ]);
 }
 

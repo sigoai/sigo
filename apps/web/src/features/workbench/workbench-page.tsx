@@ -68,8 +68,8 @@ import { FilesRail, FilesRailToggleButton } from "../files/files-rail.tsx";
 import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
 import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { SpacesView } from "../spaces/spaces-view.tsx";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
+import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { computerSpaces } from "./computer-spaces.ts";
 import { RemoteCoreLostBanner, TransportLostBanner } from "./connection-banners.tsx";
 import { resolveConnectionScopes } from "./connection-scopes.ts";
@@ -102,12 +102,12 @@ import {
 } from "./window-scene.ts";
 import { SidebarAnchorControls, useSidebarCollapsed } from "./workbench-chrome.tsx";
 import { WorkbenchContext, computerWorkbench, useWorkbench } from "./workbench-context.ts";
+import { WorkbenchArea, WorkbenchLayer } from "./workbench-layout.tsx";
 import { workbenchLink, workbenchSearchSchema, type WorkbenchSearch } from "./workbench-links.ts";
+import { workbenchPosition } from "./workbench-position.ts";
 import { WorkbenchSidebar } from "./workbench-sidebar.tsx";
 import { WorkbenchTabStatus } from "./workbench-status.tsx";
 import { useWorkbenchStores, type WorkbenchPeekState } from "./workbench-stores.tsx";
-import { Workspace, WorkbenchLayer } from "./workspace-layout.tsx";
-import { workspacePosition } from "./workspace-position.ts";
 
 const REFUSALS: Record<RemoteRefusal, string> = {
   not_in_account: "This computer is not in your account, or it was unlinked. Check My computers.",
@@ -278,7 +278,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const cache = useQueryClient();
   const initialCore = initial && directory?.cores.find((core) => core.coreId === initial.coreId);
   const initialLive =
-    initial?.kind === "workspace" &&
+    initial?.kind === "workbench" &&
     requestedSpace?.spaceId === initial.spaceId &&
     requestedSpace.coreId === initial.coreId &&
     !!initialCore &&
@@ -372,7 +372,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
       (input ?? sheet)?.focus({ preventScroll: true });
       return true;
     }
-    const position = workspacePosition(stores);
+    const position = workbenchPosition(stores);
     if (
       !terminalPeek &&
       focusedTerminal &&
@@ -454,7 +454,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     />
   ) : null;
   const rightAnchor =
-    sidebar && !search.spaces && (!currentBot.page || filesOpen) ? (
+    sidebar && !search.workspaces && (!currentBot.page || filesOpen) ? (
       <FilesRailToggleButton open={filesOpen} onToggle={() => setFilesOpen(!filesOpen)} />
     ) : null;
   const filePanePinningEnabled = isFilePanePinningEnabled();
@@ -469,7 +469,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     void pinFileTargetAsPane({
       target,
       environmentKey: environmentKey(targetClient.target),
-      workspaceTarget: () => stores.layoutInteractionStore.getState().filePane,
+      workbenchTarget: () => stores.layoutInteractionStore.getState().filePane,
       channelClient,
       queryClient: cache,
       knownKind,
@@ -578,10 +578,10 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
               </WorkbenchContext>
             );
           })}
-          {search.spaces && (
-            <SpacesView
-              requested={search.spaces}
-              settings={search.spaceSettings}
+          {search.workspaces && (
+            <WorkspacesView
+              requested={search.workspaces}
+              settings={search.workspaceSettings}
               resource={
                 search.task
                   ? { kind: "task", id: search.task }
@@ -759,7 +759,7 @@ function ComputerSlot({
       >
         <ComputerMain
           environment={environment}
-          openingWorkspace={request?.target?.kind === "workspace"}
+          openingWorkbench={request?.target?.kind === "workbench"}
           sidebar={sidebar}
           sidebarCollapsed={sidebarCollapsed}
           routed={routed}
@@ -779,7 +779,7 @@ function ComputerSlot({
 /** Main area for one computer: owns connection, authorization, disconnect, and reconnect state, remounted by key per computer. */
 function ComputerMain({
   environment,
-  openingWorkspace,
+  openingWorkbench,
   sidebar: hasSidebar,
   sidebarCollapsed,
   routed,
@@ -792,8 +792,8 @@ function ComputerMain({
   scratchSheet,
 }: {
   environment: ReturnType<typeof useEnvironmentQuery>;
-  /** Whether a window-scene handoff is currently opening a Space on this computer (mounts Workspace ahead of URL commit). */
-  openingWorkspace: boolean;
+  /** Whether a window-scene handoff is currently opening a Space on this computer (mounts Workbench ahead of URL commit). */
+  openingWorkbench: boolean;
   /** Whether the outer frame renders a sidebar: with a sidebar, the main area splits into tab bar, pane stage, and status bar per the Main board. */
   sidebar: boolean;
   sidebarCollapsed: boolean;
@@ -824,7 +824,7 @@ function ComputerMain({
   );
   const botPage = routed && bot.page && !chosenHere;
   // Navigating to a Bot conversation route (via sidebar Link, NewBotDialog, Cmd+K, or Back/Forward)
-  // yields any prior in-place workspace selection to the URL.
+  // yields any prior in-place workbench selection to the URL.
   useLayoutEffect(() => {
     if (routed && bot.page && !selection.navigating) selection.clear();
   }, [routed, bot.page, bot.botId, selection]);
@@ -903,12 +903,12 @@ function ComputerMain({
       : "Connection failed. Make sure the computer is online and try again.";
   if (logout.isError) errorText = "Could not sign out. Please try again.";
 
-  const workspacePage = result?.kind === "directory" && !botPage;
-  // Once visited, keep the workspace mounted when opening a Bot conversation.
-  const workspaceWanted = result?.kind === "directory" && (workspacePage || openingWorkspace);
-  const [workspaceMounted, setWorkspaceMounted] = useState(workspaceWanted);
-  if (workspaceWanted && !workspaceMounted) setWorkspaceMounted(true);
-  else if (result?.kind !== "directory" && workspaceMounted) setWorkspaceMounted(false);
+  const workbenchPage = result?.kind === "directory" && !botPage;
+  // Once visited, keep the workbench mounted when opening a Bot conversation.
+  const workbenchWanted = result?.kind === "directory" && (workbenchPage || openingWorkbench);
+  const [workbenchMounted, setWorkbenchMounted] = useState(workbenchWanted);
+  if (workbenchWanted && !workbenchMounted) setWorkbenchMounted(true);
+  else if (result?.kind !== "directory" && workbenchMounted) setWorkbenchMounted(false);
   const mainChildren = (
     <>
       {environment.isPending && (
@@ -1117,17 +1117,17 @@ function ComputerMain({
             : undefined,
       }}
     >
-      {result?.kind === "directory" && workspaceMounted && (
-        <WorkbenchLayer hidden={!workspacePage}>
-          <WindowSceneRole value={workspacePage ? role : "hidden"}>
-            <Workspace
+      {result?.kind === "directory" && workbenchMounted && (
+        <WorkbenchLayer hidden={!workbenchPage}>
+          <WindowSceneRole value={workbenchPage ? role : "hidden"}>
+            <WorkbenchArea
               directory={result.directory}
               selectedSpace={selectedSpace}
               sidebarCollapsed={sidebarCollapsed}
               refreshTerminals={environment.refetch}
-              leading={workspacePage ? leading : null}
-              filesToggle={workspacePage ? filesToggle : null}
-              notices={workspacePage ? notices : null}
+              leading={workbenchPage ? leading : null}
+              filesToggle={workbenchPage ? filesToggle : null}
+              notices={workbenchPage ? notices : null}
             />
           </WindowSceneRole>
         </WorkbenchLayer>
@@ -1137,7 +1137,7 @@ function ComputerMain({
           <BotChatView environmentId={environmentId} botId={bot.botId} leading={leading} />
         </WorkbenchLayer>
       )}
-      {!workspacePage && !botPage && (
+      {!workbenchPage && !botPage && (
         <>
           <section className="workbench-tabs" aria-label="Tab bar">
             {leading}

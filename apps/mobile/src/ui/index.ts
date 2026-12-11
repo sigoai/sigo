@@ -57,13 +57,13 @@ export {
   unreadLabel,
   unreadTitleClassName,
 } from "./primitives/unread-title/UnreadTitle.tsx";
-export { SpaceTile } from "./primitives/space-tile/SpaceTile.tsx";
+export { InitialTile } from "./primitives/initial-tile/InitialTile.tsx";
 export {
   BotAvatar,
   type BotAvatarProps,
   type BotAvatarSize,
 } from "./primitives/bot-avatar/BotAvatar.tsx";
-export { spaceTileTone, type SpaceTileTone } from "@sigo/design-tokens";
+export { initialTileTone, type InitialTileTone } from "@sigo/design-tokens";
 export { KeyCap } from "./primitives/key-cap/KeyCap.tsx";
 
 // Data display: layout, key-value rows, empty states, sorting.

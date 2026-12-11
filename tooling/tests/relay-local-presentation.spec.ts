@@ -332,7 +332,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
     expect(headers["cross-origin-resource-policy"]).toBe("same-origin");
 
     await spaceRow(page, "甲").click();
-    await expect(page.locator(".workspace-stage[data-canvas-stage]")).toBeVisible({
+    await expect(page.locator(".workbench-stage[data-canvas-stage]")).toBeVisible({
       timeout: 60_000,
     });
     await expect.poll(() => shownScene(page), { timeout: 60_000 }).toBe("a1");
@@ -435,7 +435,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
                 .map((item) => item.textContent?.trim() ?? "")
                 .join("|");
               const shown = [
-                ...document.querySelectorAll<HTMLElement>(".workspace-tree[data-scene-tab]"),
+                ...document.querySelectorAll<HTMLElement>(".workbench-tree[data-scene-tab]"),
               ]
                 .filter((tree) => !tree.hidden)
                 .map((tree) => tree.dataset.sceneTab)
@@ -451,7 +451,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
           // (ADR-0049), so the tab button is the first sign of the new layout.
           const observer = new MutationObserver(() => {
             const tab = document.querySelector<HTMLElement>(
-              '[role="tablist"] [role="tab"][data-workspace-tab="a4"]',
+              '[role="tablist"] [role="tab"][data-workbench-tab="a4"]',
             );
             if (!tab) return;
             observer.disconnect();

@@ -23,11 +23,13 @@ import {
   GALLERY_CHAT_BLOCKS_SUBAGENT,
   GALLERY_CHAT_BLOCKS_BACKGROUND,
   GALLERY_CHAT_BLOCKS_TURN,
+  GALLERY_CHAT_BLOCKS_ATTACHMENTS,
   GALLERY_CHAT_COMPOSER,
   GALLERY_CHAT_ENTRIES,
   GALLERY_CHAT_TOOL_ENTRIES,
   GALLERY_REQUEST,
   GALLERY_REQUEST_OPTIONS,
+  GALLERY_REQUEST_QUESTION,
 } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
@@ -69,13 +71,13 @@ function ChatThreadGallery() {
         </div>
       </GalleryState>
       <GalleryState
-        title="Agent working: the working line above the composer"
+        title="Agent working: the turn's text, then the live row at the end of the stream"
         code="activity=collapsed"
       >
         <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
           <ChatThread
             entries={GALLERY_CHAT_ENTRIES}
-            activity={{ step: "Editing request-card.tsx", detail: "1m 02s · 3.2k tokens" }}
+            activity={{ step: "Editing request-card.tsx", detail: "1m 02s" }}
             composer={GALLERY_CHAT_COMPOSER}
             onSend={noop}
             onKey={noop}
@@ -314,40 +316,19 @@ const PLAN_STATES = [
   },
 ] as const;
 
-const WORKING_AGENTS = [
-  {
-    id: "explore",
-    agent: {
-      type: "Explore",
-      task: "Find every record kind Claude Code writes to transcripts",
-      meta: "2m 14s · 18.4k tokens · 9 tools",
-      status: "running",
-      tools: [],
-    },
-  },
-  {
-    id: "review",
-    agent: {
-      type: "Review",
-      task: "Check ChatThread against its board",
-      meta: "48s · 6.1k tokens · 4 tools",
-      status: "running",
-      tools: [],
-    },
-  },
-] as const;
-
-// ChatThread board `activity` (decisions 0093, 0117): the working line alone, then with its subagent rows open.
+// ChatThread board `activity` (decisions 0119, 0120): the live row alone, then open to the turn's calls so far.
 function ChatWorkingLineGallery() {
   return (["collapsed", "agents"] as const).map((activity) => (
-    <GalleryState key={activity} title="Working line" code={`activity=${activity}`}>
-      <div className="w-160 bg-surface-card py-3">
+    <GalleryState key={activity} title="Live row" code={`activity=${activity}`}>
+      <div className="w-160 bg-surface-card px-5 py-3">
         <ChatWorkingLine
           step="Running the Standards and Spec reviews"
           detail="1m 02s"
-          agents={WORKING_AGENTS}
+          agents={2}
           defaultOpen={activity === "agents"}
-        />
+        >
+          <ChatToolGroup tools={galleryChatToolGroup("done")} />
+        </ChatWorkingLine>
       </div>
     </GalleryState>
   ));
@@ -360,11 +341,7 @@ function ChatTaskBoardGallery() {
         <ChatThread
           entries={entries}
           request={request}
-          activity={
-            plan === "open"
-              ? { step: "Running the reviews", detail: "1m 02s · 3.2k tokens" }
-              : undefined
-          }
+          activity={plan === "open" ? { step: "Running the reviews", detail: "1m 02s" } : undefined}
           composer={GALLERY_CHAT_COMPOSER}
           onSend={noop}
           onKey={noop}
@@ -390,6 +367,7 @@ const CHAT_STATUSES = [
 // ChatBlocks board (decision 0089), sized to its 640 x 580 preview, with Markdown drawn by the real Chat renderer.
 const CHAT_BLOCKS = [
   { block: "markdown", entries: GALLERY_CHAT_BLOCKS_MARKDOWN },
+  { block: "attachments", entries: GALLERY_CHAT_BLOCKS_ATTACHMENTS },
   { block: "notices", entries: GALLERY_CHAT_BLOCKS_NOTICES },
   { block: "subagent", entries: GALLERY_CHAT_BLOCKS_SUBAGENT },
   { block: "background", entries: GALLERY_CHAT_BLOCKS_BACKGROUND },
@@ -404,6 +382,8 @@ function ChatBlocksGallery() {
         <ChatThread
           entries={entries}
           onCopy={block === "turn" ? noop : undefined}
+          onOpenFile={block === "attachments" ? noop : undefined}
+          renderImage={(path) => <GalleryScreenshot wide={path.endsWith("2.png")} />}
           renderMarkdown={(text) => (
             <MarkdownContent path="" text={text} variant="chat" onCopyCode={noop} />
           )}
@@ -413,6 +393,18 @@ function ChatBlocksGallery() {
       </div>
     </GalleryState>
   ));
+}
+
+/** A sent image as the ChatBlocks board draws it: a screenshot of a page in outline. */
+function GalleryScreenshot({ wide }: { wide: boolean }) {
+  return (
+    <svg viewBox="0 0 152 96" aria-hidden="true" className="block size-full bg-surface-ground">
+      <rect x="10" y="12" width="132" height="12" rx="4" fill="var(--fill-strong)" />
+      <rect x="10" y="32" width={wide ? 110 : 96} height="8" rx="3" fill="var(--fill-regular)" />
+      <rect x="10" y="46" width={wide ? 58 : 70} height="8" rx="3" fill="var(--fill-regular)" />
+      <rect x="10" y="62" width="132" height="22" rx="6" fill="var(--fill-faint)" />
+    </svg>
+  );
 }
 
 /** The request as it shows: inside the composer, above its text field (decision 0117). */
@@ -436,6 +428,22 @@ function RequestCardGallery() {
           </InComposer>
         </GalleryState>
       ))}
+      {/* Decision 0119: Claude Code's question tool gives the header, each option's description, and Other reply. */}
+      <GalleryState title="Desk request card" code="requestMode=question">
+        <InComposer refused="Pick an option to continue">
+          <RequestCard
+            {...GALLERY_REQUEST}
+            {...GALLERY_REQUEST_QUESTION}
+            onKey={noop}
+            onTerminal={noop}
+          />
+        </InComposer>
+      </GalleryState>
+      <GalleryState title="Desk request card" code="requestMode=terminal">
+        <InComposer refused="Answer in the terminal to continue">
+          <RequestCard {...GALLERY_REQUEST} inTerminal onKey={noop} onTerminal={noop} />
+        </InComposer>
+      </GalleryState>
       {/* Decision 0092: answered elsewhere, the request shows who answered and what, then leaves. */}
       <GalleryState title="Answered on another device" code="requestMode=options settled">
         <InComposer>

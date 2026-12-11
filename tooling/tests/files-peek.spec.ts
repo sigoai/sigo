@@ -538,7 +538,7 @@ test.describe("Syntax highlighting & Markdown preview (SIGO-424)", () => {
     const sampleTsx = [
       "import { useState } from 'react';",
       "// Grid tracks follow the layout tree; a pane never resizes on focus.",
-      "export function WorkspaceDemo({ title }: { title: string }) {",
+      "export function WorkbenchDemo({ title }: { title: string }) {",
       "  const [count, setCount] = useState(42);",
       `  const veryLongLine = "${"sigo-horizontal-scroll-".repeat(12)}";`,
       "  return <button onClick={() => setCount(count + 1)}>{title}: {count} {veryLongLine}</button>;",

@@ -25,7 +25,7 @@ class Component extends DCLogic {
     // Undo close (SIGO-280): after "Close pane (keep running)" succeeds, a bottom toast shows for 8 seconds with "Undo ⌘⇧T";
     // only remembers the latest close in the current window; not across devices, no multi-level stack. ⌘⇧T stays usable after the toast disappears, until the next close
     // offer: zsh pane just closed, layout has only two cells left
-    // fallback: the original position was changed by another client; restored in a new tab in the original Project, with an explanation
+    // fallback: the original position was changed by another client; restored in a new tab in the original Space, with an explanation
     // failed: the terminal exited in the meantime, undo unavailable, current layout kept
     const undo = this.props.undo ?? 'offer';
     const toasts = {

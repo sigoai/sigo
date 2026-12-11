@@ -5,7 +5,7 @@ import {
   type CoreSession,
   type DocInvalidatedEvent,
 } from "@sigo/environment/server";
-import { paneTerminals, type LayoutSnapshot } from "@sigo/layout/contract";
+import { paneTerminals, type VersionedLayout } from "@sigo/layout/contract";
 import { readLayout } from "@sigo/layout/server";
 
 // One layout push stream per core (SIGO-196 / SIGO-261 / SIGO-264):
@@ -30,14 +30,14 @@ export interface CoreSessionLookup {
 interface Feed {
   coreId: string;
   controller: AbortController;
-  latest: LayoutSnapshot;
+  latest: VersionedLayout;
   waiters: Set<() => void>;
   done: boolean;
   subscribers: number;
 }
 
 export interface LayoutSubscription {
-  snapshots: AsyncGenerator<LayoutSnapshot>;
+  snapshots: AsyncGenerator<VersionedLayout>;
   /** Release this consumer; idempotent, and closes the upstream listener when the last consumer leaves. */
   close(): void;
 }
@@ -59,7 +59,7 @@ function waitFor(feed: Feed, signal: AbortSignal): Promise<void> {
   });
 }
 
-function placed({ value }: LayoutSnapshot): ReadonlySet<string> {
+function placed({ value }: VersionedLayout): ReadonlySet<string> {
   return new Set(value?.spaces.flatMap(paneTerminals));
 }
 
@@ -84,7 +84,7 @@ export class LayoutWatchHub {
   }
 
   /** Sync the latest snapshot to existing subscribers after an in-process layout write, avoiding redundant re-reads and keeping Machine target clients updated in real time. */
-  notify(coreId: string, snapshot: LayoutSnapshot): void {
+  notify(coreId: string, snapshot: VersionedLayout): void {
     const feed = this.#feeds.get(coreId);
     if (!feed || feed.done) return;
     if (snapshot.version > feed.latest.version) {
@@ -115,7 +115,7 @@ export class LayoutWatchHub {
       shared.controller.abort();
       wake(shared);
     };
-    async function* snapshots(this: void): AsyncGenerator<LayoutSnapshot> {
+    async function* snapshots(this: void): AsyncGenerator<VersionedLayout> {
       let seen = -1;
       try {
         while (!signal.aborted) {
@@ -176,7 +176,7 @@ export class LayoutWatchHub {
     }
   }
 
-  #create(core: CoreSession, latest: LayoutSnapshot): Feed {
+  #create(core: CoreSession, latest: VersionedLayout): Feed {
     const controller = new AbortController();
     const feed: Feed = {
       coreId: core.coreId,

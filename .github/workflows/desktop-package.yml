@@ -252,7 +252,7 @@ jobs:
         if: matrix.platform == 'mac'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: desktop-${{ matrix.arch == 'x64' && 'native' || github.event_name == 'push' && 'installer' || 'preview' }}-mac-${{ matrix.arch }}
+          name: desktop-${{ github.event_name == 'push' && 'installer' || matrix.arch == 'x64' && 'native' || 'preview' }}-mac-${{ matrix.arch }}
           path: |
             .scratch/desktop-package/${{ env.INSTALLER }}
             .scratch/desktop-package/Sigo-${{ env.VERSION }}-mac-${{ env.ARCH }}.zip
@@ -280,11 +280,14 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
 
+  # Rosetta terminal acceptance for the Intel DMG runs on preview dispatches only (nightly via
+  # desktop-intel-nightly.yml). It is not a release gate: the tagged Intel DMG ships after the
+  # signing, notarization, and Gatekeeper checks in the package job (ADR-0043).
   verify-intel-mac:
     needs: [plan, release-tag, package]
     if: >-
-      ${{ !cancelled() && needs.package.result == 'success' &&
-          needs.plan.outputs.has-intel-mac == 'true' }}
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
+          needs.package.result == 'success' && needs.plan.outputs.has-intel-mac == 'true' }}
     runs-on: macos-15
     timeout-minutes: 20
     env:
@@ -308,7 +311,7 @@ jobs:
           path: installer
       - name: Verify the packaged Intel terminal with Metal
         env:
-          SIGO_DESKTOP_SIGNED: ${{ github.event_name == 'push' && 'true' || 'false' }}
+          SIGO_DESKTOP_SIGNED: "false"
           SIGO_TEST_MAC_INTEL_ROSETTA: "1"
           DEBUG: pw:browser
         run: |
@@ -317,7 +320,7 @@ jobs:
       - name: Upload verified Intel macOS package set
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: desktop-${{ github.event_name == 'push' && 'installer' || 'preview' }}-mac-x64
+          name: desktop-preview-mac-x64
           path: |
             installer/${{ env.INSTALLER }}
             installer/Sigo-${{ env.VERSION }}-mac-x64.zip
@@ -354,12 +357,10 @@ jobs:
           subject-path: installers/*.AppImage
 
   publish:
-    needs: [plan, release-tag, package, verify-intel-mac, attest-linux]
+    needs: [plan, release-tag, package, attest-linux]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.plan.result == 'success' &&
           needs.release-tag.result == 'success' && needs.package.result == 'success' &&
-          (needs.verify-intel-mac.result == 'success' ||
-           (needs.plan.outputs.has-intel-mac == 'false' && needs.verify-intel-mac.result == 'skipped')) &&
           (needs.attest-linux.result == 'success' ||
            (needs.plan.outputs.has-linux == 'false' && needs.attest-linux.result == 'skipped')) }}
     runs-on: ubuntu-latest

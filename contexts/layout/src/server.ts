@@ -5,15 +5,16 @@ import {
   applyMovePane,
   findFilePane,
   layoutIds,
-  layoutSnapshotSchema,
+  versionedLayoutSchema,
   layoutVersionSchema,
   paneTerminals,
   type AgentPreset,
-  type LayoutDocument,
+  type LayoutSnapshot,
+  type LayoutSpace,
   type LayoutEdit,
   type LayoutIntent,
   type LayoutNode,
-  type LayoutSnapshot,
+  type VersionedLayout,
   type NewWorktree,
 } from "./contract.ts";
 
@@ -24,23 +25,23 @@ export interface CoreDocuments {
   write(
     name: string,
     version: number,
-    value: LayoutDocument,
+    value: LayoutSnapshot,
   ): Promise<{ kind: "result"; value: unknown } | { kind: "conflict" }>;
 }
 
 export type EditResult =
-  | { kind: "conflict"; snapshot: LayoutSnapshot }
+  | { kind: "conflict"; snapshot: VersionedLayout }
   | {
       kind: "settled";
-      snapshot: LayoutSnapshot;
+      snapshot: VersionedLayout;
       obsolete: boolean;
       createdTabId?: string;
       createdPaneId?: string;
       focusedPaneId?: string;
     };
 
-export async function readLayout(documents: CoreDocuments): Promise<LayoutSnapshot> {
-  return layoutSnapshotSchema.parse(await documents.read(DOCUMENT));
+export async function readLayout(documents: CoreDocuments): Promise<VersionedLayout> {
+  return versionedLayoutSchema.parse(await documents.read(DOCUMENT));
 }
 
 export async function editLayout(
@@ -187,10 +188,9 @@ function newTab(tabId: string, paneId: string, terminal: string, name?: string, 
 }
 
 type CreateTerminal = Extract<LayoutIntent, { kind: "create-terminal" }>;
-type Space = LayoutDocument["spaces"][number];
 
 /** Check if the placement target exists: new Space always does; new Tab needs Space; split needs Space, Tab, and Pane. */
-function placementTarget(document: LayoutDocument, placement: CreateTerminal["placement"]) {
+function placementTarget(document: LayoutSnapshot, placement: CreateTerminal["placement"]) {
   if (placement.kind === "space") return { space: undefined };
   const space = document.spaces.find(({ id }) => id === placement.spaceId);
   if (!space) return undefined;
@@ -213,11 +213,11 @@ function placementTarget(document: LayoutDocument, placement: CreateTerminal["pl
 
 /** Insert an already-started terminal into the layout per `placement`; return undefined if the target is gone. */
 function placeTerminal(
-  document: LayoutDocument,
+  document: LayoutSnapshot,
   intent: CreateTerminal,
   address: string,
   cwd: string | null,
-): LayoutDocument | undefined {
+): LayoutSnapshot | undefined {
   const { placement, name } = intent;
   const { spaceId, tabId, paneId } = layoutIds(intent);
   if (placement.kind === "space")
@@ -256,10 +256,10 @@ function placeTerminal(
 }
 
 function withSpace(
-  document: LayoutDocument,
-  space: Space,
-  next: Space | undefined,
-): LayoutDocument {
+  document: LayoutSnapshot,
+  space: LayoutSpace,
+  next: LayoutSpace | undefined,
+): LayoutSnapshot {
   return {
     ...document,
     spaces: document.spaces.flatMap((item) => (item === space ? (next ? [next] : []) : [item])),
@@ -276,9 +276,9 @@ type AppliedIntent =
  * Skip writing if already in order.
  */
 function reorderSpaces(
-  document: LayoutDocument,
+  document: LayoutSnapshot,
   order: readonly string[],
-): LayoutDocument | undefined {
+): LayoutSnapshot | undefined {
   const current = document.spaces.map(({ id }) => id);
   if (order.length !== current.length) return undefined;
   const byId = new Map(document.spaces.map((space) => [space.id, space]));
@@ -292,7 +292,7 @@ function reorderSpaces(
   return { ...document, spaces };
 }
 
-function applyIntent(document: LayoutDocument, intent: AppliedIntent): LayoutDocument | undefined {
+function applyIntent(document: LayoutSnapshot, intent: AppliedIntent): LayoutSnapshot | undefined {
   if (intent.kind === "reorder-spaces") return reorderSpaces(document, intent.order);
   const space = document.spaces.find(({ id }) => id === intent.spaceId);
   if (!space) return undefined;
@@ -372,13 +372,13 @@ export interface TerminalLauncher {
    * when opening an existing checkout without a Space, the identifier is that checkout path and the environment must verify it still exists;
    * return undefined if the identifier does not belong to the Space's repo (or if given when the Space has no repo).
    */
-  cwd(space: Space | undefined, worktree: string | null): Promise<string | null | undefined>;
+  cwd(space: LayoutSpace | undefined, worktree: string | null): Promise<string | null | undefined>;
   /** Client-provided starting directory for a new Space (usually the focused terminal's cwd); return undefined to fall back to home. */
   folder?(folder: string): Promise<string | undefined>;
   /** Read the current directory of a source terminal on the same core for direct-split or direct-tab inheritance when available. */
   terminalCwd?(address: string): Promise<string | undefined>;
   /** Resolve a Space's directory or repository checkout as a fallback for direct new tabs when the source terminal cwd is unavailable. */
-  spaceCwd?(space: Space): Promise<string | undefined>;
+  spaceCwd?(space: LayoutSpace): Promise<string | undefined>;
   /** Target machine's user home directory, used as a directory fallback for direct splits and direct tabs. */
   homeDirectory?(): Promise<string | undefined>;
   /**
@@ -461,7 +461,7 @@ export function targetLoginArgv(command: string): string[] {
 async function currentDirectory(
   launcher: TerminalLauncher,
   sourceTerminal: string | null | undefined,
-  space: Space | undefined,
+  space: LayoutSpace | undefined,
 ) {
   const requested = sourceTerminal ? await launcher.terminalCwd?.(sourceTerminal) : undefined;
   const spaceFallback = !requested && space ? await launcher.spaceCwd?.(space) : undefined;
@@ -479,7 +479,7 @@ type CreateResult =
   | { kind: "rejected"; reason: "worktree" | `worktree-${WorktreeRejection}` };
 
 /** Whether a new terminal with the same ID is already in the layout: new Space exists, or new Pane is already in a Tab. */
-function alreadyPlaced(document: LayoutDocument, intent: CreateTerminal): boolean {
+function alreadyPlaced(document: LayoutSnapshot, intent: CreateTerminal): boolean {
   const { spaceId, paneId } = layoutIds(intent);
   return document.spaces.some(
     ({ id, tabs }) =>
@@ -588,7 +588,7 @@ async function placeWithRetry(
   intent: CreateTerminal,
   address: string,
   cwd: string | null,
-  initial: LayoutSnapshot,
+  initial: VersionedLayout,
 ): Promise<{ result: EditResult; placed: boolean }> {
   let current = initial;
   for (let attempt = 1; ; attempt++) {
@@ -666,7 +666,7 @@ function swapTerminal(node: LayoutNode, from: string, to: string): LayoutNode {
 }
 
 /** Replace all panes hosting `from` with `to` in the document; return the original document unchanged if none match. */
-function replaceInDocument(document: LayoutDocument, from: string, to: string): LayoutDocument {
+function replaceInDocument(document: LayoutSnapshot, from: string, to: string): LayoutSnapshot {
   let changed = false;
   const spaces = document.spaces.map((space) => {
     const tabs = space.tabs.map((tab) => {
@@ -683,12 +683,12 @@ function replaceInDocument(document: LayoutDocument, from: string, to: string): 
 const REPLACE_ATTEMPTS = 3;
 
 /** Check whether any pane in the document hosts this terminal. */
-export function layoutShowsTerminal(document: LayoutDocument | null, address: string): boolean {
+export function layoutShowsTerminal(document: LayoutSnapshot | null, address: string): boolean {
   return !!document && replaceInDocument(document, address, "") !== document;
 }
 
 /** Collect terminal addresses affected when closing a pane or tab from the current layout (deduplicated if a terminal appears twice). */
-export function closingTerminals(document: LayoutDocument | null, intent: LayoutIntent): string[] {
+export function closingTerminals(document: LayoutSnapshot | null, intent: LayoutIntent): string[] {
   if (intent.kind !== "close-pane" && intent.kind !== "close-tab") return [];
   const space = document?.spaces.find(({ id }) => id === intent.spaceId);
   if (!space) return [];
@@ -727,7 +727,7 @@ export async function replaceTerminal(
   documents: CoreDocuments,
   from: string,
   to: string,
-): Promise<LayoutSnapshot | undefined> {
+): Promise<VersionedLayout | undefined> {
   for (let attempt = 0; ; attempt++) {
     const snapshot = await readLayout(documents);
     if (!snapshot.value) return undefined;

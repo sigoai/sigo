@@ -7,7 +7,7 @@ date: 2026-12
 
 # 0058 Desktop sidebar is a flat full-height rail
 
-> **Revised 2026-12-06 by [0069](./0069-boards-entry-in-sidebar-footer.md).** The sidebar body holds only personal sections (Bots, Projects, Inbox); Spaces open from a footer icon.
+> **Revised 2026-12-06 by [0069](./0069-workspaces-entry-in-sidebar-footer.md).** The sidebar body holds only personal sections (Bots, Spaces, Inbox); Workspaces open from a footer icon.
 
 > 2026-12-04, decided by the owner: the sidebar is not a floating card. It sits flush with the window edges, like Linear, and does not use native vibrancy.
 
@@ -19,7 +19,7 @@ On 2026-12-04 the owner asked whether the sidebar should be a card at all, notin
 
 - It takes horizontal project from a narrow column, and the inset edges and corners add visual weight with no information.
 - With the pane cards in the main area, the shell would contain two competing cards. The eye can no longer tell navigation from content.
-- The sidebar holds dense nested lists (Bots, Projects with worktree children, Inbox groups, computer groups). A full-height rail gives them one continuous track and no nested container.
+- The sidebar holds dense nested lists (Bots, Spaces with worktree children, Inbox groups, computer groups). A full-height rail gives them one continuous track and no nested container.
 - The traffic lights sit inside the card, which does not match the system title-bar convention.
 
 The existing implementation already follows the flat direction: [0021](./0021-pane-card-shell.md) puts the shell on the ground color with no divider lines, and [`styles.css`](../../../apps/web/src/styles.css) has no sidebar background, border, or radius. Native vibrancy was never added to the code.

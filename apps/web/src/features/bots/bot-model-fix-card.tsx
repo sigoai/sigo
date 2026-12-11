@@ -18,7 +18,7 @@ import { useModelAccessOverview } from "./model-access-api.ts";
 import { useCodingPlanSignIn } from "./use-coding-plan-sign-in.ts";
 
 /**
- * Model readiness after the Bot's name in the header (decision 0119): quiet while `Ready`, one
+ * Model readiness after the Bot's name in the header (decision 0122): quiet while `Ready`, one
  * dot and the readiness name otherwise.
  */
 export function BotReadinessStatus({ readiness }: { readonly readiness: BotModelReadiness }) {
@@ -44,7 +44,7 @@ export function BotReadinessStatus({ readiness }: { readonly readiness: BotModel
 
 /**
  * Fix card in the composer position while the Bot model is not `Ready` (DeskBotChat
- * `model=noModel / notFound / signIn / limitReached / keyRejected`, decision 0119).
+ * `model=noModel / notFound / signIn / limitReached / keyRejected`, decision 0122).
  */
 export function BotModelFixCard({
   copy,

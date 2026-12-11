@@ -3,7 +3,7 @@ import type { HomeTab } from "./home-tabs.tsx";
 import type { MobileDestination } from "./mobile-launch.ts";
 import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
-// UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Projects) with
+// UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Spaces) with
 // pushed detail screens up to depth 2: [], [bot], [terminal], or [bot, terminal].
 // Each detail entry carries a stable `key` so native ScreenStack Push/Pop transitions (SIGO-616)
 // can render `state.stack` directly without reshaping state.
@@ -218,7 +218,7 @@ export function openBotFromPush(
   };
 }
 
-/** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Projects", sigo://inbox). */
+/** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Spaces", sigo://inbox). */
 export function resetMobileNavigationToTab(
   state: MobileNavigationState,
   tab: HomeTab,
@@ -267,7 +267,7 @@ export function clearMobileNavigationEnvironment(
 const ROOT_BACK_LABEL: Record<HomeTab, string> = {
   inbox: "Back to Inbox",
   bots: "Back to Bots",
-  spaces: "Back to Projects",
+  spaces: "Back to Spaces",
 };
 
 /** Accessible back button label describing where popping the given detail stack entry returns. */

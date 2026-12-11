@@ -297,8 +297,17 @@ describe("desktop-package.yml workflow structure", () => {
     expect(packageJob).not.toContain("r2-updates.ts");
     expect(packageJob).not.toContain("R2_UPDATES_");
 
+    // Tagged releases upload every macOS installer from the package job; only previews hand the
+    // Intel DMG to the Rosetta check.
+    expect(packageJob).toContain(
+      "name: desktop-${{ github.event_name == 'push' && 'installer' || matrix.arch == 'x64' && 'native' || 'preview' }}-mac-${{ matrix.arch }}",
+    );
+
     const intelJob = extractWorkflowJob(workflow, "verify-intel-mac");
+    expect(intelJob).toContain("github.event_name == 'workflow_dispatch'");
     expect(intelJob).toContain("name: desktop-native-mac-x64");
+    expect(intelJob).toContain("name: desktop-preview-mac-x64");
+    expect(intelJob).not.toContain("desktop-installer-");
     expect(intelJob).toContain(
       'bash apps/desktop/scripts/verify-dmg.sh "installer/$INSTALLER" x86_64',
     );
@@ -314,6 +323,7 @@ describe("desktop-package.yml workflow structure", () => {
     const publishJob = extractWorkflowJob(workflow, "publish");
 
     expect(publishJob).toContain("github.event_name == 'push'");
+    expect(publishJob).not.toContain("verify-intel-mac");
     expect(publishJob).toContain("environment: desktop-release");
     expect(publishJob).toContain("uses: ./.github/actions/setup");
 

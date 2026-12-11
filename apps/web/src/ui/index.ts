@@ -263,7 +263,8 @@ export type {
   ListChatCommands,
   SearchChatFiles,
 } from "./chat-composer-pickers.tsx";
-export { ChatComposer, type ChatComposerOptions } from "./chat-composer.tsx";
+export { ChatComposer, type ChatComposerOptions, type ChatHandBack } from "./chat-composer.tsx";
+export type { ChatUsage, ChatUsageWindow } from "./chat-usage-ring.tsx";
 export type {
   ChatActivity,
   ChatEntry,
@@ -374,10 +375,10 @@ export {
   useSidebar,
 } from "./sidebar.tsx";
 export { Skeleton } from "./skeleton.tsx";
-export { SpaceTile } from "./space-tile.tsx";
-export type { SpaceTileProps } from "./space-tile.tsx";
-export { spaceTileTone } from "@sigo/design-tokens";
-export type { SpaceTileTone } from "@sigo/design-tokens";
+export { InitialTile } from "./initial-tile.tsx";
+export type { InitialTileProps } from "./initial-tile.tsx";
+export { initialTileTone } from "@sigo/design-tokens";
+export type { InitialTileTone } from "@sigo/design-tokens";
 export { SplitSidebar } from "./split-sidebar.tsx";
 export type { SplitSidebarProps, SplitSidebarSection } from "./split-sidebar.tsx";
 export { StatusDot, StatusLabel, statusLabel, statusTone } from "./status-badge.tsx";
@@ -482,6 +483,7 @@ export type {
   NumberInputRejection,
   NumberInputRules,
 } from "./lib/number-input.ts";
+export { thinScrollPointer } from "./lib/thin-scroll.ts";
 export { cn } from "./lib/utils.ts";
 export { relativeElapsed, waitedLabel } from "./lib/waited.ts";
 export type { RelativeElapsed } from "./lib/waited.ts";

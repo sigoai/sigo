@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo iOS Join a Workspace</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Join a Workspace sheet (decision 0105, ADR-0052): opened from push, a universal link, or Inbox. Viewer: Mei (mei@example.com), on Free and already a Member of Design Crit in the upgrade state.
+     Upgrade uses StoreKit (ADR-0046); after purchase the sheet returns here and joins in one tap -->
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <!-- Presenting screen: Inbox, dimmed behind the page sheet -->
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="height: 54px"></div>
+    <div style="height: 52px"></div>
+    <div style="padding: 6px 20px 4px; font-size: 34px; line-height: 41px; font-weight: 700">Inbox</div>
+    <div style="margin: 18px 16px 0; height: 120px; border-radius: 20px; background: var(--surface-card)"></div>
+    <div style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+  </div>
+
+  <section role="dialog" aria-modal="true" aria-label="{{heading}}" style="position: absolute; left: 0; right: 0; top: 58px; bottom: 0; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 20px 34px; border-radius: 34px 34px 0 0; background: var(--surface-modal)">
+    <div aria-hidden="true" style="align-self: center; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-strong)"></div>
+    <div style="display: flex; justify-content: flex-end; padding-top: 6px">
+      <button type="button" aria-label="Close" style="width: 32px; height: 32px; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg-muted); display: grid; place-items: center">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+      </button>
+    </div>
+
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 22px; padding-top: 28px; text-align: center">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 14px">
+        <sc-if value="{{showWorkspace}}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+            <span aria-hidden="true" style="width: 64px; height: 64px; border-radius: 15px; background: var(--tile-1); color: var(--fg-on-tile-1); display: grid; place-items: center; font-size: 28px; font-weight: 700">P</span>
+            <span style="font-size: 15px; line-height: 20px; font-weight: 600">Payments</span>
+          </div>
+        </sc-if>
+        <sc-if value="{{showGlyph}}" hint-placeholder-val="{{ false }}">
+          <span aria-hidden="true" style="width: 60px; height: 60px; border-radius: 999px; background: var(--fill-regular); color: var(--fg-muted); display: grid; place-items: center">
+            <sc-if value="{{isExpired}}" hint-placeholder-val="{{ false }}">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>
+            </sc-if>
+            <sc-if value="{{isRemoved}}" hint-placeholder-val="{{ false }}">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"></rect><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"></path></svg>
+            </sc-if>
+          </span>
+        </sc-if>
+        <div style="display: flex; flex-direction: column; gap: 6px; padding: 0 8px">
+          <h1 style="margin: 0; font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: 0.01em">{{heading}}</h1>
+          <sc-if value="{{hasSub}}" hint-placeholder-val="{{ false }}">
+            <p style="margin: 0; font-size: 16px; line-height: 21px; color: var(--fg-muted)">{{sub}}</p>
+          </sc-if>
+        </div>
+      </div>
+
+      <sc-if value="{{showPeople}}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <span aria-hidden="true" style="display: flex">
+            <sc-for list="{{avatars}}" as="p" hint-placeholder-count="4">
+              <span style="{{p.style}}">{{p.letter}}</span>
+            </sc-for>
+          </span>
+          <span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Leen, Ken, and 3 others are here</span>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{showNotice}}" hint-placeholder-val="{{ false }}">
+        <div role="status" style="{{noticeStyle}}">
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="{{noticeIcon}}" stroke-width="1.4" stroke-linecap="round" style="flex: none; margin-top: 1px" aria-hidden="true"><circle cx="8" cy="8" r="6.25"></circle><path d="M8 5v3.5M8 11v.1"></path></svg>
+          <p style="margin: 0; font-size: 15px; line-height: 20px; color: var(--fg)">{{notice}}</p>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{showDisclosure}}" hint-placeholder-val="{{ true }}">
+        <p style="margin: 0; padding: 0 8px; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">You'll see every Task, Document, Design, and published evidence here, including what already exists.</p>
+      </sc-if>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <button type="button" style="height: 50px; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 17px; font-weight: 600">{{primary}}</button>
+      <sc-if value="{{hasSecondary}}" hint-placeholder-val="{{ true }}">
+        <button type="button" style="height: 44px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 17px; font-weight: 500">{{secondary}}</button>
+      </sc-if>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["ready","otherAccount","upgrade","expired","removed"],"default":"ready"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const state = this.props.state ?? 'ready';
+    const invite = 'Leen invited you to join Payments as a Member';
+    const live = state === 'ready' || state === 'otherAccount' || state === 'upgrade';
+    // removed: membership ended while open; like DeskWorkspaceNoAccess it does not say whether the person was removed or the Workspace was deleted
+    const H = { ready: invite, otherAccount: invite, upgrade: invite, expired: 'This invitation expired', removed: 'You no longer have access to Payments' };
+    const SUB = { expired: 'Ask Leen for a new one.' };
+    const NOTICE = {
+      otherAccount: "This invitation was sent to mei@example.com. You're signed in as mei.w@gmail.com.",
+      upgrade: "You're already a member of Design Crit. On Free, you can join one other Workspace as a Member."
+    };
+    const PRIMARY = { ready: 'Join Payments', otherAccount: 'Join as mei.w@gmail.com', upgrade: 'Upgrade to join', expired: 'Request access', removed: 'Go to Inbox' };
+    const SECONDARY = { ready: 'Decline', otherAccount: 'Use another account', upgrade: 'Not now' };
+    const upgrade = state === 'upgrade';
+    const av = (letter, i) => ({ letter, style: 'width: 30px; height: 30px; box-sizing: border-box; border-radius: 999px; display: grid; place-items: center; font-size: 13px; font-weight: 600; box-shadow: 0 0 0 2px var(--surface-modal);' + (i ? ' margin-left: -7px;' : '') + (letter.startsWith('+') ? ' background: var(--fill-regular); color: var(--fg-muted);' : ' background: var(--fill-strong); color: var(--fg);') });
+    return {
+      themeClass: theme === 'light' ? 'si-light' : 'si-dark',
+      heading: H[state], sub: SUB[state] || '', hasSub: !!SUB[state],
+      showWorkspace: live, showGlyph: !live, isExpired: state === 'expired', isRemoved: state === 'removed',
+      showPeople: live, avatars: [av('L', 0), av('K', 1), av('A', 2), av('+2', 3)],
+      showNotice: !!NOTICE[state], notice: NOTICE[state] || '',
+      noticeStyle: 'align-self: stretch; display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-radius: 16px; text-align: left; background: ' + (upgrade ? 'var(--accent-dim)' : 'var(--status-active-dim)') + ';',
+      noticeIcon: upgrade ? 'var(--accent)' : 'var(--status-active)',
+      showDisclosure: live,
+      primary: PRIMARY[state], hasSecondary: !!SECONDARY[state], secondary: SECONDARY[state] || ''
+    };
+  }
+}
+</script>
+</body>
+</html>

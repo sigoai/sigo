@@ -7,6 +7,8 @@ const UNDERLINE: u32 = 4u;
 const STRIKE: u32 = 8u;
 // Do not translate with sub-row scrolling (scrollbar, SIGO-192).
 const PINNED: u32 = 16u;
+// Capsule in `fg` (radius half the shorter side), antialiased over `bg` (scrollbar thumb).
+const CAPSULE: u32 = 32u;
 // Underline style (bits 8-10, matching ghostty values): 0/1 single, 2 double, 3 curly, 4 dotted, 5 dashed.
 const UNDERLINE_STYLE_SHIFT: u32 = 8u;
 const TAU: f32 = 6.2831853;
@@ -40,6 +42,7 @@ struct Varyings {
     @location(1) @interpolate(flat) fg: vec4<f32>,
     @location(2) @interpolate(flat) bg: vec4<f32>,
     @location(3) @interpolate(flat) flags: u32,
+    @location(4) @interpolate(flat) size: vec2<f32>,
 }
 
 @vertex
@@ -56,6 +59,7 @@ fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> Varyings {
     out.fg = unpack4x8unorm(instance.fg);
     out.bg = unpack4x8unorm(instance.bg);
     out.flags = instance.flags;
+    out.size = instance.rect.zw;
     return out;
 }
 
@@ -95,6 +99,14 @@ fn underline_coverage(row: f32, x: f32, style: u32) -> f32 {
 
 @fragment
 fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
+    if (in.flags & CAPSULE) != 0u {
+        // Signed distance to a rounded box whose radius is half the shorter side; one pixel of coverage antialiases the edge.
+        let half = in.size * 0.5;
+        let radius = min(half.x, half.y);
+        let p = abs(in.local - half) - (half - vec2<f32>(radius));
+        let distance = length(max(p, vec2<f32>(0.0))) + min(max(p.x, p.y), 0.0) - radius;
+        return vec4<f32>(mix(in.bg.rgb, in.fg.rgb, clamp(0.5 - distance, 0.0, 1.0)), 1.0);
+    }
     if (in.flags & SOLID) != 0u {
         return vec4<f32>(in.fg.rgb, 1.0);
     }

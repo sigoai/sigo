@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { CoreSessions } from "@sigo/environment/server";
-import type { LayoutDocument } from "@sigo/layout/contract";
+import type { LayoutSnapshot } from "@sigo/layout/contract";
 import {
   SCRATCH_REMOVE_PATH,
   SCRATCH_SUMMON_PATH,
@@ -41,9 +41,9 @@ class FakeCore {
   readonly server: Server;
   terminals: FakeTerminal[] = [];
   machines: FakeMachine[] = [];
-  layout: LayoutDocument = { spaces: [] };
+  layout: LayoutSnapshot = { spaces: [] };
   layoutVersion = 1;
-  machineLayouts = new Map<string, LayoutDocument>();
+  machineLayouts = new Map<string, LayoutSnapshot>();
   readonly removed: string[] = [];
   readonly labelUpdates: Array<{ address: string; labels: Record<string, string> }> = [];
   readonly runRequests: Array<{
@@ -305,7 +305,7 @@ test("POST /api/scratch/summon supports authorized File pane targets and rejects
   expect(fileReceipt.root).toBe(realRepo);
   expect(fileReceipt.name).toBe("repo-a");
 
-  // Space target for the same Project repository reuses the exact same Scratch terminal.
+  // Space target for the same Space repository reuses the exact same Scratch terminal.
   const spaceRes = await call({
     target: {
       kind: "space",
@@ -340,7 +340,7 @@ test("POST /api/scratch/summon supports authorized File pane targets and rejects
   expect(relativeRes.status).toBe(400);
 });
 
-test("POST /api/scratch/summon resolves empty-tab Space targets from Project repository folder (SIGO-606)", async () => {
+test("POST /api/scratch/summon resolves empty-tab Space targets from Space repository folder (SIGO-606)", async () => {
   const { call, core, root } = await start();
   const repoDir = join(root, "empty-tab-repo");
   const subDir = join(repoDir, "packages", "web");

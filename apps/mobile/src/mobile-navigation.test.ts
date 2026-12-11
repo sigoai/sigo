@@ -54,10 +54,10 @@ describe("mobile-navigation", () => {
     expect(popped).toEqual({ tab: "inbox", stack: [] });
   });
 
-  it("returns to Projects when popping a terminal opened from Projects", () => {
+  it("returns to Spaces when popping a terminal opened from Spaces", () => {
     const link = makeLink("env-1", "t1");
-    const onProjects = selectMobileTab(initialMobileNavigation(undefined), "spaces");
-    const inTerminal = openTerminalFromHome(onProjects, {
+    const onSpaces = selectMobileTab(initialMobileNavigation(undefined), "spaces");
+    const inTerminal = openTerminalFromHome(onSpaces, {
       link,
       fromInbox: false,
       originTab: "spaces",
@@ -164,12 +164,12 @@ describe("mobile-navigation", () => {
 
   it("resets the detail stack on incoming bot push and sets root tab to Bots", () => {
     const link = makeLink("env-1", "t1");
-    const onProjectTerminal = openTerminalFromHome(
+    const onSpaceTerminal = openTerminalFromHome(
       selectMobileTab(initialMobileNavigation(undefined), "spaces"),
       { link, fromInbox: false, originTab: "spaces" },
     );
 
-    const next = openBotFromPush(onProjectTerminal, {
+    const next = openBotFromPush(onSpaceTerminal, {
       ref: { environmentId: "env-2", botId: "bot-9" },
       environmentName: "Studio",
       online: true,
@@ -184,7 +184,7 @@ describe("mobile-navigation", () => {
     expect(popMobileNavigation(next)).toEqual({ tab: "bots", stack: [] });
   });
 
-  it("resets the detail stack when explicitly jumping to Inbox or Projects", () => {
+  it("resets the detail stack when explicitly jumping to Inbox or Spaces", () => {
     const link = makeLink("env-1", "t1");
     const deep = openTerminalFromBot(
       openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
@@ -266,7 +266,7 @@ describe("mobile-navigation", () => {
       fromInbox: true,
       originTab: "inbox",
     });
-    const fromProjects = openTerminalFromHome(
+    const fromSpaces = openTerminalFromHome(
       selectMobileTab(initialMobileNavigation(undefined), "spaces"),
       { link, fromInbox: false, originTab: "spaces" },
     );
@@ -280,7 +280,7 @@ describe("mobile-navigation", () => {
     );
 
     expect(mobileBackLabel(fromInbox)).toBe("Back to Inbox");
-    expect(mobileBackLabel(fromProjects)).toBe("Back to Projects");
+    expect(mobileBackLabel(fromSpaces)).toBe("Back to Spaces");
     expect(mobileBackLabel(fromBot)).toBe("Back to Bot");
     expect(mobileBackLabel(popMobileNavigation(fromBot))).toBe("Back to Bots");
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { ChatToolRow } from "./chat-tool-row.tsx";
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 import { waitedLabel } from "./lib/waited.ts";
 
@@ -11,6 +12,10 @@ import { waitedLabel } from "./lib/waited.ts";
 interface RequestOption {
   key: string;
   text: string;
+  /** Under the label in `fg-subtle`, as the agent's question tool words it (decision 0119 §6). */
+  description?: string | undefined;
+  /** `Other reply…`: opens the terminal, where the agent takes typed text, instead of sending `key`. */
+  opensTerminal?: boolean | undefined;
 }
 
 /** Keys row in key mode: `key` passed to `onKey`, `glyph` rendered on cap, `label` for screen readers. */
@@ -35,8 +40,12 @@ interface RequestCardProps extends Omit<React.ComponentProps<"section">, "childr
   waitedSince: number | null;
   /** Current timestamp provided by the caller's clock so the component stays pure. */
   now: number;
-  /** Prompt question text (`status.msg`). */
+  /** Prompt question text (`status.msg`), or the question as the agent's question tool asks it. */
   question: string;
+  /** The question tool's short header, before `Waiting for reply` (decision 0119 §6). */
+  header?: string | undefined;
+  /** The options are only in the terminal (several questions at once, or a multiple choice): no keys, only the way there. */
+  inTerminal?: boolean | undefined;
   /** Key mode: the terminal's last lines, so the card shows the prompt the keys answer, exactly as the agent drew it. */
   tail?: readonly string[] | undefined;
   /** Options emitted by core; switches to options mode (one row per option) when provided, otherwise key mode (`1`-`3`, `⏎`, `esc`). */
@@ -51,6 +60,9 @@ interface RequestCardProps extends Omit<React.ComponentProps<"section">, "childr
   onTerminal: () => void;
 }
 
+const OPEN_TERMINAL =
+  "-ml-1 h-6.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-label font-medium text-accent hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
+
 const KEYCAP =
   "grid size-5 flex-none place-items-center rounded-inner bg-fill-regular font-mono text-caption text-fg-muted";
 
@@ -63,6 +75,8 @@ function RequestCard({
   waitedSince,
   now,
   question,
+  header,
+  inTerminal,
   tail,
   options,
   tool,
@@ -89,7 +103,7 @@ function RequestCard({
       {...props}
       aria-label="Waiting for reply"
       data-slot="request-card"
-      data-request-mode={options ? "options" : "keys"}
+      data-request-mode={inTerminal ? "terminal" : options ? "options" : "keys"}
       className={cn("flex flex-col gap-2 font-sans text-fg", className)}
     >
       <div className="flex items-center gap-2 px-1 text-label">
@@ -98,13 +112,24 @@ function RequestCard({
           <circle cx="8" cy="8" r="2.4" fill="currentColor" />
         </svg>
         <span className="font-medium text-fg-muted">
-          {waited ? `Waiting for reply · ${waited}` : "Waiting for reply"}
+          {[header, "Waiting for reply", waited].filter(Boolean).join(" · ")}
         </span>
       </div>
       <p className="m-0 px-1 text-body-lg leading-5.5 font-medium">{question}</p>
       {tool && <ChatToolRow tool={tool} />}
-      {options ? (
-        <RequestOptions options={options} onKey={onKey} />
+      {inTerminal ? (
+        <>
+          <p className="m-0 px-1 text-label text-fg-subtle">
+            The options are in the terminal; check them there, then come back
+          </p>
+          <div className="flex items-center">
+            <button type="button" onClick={onTerminal} className={OPEN_TERMINAL}>
+              Open in terminal
+            </button>
+          </div>
+        </>
+      ) : options ? (
+        <RequestOptions options={options} onKey={onKey} onTerminal={onTerminal} />
       ) : (
         <>
           <TerminalTail lines={tail} />
@@ -125,11 +150,7 @@ function RequestCard({
             ))}
             <span className="ml-1 text-label text-fg-subtle">Keys go directly to the terminal</span>
             <span className="flex-1" />
-            <button
-              type="button"
-              onClick={onTerminal}
-              className="-mr-1 h-6.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-label font-medium text-accent hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
-            >
+            <button type="button" onClick={onTerminal} className={cn(OPEN_TERMINAL, "-mr-1 ml-0")}>
               Open in terminal
             </button>
           </div>
@@ -147,10 +168,13 @@ function RequestCard({
 function RequestOptions({
   options,
   onKey,
+  onTerminal,
 }: {
   options: readonly RequestOption[];
   onKey: (key: string) => void;
+  onTerminal: () => void;
 }) {
+  const pick = (option: RequestOption) => (option.opensTerminal ? onTerminal() : onKey(option.key));
   const [focused, setFocused] = useState(0);
   const group = useRef<HTMLDivElement>(null);
   const rows = () => [...(group.current?.querySelectorAll("button") ?? [])];
@@ -169,7 +193,7 @@ function RequestOptions({
     const picked = /^[1-9]$/.test(event.key) ? options[Number(event.key) - 1] : undefined;
     if (!picked) return;
     event.preventDefault();
-    onKey(picked.key);
+    pick(picked);
   }
 
   return (
@@ -186,17 +210,30 @@ function RequestOptions({
           type="button"
           tabIndex={index === focused ? 0 : -1}
           onFocus={() => setFocused(index)}
-          onClick={() => onKey(option.key)}
+          onClick={() => pick(option)}
           className={cn(
-            "flex h-8 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-1 text-left text-body-lg text-fg hover:bg-fill-hover focus-visible:outline-none",
+            "flex w-full cursor-pointer gap-2 rounded-row border-0 bg-transparent px-1 text-left text-body-lg text-fg hover:bg-fill-hover focus-visible:outline-none",
+            // A described option grows to two lines; its key and pointer stay on the label's line.
+            option.description ? "min-h-8 items-start py-1.5" : "h-8 items-center",
             index === focused && "bg-fill-hover",
           )}
         >
-          <span aria-hidden="true" className="w-2 flex-none font-semibold text-fg-muted">
+          <span
+            aria-hidden="true"
+            className={cn(
+              "flex w-2 flex-none items-center font-semibold text-fg-muted",
+              option.description && "h-5.5",
+            )}
+          >
             {index === focused ? "›" : ""}
           </span>
-          <span className={KEYCAP}>{option.key}</span>{" "}
-          <span className="min-w-0 flex-1 truncate">{option.text}</span>
+          <span className={cn(KEYCAP, option.description && "mt-px")}>{option.key}</span>{" "}
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate">{option.text}</span>
+            {option.description && (
+              <span className="text-label text-fg-subtle">{option.description}</span>
+            )}
+          </span>
         </button>
       ))}
     </div>
@@ -211,7 +248,8 @@ function TerminalTail({ lines }: { lines: readonly string[] | undefined }) {
   return (
     <pre
       aria-label="Terminal"
-      className="m-0 max-h-48 overflow-auto rounded-row bg-surface-terminal px-2.5 py-2 font-mono text-caption leading-4 whitespace-pre text-fg-terminal"
+      {...thinScrollPointer}
+      className="thin-scroll m-0 max-h-48 overflow-auto rounded-row bg-surface-terminal px-2.5 py-2 font-mono text-caption leading-4 whitespace-pre text-fg-terminal"
     >
       {lines.slice(first, last + 1).join("\n")}
     </pre>

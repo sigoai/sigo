@@ -5,7 +5,7 @@ import {
   type ModelReadinessState,
 } from "../contract.ts";
 
-/** Semantic tone of a readiness dot (decision 0119); clients map it to design tokens. */
+/** Semantic tone of a readiness dot (decision 0122); clients map it to design tokens. */
 export type ReadinessTone = "done" | "attention" | "absent" | "danger";
 
 const LABELS: Readonly<Record<ModelReadinessState, string>> = {
@@ -21,7 +21,7 @@ function defaultFormatTime(epochMs: number): string {
   return new Date(epochMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-/** The readiness label shown in Bot settings rows and the Bot header (decision 0119). */
+/** The readiness label shown in Bot settings rows and the Bot header (decision 0122). */
 export function readinessLabel(
   readiness: ModelReadiness,
   formatTime: (epochMs: number) => string = defaultFormatTime,
@@ -33,7 +33,7 @@ export function readinessLabel(
   return label;
 }
 
-/** Dot style per readiness tone, in design token classes both clients share (decision 0119). */
+/** Dot style per readiness tone, in design token classes both clients share (decision 0122). */
 export const READINESS_DOT_CLASSES: Readonly<Record<ReadinessTone, string>> = {
   done: "bg-status-done",
   attention: "bg-status-attention",
@@ -103,7 +103,7 @@ export interface ReadinessFixAction {
   readonly primary: boolean;
 }
 
-/** The fix card shown in the composer position while readiness is not `Ready` (decision 0119). */
+/** The fix card shown in the composer position while readiness is not `Ready` (decision 0122). */
 export interface ReadinessFixCopy {
   readonly title: string;
   readonly body: string;

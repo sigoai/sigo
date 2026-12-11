@@ -1,10 +1,10 @@
 import {
   layoutIds,
   layoutReceiptSchema,
-  layoutSnapshotSchema,
+  versionedLayoutSchema,
   type LayoutIntent,
   type LayoutNode,
-  type LayoutSnapshot,
+  type VersionedLayout,
   type NewWorktree,
 } from "@sigo/layout/contract";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -70,7 +70,7 @@ export function creationIdFor(previous: string | undefined): string {
 }
 
 export interface CreatedSpace {
-  snapshot: LayoutSnapshot;
+  snapshot: VersionedLayout;
   environmentId: string;
   coreId: string;
   spaceId: string;
@@ -100,7 +100,7 @@ export function newSpaceIntent(
 
 /** First pane of a Space in layout: prefers the pane id computed for "+", falling back to the first pane of the first tab if another client mounted first. */
 export function firstPaneInSpace(
-  snapshot: LayoutSnapshot,
+  snapshot: VersionedLayout,
   spaceId: string,
   paneId: string,
 ): { paneId: string | undefined; tabId: string | undefined } {
@@ -121,7 +121,7 @@ function containsPane(node: LayoutNode, paneId: string): boolean {
 
 /** First tab and first pane of a Space in layout: hands focus to the existing terminal when opening an existing Space via the worktree entry. */
 export function firstPaneOfSpace(
-  snapshot: LayoutSnapshot,
+  snapshot: VersionedLayout,
   spaceId: string,
 ): { paneId: string | undefined; tabId: string | undefined } {
   const space = snapshot.value?.spaces.find(({ id }) => id === spaceId);
@@ -177,7 +177,7 @@ export async function createSpaceInLayout(
       };
     } catch (error) {
       if (!(error instanceof HTTPError) || error.response.status !== 409) throw error;
-      const snapshot = layoutSnapshotSchema.parse(await error.response.json());
+      const snapshot = versionedLayoutSchema.parse(await error.response.json());
       version = snapshot.version;
     }
   }
@@ -226,7 +226,7 @@ export function useCreateSpaceAction() {
           options?.onCreated?.(created);
           if (options?.shouldOpen?.() === false) return;
           openScene({
-            kind: "workspace",
+            kind: "workbench",
             environmentId: request.environmentId,
             coreId: created.coreId,
             spaceId: created.spaceId,

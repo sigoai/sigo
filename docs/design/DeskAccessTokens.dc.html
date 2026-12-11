@@ -100,7 +100,7 @@ body{margin:0}
         </main>
       </div>
 
-      <!-- Create: stacked inside Settings like Space settings dialogs (decision 0100). Name, Expiration (default 90 days), full-access warning -->
+      <!-- Create: stacked inside Settings like Workspace settings dialogs (decision 0100). Name, Expiration (default 90 days), full-access warning -->
       <sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
         <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
         <form role="dialog" aria-modal="true" aria-labelledby="create-title" style="{{dialog}}">
@@ -203,7 +203,7 @@ class Component extends DCLogic {
     const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
     // Sample token assembled from parts so the board source never holds a string the secret scanner would match
     const fullToken = ['sigo', 'pat', 'Ab3xK9mQ2vLr7TzW4nYp8sHc1dFg6j' + '0eXq2B'].join('_');
-    // Today on the board is Dec 9, 2026. Expires soon = within 7 days (status-attention, like expiring invitations in DeskBoardMembers)
+    // Today on the board is Dec 9, 2026. Expires soon = within 7 days (status-attention, like expiring invitations in DeskWorkspaceMembers)
     const tok = (name, prefix, created, used, kind, expiry) => ({ name, prefix: 'sigo_pat_' + prefix + '…', created, used, expiry, kind });
     const list = [
       tok('GitHub Actions deploy', 'Ab3x', 'Nov 12', 'Last used 2 hours ago', 'date', 'Expires Feb 10, 2027'),

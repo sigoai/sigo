@@ -487,7 +487,7 @@ export function createBotService(options: BotServiceOptions): BotService {
     recordTurnSettled(input.botId, input.turnId, "failed", finishedAt, description);
   }
 
-  /** A newer message went through, so open Error cards about earlier turns turn stale (decision 0119). */
+  /** A newer message went through, so open Error cards about earlier turns turn stale (decision 0122). */
   function supersedeStaleTurnCards(botId: string, answeredTurnId: string): void {
     for (const card of orchestrator.listDecisionCards(botId)) {
       if (card.status !== "pending" || !isTurnErrorCard(card)) continue;

@@ -187,7 +187,7 @@ body{margin:0}
       </section>
     </sc-if>
 
-    <!-- Bot model failures (ADR-0057, decision 0119): the turn already ended; the card states the cause in plain words, shows the agent's last output or the unanswered message, and offers Retry. Never retried automatically -->
+    <!-- Bot model failures (ADR-0057, decision 0122): the turn already ended; the card states the cause in plain words, shows the agent's last output or the unanswered message, and offers Retry. Never retried automatically -->
     <sc-if value="{{isModelFailure}}" hint-placeholder-val="{{ false }}">
       <p style="{{s.lead}}">Codex exited with code 1 before its first reply. Nothing was changed.</p>
       <section aria-label="Last output" style="{{s.block}}">
@@ -219,12 +219,12 @@ body{margin:0}
 
     <sc-if value="{{isSetting}}" hint-placeholder-val="{{ false }}">
       <sc-if value="{{isRepo}}" hint-placeholder-val="{{ true }}">
-        <p style="{{s.lead}}">Bind a repo first; branches and PRs are opened only here. Recommended: the repo of the current Project.</p>
+        <p style="{{s.lead}}">Bind a repo first; branches and PRs are opened only here. Recommended: the repo of the current Space.</p>
         <div style="{{s.pick}}">
           <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="5.5" r="1.5"></circle><path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-7 4"></path></svg>
           <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
             <span style="{{s.previewTitle}}">zio-314/sigo</span>
-            <span style="{{s.small}}">Current Project · MacBook Pro</span>
+            <span style="{{s.small}}">Current Space · MacBook Pro</span>
           </span>
           <button type="button" disabled="{{isStale}}" style="{{s.ghost}}">Change…</button>
         </div>
@@ -282,7 +282,7 @@ class Component extends DCLogic {
     const isOwner = viewer === 'owner';
     // Setting card content: repo (bind repo) / connect (connect services); not a state axis, set by the first guide message
     const item = this.props.item ?? 'repo';
-    // Failed card cause (decision 0119): task = a task Run gave up; model = the Bot model failed mid-turn (exit, first-event or idle timeout); interrupted = the turn was cut off by a Companion or computer restart
+    // Failed card cause (decision 0122): task = a task Run gave up; model = the Bot model failed mid-turn (exit, first-event or idle timeout); interrupted = the turn was cut off by a Companion or computer restart
     const cause = kind === 'failed' ? (this.props.cause ?? 'task') : 'task';
     const modelCause = cause !== 'task';
     const stale = state === 'stale';
@@ -381,7 +381,7 @@ class Component extends DCLogic {
     // Phone: Open terminal sits in the guardrail / failed button group; delivery card puts it top-right in the header (desktop) or above the button group (phone)
     if (ios && isOwner) actionsByKind.delivery = [act('Open terminal', ghost)].concat(actionsByKind.delivery);
 
-    // Task ids carry the Space key (ADR-0033); taskId overrides the delivery and question ids so the card matches its host (PAY-41 in DeskTaskDetail, a Personal Space id in a Bot conversation)
+    // Task ids carry the Workspace key (ADR-0033); taskId overrides the delivery and question ids so the card matches its host (PAY-41 in DeskTaskDetail, a Personal Workspace id in a Bot conversation)
     const taskId = this.props.taskId;
     const kinds = {
       question: { label: 'Question', task: taskId ?? 'PAY-41', title: 'Fix Safari pay click', meta: 'waiting 3 min' },

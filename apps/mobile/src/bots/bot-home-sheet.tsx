@@ -56,7 +56,7 @@ export interface BotHomePanelProps {
   readonly inSheet?: boolean | undefined;
   /** Open straight into Bot settings (for example from `Open model settings` on an `Error` card). */
   readonly initialSettingsOpen?: boolean | undefined;
-  /** The `Bot model` section shown first in Bot settings (decision 0119). */
+  /** The `Bot model` section shown first in Bot settings (decision 0122). */
   readonly modelSettings?: ReactNode;
 }
 

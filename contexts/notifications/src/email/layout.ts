@@ -1,4 +1,7 @@
-import { BASE_EMAIL_TEMPLATES, SPACE_INVITATION_EMAIL_TEMPLATES } from "./templates.generated.ts";
+import {
+  BASE_EMAIL_TEMPLATES,
+  WORKSPACE_INVITATION_EMAIL_TEMPLATES,
+} from "./templates.generated.ts";
 
 export interface BaseEmailAction {
   readonly label: string;
@@ -128,38 +131,38 @@ export function renderBaseEmail(content: BaseEmailContent): RenderedEmail {
   return { html, text };
 }
 
-export interface SpaceInvitationEmailContent {
-  readonly spaceName: string;
+export interface WorkspaceInvitationEmailContent {
+  readonly workspaceName: string;
   readonly inviterName: string;
   readonly roleLabel: "Member" | "Guest";
   readonly invitedEmail: string;
   readonly joinUrl: string;
 }
 
-export interface RenderedSpaceInvitationEmail extends RenderedEmail {
+export interface RenderedWorkspaceInvitationEmail extends RenderedEmail {
   readonly subject: string;
 }
 
 /**
- * Renders the Space invitation email (ADR-0052, SIGO-583) from the precompiled React Email template.
+ * Renders the Workspace invitation email (ADR-0052, SIGO-583) from the precompiled React Email template.
  * Escapes all values in HTML and validates the join URL scheme so Worker bundles remain React-free.
  */
-export function renderSpaceInvitationEmail(
-  content: SpaceInvitationEmailContent,
-): RenderedSpaceInvitationEmail {
+export function renderWorkspaceInvitationEmail(
+  content: WorkspaceInvitationEmailContent,
+): RenderedWorkspaceInvitationEmail {
   const validatedJoinUrl = validateActionUrl(content.joinUrl);
-  const subject = `${content.inviterName} invited you to join ${content.spaceName} on Sigo`;
+  const subject = `${content.inviterName} invited you to join ${content.workspaceName} on Sigo`;
 
-  const html = substitute(SPACE_INVITATION_EMAIL_TEMPLATES.htmlDocument, {
-    SPACE_NAME: escapeHtml(content.spaceName),
+  const html = substitute(WORKSPACE_INVITATION_EMAIL_TEMPLATES.htmlDocument, {
+    WORKSPACE_NAME: escapeHtml(content.workspaceName),
     INVITER_NAME: escapeHtml(content.inviterName),
     ROLE_LABEL: escapeHtml(content.roleLabel),
     INVITED_EMAIL: escapeHtml(content.invitedEmail),
     JOIN_URL: escapeHtml(validatedJoinUrl),
   });
 
-  const text = substitute(SPACE_INVITATION_EMAIL_TEMPLATES.textDocument, {
-    SPACE_NAME: content.spaceName,
+  const text = substitute(WORKSPACE_INVITATION_EMAIL_TEMPLATES.textDocument, {
+    WORKSPACE_NAME: content.workspaceName,
     INVITER_NAME: content.inviterName,
     ROLE_LABEL: content.roleLabel,
     INVITED_EMAIL: content.invitedEmail,

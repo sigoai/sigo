@@ -350,7 +350,7 @@ export const guardrailDecisionAnswerSchema: z.ZodType<GuardrailDecisionAnswer> =
   ]);
 
 /**
- * Why an `Error` card opened (decision 0119): `task` = a task Run gave up; `model` = the Bot model failed
+ * Why an `Error` card opened (decision 0122): `task` = a task Run gave up; `model` = the Bot model failed
  * mid-turn (exit, no first reply in time, or no output for too long); `interrupted` = the turn was cut off by a
  * Companion or computer restart. Absent means `task`.
  */

@@ -122,7 +122,7 @@ export async function handlePushCredentialRequest(
 
 /**
  * Account-authenticated mobile push token registration (`PUT` / `DELETE /v1/push/account-devices/{device}`):
- * lets mobile-only accounts without linked computers receive Space invitation and ownership transfer pushes.
+ * lets mobile-only accounts without linked computers receive Workspace invitation and ownership transfer pushes.
  */
 export async function handleAccountPushDeviceRequest(
   request: Request,

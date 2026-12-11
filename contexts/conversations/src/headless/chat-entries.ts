@@ -1,7 +1,14 @@
 import type { ConversationEntry } from "../contract.ts";
 import { applyPlan, planRow } from "./chat-plan.ts";
 import { subagentGroup, subagentNotice } from "./chat-subagents.ts";
-import { clockTime, thinkingRow, toolRow, type ToolCall, type ToolResult } from "./chat-tools.ts";
+import {
+  clockTime,
+  thinkingRow,
+  toolRow,
+  type BackgroundEnd,
+  type ToolCall,
+  type ToolResult,
+} from "./chat-tools.ts";
 import type { ChatChangedFile, ChatEntry, ChatPlanTask, ChatTool } from "./chat-view-types.ts";
 
 type Notice = Extract<ConversationEntry, { kind: "notice" }>;
@@ -65,9 +72,15 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
   const notices = new Map<string, Notice>();
   // Results come from subagents' entries too, so their edits count among the turn's changes.
   for (const entry of joined) if (entry.kind === "tool_result") results.set(entry.toolUseId, entry);
+  // Background tasks the agent stopped itself (`TaskStop`): they end without a notice.
+  const stopped = new Set<string>();
   for (const entry of entries) {
     if (entry.kind === "tool_call" && entry.tool === "agent") agents.set(entry.toolUseId, entry);
     else if (entry.kind === "notice" && entry.toolUseId) notices.set(entry.toolUseId, entry);
+    else if (entry.kind === "tool_call" && entry.name === "TaskStop") {
+      const target = entry.input?.find((line) => line.key === "task_id")?.value;
+      if (target) stopped.add(target);
+    }
   }
   // A call with no result is still running, unless a later turn has started: then its turn ended without it.
   const lastUser = entries.findLastIndex(startsTurn);
@@ -123,6 +136,7 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
         nested: nested.get(entry.toolUseId) ?? [],
         notice: notices.get(entry.toolUseId),
         turnEnded: index < lastUser,
+        stopped: stoppedTask(results.get(entry.toolUseId), stopped),
       });
       turn.chat.push({ kind: "subagent", id: entry.id, agent });
       return;
@@ -139,7 +153,12 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
       }
       tools.push(
         entry.kind === "tool_call"
-          ? toolRow(entry, results.get(entry.toolUseId), index < lastUser)
+          ? toolRow(
+              entry,
+              results.get(entry.toolUseId),
+              index < lastUser,
+              backgroundEnd(results.get(entry.toolUseId), notices.get(entry.toolUseId), stopped),
+            )
           : thinkingRow(entry),
       );
       return;
@@ -180,6 +199,25 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
   return chat;
 }
 
+/** Whether the agent stopped the background task a call started (`TaskStop` names its task id). */
+function stoppedTask(result: ToolResult | undefined, stopped: ReadonlySet<string>): boolean {
+  return result?.taskId !== undefined && stopped.has(result.taskId);
+}
+
+/**
+ * How a task the agent started in the background ended (decision 0121): its finish notice, or `stopped` when the
+ * agent stopped it itself; undefined while it runs, or for a call that did not go to the background.
+ */
+function backgroundEnd(
+  result: ToolResult | undefined,
+  notice: Notice | undefined,
+  stopped: ReadonlySet<string>,
+): BackgroundEnd | undefined {
+  if (!result?.background) return undefined;
+  if (notice) return { tone: notice.tone, text: notice.text };
+  return stoppedTask(result, stopped) ? { tone: "stopped", text: "Stopped" } : { tone: "running" };
+}
+
 /** The files a finished turn changed, as one row after its last message (decision 0117). */
 function changesRow({ edits, editId }: Turn): ChatEntry[] {
   if (editId === undefined || edits.size === 0) return [];
@@ -200,7 +238,7 @@ function changesRow({ edits, editId }: Turn): ChatEntry[] {
  * A finished turn keeps its answer, the messages after its last step, and folds the steps before it (decision 0102).
  * A compaction during the turn is one of its steps; a turn whose only step is a compaction folds nothing. The plan
  * row sits between the folded steps and the answer, or after everything while the turn runs; the files it changed
- * follow its last message once it has finished (decision 0117).
+ * follow its last message once it has finished (decision 0117). Its edits follow the fold line (decision 0119 §4).
  */
 function foldTurn(turn: Turn, finished: boolean, plan: ChatEntry | undefined): ChatEntry[] {
   const { chat, start, end } = turn;
@@ -215,12 +253,44 @@ function foldTurn(turn: Turn, finished: boolean, plan: ChatEntry | undefined): C
   const first = work[0];
   if (!first || work.every((entry) => entry.kind === "compaction"))
     return [...work, ...board, ...answer, ...changes];
+  // Background work outlives the turn; the fold line says how much still runs, so it is not lost behind it.
+  const running = work.reduce(
+    (count, entry) =>
+      count +
+      (entry.kind === "subagent"
+        ? Number(entry.agent.background === true && entry.agent.status === "running")
+        : entry.kind === "tools"
+          ? entry.tools.filter((tool) => tool.background && tool.status === "running").length
+          : 0),
+    0,
+  );
+  const label = workedFor(start, end);
   return [
-    { kind: "work", id: `work-${first.id}`, label: workedFor(start, end), entries: work },
+    {
+      kind: "work",
+      id: `work-${first.id}`,
+      label: running > 0 ? `${label} · ${running} running in the background` : label,
+      entries: work,
+    },
+    ...editsAfterFold(work),
     ...board,
     ...answer,
     ...changes,
   ];
+}
+
+/**
+ * The agent's own edits in a finished turn, in their order, each on its own row after the fold line (decision 0119
+ * §4): the row shows its first changed lines. A subagent's edits stay in its group.
+ */
+function editsAfterFold(work: readonly ChatEntry[]): ChatEntry[] {
+  return work.flatMap((entry) =>
+    entry.kind === "tools"
+      ? entry.tools
+          .filter((tool) => tool.kind === "edit")
+          .map((tool) => ({ kind: "tools" as const, id: `edit-${tool.id}`, tools: [tool] }))
+      : [],
+  );
 }
 
 /** "Worked for 4m 12s", from the user's message to the turn's last record; "Worked" when either time is missing. */
@@ -253,7 +323,7 @@ function messageEntry(
         kind: "notice",
         id: entry.id,
         text: entry.text,
-        ...(agent && subagentNotice(entry, agent)),
+        ...(agent ? subagentNotice(entry, agent) : entry.result && { preview: entry.result }),
         tone: entry.tone,
         time: clockTime(entry.at),
       };

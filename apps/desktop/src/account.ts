@@ -428,7 +428,7 @@ export class DesktopAccount {
   }
 
   /**
-   * Proxy an account-authenticated request (Cloud/Snapshot/Webhook/Space routes and Personal access token management, see account-proxy.ts) from the renderer
+   * Proxy an account-authenticated request (Cloud/Snapshot/Webhook/Workspace routes and Personal access token management, see account-proxy.ts) from the renderer
    * without ever exposing the Account bearer token outside the main process (ADR-0014).
    */
   async cloudRequest(input: {

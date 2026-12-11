@@ -2,12 +2,12 @@ import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent } from "react";
 
+import type { PanePosition } from "./workbench-position.ts";
 import {
   useOptionalWorkbenchStores,
   useWorkbenchStores,
   type WorkbenchStores,
 } from "./workbench-stores.tsx";
-import type { PanePosition } from "./workspace-position.ts";
 
 export interface PaneFocusRequest extends PanePosition {
   environmentId: string;

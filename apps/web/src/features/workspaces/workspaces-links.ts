@@ -1,0 +1,70 @@
+// The shared Workspaces view (ADR-0033, decision 0069) opens over the workbench main area through the `workspaces` search param,
+// so the sidebar and the open computer stay mounted. `?workspaces=open` shows the first Workspace; `?workspaces=<id>` a given one.
+// Kept apart from `space`, which names the local Space in the workbench. `workspaceSettings` opens the Workspace
+// settings dialog (decision 0074) for the shown Workspace on its General or Members page.
+
+/** `workspaces` value that opens the view without naming a Workspace. */
+export const WORKSPACES_OPEN = "open";
+
+/** Workspace settings pages that can be opened; Statuses and Labels arrive with later tickets. */
+export const WORKSPACE_SETTINGS_PAGES = ["general", "members"] as const;
+export type WorkspaceSettingsPage = (typeof WORKSPACE_SETTINGS_PAGES)[number];
+
+function withoutWorkspaceSettings(previous: Record<string, unknown>): Record<string, unknown> {
+  const {
+    workspaceSettings: _workspaceSettings,
+    task: _task,
+    page: _page,
+    design: _design,
+    ...rest
+  } = previous;
+  return rest;
+}
+
+/** Opens the Workspaces view on the current page, optionally on one Workspace; switching Workspaces closes Workspace settings. */
+export function workspacesLink(workspaceId: string = WORKSPACES_OPEN) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceSettings(previous),
+      workspaces: workspaceId,
+    }),
+  } as const;
+}
+
+/** Opens Workspace settings on `page` for the Workspace the view shows. */
+export function workspaceSettingsLink(page: WorkspaceSettingsPage = "general") {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({ ...previous, workspaceSettings: page }),
+  } as const;
+}
+
+/** Closes Workspace settings and stays on the Workspaces view. */
+export function closeWorkspaceSettingsLink() {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => withoutWorkspaceSettings(previous),
+  } as const;
+}
+
+/** Leaves the Workspaces view and returns to the workbench underneath. */
+export function closeWorkspacesLink() {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => {
+      const { workspaces: _workspaces, ...rest } = withoutWorkspaceSettings(previous);
+      return rest;
+    },
+  } as const;
+}
+
+/** Workspace id the view should show: the requested one when listed, otherwise the first (oldest) Workspace for `open`. */
+export function shownWorkspaceId(
+  requested: string,
+  workspaces: readonly { readonly id: string }[],
+): string | undefined {
+  const matched = workspaces.find(({ id }) => id === requested)?.id;
+  if (matched) return matched;
+  return requested === WORKSPACES_OPEN ? workspaces[0]?.id : undefined;
+}

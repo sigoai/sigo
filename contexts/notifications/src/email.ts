@@ -2,12 +2,12 @@ import { z } from "zod";
 
 export {
   renderBaseEmail,
-  renderSpaceInvitationEmail,
+  renderWorkspaceInvitationEmail,
   type BaseEmailAction,
   type BaseEmailContent,
   type RenderedEmail,
-  type RenderedSpaceInvitationEmail,
-  type SpaceInvitationEmailContent,
+  type RenderedWorkspaceInvitationEmail,
+  type WorkspaceInvitationEmailContent,
 } from "./email/layout.ts";
 
 /**

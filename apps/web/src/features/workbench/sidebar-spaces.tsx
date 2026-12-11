@@ -12,7 +12,7 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
-  SpaceTile,
+  InitialTile,
   StatusDot,
   toast,
 } from "../../ui/index.ts";
@@ -81,7 +81,7 @@ export function ComputerSpaces({
   const { environmentId, directory, status } = computer;
   const cores = directory?.cores ?? [];
   const client = useComputerClient(environmentId);
-  const openWorkspace = useOpenScene();
+  const openWorkbench = useOpenScene();
   const layouts = useQueries({
     queries: cores.map((core) =>
       layoutQuery(client, core.coreId, coreLayoutReadable(status, core)),
@@ -417,8 +417,8 @@ export function ComputerSpaces({
             })
           }
           onOpen={() =>
-            openWorkspace({
-              kind: "workspace",
+            openWorkbench({
+              kind: "workbench",
               environmentId,
               coreId: space.coreId,
               spaceId: space.spaceId,
@@ -504,7 +504,7 @@ function SpaceRow({
         {space.nested ? (
           <GitBranch aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
         ) : (
-          <SpaceTile name={space.name} />
+          <InitialTile name={space.name} />
         )}
         <input
           aria-label="Space name"
@@ -560,25 +560,28 @@ function SpaceRow({
           {space.nested ? (
             <GitBranch aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
           ) : (
-            <SpaceTile
+            <InitialTile
               name={space.name}
               className={offline ? "bg-fill-regular text-fg-subtle" : undefined}
             />
           )}
-          <span className="flex min-w-0 flex-1 items-baseline gap-2">
-            <span className={space.nested ? "truncate" : "flex-none truncate"}>{nestedLabel}</span>
+          {/* The name keeps its width until it alone fills the row; machine, core and branch truncate first. */}
+          <span className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden">
+            <span className={space.nested ? "truncate" : "max-w-full flex-none truncate"}>
+              {nestedLabel}
+            </span>
             {space.nested && <span className="sr-only">Linked worktree</span>}
             {space.machine && (
               <span
                 data-slot="space-machine"
                 title={`hc machine ${space.machine.name}`}
-                className="flex-none text-caption text-fg-subtle"
+                className="min-w-0 truncate text-caption text-fg-subtle"
               >
                 {space.machine.name}
               </span>
             )}
             {space.core && (
-              <span data-slot="space-core" className="flex-none text-caption text-fg-subtle">
+              <span data-slot="space-core" className="min-w-0 truncate text-caption text-fg-subtle">
                 {space.core}
               </span>
             )}

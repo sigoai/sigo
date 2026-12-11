@@ -214,7 +214,7 @@ test("stops cross-client ping-pong when another client reverts order on newer ve
   await new Promise((done) => setTimeout(done, 200));
   expect(posts).toHaveLength(1);
 
-  // Once a new Project or checkout move genuinely changes the target grouped order, Sigo writes the new order once.
+  // Once a new Space or checkout move genuinely changes the target grouped order, Sigo writes the new order once.
   rerender({
     version: 6,
     current: ["sp-a", "sp-b", "sp-c"],

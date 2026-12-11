@@ -277,7 +277,7 @@ test.use({
   channel: "chromium",
 });
 
-test("Electron Peek observes, sends controlled Escape, and pins to the workspace @desktop", async () => {
+test("Electron Peek observes, sends controlled Escape, and pins to the workbench @desktop", async () => {
   test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires a graphical Electron session");
   await peekFixture(
     undefined,

@@ -1,4 +1,4 @@
-import type { ConversationEntry } from "../contract.ts";
+import type { ConversationAsk, ConversationEntry } from "../contract.ts";
 import { toolRow } from "./chat-tools.ts";
 import type { ChatTool } from "./chat-view-types.ts";
 
@@ -45,4 +45,34 @@ export function chatPermission(
     options: asked.options,
     tool: { ...row, ...(body && { block: body, defaultExpanded: true }) },
   };
+}
+
+/**
+ * The question Claude Code's question tool waits on (decision 0119 §6): its newest call that has no result yet.
+ * Undefined once it is answered, or when the conversation has not caught up with it.
+ */
+export function chatQuestion(entries: readonly ConversationEntry[]): ConversationAsk | undefined {
+  const asked = entries.findLast((entry) => entry.kind === "tool_call" && entry.ask !== undefined);
+  if (asked?.kind !== "tool_call" || !asked.ask) return undefined;
+  const answered = entries.some(
+    (entry) => entry.kind === "tool_result" && entry.toolUseId === asked.toolUseId,
+  );
+  return answered ? undefined : asked.ask;
+}
+
+/** A question's options as the request card's rows, keyed `1`-`n`, then `Other reply…`, which opens the terminal. */
+export function chatQuestionOptions(ask: ConversationAsk): {
+  key: string;
+  text: string;
+  description?: string | undefined;
+  opensTerminal?: boolean | undefined;
+}[] {
+  return [
+    ...ask.options.map((option, index) => ({
+      key: String(index + 1),
+      text: option.label,
+      description: option.description,
+    })),
+    { key: String(ask.options.length + 1), text: "Other reply…", opensTerminal: true },
+  ];
 }

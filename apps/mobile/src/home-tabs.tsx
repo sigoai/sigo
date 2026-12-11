@@ -1,18 +1,18 @@
 import { getProofDiff, openLivePreview, wakeLivePreview } from "@sigo/bots/client";
 import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
-import type { AccountNotification, Space, SpaceInboxItem } from "@sigo/spaces/contract";
+import { viewedTurnKey, type TerminalReference } from "@sigo/terminals/contract";
+import type { AccountNotification, Workspace, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import {
   useAcceptInvitation,
-  useAcceptSpaceTransfer,
+  useAcceptWorkspaceTransfer,
   useApproveAccessRequest,
   useDeclineAccessRequest,
   useDeclineInvitation,
-  useDeclineSpaceTransfer,
+  useDeclineWorkspaceTransfer,
   useMarkNotificationRead,
-  useSpaceInbox,
-  useSpaces,
-} from "@sigo/spaces/headless";
-import { viewedTurnKey, type TerminalReference } from "@sigo/terminals/contract";
+  useWorkspaceInbox,
+  useWorkspaces,
+} from "@sigo/workspaces/headless";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -36,8 +36,8 @@ import {
   type InboxVerification,
   type InlineQuickReply,
 } from "./inbox/inbox-screen.tsx";
-import type { SpaceInboxHandlers } from "./inbox/inbox-space-rows.tsx";
 import { accountInboxView, inboxEntryForReference } from "./inbox/inbox-view.ts";
+import type { WorkspaceInboxHandlers } from "./inbox/inbox-workspace-rows.tsx";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
 import { useLiveActivitySync } from "./live-activity.ts";
@@ -45,20 +45,20 @@ import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
-import type { MobileSpaceJoinTarget } from "./spaces/space-join-state.ts";
-import { mobileSpacesApi } from "./spaces/spaces-api.ts";
 import { SidebarSearchResults } from "./split/sidebar-search-results.tsx";
 import { searchSidebar } from "./split/sidebar-search.ts";
 import type { TerminalPlace } from "./terminal-link.ts";
 import { HomeTabBar, Icon, SearchField, type TabBarItem } from "./ui/index.ts";
+import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-state.ts";
+import { mobileWorkspacesApi } from "./workspaces/workspaces-api.ts";
 
 // Signed-in home screen: phone screens use native bottom tabs `Inbox / Bots / Spaces` (launching on Inbox, Decision 0053).
 // Wide windows (iPad split view, IPadSplit) mirror desktop: search at top, collapsible Bots section, Inbox, and docked Spaces at bottom.
 
 export type HomeTab = "inbox" | "bots" | "spaces";
 
-const EMPTY_SPACE_ITEMS: readonly SpaceInboxItem[] = [];
-const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
+const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
+const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 function tabItems(attention: number): TabBarItem<HomeTab>[] {
   return [
@@ -74,7 +74,7 @@ function tabItems(attention: number): TabBarItem<HomeTab>[] {
       label: "Bots",
       icon: { sf: "circle.hexagongrid.fill", md: "hub" },
     },
-    { key: "spaces", label: "Projects", icon: { sf: "square.stack.fill", md: "view_agenda" } },
+    { key: "spaces", label: "Spaces", icon: { sf: "square.stack.fill", md: "view_agenda" } },
   ];
 }
 
@@ -99,10 +99,10 @@ export function HomeTabs({
   onOpenAccount,
   onConfirmDevice,
   onExpired,
-  activeSpace,
-  onSpaceJoined,
-  onOpenSpaceJoin,
-  onActiveSpaceRemoved,
+  activeWorkspace,
+  onWorkspaceJoined,
+  onOpenWorkspaceJoin,
+  onActiveWorkspaceRemoved,
 }: {
   service: URL;
   /** Sidebar layout for wide windows (iPad split); otherwise bottom tabs on phones. */
@@ -137,11 +137,11 @@ export function HomeTabs({
   /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
   onConfirmDevice: () => void;
   onExpired: () => void;
-  /** Currently active Space in this mobile session; triggers removed state when access is revoked. */
-  activeSpace?: { readonly id: string; readonly name: string } | undefined;
-  onSpaceJoined?: ((space: Space) => void) | undefined;
-  onOpenSpaceJoin?: ((target: MobileSpaceJoinTarget) => void) | undefined;
-  onActiveSpaceRemoved?: ((spaceName: string) => void) | undefined;
+  /** Currently active Workspace in this mobile session; triggers removed state when access is revoked. */
+  activeWorkspace?: { readonly id: string; readonly name: string } | undefined;
+  onWorkspaceJoined?: ((workspace: Workspace) => void) | undefined;
+  onOpenWorkspaceJoin?: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
+  onActiveWorkspaceRemoved?: ((workspaceName: string) => void) | undefined;
 }) {
   const {
     computers,
@@ -153,40 +153,41 @@ export function HomeTabs({
   useAccountPushSync(service);
   const { feed, inboxes, retry } = useAccountInbox(service, computers?.environments, active);
   const accountBots = useAccountBots(service, computers?.environments, active);
-  const spacesApi = mobileSpacesApi(service);
-  const spaceInbox = useSpaceInbox(spacesApi, { enabled: active });
-  const spacesQuery = useSpaces(spacesApi);
-  const acceptInvitation = useAcceptInvitation(spacesApi);
-  const declineInvitation = useDeclineInvitation(spacesApi);
-  const approveAccessRequest = useApproveAccessRequest(spacesApi);
-  const declineAccessRequest = useDeclineAccessRequest(spacesApi);
-  const acceptTransfer = useAcceptSpaceTransfer(spacesApi);
-  const declineTransfer = useDeclineSpaceTransfer(spacesApi);
-  const markNotificationRead = useMarkNotificationRead(spacesApi);
-  const spaceItems = spaceInbox.data?.items ?? EMPTY_SPACE_ITEMS;
-  const spaceNotifications = spaceInbox.data?.notifications ?? EMPTY_SPACE_NOTIFICATIONS;
+  const workspacesApi = mobileWorkspacesApi(service);
+  const workspaceInbox = useWorkspaceInbox(workspacesApi, { enabled: active });
+  const workspacesQuery = useWorkspaces(workspacesApi);
+  const acceptInvitation = useAcceptInvitation(workspacesApi);
+  const declineInvitation = useDeclineInvitation(workspacesApi);
+  const approveAccessRequest = useApproveAccessRequest(workspacesApi);
+  const declineAccessRequest = useDeclineAccessRequest(workspacesApi);
+  const acceptTransfer = useAcceptWorkspaceTransfer(workspacesApi);
+  const declineTransfer = useDeclineWorkspaceTransfer(workspacesApi);
+  const markNotificationRead = useMarkNotificationRead(workspacesApi);
+  const workspaceItems = workspaceInbox.data?.items ?? EMPTY_WORKSPACE_ITEMS;
+  const workspaceNotifications =
+    workspaceInbox.data?.notifications ?? EMPTY_WORKSPACE_NOTIFICATIONS;
 
-  // Detect removal while a Space is active on iOS: switch immediately to IOSSpaceJoin `removed` state.
-  const reportSpaceRemoved = useEffectEvent((spaceName: string) => {
-    onActiveSpaceRemoved?.(spaceName);
+  // Detect removal while a Workspace is active on iOS: switch immediately to IOSWorkspaceJoin `removed` state.
+  const reportWorkspaceRemoved = useEffectEvent((workspaceName: string) => {
+    onActiveWorkspaceRemoved?.(workspaceName);
   });
   useEffect(() => {
-    if (!activeSpace) return;
-    const removedNotification = spaceNotifications.find(
-      (item) => item.kind === "removed_from_space" && item.space.id === activeSpace.id,
+    if (!activeWorkspace) return;
+    const removedNotification = workspaceNotifications.find(
+      (item) => item.kind === "removed_from_workspace" && item.workspace.id === activeWorkspace.id,
     );
     if (removedNotification) {
-      reportSpaceRemoved(removedNotification.space.name);
+      reportWorkspaceRemoved(removedNotification.workspace.name);
       return;
     }
     if (
-      spacesQuery.data &&
-      !spacesQuery.isFetching &&
-      !spacesQuery.data.some((space) => space.id === activeSpace.id)
+      workspacesQuery.data &&
+      !workspacesQuery.isFetching &&
+      !workspacesQuery.data.some((workspace) => workspace.id === activeWorkspace.id)
     ) {
-      reportSpaceRemoved(activeSpace.name);
+      reportWorkspaceRemoved(activeWorkspace.name);
     }
-  }, [activeSpace, spaceNotifications, spacesQuery.data, spacesQuery.isFetching]);
+  }, [activeWorkspace, workspaceNotifications, workspacesQuery.data, workspacesQuery.isFetching]);
 
   const {
     prefs: botPrefs,
@@ -203,7 +204,7 @@ export function HomeTabs({
       !mutedBotKeys.has(`${item.environmentId}:${item.botId}`),
   ).length;
   const attention =
-    accountInboxView(inboxes, { kind: "all" }).attention + botAttention + spaceItems.length;
+    accountInboxView(inboxes, { kind: "all" }).attention + botAttention + workspaceItems.length;
   /** Settings overlays all tabs while keeping them mounted so filters and expansion state are preserved on close. */
   const [settings, setSettings] = useState(false);
   const [newBotOpen, setNewBotOpen] = useState(false);
@@ -271,54 +272,54 @@ export function HomeTabs({
     };
   }
 
-  const spaceHandlers: SpaceInboxHandlers = {
+  const workspaceHandlers: WorkspaceInboxHandlers = {
     now,
     onOpenInvitation: (item) =>
-      onOpenSpaceJoin?.({
+      onOpenWorkspaceJoin?.({
         kind: "invitationId",
         invitationId: item.id,
-        spaceId: item.space.id,
-        spaceName: item.space.name,
+        workspaceId: item.workspace.id,
+        workspaceName: item.workspace.name,
         fallback: item,
       }),
     onAcceptInvitation: async (item) => {
       const result = await acceptInvitation.mutateAsync({ invitationId: item.id });
-      onSpaceJoined?.(result.space);
+      onWorkspaceJoined?.(result.workspace);
     },
     onDeclineInvitation: async (item) => {
       await declineInvitation.mutateAsync({ invitationId: item.id });
     },
     onApproveAccessRequest: async (item, role) => {
       await approveAccessRequest.mutateAsync({
-        id: item.space.id,
+        id: item.workspace.id,
         requestId: item.id,
         role,
       });
     },
     onDeclineAccessRequest: async (item) => {
       await declineAccessRequest.mutateAsync({
-        id: item.space.id,
+        id: item.workspace.id,
         requestId: item.id,
       });
     },
     onAcceptTransfer: async (item) => {
       const result = await acceptTransfer.mutateAsync({
-        id: item.space.id,
+        id: item.workspace.id,
         transferId: item.id,
       });
-      onSpaceJoined?.(result.space);
+      onWorkspaceJoined?.(result.workspace);
     },
     onDeclineTransfer: async (item) => {
       await declineTransfer.mutateAsync({
-        id: item.space.id,
+        id: item.workspace.id,
         transferId: item.id,
       });
     },
     onMarkNotificationRead: (notification) => {
       markNotificationRead.mutate({ notificationId: notification.id });
     },
-    onOpenRemoved: (spaceName) => {
-      onOpenSpaceJoin?.({ kind: "removed", spaceName });
+    onOpenRemoved: (workspaceName) => {
+      onOpenWorkspaceJoin?.({ kind: "removed", workspaceName });
     },
   };
 
@@ -339,7 +340,7 @@ export function HomeTabs({
         refreshComputers();
         retry(id);
         accountBots.refresh();
-        void spaceInbox.refetch();
+        void workspaceInbox.refetch();
       }}
       initialVerification={verification}
       selected={selected}
@@ -355,9 +356,9 @@ export function HomeTabs({
       onAnswerBotQuestion={answerBotTaskCard}
       onToggleMuteBot={toggleBotMute}
       onOpenQueue={() => setQueueOpen(true)}
-      spaceItems={spaceItems}
-      spaceNotifications={spaceNotifications}
-      spaceHandlers={spaceHandlers}
+      workspaceItems={workspaceItems}
+      workspaceNotifications={workspaceNotifications}
+      workspaceHandlers={workspaceHandlers}
     />
   );
 
@@ -413,7 +414,7 @@ export function HomeTabs({
         ) : (
           <View style={styles.search}>
             <SearchField
-              placeholder="Jump to terminal or Project"
+              placeholder="Jump to terminal or Space"
               value={query}
               onChangeText={setQuery}
               testID="sidebar-search"
@@ -450,13 +451,13 @@ export function HomeTabs({
               <View testID="sidebar-spaces" style={styles.docked}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Projects"
+                  accessibilityLabel="Spaces"
                   accessibilityState={{ expanded: spacesOpen }}
                   testID="sidebar-spaces-toggle"
                   onPress={() => onSpacesOpen(!spacesOpen)}
                   style={[styles.spacesHeader, { borderTopColor: colors.line }]}
                 >
-                  <Text className="flex-1 text-title-lg font-semibold text-fg">Projects</Text>
+                  <Text className="flex-1 text-title-lg font-semibold text-fg">Spaces</Text>
                   <Icon
                     accessible={false}
                     name={spacesOpen ? "chevron-down" : "chevron-up"}

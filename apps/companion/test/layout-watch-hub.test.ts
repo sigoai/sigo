@@ -1,5 +1,5 @@
 import type { CoreSession, DocInvalidatedEvent } from "@sigo/environment/server";
-import type { LayoutDocument } from "@sigo/layout/contract";
+import type { LayoutSnapshot } from "@sigo/layout/contract";
 import { expect, test } from "vitest";
 
 import { LayoutWatchHub, type SharedDocInvalidationSource } from "../src/layout-watch.ts";
@@ -22,7 +22,7 @@ function fakeSharedSource() {
     },
   };
   const documents = {
-    read: async () => ({ version, value: { spaces: [] } as LayoutDocument }),
+    read: async () => ({ version, value: { spaces: [] } as LayoutSnapshot }),
     write: async () => ({ kind: "conflict" as const }),
   };
   const core = {

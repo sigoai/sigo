@@ -10,7 +10,7 @@ New Task asked for a title, a goal, and a list of acceptance criteria. The goal 
 
 - A Task has **Title** and **Description** (markdown). There is no separate goal field and no acceptance criteria field.
 - Acceptance criteria are a `- [ ]` task list inside the description. The convention is a short "Done when:" list, but nothing enforces it.
-- **New Task** shows Title, Description, then the property chips. The Board picker and `Import GitHub Issue` stay.
+- **New Task** shows Title, Description, then the property chips. The Workspace picker and `Import GitHub Issue` stay.
 - **Delivery card**: its "Acceptance criteria" block is built from the description's checklist. When the description has none, the Bot proposes criteria from the title and description and marks them "Proposed by Ada" until a reviewer confirms or edits them. The Bot ticks an item in the description when it verifies it; the card keeps the evidence.
 - **Task detail** shows the description with no heading, checklist included. The More actions menu has `Show description history`.
 

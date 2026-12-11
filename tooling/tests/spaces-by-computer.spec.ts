@@ -53,11 +53,11 @@ function space(id: string, name: string) {
   };
 }
 
-type LayoutDocument = { spaces: { id: string; name: string; tabs: unknown[] }[] };
+type LayoutSnapshot = { spaces: { id: string; name: string; tabs: unknown[] }[] };
 
 async function readLayout(socketPath: string) {
   const reply = await layoutRpc(socketPath, "doc.get");
-  return reply.result as { version: number; value: LayoutDocument };
+  return reply.result as { version: number; value: LayoutSnapshot };
 }
 
 async function writeLayout(socketPath: string, version: number, spaces: object[]) {

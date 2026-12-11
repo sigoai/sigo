@@ -24,7 +24,7 @@ import {
   SegmentedToggleGroupItem,
   Separator,
   Skeleton,
-  SpaceTile,
+  InitialTile,
   Spinner,
   StatusDot,
   StatusLabel,
@@ -288,18 +288,18 @@ function StatusBadgeGallery() {
   );
 }
 
-function SpaceTileGallery() {
+function InitialTileGallery() {
   return (
     <>
       <GalleryState title="Four tones">
         {([1, 2, 3, 4] as const).map((tone) => (
-          <SpaceTile key={tone} name={`Space ${tone}`} tone={tone} />
+          <InitialTile key={tone} name={`Space ${tone}`} tone={tone} />
         ))}
       </GalleryState>
       <GalleryState title="Tone by name">
         {GALLERY_SPACES.map((name) => (
           <span key={name} className="flex items-center gap-1.5">
-            <SpaceTile name={name} />
+            <InitialTile name={name} />
             {name}
           </span>
         ))}
@@ -436,7 +436,7 @@ export const actionEntries = {
   },
   separator: { covers: [Separator], render: SeparatorGallery },
   skeleton: { covers: [Skeleton], render: SkeletonGallery },
-  "space-tile": { covers: [SpaceTile], render: SpaceTileGallery },
+  "initial-tile": { covers: [InitialTile], render: InitialTileGallery },
   spinner: { covers: [Spinner], render: SpinnerGallery },
   "status-badge": { covers: [StatusDot, StatusLabel], render: StatusBadgeGallery },
   toggle: { covers: [Toggle], render: ToggleGallery },

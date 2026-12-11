@@ -18,14 +18,14 @@ On 2026-12-04 the light `surface-ground` was darkened to `#E8E8EB`, so white pan
 ## Decision
 
 - **Pane focus**: every pane card uses `elevation-rest` (hairline ring, no drop shadow). Focus is shown by surface only: `surface-card` when focused, `surface-card-dim` otherwise. The amber `status-attention-ring` for Needs you is unchanged ([0024](./0024-pane-needs-attention-ring.md)).
-- **Segment thumbs**: the selected item of any segmented control or capsule tab track uses `fill-segment-on` with no `box-shadow`. This covers the desktop tab bar, the pane `Terminal | Chat` switch, settings segments, dialog tab switches, and the web `SegmentedToggleGroup` / workspace tabs. `fill-segment-on` is white in light mode and a raised gray (`#2A2A32`) in dark mode, so the thumb stays visible on the track without a ring.
+- **Segment thumbs**: the selected item of any segmented control or capsule tab track uses `fill-segment-on` with no `box-shadow`. This covers the desktop tab bar, the pane `Terminal | Chat` switch, settings segments, dialog tab switches, and the web `SegmentedToggleGroup` / workbench tabs. `fill-segment-on` is white in light mode and a raised gray (`#2A2A32`) in dark mode, so the thumb stays visible on the track without a ring.
 - **`elevation-lift`** stays for true floating surfaces only: work notices, toasts, popovers and similar layers. It is never used for pane cards or segment thumbs.
 - **Not covered**: switch knobs (the iOS toggle knob keeps its system shadow) and buttons on a surface keep their own rules.
 
 ## Rationale
 
 - herdr and the native iOS / macOS segmented controls separate the selected thumb from the track by fill contrast; the thumb does not float.
-- One elevation language: only things that actually sit above the workspace cast shadows.
+- One elevation language: only things that actually sit above the workbench cast shadows.
 - `surface-float` (= `surface-popover`) in dark mode is nearly the same as the track, which is why the thumb needed a ring. `fill-segment-on` is the dedicated thumb token and needs none.
 
 ## Superseded old decisions
@@ -35,4 +35,4 @@ On 2026-12-04 the light `surface-ground` was darkened to `#E8E8EB`, so white pan
 
 ## Corresponding check rules
 
-- Relies on design review and the component tests for `PaneCard`, `SegmentedToggleGroup` and workspace tabs.
+- Relies on design review and the component tests for `PaneCard`, `SegmentedToggleGroup` and workbench tabs.

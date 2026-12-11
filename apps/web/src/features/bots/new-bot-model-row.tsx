@@ -6,7 +6,7 @@ import { cn } from "../../ui/index.ts";
 import { useDiscoveryRefreshOnMount } from "./use-discovery-refresh.ts";
 
 /**
- * `Bot model` line of the New Bot dialog (DeskBotNew `model=autoPicked / noModel`, decision 0119):
+ * `Bot model` line of the New Bot dialog (DeskBotNew `model=autoPicked / noModel`, decision 0122):
  * the coding plan Companion picks for the new Bot, with `Change` to choose another one. Showing it
  * refreshes discovery, so the pick reflects agents installed or signed in since.
  */

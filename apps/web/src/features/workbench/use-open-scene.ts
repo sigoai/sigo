@@ -14,8 +14,8 @@ import {
 } from "./window-scene.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { workbenchLink } from "./workbench-links.ts";
+import { workbenchPosition } from "./workbench-position.ts";
 import { useWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
-import { workspacePosition } from "./workspace-position.ts";
 
 /** Let the browser handle modified clicks and middle-clicks to preserve copy and new-window behavior. */
 export function opensHere(event: MouseEvent) {
@@ -38,7 +38,7 @@ export function useSceneNavigation() {
       target.kind === "empty" && retainEmptyCore
         ? workbenchLink(target.environmentId, { core: target.coreId })
         : sceneLink(target);
-    const tabId = target.kind === "workspace" ? target.tabId : undefined;
+    const tabId = target.kind === "workbench" ? target.tabId : undefined;
     if (
       router.buildLocation(link).href !== location.href ||
       (tabId && tabId !== location.state.tabId)
@@ -55,9 +55,9 @@ export function keepDisplayedScene(
 ) {
   const { phase, request } = scene.snapshot();
   const displayed = scene.displayed();
-  const current = workspacePosition(stores);
+  const current = workbenchPosition(stores);
   const alreadyShown =
-    target.kind === "workspace"
+    target.kind === "workbench"
       ? current?.environmentId === target.environmentId &&
         current.coreId === target.coreId &&
         current.spaceId === target.spaceId &&

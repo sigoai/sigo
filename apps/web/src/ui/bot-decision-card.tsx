@@ -55,7 +55,7 @@ export interface BotDecisionCardProps {
   readonly onOpenMedia?: ((mediaId: string) => void) | undefined;
   /** Optional rich interactive body for `setting` cards (Connect services, Automations, Repo binding). */
   readonly settingContent?: ReactNode | undefined;
-  /** Bot name used in turn `Error` card copy (decision 0119). */
+  /** Bot name used in turn `Error` card copy (decision 0122). */
   readonly botName?: string | undefined;
   /** Open Bot settings at the Bot model section (`Open model settings` on a model `Error` card). */
   readonly onOpenModelSettings?: (() => void) | undefined;
@@ -444,7 +444,7 @@ export function BotDecisionCard({
         </>
       )}
 
-      {/* Turn Error body: model failure or interrupted turn (decision 0119) */}
+      {/* Turn Error body: model failure or interrupted turn (decision 0122) */}
       {turnError && (
         <TurnErrorBody payload={turnError} botName={botName ?? "The Bot"} stale={isStale} />
       )}

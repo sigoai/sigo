@@ -217,7 +217,7 @@ export const modelSlotConfigSchema: z.ZodType<ModelSlotConfig> = z.object({
 });
 
 /**
- * Model readiness (ADR-0057, design decision 0119): whether a Bot model can answer on the Bot's
+ * Model readiness (ADR-0057, design decision 0122): whether a Bot model can answer on the Bot's
  * environment right now. `credential_rejected` is the credential-invalid state of an API key or
  * custom endpoint (UI label `Key rejected`).
  */
@@ -444,7 +444,7 @@ export const detectCliAgentsResponseSchema: z.ZodType<DetectCliAgentsResponse> =
   recommendedCodingCli: codingCliChoiceSchema,
 });
 
-/** Open a terminal on the environment running a coding plan's own login command (ADR-0057, decision 0119). */
+/** Open a terminal on the environment running a coding plan's own login command (ADR-0057, decision 0122). */
 export interface StartCodingPlanSignInRequest {
   readonly codingPlan: CliSubscriptionKind;
 }
@@ -650,7 +650,7 @@ export function codingPlanTarget(codingPlan: CliSubscriptionKind): ModelSlotTarg
 }
 
 /**
- * The coding plan a new Bot gets (ADR-0057, decision 0119): the first `Ready` one in the order
+ * The coding plan a new Bot gets (ADR-0057, decision 0122): the first `Ready` one in the order
  * Claude Code, Codex, Antigravity, or `undefined` when none is ready (the Bot has `No model`).
  */
 export function autoPickedCodingPlan(

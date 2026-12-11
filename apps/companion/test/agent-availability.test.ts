@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { CoreSessions } from "@sigo/environment/server";
-import { AGENT_AVAILABILITY_PATH, type LayoutDocument } from "@sigo/layout/contract";
+import { AGENT_AVAILABILITY_PATH, type LayoutSnapshot } from "@sigo/layout/contract";
 import type { HostRuntime } from "@sigo/model-access/server";
 import { TerminalControl } from "@sigo/terminals/server";
 import { afterEach, expect, test } from "vitest";
@@ -22,7 +22,7 @@ interface Run {
   readonly labels: Record<string, string>;
 }
 
-const SPACE: LayoutDocument = {
+const SPACE: LayoutSnapshot = {
   spaces: [
     {
       id: "sp-a",

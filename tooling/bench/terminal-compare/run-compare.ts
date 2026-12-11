@@ -319,7 +319,7 @@ async function runK2pWithCpu(options: {
 
 async function paneRoi(page: Page, paneIndex: number): Promise<string> {
   const box = await page
-    .locator(".workspace-tree:not([hidden]) [data-slot=pane-card]")
+    .locator(".workbench-tree:not([hidden]) [data-slot=pane-card]")
     .nth(paneIndex)
     .locator(".terminal-viewport")
     .boundingBox();
@@ -618,7 +618,7 @@ async function main(): Promise<void> {
 
       await page.locator('[data-space-id="bench-single"]').click();
       await page.waitForSelector(
-        ".workspace-tree:not([hidden]) [data-slot=pane-card] .terminal-viewport",
+        ".workbench-tree:not([hidden]) [data-slot=pane-card] .terminal-viewport",
         {
           timeout: 15_000,
         },
@@ -629,7 +629,7 @@ async function main(): Promise<void> {
       if (doK2p) {
         await moveSigo(pos120);
         await page
-          .locator(".workspace-tree:not([hidden]) [data-slot=pane-card] .terminal-viewport")
+          .locator(".workbench-tree:not([hidden]) [data-slot=pane-card] .terminal-viewport")
           .first()
           .click();
         await page.waitForTimeout(300);
@@ -645,7 +645,7 @@ async function main(): Promise<void> {
 
         await moveSigo(pos60);
         await page
-          .locator(".workspace-tree:not([hidden]) [data-slot=pane-card] .terminal-viewport")
+          .locator(".workbench-tree:not([hidden]) [data-slot=pane-card] .terminal-viewport")
           .first()
           .click();
         await page.waitForTimeout(300);
@@ -663,7 +663,7 @@ async function main(): Promise<void> {
       if (doThroughput) {
         await moveSigo(pos120);
         await page
-          .locator(".workspace-tree:not([hidden]) [data-slot=pane-card] .terminal-viewport")
+          .locator(".workbench-tree:not([hidden]) [data-slot=pane-card] .terminal-viewport")
           .first()
           .click();
         await page.waitForTimeout(300);
@@ -719,7 +719,7 @@ async function main(): Promise<void> {
       if (doMultipane) {
         await page.locator('[data-space-id="bench-five"]').click();
         await page
-          .locator(".workspace-tree:not([hidden]) [data-slot=pane-card]")
+          .locator(".workbench-tree:not([hidden]) [data-slot=pane-card]")
           .nth(4)
           .locator(".terminal-viewport")
           .waitFor({ state: "visible", timeout: 15_000 });
@@ -732,7 +732,7 @@ async function main(): Promise<void> {
         await page.waitForTimeout(1200);
 
         const fifth = page
-          .locator(".workspace-tree:not([hidden]) [data-slot=pane-card]")
+          .locator(".workbench-tree:not([hidden]) [data-slot=pane-card]")
           .nth(4)
           .locator(".terminal-viewport");
         await fifth.click();

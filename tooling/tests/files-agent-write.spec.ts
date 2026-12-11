@@ -414,7 +414,7 @@ test.describe("Agent write signal & just-written lines (real isolated core, SIGO
       "import { PaneFrame } from '../../ui/pane-frame';",
       "import { resolvePaneDrop } from './pane-drop';",
       "",
-      "export function WorkspaceLayout({ layout, focusId }: WorkspaceLayoutProps) {",
+      "export function WorkbenchLayout({ layout, focusId }: WorkbenchLayoutProps) {",
       "  const [dragging, setDragging] = useState(null);",
       "  return (",
       '    <div className="workspace-grid">',
@@ -449,7 +449,7 @@ test.describe("Agent write signal & just-written lines (real isolated core, SIGO
 
       const peek = page.locator('[data-slot="file-peek"]');
       await expect(peek).toBeVisible({ timeout: 10_000 });
-      await expect(peek.locator('[data-slot="file-peek-code"]')).toContainText("WorkspaceLayout");
+      await expect(peek.locator('[data-slot="file-peek-code"]')).toContainText("WorkbenchLayout");
       await expect(row.getByRole("img", { name: "An agent is writing this file" })).toHaveCount(0);
       await expect(peek.locator('[data-slot="file-peek-strip"]')).toHaveCount(0);
 
@@ -465,7 +465,7 @@ test.describe("Agent write signal & just-written lines (real isolated core, SIGO
         "import { PaneFrame } from '../../ui/pane-frame';",
         "import { resolvePaneDrop } from './pane-drop';",
         "",
-        "export function WorkspaceLayout({ layout, focusId }: WorkspaceLayoutProps) {",
+        "export function WorkbenchLayout({ layout, focusId }: WorkbenchLayoutProps) {",
         "  const [dragging, setDragging] = useState(null);",
         "  return (",
         '    <div className="workspace-grid" data-live="true">',

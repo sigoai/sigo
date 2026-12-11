@@ -71,9 +71,9 @@ it("resolves incoming terminal, Inbox, and pairing deep links", () => {
   });
 });
 
-it("resolves universal and custom-scheme Space join links", () => {
+it("resolves universal and custom-scheme Workspace join links", () => {
   expect(resolveMobileLaunch("https://sigo.sh/join/inv_token_1", false, service)).toEqual({
-    destination: { kind: "space_join", token: "inv_token_1", source: "invitation" },
+    destination: { kind: "workspace_join", token: "inv_token_1", source: "invitation" },
     fromLink: true,
   });
   expect(
@@ -84,7 +84,7 @@ it("resolves universal and custom-scheme Space join links", () => {
     ),
   ).toEqual({
     destination: {
-      kind: "space_join",
+      kind: "workspace_join",
       token: "lnk_reusable_9",
       source: "link",
       service,

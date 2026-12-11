@@ -23,7 +23,7 @@ export function defaultSpaceSelection(
  * - none requested, or directory/layout not loaded yet: return as-is (neither sidebar nor main area has Spaces to choose from yet);
  * - core missing from directory, or Space missing from that core's layout: `invalid`, treat as unselected (main area and sidebar fall back together to the first Space),
  *   and caller replaces the invalid search param.
- * Sidebar active highlight and main area Workspace use the exact same result so one never falls back while the other honors the URL.
+ * Sidebar active highlight and main area Workbench use the exact same result so one never falls back while the other honors the URL.
  */
 export function resolveSpaceSelection(
   requested: SpaceSelection | undefined,

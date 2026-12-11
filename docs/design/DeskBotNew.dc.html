@@ -68,7 +68,7 @@ body{margin:0}
             </div>
           </div>
 
-          <!-- Bot model (ADR-0057, decision 0119): picked automatically as the best Ready coding plan on the chosen computer (Claude Code, then Codex, then Antigravity); one line with Change. With none ready, Create still works and the Bot opens on the No model fix card -->
+          <!-- Bot model (ADR-0057, decision 0122): picked automatically as the best Ready coding plan on the chosen computer (Claude Code, then Codex, then Antigravity); one line with Change. With none ready, Create still works and the Bot opens on the No model fix card -->
           <div style="display: flex; flex-direction: column; gap: 6px">
             <span style="font-size: 12px; color: var(--fg-muted)">Bot model</span>
             <div style="min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: var(--radius-card); background: var(--fill-regular)">
@@ -125,7 +125,7 @@ body{margin:0}
         </div>
       </div>
       <div style="width: 100%; max-width: 680px; margin: 0 auto; box-sizing: border-box; padding: 14px 32px 20px; display: flex; flex-direction: column; gap: 10px">
-        <!-- Same No model fix card as DeskBotChat (decision 0119) -->
+        <!-- Same No model fix card as DeskBotChat (decision 0122) -->
         <sc-if value="{{noModel}}" hint-placeholder-val="{{ false }}">
           <section role="status" aria-label="Nova has no model yet" style="display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
             <div style="display: flex; align-items: flex-start; gap: 12px">

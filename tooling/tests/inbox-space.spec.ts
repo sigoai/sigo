@@ -114,6 +114,9 @@ test("本机页面：Inbox 行副标题跟随共享布局，停放的 Agent 从�
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(local.href);
     const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    // The local unit is called a Space in the sidebar (ADR-0056).
+    await expect(sidebar.getByRole("button", { name: "Spaces", exact: true })).toBeVisible();
+    await expect(sidebar.getByText(/\bProjects\b/)).toHaveCount(0);
     // No terminal has reported agent state yet: Inbox shows empty-state copy.
     await expect(
       sidebar.getByText("No terminals on this computer have reported agent status yet."),

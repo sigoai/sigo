@@ -28,7 +28,7 @@ interface SummaryCardReplyKey {
 }
 
 export interface SummaryCardProps {
-  /** Leading square tile (SpaceTile). */
+  /** Leading square tile (InitialTile). */
   leading: ReactNode;
   /** Title element (typically UnreadTitle), filling remaining width in the title row. */
   title: ReactNode;

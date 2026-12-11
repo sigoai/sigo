@@ -3,7 +3,7 @@
 # Desktop · Worktree dialogs (DeskWorktrees)
 
 - Source: [DeskWorktrees.dc.html](../DeskWorktrees.dc.html)
-- Source hash: `sha256:8a2b6d0fde5fadba`
+- Source hash: `sha256:7d855ab1f41de901`
 - Page title: Sigo - Worktree dialogs
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -66,12 +66,12 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “sigo”
         - “Current”
         - “Main checkout”
-        - “Project open”
+        - “Space open”
         - code “/Users/dev/Code/sigo”
       - div role=“option” aria-selected=“true”
         - “feature/inbox”
         - “feature+inbox”
-        - “Project open”
+        - “Space open”
         - code “/Users/dev/Code/sigo.worktrees/feature+inbox”
       - div role=“option” aria-selected=“false”
         - “d4e17c1”
@@ -98,7 +98,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “sigo”
 - “Current”
 - “Main checkout”
-- “Project open”
+- “Space open”
 - “feature/inbox”
 - “feature+inbox”
 - “/Users/dev/Code/sigo.worktrees/feature+inbox”
@@ -115,7 +115,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Filter worktrees”
 - “Branch name”
 - “Enter opens Inbox in its last available Tab.”
-- “Enter creates the branch from this checkout's HEAD (main) and opens its Project.”
+- “Enter creates the branch from this checkout's HEAD (main) and opens its Space.”
 - “Up and down to move, Esc to close”
 - “Esc Close”
 - “Create worktree”

@@ -130,7 +130,7 @@ describe("file-actions-menu & selection toolbar (SIGO-431)", () => {
     const onCopy = vi.fn();
     const { rerender } = render(
       <FileSelectionToolbar
-        path="apps/web/src/features/workbench/workspace-layout.tsx"
+        path="apps/web/src/features/workbench/workbench-layout.tsx"
         range={{ start: 18, end: 23 }}
         targetTerminalName="SIGO-13 wrap-up"
         canSend={true}
@@ -143,7 +143,7 @@ describe("file-actions-menu & selection toolbar (SIGO-431)", () => {
     const sendBtn = screen.getByRole("button", { name: /Send to SIGO-13 wrap-up/ });
     expect(sendBtn).toHaveAttribute(
       "title",
-      "Inserts apps/web/src/features/workbench/workspace-layout.tsx:18-23. Does not press Enter.",
+      "Inserts apps/web/src/features/workbench/workbench-layout.tsx:18-23. Does not press Enter.",
     );
     fireEvent.click(sendBtn);
     expect(onSend).toHaveBeenCalledTimes(1);

@@ -84,8 +84,8 @@ vi.mock("../ui/index.ts", async () => {
       createElement("Text", null, count === undefined ? label : `${label} ${count}`),
     SectionTitle: "SectionTitle",
     SkeletonList: "SkeletonList",
-    SpaceTile: "SpaceTile",
-    spaceTileTone: () => 1,
+    InitialTile: "InitialTile",
+    initialTileTone: () => 1,
     STATUS_LABEL: {
       attention: "Needs you",
       done: "Done",

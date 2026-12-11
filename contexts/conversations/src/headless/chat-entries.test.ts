@@ -91,6 +91,86 @@ describe("toChatEntries", () => {
     ).toEqual(["a1", "a2"]);
   });
 
+  describe("background commands and monitors (decision 0121)", () => {
+    const user = { id: "u1", kind: "user" as const, text: "Run the gate" };
+    const call = {
+      id: "c1",
+      kind: "tool_call" as const,
+      toolUseId: "t-c1",
+      tool: "command" as const,
+      name: "Bash",
+      text: "pnpm check",
+    };
+    const started = {
+      id: "r1",
+      kind: "tool_result" as const,
+      toolUseId: "t-c1",
+      status: "done" as const,
+      text: "",
+      lineCount: 0,
+      background: true,
+      taskId: "bq1",
+    };
+    const answer = { id: "a1", kind: "assistant" as const, text: "Started the gate." };
+    const rowOf = (chat: ReturnType<typeof toChatEntries>) =>
+      chat
+        .flatMap((entry) => (entry.kind === "work" ? entry.entries : [entry]))
+        .flatMap((entry) => (entry.kind === "tools" ? entry.tools : []))
+        .find((tool) => tool.id === "c1");
+
+    test("runs on after its call returned, and the fold line says so", () => {
+      const chat = toChatEntries([user, call, started, answer]);
+      expect(chat[1]).toMatchObject({
+        kind: "work",
+        label: expect.stringMatching(/· 1 running in the background$/),
+      });
+      expect(rowOf(chat)).toMatchObject({
+        status: "running",
+        background: true,
+        summary: "Running in the background",
+      });
+    });
+
+    test("ends with its finish notice, or when the agent stops it", () => {
+      const failed = {
+        id: "n1",
+        kind: "notice" as const,
+        text: 'Background command "pnpm check" failed with exit code 1',
+        tone: "failed" as const,
+        midTurn: true,
+        toolUseId: "t-c1",
+      };
+      const failedRow = rowOf(toChatEntries([user, call, started, failed, answer]));
+      expect(failedRow).toMatchObject({ status: "failed", summary: failed.text });
+      const stop = {
+        id: "c2",
+        kind: "tool_call" as const,
+        toolUseId: "t-c2",
+        tool: "other" as const,
+        name: "TaskStop",
+        text: "bq1",
+        input: [{ key: "task_id", value: "bq1" }],
+      };
+      const stopped = toChatEntries([user, call, started, stop, answer]);
+      expect(rowOf(stopped)).toMatchObject({ status: "interrupted", summary: "Stopped" });
+      expect(stopped[1]).toMatchObject({ label: expect.not.stringContaining("running") });
+    });
+
+    test("a monitor's event keeps what it saw as the notice's preview", () => {
+      const event = {
+        id: "n2",
+        kind: "notice" as const,
+        text: 'Monitor event: "CI results"',
+        tone: "stopped" as const,
+        result: "Boss CI/CD: failure",
+      };
+      expect(toChatEntries([event])[0]).toMatchObject({
+        kind: "notice",
+        preview: "Boss CI/CD: failure",
+      });
+    });
+  });
+
   describe("finished turns (decision 0102)", () => {
     const at = (minute: number, second: number) =>
       new Date(2026, 11, 10, 9, minute, second).toISOString();
@@ -606,6 +686,32 @@ describe("toChatEntries changes", () => {
     });
   });
 
+  test("a finished turn's own edits follow its fold line in order, each on its row, before the answer (decision 0119)", () => {
+    const chat = toChatEntries([
+      { id: "u1", kind: "user", text: "fix it" },
+      { id: "c1", kind: "tool_call", toolUseId: "t-c1", tool: "command", name: "Bash", text: "ls" },
+      { id: "r-c1", kind: "tool_result", toolUseId: "t-c1", status: "done", text: "a.ts" },
+      edit("e1", "/repo/src/a.ts"),
+      result("e1", "done", 3, 1),
+      edit("e2", "/repo/src/b.ts"),
+      result("e2", "failed", 0, 0),
+      { id: "a1", kind: "assistant", text: "Fixed." },
+    ]);
+    expect(chat.map((entry) => `${entry.kind}:${entry.id}`)).toEqual([
+      "user:u1",
+      "work:work-c1",
+      "tools:edit-e1",
+      "tools:edit-e2",
+      "markdown:a1",
+      "changes:changes-e1",
+    ]);
+    const [, , first, second] = chat;
+    expect(first?.kind === "tools" && first.tools.map((tool) => [tool.label, tool.status])).toEqual(
+      [["Edit", "done"]],
+    );
+    expect(second?.kind === "tools" && second.tools[0]?.status).toBe("failed");
+  });
+
   test("a running turn, or one whose edits all failed, has no changes row", () => {
     const steps = [
       { id: "u1", kind: "user", text: "fix it" },
@@ -651,7 +757,7 @@ describe("chatStep", () => {
     );
   });
 
-  test("with several calls or none in flight, reads the task in progress, else Working", () => {
+  test("with several calls in flight names the latest; with none, or a plan, Thinking (decision 0120)", () => {
     const plan = {
       id: "p1",
       kind: "plan",
@@ -664,9 +770,9 @@ describe("chatStep", () => {
       call("c1", { tool: "file", text: "a.ts" }),
       call("c2", { tool: "file", text: "b.ts" }),
     ];
-    expect(chatStep([user, plan, ...two])).toBe("Running pnpm check");
-    expect(chatStep([user, ...two])).toBe("Working");
-    // A call that finished, or one from an earlier turn, is not in flight.
+    expect(chatStep([user, ...two])).toBe("Reading b.ts");
+    expect(chatStep([user, plan])).toBe("Thinking");
+    // A call that finished, or one from an earlier round, is not in flight.
     expect(
       chatStep([
         call("c0", { tool: "file", text: "old.ts" }),
@@ -674,6 +780,6 @@ describe("chatStep", () => {
         call("c1", { tool: "file", text: "a.ts" }),
         { id: "r1", kind: "tool_result", toolUseId: "t-c1", status: "done", text: "" },
       ]),
-    ).toBe("Working");
+    ).toBe("Thinking");
   });
 });

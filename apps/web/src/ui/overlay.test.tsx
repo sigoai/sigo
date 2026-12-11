@@ -179,7 +179,7 @@ describe("CommandDialog", () => {
     render(
       <CommandDialog open title="Command palette" description="Search commands">
         <CommandInput
-          placeholder="Search terminals, Projects or commands"
+          placeholder="Search terminals, Spaces or commands"
           trailing={<span data-slot="palette-scope">All computers</span>}
         />
         <CommandList>
@@ -198,7 +198,7 @@ describe("CommandDialog", () => {
     expect(dialog).toBeInTheDocument();
     expect(screen.getByRole("combobox")).toHaveAttribute(
       "placeholder",
-      "Search terminals, Projects or commands",
+      "Search terminals, Spaces or commands",
     );
     expect(screen.getByText("All computers")).toBeVisible();
     const option = screen.getByRole("option", { name: /New terminal/ });

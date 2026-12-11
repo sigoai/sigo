@@ -42,7 +42,7 @@ export interface ScratchEntryContextValue extends Omit<ScratchEntryProps, "clien
 
 /**
  * Provides the active computer's Scratch entry state directly to tab-bar renderers without
- * prop-drilling through `ComputerSlot` -> `ComputerMain` -> `Workspace` -> `CoreWorkspace`.
+ * prop-drilling through `ComputerSlot` -> `ComputerMain` -> `WorkbenchArea` -> `CoreWorkbenchArea`.
  */
 export const ScratchEntryContext = createContext<ScratchEntryContextValue | null>(null);
 

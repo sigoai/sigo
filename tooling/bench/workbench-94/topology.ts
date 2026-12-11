@@ -1,6 +1,6 @@
 // Production-scale 94-pane desktop benchmark topology builder (SIGO-458).
-// Models a realistic heavy session: 9 local Projects / 40 Tabs / 90 local panes (84 live + 6 finished; 150 total local terminals)
-// plus 1 loopback Machine target Project / 4 Tabs / 4 remote panes = 44 mounted Tabs and 94 mounted panes.
+// Models a realistic heavy session: 9 local Spaces / 40 Tabs / 90 local panes (84 live + 6 finished; 150 total local terminals)
+// plus 1 loopback Machine target Space / 4 Tabs / 4 remote panes = 44 mounted Tabs and 94 mounted panes.
 
 export const DEFAULT_WORKBENCH_94_SCALE = {
   windowPt: { width: 1440, height: 900 },
@@ -98,7 +98,7 @@ export interface Workbench94Topology {
   readonly summary: TopologySummary;
 }
 
-// 4 Projects x 5 Tabs + 5 Projects x 4 Tabs = 40 local Tabs.
+// 4 Spaces x 5 Tabs + 5 Spaces x 4 Tabs = 40 local Tabs.
 const LOCAL_TABS_PER_SPACE = [5, 5, 5, 5, 4, 4, 4, 4, 4] as const;
 
 /** Strip `<machineName>/` prefix from `hc run --on <machine>` output so remote `doc.set` stores local addresses. */
@@ -224,7 +224,7 @@ export function buildWorkbench94Topology(input: Workbench94Terminals): Workbench
       DEFAULT_WORKBENCH_94_SCALE.backgroundAgentCount,
   );
 
-  // Assign the 5 background agents to the first Tab of Projects 2..6 (global tab indices 5, 10, 15, 20, 24).
+  // Assign the 5 background agents to the first Tab of Spaces 2..6 (global tab indices 5, 10, 15, 20, 24).
   const agentByGlobalTab = new Map<number, string>();
   const agentTargetGlobalTabs = [5, 10, 15, 20, 24] as const;
   for (let i = 0; i < agentTargetGlobalTabs.length; i += 1) {
@@ -235,7 +235,7 @@ export function buildWorkbench94Topology(input: Workbench94Terminals): Workbench
     }
   }
 
-  // Assign the 6 mounted finished terminals across distinct background Tabs in Projects 7..9 (global tab indices 28..33).
+  // Assign the 6 mounted finished terminals across distinct background Tabs in Spaces 7..9 (global tab indices 28..33).
   const finishedByGlobalTab = new Map<number, string>();
   for (let i = 0; i < mountedFinishedQueue.length; i += 1) {
     const terminal = mountedFinishedQueue[i];
@@ -312,7 +312,7 @@ export function buildWorkbench94Topology(input: Workbench94Terminals): Workbench
 
     localSpaces.push({
       id: spaceId,
-      name: `Project ${s + 1}`,
+      name: `Space ${s + 1}`,
       folder: "",
       tabs,
     });

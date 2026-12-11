@@ -5,7 +5,7 @@ import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
 import { useModelAccessMutations } from "./model-access-api.ts";
 
 /**
- * `Sign in` for a coding plan (decision 0119): opens a terminal on the Bot's computer that runs the agent's own
+ * `Sign in` for a coding plan (decision 0122): opens a terminal on the Bot's computer that runs the agent's own
  * login command and shows it. Readiness turns `Ready` on its own once that terminal exits, pushed on the Bot stream.
  */
 export function useCodingPlanSignIn(environmentId: string) {

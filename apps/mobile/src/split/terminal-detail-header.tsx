@@ -141,7 +141,7 @@ export function NoTerminalSelected() {
       <EmptyState
         icon="terminal-outline"
         title="Select a terminal"
-        text="Open a terminal from Inbox or Projects on the left to view and type here."
+        text="Open a terminal from Inbox or Spaces on the left to view and type here."
         testID="split-detail-empty"
       />
     </View>

@@ -2,7 +2,7 @@ import type { LayoutView } from "@sigo/layout/client";
 import {
   applyMovePane,
   type LayoutNode,
-  type LayoutSnapshot,
+  type VersionedLayout,
   type MovePaneIntent,
 } from "@sigo/layout/contract";
 import { useStore } from "@sigo/state/react";
@@ -24,10 +24,10 @@ export interface MovePaneOptions {
 
 /** Structured settlement outcome for a predicted `move-pane` edit (ADR-0020 Addendum). */
 export type MovePaneOutcome =
-  | { readonly kind: "settled"; readonly snapshot: LayoutSnapshot }
+  | { readonly kind: "settled"; readonly snapshot: VersionedLayout }
   | {
       readonly kind: "obsolete";
-      readonly snapshot: LayoutSnapshot;
+      readonly snapshot: VersionedLayout;
       readonly rolledBack: boolean;
     }
   | {
@@ -67,7 +67,7 @@ export function isUnsupportedMovePaneError(error: unknown): boolean {
 }
 
 export function tabRootOf(
-  snapshot: LayoutSnapshot | undefined,
+  snapshot: VersionedLayout | undefined,
   spaceId: string,
   tabId: string,
 ): LayoutNode | undefined {
@@ -139,7 +139,7 @@ export interface MovePaneTracker {
   readonly prediction: LayoutView | undefined;
   readonly epoch: object;
   unsubscribe?: (() => void) | undefined;
-  latestAuthoritative?: LayoutSnapshot | undefined;
+  latestAuthoritative?: VersionedLayout | undefined;
   rolledBack: boolean;
   firstUnsupportedNotice: boolean;
 }
@@ -209,7 +209,7 @@ export function reportMoveRollback(
   key: string,
   tracker: MovePaneTracker,
   reason: MovePaneRollbackReason,
-  snapshot: LayoutSnapshot | undefined,
+  snapshot: VersionedLayout | undefined,
 ) {
   if (stores.layoutInteractionStore.getState().movePredictions.get(key) !== tracker) return;
   tracker.rolledBack = true;

@@ -4,6 +4,7 @@ export {
   PLAN_TASK_MAX_CHARS,
   conversationEntrySchema,
   conversationToolKindSchema,
+  type ConversationAsk,
   type ConversationEntry,
   type ConversationToolKind,
 } from "./contract/entry.ts";

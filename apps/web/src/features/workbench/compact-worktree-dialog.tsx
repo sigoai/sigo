@@ -23,7 +23,7 @@ import {
   rememberWorktreeVisit,
   worktreeCatalogQuery,
   worktreeEntryProblem,
-  type CompactWorktreeProject,
+  type CompactWorktreeSpace,
 } from "./compact-worktree.ts";
 import { keepCloseFocus } from "./focus-return.ts";
 import { layoutQuery, mergeLayoutView, type LayoutView } from "./layout-api.ts";
@@ -42,13 +42,13 @@ function branchHint(intent: WorktreeIntent, catalog: Catalog) {
     case "open":
       return "Enter opens the existing checkout.";
     case "existing-branch":
-      return "Enter checks out the existing local branch and opens its Project.";
+      return "Enter checks out the existing local branch and opens its Space.";
     case "new-branch": {
       const checkout = catalog.checkouts.find(({ path }) => path === catalog.source.checkout);
       const ref = checkout?.branch ?? checkout?.head;
       return ref
-        ? `Enter creates the branch from this checkout's HEAD (${ref}) and opens its Project.`
-        : "Enter creates the branch from this checkout's HEAD and opens its Project.";
+        ? `Enter creates the branch from this checkout's HEAD (${ref}) and opens its Space.`
+        : "Enter creates the branch from this checkout's HEAD and opens its Space.";
     }
   }
 }
@@ -59,12 +59,12 @@ function checkoutName(path: string) {
 
 export function CompactWorktreeDialog({
   mode,
-  project,
+  space,
   onClose,
   onEntered,
 }: {
   mode: WorktreeDialogMode;
-  project: CompactWorktreeProject;
+  space: CompactWorktreeSpace;
   onClose: () => void;
   onEntered: (receipt: WorktreeReceipt) => void;
 }) {
@@ -77,24 +77,24 @@ export function CompactWorktreeDialog({
   const ids = { field: useId(), results: useId(), hint: useId(), selected: useId() };
 
   const cache = useQueryClient();
-  const listing = useQuery(worktreeCatalogQuery(project, true));
+  const listing = useQuery(worktreeCatalogQuery(space, true));
   const catalog = listing.data?.kind === "repository" ? listing.data : undefined;
   const entry = useMutation({
     networkMode: "always",
     mutationFn: ({ source, choice }: { source: Catalog["source"]; choice: WorktreeChoice }) =>
-      enterWorktree(project, source, choice),
+      enterWorktree(space, source, choice),
     onSuccess(receipt) {
       const { spaceId, checkout, snapshot } = receipt;
       const scope = {
-        environmentId: project.client.target.environmentId,
-        coreId: project.coreId,
+        environmentId: space.client.target.environmentId,
+        coreId: space.coreId,
         spaceId,
       };
       const tabs = snapshot.value?.spaces.find(({ id }) => id === spaceId)?.tabs;
       const remembered = rememberedWorktreeTab(scope);
       const tab = tabs?.find(({ id }) => id === remembered) ?? tabs?.[0];
       rememberWorktreeVisit(scope, tab?.id, checkout);
-      const { queryKey } = layoutQuery(project.client, project.coreId);
+      const { queryKey } = layoutQuery(space.client, space.coreId);
       cache.setQueryData<LayoutView>(queryKey, (before) => mergeLayoutView(before, snapshot));
       void cache.invalidateQueries({ queryKey });
       onEntered(receipt);
@@ -113,7 +113,7 @@ export function CompactWorktreeDialog({
   const branch = filtering ? "" : value.trim();
   const preview = useQuery(
     worktreeCatalogQuery(
-      { ...project, source: catalog?.source },
+      { ...space, source: catalog?.source },
       Boolean(catalog && branch),
       branch || undefined,
     ),
@@ -123,7 +123,7 @@ export function CompactWorktreeDialog({
   const action = creates ? "Create worktree" : "Open worktree";
   const search = value.trim().toLowerCase();
   const checkout = catalog?.source.checkout;
-  const visits = checkoutVisitOrder(project);
+  const visits = checkoutVisitOrder(space);
   const matches = filtering
     ? (catalog?.checkouts ?? [])
         .filter(({ path, branch, head }) =>
@@ -178,10 +178,10 @@ export function CompactWorktreeDialog({
     });
   }
 
-  const enters = highlighted?.project
-    ? `Enter opens ${highlighted.project.name} in its last available Tab.`
+  const enters = highlighted?.space
+    ? `Enter opens ${highlighted.space.name} in its last available Tab.`
     : highlighted &&
-      `Enter opens a Project and its first shell in ${checkoutName(highlighted.path)}.`;
+      `Enter opens a Space and its first shell in ${checkoutName(highlighted.path)}.`;
   const hint = filtering
     ? (enters ?? "No matching checkouts.")
     : intent && catalog
@@ -212,7 +212,7 @@ export function CompactWorktreeDialog({
           <DialogHeader>
             <DialogTitle>{filtering ? "Open worktree" : "New worktree"}</DialogTitle>
             <DialogDescription>
-              {project.project} on {project.computer}
+              {space.spaceName} on {space.computer}
               {checkout && <code className="block text-xs wrap-anywhere">{checkout}</code>}
             </DialogDescription>
           </DialogHeader>
@@ -272,7 +272,7 @@ export function CompactWorktreeDialog({
                     <span className="text-fg-muted">{checkoutName(entry.path)}</span>
                     {entry.path === checkout && <Badge variant="outline">Current</Badge>}
                     {entry.path === catalog.main && <Badge variant="outline">Main checkout</Badge>}
-                    {entry.project && <Badge variant="outline">Project open</Badge>}
+                    {entry.space && <Badge variant="outline">Space open</Badge>}
                   </div>
                   <code className="block text-xs wrap-anywhere text-fg-subtle">{entry.path}</code>
                 </div>
@@ -285,11 +285,11 @@ export function CompactWorktreeDialog({
                 ? "Creating checkout..."
                 : "Opening checkout..."
               : listing.isError
-                ? "Could not read this Project's Git repository."
+                ? "Could not read this Space's Git repository."
                 : listing.isPending
                   ? "Checking Git repository..."
                   : listing.data?.kind === "not-git"
-                    ? "This Project is outside a Git repository."
+                    ? "This Space is outside a Git repository."
                     : hint}
             {!filtering && intent && "path" in intent && (
               <code className="block text-xs wrap-anywhere">{intent.path}</code>

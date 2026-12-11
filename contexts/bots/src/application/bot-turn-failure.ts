@@ -102,7 +102,7 @@ export function defaultTurnFailureDescription(
   };
 }
 
-/** `Error` card payload for a Bot turn whose model stopped before answering (decision 0119). */
+/** `Error` card payload for a Bot turn whose model stopped before answering (decision 0122). */
 export function modelFailureCardPayload(input: {
   readonly turnId: string;
   readonly description: BotTurnFailureDescription;
@@ -146,7 +146,7 @@ export function interruptedRoutineTurnCardPayload(input: {
   };
 }
 
-/** `Error` card payload for a turn cut off by a Companion or computer restart (decision 0119). */
+/** `Error` card payload for a turn cut off by a Companion or computer restart (decision 0122). */
 export function interruptedTurnCardPayload(input: {
   readonly turnId: string;
   readonly botName: string;

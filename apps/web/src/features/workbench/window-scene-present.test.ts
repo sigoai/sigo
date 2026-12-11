@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { pendingChoice } from "./pending-choice.ts";
-import { WindowSceneHandoff, type WindowWorkspaceTarget } from "./window-scene.ts";
+import { WindowSceneHandoff, type WindowWorkbenchTarget } from "./window-scene.ts";
 
-// ADR-0028: all terminals stay mounted, so opening a workspace target presents it in place and updates the URL afterward.
-// Unmounted workspaces (another computer or a newly appeared core) stay in "opening" until offer retries; waiting on a remote first screen is the only wait.
+// ADR-0028: all terminals stay mounted, so opening a workbench target presents it in place and updates the URL afterward.
+// Unmounted workbench areas (another computer or a newly appeared core) stay in "opening" until offer retries; waiting on a remote first screen is the only wait.
 
-const target = (spaceId: string, tabId?: string, coreId = "core"): WindowWorkspaceTarget => ({
-  kind: "workspace",
+const target = (spaceId: string, tabId?: string, coreId = "core"): WindowWorkbenchTarget => ({
+  kind: "workbench",
   environmentId: "env",
   coreId,
   spaceId,
@@ -17,7 +17,7 @@ const target = (spaceId: string, tabId?: string, coreId = "core"): WindowWorkspa
 describe("窗口意图的就地呈现", () => {
   it("目标工作区就地呈现时同步切好选择，不进入准备，地址等画面上屏后才写", async () => {
     const scene = new WindowSceneHandoff();
-    const navigated: WindowWorkspaceTarget[] = [];
+    const navigated: WindowWorkbenchTarget[] = [];
     scene.selection.register("env", "core", (wanted) => {
       const { environmentId, coreId, spaceId } = wanted;
       scene.selection.choose({ environmentId, coreId, spaceId, tabId: "t2" });
@@ -26,7 +26,7 @@ describe("窗口意图的就地呈现", () => {
     const opened = scene.open({
       resolve: () => target("s2"),
       navigate: async (shown) => {
-        navigated.push(shown as WindowWorkspaceTarget);
+        navigated.push(shown as WindowWorkbenchTarget);
       },
     });
     expect(scene.snapshot().phase).toBe("idle");

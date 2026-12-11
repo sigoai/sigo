@@ -27,7 +27,7 @@ export {
   type MountedRunSkill,
   type RunSkillMountResult,
   type SkillFileStore,
-  type WorkspaceSkillRecord,
+  type CheckoutSkillRecord,
 } from "./infrastructure/skill-file-store.ts";
 export {
   createSkillStore,

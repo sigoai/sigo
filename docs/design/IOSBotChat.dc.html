@@ -27,7 +27,7 @@ body{margin:0}
         <button type="button" aria-expanded="{{sheetOpen}}" style="{{pill}}">
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarSmall}}" style="fill: var(--fg-bot-1)"></path></svg>
           <span style="font-size: 15px; font-weight: 600">Iris</span>
-          <!-- Model readiness (decision 0119): quiet while Ready -->
+          <!-- Model readiness (decision 0122): quiet while Ready -->
           <sc-if value="{{notReady}}" hint-placeholder-val="{{ false }}">
             <span role="status" style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--fg-muted)"><span aria-hidden="true" style="{{readyDot}}"></span>{{readinessLabel}}</span>
           </sc-if>
@@ -50,7 +50,7 @@ body{margin:0}
           <p style="margin: 0"><span style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: var(--fg-muted)">#43</span>  index migration needs to touch the production database, your approval required:</p>
           <dc-import name="BotDecisionCard" theme="{{theme}}" platform="ios" kind="guardrail" state="open" hint-size="100%,400px"></dc-import>
         </sc-if>
-        <!-- A turn that ends without an answer ends in an Error decision card (ADR-0057, decision 0119) -->
+        <!-- A turn that ends without an answer ends in an Error decision card (ADR-0057, decision 0122) -->
         <sc-if value="{{turnModelError}}" hint-placeholder-val="{{ false }}">
           <div style="align-self: flex-end; max-width: 80%; padding: 8px 14px; border-radius: 20px; background: var(--accent); color: var(--fg-on-accent)">Draft the 2.14 release notes from the merged PRs</div>
           <dc-import name="BotDecisionCard" theme="{{theme}}" platform="ios" kind="failed" state="open" cause="model" hint-size="100%,420px"></dc-import>
@@ -62,7 +62,7 @@ body{margin:0}
     </div>
 
     <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px 34px; display: flex; flex-direction: column; gap: 6px">
-      <!-- Fix card in the composer position while Model readiness is not Ready (decision 0119) -->
+      <!-- Fix card in the composer position while Model readiness is not Ready (decision 0122) -->
       <sc-if value="{{hasFix}}" hint-placeholder-val="{{ false }}">
         <section role="status" aria-label="{{fix.title}}" style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 4px; padding: 16px; border-radius: 22px; background: var(--surface-card)">
           <span style="display: flex; flex-direction: column; gap: 3px">
@@ -131,7 +131,7 @@ body{margin:0}
           </button>
         </div>
         <sc-if value="{{isSettingsSheet}}" hint-placeholder-val="{{ false }}">
-          <!-- Bot settings, model section (ADR-0057, decision 0119): same structure as desktop; Sign in opens a terminal on the Bot's computer -->
+          <!-- Bot settings, model section (ADR-0057, decision 0122): same structure as desktop; Sign in opens a terminal on the Bot's computer -->
           <section aria-label="Bot model" style="display: flex; flex-direction: column; gap: 8px">
             <h3 style="margin: 0; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--fg-subtle)">Bot model</h3>
             <div role="radiogroup" aria-label="Bot model type" style="display: flex; padding: 2px; border-radius: 10px; background: var(--fill-segment)">
@@ -233,7 +233,7 @@ class Component extends DCLogic {
     const voice = this.props.voice ?? 'idle';
     const model = this.props.model ?? 'ready';
     const turn = this.props.turn ?? 'normal';
-    // Model readiness (ADR-0057, decision 0119); same scenario and copy as DeskBotChat
+    // Model readiness (ADR-0057, decision 0122); same scenario and copy as DeskBotChat
     const tone = { ready: 'var(--status-done)', noModel: 'var(--status-attention)', notFound: 'var(--fg-subtle)', signIn: 'var(--status-attention)', limitReached: 'var(--status-attention)', keyRejected: 'var(--danger)' };
     const dotStyle = (k) => 'width: 8px; height: 8px; flex: none; box-sizing: border-box; border-radius: 999px; ' + (k === 'notFound' ? 'border: 1.5px solid var(--fg-subtle);' : 'background: ' + tone[k] + ';');
     const readinessLabels = { ready: 'Ready', noModel: 'No model', notFound: 'Not found', signIn: 'Sign in required', limitReached: 'Limit reached', keyRejected: 'Key rejected' };

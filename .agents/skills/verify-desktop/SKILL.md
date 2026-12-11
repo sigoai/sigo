@@ -92,7 +92,7 @@ bash tooling/accept/isolated-core.sh desktop "$ROOT"
 SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" \
   pnpm exec playwright test --config tooling/tests/playwright.config.ts desktop.spec.ts
 
-# Tab / Project switching suite (when touching prewarm, canvas caching, or scene handoff)
+# Tab / Space switching suite (when touching prewarm, canvas caching, or scene handoff)
 pnpm build:test && SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" pnpm test:desktop:switch
 ```
 

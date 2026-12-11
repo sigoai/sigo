@@ -97,7 +97,7 @@ test("isolated Companion exit: desktop shows Companion unavailable without dimmi
     const output = pane.getByRole("list", { name: "Terminal output" });
     await expect(pane).toHaveCount(1, { timeout: 25_000 });
     await expect(output).toContainText("KEYS[", { timeout: 25_000 });
-    expect(await opacity(page, ".workspace-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("1");
 
     // 1. Baseline: probe PID and initial keyboard input reach the real PTY.
     const initialProbe = await core.probe();
@@ -123,7 +123,7 @@ test("isolated Companion exit: desktop shows Companion unavailable without dimmi
 
     // Never misreport as "Can't reach local core" and never dim the main area.
     await expect(page.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
-    expect(await opacity(page, ".workspace-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("1");
 
     // 3. While Companion is offline: data channel is disconnected, so typed keys do not reach the probe (no queuing, no replay after recovery).
     const keysWhileDown = (await core.probe()).keys;

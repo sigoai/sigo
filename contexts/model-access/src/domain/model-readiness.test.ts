@@ -89,7 +89,7 @@ function input(overrides: Partial<ModelReadinessInput>): ModelReadinessInput {
   };
 }
 
-describe("Model readiness of a Bot model (ADR-0057, decision 0119)", () => {
+describe("Model readiness of a Bot model (ADR-0057, decision 0122)", () => {
   test("a Bot without a selection has No model and is sent to model settings", () => {
     expect(botModelReadiness(input({}))).toEqual({
       state: "no_model",

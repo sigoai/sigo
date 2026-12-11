@@ -214,7 +214,7 @@ function ComputerSpaces({
       failedCoreIds={layouts.failedCoreIds}
       banner={banner}
       reconnecting={reconnecting}
-      notice={closedNotice ? "This Project was closed on another device." : undefined}
+      notice={closedNotice ? "This Space was closed on another device." : undefined}
       onRetry={layouts.retry}
       approvals={approvals}
       onOpenSpace={setOpened}

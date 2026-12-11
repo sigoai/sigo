@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible.tsx";
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 
 interface SplitSidebarSection {
@@ -78,14 +79,18 @@ function Section({ section, className }: { section: SplitSidebarSection; classNa
       data-slot={section.slot ?? "split-sidebar-section"}
       {...(open === undefined ? { defaultOpen } : { open })}
       {...(onOpenChange && { onOpenChange })}
-      className={cn("flex min-h-0 flex-col gap-1.5 overflow-hidden", className)}
+      // The right padding matches the sidebar's, so the scrollbar reaching into it is not clipped.
+      className={cn("-mr-2.5 flex min-h-0 flex-col gap-1.5 overflow-hidden pr-2.5", className)}
     >
       {wrapHeader ? wrapHeader(header) : header}
       {/* Fixed section header; only the content area scrolls (DeskShell board). */}
       <CollapsibleContent
         data-slot="split-sidebar-scroll"
         {...(keepMounted && { forceMount: true as const })}
-        className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-auto data-[state=closed]:hidden"
+        {...thinScrollPointer}
+        // Rows truncate to the sidebar width, so a section only ever scrolls down. The scrollbar sits out in the
+        // sidebar's right padding: the scroller reaches into it and keeps a stable gutter, so rows never change width.
+        className="thin-scroll -mr-2.5 flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col gap-1.5 overflow-x-hidden overflow-y-auto data-[state=closed]:hidden"
       >
         {content}
       </CollapsibleContent>

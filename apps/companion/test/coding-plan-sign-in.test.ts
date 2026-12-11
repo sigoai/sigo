@@ -20,7 +20,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { codingPlanSelection } from "./fake-coding-plan.ts";
 
-// In-app sign-in (ADR-0057, decision 0119): `Sign in` opens a terminal on the Bot's computer that runs the agent's
+// In-app sign-in (ADR-0057, decision 0122): `Sign in` opens a terminal on the Bot's computer that runs the agent's
 // own login command, found through the login shell; when that terminal exits, discovery runs again and the Bot's
 // Model readiness turns Ready on its own.
 

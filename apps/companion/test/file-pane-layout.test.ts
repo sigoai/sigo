@@ -6,10 +6,10 @@ import {
   layoutEditSchema,
   layoutIds,
   layoutReceiptSchema,
-  layoutSnapshotSchema,
+  versionedLayoutSchema,
   nodeFiles,
   nodeTerminals,
-  type LayoutDocument,
+  type LayoutSnapshot,
   type LayoutEdit,
   type LayoutIntent,
   type LayoutNode,
@@ -19,9 +19,9 @@ import { TerminalControl } from "@sigo/terminals/server";
 import { describe, expect, test, vi } from "vitest";
 
 import { handleWorkbenchApi, TerminalReruns } from "../src/workbench.ts";
-import { memoryDocuments } from "./memory-documents.ts";
+import { memoryDocStore } from "./memory-doc-store.ts";
 
-// File pane in shared LayoutDocument (ADR-0039, SIGO-432):
+// File pane in shared LayoutSnapshot (ADR-0039, SIGO-432):
 // verifies `{ file: { path } }` block content schema, unknown content preservation, `open-file-pane`
 // CAS write / duplicate-path focus / undo via close-pane, and closing without killing terminals.
 
@@ -29,7 +29,7 @@ function parseEdit(version: number, intent: LayoutIntent): LayoutEdit {
   return layoutEditSchema.parse({ coreId: "core-1", version, intent });
 }
 
-function seedLayout(): LayoutDocument {
+function seedLayout(): LayoutSnapshot {
   return {
     spaces: [
       {
@@ -75,7 +75,7 @@ function seedLayout(): LayoutDocument {
   };
 }
 
-describe("LayoutDocument file content schema & helpers (SIGO-432)", () => {
+describe("LayoutSnapshot file content schema & helpers (SIGO-432)", () => {
   test("accepts { file: { path } } blocks and preserves unknown content kinds and fields", () => {
     const raw = {
       version: 4,
@@ -113,7 +113,7 @@ describe("LayoutDocument file content schema & helpers (SIGO-432)", () => {
       },
     };
 
-    const parsed = layoutSnapshotSchema.parse(raw);
+    const parsed = versionedLayoutSchema.parse(raw);
     const children = parsed.value?.spaces[0]?.tabs[0]?.root.children ?? [];
     expect(children).toHaveLength(3);
 
@@ -176,14 +176,14 @@ describe("LayoutDocument file content schema & helpers (SIGO-432)", () => {
 
 describe("open-file-pane CAS write, deduplication, conflict, and undo (SIGO-432)", () => {
   test("splits target pane to create a File pane, preserves unknown content, and focuses existing pane on duplicate path", async () => {
-    const memory = memoryDocuments(seedLayout());
+    const memory = memoryDocStore(seedLayout());
     const id1 = crypto.randomUUID();
     const expectedPaneId = layoutIds({ id: id1 }).paneId;
     const filePath = "/repos/sigo/apps/web/src/main.tsx";
 
     // 1. First open creates the File pane via version CAS and returns createdPaneId.
     const first = await editLayout(
-      memory.documents,
+      memory.docStore,
       parseEdit(1, {
         kind: "open-file-pane",
         id: id1,
@@ -216,7 +216,7 @@ describe("open-file-pane CAS write, deduplication, conflict, and undo (SIGO-432)
     // 2. Re-opening the same file path in the SAME tab focuses the existing File pane without duplicating or bumping version.
     const id2 = crypto.randomUUID();
     const duplicate = await editLayout(
-      memory.documents,
+      memory.docStore,
       parseEdit(2, {
         kind: "open-file-pane",
         id: id2,
@@ -239,7 +239,7 @@ describe("open-file-pane CAS write, deduplication, conflict, and undo (SIGO-432)
     // 3. Opening the SAME file path in a DIFFERENT tab creates a File pane in that tab.
     const id3 = crypto.randomUUID();
     const otherTab = await editLayout(
-      memory.documents,
+      memory.docStore,
       parseEdit(2, {
         kind: "open-file-pane",
         id: id3,
@@ -260,7 +260,7 @@ describe("open-file-pane CAS write, deduplication, conflict, and undo (SIGO-432)
 
     // 4. Undo / close the File pane cleanly via close-pane without disturbing t1 or unknown blocks.
     const undone = await editLayout(
-      memory.documents,
+      memory.docStore,
       parseEdit(3, {
         kind: "close-pane",
         spaceId: "sp-a",
@@ -279,13 +279,13 @@ describe("open-file-pane CAS write, deduplication, conflict, and undo (SIGO-432)
   });
 
   test("returns conflict on stale version or concurrent write, and obsolete when target pane is gone", async () => {
-    const memory = memoryDocuments(seedLayout());
+    const memory = memoryDocStore(seedLayout());
     const id = crypto.randomUUID();
 
     // Concurrent write before CAS fails with conflict and does not write.
     memory.beforeWrite.push((value) => value);
     const conflict = await editLayout(
-      memory.documents,
+      memory.docStore,
       parseEdit(1, {
         kind: "open-file-pane",
         id,
@@ -302,7 +302,7 @@ describe("open-file-pane CAS write, deduplication, conflict, and undo (SIGO-432)
 
     // Obsolete target pane returns obsolete without bumping version.
     const obsolete = await editLayout(
-      memory.documents,
+      memory.docStore,
       parseEdit(2, {
         kind: "open-file-pane",
         id: crypto.randomUUID(),
@@ -323,7 +323,7 @@ describe("open-file-pane CAS write, deduplication, conflict, and undo (SIGO-432)
 
   test("closing a File pane through Companion API never calls core.kill or core.label", async () => {
     const filePaneId = "p-file-1";
-    const document: LayoutDocument = {
+    const document: LayoutSnapshot = {
       spaces: [
         {
           id: "sp-a",
@@ -367,14 +367,14 @@ describe("open-file-pane CAS write, deduplication, conflict, and undo (SIGO-432)
       }),
     ).toEqual(["t1"]);
 
-    const layout = memoryDocuments(document);
+    const layout = memoryDocStore(document);
     const kills: string[] = [];
     const labels: { address: string; labels: Record<string, string> }[] = [];
     const fake = {
       coreId: "core-1",
       name: "core",
       directory: { cores: [] },
-      documents: () => layout.documents,
+      documents: () => layout.docStore,
       terminal: async () => undefined,
       run: async () => "t9",
       kill: async (address: string) => {

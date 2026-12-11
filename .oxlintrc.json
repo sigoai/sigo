@@ -89,6 +89,8 @@
     "sigo/derive-from-schema": "error",
     // ADR-0057: production code never imports scripted models or names test-only switches (SIGO-640).
     "sigo/no-test-doubles": "error",
+    // Block names retired by the Workspace / Space / Document rename (ADR-0056); allowlists in tooling/terminology-rule.mjs.
+    "sigo/terminology": "error",
     "react/exhaustive-deps": "error",
     // Disabled: web and mobile use the automatic react-jsx runtime without React in scope.
     "react/react-in-jsx-scope": "off",

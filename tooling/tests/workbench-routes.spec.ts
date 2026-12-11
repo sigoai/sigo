@@ -534,7 +534,7 @@ test("DeskShell sidebar animates collapse and expand under default motion and se
   }
 });
 
-test("WorkspaceTabBar sliding thumb animates between tabs under default motion and settles cleanly", async ({
+test("WorkbenchTabBar sliding thumb animates between tabs under default motion and settles cleanly", async ({
   page,
 }) => {
   test.skip(!hc, "Real core binary not provided (SIGO_TEST_HC)");
@@ -563,8 +563,8 @@ test("WorkspaceTabBar sliding thumb animates between tabs under default motion a
     await page.goto(local.href);
     await expectSpace(page, "Source");
 
-    const one = page.locator('[data-workspace-tab="tb-one"]');
-    const two = page.locator('[data-workspace-tab="tb-two"]');
+    const one = page.locator('[data-workbench-tab="tb-one"]');
+    const two = page.locator('[data-workbench-tab="tb-two"]');
     const oneThumb = one.locator('[data-slot="segment-thumb"]');
     const twoThumb = two.locator('[data-slot="segment-thumb"]');
 
@@ -587,7 +587,7 @@ test("WorkspaceTabBar sliding thumb animates between tabs under default motion a
       () =>
         new Promise<Array<{ left: number; width: number }>>((resolve) => {
           const samples: Array<{ left: number; width: number }> = [];
-          const target = document.querySelector<HTMLElement>('[data-workspace-tab="tb-two"]');
+          const target = document.querySelector<HTMLElement>('[data-workbench-tab="tb-two"]');
           if (!target) {
             resolve(samples);
             return;
@@ -598,7 +598,7 @@ test("WorkspaceTabBar sliding thumb animates between tabs under default motion a
               let remaining = 35;
               const tick = () => {
                 const thumb = document.querySelector<HTMLElement>(
-                  '[data-workspace-tab="tb-two"] [data-slot="segment-thumb"]',
+                  '[data-workbench-tab="tb-two"] [data-slot="segment-thumb"]',
                 );
                 if (thumb) {
                   const rect = thumb.getBoundingClientRect();

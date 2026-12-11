@@ -2,6 +2,7 @@ import type { ChatEntry, ChatPlanTask } from "@sigo/conversations/headless";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 
 type ChatPlan = Extract<ChatEntry, { kind: "plan" }>;
@@ -74,8 +75,9 @@ export function ChatTaskList({
   }, [current]);
   return (
     <ul
+      {...thinScrollPointer}
       className={cn(
-        "chat-scroll m-0 flex max-h-42 list-none flex-col overflow-y-auto p-0",
+        "chat-scroll thin-scroll m-0 flex max-h-42 list-none flex-col overflow-y-auto p-0",
         className,
       )}
     >

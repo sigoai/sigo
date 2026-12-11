@@ -6,12 +6,12 @@ status: accepted ("Click and presentation" and the scene-commit gate superseded 
 
 > The "Click and presentation" section and scene-commit gate below were superseded and removed by [ADR-0028](./0028-local-terminal-presentation.md).
 
-While intra-core Tab and Project switches already kept the old frame until the next view was ready, cross-computer Inbox and Projects navigation tore down the old screen early and Inbox waited on in-flight layout refreshes. This ADR unified workbench scene handoff across Desktop and Web for local cores, machine targets, and relayed environments—covering Inbox, Tabs, Projects, Command Palette, navigation shortcuts, and browser Back/Forward (mobile native handled separately).
+While intra-core Tab and Space switches already kept the old frame until the next view was ready, cross-computer Inbox and Spaces navigation tore down the old screen early and Inbox waited on in-flight layout refreshes. This ADR unified workbench scene handoff across Desktop and Web for local cores, machine targets, and relayed environments—covering Inbox, Tabs, Spaces, Command Palette, navigation shortcuts, and browser Back/Forward (mobile native handled separately).
 
 ## Click and presentation
 
 - **Immediate selection feedback**: reflect the clicked target on the next committable display frame; commit immediately if ready, or show an "Opening…" indicator on the trigger/status slot while keeping the full previous scene intact in the main area.
-- **Use already-synced layout**: Inbox resolves targets from the current trusted layout projection (preferring current tab → current Project → layout order) even while a background poll is in flight, falling back to async resolution only on initial load and re-validating if a layout update lands before commit. If no pane exists, open the standalone terminal route through the same handoff.
+- **Use already-synced layout**: Inbox resolves targets from the current trusted layout projection (preferring current tab → current Space → layout order) even while a background poll is in flight, falling back to async resolution only on initial load and re-validating if a layout update lands before commit. If no pane exists, open the standalone terminal route through the same handoff.
 - **Atomic full commit**: commit selection, title, layout, and all live panes on one display frame once every renderable pane reports ready with images, matching grid, and current geometry (explicitly errored panes commit with their terminal error state). Route state expresses target intent without unmounting the currently displayed scene.
 - **Last intent wins**: a newer selection or history navigation cancels in-flight preparation; stale layouts, frames, or takeover acks never commit. On failure, keep the previous scene, report the reason with retry, and restore the URL without pushing extra history. Access revocation clears affected screens and caches immediately.
 
@@ -21,7 +21,7 @@ The workbench window owns visual and focus handoff while layouts, terminal state
 
 ## Warming and resources
 
-Reuse live watch state and complete frames, prioritizing adjacent tabs in the current Project, recently visited scenes, and focused/hovered targets without blocking foreground echo or painting. A per-window LRU budget caps real bytes, background subscriptions, and relay bandwidth. Inspired by [Herdr terminal view management](https://github.com/herdrdev/herdr-app/blob/256acfa1f618e4833be95bef020afd964c1b428d/src/window.rs#L1720-L1787) and [Herdr hidden-view repaint gating](https://github.com/herdrdev/herdr-app/blob/256acfa1f618e4833be95bef020afd964c1b428d/src/terminal.rs#L643-L662), adapted for multi-device PTY ownership and cold remote latency.
+Reuse live watch state and complete frames, prioritizing adjacent tabs in the current Space, recently visited scenes, and focused/hovered targets without blocking foreground echo or painting. A per-window LRU budget caps real bytes, background subscriptions, and relay bandwidth. Inspired by [Herdr terminal view management](https://github.com/herdrdev/herdr-app/blob/256acfa1f618e4833be95bef020afd964c1b428d/src/window.rs#L1720-L1787) and [Herdr hidden-view repaint gating](https://github.com/herdrdev/herdr-app/blob/256acfa1f618e4833be95bef020afd964c1b428d/src/terminal.rs#L643-L662), adapted for multi-device PTY ownership and cold remote latency.
 
 ## Acceptance criteria
 

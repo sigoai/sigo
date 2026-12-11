@@ -20,7 +20,7 @@ afterEach(cleanup);
 function makeMeta(overrides: Partial<FilesFileReadMeta> = {}): FilesFileReadMeta {
   return {
     root: "r1",
-    path: "apps/web/src/features/workbench/workspace-layout.tsx",
+    path: "apps/web/src/features/workbench/workbench-layout.tsx",
     size: 840,
     kind: "text",
     mime: "text/plain",
@@ -65,7 +65,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
 
     render(
       <FilePaneView
-        absolutePath="/repos/sigo/apps/web/src/features/workbench/workspace-layout.tsx"
+        absolutePath="/repos/sigo/apps/web/src/features/workbench/workbench-layout.tsx"
         path={meta.path}
         rootName="sigo-13"
         branch="feat/sigo-13"
@@ -83,10 +83,10 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
       />,
     );
 
-    const card = screen.getByRole("region", { name: "workspace-layout.tsx file pane" });
+    const card = screen.getByRole("region", { name: "workbench-layout.tsx file pane" });
     expect(card).toHaveAttribute("data-slot", "file-pane-card");
     expect(card).toHaveAttribute("data-focused", "true");
-    expect(screen.getByRole("heading", { name: "workspace-layout.tsx" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "workbench-layout.tsx" })).toBeTruthy();
     expect(screen.getByText("sigo-13 · feat/sigo-13")).toBeTruthy();
     expect(screen.getByLabelText("18 lines added, 4 removed")).toBeTruthy();
     expect(screen.getByText("+18")).toBeTruthy();
@@ -104,7 +104,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
     fireEvent.click(diffTab);
     expect(diffTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("custom-diff-slot")).toHaveTextContent(
-      "Diff for apps/web/src/features/workbench/workspace-layout.tsx",
+      "Diff for apps/web/src/features/workbench/workbench-layout.tsx",
     );
     expect(renderDiffContent).toHaveBeenCalledTimes(1);
   });
@@ -189,7 +189,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
         <Provider />
       </WorkbenchStoresProvider>,
     );
-    const workspaceTarget = () => stores.layoutInteractionStore.getState().filePane;
+    const workbenchTarget = () => stores.layoutInteractionStore.getState().filePane;
 
     const queryClient = createTestQueryClient();
     const channelClient = {
@@ -207,7 +207,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
     const onPinned = vi.fn();
     const binaryResult = await pinFileTargetAsPane({
       environmentKey: "local:env",
-      workspaceTarget,
+      workbenchTarget,
       target: {
         environmentId: "env-1",
         rootHandle: "r1",
@@ -228,7 +228,7 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
 
     const textResult = await pinFileTargetAsPane({
       environmentKey: "local:env",
-      workspaceTarget,
+      workbenchTarget,
       target: {
         environmentId: "env-1",
         rootHandle: "r1",

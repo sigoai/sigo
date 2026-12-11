@@ -18,8 +18,8 @@ const at = (state: ModelReadiness["state"], fix: ModelReadiness["fix"]): ModelRe
   checkedAt: 1,
 });
 
-describe("Model readiness copy (decision 0119)", () => {
-  test("labels every readiness with its decision 0119 name", () => {
+describe("Model readiness copy (decision 0122)", () => {
+  test("labels every readiness with its decision 0122 name", () => {
     expect(readinessLabel(at("ready", null))).toBe("Ready");
     expect(readinessLabel(at("no_model", { kind: "open_model_settings" }))).toBe("No model");
     expect(
@@ -64,7 +64,7 @@ describe("Model readiness copy (decision 0119)", () => {
   });
 });
 
-describe("fix card copy in the composer position (decision 0119)", () => {
+describe("fix card copy in the composer position (decision 0122)", () => {
   const where = { botName: "Iris", computerName: "the cloud computer", formatTime: () => "14:30" };
 
   test("Ready has no fix card", () => {
@@ -157,7 +157,7 @@ describe("fix card copy in the composer position (decision 0119)", () => {
   });
 });
 
-describe("shared Bot model settings helpers (decision 0119)", () => {
+describe("shared Bot model settings helpers (decision 0122)", () => {
   test("names the computer a Bot runs on as a sentence object", () => {
     expect(botComputerName("cloud")).toBe("the cloud computer");
     expect(botComputerName("local")).toBe("this computer");

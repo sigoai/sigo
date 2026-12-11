@@ -83,6 +83,14 @@ const COMPUTER: ControlHolder = { kind: "computer" };
 /** Keep control records only for the most recent terminals (bounded); oldest-updated entries are evicted first. */
 const MAX_CONTROL_RECORDS = 512;
 
+/**
+ * What empties the agent's own input before a Chat message is typed (decision 0119 §8): Claude Code and Codex delete a
+ * line, or the line break before it, per Ctrl+U, and ignore it on an empty input. Claude Code puts a message stopped
+ * before its answer back there, and text typed in the terminal view stays there; either would be sent with the message.
+ * shortcut: a fixed count clears at most 32 lines; count the lines left behind if longer drafts turn up.
+ */
+const CLEAR_AGENT_INPUT: readonly string[] = Array.from({ length: 64 }, () => "ctrl+u");
+
 /** Maps Quick reply input to core named keys or pasted text (core key names match the allowlist). */
 export function coreInputOf(input: QuickReplyInput): { keys: string[] } | { text: string } {
   return input.kind === "key" ? { keys: [input.key] } : { text: input.text };
@@ -516,9 +524,10 @@ export class TerminalControl {
   }
 
   /**
-   * A message from the Chat composer (ADR-0012): pasted plus Enter, refused by core while the agent waits on a request.
-   * It never resizes the PTY: a held lease keeps its viewer (and so the size); with none, `holder` takes input ownership
-   * as a Quick reply does.
+   * A message from the Chat composer (ADR-0012): the agent's input emptied, then pasted plus Enter, refused by core
+   * while the agent waits on a request. What Chat sends is what its composer holds (decision 0119 §8). It never resizes
+   * the PTY: a held lease keeps its viewer (and so the size); with none, `holder` takes input ownership as a Quick reply
+   * does.
    */
   async send(
     reference: TerminalReference,
@@ -528,6 +537,8 @@ export class TerminalControl {
   ): Promise<"sent" | "blocked" | "unavailable" | "unknown"> {
     try {
       const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
+      // A request that opens in between ignores Ctrl+U (no agent binds it there); core then refuses the text.
+      await core.input(reference.address, { keys: CLEAR_AGENT_INPUT }, signal);
       await core.input(reference.address, { text, unlessBlocked: true }, signal);
     } catch (error) {
       if (isWriteOutcomeUnknown(error)) return "unknown";

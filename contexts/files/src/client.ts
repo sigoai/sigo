@@ -1,9 +1,11 @@
 export {
   chatFileMatch,
   chatFileSearch,
+  chatImageRead,
   chatListedFolder,
   chatMention,
   type ChatFileMatch,
+  type ReadChatImage,
   type SearchChatFiles,
 } from "./client/chat-mentions.ts";
 export {

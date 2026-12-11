@@ -1,4 +1,4 @@
-// React glue of the WorkbenchTerminalRuntime (ADR-0049 decision 1): each core workspace opens its runtime scope, feeds it the layout
+// React glue of the WorkbenchTerminalRuntime (ADR-0049 decision 1): each core workbench opens its runtime scope, feeds it the layout
 // topology, terminal states, and active scene selection (the runtime decides which sessions are shown and, for relayed Environments,
 // which terminals stay mounted), and hands panes of the shown Tab their runtime session to adopt. Sessions themselves never depend on
 // React being mounted.
@@ -38,7 +38,7 @@ export function terminalRuntimeHost(stores: WorkbenchStores): TerminalRuntimeHos
 }
 
 /**
- * The core workspace's handle on its runtime scope, provided from the first render so panes know they are runtime-owned before the
+ * The core workbench's handle on its runtime scope, provided from the first render so panes know they are runtime-owned before the
  * scope opens (absent outside the layout workbench, e.g. Peek and standalone terminals). `changes` bumps whenever the scope opens,
  * closes, or its slots change.
  */
@@ -103,7 +103,7 @@ export function useRuntimeScope(input: RuntimeScopeInput): RuntimeScopeHandle {
       ...(relay && { mounts: relayMounts(environmentId, coreId) }),
     });
     handle.attach(opened);
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect, react/set-state-in-effect -- the scope is an external runtime resource opened with this workspace and handed to render
+    // oxlint-disable-next-line react-hooks-js/set-state-in-effect, react/set-state-in-effect -- the scope is an external runtime resource opened with this workbench and handed to render
     setScope(opened);
     return () => {
       if (handle.scope === opened) handle.attach(undefined);

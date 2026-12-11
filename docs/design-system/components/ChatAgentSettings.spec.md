@@ -27,7 +27,7 @@ The settings Claude Code and Codex supply, in the [ChatComposer](./ChatComposer.
 
 - `state`: claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu
 
-`claude` shows `Opus 5.5` and `High` read from Claude Code's record. `modelMenu` lists Claude Code's model names plus Fable, which Claude Code lists for this account. `effortMenu` shows its five levels. `working` disables the selectors (`fg-disabled`, no hover) with the tooltip `Available when Claude is idle`, and Stop holds the Send slot (decision 0108). `codex` shows `GPT-6.1 Terra`, `xhigh` and `Default` read from Codex's record. `codexModelMenu` lists the models in Codex's catalog, `codexEffortMenu` the levels the current model supports, and `permissionsMenu` Codex's three profiles, all in Codex's own words.
+`claude` shows `Opus 5.5` and `High` read from Claude Code's record. `modelMenu` lists Claude Code's model names plus Fable, which Claude Code lists for this account. `effortMenu` shows its five levels. `working` opens the Model menu while the agent works: Sonnet, just chosen, shows in the selector at once, the menu says `Switches when Claude Code is idle` above its note and leaves out More models, and Stop holds the Send slot (decisions 0108, 0120). `codex` shows `GPT-6.1 Terra`, `xhigh` and `Default` read from Codex's record. `codexModelMenu` lists the models in Codex's catalog, `codexEffortMenu` the levels the current model supports, and `permissionsMenu` Codex's three profiles, all in Codex's own words.
 
 ## Props mapping
 

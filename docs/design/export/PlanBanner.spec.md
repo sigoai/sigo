@@ -3,7 +3,7 @@
 # Component · PlanBanner plan status banner (PlanBanner)
 
 - Source: [PlanBanner.dc.html](../PlanBanner.dc.html)
-- Source hash: `sha256:2bd62437acdc14ac`
+- Source hash: `sha256:97fb7113c0ad1b97`
 - Page title: Component · PlanBanner
 - Group: Shared components
 - Preview size: 960 × 560
@@ -88,14 +88,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pro ends Jan 9.”
 - “After that, anything over Free limits turns read-only. Nothing is deleted.”
 - “Keep Pro”
-- “Read-only Space · seen by its Owner”
+- “Read-only Workspace · seen by its Owner”
 - “Q1 launch is read-only.”
-- “You didn’t keep it active on Free. Swap it for another Space, or upgrade.”
+- “You didn’t keep it active on Free. Swap it for another Workspace, or upgrade.”
 - “Upgrade”
 - “Choose what stays active”
-- “Read-only Space · seen by members”
+- “Read-only Workspace · seen by members”
 - “Ask Mei, who owns it. Everything is still here.”
 - “Ask Mei”
-- “Read-only for you · a Space you joined beyond your Free quota”
+- “Read-only for you · a Workspace you joined beyond your Free quota”
 - “Platform is read-only for you.”
 - “You didn’t keep it active on Free. Swap it, or upgrade.”

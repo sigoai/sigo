@@ -1,7 +1,7 @@
 import {
   layoutReceiptSchema,
-  layoutSnapshotSchema,
-  type LayoutSnapshot,
+  versionedLayoutSchema,
+  type VersionedLayout,
 } from "@sigo/layout/contract";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
@@ -55,7 +55,7 @@ function sameOrder(current: readonly string[], order: readonly string[]): boolea
 /**
  * Observe each core's layout: when document order differs from grouped order and this target grouped order has not been written yet, write the full order once.
  * Keying `tried` by target grouped order (without document version) prevents infinite cross-client ping-pong if another client (e.g. Herdr.app) reverts to a different order on newer versions;
- * adding/removing a Project or changing a Project's repository grouping changes `target.order`, triggering a fresh single writeback.
+ * adding/removing a Space or changing a Space's repository grouping changes `target.order`, triggering a fresh single writeback.
  * On 409 conflict, replay the same order against the latest snapshot; if another client just added/removed a Space, the server rejects as obsolete and we wait for the next read.
  * On transient failure, clear the "tried" record and back off so coming back online writes without waiting for an order change.
  */
@@ -108,7 +108,9 @@ export function useSpaceOrdering(
           return { coreId, receipt: layoutReceiptSchema.parse(reply) };
         } catch (error) {
           if (!(error instanceof HTTPError) || error.response.status !== 409) throw error;
-          const snapshot: LayoutSnapshot = layoutSnapshotSchema.parse(await error.response.json());
+          const snapshot: VersionedLayout = versionedLayoutSchema.parse(
+            await error.response.json(),
+          );
           expected = snapshot.version;
         }
       }

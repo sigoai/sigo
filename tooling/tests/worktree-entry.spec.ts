@@ -660,13 +660,11 @@ for (const lostReceipt of [false, true]) {
       await expect(rows(page)).toHaveCount(2);
       expect(core.runs).toHaveLength(1);
       expect(core.runs?.[0]?.cwd).toBe(repo.target("feature+retry"));
-      const projects = (await readSpaces(socket)).filter(
+      const spaces = (await readSpaces(socket)).filter(
         ({ folder }) => folder === repo.target("feature+retry"),
       );
-      expect(projects).toHaveLength(1);
-      expect(JSON.stringify(projects[0]?.tabs)).toContain(
-        `"terminal":"${core.runs?.[0]?.address}"`,
-      );
+      expect(spaces).toHaveLength(1);
+      expect(JSON.stringify(spaces[0]?.tabs)).toContain(`"terminal":"${core.runs?.[0]?.address}"`);
     } finally {
       try {
         await local?.dispose();
@@ -729,7 +727,7 @@ test("Header worktree keyboard flow preserves Git commits and returns to the rem
     await expect(options.first()).toContainText("Current");
     const detached = git(join(root, "detached"), "rev-parse", "--short=7", "HEAD").trim();
     await expect(options.filter({ hasText: detached })).toHaveCount(1);
-    await expect(options.filter({ hasText: "Main checkout" })).toContainText("Project open");
+    await expect(options.filter({ hasText: "Main checkout" })).toContainText("Space open");
     expect(await dialogViolations(page)).toEqual([]);
     await filter.press("Escape");
     await expect(createMenuButton(page)).toBeFocused();
@@ -753,10 +751,10 @@ test("Header worktree keyboard flow preserves Git commits and returns to the rem
     expect(git(linked, "rev-parse", "HEAD").trim()).toBe(linkedHead);
     expect(git(linked, "symbolic-ref", "--short", "HEAD").trim()).toBe("feature/from-linked");
 
-    const linkedProject = (await readSpaces(socket)).find(({ folder }) => folder === linked);
-    expect(linkedProject?.id).toBeTruthy();
+    const linkedSpace = (await readSpaces(socket)).find(({ folder }) => folder === linked);
+    expect(linkedSpace?.id).toBeTruthy();
     await page.reload();
-    await row(page, linkedProject!.id).click();
+    await row(page, linkedSpace!.id).click();
     const restore = await openHeaderWorktree(page, "Open worktree");
     const restoreFilter = restore.getByRole("combobox");
     const restoreOptions = restore.getByRole("option");
@@ -801,8 +799,8 @@ test("Header worktree keyboard flow preserves Git commits and returns to the rem
     const target = repo.target("saved");
     expect(git(target, "symbolic-ref", "HEAD").trim()).toBe("refs/heads/saved");
     expect(git(target, "rev-parse", "HEAD").trim()).toBe(savedHead);
-    const project = (await readSpaces(socket)).find(({ folder }) => folder === target);
-    const address = JSON.stringify(project?.tabs).match(/"terminal":"([^"]+)"/)?.[1];
+    const targetSpace = (await readSpaces(socket)).find(({ folder }) => folder === target);
+    const address = JSON.stringify(targetSpace?.tabs).match(/"terminal":"([^"]+)"/)?.[1];
     expect(address).toBeTruthy();
     expect(terminalFacts(root, socket, address!)).toMatchObject({ cwd: target, state: "live" });
     expect(terminalCount(root, socket)).toBe(before + 2);
@@ -817,9 +815,9 @@ test("Header worktree keyboard flow preserves Git commits and returns to the rem
       })
       .parse(read.result);
     const remaining = value.spaces;
-    const endedTabProject = remaining.find(({ id }) => id === "sp-feat");
-    expect(endedTabProject).toBeDefined();
-    endedTabProject!.tabs.splice(1);
+    const endedTabSpace = remaining.find(({ id }) => id === "sp-feat");
+    expect(endedTabSpace).toBeDefined();
+    endedTabSpace!.tabs.splice(1);
     const updated = await layoutRpc(socket, "doc.set", { version, value: { spaces: remaining } });
     expect(updated.result).toEqual({ version: version + 1 });
     const existing = await openHeaderWorktree(page, "New worktree");
@@ -879,7 +877,7 @@ test("Header worktree entry rejects replaced checkouts and converges across clie
     await page.goto(local.href);
     await row(page, "sp-plain").click();
     await expect(row(page, "sp-plain")).toHaveAttribute("aria-pressed", "true");
-    await page.locator("[data-workspace-tab]").filter({ hasText: "Main" }).first().focus();
+    await page.locator("[data-workbench-tab]").filter({ hasText: "Main" }).first().focus();
     await createMenuButton(page).focus();
     await expect(createMenuButton(page)).toBeFocused();
     await page.keyboard.press("Enter");
@@ -934,9 +932,9 @@ test("Header worktree entry rejects replaced checkouts and converges across clie
     await Promise.all([branch.press("Enter"), openFilter.press("Enter")]);
     await replyHeld;
     await expect(open).toHaveCount(0);
-    const project = (await readSpaces(socket)).find(({ folder }) => folder === repo.idle);
-    expect(project).toBeDefined();
-    await expect(row(other, project!.id)).toHaveAttribute("aria-pressed", "true");
+    const idleSpace = (await readSpaces(socket)).find(({ folder }) => folder === repo.idle);
+    expect(idleSpace).toBeDefined();
+    await expect(row(other, idleSpace!.id)).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
     await row(page, "sp-plain").click();
     release();
@@ -988,11 +986,11 @@ test("Desktop opens a worktree from the header Create menu @desktop", async () =
     await expect(dialog.getByRole("option")).toContainText(repo.idle);
     await filter.press("Enter");
     await expect(dialog).toHaveCount(0);
-    const project = (await readSpaces(socket)).find(({ folder }) => folder === repo.idle);
-    expect(project?.tabs).toHaveLength(1);
-    await expect(row(page, project!.id)).toHaveAttribute("aria-pressed", "true");
+    const idleSpace = (await readSpaces(socket)).find(({ folder }) => folder === repo.idle);
+    expect(idleSpace?.tabs).toHaveLength(1);
+    await expect(row(page, idleSpace!.id)).toHaveAttribute("aria-pressed", "true");
     expect(terminalCount(root, socket)).toBe(before + 1);
-    const address = JSON.stringify(project?.tabs).match(/"terminal":"([^"]+)"/)?.[1];
+    const address = JSON.stringify(idleSpace?.tabs).match(/"terminal":"([^"]+)"/)?.[1];
     expect(terminalFacts(root, socket, address!)).toMatchObject({ cwd: repo.idle, state: "live" });
     await page.screenshot({ path: join(evidenceDir("SIGO-443"), "compact-desktop-opened.png") });
   } finally {

@@ -104,11 +104,12 @@ test("Chat channel over Relay: trusted observe device reads entries, others are 
     const last = channel.frames.at(-1)!;
     if (last.op !== "opened") throw new Error("unreachable");
     expect(last.conversationId).toBe(FAKE_CLAUDE_SESSION_ID);
-    // Counted independently from the fixture: messages, thinking, and every tool call with its result.
+    // Counted independently from the fixture: messages, thinking, and every tool call with its result. The fixture's
+    // first typed message follows the same record as its second, so Claude Code went back and dropped it (0119 §8).
     const count = (kind: string) => last.entries.filter((entry) => entry.kind === kind).length;
-    expect(last.entries).toHaveLength(82);
+    expect(last.entries).toHaveLength(81);
     expect(["user", "assistant", "thinking", "tool_call", "tool_result"].map(count)).toEqual([
-      2, 4, 20, 28, 28,
+      1, 4, 20, 28, 28,
     ]);
 
     // Revoking the device ends the open channel immediately.

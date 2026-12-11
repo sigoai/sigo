@@ -20,7 +20,7 @@ The tab bar was 52px tall with tabs in a `fill-regular` capsule track (segmented
 - **Agent mark with status badge**: a 16px agent mark (Claude Code, Codex, Antigravity; the shell prompt glyph for plain shells) leads each tab. Status (`Needs you`, `In progress`) is a 7px badge on the mark, ringed in `surface-ground`. `Done` and `Idle` show no badge.
 - **Width and overflow**: tabs size to content up to 220px. When the strip is full they shrink evenly to 120px, then the strip scrolls with edge fades and keeps the selected tab in view.
 - **Close**: the close button shows on the selected tab only, inside padding that tab already reserves, so hovering never changes any tab width. Other tabs close by middle click or the context menu. `+` follows the last tab at the same 32px size.
-- **Details out of the tab**: Agent, Project and branch go in the tab's tooltip, not in the tab label.
+- **Details out of the tab**: Agent, Space and branch go in the tab's tooltip, not in the tab label.
 
 ## Supersedes
 

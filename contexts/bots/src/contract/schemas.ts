@@ -536,7 +536,7 @@ export const getBotRequestSchema: z.ZodType<GetBotRequest> = z.object({
 });
 
 /**
- * Model readiness of a Bot (ADR-0057, design decision 0119), computed by Companion and carried on
+ * Model readiness of a Bot (ADR-0057, design decision 0122), computed by Companion and carried on
  * the Bot view and stream. Mirrors `@sigo/model-access` `ModelReadiness`; the two contexts stay
  * import-free of each other (ADR-0031) and Companion wires them.
  */
@@ -615,7 +615,7 @@ export const BOT_MODEL_NOT_READY_STATUS = 412;
 
 /**
  * Body of a send refused because the Bot model is not `Ready`: no turn ran and nothing was added
- * to the conversation; clients show the fix card for `modelReadiness` (decision 0119).
+ * to the conversation; clients show the fix card for `modelReadiness` (decision 0122).
  */
 export interface BotModelNotReadyResponse {
   readonly error: "model_not_ready";

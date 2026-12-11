@@ -16,8 +16,8 @@ import type { RegisteredShortcut } from "./shortcuts.ts";
 import type { ActiveFilesDrag, TerminalPaneTargetHandle } from "./terminal-pane-targets.ts";
 import type { TerminalRuntimeHost } from "./terminal-runtime/workbench-terminal-session.ts";
 import { WindowSceneContext, WindowSceneHandoff, type WindowSceneState } from "./window-scene.ts";
+import type { WorkbenchPosition } from "./workbench-position.ts";
 import type { WorkbenchChoice } from "./workbench-selection.ts";
-import type { WorkspacePosition } from "./workspace-position.ts";
 
 export interface WorkbenchNavigationState {
   scene: WindowSceneState;
@@ -53,7 +53,7 @@ export interface WorkbenchChromeState {
   shortcutTargets: ReadonlyMap<ShortcutId, RegisteredShortcut>;
   sidebarCollapsed: boolean;
   filesOpen: boolean;
-  position: WorkspacePosition | undefined;
+  position: WorkbenchPosition | undefined;
   peek: WorkbenchPeekState;
   palette: WorkbenchPaletteState | undefined;
 }

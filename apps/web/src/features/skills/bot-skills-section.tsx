@@ -49,8 +49,8 @@ function SkillRow({
         ? "Untrusted"
         : skill.sourceKind === "official"
           ? "Official"
-          : skill.sourceKind === "workspace"
-            ? "Workspace"
+          : skill.sourceKind === "checkout"
+            ? "Checkout"
             : undefined;
 
   return (
@@ -148,7 +148,7 @@ function SkillInspector({
           <span className="truncate text-caption text-fg-subtle">
             {detail.sourceKind === "official"
               ? `Official skill v${detail.officialVersion ?? "1.0.0"}`
-              : detail.sourceKind === "workspace"
+              : detail.sourceKind === "checkout"
                 ? "Repository skill (view-only)"
                 : detail.tainted
                   ? `Untrusted · v${detail.activeVersionNumber} (${detail.taintSource ?? "tainted"})`
@@ -189,7 +189,7 @@ function SkillInspector({
             <span>Fork skill</span>
           </Button>
         )}
-        {detail.sourceKind !== "workspace" && (
+        {detail.sourceKind !== "checkout" && (
           <Button
             type="button"
             size="small"
@@ -335,7 +335,7 @@ function SkillInspector({
 
 /**
  * Modular Skills section inside Bot Home `Materials` tab:
- * lists Official, Custom, Untrusted, and Workspace skills; supports inspection, one-action fork,
+ * lists Official, Custom, Untrusted, and Checkout skills; supports inspection, one-action fork,
  * SKILL.md import/export, user-authored catalog description approval, and cascade revocation.
  */
 export function BotSkillsSection({
@@ -660,7 +660,7 @@ export function BotSkillsSection({
           { id: "official", label: "Official skills", items: grouped.official },
           { id: "custom", label: "Custom skills", items: grouped.custom },
           { id: "untrusted", label: "Untrusted skills", items: grouped.untrusted },
-          { id: "workspace", label: "Workspace skills", items: grouped.workspace },
+          { id: "checkout", label: "Checkout skills", items: grouped.checkout },
         ] as const
       )
         .filter((group) => group.items.length > 0)

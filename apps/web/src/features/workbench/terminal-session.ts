@@ -1,4 +1,4 @@
-// Connection lifecycle for terminal observation Panes: create the viewer connection, open a renderer on the workspace or Peek
+// Connection lifecycle for terminal observation Panes: create the viewer connection, open a renderer on the workbench or Peek
 // single canvas, attach the terminal to the data channel (ADR-0028, local-vt-link.ts), and handle visibility and font changes.
 // Local Computers and relayed remote Computers share the exact same path.
 import type { TerminalFileAction } from "@sigo/terminal-view";
@@ -169,7 +169,7 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
       endConnection();
       releaseRenderer?.();
     };
-    // Draw the Pane onto the single canvas of its workspace or Peek.
+    // Draw the Pane onto the single canvas of its workbench or Peek.
     const stage = ports.stage ?? (await canvasStageFor(element));
     if (signal.aborted) return;
     if (!stage) throw new TerminalRendererUnavailable();

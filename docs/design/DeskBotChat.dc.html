@@ -25,7 +25,7 @@ body{margin:0}
   <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Bot session card (decision 0079) -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
 
-  <!-- Main area per decision 0079: the Bot session is an inset card on surface-ground like pane cards and Space pages (0070), with the Home panel as a second card beside it; toolbar floats over content (name capsule + round tool buttons); body max width 680; input is a floating capsule (MessageComposer) -->
+  <!-- Main area per decision 0079: the Bot session is an inset card on surface-ground like pane cards and Workspace screens (0070), with the Home panel as a second card beside it; toolbar floats over content (name capsule + round tool buttons); body max width 680; input is a floating capsule (MessageComposer) -->
   <main aria-label="Iris session" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 276px; display: flex; gap: 8px">
     <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); overflow: hidden;">
       <header style="height: 52px; flex: none; display: flex; align-items: center; justify-content: center; position: relative; padding: 0 16px">
@@ -33,7 +33,7 @@ body{margin:0}
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarSmall}}" style="fill: var(--fg-bot-1)"></path></svg>
           <span style="font-weight: 600">Iris</span>
           <span style="font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{pillNote}}</span>
-          <!-- Model readiness in the header (decision 0119): quiet while Ready; any other readiness shows one dot and its name -->
+          <!-- Model readiness in the header (decision 0122): quiet while Ready; any other readiness shows one dot and its name -->
           <sc-if value="{{notReady}}" hint-placeholder-val="{{ false }}">
             <span role="status" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--fg-muted)"><span aria-hidden="true" style="{{readyDot}}"></span>{{readinessLabel}}</span>
           </sc-if>
@@ -59,7 +59,7 @@ body{margin:0}
             <p style="margin: 0">Also, <span style="font-family: var(--font-mono); font-size: 13px; color: var(--fg-muted)">ZIO-43</span> index migration touches the production database, so your approval is needed under the guardrail:</p>
             <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="guardrail" state="open" hint-size="100%,220px"></dc-import>
           </sc-if>
-          <!-- A turn that ends without an answer ends in an Error decision card, never in assistant text (ADR-0057, decision 0119) -->
+          <!-- A turn that ends without an answer ends in an Error decision card, never in assistant text (ADR-0057, decision 0122) -->
           <sc-if value="{{turnModelError}}" hint-placeholder-val="{{ false }}">
             <div style="align-self: flex-end; max-width: 78%; padding: 9px 15px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Draft the 2.14 release notes from the merged PRs</div>
             <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="failed" state="open" cause="model" hint-size="100%,260px"></dc-import>
@@ -95,7 +95,7 @@ body{margin:0}
             </div>
           </section>
         </sc-if>
-        <!-- Fix card in the composer position while Model readiness is not Ready (decision 0119): sending would only fail, so the card says what to fix; the draft stays and Send is off -->
+        <!-- Fix card in the composer position while Model readiness is not Ready (decision 0122): sending would only fail, so the card says what to fix; the draft stays and Send is off -->
         <sc-if value="{{hasFix}}" hint-placeholder-val="{{ false }}">
           <section role="status" aria-label="{{fix.title}}" style="display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
             <div style="display: flex; align-items: flex-start; gap: 12px">
@@ -172,7 +172,7 @@ body{margin:0}
         </div>
         </sc-if>
         <div style="flex: 1; min-height: 0; overflow: hidden; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 18px">
-          <!-- Bot settings, model section (ADR-0057, decision 0119): Coding plan / API key / Custom endpoint; each coding plan shows its Model readiness and the one action that fixes it. No hosted option, no manual scan: readiness refreshes on its own -->
+          <!-- Bot settings, model section (ADR-0057, decision 0122): Coding plan / API key / Custom endpoint; each coding plan shows its Model readiness and the one action that fixes it. No hosted option, no manual scan: readiness refreshes on its own -->
           <sc-if value="{{isSettings}}" hint-placeholder-val="{{ false }}">
             <h2 style="margin: 0; padding: 0 4px; font-size: 17px; line-height: 22px; font-weight: 700">Settings</h2>
             <section aria-label="Bot model" style="display: flex; flex-direction: column; gap: 8px">
@@ -328,7 +328,7 @@ class Component extends DCLogic {
     const row = (h, first) => 'height: ' + h + 'px; display: flex; align-items: center; gap: 10px; padding: 0 12px; text-decoration: none; color: var(--fg); font-size: 13px;' + (first ? '' : ' border-top: .5px solid var(--line-hair);');
     const rows = (list, h) => list.map((x, i) => Object.assign(x, { rowStyle: row(h, i === 0) }));
     const task = (k, id, title, tag) => ({ id, title, tag: tag || '', hasTag: !!tag, needs: k === 'needs', work: k === 'work', wait: k === 'wait', plan: k === 'plan' });
-    // Model readiness (ADR-0057, decision 0119). Scenario: Iris uses Codex on the cloud computer; Claude Code is installed but signed out, Antigravity is not installed
+    // Model readiness (ADR-0057, decision 0122). Scenario: Iris uses Codex on the cloud computer; Claude Code is installed but signed out, Antigravity is not installed
     const tone = { ready: 'var(--status-done)', noModel: 'var(--status-attention)', notFound: 'var(--fg-subtle)', signIn: 'var(--status-attention)', limitReached: 'var(--status-attention)', keyRejected: 'var(--danger)' };
     const dotStyle = (k) => 'width: 7px; height: 7px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); ' + (k === 'notFound' ? 'border: 1.5px solid var(--fg-subtle);' : 'background: ' + tone[k] + ';');
     const readinessLabels = { ready: 'Ready', noModel: 'No model', notFound: 'Not found', signIn: 'Sign in required', limitReached: 'Limit reached', keyRejected: 'Key rejected' };

@@ -195,7 +195,7 @@ describe("BotDecisionCard (mobile)", () => {
   });
 });
 
-describe("BotDecisionCard turn Error cards (mobile, decision 0119)", () => {
+describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
   function turnErrorCard(
     payload: Omit<ErrorDecisionPayload, "tried" | "turnId" | "retryItemId">,
   ): BotDecisionCardView {

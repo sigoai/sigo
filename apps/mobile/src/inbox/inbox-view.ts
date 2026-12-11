@@ -279,7 +279,7 @@ export function tileName(entry: InboxEntry): string {
   return folderName(entry.cwd) || entry.title;
 }
 
-/** Leading tile character: first code point of the folder name (or title); design boards use project initials, but core has no project metadata. */
+/** Leading tile character: first code point of the folder name (or title); design boards use Space initials, but core has no Space metadata. */
 export function tileLetter(entry: InboxEntry): string {
   const first = tileName(entry).codePointAt(0);
   return first === undefined ? "" : String.fromCodePoint(first).toUpperCase();

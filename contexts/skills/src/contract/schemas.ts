@@ -21,7 +21,7 @@ export const SKILL_API_PATHS = {
   previewRevocation: "/api/skills/revocation/preview",
   executeRevocation: "/api/skills/revocation/execute",
   listVersions: "/api/skills/versions",
-  discoverWorkspace: "/api/skills/workspace/discover",
+  discoverCheckout: "/api/skills/checkout/discover",
   catalog: "/api/skills/catalog",
 } as const;
 
@@ -176,7 +176,7 @@ export const SKILL_SOURCE_KINDS = [
   "user",
   "imported",
   "tainted_turn",
-  "workspace",
+  "checkout",
 ] as const;
 
 export type SkillSourceKind = (typeof SKILL_SOURCE_KINDS)[number];
@@ -260,7 +260,7 @@ export const skillVersionRecordSchema: z.ZodType<SkillVersionRecord> = z.object(
   revocationId: z.string().max(128).optional(),
 });
 
-/** Summary of a Skill (Official, User, Imported, Tainted-turn, or read-only Workspace). */
+/** Summary of a Skill (Official, User, Imported, Tainted-turn, or read-only Checkout). */
 export interface SkillSummary {
   readonly id: string;
   readonly slug: string;
@@ -281,7 +281,7 @@ export interface SkillSummary {
   readonly versionCount: number;
   readonly referenceCount: number;
   readonly readOnly: boolean;
-  readonly workspacePath?: string | undefined;
+  readonly checkoutPath?: string | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -306,7 +306,7 @@ export const skillSummarySchema: z.ZodType<SkillSummary> = z.object({
   versionCount: z.number().int().nonnegative(),
   referenceCount: z.number().int().nonnegative(),
   readOnly: z.boolean(),
-  workspacePath: z.string().max(4096).optional(),
+  checkoutPath: z.string().max(4096).optional(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
@@ -338,7 +338,7 @@ export const skillDetailSchema: z.ZodType<SkillDetail> = z.object({
   versionCount: z.number().int().nonnegative(),
   referenceCount: z.number().int().nonnegative(),
   readOnly: z.boolean(),
-  workspacePath: z.string().max(4096).optional(),
+  checkoutPath: z.string().max(4096).optional(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
   skillMarkdown: z.string().max(MAX_SKILL_FILE_BYTES),
@@ -484,12 +484,12 @@ export const cascadeRevocationResultSchema: z.ZodType<CascadeRevocationResult> =
 
 export interface ListSkillsRequest {
   readonly botId?: string | undefined;
-  readonly workspaceRoot?: string | undefined;
+  readonly checkoutRoot?: string | undefined;
 }
 
 export const listSkillsRequestSchema: z.ZodType<ListSkillsRequest> = z.object({
   botId: z.string().min(1).max(64).optional(),
-  workspaceRoot: z.string().min(1).max(4096).optional(),
+  checkoutRoot: z.string().min(1).max(4096).optional(),
 });
 
 export interface ListSkillsResponse {
@@ -505,13 +505,13 @@ export const listSkillsResponseSchema: z.ZodType<ListSkillsResponse> = z.object(
 export interface GetSkillRequest {
   readonly slugOrId: string;
   readonly botId?: string | undefined;
-  readonly workspaceRoot?: string | undefined;
+  readonly checkoutRoot?: string | undefined;
 }
 
 export const getSkillRequestSchema: z.ZodType<GetSkillRequest> = z.object({
   slugOrId: z.string().trim().min(1).max(128),
   botId: z.string().min(1).max(64).optional(),
-  workspaceRoot: z.string().min(1).max(4096).optional(),
+  checkoutRoot: z.string().min(1).max(4096).optional(),
 });
 
 export interface GetSkillResponse {
@@ -722,35 +722,35 @@ export const listSkillVersionsResponseSchema: z.ZodType<ListSkillVersionsRespons
   versions: z.array(skillVersionRecordSchema),
 });
 
-export interface DiscoverWorkspaceSkillsRequest {
-  readonly workspaceRoot: string;
+export interface DiscoverCheckoutSkillsRequest {
+  readonly checkoutRoot: string;
 }
 
-export const discoverWorkspaceSkillsRequestSchema: z.ZodType<DiscoverWorkspaceSkillsRequest> =
+export const discoverCheckoutSkillsRequestSchema: z.ZodType<DiscoverCheckoutSkillsRequest> =
   z.object({
-    workspaceRoot: z.string().trim().min(1).max(4096),
+    checkoutRoot: z.string().trim().min(1).max(4096),
   });
 
-export interface DiscoverWorkspaceSkillsResponse {
-  readonly workspaceRoot: string;
+export interface DiscoverCheckoutSkillsResponse {
+  readonly checkoutRoot: string;
   readonly skills: readonly SkillSummary[];
 }
 
-export const discoverWorkspaceSkillsResponseSchema: z.ZodType<DiscoverWorkspaceSkillsResponse> =
+export const discoverCheckoutSkillsResponseSchema: z.ZodType<DiscoverCheckoutSkillsResponse> =
   z.object({
-    workspaceRoot: z.string().min(1).max(4096),
+    checkoutRoot: z.string().min(1).max(4096),
     skills: z.array(skillSummarySchema),
   });
 
 export interface GetSkillCatalogRequest {
   readonly botId?: string | undefined;
-  readonly workspaceRoot?: string | undefined;
+  readonly checkoutRoot?: string | undefined;
   readonly maxTokens?: number | undefined;
 }
 
 export const getSkillCatalogRequestSchema: z.ZodType<GetSkillCatalogRequest> = z.object({
   botId: z.string().min(1).max(64).optional(),
-  workspaceRoot: z.string().min(1).max(4096).optional(),
+  checkoutRoot: z.string().min(1).max(4096).optional(),
   maxTokens: z.number().int().min(128).max(8000).optional(),
 });
 

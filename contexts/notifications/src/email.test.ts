@@ -7,7 +7,7 @@ import {
   RecordingEmailSender,
   rateLimitEmails,
   renderBaseEmail,
-  renderSpaceInvitationEmail,
+  renderWorkspaceInvitationEmail,
   selectEmailSender,
   type CloudflareEmailBinding,
   type EmailRateLimiter,
@@ -38,7 +38,7 @@ describe("renderBaseEmail", () => {
       preview: "Grace invited you to Research",
       heading: "Join Research on Sigo",
       paragraphs: [
-        "Grace invited you to join the Research space.",
+        "Grace invited you to join the Research Workspace.",
         "This invitation expires in 7 days.",
       ],
       action: { label: "Accept invitation", url: "https://sigo.sh/join/abc?x=1&y=2" },
@@ -49,7 +49,7 @@ describe("renderBaseEmail", () => {
     expect(email.html).toContain("Sigo");
     expect(email.html).toContain("Grace invited you to Research");
     expect(email.html).toContain("Join Research on Sigo");
-    expect(email.html).toContain("Grace invited you to join the Research space.");
+    expect(email.html).toContain("Grace invited you to join the Research Workspace.");
     expect(email.html).toContain("This invitation expires in 7 days.");
     expect(email.html).toContain('href="https://sigo.sh/join/abc?x=1&amp;y=2"');
     expect(email.html).toContain("Accept invitation");
@@ -59,7 +59,7 @@ describe("renderBaseEmail", () => {
     expect(email.text).not.toContain("<");
     expect(email.text).toContain("Sigo");
     expect(email.text).toContain("Join Research on Sigo");
-    expect(email.text).toContain("Grace invited you to join the Research space.");
+    expect(email.text).toContain("Grace invited you to join the Research Workspace.");
     expect(email.text).toContain("This invitation expires in 7 days.");
     expect(email.text).toContain("Accept invitation");
     expect(email.text).toContain("https://sigo.sh/join/abc?x=1&y=2");
@@ -140,10 +140,10 @@ describe("renderBaseEmail", () => {
   });
 });
 
-describe("renderSpaceInvitationEmail", () => {
-  it("renders the Space name, inviter, role, join button, and 7-day expiry footer", () => {
-    const email = renderSpaceInvitationEmail({
-      spaceName: "Payments",
+describe("renderWorkspaceInvitationEmail", () => {
+  it("renders the Workspace name, inviter, role, join button, and 7-day expiry footer", () => {
+    const email = renderWorkspaceInvitationEmail({
+      workspaceName: "Payments",
       inviterName: "Leen",
       roleLabel: "Member",
       invitedEmail: "mei@example.com",
@@ -168,8 +168,8 @@ describe("renderSpaceInvitationEmail", () => {
   });
 
   it("escapes user-controlled values and rejects non-http join URLs", () => {
-    const email = renderSpaceInvitationEmail({
-      spaceName: "<b>Pay</b>",
+    const email = renderWorkspaceInvitationEmail({
+      workspaceName: "<b>Pay</b>",
       inviterName: "Leen & Co",
       roleLabel: "Guest",
       invitedEmail: "mei@example.com",
@@ -180,8 +180,8 @@ describe("renderSpaceInvitationEmail", () => {
     expect(email.html).toContain("Leen &amp; Co");
 
     expect(() =>
-      renderSpaceInvitationEmail({
-        spaceName: "Payments",
+      renderWorkspaceInvitationEmail({
+        workspaceName: "Payments",
         inviterName: "Leen",
         roleLabel: "Member",
         invitedEmail: "mei@example.com",

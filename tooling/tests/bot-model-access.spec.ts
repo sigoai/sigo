@@ -16,7 +16,7 @@ import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// SIGO-374 / SIGO-637: the Bot settings `Bot model` section (ADR-0057, decision 0119).
+// SIGO-374 / SIGO-637: the Bot settings `Bot model` section (ADR-0057, decision 0122).
 // Each coding plan shows its Model readiness and fix, discovery refreshes on its own when the
 // window regains focus (so an external install turns `Not found` into `Ready`), a used-up limit
 // reads `Limit reached` with its reset time, and API keys / custom endpoints stay masked and

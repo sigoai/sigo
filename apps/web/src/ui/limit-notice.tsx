@@ -3,10 +3,10 @@ import * as React from "react";
 import { cn } from "./lib/utils.ts";
 
 // Plan limit notice (board LimitNotice, ADR-0046, ADR-0052, decision 0105):
-// inline status banner shown where a plan limit blocks an action (new Space, join as Member, Bot, Task, upload, history).
+// inline status banner shown where a plan limit blocks an action (new Workspace, join as Member, Bot, Task, upload, history).
 
 export type LimitNoticeKind =
-  | "spaces"
+  | "workspaces"
   | "join"
   | "bots"
   | "needsMax"
@@ -24,16 +24,16 @@ interface LimitNoticeVariant {
 }
 
 const VARIANTS: Record<LimitNoticeKind, LimitNoticeVariant> = {
-  spaces: {
+  workspaces: {
     who: "owner",
-    title: "You own 1 of 1 Spaces",
-    body: "Free includes one Space you own. Delete one you’re done with, or upgrade for unlimited Spaces.",
+    title: "You own 1 of 1 Workspaces",
+    body: "Free includes one Workspace you own. Delete one you’re done with, or upgrade for unlimited Workspaces.",
     cta: "Upgrade to Pro",
   },
   join: {
     who: "owner",
-    title: "You’ve joined 1 of 1 Spaces",
-    body: "On Free, you can join one other Space as a Member. Upgrade to join more. Joining as a Guest is always free.",
+    title: "You’ve joined 1 of 1 Workspaces",
+    body: "On Free, you can join one other Workspace as a Member. Upgrade to join more. Joining as a Guest is always free.",
     cta: "Upgrade to Pro",
   },
   bots: {
@@ -68,7 +68,7 @@ const VARIANTS: Record<LimitNoticeKind, LimitNoticeVariant> = {
   tasksMember: {
     who: "member",
     title: "Payments has 250 of 250 active Tasks",
-    body: "Archive finished Tasks to make room, or ask Mei, who owns this Space.",
+    body: "Archive finished Tasks to make room, or ask Mei, who owns this Workspace.",
     ask: "Ask Mei",
   },
 };

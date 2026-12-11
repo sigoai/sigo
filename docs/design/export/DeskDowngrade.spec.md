@@ -3,7 +3,7 @@
 # Desktop · Choose what stays active (DeskDowngrade)
 
 - Source: [DeskDowngrade.dc.html](../DeskDowngrade.dc.html)
-- Source hash: `sha256:64579a73fa812194`
+- Source hash: `sha256:883d05bdcc3de621`
 - Page title: Desktop · Choose what stays active
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -72,7 +72,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{it.name}}”
           - “{{it.state}}”
         - if `{{it.hasAsk}}`
-          - a → DeskSpaceTransfer “{{it.ask}}”
+          - a → DeskWorkspaceTransfer “{{it.ask}}”
   - section
     - h3 “Handled for you”
     - each `{{auto}}` as `a`
@@ -110,14 +110,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Docs sync”
 - “Weekly digest”
 - “Paused”
-- “Spaces you own”
+- “Workspaces you own”
 - “Payments”
 - “Q1 launch”
 - “Ana”
 - “Side project”
 - “Design review”
 - “Read-only”
-- “Spaces you joined”
+- “Workspaces you joined”
 - “Platform”
 - “Design guild”
 - “Infra”
@@ -137,4 +137,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Free shows the last 7 days. Older versions are kept and come back when you upgrade.”
 - “Choose what stays active on”
 - “Your”
-- “plan ended on Jan 9. Nothing is deleted and nobody is removed. Spaces you own but don’t keep turn read-only for everyone in them; Spaces you joined but don’t keep turn read-only for you only. Everything comes back the moment you upgrade again.”
+- “plan ended on Jan 9. Nothing is deleted and nobody is removed. Workspaces you own but don’t keep turn read-only for everyone in them; Workspaces you joined but don’t keep turn read-only for you only. Everything comes back the moment you upgrade again.”

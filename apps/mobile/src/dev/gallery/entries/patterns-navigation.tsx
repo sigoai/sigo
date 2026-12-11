@@ -135,7 +135,7 @@ function HomeTabBarDemo() {
           },
           {
             key: "spaces",
-            label: "Projects",
+            label: "Spaces",
             icon: { sf: "square.stack.fill", md: "view_agenda" },
           },
         ]}
@@ -145,7 +145,7 @@ function HomeTabBarDemo() {
           <Text className="p-4 text-body text-fg">Inbox · Native glass tab bar · 3 need you</Text>
         }
         bots={<Text className="p-4 text-body text-fg">Bots · Chat list</Text>}
-        spaces={<Text className="p-4 text-body text-fg">Projects · Native tab</Text>}
+        spaces={<Text className="p-4 text-body text-fg">Spaces · Native tab</Text>}
       />
     </View>
   );

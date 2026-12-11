@@ -13,7 +13,7 @@ import { Linking, Pressable, Text, View } from "react-native";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Icon } from "../ui/index.ts";
 
-/** Model readiness after the Bot's name in the top bar (IOSBotChat `model`, decision 0119). */
+/** Model readiness after the Bot's name in the top bar (IOSBotChat `model`, decision 0122). */
 export function BotReadinessStatus({ readiness }: { readonly readiness: BotModelReadiness }) {
   if (readiness.state === "ready") return null;
   return (
@@ -32,7 +32,7 @@ export function BotReadinessStatus({ readiness }: { readonly readiness: BotModel
 
 /**
  * Fix card above the input while the Bot model is not `Ready` (IOSBotChat
- * `model=noModel / notFound / signIn / limitReached / keyRejected`, decision 0119).
+ * `model=noModel / notFound / signIn / limitReached / keyRejected`, decision 0122).
  */
 export function BotModelFixCard({
   botName,

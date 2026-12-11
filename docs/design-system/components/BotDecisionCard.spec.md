@@ -25,7 +25,7 @@ The card inside a bot conversation that asks the user for a decision or configur
 - `state`: open / resolved / resolvedElsewhere / stale
 - `preview`: ready / unavailable / asleep
 - `viewer`: owner / reviewer / teammate
-- `cause`: task / model / interrupted (only on `failed` cards; decision 0119)
+- `cause`: task / model / interrupted (only on `failed` cards; decision 0122)
 
 `resolved` collapses to one line (`You approved merge · 2m ago`); `resolvedElsewhere` uses a phone icon (`Approved merge on iPhone`); `stale` keeps the full card dimmed to `surface-card-dim`, drops amber styling, shows the stale reason at top, and disables all buttons. `preview` applies only to delivery cards: `ready` offers `Open preview`, `unavailable` states why without a button, and `asleep` offers `Wake & preview`.
 
@@ -38,7 +38,7 @@ The card inside a bot conversation that asks the user for a decision or configur
 | `state`    | —               | Pending: card lifecycle state                                                                                                                                                                                                                                                                                       |
 | `preview`  | —               | Pending: live preview state for delivery cards                                                                                                                                                                                                                                                                      |
 | `viewer`   | —               | Not yet implemented (SIGO-391, decision 0067): `owner` shows Open terminal and the live preview; `reviewer` and `teammate` get a private-preview row; only `owner` and `reviewer` see `Request changes…` / `Accept`                                                                                                 |
-| `cause`    | `payload.cause` | `error` cards (decision 0119): absent or `task` is the failed task card; `model` (label `Error`) shows the cause, the agent's last output, and `Open model settings` / `Retry`; `interrupted` quotes the unanswered message with `Dismiss` / `Retry`; Retry answers `retry`, the Companion resends the same message |
+| `cause`    | `payload.cause` | `error` cards (decision 0122): absent or `task` is the failed task card; `model` (label `Error`) shows the cause, the agent's last output, and `Open model settings` / `Retry`; `interrupted` quotes the unanswered message with `Dismiss` / `Retry`; Retry answers `retry`, the Companion resends the same message |
 | `taskId`   | —               | Pending: Task id shown on delivery and question cards, with the Space key (`PAY-41` default; ADR-0033)                                                                                                                                                                                                              |
 | `item`     | —               | Pending: setting card item (`repo` or `connect`)                                                                                                                                                                                                                                                                    |
 

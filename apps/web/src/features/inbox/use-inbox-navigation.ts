@@ -1,4 +1,4 @@
-import type { LayoutDocument, LayoutNode } from "@sigo/layout/contract";
+import type { LayoutSnapshot, LayoutNode } from "@sigo/layout/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -21,8 +21,8 @@ import {
 } from "../workbench/window-scene.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { searchId, workbenchSearchSchema } from "../workbench/workbench-links.ts";
+import { workbenchPosition, type PanePosition } from "../workbench/workbench-position.ts";
 import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
-import { workspacePosition, type PanePosition } from "../workbench/workspace-position.ts";
 
 function matchesTerminal(node: LayoutNode | undefined, address: string) {
   return node?.type === "block" && node.content?.terminal === address;
@@ -40,7 +40,7 @@ function firstTerminalPane(node: LayoutNode, address: string): string | undefine
 }
 
 export function locateTerminal(
-  document: LayoutDocument | null,
+  document: LayoutSnapshot | null,
   address: string,
   current: { spaceId: string; tabId?: string | undefined; paneId?: string | undefined } | undefined,
 ) {
@@ -128,7 +128,7 @@ export function useOpenWorkbenchTerminal() {
     { legacy = false }: TerminalOpenOptions = {},
   ): Promise<boolean> => {
     const { environmentId, coreId, address } = reference;
-    const visible = workspacePosition(stores);
+    const visible = workbenchPosition(stores);
     const startAddress = router.history.location;
     const location = router.parseLocation(startAddress);
     const [, params, leaf] = router.getMatchedRoutes(location.pathname);
@@ -149,7 +149,7 @@ export function useOpenWorkbenchTerminal() {
     const freshDirectory = environmentQuery(client, workbench.host, "terminals", true);
     const query = layoutQuery(client, coreId);
     let opensPeek = false;
-    let latest: { document: LayoutDocument | null; target: WindowSceneTarget } | undefined;
+    let latest: { document: LayoutSnapshot | null; target: WindowSceneTarget } | undefined;
 
     function latestTarget(): WindowSceneTarget {
       const snapshot = cache.getQueryData(query.queryKey);
@@ -163,7 +163,7 @@ export function useOpenWorkbenchTerminal() {
     function resolveLayout(snapshot: LayoutView): WindowSceneTarget {
       const pane = locateTerminal(snapshot.value, address, preferred);
       opensPeek = !pane;
-      if (pane) return { kind: "workspace", environmentId, coreId, ...pane };
+      if (pane) return { kind: "workbench", environmentId, coreId, ...pane };
 
       const space = preferred && snapshot.value?.spaces.find(({ id }) => id === preferred.spaceId);
       if (space) {
@@ -172,7 +172,7 @@ export function useOpenWorkbenchTerminal() {
             ? preferred.tabId
             : undefined;
         return {
-          kind: "workspace",
+          kind: "workbench",
           environmentId,
           coreId,
           spaceId: space.id,
@@ -184,7 +184,7 @@ export function useOpenWorkbenchTerminal() {
         core?.kind === "directory" && core.directory.cores.find((item) => item.coreId === coreId);
       const fallback = owner && defaultSpaceSelection(computerSpaces([owner], [snapshot]), coreId);
       return fallback
-        ? { kind: "workspace", environmentId, ...fallback }
+        ? { kind: "workbench", environmentId, ...fallback }
         : { kind: "empty", environmentId, coreId };
     }
 
@@ -236,8 +236,8 @@ export function useOpenWorkbenchTerminal() {
     const target = validated && cache.getQueryData(query.queryKey) ? latestTarget() : undefined;
     if (target && !opensPeek && keepDisplayedScene(stores, scene, target)) {
       peek?.close();
-      if (target.kind === "workspace" && target.paneId) {
-        const selector = `.window-scene-slot[data-scene-role="active"] .workspace-tree:not([hidden]) [data-layout-pane="${CSS.escape(target.paneId)}"]`;
+      if (target.kind === "workbench" && target.paneId) {
+        const selector = `.window-scene-slot[data-scene-role="active"] .workbench-tree:not([hidden]) [data-layout-pane="${CSS.escape(target.paneId)}"]`;
         focusWhenReady(() => document.querySelector(selector), undefined);
       }
       onOpen?.();
@@ -257,7 +257,7 @@ export function useOpenWorkbenchTerminal() {
         if (
           !opensPeek &&
           current &&
-          target.kind === "workspace" &&
+          target.kind === "workbench" &&
           target.spaceId === current.spaceId &&
           target.tabId === current.tabId
         )

@@ -33,7 +33,7 @@ import { openDeviceRecords } from "./records-channel.ts";
 
 test.setTimeout(120_000);
 
-const SAMPLE_TS_PATH = "apps/web/src/features/workbench/workspace-layout.tsx";
+const SAMPLE_TS_PATH = "apps/web/src/features/workbench/workbench-layout.tsx";
 const SAMPLE_TS_LINES = [
   "import { useState } from 'react';",
   "import { PaneFrame } from '../../ui/pane-frame';",
@@ -43,7 +43,7 @@ const SAMPLE_TS_LINES = [
   "// Grid tracks follow the layout tree; a pane never resizes on focus.",
   "const GAP = 6;",
   "",
-  "export function WorkspaceLayout({ layout, focusId }: WorkspaceLayoutProps) {",
+  "export function WorkbenchLayout({ layout, focusId }: WorkbenchLayoutProps) {",
   "  const [dragging, setDragging] = useState<PaneNode | null>(null);",
   "  const tracks = toGridTracks(layout);",
   "",

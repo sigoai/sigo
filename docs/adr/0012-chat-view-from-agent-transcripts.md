@@ -56,7 +56,7 @@ Facts verified locally and against vendor docs (2026-11-27, see [agent chat sour
 - **Follow conversation switches**: when `/clear` or resume changes the conversation, Chat switches to it and inserts a "New conversation" divider; older entries stay scrollable above.
 - **Requests in transcript Chat**: when a terminal is `blocked`, a request card shows `status.msg` with the quick-reply keys (`1`-`9`, `enter`, `esc`). It verifies request identity per [ADR-0007](./0007-agent-status-inbox.md) before sending. When options cannot be inferred, it offers "Open in terminal".
 - **Fail safe**: adapters and the bridge declare supported agent versions. Unsupported versions or repeated parse failures make Chat unavailable with a reason, and the pane falls back to the terminal view.
-- **View mode stored locally per device** (never in `LayoutDocument`):
+- **View mode stored locally per device** (never in `LayoutSnapshot`):
   - Transcript terminals default to the terminal view on Desktop/Web and to Chat on mobile.
   - Bridge terminals default to Chat everywhere.
   - Terminals without Chat show a disabled toggle with the reason rather than hiding it.
@@ -70,7 +70,7 @@ Facts verified locally and against vendor docs (2026-11-27, see [agent chat sour
 
 ## Considered options
 
-- **Sigo runs protocol sessions itself, outside core** (the t3code/Orca model). Rejected: the agent process would live in Companion, so quitting Sigo or restarting Companion would cut running turns. It could not sit in `LayoutDocument`, which takes only standard fields. Inbox would need a second source, and remote machines could not run it. A Chat bridge inside a core terminal gets all of these from existing terminal machinery.
+- **Sigo runs protocol sessions itself, outside core** (the t3code/Orca model). Rejected: the agent process would live in Companion, so quitting Sigo or restarting Companion would cut running turns. It could not sit in `LayoutSnapshot`, which takes only standard fields. Inbox would need a second source, and remote machines could not run it. A Chat bridge inside a core terminal gets all of these from existing terminal machinery.
 - **Attach Sigo to `codex app-server` as a second client beside the Codex TUI.** Technically supported, but rejected: OpenAI does not permit app-server authentication for commercial or hosted services, and Sigo's official service is paid and hosts cloud environments. Revisit through OpenAI's Sign in with ChatGPT partner program.
 - **Claude Agent SDK or `claude -p`.** Forbidden with subscription logins. With API keys it is allowed but serves few users and carries branding rules, so it is dropped.
 - **Map Codex terminals through `logs_2.sqlite` process IDs.** Rejected: it is a private, pruned schema, and a plain `codex` attaches to the shared daemon, so the process ID identifies the daemon rather than the terminal.

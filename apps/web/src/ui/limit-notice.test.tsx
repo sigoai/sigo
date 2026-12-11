@@ -5,16 +5,16 @@ import { describe, expect, test, vi } from "vitest";
 import { LimitNotice } from "./limit-notice.tsx";
 
 describe("LimitNotice", () => {
-  test("renders Free spaces limit copy and triggers Compare plans and Upgrade actions", async () => {
+  test("renders Free workspaces limit copy and triggers Compare plans and Upgrade actions", async () => {
     const user = userEvent.setup();
     const onComparePlans = vi.fn();
     const onUpgrade = vi.fn();
-    render(<LimitNotice kind="spaces" onComparePlans={onComparePlans} onUpgrade={onUpgrade} />);
+    render(<LimitNotice kind="workspaces" onComparePlans={onComparePlans} onUpgrade={onUpgrade} />);
 
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("You own 1 of 1 Spaces");
+    expect(status).toHaveTextContent("You own 1 of 1 Workspaces");
     expect(status).toHaveTextContent(
-      "Free includes one Space you own. Delete one you’re done with, or upgrade for unlimited Spaces.",
+      "Free includes one Workspace you own. Delete one you’re done with, or upgrade for unlimited Workspaces.",
     );
 
     await user.click(screen.getByRole("button", { name: "Compare plans" }));
@@ -27,9 +27,9 @@ describe("LimitNotice", () => {
     render(<LimitNotice kind="join" compareHref="#plans" upgradeHref="#upgrade" />);
 
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("You’ve joined 1 of 1 Spaces");
+    expect(status).toHaveTextContent("You’ve joined 1 of 1 Workspaces");
     expect(status).toHaveTextContent(
-      "On Free, you can join one other Space as a Member. Upgrade to join more. Joining as a Guest is always free.",
+      "On Free, you can join one other Workspace as a Member. Upgrade to join more. Joining as a Guest is always free.",
     );
     expect(screen.getByRole("link", { name: "Compare plans" })).toHaveAttribute("href", "#plans");
     expect(screen.getByRole("link", { name: "Upgrade to Pro" })).toHaveAttribute(

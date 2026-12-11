@@ -263,7 +263,7 @@ describe("BotDecisionCard", () => {
   });
 });
 
-describe("BotDecisionCard turn Error cards (decision 0119)", () => {
+describe("BotDecisionCard turn Error cards (decision 0122)", () => {
   const modelFailure: BotDecisionCardView = {
     id: "card_e_model",
     botId: "bot_1",

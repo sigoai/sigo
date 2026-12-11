@@ -7,7 +7,7 @@ import {
   BaseEmailParagraph,
   BaseEmailShell,
 } from "./base-email.tsx";
-import { SpaceInvitationEmail } from "./space-invitation-email.tsx";
+import { WorkspaceInvitationEmail } from "./workspace-invitation-email.tsx";
 
 export const BASE_EMAIL_TARGET = "contexts/notifications/src/email/templates.generated.ts";
 
@@ -27,8 +27,8 @@ export const EMAIL_PLACEHOLDERS = {
   footerText: "{{FOOTER_TEXT}}",
 } as const;
 
-export const SPACE_INVITATION_PLACEHOLDERS = {
-  spaceName: "{{SPACE_NAME}}",
+export const WORKSPACE_INVITATION_PLACEHOLDERS = {
+  workspaceName: "{{WORKSPACE_NAME}}",
   inviterName: "{{INVITER_NAME}}",
   roleLabel: "{{ROLE_LABEL}}",
   invitedEmail: "{{INVITED_EMAIL}}",
@@ -114,17 +114,17 @@ export async function renderBaseEmailTemplates(): Promise<CompiledBaseEmailTempl
   };
 }
 
-export interface CompiledSpaceInvitationTemplates {
+export interface CompiledWorkspaceInvitationTemplates {
   readonly htmlDocument: string;
   readonly textDocument: string;
 }
 
-export async function renderSpaceInvitationTemplates(): Promise<CompiledSpaceInvitationTemplates> {
-  const email = createElement(SpaceInvitationEmail, {
-    spaceName: SPACE_INVITATION_PLACEHOLDERS.spaceName,
-    inviterName: SPACE_INVITATION_PLACEHOLDERS.inviterName,
-    roleLabel: SPACE_INVITATION_PLACEHOLDERS.roleLabel,
-    invitedEmail: SPACE_INVITATION_PLACEHOLDERS.invitedEmail,
+export async function renderWorkspaceInvitationTemplates(): Promise<CompiledWorkspaceInvitationTemplates> {
+  const email = createElement(WorkspaceInvitationEmail, {
+    workspaceName: WORKSPACE_INVITATION_PLACEHOLDERS.workspaceName,
+    inviterName: WORKSPACE_INVITATION_PLACEHOLDERS.inviterName,
+    roleLabel: WORKSPACE_INVITATION_PLACEHOLDERS.roleLabel,
+    invitedEmail: WORKSPACE_INVITATION_PLACEHOLDERS.invitedEmail,
     joinUrl: SENTINEL_URL,
   });
 
@@ -139,21 +139,21 @@ export async function renderSpaceInvitationTemplates(): Promise<CompiledSpaceInv
   ]);
 
   return {
-    htmlDocument: rawHtml.replaceAll(SENTINEL_URL, SPACE_INVITATION_PLACEHOLDERS.joinUrl),
-    textDocument: rawText.replaceAll(SENTINEL_URL, SPACE_INVITATION_PLACEHOLDERS.joinUrl),
+    htmlDocument: rawHtml.replaceAll(SENTINEL_URL, WORKSPACE_INVITATION_PLACEHOLDERS.joinUrl),
+    textDocument: rawText.replaceAll(SENTINEL_URL, WORKSPACE_INVITATION_PLACEHOLDERS.joinUrl),
   };
 }
 
 export async function renderGeneratedModule(): Promise<string> {
-  const [compiled, spaceInvitation] = await Promise.all([
+  const [compiled, workspaceInvitation] = await Promise.all([
     renderBaseEmailTemplates(),
-    renderSpaceInvitationTemplates(),
+    renderWorkspaceInvitationTemplates(),
   ]);
   const entries = (Object.entries(compiled) as [keyof CompiledBaseEmailTemplates, string][])
     .map(([key, value]) => `  ${key}: ${JSON.stringify(value)},`)
     .join("\n");
   const invitationEntries = (
-    Object.entries(spaceInvitation) as [keyof CompiledSpaceInvitationTemplates, string][]
+    Object.entries(workspaceInvitation) as [keyof CompiledWorkspaceInvitationTemplates, string][]
   )
     .map(([key, value]) => `  ${key}: ${JSON.stringify(value)},`)
     .join("\n");
@@ -176,12 +176,12 @@ export async function renderGeneratedModule(): Promise<string> {
     entries,
     "};",
     "",
-    "export interface SpaceInvitationEmailTemplates {",
+    "export interface WorkspaceInvitationEmailTemplates {",
     "  readonly htmlDocument: string;",
     "  readonly textDocument: string;",
     "}",
     "",
-    "export const SPACE_INVITATION_EMAIL_TEMPLATES: SpaceInvitationEmailTemplates = {",
+    "export const WORKSPACE_INVITATION_EMAIL_TEMPLATES: WorkspaceInvitationEmailTemplates = {",
     invitationEntries,
     "};",
     "",

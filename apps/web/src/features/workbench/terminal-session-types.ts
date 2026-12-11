@@ -16,7 +16,7 @@ import type { terminalLook } from "../settings/terminal-appearance.ts";
 import type { TargetLoss } from "./machine-target-status.ts";
 import type { PaneConnection } from "./pane-chrome.tsx";
 import type { WorkbenchTerminalSession } from "./terminal-runtime/workbench-terminal-session.ts";
-import type { PanePosition } from "./workspace-position.ts";
+import type { PanePosition } from "./workbench-position.ts";
 
 /** Overlay session policy: Peek stays passive until input, whereas Scratch takes control on open (Decision 0113). */
 export interface PeekSessionPolicy {

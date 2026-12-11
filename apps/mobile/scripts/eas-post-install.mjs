@@ -2,7 +2,7 @@
 // EAS lifecycle hook (`eas-build-post-install`): runs inside the clean EAS checkout after
 // dependencies are installed and before prebuild. Local development does these steps by hand.
 //  1. Build the workspace packages the app imports; their `exports` point at `dist/`.
-//  2. Download the Ghostty native libraries into expo-libghostty for the target platform.
+//  2. Prepare the Ghostty native libraries into expo-libghostty for the target platform.
 import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import process from "node:process";

@@ -596,7 +596,7 @@ export function readLiveActivityInstallationPath(pathname: string): string | und
   return z.uuid().safeParse(installation).success ? installation : undefined;
 }
 
-/** Account-level mobile push token registration route (ADR-0052): lets mobile-only accounts without linked computers receive Space pushes. */
+/** Account-level mobile push token registration route (ADR-0052): lets mobile-only accounts without linked computers receive Workspace pushes. */
 export const ACCOUNT_PUSH_DEVICES_PREFIX = "/v1/push/account-devices/";
 
 export function accountPushDevicePath(device: string): string {
@@ -751,48 +751,51 @@ export const emailTestResponseSchema: z.ZodObject<{
 });
 export type EmailTestResponse = z.infer<typeof emailTestResponseSchema>;
 
-// ---- Account-level Space push notifications (ADR-0052, SIGO-593) ----
-// Sent by the API Worker through the existing Expo Push channel for verified-email Space invitations and
-// ownership transfer requests. Never carries secret join tokens; tapping opens IOSSpaceJoin or Inbox.
+// ---- Account-level Workspace push notifications (ADR-0052, SIGO-593) ----
+// Sent by the API Worker through the existing Expo Push channel for verified-email Workspace invitations and
+// ownership transfer requests. Never carries secret join tokens; tapping opens IOSWorkspaceJoin or Inbox.
 
-export const spaceInvitationPushPayloadSchema: z.ZodObject<{
-  kind: z.ZodLiteral<"space_invitation">;
+export const workspaceInvitationPushPayloadSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"workspace_invitation">;
   service: z.ZodString;
-  spaceId: z.ZodString;
-  spaceName: z.ZodString;
+  workspaceId: z.ZodString;
+  workspaceName: z.ZodString;
   invitationId: z.ZodString;
 }> = z.object({
-  kind: z.literal("space_invitation"),
+  kind: z.literal("workspace_invitation"),
   service: z.string().min(1),
-  spaceId: z.string().min(1),
-  spaceName: z.string().min(1),
+  workspaceId: z.string().min(1),
+  workspaceName: z.string().min(1),
   invitationId: z.string().min(1),
 });
 
-export const spaceTransferPushPayloadSchema: z.ZodObject<{
-  kind: z.ZodLiteral<"space_transfer">;
+export const workspaceTransferPushPayloadSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"workspace_transfer">;
   service: z.ZodString;
-  spaceId: z.ZodString;
-  spaceName: z.ZodString;
+  workspaceId: z.ZodString;
+  workspaceName: z.ZodString;
   transferId: z.ZodString;
 }> = z.object({
-  kind: z.literal("space_transfer"),
+  kind: z.literal("workspace_transfer"),
   service: z.string().min(1),
-  spaceId: z.string().min(1),
-  spaceName: z.string().min(1),
+  workspaceId: z.string().min(1),
+  workspaceName: z.string().min(1),
   transferId: z.string().min(1),
 });
 
-export const spacePushPayloadSchema: z.ZodDiscriminatedUnion<
-  [typeof spaceInvitationPushPayloadSchema, typeof spaceTransferPushPayloadSchema]
+export const workspacePushPayloadSchema: z.ZodDiscriminatedUnion<
+  [typeof workspaceInvitationPushPayloadSchema, typeof workspaceTransferPushPayloadSchema]
 > = z.discriminatedUnion("kind", [
-  spaceInvitationPushPayloadSchema,
-  spaceTransferPushPayloadSchema,
+  workspaceInvitationPushPayloadSchema,
+  workspaceTransferPushPayloadSchema,
 ]);
-export type SpacePushPayload = z.infer<typeof spacePushPayloadSchema>;
+export type WorkspacePushPayload = z.infer<typeof workspacePushPayloadSchema>;
 
-/** Locate a Space push payload in an OS notification payload (`data`, `body`, `dataString`, or JSON string). */
-export function findSpacePushPayload(payload: unknown, depth = 0): SpacePushPayload | undefined {
+/** Locate a Workspace push payload in an OS notification payload (`data`, `body`, `dataString`, or JSON string). */
+export function findWorkspacePushPayload(
+  payload: unknown,
+  depth = 0,
+): WorkspacePushPayload | undefined {
   let value = payload;
   if (typeof value === "string") {
     try {
@@ -801,12 +804,12 @@ export function findSpacePushPayload(payload: unknown, depth = 0): SpacePushPayl
       return undefined;
     }
   }
-  const parsed = spacePushPayloadSchema.safeParse(value);
+  const parsed = workspacePushPayloadSchema.safeParse(value);
   if (parsed.success) return parsed.data;
   if (depth > 2 || typeof value !== "object" || value === null) return undefined;
   for (const field of ["data", "body", "dataString"]) {
     if (field in value) {
-      const found = findSpacePushPayload(Reflect.get(value, field), depth + 1);
+      const found = findWorkspacePushPayload(Reflect.get(value, field), depth + 1);
       if (found) return found;
     }
   }

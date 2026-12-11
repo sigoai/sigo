@@ -1,4 +1,4 @@
-import type { LayoutSnapshot } from "@sigo/layout/contract";
+import type { VersionedLayout } from "@sigo/layout/contract";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -10,7 +10,7 @@ import {
 } from "./computer-spaces.ts";
 import type { LayoutView } from "./layout-api.ts";
 
-function layout(...names: (string | null)[]): LayoutSnapshot {
+function layout(...names: (string | null)[]): VersionedLayout {
   return {
     version: 1,
     value: {

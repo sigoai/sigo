@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:26689dbe1fc1816b`
+- Source hash: `sha256:9a53681152740c94`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -85,8 +85,8 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, boards=shared, boards-active=true)
-- **DeskSpaceBar** (theme={{theme}}, platform={{platform}}, tab=tasks, menu=closed)
+- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
+- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=tasks, menu=closed)
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=delivery, state={{cardState}}, preview=ready, viewer={{cardViewer}})
 
 ## Token
@@ -98,7 +98,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- component **DeskSpaceBar**
+- component **DeskWorkspaceBar**
 - main aria-label=“Task PAY-41 Fix Safari pay click”
   - header
     - nav aria-label=“Breadcrumb”
@@ -413,7 +413,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mark as”
 - “Create related”
 - “Make a copy…”
-- “Move to another Space…”
+- “Move to another Workspace…”
 - “⌘⇧M”
 - “Show description history”
 - “Cancel Task”

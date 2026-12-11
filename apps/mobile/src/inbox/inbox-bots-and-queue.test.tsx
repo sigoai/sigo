@@ -27,7 +27,7 @@ vi.mock("../ui/index.ts", async () => {
   const { BotDecisionCard } = await import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx");
   const { Button } = await import("../ui/primitives/button/Button.tsx");
   const { RequestCard } = await import("../ui/patterns/request-card/RequestCard.tsx");
-  const { spaceTileTone } = await import("@sigo/design-tokens");
+  const { initialTileTone } = await import("@sigo/design-tokens");
   const host = (name: string) => (props: Record<string, unknown>) =>
     createElement(name, props, props.children as never);
   return {
@@ -35,7 +35,7 @@ vi.mock("../ui/index.ts", async () => {
     BotDecisionCard,
     Button,
     RequestCard,
-    spaceTileTone,
+    initialTileTone,
     Icon: host("Icon"),
     GlassIconButton: host("GlassIconButton"),
     SwipeActions: host("SwipeActions"),
@@ -43,7 +43,7 @@ vi.mock("../ui/index.ts", async () => {
     LoadingPanel: host("LoadingPanel"),
     ListSectionHeader: host("ListSectionHeader"),
     StatusDot: host("StatusDot"),
-    SpaceTile: host("SpaceTile"),
+    InitialTile: host("InitialTile"),
     Tag: host("Tag"),
   };
 });

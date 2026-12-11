@@ -88,6 +88,24 @@ export const conversationToolKindSchema: z.ZodEnum<{
 }> = z.enum(["command", "file", "edit", "search", "agent", "other"]);
 export type ConversationToolKind = z.infer<typeof conversationToolKindSchema>;
 
+/**
+ * A question the agent asks with its question tool: its short header, the question, and each option's label and
+ * description. `several`: it asks more than one question or takes several answers, which only its terminal can follow.
+ */
+const askSchema: z.ZodObject<{
+  header: z.ZodOptional<z.ZodString>;
+  question: z.ZodString;
+  options: z.ZodArray<z.ZodObject<{ label: z.ZodString; description: z.ZodOptional<z.ZodString> }>>;
+  several: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.object({
+  header: z.string().max(256).optional(),
+  question: z.string().max(4096),
+  options: z
+    .array(z.object({ label: z.string().max(512), description: z.string().max(4096).optional() }))
+    .max(16),
+  several: z.literal(true).optional(),
+});
+
 const toolCallEntrySchema: z.ZodObject<{
   id: z.ZodString;
   kind: z.ZodLiteral<"tool_call">;
@@ -100,6 +118,7 @@ const toolCallEntrySchema: z.ZodObject<{
   input: z.ZodOptional<z.ZodArray<z.ZodObject<{ key: z.ZodString; value: z.ZodString }>>>;
   description: z.ZodOptional<z.ZodString>;
   agentType: z.ZodOptional<z.ZodString>;
+  ask: z.ZodOptional<typeof askSchema>;
   parent: typeof parentSchema;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
@@ -125,6 +144,8 @@ const toolCallEntrySchema: z.ZodObject<{
   description: z.string().max(256).optional(),
   /** The kind of subagent an `agent` tool starts, such as `Explore`; `text` is its task. */
   agentType: z.string().max(256).optional(),
+  /** Claude Code's question tool (decision 0119 §6): the question as it asks it, for the request card. */
+  ask: askSchema.optional(),
   parent: parentSchema,
   at: atSchema,
   usage: usageSchema,
@@ -155,6 +176,7 @@ const toolResultEntrySchema: z.ZodObject<{
   added: z.ZodOptional<z.ZodNumber>;
   removed: z.ZodOptional<z.ZodNumber>;
   background: z.ZodOptional<z.ZodBoolean>;
+  taskId: z.ZodOptional<z.ZodString>;
   toolCount: typeof countSchema;
   durationMs: typeof countSchema;
   parent: typeof parentSchema;
@@ -176,8 +198,13 @@ const toolResultEntrySchema: z.ZodObject<{
   hunks: z.array(toolHunkSchema).optional(),
   added: z.number().int().min(0).optional(),
   removed: z.number().int().min(0).optional(),
-  /** Subagents: started in the background, so it is still running; its finish arrives later as a notice. */
+  /**
+   * Started in the background (a subagent, a command, a monitor), so it is still running; its finish arrives later as
+   * a notice (decisions 0089, 0121).
+   */
   background: z.boolean().optional(),
+  /** The background task's id, which a later call such as `TaskStop` names. */
+  taskId: z.string().max(256).optional(),
   /** Subagents: tools it used and how long it ran, once it finished. */
   toolCount: countSchema,
   durationMs: countSchema,
@@ -332,3 +359,5 @@ export const conversationEntrySchema: z.ZodDiscriminatedUnion<
   planEntrySchema,
 ]);
 export type ConversationEntry = z.infer<typeof conversationEntrySchema>;
+/** A question the agent asks with its question tool (decision 0119 §6). */
+export type ConversationAsk = z.infer<typeof askSchema>;

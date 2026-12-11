@@ -1,11 +1,11 @@
 import { CoreSessions, type CoreSession } from "@sigo/environment/server";
-import { layoutReceiptSchema, type LayoutDocument } from "@sigo/layout/contract";
+import { layoutReceiptSchema, type LayoutSnapshot } from "@sigo/layout/contract";
 import { closingTerminals } from "@sigo/layout/server";
 import { TerminalControl } from "@sigo/terminals/server";
 import { describe, expect, test, vi } from "vitest";
 
 import { handleWorkbenchApi, TerminalReruns } from "../src/workbench.ts";
-import { memoryDocuments } from "./memory-documents.ts";
+import { memoryDocStore } from "./memory-doc-store.ts";
 
 // Terminal cleanup after closing a Pane/Tab (SIGO-197 review H1/H3/H5): process only terminals in
 // the target Tab, release only addresses no longer present in the document after writing, still clean up
@@ -29,7 +29,7 @@ const tab = (id: string, ...terminals: string[]) => ({
         },
 });
 
-function seed(): LayoutDocument {
+function seed(): LayoutSnapshot {
   return {
     spaces: [
       { id: "sp-a", name: "sigo", folder: "", tabs: [tab("tb-a", "t1"), tab("tb-b", "t2")] },
@@ -47,7 +47,7 @@ describe("closingTerminals", () => {
   test("close-pane 只取目标窗格的终端", () => {
     const document = {
       spaces: [{ id: "sp-a", name: "sigo", folder: "", tabs: [tab("tb-a", "t1", "t2")] }],
-    } as LayoutDocument;
+    } as LayoutSnapshot;
     expect(
       closingTerminals(document, {
         kind: "close-pane",
@@ -64,10 +64,10 @@ interface ReleaseFakes {
   kills: string[];
   active: () => boolean;
   mayControl: () => boolean;
-  document?: LayoutDocument;
+  document?: LayoutSnapshot;
   failAddress?: string;
   failWrite?: boolean;
-  configureLayout?: (layout: ReturnType<typeof memoryDocuments>) => void;
+  configureLayout?: (layout: ReturnType<typeof memoryDocStore>) => void;
 }
 
 async function close(
@@ -83,9 +83,9 @@ async function close(
     configureLayout,
   }: ReleaseFakes,
 ) {
-  const layout = memoryDocuments(document ?? seed());
+  const layout = memoryDocStore(document ?? seed());
   configureLayout?.(layout);
-  const documents = layout.documents;
+  const documents = layout.docStore;
   if (failWrite)
     documents.write = async () => {
       throw new Error("write failed");
@@ -148,7 +148,7 @@ async function close(
 
 describe("关窗格/标签后的收尾", () => {
   test("旧布局回执仍可读取，多个终端部分结束失败不掩盖已写入布局", async () => {
-    const document: LayoutDocument = {
+    const document: LayoutSnapshot = {
       spaces: [{ id: "sp-a", tabs: [tab("tb-a", "t1", "t2", "t1")] }],
     };
     const result = await close(
@@ -223,11 +223,11 @@ describe("关窗格/标签后的收尾", () => {
           active: () => true,
           mayControl: () => true,
           configureLayout: (layout) => {
-            const read = layout.documents.read;
+            const read = layout.docStore.read;
             layout.afterWrite.push((value) => {
               if (reason === "unconfirmed") {
-                layout.documents.read = async (name) => {
-                  layout.documents.read = read;
+                layout.docStore.read = async (name) => {
+                  layout.docStore.read = read;
                   throw new Error(`重读布局失败：${name}`);
                 };
                 return value;
@@ -294,7 +294,7 @@ describe("关窗格/标签后的收尾", () => {
   });
 
   test("同一终端还 split 在别的窗格：清标签只作用于已不再被引用的终端", async () => {
-    const layout = memoryDocuments({
+    const layout = memoryDocStore({
       spaces: [
         {
           id: "sp-a",
@@ -310,7 +310,7 @@ describe("关窗格/标签后的收尾", () => {
       coreId: "core-1",
       name: "core",
       directory: { cores: [] },
-      documents: () => layout.documents,
+      documents: () => layout.docStore,
       terminal: async () => undefined,
       run: async () => "t9",
       kill: async (address: string) => {
@@ -354,7 +354,7 @@ describe("关窗格/标签后的收尾", () => {
   });
 
   test("写入后另一客户端把同一终端 split 回来：重读最新文档，不清共享标签（SIGO-195 review C4）", async () => {
-    const layout = memoryDocuments(seed());
+    const layout = memoryDocStore(seed());
     // After this close write succeeded, another client immediately put t1 back in a new Tab.
     layout.afterWrite.push((value) => ({
       spaces: value.spaces.map((space) => ({
@@ -368,7 +368,7 @@ describe("关窗格/标签后的收尾", () => {
       coreId: "core-1",
       name: "core",
       directory: { cores: [] },
-      documents: () => layout.documents,
+      documents: () => layout.docStore,
       terminal: async () => undefined,
       run: async () => "t9",
       kill: async (address: string) => {

@@ -37,7 +37,7 @@ function plan(
   return { codingPlan, displayName, readiness: { state, fix: null, checkedAt: 1 } };
 }
 
-describe("Bot model readiness in the Bot session (decision 0119)", () => {
+describe("Bot model readiness in the Bot session (decision 0122)", () => {
   test("the header stays quiet while Ready and names any other readiness", () => {
     const { rerender } = render(
       <BotReadinessStatus readiness={{ state: "ready", fix: null, checkedAt: 1 }} />,

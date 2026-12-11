@@ -1,6 +1,6 @@
 // Production-scale 94-pane desktop benchmark CLI runner (SIGO-458).
 // Launches two isolated `herdr-core` servers (local `default` + loopback `bench-remote` Machine target),
-// seeds 9 local Projects / 40 Tabs / 90 local panes (84 live + 6 finished; 150 total local terminals) + 1 remote Project / 4 Tabs / 4 panes
+// seeds 9 local Spaces / 40 Tabs / 90 local panes (84 live + 6 finished; 150 total local terminals) + 1 remote Space / 4 Tabs / 4 panes
 // = 44 mounted Tabs and 94 mounted panes inside an isolated Electron userData profile (`1440x900` pt 2x Retina),
 // runs the 4 standard workloads, and writes structured JSON + Markdown reports.
 //
@@ -251,8 +251,8 @@ async function main(): Promise<void> {
       );
     }
 
-    // Briefly visit the loopback Machine target Project so both WebSurface GPU layers initialize their swapchains and glyph atlases,
-    // then return to foreground Project 1 / Tab 1 and allow PresizePlanner to settle.
+    // Briefly visit the loopback Machine target Space so both WebSurface GPU layers initialize their swapchains and glyph atlases,
+    // then return to foreground Space 1 / Tab 1 and allow PresizePlanner to settle.
     await page.locator(`[data-space-id="${wb.topology.remoteSpaceId}"]`).first().click();
     await page.waitForTimeout(400);
     await page.locator(`[data-space-id="${wb.topology.foreground.spaceId}"]`).first().click();

@@ -1,3 +1,4 @@
+import type { ConversationAsk } from "@sigo/conversations/contract";
 import { NO_INBOX_MARK, type InboxEntry, type InboxRequest } from "@sigo/terminals/contract";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -130,6 +131,38 @@ describe("useChatRequest", () => {
       options: permission.options,
       settled: { device: "iPhone", answer: { key: "1" } },
     });
+  });
+
+  test("Claude Code's question tool gives the question, its header and options, then Other reply (decision 0119)", async () => {
+    const ask: ConversationAsk = {
+      header: "Acceptance",
+      question: "Advance to done?",
+      options: [{ label: "Yes", description: "Move it now." }, { label: "Wait" }],
+    };
+    const hook = renderHook(
+      ({ asked }: { asked: ConversationAsk | undefined }) =>
+        useChatRequest(client, entry("blocked"), attention, true, undefined, asked),
+      { initialProps: { asked: undefined as ConversationAsk | undefined } },
+    );
+    await waitFor(() => expect(previewRequest).toHaveBeenCalledOnce());
+    hook.rerender({ asked: ask });
+    expect(hook.result.current.request).toMatchObject({
+      question: "Advance to done?",
+      header: "Acceptance",
+      options: [
+        { key: "1", text: "Yes", description: "Move it now." },
+        { key: "2", text: "Wait" },
+        { key: "3", text: "Other reply…", opensTerminal: true },
+      ],
+    });
+    expect(hook.result.current.request?.tail).toBeUndefined();
+    // Several questions, or a multiple choice, only the terminal can follow.
+    hook.rerender({ asked: { ...ask, question: "Which areas?", several: true } });
+    expect(hook.result.current.request).toMatchObject({
+      question: "Which areas?",
+      inTerminal: true,
+    });
+    expect(hook.result.current.request?.options).toBeUndefined();
   });
 
   test("a request answered elsewhere stays settled for a moment, then leaves", async () => {

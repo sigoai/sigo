@@ -4,7 +4,7 @@ board: ChatComposer
 
 # ChatComposer (Pending Implementation)
 
-The Chat input at the bottom of [ChatThread](../../../apps/web/src/ui/chat-thread.spec.md): a floating capsule that grows for several lines, `@` file references and pasted images. Board [ChatComposer](../../design/ChatComposer.dc.html), design decisions [0032](../../design/decisions/0032-chat-input-box.md), [0055](../../design/decisions/0055-desktop-macos-native-style.md) and [0090](../../design/decisions/0090-chat-composer-files-and-images.md). The idle state is implemented inside ChatThread; move this spec next to the component once it is extracted.
+The Chat input at the bottom of [ChatThread](../../../apps/web/src/ui/chat-thread.spec.md): a floating capsule that grows for several lines, `@` file references and pasted images. Board [ChatComposer](../../design/ChatComposer.dc.html), design decisions [0032](../../design/decisions/0032-chat-input-box.md), [0055](../../design/decisions/0055-desktop-macos-native-style.md) [0090](../../design/decisions/0090-chat-composer-files-and-images.md) and [0119](../../design/decisions/0119-chat-composer-row-menus-live-row-and-edit-diffs.md). The idle state is implemented inside ChatThread; move this spec next to the component once it is extracted.
 
 ## Structure
 
@@ -31,15 +31,15 @@ None. The iOS composer is part of `IOSChat`.
 
 ## States
 
-- `state`: idle / typing / mention / image
+- `state`: idle / typing / mention / image / command / skill / usage
 
 `idle` is the one-line capsule with the placeholder `Message claude; sending takes control`. `typing` grows to three lines. `mention` shows the file picker for `@chat-`. `image` holds two pasted images, one still uploading, plus a file chip. Send stays available while uploading; the message goes once uploads finish, and the caption says so.
 
 ## Props mapping
 
-| Board   | Code               | Notes                                                                                                 |
-| ------- | ------------------ | ----------------------------------------------------------------------------------------------------- |
-| `state` | derived from draft | `typing` when the draft wraps, `mention` while an `@` query is open, `image` when images are attached |
+| Board   | Code               | Notes                                                                                                                                                                                                                        |
+| ------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state` | derived from draft | `typing` when the draft wraps, `mention` while an `@` query is open, `image` when images are attached, `command` while a `/` menu is open, `skill` while a Codex `$` menu is open, `usage` while the usage ring's card shows |
 
 Code also takes `onSend`, the file search used by the picker, and the image upload flow from [ADR-0027](../../adr/0027-terminal-image-paste.md).
 

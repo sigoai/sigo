@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:f6a345530fd94c4d`
+- Source hash: `sha256:36b7c16c431ebf5c`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 640 × 1000
@@ -253,10 +253,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “runs/44/build.log · line 218”
     - if `{{isSetting}}`
       - if `{{isRepo}}`
-        - p “Bind a repo first; branches and PRs are opened only here. Recommended: the repo of the current Project.”
+        - p “Bind a repo first; branches and PRs are opened only here. Recommended: the repo of the current Space.”
         - svg
         - “zio-314/sigo”
-        - “Current Project · MacBook Pro”
+        - “Current Space · MacBook Pro”
         - button type=“button” “Change…”
       - if `{{isConnect}}`
         - p “Issues → PRs need to know where to pick up work. Connect one now; add more in chat anytime.”
@@ -328,9 +328,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “, from vite-plugin-pwa 0.19.”
 - “Tried so far”
 - “runs/44/build.log · line 218”
-- “Bind a repo first; branches and PRs are opened only here. Recommended: the repo of the current Project.”
+- “Bind a repo first; branches and PRs are opened only here. Recommended: the repo of the current Space.”
 - “zio-314/sigo”
-- “Current Project · MacBook Pro”
+- “Current Space · MacBook Pro”
 - “Change…”
 - “Issues → PRs need to know where to pick up work. Connect one now; add more in chat anytime.”
 - “Connected”

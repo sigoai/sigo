@@ -223,7 +223,7 @@ function CredentialRow({
 }
 
 /**
- * `Bot model` section of Bot settings (ADR-0057, decision 0119): `Coding plan` / `API key` /
+ * `Bot model` section of Bot settings (ADR-0057, decision 0122): `Coding plan` / `API key` /
  * `Custom endpoint`. Every coding plan shows its Model readiness on the Bot's computer and the one
  * action that fixes it; a selection that is not ready can still be saved. There is no hosted option
  * and no manual scan: opening the section refreshes host runtime discovery.

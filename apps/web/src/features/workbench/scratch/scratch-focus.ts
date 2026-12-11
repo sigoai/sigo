@@ -1,7 +1,7 @@
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 
-// Coordinates ownership of `toggle-pane-zoom` between the active Scratch sheet and WorkspaceLayout
+// Coordinates ownership of `toggle-pane-zoom` between the active Scratch sheet and WorkbenchArea
 // so `shortcuts.ts` always observes at most one registered handler (`handlers.get(id).size === 1`).
 const activeOwners = new Set<symbol>();
 const scratchFocusStore = createStore<{ readonly focused: boolean }>(() => ({ focused: false }));

@@ -30,8 +30,8 @@ export interface SkillSavedReceipt {
 
 export interface SkillsToolPackDeps {
   readonly skills: SkillService;
-  /** Optional resolver returning the active workspace root for a Bot (enabling `.agents/skills` reads). */
-  readonly getWorkspaceRoot?: (botId: string) => string | undefined;
+  /** Optional resolver returning the active checkout root for a Bot (enabling `.agents/skills` reads). */
+  readonly getCheckoutRoot?: (botId: string) => string | undefined;
   /** Optional resolver returning the active turn ID for taint lineage provenance. */
   readonly getActiveTurnId?: (botId: string) => string | undefined;
   /** Optional callback invoked after `save_skill` commits so Companion/Bots can record a receipt and refresh prompts. */
@@ -90,10 +90,10 @@ export function createSkillsToolPack(deps: SkillsToolPackDeps): BotToolPack {
     effect: "read",
     replay: "safe",
     async execute(input, context) {
-      const workspaceRoot = deps.getWorkspaceRoot?.(context.botId);
+      const checkoutRoot = deps.getCheckoutRoot?.(context.botId);
       const detail = deps.skills.getSkill(input.slug, {
         botId: context.botId,
-        ...(workspaceRoot !== undefined && { workspaceRoot }),
+        ...(checkoutRoot !== undefined && { checkoutRoot }),
       });
       if (!detail) {
         return {

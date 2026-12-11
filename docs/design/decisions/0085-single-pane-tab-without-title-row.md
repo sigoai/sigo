@@ -16,7 +16,7 @@ After [0084](./0084-title-bar-tabs-without-track.md) the tab carries the agent m
 ## Decision
 
 - **When a tab holds exactly one pane**, the pane card has no title row. The card starts directly with terminal content; its footer (request strip, offline notice) stays.
-- **Controls move to the right end of the title bar**, in this order: meta (`<agent> · <Project> · <branch>`, `fg-subtle`, 12px), the `Terminal | Chat` segmented control when a chat view exists, and the Pane menu `⋯`. Conditional indicators (`<Device> is observing`, decision 0063) stay to their right.
+- **Controls move to the right end of the title bar**, in this order: meta (`<agent> · <Space> · <branch>`, `fg-subtle`, 12px), the `Terminal | Chat` segmented control when a chat view exists, and the Pane menu `⋯`. Conditional indicators (`<Device> is observing`, decision 0063) stay to their right.
 - **Status** shows only as the tab's badge; the card keeps its focus surface and attention border.
 - **Splits bring the title row back** on every card, because cards then need to be told apart and focus must be visible per card. Leaving a split (closing down to one pane, or Zoom pane) hides it again; the title bar controls follow the remaining or zoomed pane.
 - **Drag to rearrange** ([0082](./0082-pane-drag-rearrange.md)) starts from the title row, so a lone pane has nothing to rearrange; splitting is still available from the Pane menu and shortcuts.

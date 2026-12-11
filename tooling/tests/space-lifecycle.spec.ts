@@ -359,6 +359,9 @@ test("「＋」按焦点 cwd 建 Space；关闭窗格保留运行并清共享标
   ).toEqual({ version: 1 });
 
   const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  // The local unit is called a Space in the sidebar (ADR-0056).
+  await expect(sidebar.getByRole("button", { name: "Spaces", exact: true })).toBeVisible();
+  await expect(sidebar.getByText(/\bProjects\b/)).toHaveCount(0);
   const group = page.locator('[data-slot="sidebar-spaces"]').getByRole("region", { name: /./ });
   await expect(group.locator('[data-slot="space-row"]')).toHaveCount(1, { timeout: 20_000 });
   await expect(page.locator('[data-slot="pane-card"]').first()).toContainText("life-probe", {

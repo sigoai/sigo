@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type WebSocket } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { addSpaceMember } from "../../apps/server/test/spaces.ts";
+import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { runCompanion, runDevices, runLogin, runStatus } from "./companion-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
@@ -167,30 +167,30 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   expect(devices.output).not.toContain("Revoked or denied");
 });
 
-test("account deletion requires resolving multi-member Spaces before deleting the account", async ({
+test("account deletion requires resolving multi-member Workspaces before deleting the account", async ({
   page,
 }) => {
   site = await startAccountSite();
   const d1 = await site.service.d1();
   const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
   const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
-  const spaceHeaders = {
+  const workspaceHeaders = {
     Origin: site.service.webOrigin,
     "Content-Type": "application/json",
     Authorization: `Bearer ${owner.sessionToken}`,
   };
-  const payRes = await site.service.fetch("/v1/spaces", {
+  const payRes = await site.service.fetch("/v1/workspaces", {
     method: "POST",
-    headers: spaceHeaders,
+    headers: workspaceHeaders,
     body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
   });
   expect(payRes.status).toBe(201);
   const pay = (await payRes.json()) as { id: string };
-  await addSpaceMember(d1, pay.id, mei);
+  await addWorkspaceMember(d1, pay.id, mei);
 
-  const soloRes = await site.service.fetch("/v1/spaces", {
+  const soloRes = await site.service.fetch("/v1/workspaces", {
     method: "POST",
-    headers: spaceHeaders,
+    headers: workspaceHeaders,
     body: JSON.stringify({ name: "Notes", key: "NOTE", color: "tile-2" }),
   });
   expect(soloRes.status).toBe(201);
@@ -200,7 +200,7 @@ test("account deletion requires resolving multi-member Spaces before deleting th
   await page.getByRole("button", { name: "Delete account…" }).click();
 
   const dialog = page.getByRole("alertdialog", { name: "Delete account Leen?" });
-  const list = dialog.getByRole("list", { name: "Spaces to resolve" });
+  const list = dialog.getByRole("list", { name: "Workspaces to resolve" });
   await expect(list).toContainText("Payments");
   await expect(list).toContainText("2 members");
   await expect(list).not.toContainText("Notes");
@@ -224,19 +224,19 @@ test("account deletion requires resolving multi-member Spaces before deleting th
   await expect(list.getByRole("button", { name: "Delete Payments" })).toBeVisible();
   await list.getByRole("button", { name: "Delete Payments" }).click();
 
-  const deleteSpaceDialog = page.getByRole("alertdialog", { name: "Delete Payments?" });
-  await expect(deleteSpaceDialog).toBeVisible();
-  await deleteSpaceDialog.getByRole("button", { name: "Delete Space" }).click();
+  const deleteWorkspaceDialog = page.getByRole("alertdialog", { name: "Delete Payments?" });
+  await expect(deleteWorkspaceDialog).toBeVisible();
+  await deleteWorkspaceDialog.getByRole("button", { name: "Delete Workspace" }).click();
 
   await expect(list).toBeHidden();
-  await expect(dialog).toContainText("Your 1 solo Space will also be permanently deleted.");
+  await expect(dialog).toContainText("Your 1 solo Workspace will also be permanently deleted.");
   await expect(deleteAccountButton).toBeEnabled();
 
   await deleteAccountButton.click();
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Account deleted");
 
-  const meiView = await site.service.fetch(`/v1/spaces/${pay.id}`, {
+  const meiView = await site.service.fetch(`/v1/workspaces/${pay.id}`, {
     headers: {
       Origin: site.service.webOrigin,
       Authorization: `Bearer ${mei.sessionToken}`,

@@ -15,7 +15,7 @@ import {
   type DocInvalidatedEvent,
 } from "@sigo/environment/server";
 import { encodeFrame, FRAME_KIND } from "@sigo/hc-rpc";
-import type { LayoutDocument } from "@sigo/layout/contract";
+import type { LayoutSnapshot } from "@sigo/layout/contract";
 import { TerminalControl } from "@sigo/terminals/server";
 import { expect, test } from "vitest";
 
@@ -27,7 +27,7 @@ import { handleWorkbenchApi, TerminalReruns } from "../src/workbench.ts";
 
 /** In-memory documents + shared invalidation source: `emit` fires an invalidation event, `failNextRead` simulates a failed read followed by backoff retry. */
 function fakeLayoutContext(coreId = "core-1") {
-  let current = { version: 1, value: { spaces: [] } as LayoutDocument };
+  let current = { version: 1, value: { spaces: [] } as LayoutSnapshot };
   const listeners = new Set<(event: DocInvalidatedEvent) => void>();
   let subscriptions = 0;
   let unsubscriptions = 0;
@@ -67,7 +67,7 @@ function fakeLayoutContext(coreId = "core-1") {
     },
     async write(name, version, value) {
       if (name !== "herdr-app" || version !== current.version) return { kind: "conflict" };
-      current = { version: version + 1, value: structuredClone(value) as LayoutDocument };
+      current = { version: version + 1, value: structuredClone(value) as LayoutSnapshot };
       emit("event", current.version);
       return { kind: "result", value: { version: current.version } };
     },
@@ -79,7 +79,7 @@ function fakeLayoutContext(coreId = "core-1") {
     emit,
     counts: () => ({ subscriptions, unsubscriptions, reads }),
     /** External client writes a version directly (bypassing server) and emits a shared invalidation signal. */
-    async replace(value: LayoutDocument, reason: DocInvalidatedEvent["reason"] = "event") {
+    async replace(value: LayoutSnapshot, reason: DocInvalidatedEvent["reason"] = "event") {
       current = { version: current.version + 1, value };
       emit(reason, reason === "event" ? current.version : undefined);
     },
@@ -453,11 +453,11 @@ test("/api/layout/watch：多 core 经 coreIds 复用单条流，每帧带 coreI
 test("挂载共享 EnvironmentProjection.onDocInvalidated：零独立 watchCoreDocument、missed 与重连后本机及机器目标布局收敛、旧版本写入 409 不覆盖（SIGO-261）", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sigo-layout-shared-"));
   const socketPath = join(dir, "core.sock");
-  let localDoc: { version: number; value: LayoutDocument } = {
+  let localDoc: { version: number; value: LayoutSnapshot } = {
     version: 1,
     value: { spaces: [{ id: "sp-local", name: "初始本机", folder: "", tabs: [] }] },
   };
-  let machineDoc: { version: number; value: LayoutDocument } = {
+  let machineDoc: { version: number; value: LayoutSnapshot } = {
     version: 1,
     value: { spaces: [{ id: "sp-remote", name: "初始机器", folder: "", tabs: [] }] },
   };
@@ -590,7 +590,7 @@ test("挂载共享 EnvironmentProjection.onDocInvalidated：零独立 watchCoreD
           }
           const next = {
             version: target.version + 1,
-            value: structuredClone(req.params["value"]) as LayoutDocument,
+            value: structuredClone(req.params["value"]) as LayoutSnapshot,
           };
           if (on === "tx") machineDoc = next;
           else localDoc = next;
@@ -780,20 +780,20 @@ test("挂载共享 EnvironmentProjection.onDocInvalidated：零独立 watchCoreD
   }
 });
 
-test("Worktree entry checks session access after verifying an existing Project checkout", async () => {
+test("Worktree entry checks session access after verifying an existing Space checkout", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sigo-worktree-access-")));
   const projector = new RepositoryProjector();
   try {
     execFileSync("git", ["init", "-q"], { cwd: root });
     const layout = fakeLayoutContext();
-    await layout.replace({ spaces: [{ id: "project", folder: root, tabs: [] }] });
+    await layout.replace({ spaces: [{ id: "space", folder: root, tabs: [] }] });
     const { options, access, close } = workbench(() => layout.documents, layout.sharedEvents);
     const target = projector.worktreeTarget();
     const verify = target.verify.bind(target);
     let verifications = 0;
     target.verify = async (source, path) => {
       const found = await verify(source, path);
-      // The catalog verifies first, and the Project entry rechecks before sending its receipt.
+      // The catalog verifies first, and the Space entry rechecks before sending its receipt.
       if (++verifications === 2) close();
       return found;
     };
@@ -803,7 +803,7 @@ test("Worktree entry checks session access after verifying an existing Project c
         path: WORKTREE_ENTER_PATH,
         json: async () => ({
           coreId: "core-1",
-          spaceId: "project",
+          spaceId: "space",
           source: { checkout: root, commonDir: join(root, ".git") },
           choice: { kind: "open", path: root },
         }),

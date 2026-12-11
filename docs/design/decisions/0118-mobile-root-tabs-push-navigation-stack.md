@@ -13,8 +13,8 @@ date: 2026-12-11
 
 The original mobile shell kept a single `TerminalScreen` mounted underneath `HomeTabs` and toggled an `overlay` flag whenever the user tapped back:
 
-- Returning to `Inbox`, `Bots`, or `Projects` inserted a sticky `Back to terminal` bar above the screen header, compressing the top visual hierarchy and diverging from all mobile design boards.
-- Tapping the terminal header back button always jumped to `Inbox` even when the user entered from `Projects` or from a `Bot` conversation, forcing a redundant `Back to Projects` entry into the terminal `...` overflow menu.
+- Returning to `Inbox`, `Bots`, or `Spaces` inserted a sticky `Back to terminal` bar above the screen header, compressing the top visual hierarchy and diverging from all mobile design boards.
+- Tapping the terminal header back button always jumped to `Inbox` even when the user entered from `Spaces` or from a `Bot` conversation, forcing a redundant `Back to Spaces` entry into the terminal `...` overflow menu.
 - Pressing Android hardware back on a root tab reopened the previously closed terminal instead of handing control back to the OS.
 - Persisting `sigo.last-terminal-link` caused normal cold launches to reconnect to the previous terminal instead of landing on `Inbox` (phone) or the `Select a terminal` empty state (iPad), conflicting with `Handoff` ([0011](./0011-handoff-continue-watching.md)).
 - Switching between Home and detail views used hidden containers (`display: "none"`) with no native Push/Pop animation or iOS left-edge swipe-back gesture, while relying on a single hidden terminal mount to keep one unsent draft alive.
@@ -23,18 +23,18 @@ The original mobile shell kept a single `TerminalScreen` mounted underneath `Hom
 
 ### 1. Root Tabs -> Push detail stack and removal of `Back to terminal`
 
-- Phone (narrow) layout uses `Inbox`, `Bots`, and `Projects` as the root level and pushes detail screens onto a unified navigation stack supporting depths `[]`, `[bot]`, `[terminal]`, and `[bot, terminal]`.
+- Phone (narrow) layout uses `Inbox`, `Bots`, and `Spaces` as the root level and pushes detail screens onto a unified navigation stack supporting depths `[]`, `[bot]`, `[terminal]`, and `[bot, terminal]`.
 - Remove the sticky `Back to terminal` bar on Home tabs completely. Cross-device continuation from a desktop computer belongs exclusively to the `Handoff` card at the top of `Inbox` ([0011](./0011-handoff-continue-watching.md)).
-- Popping a detail screen unmounts it immediately and stops its live observing stream, returning to the exact originating screen (`Projects -> Terminal -> Projects`, `Bots -> Bot -> Terminal -> Bot -> Bots`, `Inbox` / Queue / Bot decision card / terminal deep link -> `Terminal -> Inbox`).
+- Popping a detail screen unmounts it immediately and stops its live observing stream, returning to the exact originating screen (`Spaces -> Terminal -> Spaces`, `Bots -> Bot -> Terminal -> Bot -> Bots`, `Inbox` / Queue / Bot decision card / terminal deep link -> `Terminal -> Inbox`).
 - Foreground terminal deep links and Bot push notifications reset the detail stack to the incoming target (with `Inbox` or `Bots` as the pop root respectively) rather than stacking unbounded history.
-- Remove the redundant `Back to Projects` item from the terminal `...` overflow menu. Retain explicit jump actions where they carry distinct intent: Chat `RequestCard` `N more` jumps directly to `Inbox`, and the terminal unavailable / remote identity-mismatch banner keeps its explicit `Back to Projects` recovery action. The accessible screen-text reader modal (`readingText`) is unaffected.
+- Remove the redundant `Back to Spaces` item from the terminal `...` overflow menu. Retain explicit jump actions where they carry distinct intent: Chat `RequestCard` `N more` jumps directly to `Inbox`, and the terminal unavailable / remote identity-mismatch banner keeps its explicit `Back to Spaces` recovery action. The accessible screen-text reader modal (`readingText`) is unaffected.
 
 ### 2. Native Push/Pop transitions, iOS left-edge swipe-back, and iPad split continuity
 
 - Narrow layouts render the root Home screen and pushed detail screens inside `react-native-screens` (`ScreenStack` + `ScreenStackItem`) with `headerConfig={{ hidden: true }}` so Sigo's custom headers render inside standard native Push/Pop transitions.
 - Detail stack items enable iOS interactive left-edge swipe-back (`gestureEnabled={true}`) while explicitly setting `fullScreenSwipeEnabled={false}`. On iOS 26+, `react-native-screens` defaults `fullScreenSwipeEnabled` to `true` when unset, which would steal horizontal panning inside wide-screen terminals; keeping swipe-back scoped to the left screen edge lets `UIScreenEdgePanGestureRecognizer` handle edge pops while horizontal `ScrollView` panning in the terminal viewport handles content drags cleanly.
 - Native `onDismissed` syncs back into the navigation stack idempotently by monotonic per-push entry key (`dismissMobileDetail`): half-swipe cancels leave the detail screen mounted and its live stream uninterrupted; completed swipes commit Pop and unmount the screen; JS back buttons, Android hardware back, and late native dismiss events from a previously popped push of the same terminal or Bot never double-pop or dismiss a newly pushed screen.
-- Android hardware back follows `pairing > pop detail stack > system exit on root tabs`, while keeping later-mounted overlays (Settings, Project detail, screen-text reader modal) ahead in LIFO priority.
+- Android hardware back follows `pairing > pop detail stack > system exit on root tabs`, while keeping later-mounted overlays (Settings, Space detail, screen-text reader modal) ahead in LIFO priority.
 - iPad two-column split layout (`>= 960pt`) keeps sidebar and detail side-by-side in `SplitShell` without `ScreenStack`, with no push animation and no detail back button. Breakpoint changes between narrow and split share the same navigation state and in-memory draft store so active terminal/Bot selection and drafts survive resize.
 
 ### 3. Clean cold start (remove `sigo.last-terminal-link`)
@@ -50,7 +50,7 @@ The original mobile shell kept a single `TerminalScreen` mounted underneath `Hom
 
 ## Rationale
 
-- Matching native iOS and Android tab-plus-push conventions removes header clutter, restores predictable back navigation across `Inbox`, `Bots`, and `Projects`, and delivers native transitions and single-handed left-edge swipe-back without introducing new native dependencies.
+- Matching native iOS and Android tab-plus-push conventions removes header clutter, restores predictable back navigation across `Inbox`, `Bots`, and `Spaces`, and delivers native transitions and single-handed left-edge swipe-back without introducing new native dependencies.
 - Unmounting popped terminals immediately stops background streaming overhead instead of holding a hidden live view solely to preserve one draft, while an explicit in-memory draft store supports multiple terminals and both views cleanly and fails closed on sign-out or revocation.
 - Landing cold starts on `Inbox` (or iPad empty state) aligns startup with the `Inbox`-first triage model and prevents stale terminal reconnects on launch.
 

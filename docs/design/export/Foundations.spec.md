@@ -3,7 +3,7 @@
 # Foundations (Foundations)
 
 - Source: [Foundations.dc.html](../Foundations.dc.html)
-- Source hash: `sha256:2226e9a43fcef22b`
+- Source hash: `sha256:c522df9046c28e82`
 - Page title: Sigo Foundations
 - Group: Foundations
 - Preview size: 1440 × 3000
@@ -239,7 +239,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “panel − 6: sidebar and list rows, selected light-gray fill.”
 - “card − 6: menu rows, code blocks inside cards, thumbnails, keycaps, inline code.”
 - “Message bubbles and message input: a single line is a capsule; stays 24 when wrapping.”
-- “Square marks: Project tiles, icon backgrounds, checkboxes; proportional to side length.”
+- “Square marks: Space tiles, icon backgrounds, checkboxes; proportional to side length.”
 - “Buttons, segmented controls, inputs, dropdowns, badges, avatars, status dots.”
 - “Buttons, segmented controls, glass controls.”
 - “Small cards inside cards, input shells.”
@@ -256,7 +256,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “elevation-floating(iOS)”
 - “Floating glass piece: tab bar.”
 - “Gap between cards; drops to 4 when there are more than 4 panes.”
-- “Gap between the workspace and the window edge, and the sidebar (this used to also govern pane gap).”
+- “Gap between the workbench and the window edge, and the sidebar (this used to also govern pane gap).”
 - “Left and right padding of page content.”
 - “Padding of grouped cards.”
 - “Minimum height of list and menu rows.”

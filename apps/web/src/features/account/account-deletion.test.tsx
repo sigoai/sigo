@@ -1,6 +1,10 @@
-import type { Space, SpaceMember, SpaceOwnershipTransfer } from "@sigo/spaces/contract";
-import { createSpacesApi } from "@sigo/spaces/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
+import type {
+  Workspace,
+  WorkspaceMember,
+  WorkspaceOwnershipTransfer,
+} from "@sigo/workspaces/contract";
+import { createWorkspacesApi } from "@sigo/workspaces/headless";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -24,8 +28,8 @@ const SERVICE = new URL("https://service.test");
 const OCT = Date.UTC(2026, 9, 3);
 const NOV = Date.UTC(2026, 10, 12);
 
-const MULTI_SPACE: Space = {
-  id: "space-pay",
+const MULTI_WORKSPACE: Workspace = {
+  id: "workspace-pay",
   name: "Payments",
   key: "PAY",
   color: "tile-1",
@@ -38,8 +42,8 @@ const MULTI_SPACE: Space = {
   updatedAt: OCT,
 };
 
-const SOLO_SPACE: Space = {
-  id: "space-solo",
+const SOLO_WORKSPACE: Workspace = {
+  id: "workspace-solo",
   name: "Notes",
   key: "NOTE",
   color: "tile-2",
@@ -52,8 +56,8 @@ const SOLO_SPACE: Space = {
   updatedAt: OCT,
 };
 
-const MEMBER_SPACE: Space = {
-  id: "space-other",
+const MEMBER_WORKSPACE: Workspace = {
+  id: "workspace-other",
   name: "Design",
   key: "DES",
   color: "tile-3",
@@ -66,7 +70,7 @@ const MEMBER_SPACE: Space = {
   updatedAt: OCT,
 };
 
-const PAY_MEMBERS: readonly SpaceMember[] = [
+const PAY_MEMBERS: readonly WorkspaceMember[] = [
   {
     accountId: "leen",
     name: "Leen",
@@ -108,10 +112,10 @@ afterEach(() => {
 });
 
 describe("DeleteAccountSection", () => {
-  test("blocks deletion when owning multi-member Spaces, shows transfer/delete actions and pending transfer guidance, and unblocks after resolving", async () => {
+  test("blocks deletion when owning multi-member Workspaces, shows transfer/delete actions and pending transfer guidance, and unblocks after resolving", async () => {
     const user = userEvent.setup();
-    let spaces: Space[] = [MULTI_SPACE, SOLO_SPACE, MEMBER_SPACE];
-    let pendingTransfer: SpaceOwnershipTransfer | null = null;
+    let workspaces: Workspace[] = [MULTI_WORKSPACE, SOLO_WORKSPACE, MEMBER_WORKSPACE];
+    let pendingTransfer: WorkspaceOwnershipTransfer | null = null;
     let accountDeleted = false;
 
     localStorage.setItem(`sigo-account:${SERVICE.origin}`, "session-token");
@@ -126,23 +130,23 @@ describe("DeleteAccountSection", () => {
       return Promise.resolve(new Response(null, { status: 404 }));
     });
 
-    const spacesApi = createSpacesApi({
+    const workspacesApi = createWorkspacesApi({
       origin: SERVICE.origin,
       fetch: (request) => {
         const path = new URL(request.url).pathname;
-        if (request.method === "GET" && path === "/v1/spaces") {
-          return Promise.resolve(Response.json(spaces));
+        if (request.method === "GET" && path === "/v1/workspaces") {
+          return Promise.resolve(Response.json(workspaces));
         }
-        if (request.method === "GET" && path === `/v1/spaces/${MULTI_SPACE.id}/transfer`) {
+        if (request.method === "GET" && path === `/v1/workspaces/${MULTI_WORKSPACE.id}/transfer`) {
           return Promise.resolve(Response.json(pendingTransfer));
         }
-        if (request.method === "GET" && path === `/v1/spaces/${MULTI_SPACE.id}/members`) {
+        if (request.method === "GET" && path === `/v1/workspaces/${MULTI_WORKSPACE.id}/members`) {
           return Promise.resolve(Response.json(PAY_MEMBERS));
         }
-        if (request.method === "POST" && path === `/v1/spaces/${MULTI_SPACE.id}/transfer`) {
+        if (request.method === "POST" && path === `/v1/workspaces/${MULTI_WORKSPACE.id}/transfer`) {
           pendingTransfer = {
             id: "tr-1",
-            spaceId: MULTI_SPACE.id,
+            workspaceId: MULTI_WORKSPACE.id,
             fromAccountId: "leen",
             fromName: "Leen",
             toAccountId: "mei",
@@ -151,19 +155,22 @@ describe("DeleteAccountSection", () => {
           };
           return Promise.resolve(Response.json(pendingTransfer, { status: 201 }));
         }
-        if (request.method === "POST" && path === `/v1/spaces/${MULTI_SPACE.id}/transfer/cancel`) {
+        if (
+          request.method === "POST" &&
+          path === `/v1/workspaces/${MULTI_WORKSPACE.id}/transfer/cancel`
+        ) {
           pendingTransfer = null;
           return Promise.resolve(Response.json({ canceled: true }));
         }
-        if (request.method === "DELETE" && path === `/v1/spaces/${MULTI_SPACE.id}`) {
-          spaces = spaces.filter((item) => item.id !== MULTI_SPACE.id);
+        if (request.method === "DELETE" && path === `/v1/workspaces/${MULTI_WORKSPACE.id}`) {
+          workspaces = workspaces.filter((item) => item.id !== MULTI_WORKSPACE.id);
           return Promise.resolve(
             Response.json({
-              id: MULTI_SPACE.id,
-              name: MULTI_SPACE.name,
-              key: MULTI_SPACE.key,
-              color: MULTI_SPACE.color,
-              memberCount: MULTI_SPACE.memberCount,
+              id: MULTI_WORKSPACE.id,
+              name: MULTI_WORKSPACE.name,
+              key: MULTI_WORKSPACE.key,
+              color: MULTI_WORKSPACE.color,
+              memberCount: MULTI_WORKSPACE.memberCount,
               deletedAt: NOV,
               restoreUntil: NOV + 7 * 24 * 60 * 60 * 1000,
             }),
@@ -174,16 +181,21 @@ describe("DeleteAccountSection", () => {
     });
 
     renderWithQuery(
-      <DeleteAccountSection service={SERVICE} name="Leen" environments={1} spacesApi={spacesApi} />,
+      <DeleteAccountSection
+        service={SERVICE}
+        name="Leen"
+        environments={1}
+        workspacesApi={workspacesApi}
+      />,
     );
 
     await user.click(screen.getByRole("button", { name: "Delete account…" }));
 
     const dialog = screen.getByRole("alertdialog", { name: "Delete account Leen?" });
-    const list = await within(dialog).findByRole("list", { name: "Spaces to resolve" });
+    const list = await within(dialog).findByRole("list", { name: "Workspaces to resolve" });
     expect(within(list).getByText("Payments")).toBeVisible();
     expect(within(list).getByText("3 members")).toBeVisible();
-    // Solo Spaces and Spaces owned by others are not listed as blockers.
+    // Solo Workspaces and Workspaces owned by others are not listed as blockers.
     expect(within(list).queryByText("Notes")).toBeNull();
     expect(within(list).queryByText("Design")).toBeNull();
 
@@ -212,16 +224,20 @@ describe("DeleteAccountSection", () => {
       expect(within(list).getByRole("button", { name: "Delete Payments" })).toBeVisible();
     });
 
-    // Delete the Space (7-day soft-delete), unblocking account deletion.
+    // Delete the Workspace (7-day soft-delete), unblocking account deletion.
     await user.click(within(list).getByRole("button", { name: "Delete Payments" }));
-    const deleteSpaceDialog = await screen.findByRole("alertdialog", { name: "Delete Payments?" });
-    await user.click(within(deleteSpaceDialog).getByRole("button", { name: "Delete Space" }));
+    const deleteWorkspaceDialog = await screen.findByRole("alertdialog", {
+      name: "Delete Payments?",
+    });
+    await user.click(
+      within(deleteWorkspaceDialog).getByRole("button", { name: "Delete Workspace" }),
+    );
 
     await waitFor(() => {
-      expect(within(dialog).queryByRole("list", { name: "Spaces to resolve" })).toBeNull();
+      expect(within(dialog).queryByRole("list", { name: "Workspaces to resolve" })).toBeNull();
     });
     expect(
-      within(dialog).getByText(/Your 1 solo Space will also be permanently deleted/),
+      within(dialog).getByText(/Your 1 solo Workspace will also be permanently deleted/),
     ).toBeVisible();
     expect(deleteAccountButton).toBeEnabled();
 
@@ -231,9 +247,9 @@ describe("DeleteAccountSection", () => {
     });
   });
 
-  test("shows server rejection guidance and refreshes Spaces when a multi-member Space races deletion", async () => {
+  test("shows server rejection guidance and refreshes Workspaces when a multi-member Workspace races deletion", async () => {
     const user = userEvent.setup();
-    let spaces: Space[] = [];
+    let workspaces: Workspace[] = [];
 
     localStorage.setItem(`sigo-account:${SERVICE.origin}`, "session-token");
 
@@ -241,20 +257,20 @@ describe("DeleteAccountSection", () => {
       const url = typeof input === "string" ? input : input.url;
       const method = (typeof input === "string" ? init?.method : input.method) ?? "GET";
       if (method === "POST" && url === `${SERVICE.origin}/api/auth/delete-user`) {
-        spaces = [MULTI_SPACE];
+        workspaces = [MULTI_WORKSPACE];
         return Promise.resolve(
           Response.json(
             {
-              code: "OWNED_SPACES_REQUIRE_ACTION",
-              message: "Transfer or delete multi-member Spaces first.",
-              spaces: [
+              code: "OWNED_WORKSPACES_REQUIRE_ACTION",
+              message: "Transfer or delete multi-member Workspaces first.",
+              workspaces: [
                 {
-                  id: MULTI_SPACE.id,
-                  name: MULTI_SPACE.name,
-                  key: MULTI_SPACE.key,
-                  color: MULTI_SPACE.color,
-                  version: MULTI_SPACE.version,
-                  memberCount: MULTI_SPACE.memberCount,
+                  id: MULTI_WORKSPACE.id,
+                  name: MULTI_WORKSPACE.name,
+                  key: MULTI_WORKSPACE.key,
+                  color: MULTI_WORKSPACE.color,
+                  version: MULTI_WORKSPACE.version,
+                  memberCount: MULTI_WORKSPACE.memberCount,
                   pendingTransfer: null,
                 },
               ],
@@ -266,14 +282,14 @@ describe("DeleteAccountSection", () => {
       return Promise.resolve(new Response(null, { status: 404 }));
     });
 
-    const spacesApi = createSpacesApi({
+    const workspacesApi = createWorkspacesApi({
       origin: SERVICE.origin,
       fetch: (request) => {
         const path = new URL(request.url).pathname;
-        if (request.method === "GET" && path === "/v1/spaces") {
-          return Promise.resolve(Response.json(spaces));
+        if (request.method === "GET" && path === "/v1/workspaces") {
+          return Promise.resolve(Response.json(workspaces));
         }
-        if (request.method === "GET" && path === `/v1/spaces/${MULTI_SPACE.id}/transfer`) {
+        if (request.method === "GET" && path === `/v1/workspaces/${MULTI_WORKSPACE.id}/transfer`) {
           return Promise.resolve(Response.json(null));
         }
         return Promise.resolve(new Response(null, { status: 404 }));
@@ -281,7 +297,12 @@ describe("DeleteAccountSection", () => {
     });
 
     renderWithQuery(
-      <DeleteAccountSection service={SERVICE} name="Leen" environments={0} spacesApi={spacesApi} />,
+      <DeleteAccountSection
+        service={SERVICE}
+        name="Leen"
+        environments={0}
+        workspacesApi={workspacesApi}
+      />,
     );
 
     await user.click(screen.getByRole("button", { name: "Delete account…" }));
@@ -294,7 +315,7 @@ describe("DeleteAccountSection", () => {
     await user.click(deleteAccountButton);
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("list", { name: "Spaces to resolve" })).toBeVisible();
+      expect(within(dialog).getByRole("list", { name: "Workspaces to resolve" })).toBeVisible();
     });
     expect(within(dialog).getByText("Payments")).toBeVisible();
     expect(deleteAccountButton).toBeDisabled();

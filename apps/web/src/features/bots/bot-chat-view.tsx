@@ -578,7 +578,7 @@ export function BotChatView({
     sendMessage.mutate(text, {
       onError(error) {
         if (isModelNotReadyRefusal(error)) {
-          // Nothing was added; the fix card shows from the readiness the refusal streams (decision 0119).
+          // Nothing was added; the fix card shows from the readiness the refusal streams (decision 0122).
           setComposerDraft(text);
           return;
         }

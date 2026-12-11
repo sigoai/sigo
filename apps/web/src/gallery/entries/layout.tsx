@@ -106,7 +106,7 @@ import {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
-  SpaceTile,
+  InitialTile,
   SplitSidebar,
   StatusDot,
   Tabs,
@@ -687,7 +687,7 @@ function SidebarGallery() {
                       {GALLERY_SPACES.map((name, index) => (
                         <SidebarMenuItem key={name}>
                           <SidebarMenuButton isActive={index === 0}>
-                            <SpaceTile name={name} />
+                            <InitialTile name={name} />
                             <span>{name}</span>
                           </SidebarMenuButton>
                           <SidebarMenuBadge>{index + 1}</SidebarMenuBadge>
@@ -806,7 +806,7 @@ function SplitSidebarGallery() {
                   type="button"
                   className="flex h-8.5 cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body-lg text-fg hover:bg-fill-hover"
                 >
-                  <SpaceTile name={name} />
+                  <InitialTile name={name} />
                   {name}
                 </button>
               )),

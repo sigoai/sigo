@@ -57,7 +57,7 @@ function textOf(node: { props: { children?: unknown } }): string {
   return Array.isArray(children) ? children.join("") : String(children ?? "");
 }
 
-describe("mobile Bot settings, Bot model section (decision 0119)", () => {
+describe("mobile Bot settings, Bot model section (decision 0122)", () => {
   const onOpenTerminal = vi.fn();
 
   it("shows each coding plan's readiness, refreshes discovery on open, and saves a plan that is not ready", async () => {

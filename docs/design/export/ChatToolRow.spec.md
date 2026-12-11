@@ -3,7 +3,7 @@
 # Component · ChatToolRow chat tool row (ChatToolRow)
 
 - Source: [ChatToolRow.dc.html](../ChatToolRow.dc.html)
-- Source hash: `sha256:c23c6cc1a8c01461`
+- Source hash: `sha256:fa379a62c7fd72d0`
 - Page title: Component · Chat tool row
 - Group: Shared components
 - Preview size: 640 × 360
@@ -104,6 +104,13 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “+4”
     - “−2”
   - “{{statusText}}”
+- if `{{hasPreview}}`
+  - div role=“region” aria-label=“Changes, first 6 lines”
+    - each `{{preview}}` as `l`
+      - “{{l.num}}”
+      - “{{l.sign}}”
+      - each `{{l.toks}}` as `k` “{{k.t}}”
+    - button type=“button” “Show 4 more lines”
 - if `{{expanded}}`
   - if `{{isThinking}}`
     - each `{{thoughts}}` as `p`
@@ -126,6 +133,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “+4”
 - “−2”
+- “Changes, first 6 lines”
+- “Show 4 more lines”
 
 ### Script (default data and state-switched copy)
 

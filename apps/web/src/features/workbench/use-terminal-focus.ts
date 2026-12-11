@@ -5,8 +5,8 @@ import { useEffect, useEffectEvent } from "react";
 
 import { useDesktopFocus } from "../desktop/desktop-focus.ts";
 import { settlePaneFocus, usePaneFocusRequest } from "./pane-requests.ts";
+import type { PanePosition } from "./workbench-position.ts";
 import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
-import type { PanePosition } from "./workspace-position.ts";
 
 export interface TerminalFocusOptions {
   reference: TerminalReference;

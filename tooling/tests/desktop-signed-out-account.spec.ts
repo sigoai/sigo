@@ -53,7 +53,7 @@ test("desktop signed-out sidebar and Account phases: signedOut, signingIn, faile
   await expect(sidebar.getByRole("button", { name: "New Bot" })).toBeVisible();
   await expect(footer.getByRole("link", { name: "Add phone" })).toBeVisible();
   await expect(footer.getByRole("link", { name: /Account and devices/ })).toBeVisible();
-  await expect(footer.getByRole("link", { name: "Spaces" })).toHaveCount(0);
+  await expect(footer.getByRole("link", { name: "Workspaces" })).toHaveCount(0);
 
   const expectSignedOutAccountPage = async () => {
     const dialog = window.getByRole("dialog", { name: "Settings" });

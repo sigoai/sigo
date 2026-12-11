@@ -97,7 +97,7 @@ interface DragSession {
 }
 
 function stageContainer(host: HTMLElement | null): HTMLElement | null {
-  return host?.closest<HTMLElement>(".workspace-stage") ?? host;
+  return host?.closest<HTMLElement>(".workbench-stage") ?? host;
 }
 
 function focusClickedHeader(target: HTMLElement | null): void {
@@ -371,7 +371,7 @@ export function usePaneDrag({
     captureElement.addEventListener("lostpointercapture", onLostCapture);
   }
 
-  // Keep a stable function identity across renders (reads only refs) so memoized WorkspacePane children do not re-render when unrelated tab state updates.
+  // Keep a stable function identity across renders (reads only refs) so memoized WorkbenchPane children do not re-render when unrelated tab state updates.
   const [stableStartDrag] = useState<PaneDragController["startDrag"]>(() => startDrag);
 
   return { active, startDrag: stableStartDrag, cancel };

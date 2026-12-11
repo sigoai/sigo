@@ -84,7 +84,7 @@ beforeEach(() => {
   openTerminal.mockReset();
 });
 
-describe("Bot settings, Bot model section (decision 0119)", () => {
+describe("Bot settings, Bot model section (decision 0122)", () => {
   test("lists each coding plan with its readiness and fix, without retired copy", () => {
     overview = overviewWith({
       readiness: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: Date.now() },

@@ -157,7 +157,7 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
       })
       .toBe(1);
     await expect(page.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
-    expect(await opacity(page, ".workspace-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("1");
 
     // Wait for automatic resubscription to finish and receive the resync snapshot (reusing the same control framed connection without opening a new one).
     let sawResync = false;
@@ -282,7 +282,7 @@ test("desktop real isolated core: event-driven directory, zero steady-state term
     await expect(pane).toHaveCount(1, { timeout: 20_000 });
     await expect(page.getByRole("button", { name: "事件推送测试" })).toBeVisible();
     await expect(output).toContainText("KEYS[", { timeout: 20_000 });
-    expect(await opacity(page, ".workspace-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("1");
 
     const beforeProbe = await core.probe();
     expect(beforeProbe.pid).toBeDefined();
@@ -376,7 +376,7 @@ test("desktop real isolated core: event-driven directory, zero steady-state term
     expect(proxy.closeEventStreams()).toBe(1);
 
     await expect(page.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
-    expect(await opacity(page, ".workspace-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("1");
 
     core.update("z");
     await expect(output).toContainText(hex("z"), { timeout: 10_000 });

@@ -236,8 +236,8 @@ export async function openTerminalChannel(
 
   // Mount immediately without waiting for hello: the Relay bridge starts forwarding only after returning 200, so hello may arrive early and be dropped (see SIGO-294 evidence); version is fixed by subprotocol.
   try {
-    // Request only the current screen initially: native terminal scrollback follows the observation stream instead of fetching extra recent core history on open.
-    await send({ kind: "mount", mountId: MOUNT_ID, visible, reference, screenOnly: true });
+    // The bounded core history gives a reconnecting observer a window that can overlap its last capture.
+    await send({ kind: "mount", mountId: MOUNT_ID, visible, reference });
   } catch (error) {
     close();
     throw error;

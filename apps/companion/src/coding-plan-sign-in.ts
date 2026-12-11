@@ -49,7 +49,7 @@ export interface CodingPlanSignIn {
 }
 
 /**
- * In-app sign-in to a coding plan (ADR-0057, decision 0119). herdr-core owns the terminal: Companion only starts it
+ * In-app sign-in to a coding plan (ADR-0057, decision 0122). herdr-core owns the terminal: Companion only starts it
  * with a label and watches the environment projection for it to finish or disappear, then runs host runtime discovery
  * again, which pushes the new Model readiness to every Bot.
  */

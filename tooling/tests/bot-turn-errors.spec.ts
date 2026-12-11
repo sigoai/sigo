@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// SIGO-635 (ADR-0057, decision 0119): a Bot turn whose coding plan fails ends with an `Error`
+// SIGO-635 (ADR-0057, decision 0122): a Bot turn whose coding plan fails ends with an `Error`
 // decision card instead of an assistant message, and Retry sends the same message again.
 // A fake `codex`, put on PATH by the login shell profiles in the test HOME (host runtime discovery,
 // SIGO-634), exits 1 on its first turn and answers on the second.

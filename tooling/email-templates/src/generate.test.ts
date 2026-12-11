@@ -9,8 +9,8 @@ import {
   EMAIL_PLACEHOLDERS,
   renderBaseEmailTemplates,
   renderGeneratedModule,
-  renderSpaceInvitationTemplates,
-  SPACE_INVITATION_PLACEHOLDERS,
+  renderWorkspaceInvitationTemplates,
+  WORKSPACE_INVITATION_PLACEHOLDERS,
 } from "./render.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -47,13 +47,13 @@ describe("email-templates codegen", () => {
     }
   });
 
-  it("renders the Space invitation template with Space, inviter, role, email, and join URL placeholders", async () => {
-    const compiled = await renderSpaceInvitationTemplates();
-    for (const placeholder of Object.values(SPACE_INVITATION_PLACEHOLDERS)) {
+  it("renders the Workspace invitation template with Workspace, inviter, role, email, and join URL placeholders", async () => {
+    const compiled = await renderWorkspaceInvitationTemplates();
+    for (const placeholder of Object.values(WORKSPACE_INVITATION_PLACEHOLDERS)) {
       expect(compiled.htmlDocument).toContain(placeholder);
       expect(compiled.textDocument).toContain(placeholder);
     }
-    expect(compiled.htmlDocument).toContain(`href="${SPACE_INVITATION_PLACEHOLDERS.joinUrl}"`);
+    expect(compiled.htmlDocument).toContain(`href="${WORKSPACE_INVITATION_PLACEHOLDERS.joinUrl}"`);
     expect(compiled.htmlDocument).not.toContain("placeholder.sigo.invalid");
     expect(compiled.textDocument).not.toContain("placeholder.sigo.invalid");
   });

@@ -7,7 +7,7 @@ import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// SIGO-638: a Bot whose model is not Ready never gets a doomed turn (ADR-0057, decision 0119).
+// SIGO-638: a Bot whose model is not Ready never gets a doomed turn (ADR-0057, decision 0122).
 // The header shows the readiness and a fix card sits in the composer position with Send disabled
 // for every readiness, `No model` included (Companion daemon tests cover the server refusing a
 // send that adds nothing), and New Bot shows the coding plan Companion picks automatically.

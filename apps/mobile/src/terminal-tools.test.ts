@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { terminalToolInfo, terminalToolOptions } from "./terminal-tools.ts";
 
 describe("Terminal More menu (IOSTerminal)", () => {
-  test("keeps only Copy while connecting and omits Back to Projects", () => {
+  test("keeps only Copy while connecting and omits Back to Spaces", () => {
     expect(
       terminalToolOptions({
         canRead: false,

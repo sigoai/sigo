@@ -27,7 +27,7 @@ test("浏览器实验切换后，侧栏、历史、焦点与真实 PTY 指向同
     await page.addInitScript(watchSwitch);
     await page.goto(local.href);
     const input = (id: string) =>
-      page.locator(`.workspace-tree[data-scene-space="${id}"]:not([inert]):not([hidden]) textarea`);
+      page.locator(`.workbench-tree[data-scene-space="${id}"]:not([inert]):not([hidden]) textarea`);
     const row = (id: string) => page.locator(`[data-slot=space-row][data-space-id="${id}"]`);
     const bravoLink = await row("BBBB").getAttribute("href");
     if (!bravoLink) throw new Error("Space BBBB is missing its history destination");
@@ -40,7 +40,7 @@ test("浏览器实验切换后，侧栏、历史、焦点与真实 PTY 指向同
       });
       if (i === 0)
         await page
-          .locator('.workspace-tree[data-scene-space="AAAA"]:not([hidden]) .terminal-viewport')
+          .locator('.workbench-tree[data-scene-space="AAAA"]:not([hidden]) .terminal-viewport')
           .click();
       if (i === 1) await row(id).press("Enter");
       if (i === 2) await page.goBack();
