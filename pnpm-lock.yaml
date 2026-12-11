@@ -276,6 +276,9 @@ importers:
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
+      '@sigo/streaming-render':
+        specifier: workspace:*
+        version: link:../../packages/streaming-render
       '@sigo/terminal-vt':
         specifier: workspace:*
         version: link:../../packages/terminal-vt

@@ -1,4 +1,4 @@
-import type { answerDecisionCard } from "@sigo/bots/client";
+import type { answerDecisionCard, BotConversationStore } from "@sigo/bots/client";
 import type {
   BotDecisionAnswer,
   BotDocumentKind,
@@ -20,6 +20,7 @@ import { mobileBotTarget } from "./mobile-bot-target.ts";
 
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
+  readonly liveConversation: BotConversationStore;
   readonly loading: boolean;
   readonly error: string | null;
   readonly sending: boolean;
@@ -61,7 +62,11 @@ export function useBotConversation({
   readonly avoidWake?: boolean | undefined;
 }): BotConversationActions {
   const target = { ...mobileBotTarget(service, environmentId), avoidWake };
-  const conversation = useBotConversationSubscription(target, botId, { active, avoidWake });
+  const conversation = useBotConversationSubscription(target, botId, {
+    active,
+    avoidWake,
+    includeLiveReplyParts: false,
+  });
   const mutations = useBotMutations(target, botId, conversation.conversation, randomUUID);
   const snapshot = conversation.read?.source === "snapshot" ? conversation.read : undefined;
   const readOnlySource = avoidWake || snapshot ? "snapshot" : "live";
@@ -79,6 +84,7 @@ export function useBotConversation({
 
   return {
     state: conversation.view,
+    liveConversation: conversation.conversation,
     loading: conversation.isLoading,
     error: conversation.isError
       ? avoidWake

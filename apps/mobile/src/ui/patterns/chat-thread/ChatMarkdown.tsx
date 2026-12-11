@@ -1,8 +1,15 @@
 // Agent prose at phone size (decision 0094): body 16pt, headings 17pt; code blocks and tables scroll sideways instead
 // of wrapping.
-import { ScrollView, Text, View } from "react-native";
+import { completeStreamingMarkdown } from "@sigo/streaming-render";
+import { memo, useState } from "react";
+import { Linking, ScrollView, Text, View } from "react-native";
 
-import { parseChatMarkdown, type ChatBlock, type ChatInline } from "./chatMarkdown.ts";
+import {
+  parseBotMarkdownBlocks,
+  parseChatMarkdown,
+  type ChatBlock,
+  type ChatInline,
+} from "./chatMarkdown.ts";
 
 const INLINE_CLASS: Record<Exclude<ChatInline["kind"], "text">, string> = {
   code: "rounded-sm bg-fill-key font-mono text-keycap text-accent",
@@ -16,15 +23,22 @@ function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
     inline.kind === "text" ? (
       inline.text
     ) : (
-      // oxlint-disable-next-line react/no-array-index-key -- inlines of one block are parsed in order and never reorder
-      <Text key={index} className={INLINE_CLASS[inline.kind]}>
+      <Text
+        // oxlint-disable-next-line react/no-array-index-key -- inlines of one block are parsed in source order
+        key={index}
+        className={INLINE_CLASS[inline.kind]}
+        {...(inline.href && {
+          accessibilityRole: "link",
+          onPress: () => void Linking.openURL(inline.href ?? "").catch(() => undefined),
+        })}
+      >
         {inline.text}
       </Text>
     ),
   );
 }
 
-function Block({ block }: { readonly block: ChatBlock }) {
+function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot?: boolean }) {
   switch (block.kind) {
     case "heading":
       return (
@@ -79,6 +93,7 @@ function Block({ block }: { readonly block: ChatBlock }) {
         </View>
       );
     case "table":
+      if (bot) return <BotMarkdownTable block={block} />;
       return (
         <ScrollView
           horizontal
@@ -129,3 +144,95 @@ export function ChatMarkdown({ text }: { readonly text: string }) {
     </View>
   );
 }
+
+function BotMarkdownTable({ block }: { readonly block: Extract<ChatBlock, { kind: "table" }> }) {
+  return (
+    <ScrollView
+      horizontal
+      accessibilityLabel="Table"
+      className="rounded-[10px] border-[0.5px] border-line-hair"
+    >
+      <View className="flex-row">
+        {block.header.map((header, column) => (
+          // oxlint-disable-next-line react/no-array-index-key -- cells keep their column position as rows arrive
+          <View key={column} className="min-w-[96px]">
+            <Text
+              style={{ textAlign: block.align?.[column] ?? "left" }}
+              className="bg-fill-faint px-[12px] py-[6px] text-keycap font-semibold text-fg"
+            >
+              <Inlines inlines={header} />
+            </Text>
+            {block.rows.map((row, index) => (
+              <Text
+                // oxlint-disable-next-line react/no-array-index-key -- streamed rows append in source order
+                key={index}
+                style={{ textAlign: block.align?.[column] ?? "left" }}
+                className="border-t-[0.5px] border-line-hair px-[12px] py-[6px] text-keycap text-fg-muted"
+              >
+                <Inlines inlines={row[column] ?? []} />
+              </Text>
+            ))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+function updateBotMarkdown(
+  source: string,
+  streaming: boolean,
+  previous?: ReturnType<typeof parseBotMarkdownBlocks>,
+) {
+  // Leave room for lookahead, such as a table header followed by an arriving divider.
+  const stable = previous?.slice(0, -2) ?? [];
+  const offset = previous?.at(-2)?.start ?? 0;
+  const tail = source.slice(offset);
+  const blocks = parseBotMarkdownBlocks(streaming ? completeStreamingMarkdown(tail) : tail);
+  return [
+    ...stable,
+    ...blocks.map((block, index) => {
+      const start = offset + block.start;
+      const old = previous?.[stable.length + index];
+      return old && old.start === start && old.source === block.source
+        ? old
+        : { block: block.block, source: block.source, start };
+    }),
+  ];
+}
+
+export function BotMarkdown({
+  text,
+  streaming = false,
+}: {
+  readonly text: string;
+  readonly streaming?: boolean;
+}) {
+  const source = text.replace(/\r\n?/g, "\n");
+  const [cached, setCached] = useState(() => ({
+    source,
+    streaming,
+    blocks: updateBotMarkdown(source, streaming),
+  }));
+  let { blocks } = cached;
+  if (source !== cached.source || streaming !== cached.streaming) {
+    blocks = updateBotMarkdown(
+      source,
+      streaming,
+      streaming && source.startsWith(cached.source) ? cached.blocks : undefined,
+    );
+    setCached({ source, streaming, blocks });
+  }
+  return (
+    <View className="gap-[10px]">
+      {blocks.map(({ block, start }) => (
+        <BotMarkdownBlock key={start} block={block} />
+      ))}
+    </View>
+  );
+}
+
+// Stable parsed blocks can skip streamed renders across the dynamic block mapping.
+const BotMarkdownBlock = memo(function BotMarkdownBlock({ block }: { readonly block: ChatBlock }) {
+  return <Block block={block} bot />;
+});
