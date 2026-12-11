@@ -75,6 +75,7 @@ import {
   type MobileNavigationState,
 } from "./mobile-navigation.ts";
 import { MobileScreenStack, type MobileStackEntry } from "./mobile-stack.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
 import {
@@ -747,7 +748,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     : nav.stack.flatMap((entry, index) => {
         const isTop = index === nav.stack.length - 1;
         const content = renderDetailContent(entry, index, isTop, isTop);
-        return content ? [{ key: entry.key, content }] : [];
+        // Bot chat: pinned standard bar from the first frame (decision 0125); the page adds the Bot name capsule.
+        const header: PageHeader | undefined = entry.kind === "bot" ? { title: "Bot" } : undefined;
+        return content ? [{ key: entry.key, content, header }] : [];
       });
 
   const workspaceJoinOverlay = joinService ? (

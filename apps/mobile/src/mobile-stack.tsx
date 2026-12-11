@@ -1,10 +1,12 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
 import { useNativeHeaderConfig } from "./page-header/native-header-config.tsx";
+import { PageHeaderSlotProvider, usePageHeaderSlotHost } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
+import { useMobilePlatform } from "./platform/theme/themeState.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 
 // Native push/pop stack for narrow mobile layouts (SIGO-616):
@@ -105,7 +107,13 @@ function DetailItem({
   };
   readonly onDismiss: (key: string) => void;
 }) {
-  const headerConfig = useNativeHeaderConfig(screen.header);
+  // The page may patch the declared bar (e.g. Bot chat name capsule); the host still declares it from the first frame.
+  const { header, publish } = usePageHeaderSlotHost(screen.header);
+  const headerConfig = useNativeHeaderConfig(header);
+  const platform = useMobilePlatform();
+  const [barHeight, setBarHeight] = useState(0);
+  const barInset =
+    platform === "ios" && header !== undefined && (header.contentBehindBar ?? true) ? barHeight : 0;
   // With a visible native bar the header (and the library SafeAreaView on iOS 26+) owns the top inset.
   const contentInsetStyle =
     screen.header === undefined ? insetStyle : { ...insetStyle, paddingTop: 0 };
@@ -124,10 +132,16 @@ function DetailItem({
       fullScreenSwipeEnabled={false}
       hideKeyboardOnSwipe
       onDismissed={() => onDismiss(screen.key)}
+      onHeaderHeightChange={(event) => setBarHeight(event.nativeEvent.headerHeight)}
     >
       <View style={[styles.fill, canvasStyle, contentInsetStyle]}>
         <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-          {screen.content}
+          <PageHeaderSlotProvider
+            publish={header === undefined ? undefined : publish}
+            barInset={barInset}
+          >
+            {screen.content}
+          </PageHeaderSlotProvider>
         </KeyboardAvoidingView>
       </View>
     </ScreenStackItem>

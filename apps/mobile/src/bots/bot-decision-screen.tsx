@@ -1,4 +1,5 @@
-// Full-screen mobile Decision card inspection page (board IOSBotChat page=card; Decision 0053).
+// Full-screen mobile Decision card inspection page (board IOSBotChat page=card; Decision 0053) under a pinned
+// native bar (decision 0125).
 // Required before approving Guardrail or Delivery cards from mobile Inbox (zero swipe-to-approve).
 import type {
   BotDecisionAnswer,
@@ -8,12 +9,12 @@ import type {
 } from "@sigo/bots/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
-import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Modal, ScrollView, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { BotDecisionCard, Callout, GlassIconButton } from "../ui/index.ts";
+import { PageStack } from "../page-header/page-stack.tsx";
+import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
+import { BotDecisionCard, Callout } from "../ui/index.ts";
 import {
   LivePreviewModal,
   ProofDiffModal,
@@ -45,6 +46,7 @@ export function BotDecisionScreen({
   timeLabel,
   pending = false,
   previewBusy = false,
+  backTitle = "Inbox",
   onClose,
   onAnswer,
   onReply,
@@ -60,6 +62,8 @@ export function BotDecisionScreen({
   readonly timeLabel?: string | undefined;
   readonly pending?: boolean | undefined;
   readonly previewBusy?: boolean | undefined;
+  /** Title of the root page the decision was opened from; labels the leading back item. */
+  readonly backTitle?: string | undefined;
   readonly onClose: () => void;
   readonly onAnswer: (
     answer: BotDecisionAnswer,
@@ -74,7 +78,7 @@ export function BotDecisionScreen({
     | ((proofId: string, filePath?: string) => Promise<GetProofDiffResponse>)
     | undefined;
 }) {
-  const colors = useThemeColors();
+  const { scrolled, scrollProps } = usePageScrolled();
   const [notice, setNotice] = useState<string | null>(null);
   const [activePreview, setActivePreview] = useState<ActiveLivePreviewGrant | undefined>(undefined);
   const [diffState, setDiffState] = useState<{
@@ -152,46 +156,65 @@ export function BotDecisionScreen({
     }
   }
 
+  const title = `${botName} · ${cardHeaderSubtitle(card)}`;
+  const openTerminal =
+    terminalRef && onOpenTerminal
+      ? () => {
+          onClose();
+          onOpenTerminal(terminalRef);
+        }
+      : undefined;
+
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <SafeAreaView className="flex-1 bg-surface-grouped" testID="bot-decision-screen">
-        {/* Top bar matching IOSBotChat page=card */}
-        <View
-          style={[styles.header, { borderBottomColor: colors.lineHair }]}
-          className="flex-row items-center gap-2 px-4 py-2.5"
-        >
-          <GlassIconButton
-            name="close"
-            accessibilityLabel="Close"
-            testID="bot-decision-screen-close"
-            onPress={onClose}
-          />
-          <View className="min-w-0 flex-1 items-center">
-            <Text numberOfLines={1} className="text-body font-semibold text-fg">
-              {`${botName} · ${cardHeaderSubtitle(card)}`}
-            </Text>
-            {moreCount > 0 && (
-              <Text className="text-caption text-fg-subtle">
-                {`${moreCount} more ${moreCount === 1 ? "needs" : "need"} you`}
+      {/* Pinned standard native bar (IOSBotChat page=card, decision 0125). The page is an RN Modal, not a stack
+          push, so the source root's back button is a leading bar item that closes the Modal. */}
+      <PageStack
+        header={{
+          title,
+          left: [
+            {
+              kind: "button",
+              icon: "chevron-back",
+              title: backTitle,
+              accessibilityLabel: `Back to ${backTitle}`,
+              testID: "bot-decision-screen-close",
+              onPress: onClose,
+            },
+          ],
+          ...(openTerminal && {
+            right: [
+              {
+                kind: "button" as const,
+                icon: "terminal-outline" as const,
+                accessibilityLabel: "Open terminal",
+                testID: "bot-decision-screen-terminal",
+                onPress: openTerminal,
+              },
+            ],
+          }),
+          titleView: (
+            <View className="items-center">
+              <Text numberOfLines={1} className="text-body font-semibold text-fg">
+                {title}
               </Text>
-            )}
-          </View>
-          {terminalRef && onOpenTerminal ? (
-            <GlassIconButton
-              name="terminal-outline"
-              accessibilityLabel="Open terminal"
-              testID="bot-decision-screen-terminal"
-              onPress={() => {
-                onClose();
-                onOpenTerminal(terminalRef);
-              }}
-            />
-          ) : (
-            <View className="w-[44px]" />
-          )}
-        </View>
-
-        <ScrollView contentContainerClassName="gap-3 p-4 pb-10">
+              {moreCount > 0 && (
+                <Text className="text-caption text-fg-subtle">
+                  {`${moreCount} more ${moreCount === 1 ? "needs" : "need"} you`}
+                </Text>
+              )}
+            </View>
+          ),
+          scrolled,
+        }}
+      >
+        <ScrollView
+          testID="bot-decision-screen"
+          className="flex-1 bg-surface-grouped"
+          contentInsetAdjustmentBehavior="automatic"
+          {...scrollProps}
+          contentContainerClassName="gap-3 p-4 pb-10"
+        >
           {notice !== null && (
             <Callout tone="warning" alert testID="bot-decision-screen-notice">
               {notice}
@@ -205,13 +228,7 @@ export function BotDecisionScreen({
             previewBusy={previewBusy}
             onAnswer={(answer) => void handleAnswer(answer)}
             {...(onReply && { onReply: (text) => void onReply(text) })}
-            {...(terminalRef &&
-              onOpenTerminal && {
-                onOpenTerminal: () => {
-                  onClose();
-                  onOpenTerminal(terminalRef);
-                },
-              })}
+            {...(openTerminal && { onOpenTerminal: openTerminal })}
             {...(card.kind === "delivery" &&
               card.payload.proofId &&
               onOpenPreview && {
@@ -256,13 +273,7 @@ export function BotDecisionScreen({
           initialMediaId={mediaState?.initialMediaId}
           onClose={() => setMediaState(undefined)}
         />
-      </SafeAreaView>
+      </PageStack>
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  header: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-});

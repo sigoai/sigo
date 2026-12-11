@@ -408,9 +408,9 @@ export function HomeTabs({
             selected={tab}
             onSelect={onTab}
             inbox={inbox}
-            // Every tab root is a single-item native stack (decision 0125). Bots and Spaces keep their in-content
-            // headers until SIGO-659 / SIGO-660 give them a `PageHeader`; PageStack pads the status bar meanwhile.
-            bots={<PageStack>{botsTab}</PageStack>}
+            // Every tab root is a single-item native stack (decision 0125). Bots hosts its own; Spaces keeps its
+            // in-content header until SIGO-660 gives it a `PageHeader`; PageStack pads the status bar meanwhile.
+            bots={botsTab}
             spaces={<PageStack>{spaces}</PageStack>}
             hidden={settings}
           />

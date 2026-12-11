@@ -544,7 +544,32 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 });
 
 describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () => {
-  it("renders narrow stack items inside native ScreenStack with hidden native headers and left-edge-only swipe-back", () => {
+  it("titles the Bot chat system back button with the source root page (Inbox or Bots)", () => {
+    const { renderer } = renderShell();
+    const openBot = () =>
+      act(() =>
+        (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+          { environmentId: "env-1", botId: "bot-1" },
+          "MacBook",
+          true,
+        ),
+      );
+    // Opened from an Inbox Bot row: the hidden root header carries `Inbox` as the system back title.
+    openBot();
+    let [rootItem, botItem] = screenStackItems(renderer);
+    expect(rootItem?.props.headerConfig).toEqual({ hidden: true, title: "Inbox" });
+    expect(botItem?.props.headerConfig).toMatchObject({ hidden: false, largeTitle: false });
+    act(() => botItem?.props.onDismissed());
+
+    // Opened from the Bots list: back title `Bots`.
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
+    openBot();
+    [rootItem, botItem] = screenStackItems(renderer);
+    expect(rootItem?.props.headerConfig).toEqual({ hidden: true, title: "Bots" });
+    expect(botItem?.props.headerConfig).toMatchObject({ hidden: false, largeTitle: false });
+  });
+
+  it("renders narrow stack items inside native ScreenStack with native headers and left-edge-only swipe-back", () => {
     const { renderer } = renderShell();
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(screenStackItems(renderer)).toHaveLength(1);
@@ -582,11 +607,19 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
 
     const botItem = items[1]!;
     const terminalItem = items[2]!;
+    // Bot chat: pinned standard native bar declared by the shell from the first frame, with the system back button
+    // titled by the hidden root header (`Bots`); the page later adds the Bot name capsule (bot-screens.test).
+    expect(botItem.props.headerConfig).toMatchObject({
+      hidden: false,
+      title: "Bot",
+      largeTitle: false,
+    });
+    expect(botItem.props.headerConfig.hideBackButton).toBeUndefined();
+    expect(terminalItem.props.headerConfig).toEqual({ hidden: true });
     for (const detailItem of [botItem, terminalItem]) {
       expect(detailItem.props.activityState).toBe(2);
       expect(detailItem.props.stackPresentation).toBe("push");
       expect(detailItem.props.stackAnimation).toBe("default");
-      expect(detailItem.props.headerConfig).toEqual({ hidden: true });
       expect(detailItem.props.gestureEnabled).toBe(true);
       // Explicitly false so iOS 26+ does not steal horizontal wide-terminal panning.
       expect(detailItem.props.fullScreenSwipeEnabled).toBe(false);
