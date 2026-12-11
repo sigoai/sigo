@@ -3,7 +3,7 @@
 # Desktop · Add remote machine (DeskAddMachine)
 
 - Source: [DeskAddMachine.dc.html](../DeskAddMachine.dc.html)
-- Source hash: `sha256:dce4107a5cdb1df9`
+- Source hash: `sha256:338de6b482f9a174`
 - Page title: Sigo add remote machine
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -149,7 +149,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div role=“status”
     - svg
     - “Added vps-tokyo”
-    - “In the Projects sidebar, now online”
+    - “In the Spaces sidebar, now online”
     - button aria-label=“Close notice” type=“button”
       - svg
 
@@ -191,7 +191,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy command”
 - “Retry”
 - “Added vps-tokyo”
-- “In the Projects sidebar, now online”
+- “In the Spaces sidebar, now online”
 - “Close notice”
 
 ### Script (default data and state-switched copy)

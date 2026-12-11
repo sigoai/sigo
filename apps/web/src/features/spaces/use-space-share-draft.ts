@@ -26,7 +26,7 @@ import {
 import type { SpaceShareInviteRowProps } from "./space-share-invite-row.tsx";
 import { filterCollaboratorSuggestions } from "./space-share.ts";
 
-// Manages the Share popover's invite draft state (board DeskSpaceShare, decision 0105, SIGO-587):
+// Manages the Share popover's invite draft state (board DeskWorkspaceShare, decision 0105, SIGO-587):
 // email chips, collaborator suggestions keyboard navigation, optimistic pending rows, and per-row Retry on failure.
 
 export interface OptimisticShareInvite {

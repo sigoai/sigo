@@ -86,7 +86,7 @@ function renderWithQuery(ui: ReactNode) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-describe("DeskSpaceTransfer dialogs", () => {
+describe("DeskWorkspaceTransfer dialogs", () => {
   it("lists Members as selectable radios, disables Guests with explanation, and transitions to Waiting on send", async () => {
     const pending: SpaceOwnershipTransfer = {
       id: "tr-1",

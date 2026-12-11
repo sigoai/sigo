@@ -127,7 +127,7 @@ body{margin:0}
       <sc-if value="{{hasSend}}" hint-placeholder-val="{{ false }}">
         <!-- Selection actions: the target is the last focused terminal, named on the button. Text is inserted, never submitted. -->
         <div role="toolbar" aria-label="Selection actions" style="position: absolute; right: 16px; top: 474px; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
-          <button type="button" title="Inserts workspace-layout.tsx:18-23. Does not press Enter." style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap">Send to SIGO-13 wrap-up<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400">⌘↵</kbd></button>
+          <button type="button" title="Inserts workbench-layout.tsx:18-23. Does not press Enter." style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap">Send to SIGO-13 wrap-up<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400">⌘↵</kbd></button>
           <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; white-space: nowrap">Copy</button>
         </div>
       </sc-if>
@@ -146,10 +146,10 @@ body{margin:0}
   <sc-if value="{{hasFilePane}}" hint-placeholder-val="{{ false }}">
   <!-- File pane: a pinned peek. It takes a grid cell beside terminals and follows the pane card shell (decisions 0021, 0022, 0025). This overlay mirrors the DeskShell grid geometry. -->
   <div style="position: absolute; left: 276px; right: 296px; top: 52px; bottom: 8px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; pointer-events: none">
-    <section aria-label="workspace-layout.tsx file pane" style="grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: var(--elevation-rest); overflow: hidden; pointer-events: auto">
+    <section aria-label="workbench-layout.tsx file pane" style="grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: var(--elevation-rest); overflow: hidden; pointer-events: auto">
       <header style="height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; box-shadow: inset 0 -1px 0 var(--line-hair)">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.25" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>
-        <h2 style="margin: 0; flex: none; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); white-space: nowrap">workspace-layout.tsx</h2>
+        <h2 style="margin: 0; flex: none; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); white-space: nowrap">workbench-layout.tsx</h2>
         <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">sigo-13 · feat/sigo-13</span>
         <span aria-label="18 lines added, 4 removed" style="flex: none; display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11.5px"><span style="color: var(--fg-diff-added)">+18</span><span style="color: var(--fg-diff-removed)">−4</span></span>
         <div role="tablist" aria-label="File view" style="flex: none; height: 26px; box-sizing: border-box; padding: 2px; display: flex; align-items: center; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
@@ -201,7 +201,7 @@ class Component extends DCLogic {
       '  const tracks = toGridTracks(layout);',
       '',
       '  return (',
-      '    <div className="workspace-grid" style={tracks.style}>',
+      '    <div className="workbench-grid" style={tracks.style}>',
       '      {layout.panes.map((pane) => (',
       '        <PaneFrame',
       '          key={pane.id}',
@@ -285,14 +285,14 @@ class Component extends DCLogic {
       : (isPane ? code.slice(0, 17) : code.slice(0, ['file', 'gone', 'fromTerminal', 'oversized'].includes(state) ? 35 : 37)).map((t, i) => lineRow(i + 1, ' ', t));
 
     const files = {
-      file: { name: 'workspace-layout.tsx', dir: 'apps/web/src/features/workbench', info: 'TypeScript JSX · 39 lines' },
+      file: { name: 'workbench-layout.tsx', dir: 'apps/web/src/features/workbench', info: 'TypeScript JSX · 39 lines' },
       markdown: { name: 'GLOSSARY.md', dir: 'sigo-13', info: 'Markdown · 96 lines' },
       loading: { name: 'pane-frame.tsx', dir: 'apps/web/src/ui', info: 'Reading from MacBook Pro' },
       gone: { name: 'pane-legacy.tsx', dir: 'apps/web/src/ui', info: 'TypeScript JSX · 39 lines' },
       image: { name: 'default.dark.png', dir: 'docs/design/export/MainCards', info: 'PNG · 2880 × 1800 · 412 KB' },
       binary: { name: 'core-history.sqlite', dir: 'tooling/fixtures', info: 'Binary · 2.4 MB' },
       oversized: { name: 'core-history.log', dir: 'tooling/fixtures', info: 'Plain text · 6.1 MB' },
-      fromTerminal: { name: 'workspace-layout.tsx', dir: 'apps/web/src/features/workbench', info: 'TypeScript JSX · 39 lines' }
+      fromTerminal: { name: 'workbench-layout.tsx', dir: 'apps/web/src/features/workbench', info: 'TypeScript JSX · 39 lines' }
     };
     const file = files[state] ?? files.file;
     const strips = {
@@ -311,7 +311,7 @@ class Component extends DCLogic {
     const peekRight = railOpen ? 296 : 8;
     const iconBtn = 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);';
     const termLines = [
-      [['● ', 'done'], ['Update(apps/web/src/features/workbench/workspace-layout.tsx)']],
+      [['● ', 'done'], ['Update(apps/web/src/features/workbench/workbench-layout.tsx)']],
       [['  Updated with 18 additions and 4 removals', 'dim']],
       [],
       [['● ', 'done'], ['Write(apps/web/src/features/workbench/pane-drop.ts)']],
@@ -322,7 +322,7 @@ class Component extends DCLogic {
     ];
     const zshLines = [
       [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(feat/sigo-13) git status --short']],
-      [[' M', 'attention'], [' apps/web/src/features/workbench/workspace-layout.tsx']],
+      [[' M', 'attention'], [' apps/web/src/features/workbench/workbench-layout.tsx']],
       [['A ', 'done'], [' apps/web/src/features/workbench/pane-drop.ts']],
       [[' M', 'attention'], [' apps/web/src/ui/pane-frame.tsx']],
       [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(feat/sigo-13) '], ['', 'cursor']]
@@ -330,7 +330,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       railOpen,
-      selected: { markdown: 'GLOSSARY.md', loading: 'pane-frame.tsx', gone: 'pane-legacy.tsx', image: 'none', binary: 'none', oversized: 'none' }[state] ?? 'workspace-layout.tsx',
+      selected: { markdown: 'GLOSSARY.md', loading: 'pane-frame.tsx', gone: 'pane-legacy.tsx', image: 'none', binary: 'none', oversized: 'none' }[state] ?? 'workbench-layout.tsx',
       focus: isPane ? 'file' : 'claude',
       panes: isPane ? [
         { id: 'claude', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · feat/sigo-13', status: 'active', chatAvailable: true, span: true, lines: termLines, footer: '' },

@@ -31,7 +31,7 @@ import {
   transferResponseError,
 } from "./space-transfer.ts";
 
-// Recipient acceptance dialog and sender outcome status dialog for Space ownership transfers (board DeskSpaceTransfer).
+// Recipient acceptance dialog and sender outcome status dialog for Space ownership transfers (board DeskWorkspaceTransfer).
 
 const RECEIVE_CONTENT_CLASS = "gap-3.5 bg-surface-card p-5 sm:max-w-100";
 const STATUS_CONTENT_CLASS = "gap-2.5 bg-surface-card px-4 py-3.5 sm:max-w-90";
@@ -70,7 +70,7 @@ async function runTransferDecline(options: {
 }
 
 /**
- * Recipient acceptance dialog opened from an Inbox `Needs you` transfer item (`DeskSpaceTransfer` receive / plan-limit).
+ * Recipient acceptance dialog opened from an Inbox `Needs you` transfer item (`DeskWorkspaceTransfer` receive / plan-limit).
  */
 export function ReceiveTransferDialog({
   api,
@@ -241,7 +241,7 @@ export function ReceiveTransferDialog({
 }
 
 /**
- * Sender follow-up status dialog opened from an Inbox `Done` transfer outcome notification (`DeskSpaceTransfer` followUps).
+ * Sender follow-up status dialog opened from an Inbox `Done` transfer outcome notification (`DeskWorkspaceTransfer` followUps).
  */
 export function TransferOutcomeDialog({
   notification,

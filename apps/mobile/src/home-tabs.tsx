@@ -166,7 +166,7 @@ export function HomeTabs({
   const spaceItems = spaceInbox.data?.items ?? EMPTY_SPACE_ITEMS;
   const spaceNotifications = spaceInbox.data?.notifications ?? EMPTY_SPACE_NOTIFICATIONS;
 
-  // Detect removal while a Space is active on iOS: switch immediately to IOSSpaceJoin `removed` state.
+  // Detect removal while a Space is active on iOS: switch immediately to IOSWorkspaceJoin `removed` state.
   const reportSpaceRemoved = useEffectEvent((spaceName: string) => {
     onActiveSpaceRemoved?.(spaceName);
   });

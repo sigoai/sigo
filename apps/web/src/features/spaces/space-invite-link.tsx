@@ -39,8 +39,8 @@ import { pageOriginOr } from "../account/page-location.ts";
 import { isInviteRole } from "./space-invitations.ts";
 import { ROLE_LABEL } from "./space-members.ts";
 
-// Reusable Space Invite link controls shared by the topbar Share popover (board DeskSpaceShare states `owner`/`linkOn`)
-// and Space settings > Members > Invitations (board DeskBoardMembers state `owner`), ADR-0052 & decision 0105.
+// Reusable Space Invite link controls shared by the topbar Share popover (board DeskWorkspaceShare states `owner`/`linkOn`)
+// and Space settings > Members > Invitations (board DeskWorkspaceMembers state `owner`), ADR-0052 & decision 0105.
 
 const COPIED_FEEDBACK_MS = 2000;
 
@@ -62,7 +62,7 @@ function isInviteExpiry(value: string): value is InviteLinkExpiry {
   return value === "never" || value === "1d" || value === "7d" || value === "30d";
 }
 
-/** Human-readable expiry suffix for the Members settings Invite link row (board DeskBoardMembers). */
+/** Human-readable expiry suffix for the Members settings Invite link row (board DeskWorkspaceMembers). */
 export function inviteLinkExpirySummary(
   expires: InviteLinkExpiry,
   expiresAt: number | null,
@@ -219,7 +219,7 @@ function InviteLinkOptionsMenu({
   );
 }
 
-/** Pure presentational Invite link footer for the topbar Share popover (board DeskSpaceShare). */
+/** Pure presentational Invite link footer for the topbar Share popover (board DeskWorkspaceShare). */
 export function SpaceInviteLinkFooter({
   enabled,
   role,
@@ -298,7 +298,7 @@ export function SpaceInviteLinkFooter({
   );
 }
 
-/** Pure presentational Invite link row for Space settings > Members > Invitations (board DeskBoardMembers). */
+/** Pure presentational Invite link row for Space settings > Members > Invitations (board DeskWorkspaceMembers). */
 export function SpaceInviteLinkSettingsRow({
   enabled,
   role,

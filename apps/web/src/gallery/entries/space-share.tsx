@@ -16,7 +16,7 @@ import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// Space topbar Share popover (board DeskSpaceShare, decision 0105, SIGO-587, SIGO-588): owner, typing, chips,
+// Space topbar Share popover (board DeskWorkspaceShare, decision 0105, SIGO-587, SIGO-588): owner, typing, chips,
 // linkOn, member, and sent states plus the topbar avatar stack + Invite trigger. Feature view, so `covers` stays empty.
 
 const NOW = GALLERY_NOW.getTime();

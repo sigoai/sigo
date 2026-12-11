@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Transfer a Workspace</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <!-- A Workspace has exactly one Owner and runs on the Owner's plan for Tasks, storage, and history (ADR-0036, ADR-0046); member count is never limited (ADR-0052).
+       Transfer is a request the chosen Member accepts (Guests can't receive it); the fit check is the recipient's Workspaces-owned quota (Free owns 1) plus Active Tasks and storage, and the old Owner stays as a Member. The sender never sees the receiver's tier.
+       From Workspace settings › General. state="all" shows the sender's dialog, the receiver's request, and the follow-up states. -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
+  </div>
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+
+  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 32px; padding: 32px">
+    <sc-if value="{{showSend}}" hint-placeholder-val="{{ true }}">
+      <div style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px">
+        <span style="{{captionStyle}}">You · Workspace settings › General › Transfer</span>
+        <section role="dialog" aria-modal="true" aria-labelledby="ph-title" style="{{dialog}}">
+          <span style="display: flex; flex-direction: column; gap: 6px">
+            <h2 id="ph-title" style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 700">Transfer Payments</h2>
+            <p style="margin: 0; color: var(--fg-muted); line-height: 19px">Pick the member who becomes its Owner. Payments will run on their plan, and you stay on as a Member.</p>
+          </span>
+          <div role="radiogroup" aria-label="New Owner" style="background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden">
+            <sc-for list="{{people}}" as="p" hint-placeholder-count="3">
+              <div role="radio" aria-checked="{{p.checked}}" aria-disabled="{{p.disabled}}" tabindex="{{p.tab}}" style="{{p.rowStyle}}">
+                <span aria-hidden="true" style="{{p.radioStyle}}"><span style="{{p.radioDot}}"></span></span>
+                <span aria-hidden="true" style="{{avatar}}">{{p.letter}}</span>
+                <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+                  <span style="font-weight: 500">{{p.name}}</span>
+                  <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{p.sub}}</span>
+                </span>
+              </div>
+            </sc-for>
+          </div>
+          <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Mei gets a request. Nothing changes until they accept, and nothing in the Workspace moves.</p>
+          <span style="display: flex; justify-content: flex-end; gap: 8px">
+            <button type="button" style="{{secondaryBtn}}">Cancel</button>
+            <button type="button" style="{{primaryBtn}}">Send request</button>
+          </span>
+        </section>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{showReceive}}" hint-placeholder-val="{{ true }}">
+      <div style="width: 400px; flex: none; display: flex; flex-direction: column; gap: 10px">
+        <span style="{{captionStyle}}">Mei · request in Inbox</span>
+        <section role="dialog" aria-modal="true" aria-labelledby="ph-req" style="{{dialog}}">
+          <span style="display: flex; flex-direction: column; gap: 6px">
+            <h2 id="ph-req" style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 700">Become the Owner of Payments?</h2>
+            <p style="margin: 0; color: var(--fg-muted); line-height: 19px">Leen wants to make you the Owner. Payments will run on your plan, and Leen stays on as a Member.</p>
+          </span>
+          <ul style="margin: 0; padding: 0; list-style: none; background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden">
+            <sc-for list="{{impact}}" as="i" hint-placeholder-count="3">
+              <li style="{{i.rowStyle}}">
+                <span style="flex: 1; color: var(--fg-muted)">{{i.name}}</span>
+                <span style="font-variant-numeric: tabular-nums; font-weight: 500">{{i.value}}</span>
+              </li>
+            </sc-for>
+          </ul>
+          <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Fits your Pro plan: Workspaces you own have no limit on Pro. On Free, you can own 1 Workspace.</p>
+          <span style="display: flex; justify-content: flex-end; gap: 8px">
+            <button type="button" style="{{secondaryBtn}}">Decline</button>
+            <button type="button" style="{{primaryBtn}}">Accept</button>
+          </span>
+        </section>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{showMore}}" hint-placeholder-val="{{ true }}">
+      <div style="width: 360px; flex: none; display: flex; flex-direction: column; gap: 14px">
+        <sc-for list="{{more}}" as="m" hint-placeholder-count="4">
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <span style="{{captionStyle}}">{{m.caption}}</span>
+            <section role="{{m.role}}" aria-label="{{m.title}}" style="box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
+              <span style="display: flex; flex-direction: column; gap: 4px">
+                <span style="font-weight: 600">{{m.title}}</span>
+                <span style="font-size: 12px; line-height: 17px; color: var(--fg-muted)">{{m.body}}</span>
+              </span>
+              <span style="display: flex; justify-content: flex-end; gap: 8px">
+                <sc-if value="{{m.hasSecondary}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" style="{{smallSecondary}}">{{m.secondary}}</button>
+                </sc-if>
+                <button type="button" style="{{m.primaryStyle}}">{{m.primary}}</button>
+              </span>
+            </section>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["all","send","receive","followUps"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'all';
+    const capsule = 'height: 30px; flex: none; display: inline-flex; align-items: center; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px;';
+    const sep = ' border-top: .5px solid var(--line-hair);';
+
+    const people = [
+      { name: 'Mei', letter: 'M', sub: 'Member since Oct', on: true, disabled: false },
+      { name: 'Ken', letter: 'K', sub: 'Member since Nov', on: false, disabled: false },
+      // Guests are listed but can't receive ownership (ADR-0052)
+      { name: 'Sam', letter: 'S', sub: 'Guest · Guests can’t become the Owner', on: false, disabled: true }
+    ].map((p, i) => ({
+      name: p.name, letter: p.letter, sub: p.sub,
+      checked: String(p.on), disabled: String(p.disabled), tab: p.on ? '0' : '-1',
+      rowStyle: 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 14px;' + (i ? sep : '') + (p.disabled ? ' opacity: .55;' : ''),
+      radioStyle: 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-capsule); ' + (p.on ? 'background: var(--accent);' : 'box-shadow: inset 0 0 0 1.5px var(--line-well);'),
+      radioDot: p.on ? 'width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--fg-on-accent);' : 'display: none;'
+    }));
+
+    const impact = [['Workspaces you own', '4 → 5'], ['Active Tasks', '312'], ['Storage', '2.1 GB']].map(([name, value], i) => ({
+      name, value, rowStyle: 'min-height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 14px;' + (i ? sep : '') }));
+
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      platform: this.props.platform ?? 'desktop',
+      showSend: state === 'all' || state === 'send', showReceive: state === 'all' || state === 'receive', showMore: state === 'all' || state === 'followUps',
+      more: [
+        { caption: 'You · after sending', title: 'Waiting for Mei', body: 'You asked Mei to take over Payments. Nothing changes until they accept.', primary: 'Cancel request', primaryKind: 'secondary', role: 'status' },
+        { caption: 'You · Mei declined', title: 'Mei declined', body: 'You’re still the Owner of Payments. You can ask another member any time.', primary: 'OK', primaryKind: 'secondary', role: 'status' },
+        { caption: 'Mei · their plan is too small', title: 'Payments doesn’t fit your plan', body: 'You already own 1 Workspace, and Free owns 1. Upgrade first, or decline.', primary: 'Upgrade to accept', secondary: 'Decline', primaryKind: 'primary', role: 'dialog' },
+        { caption: 'You · Mei accepted', title: 'Mei is now the Owner of Payments', body: 'Payments runs on Mei’s plan. You’re a Member and keep your access.', primary: 'OK', primaryKind: 'secondary', role: 'status' }
+      ].map((m) => Object.assign({}, m, { hasSecondary: !!m.secondary,
+        primaryStyle: (m.primaryKind === 'primary' ? 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 600; background: var(--accent); color: var(--fg-on-accent);' : 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; background: var(--fill-strong); color: var(--fg);') })),
+      smallSecondary: 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; background: var(--fill-strong); color: var(--fg);',
+      people, impact,
+      avatar: 'width: 28px; height: 28px; flex: none; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--fill-strong); color: var(--fg);',
+      dialog: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);',
+      captionStyle: state === 'all' || state === 'followUps' ? 'padding-left: 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg);' : 'display: none;',
+      secondaryBtn: capsule + ' font-weight: 500; background: var(--fill-strong); color: var(--fg);',
+      primaryBtn: capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);'
+    };
+  }
+}
+</script>
+</body>
+</html>

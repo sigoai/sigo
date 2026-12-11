@@ -22,7 +22,7 @@ date: 2026-12
 
 After [0055](./0055-desktop-macos-native-style.md) tightened pane card headers to return vertical rows to terminals and [0058](./0058-sidebar-flat-rail.md) turned the sidebar into a flat, full-height rail, the permanent bottom status bar stood out as visual clutter:
 
-- All four default read-only items duplicate information already visible in the sidebar (`Projects` online dots, selected Project, `Inbox` `⌘J`, `Search` `⌘K`/`⇧⌘P`) and pane headers (`agent · worktree · branch`).
+- All four default read-only items duplicate information already visible in the sidebar (`Spaces` online dots, selected Space, `Inbox` `⌘J`, `Search` `⌘K`/`⇧⌘P`) and pane headers (`agent · worktree · branch`).
 - The 30px empty strip broke the symmetric outer card margin (`6px` on left and right vs `36px` at the bottom) and clashed with the 60px sidebar footer baseline.
 - It permanently consumed ~2 terminal lines of vertical space for zero interactive controls.
 

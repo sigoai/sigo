@@ -27,7 +27,7 @@ import {
   transferCandidateSubtitle,
 } from "./space-transfer.ts";
 
-// Sender ownership transfer dialog and waiting status card (board DeskSpaceTransfer states `send` & `Waiting for …`).
+// Sender ownership transfer dialog and waiting status card (board DeskWorkspaceTransfer states `send` & `Waiting for …`).
 
 const MODAL_CONTENT_CLASS = "gap-3.5 bg-surface-card p-5 sm:max-w-105";
 const STATUS_CONTENT_CLASS = "gap-2.5 bg-surface-card px-4 py-3.5 sm:max-w-90";
@@ -79,7 +79,7 @@ export function WaitingForTransferCard({
 }
 
 /**
- * Recipient picker + waiting dialog for initiating a Space ownership transfer (`DeskSpaceTransfer` send / waiting).
+ * Recipient picker + waiting dialog for initiating a Space ownership transfer (`DeskWorkspaceTransfer` send / waiting).
  */
 export function TransferOwnershipDialog({
   api,

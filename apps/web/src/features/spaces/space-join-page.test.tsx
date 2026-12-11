@@ -19,7 +19,7 @@ vi.mock("@tanstack/react-router", async () => {
 });
 
 describe("SpaceJoinView upgrade state", () => {
-  test("renders WebSpaceJoin upgrade copy, Upgrade to join, and Not now", async () => {
+  test("renders WebWorkspaceJoin upgrade copy, Upgrade to join, and Not now", async () => {
     const user = userEvent.setup();
     const onUpgrade = vi.fn();
     const onNotNow = vi.fn();

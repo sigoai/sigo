@@ -6,7 +6,7 @@ import type {
   SpaceInviteRole,
 } from "@sigo/spaces/contract";
 
-// Pure view-state derivation for IOSSpaceJoin (board IOSSpaceJoin, decision 0105, ADR-0052).
+// Pure view-state derivation for IOSWorkspaceJoin (board IOSWorkspaceJoin, decision 0105, ADR-0052).
 
 export interface MobileJoinSpaceSummary {
   readonly id: string;

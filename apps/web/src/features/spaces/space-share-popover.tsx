@@ -29,7 +29,7 @@ import { SpaceShareCard, SpaceShareTopBarControls } from "./space-share-card.tsx
 import { buildSharePeopleRows, type PendingShareInvite } from "./space-share.ts";
 import { useSpaceShareDraft } from "./use-space-share-draft.ts";
 
-// Stateful Space topbar Share popover (board DeskSpaceShare, decision 0105, SIGO-587).
+// Stateful Space topbar Share popover (board DeskWorkspaceShare, decision 0105, SIGO-587).
 // Hosts the topbar avatar stack + Invite button, invite draft hook, Owner role changes & removal,
 // pending invitation Resend/Revoke with Undo, and Manage members navigation.
 

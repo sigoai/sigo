@@ -35,7 +35,7 @@ import {
 } from "./space-invitations.ts";
 import { ROLE_LABEL } from "./space-members.ts";
 
-// Pending invitations and Access requests for Space settings > Members > Pending (board DeskBoardMembers,
+// Pending invitations and Access requests for Space settings > Members > Pending (board DeskWorkspaceMembers,
 // decision 0105, SIGO-583 / SIGO-589). Invitations show invitee email, inviter, role, expiry (<24h attention),
 // Resend, and Revoke with Undo; Access requests show requester, role select, Decline, and Approve.
 

@@ -12,7 +12,7 @@ import {
   spaceKeyProblemMessage,
 } from "./space-copy.ts";
 
-// The Owner's editable name, Space key, and color in Space settings > General (board DeskBoardGeneral). Text fields
+// The Owner's editable name, Space key, and color in Space settings > General (board DeskWorkspaceGeneral). Text fields
 // save on Enter or when they lose focus, a color saves on click, and each save sends only the changed field with the
 // version last seen, so a concurrent change answers VERSION_CONFLICT and the page shows the latest values instead of
 // overwriting them.

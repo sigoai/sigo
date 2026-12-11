@@ -60,7 +60,7 @@ import {
   type SpaceJoinState,
 } from "./space-join-state.ts";
 
-// Invitation preview and join flow (board WebSpaceJoin, decision 0105, ADR-0052).
+// Invitation preview and join flow (board WebWorkspaceJoin, decision 0105, ADR-0052).
 // Route `/join/$token`: works signed out or signed in on Web and Desktop (opened via deep link).
 
 const SPACE_TILE_TONE: Record<SpaceColor, SpaceTileTone> = {
@@ -70,10 +70,10 @@ const SPACE_TILE_TONE: Record<SpaceColor, SpaceTileTone> = {
   "tile-4": 4,
 };
 
-// oxlint-disable-next-line sigo/blue-in-progress-only -- WebSpaceJoin board uses status-active-dim for the otherAccount notice (decision 0105)
+// oxlint-disable-next-line sigo/blue-in-progress-only -- WebWorkspaceJoin board uses status-active-dim for the otherAccount notice (decision 0105)
 const OTHER_ACCOUNT_BG = "bg-status-active-dim";
 const OTHER_ACCOUNT_NOTICE_CLASS = `flex items-start gap-2.5 self-stretch rounded-card ${OTHER_ACCOUNT_BG} px-3.5 py-3 text-left`;
-// oxlint-disable-next-line sigo/blue-in-progress-only -- WebSpaceJoin board uses status-active for the otherAccount notice icon (decision 0105)
+// oxlint-disable-next-line sigo/blue-in-progress-only -- WebWorkspaceJoin board uses status-active for the otherAccount notice icon (decision 0105)
 const OTHER_ACCOUNT_ICON_CLASS = "mt-px flex-none text-status-active";
 
 const JOINED_REDIRECT_DELAY_MS = 600;
@@ -239,7 +239,7 @@ export interface SpaceJoinViewProps {
   readonly onNotNow?: () => void;
 }
 
-/** Pure presentational view matching `WebSpaceJoin` (decision 0105) for email invitations and Invite links, including `upgrade`. */
+/** Pure presentational view matching `WebWorkspaceJoin` (decision 0105) for email invitations and Invite links, including `upgrade`. */
 export function SpaceJoinView({
   state,
   service,

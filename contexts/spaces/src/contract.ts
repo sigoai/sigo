@@ -412,7 +412,7 @@ export const invitationPreviewViewerSchema: z.ZodObject<{
 });
 
 /**
- * Public invitation preview by secret token (ADR-0052, board WebSpaceJoin). Dead-token states (`expired`, `revoked`)
+ * Public invitation preview by secret token (ADR-0052, board WebWorkspaceJoin). Dead-token states (`expired`, `revoked`)
  * intentionally omit Space name and member list; `expired` carries only the inviter's name so the person knows whom to ask.
  */
 export const previewInvitationOutputSchema: z.ZodDiscriminatedUnion<
@@ -600,7 +600,7 @@ export const inviteLinkPreviewViewerSchema: z.ZodObject<{
 });
 
 /**
- * Public Invite link preview by secret token (ADR-0052, board WebSpaceJoin `source=link`).
+ * Public Invite link preview by secret token (ADR-0052, board WebWorkspaceJoin `source=link`).
  * Disabled, expired, or rotated tokens return `linkOff` without disclosing the Space name or members.
  */
 export const previewInviteLinkOutputSchema: z.ZodDiscriminatedUnion<

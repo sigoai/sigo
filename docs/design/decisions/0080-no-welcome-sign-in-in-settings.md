@@ -22,7 +22,7 @@ The Desktop first-launch page (`DeskCoreMissing`) did two jobs in one blocking c
 - **Phases on that page** (`DeskDevices` axis `account`): `signedOut`; `signingIn` (`Finish signing in in your browser`, `Cancel`, `Open browser again`); `failed` (inline error, `Try again`); `cliLinked` (this computer was already linked with `sigo login`, Desktop is not signed in; the row names the account). Errors are inline, never a dialog.
 - **Self-hosted server** sits under the sign-in row: `Server · Official` and `Use self-hosted server`, which expands an address field inside the page (no dialog on a dialog, [0039](./0039-settings-dialog.md)).
 - **After signing in**, the dialog stays on the Account page and shows the signed-in view. It does not resume the action that led there and does not close.
-- **Signed-out workbench**: the Bots section stays visible with no Bots and one `Sign in to create Bots` row; its `+` button does the same. `Add phone` and the footer account button also open the Account page. Nothing else changes, and there are no banners, badges or demos ([0061](./0061-mobile-space-detail-look-no-demo.md)). The Spaces footer entry appears only when signed in, as in 0069.
+- **Signed-out workbench**: the Bots section stays visible with no Bots and one `Sign in to create Bots` row; its `+` button does the same. `Add phone` and the footer account button also open the Account page. Nothing else changes, and there are no banners, badges or demos ([0061](./0061-mobile-space-detail-look-no-demo.md)). The Workspaces footer entry appears only when signed in, as in 0069.
 
 ## Rationale
 

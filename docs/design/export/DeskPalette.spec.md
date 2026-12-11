@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:f8215d889542841f`
+- Source hash: `sha256:882efaac2d64782a`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -46,7 +46,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - component **DeskShell**
 - div role=“dialog” aria-label=“Command palette”
   - svg
-  - label “Search terminals, Projects or commands”
+  - label “Search terminals, Spaces or commands”
   - input type=“text”
   - “All computers”
   - div role=“listbox” aria-label=“Results”
@@ -70,7 +70,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Command palette”
-- “Search terminals, Projects or commands”
+- “Search terminals, Spaces or commands”
 - “All computers”
 - “Results”
 - “↑↓ Select”
@@ -90,7 +90,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “E”
 - “pnpm dev —”
 - “edgex-web / security hardening”
-- “Projects and worktrees”
+- “Spaces and worktrees”
 - “MacBook Pro · 2 worktrees”
 - “Commands”
 - “In”

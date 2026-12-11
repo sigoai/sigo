@@ -3,7 +3,7 @@
 # Desktop · Checkout handoff (DeskCheckout)
 
 - Source: [DeskCheckout.dc.html](../DeskCheckout.dc.html)
-- Source hash: `sha256:a33ae3de0ccdd736`
+- Source hash: `sha256:4855d09360f75e24`
 - Page title: Desktop · Checkout handoff
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -158,9 +158,9 @@ The template has no copy.
 - “Try again”
 - “Close”
 - “Changed your mind? Upgrade any time from Settings › Plan.”
-- “Q1 launch, Hiring and 2 more Spaces are active again”
+- “Q1 launch, Hiring and 2 more Workspaces are active again”
 - “PR acceptance and Sentry on-call are running again”
-- “Own and join unlimited Spaces”
+- “Own and join unlimited Workspaces”
 - “Up to 20 Bots and 200 Routines”
 - “Cloud computer, 4 hours a day”
 - “Up to 5 Bots and 50 Routines”

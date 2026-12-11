@@ -13,7 +13,7 @@ import { OwnerIdentity } from "./space-owner-identity.tsx";
 import { TransferOwnershipDialog, WaitingForTransferCard } from "./space-transfer-dialog.tsx";
 import { spaceSettingsLink } from "./spaces-links.ts";
 
-// Space settings > General (board DeskBoardGeneral, decision 0074 / 0105). The Owner edits the name, Space key, and
+// Space settings > General (board DeskWorkspaceGeneral, decision 0074 / 0105). The Owner edits the name, Space key, and
 // color in place (`space-owner-identity.tsx`), initiates ownership transfer (`Transfer ownership…`), and deletes the
 // Space from the Danger zone. Members read the same page without edit controls and can leave via `Leave Space…`.
 

@@ -13,7 +13,7 @@ import {
   removalConsequences,
 } from "./space-members.ts";
 
-// Expected order, counts, and copy come from board DeskBoardMembers and decision 0105.
+// Expected order, counts, and copy come from board DeskWorkspaceMembers and decision 0105.
 
 function member(overrides: Partial<SpaceMember> & Pick<SpaceMember, "name">): SpaceMember {
   return {
@@ -176,7 +176,7 @@ describe("formatMemberEvent", () => {
     ...overrides,
   });
 
-  it("formats joined, removed, left, role_changed, and transferred events to match DeskBoardMembers", () => {
+  it("formats joined, removed, left, role_changed, and transferred events to match DeskWorkspaceMembers", () => {
     expect(
       formatMemberEvent(
         baseEvent({

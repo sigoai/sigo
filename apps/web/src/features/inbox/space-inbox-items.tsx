@@ -48,7 +48,7 @@ import {
 import { useSpacesApi } from "../spaces/spaces-api.ts";
 import { spacesLink } from "../spaces/spaces-links.ts";
 
-// Account-level Space Inbox items (`DeskInboxSpaceItems`, decision 0105, ADR-0052, SIGO-586, SIGO-589, SIGO-591).
+// Account-level Space Inbox items (`DeskInboxWorkspaceItems`, decision 0105, ADR-0052, SIGO-586, SIGO-589, SIGO-591).
 // Actionable items render in Inbox `Needs you` (invitations, access requests, and ownership transfers).
 // Informational notifications render as single lines in Inbox `Done` and clear when read.
 
@@ -210,7 +210,7 @@ export interface SpaceInboxItemRowProps {
   readonly onOpenTransfer?: (item: SpaceInboxOwnershipTransferItem) => void;
 }
 
-/** Pure presentational row for an actionable Space item in Inbox `Needs you` (`DeskInboxSpaceItems`). */
+/** Pure presentational row for an actionable Space item in Inbox `Needs you` (`DeskInboxWorkspaceItems`). */
 export function SpaceInboxItemRow({
   item,
   now,

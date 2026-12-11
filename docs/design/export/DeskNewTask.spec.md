@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:c621571b52a8caf4`
+- Source hash: `sha256:60bd09cbaf662717`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -53,7 +53,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskTaskList**
 - div role=“dialog” aria-label=“New Task”
-  - button aria-label=“Space: Payments” type=“button” title=“Visible to 3 Space members”
+  - button aria-label=“Workspace: Payments” type=“button” title=“Visible to 3 Workspace members”
     - “Payments”
     - svg
   - svg
@@ -100,8 +100,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “New Task”
-- “Space: Payments”
-- “Visible to 3 Space members”
+- “Workspace: Payments”
+- “Visible to 3 Workspace members”
 - “Payments”
 - “Close”
 - “Title”

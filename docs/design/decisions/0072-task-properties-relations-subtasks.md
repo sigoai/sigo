@@ -1,13 +1,13 @@
 ---
 id: 0072
 title: "Task properties align with Linear: priority, labels, due date, relations, sub-tasks, threaded comments"
-group: Spaces (decided 2026-12-06)
+group: Workspaces (decided 2026-12-06)
 date: 2026-12-06
 ---
 
 # 0072 Task properties align with Linear: priority, labels, due date, relations, sub-tasks, threaded comments
 
-> 2026-12-06, decided by the owner: Space Tasks align with Linear issues. This revises [ADR-0033](../../adr/0033-personal-accounts-and-boards.md)'s "no labels" rule. Estimates, cycles, and Projects stay out.
+> 2026-12-06, decided by the owner: Workspace Tasks align with Linear issues. This revises [ADR-0033](../../adr/0033-personal-accounts-and-boards.md)'s "no labels" rule. Estimates, cycles, and Projects stay out.
 
 ## Background
 
@@ -18,7 +18,7 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 ### Properties
 
 - **Priority**: `No priority`, `Urgent`, `High`, `Medium`, `Low`. Glyph: three rising bars filled by level; `Urgent` is a filled `status-attention` square with `!`; `No priority` is three dashes. Shortcut `P`. Lists sort by priority inside each group by default.
-- **Labels**: Space-scoped. A label has a name and a color from a fixed eight-color label palette, the `label-*` tokens (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `violet`); new labels take the next unused color. Members create labels from the label picker by typing a new name. Owners rename, recolor, merge, and delete them in `Space settings` > `Labels`. No label groups. Shortcut `L`. Moving a Task to another Space keeps labels whose names exist there and records the dropped ones in the timeline.
+- **Labels**: Workspace-scoped. A label has a name and a color from a fixed eight-color label palette, the `label-*` tokens (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `violet`); new labels take the next unused color. Members create labels from the label picker by typing a new name. Owners rename, recolor, merge, and delete them in `Workspace settings` > `Labels`. No label groups. Shortcut `L`. Moving a Task to another Workspace keeps labels whose names exist there and records the dropped ones in the timeline.
 - **Due date**: optional date. Shown in rows and cards only when it is within 7 days (`fg-muted`) or past (`status-attention`). An overdue Task does not enter `Needs you`. Shortcut `Shift D`.
 - **Right column order** (wide) and chip order (narrow): Status, Priority, Owner, Bot, Execution, Reviewer, Labels, Due date, then the Relations block, Links, Created, Updated.
 
@@ -26,17 +26,17 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 
 - Four kinds, as in Linear: `Blocked by` / `Blocking` (one relation seen from both sides), `Related to`, `Duplicate of`. Set from `Mark as` in the More actions menu or with `M` then `B`, `X`, `R`, `M`.
 - The right column shows one block per kind with the related Task's status glyph, number, and title. Each change adds a system line ("Mei marked this as blocked by PAY-38").
-- A relation can point to any Task the person can see. Members who cannot see the other Space see "A Task on another Space" with no title.
+- A relation can point to any Task the person can see. Members who cannot see the other Workspace see "A Task on another Workspace" with no title.
 - Rows and cards show a `status-attention` blocked glyph with the count of open blockers. A blocker stops counting once it reaches a Completed or Canceled status.
 - **Blocked Tasks and Bots**: delegating a Task with open blockers is allowed. The Bot does not start; execution shows `Waiting on PAY-38` (a new execution state, `Waiting on blockers`). It starts by itself when the last blocker closes, and the timeline records "Ada started: PAY-38 was accepted". The delegation still needs the Bot owner's acceptance first ([ADR-0033](../../adr/0033-personal-accounts-and-boards.md)).
 
 ### Sub-tasks
 
-- Any Task can have sub-tasks on the same Space; nesting is allowed, and each page lists only direct children.
+- Any Task can have sub-tasks on the same Workspace; nesting is allowed, and each page lists only direct children.
 - Under the title: "Sub-task of PAY-40 Safari checkout fixes" with the parent's progress.
 - Between the description and Activity: a `Sub-tasks` section with `done/total` progress and `+`. Rows show status glyph, number, title, priority, owner or Bot avatar. Progress counts Completed sub-tasks; Canceled ones leave the total.
 - **No status roll-up**: the parent's status never changes because of its sub-tasks. When every sub-task is Completed, the progress reads "All sub-tasks accepted", a system line is added, and the parent owner gets the parent in `Inbox` > `Needs you` until they accept, reopen, or open it.
-- **Bots may split work**: a Bot delegated on a Task may create sub-tasks on the same Space. They start in `Planned`, keep the parent's owner, labels, and priority, and are delegated to the same Bot under the parent's accepted delegation (no new request to the Bot owner). The timeline records "Ada created 3 sub-tasks".
+- **Bots may split work**: a Bot delegated on a Task may create sub-tasks on the same Workspace. They start in `Planned`, keep the parent's owner, labels, and priority, and are delegated to the same Bot under the parent's accepted delegation (no new request to the Bot owner). The timeline records "Ada created 3 sub-tasks".
 - List rows of a sub-task carry the parent number as a muted prefix (`PAY-40 ›`). `Show sub-tasks` in display options can hide them ([0073](./0073-task-list-and-board-views.md)).
 
 ### Activity and comments
@@ -45,27 +45,27 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 - **Subscriptions**: the Activity header has `Subscribe` / `Unsubscribe` and the subscribers' avatars. The Task owner, the delegator, reviewers, commenters, and anyone mentioned are subscribed automatically. Subscribers get comments, status changes, and review decisions as unread updates on the Task's Inbox row; this never by itself places the Task in `Needs you`.
 - **Threads**: every comment has `Reply`; replies form one level under it, with their own composer ("Leave a reply…").
 - **Reactions**: emoji reactions on comments and replies, shown as count chips under the body.
-- **Mentions**: `@` mentions Space members, `#` or a bare `PAY-12` links Tasks. Mentioning a person puts the Task in their `Needs you` until they reply or open it. Mentioning a Task adds "mentioned in PAY-41" to the target's timeline.
-- **Attachments**: images and files, stored as Space data, readable by every member.
+- **Mentions**: `@` mentions Workspace members, `#` or a bare `PAY-12` links Tasks. Mentioning a person puts the Task in their `Needs you` until they reply or open it. Mentioning a Task adds "mentioned in PAY-41" to the target's timeline.
+- **Attachments**: images and files, stored as Workspace data, readable by every member.
 - **Edit and delete**: authors edit (shown as "edited") and delete their own comments. Bot comments are edited only by the Bot.
 - **Description history**: `Show description history` in the More actions menu lists the description's past versions with author and time.
 
 ### More actions menu
 
-`Copy link`, `Copy ID`, `Copy branch name` (`pay-41-fix-safari-pay-click`, the name Bots use for their branches), separator, `Mark as` (`Parent of…`, `Sub-task of…`, `Blocked by…`, `Blocking…`, `Related to…`, `Duplicate of…`), `Create related` (`Sub-task…`, `Blocked Task…`, `Blocking Task…`), `Make a copy…`, `Move to another Space…`, separator, `Show goal history`, `Cancel Task`, `Delete Task`. Each item shows its shortcut. A deleted Task goes to the Space's trash and Owners can restore it for 30 days.
+`Copy link`, `Copy ID`, `Copy branch name` (`pay-41-fix-safari-pay-click`, the name Bots use for their branches), separator, `Mark as` (`Parent of…`, `Sub-task of…`, `Blocked by…`, `Blocking…`, `Related to…`, `Duplicate of…`), `Create related` (`Sub-task…`, `Blocked Task…`, `Blocking Task…`), `Make a copy…`, `Move to another Workspace…`, separator, `Show goal history`, `Cancel Task`, `Delete Task`. Each item shows its shortcut. A deleted Task goes to the Workspace's trash and Owners can restore it for 30 days.
 
 ## Rationale
 
-- Priority, labels, and relations are the parts of Linear people use daily; without them a Space cannot replace a tracker.
-- Space-scoped labels follow ADR-0033: the Space is the only shared container, so there is no wider scope to put labels in.
+- Priority, labels, and relations are the parts of Linear people use daily; without them a Workspace cannot replace a tracker.
+- Workspace-scoped labels follow ADR-0033: the Workspace is the only shared container, so there is no wider scope to put labels in.
 - Holding blocked Bots back avoids spending the Bot owner's allowance on work that cannot land.
 - No roll-up keeps the parent's status a human decision, consistent with review-driven status ([0065](./0065-task-first-class.md)).
 
 ## Superseded old decisions
 
-- [ADR-0033](../../adr/0033-personal-accounts-and-boards.md): "There are no ... labels" is revised: Spaces have labels. Projects, cycles, and estimates stay out.
+- [ADR-0033](../../adr/0033-personal-accounts-and-boards.md): "There are no ... labels" is revised: Workspaces have labels. Projects, cycles, and estimates stay out.
 - [0066](./0066-task-detail.md): the More actions menu, the property list, and the composer are extended as above.
 
 ## Corresponding check rules
 
-Pending check: none yet; relies on design review. Boards: `DeskTaskDetail` (states `blocked`, `parent`, `menu`), `DeskTaskList`, `DeskNewTask`. `Space settings` > `Labels`: `DeskBoardLabels` ([0074](./0074-board-settings-dialog.md)).
+Pending check: none yet; relies on design review. Boards: `DeskTaskDetail` (states `blocked`, `parent`, `menu`), `DeskTaskList`, `DeskNewTask`. `Workspace settings` > `Labels`: `DeskWorkspaceLabels` ([0074](./0074-board-settings-dialog.md)).

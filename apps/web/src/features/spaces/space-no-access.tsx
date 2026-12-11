@@ -24,7 +24,7 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 
-// DeskSpaceNoAccess states (decision 0105, ADR-0052):
+// DeskWorkspaceNoAccess states (decision 0105, ADR-0052):
 // - `request`: non-member opens a link to a Space / Task / Page / Design without disclosing Space or item names.
 // - `pending`: non-member has an open Access request and can withdraw it.
 // - `removed`: membership ended while the Space was open; does not disclose removal vs Space deletion.
@@ -53,7 +53,7 @@ export function SpaceNoAccessRemoved({
   const mainLabel = spaceName ? `No access to ${spaceName}` : "No access";
   return (
     <div data-slot="spaces-view" className="spaces-view">
-      {/* Empty top-bar spacer matching DeskSpaceNoAccess: no Space top bar once access ends. */}
+      {/* Empty top-bar spacer matching DeskWorkspaceNoAccess: no Space top bar once access ends. */}
       <div aria-hidden="true" className="h-13 flex-none" />
       <main
         aria-label={mainLabel}
@@ -99,7 +99,7 @@ export interface SpaceNoAccessRequestCardProps {
   readonly onSwitchAccount: () => void;
 }
 
-/** Pure presentational card matching `DeskSpaceNoAccess` `request` and `pending` states (decision 0105). */
+/** Pure presentational card matching `DeskWorkspaceNoAccess` `request` and `pending` states (decision 0105). */
 export function SpaceNoAccessRequestCard({
   state,
   viewerEmail,
@@ -118,7 +118,7 @@ export function SpaceNoAccessRequestCard({
 
   return (
     <div data-slot="spaces-view" className="spaces-view">
-      {/* Empty top-bar spacer matching DeskSpaceNoAccess: no Space top bar without access. */}
+      {/* Empty top-bar spacer matching DeskWorkspaceNoAccess: no Space top bar without access. */}
       <div aria-hidden="true" className="h-13 flex-none" />
       <main
         aria-label="No access"
@@ -219,7 +219,7 @@ export function SpaceNoAccessRequestCard({
   );
 }
 
-/** Stateful `DeskSpaceNoAccess` container for non-member resource links (`request` and `pending` states). */
+/** Stateful `DeskWorkspaceNoAccess` container for non-member resource links (`request` and `pending` states). */
 export function SpaceNoAccessRequest({
   api,
   target,

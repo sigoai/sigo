@@ -1,7 +1,7 @@
 import { SPACE_ERROR_CODES, type SpaceMember } from "@sigo/spaces/contract";
 import { spaceErrorCode } from "@sigo/spaces/headless";
 
-// Pure view helpers for Space ownership transfer dialogs (board DeskSpaceTransfer, ADR-0046, ADR-0052).
+// Pure view helpers for Space ownership transfer dialogs (board DeskWorkspaceTransfer, ADR-0046, ADR-0052).
 
 /** Non-owner Space members ordered for the transfer recipient picker: eligible Members first, then disabled Guests. */
 export function orderTransferCandidates(members: readonly SpaceMember[]): SpaceMember[] {
@@ -14,7 +14,7 @@ export function orderTransferCandidates(members: readonly SpaceMember[]): SpaceM
     });
 }
 
-/** Formats the Member subtitle in `DeskSpaceTransfer`: `Member since Oct` (adding the year when different from `now`). */
+/** Formats the Member subtitle in `DeskWorkspaceTransfer`: `Member since Oct` (adding the year when different from `now`). */
 export function memberSinceLabel(joinedAt: number, now: number): string {
   const date = new Date(joinedAt);
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
@@ -45,7 +45,7 @@ export function initialTransferTargetId(
   return candidates.find((member) => member.role === "member")?.accountId;
 }
 
-/** Body copy for the over-quota transfer screen (`DeskSpaceTransfer` follow-up state). */
+/** Body copy for the over-quota transfer screen (`DeskWorkspaceTransfer` follow-up state). */
 export function transferPlanLimitBody(ownedSpaceCount: number): string {
   const unit = ownedSpaceCount === 1 ? "Space" : "Spaces";
   return `You already own ${ownedSpaceCount} ${unit}, and Free owns 1. Upgrade first, or decline.`;

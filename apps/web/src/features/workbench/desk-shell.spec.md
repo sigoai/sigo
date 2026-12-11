@@ -29,13 +29,13 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 - `requestMode`: options / terminal
 - `platform`: desktop / web
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
-- `boards`: off / solo / shared
+- `workspaces`: off / solo / shared
 - `sidebarCollapsed`: true / false
 - `tabCreateOpen`: true / false
 
 `bots` controls the sidebar Bots section (decisions 0051 / 0054 / 0080): the section is always drawn. `signedOut` draws it empty with a `Sign in to create Bots` row and a `+` that open Account and devices, no bot task rows in Inbox, and the footer with the account button; the other four tiers are signed in, render the flat Bots section above Spaces, and add bot task rows in Inbox. The signed-in footer holds Labs entries on the left and `Add phone` plus Settings on the right; the account and plan tag live at the top of Settings (decision 0069). `focus` selects the focused demo pane; `claudeView` switches the claude card view; `requestMode` passes through to the chat request card. When `sidebarCollapsed` is true, the sidebar hides and the top bar shows window controls (desktop), expand button, and the current Space name (omitted from the top bar when expanded per decision 0055).
 
-`boards` controls the footer Boards entry (ADR-0033, decision 0069): `off` means `Settings > Labs > Boards` is off and hides the entry; `solo` (default, Labs ships on) shows the entry with only the private Personal Board; `shared` also adds Board Task rows in Inbox `Needs you` (trailing `Review` / `Delegate` / `Changes`). The entry needs a signed-in account (`bots` other than `off`). `boardsActive` highlights the entry while a Board Task list or Task detail is open. The sidebar body has no Boards section and no Reviews row.
+`workspaces` controls the footer Workspaces entry (ADR-0033, decision 0069): `off` means `Settings > Labs > Workspaces` is off and hides the entry; `solo` (default, Labs ships on) shows the entry with only the private Personal Workspace; `shared` also adds Workspace Task rows in Inbox `Needs you` (trailing `Review` / `Delegate` / `Changes`). The entry needs a signed-in account (`bots` other than `off`). `workspacesActive` highlights the entry while a Workspace Task list or Task detail is open. The sidebar body has no Workspaces section and no Reviews row.
 
 ## Motion
 
@@ -70,8 +70,8 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 | `toast`            | `sonner` `toast`                     | Undo-close toast is not yet implemented (SIGO-280); code uses global toast                                                |
 | `workEmpty`        | —                                    | Empty work area for no core or no terminals (decision 0080); not implemented yet (SIGO-404)                               |
 | `bots`             | —                                    | Bots section, Inbox bot tasks, and footer are not yet implemented (SIGO-309)                                              |
-| `boards`           | —                                    | Footer Boards entry and Inbox Task rows are not yet implemented (decision 0069)                                           |
-| `boardsActive`     | —                                    | Highlights the footer Boards entry; not yet implemented (decision 0069)                                                   |
+| `workspaces`       | —                                    | Footer Workspaces entry and Inbox Task rows are not yet implemented (decision 0069)                                       |
+| `workspacesActive` | —                                    | Highlights the footer Workspaces entry; not yet implemented (decision 0069)                                               |
 | `botSelected`      | —                                    | Highlighting active bot conversation in sidebar is not yet implemented (SIGO-309)                                         |
 | `botAdd`           | —                                    | Board-only helper to prepend a newly created bot                                                                          |
 

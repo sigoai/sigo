@@ -19,7 +19,7 @@ import {
   type EmailChip,
 } from "./space-invitations.ts";
 
-// Invite row for the Space Share popover (board DeskSpaceShare, decision 0105, SIGO-587):
+// Invite row for the Space Share popover (board DeskWorkspaceShare, decision 0105, SIGO-587):
 // email chip field (valid, malformed, over-quota, alreadyMember), collaborator suggestions dropdown while typing,
 // role select (Member / Guest), primary Invite button, over-quota note with Guest alternative, and disclosure line.
 

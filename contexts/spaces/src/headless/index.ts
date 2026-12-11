@@ -575,7 +575,7 @@ export function useInvitationPreview(
   });
 }
 
-/** Authenticated invitation preview by invitationId (used by IOSSpaceJoin opened from push or Inbox). */
+/** Authenticated invitation preview by invitationId (used by IOSWorkspaceJoin opened from push or Inbox). */
 export function useInvitationPreviewById(
   api: SpacesApi,
   invitationId: string,

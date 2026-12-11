@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:78ccc3c7841a3981`
+- Source hash: `sha256:990dcd39a916d1e2`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -24,8 +24,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `sidebarCollapsed` | boolean | true / false | false |
 | `tabCreateOpen` | boolean | true / false | false |
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted | "populated" |
-| `boards` | enum | off / solo / shared | "solo" |
-| `boardsActive` | data | — | — |
+| `workspaces` | enum | off / solo / shared | "solo" |
+| `workspacesActive` | data | — | — |
 | `botSelected` | data | — | — |
 | `botAdd` | data | — | — |
 | `panes` | data | — | — |
@@ -55,10 +55,10 @@ Manifest records (`docs/design/manifest.json`):
 | tabCreateOpen=true / false, platform=web | web | implemented | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | implemented | 0 |
 | tabCreateOpen=true, platform=web | web | implemented | 0 |
-| bots=empty / populated / localOffline / quotaExhausted, platform=desktop, boards=off | desktop | partial | 0 |
-| bots=empty / populated / localOffline / quotaExhausted, platform=web, boards=off | web | partial | 0 |
-| boards=solo / shared, bots=populated, platform=desktop | desktop | not-started | 0 |
-| boards=solo / shared, bots=populated, platform=web | web | not-started | 0 |
+| bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
+| bots=empty / populated / localOffline / quotaExhausted, platform=web, workspaces=off | web | partial | 0 |
+| workspaces=solo / shared, bots=populated, platform=desktop | desktop | not-started | 0 |
+| workspaces=solo / shared, bots=populated, platform=web | web | not-started | 0 |
 | bots=signedOut, platform=desktop | desktop | implemented | 0 |
 | paneLayout=single, platform=desktop | desktop | not-started | 0 |
 | paneLayout=single, platform=web | web | not-started | 0 |
@@ -131,30 +131,30 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, tabCreateOpen=true | light | `DeskShell/platform-desktop__tabCreateOpen-true.light.png` |
 | platform=desktop, tabCreateOpen=false | dark | `DeskShell/platform-desktop__tabCreateOpen-false.dark.png` |
 | platform=desktop, tabCreateOpen=false | light | `DeskShell/platform-desktop__tabCreateOpen-false.light.png` |
-| platform=desktop, bots=empty, boards=off | dark | `DeskShell/platform-desktop__bots-empty__boards-off.dark.png` |
-| platform=desktop, bots=empty, boards=off | light | `DeskShell/platform-desktop__bots-empty__boards-off.light.png` |
-| platform=desktop, bots=populated, boards=off | dark | `DeskShell/platform-desktop__bots-populated__boards-off.dark.png` |
-| platform=desktop, bots=populated, boards=off | light | `DeskShell/platform-desktop__bots-populated__boards-off.light.png` |
-| platform=desktop, bots=localOffline, boards=off | dark | `DeskShell/platform-desktop__bots-localOffline__boards-off.dark.png` |
-| platform=desktop, bots=localOffline, boards=off | light | `DeskShell/platform-desktop__bots-localOffline__boards-off.light.png` |
-| platform=desktop, bots=quotaExhausted, boards=off | dark | `DeskShell/platform-desktop__bots-quotaExhausted__boards-off.dark.png` |
-| platform=desktop, bots=quotaExhausted, boards=off | light | `DeskShell/platform-desktop__bots-quotaExhausted__boards-off.light.png` |
-| platform=web, bots=empty, boards=off | dark | `DeskShell/platform-web__bots-empty__boards-off.dark.png` |
-| platform=web, bots=empty, boards=off | light | `DeskShell/platform-web__bots-empty__boards-off.light.png` |
-| platform=web, bots=populated, boards=off | dark | `DeskShell/platform-web__bots-populated__boards-off.dark.png` |
-| platform=web, bots=populated, boards=off | light | `DeskShell/platform-web__bots-populated__boards-off.light.png` |
-| platform=web, bots=localOffline, boards=off | dark | `DeskShell/platform-web__bots-localOffline__boards-off.dark.png` |
-| platform=web, bots=localOffline, boards=off | light | `DeskShell/platform-web__bots-localOffline__boards-off.light.png` |
-| platform=web, bots=quotaExhausted, boards=off | dark | `DeskShell/platform-web__bots-quotaExhausted__boards-off.dark.png` |
-| platform=web, bots=quotaExhausted, boards=off | light | `DeskShell/platform-web__bots-quotaExhausted__boards-off.light.png` |
-| platform=desktop, bots=populated, boards=solo | dark | `DeskShell/platform-desktop__bots-populated__boards-solo.dark.png` |
-| platform=desktop, bots=populated, boards=solo | light | `DeskShell/platform-desktop__bots-populated__boards-solo.light.png` |
-| platform=desktop, bots=populated, boards=shared | dark | `DeskShell/platform-desktop__bots-populated__boards-shared.dark.png` |
-| platform=desktop, bots=populated, boards=shared | light | `DeskShell/platform-desktop__bots-populated__boards-shared.light.png` |
-| platform=web, bots=populated, boards=solo | dark | `DeskShell/platform-web__bots-populated__boards-solo.dark.png` |
-| platform=web, bots=populated, boards=solo | light | `DeskShell/platform-web__bots-populated__boards-solo.light.png` |
-| platform=web, bots=populated, boards=shared | dark | `DeskShell/platform-web__bots-populated__boards-shared.dark.png` |
-| platform=web, bots=populated, boards=shared | light | `DeskShell/platform-web__bots-populated__boards-shared.light.png` |
+| platform=desktop, bots=empty, workspaces=off | dark | `DeskShell/platform-desktop__bots-empty__workspaces-off.dark.png` |
+| platform=desktop, bots=empty, workspaces=off | light | `DeskShell/platform-desktop__bots-empty__workspaces-off.light.png` |
+| platform=desktop, bots=populated, workspaces=off | dark | `DeskShell/platform-desktop__bots-populated__workspaces-off.dark.png` |
+| platform=desktop, bots=populated, workspaces=off | light | `DeskShell/platform-desktop__bots-populated__workspaces-off.light.png` |
+| platform=desktop, bots=localOffline, workspaces=off | dark | `DeskShell/platform-desktop__bots-localOffline__workspaces-off.dark.png` |
+| platform=desktop, bots=localOffline, workspaces=off | light | `DeskShell/platform-desktop__bots-localOffline__workspaces-off.light.png` |
+| platform=desktop, bots=quotaExhausted, workspaces=off | dark | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.dark.png` |
+| platform=desktop, bots=quotaExhausted, workspaces=off | light | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.light.png` |
+| platform=web, bots=empty, workspaces=off | dark | `DeskShell/platform-web__bots-empty__workspaces-off.dark.png` |
+| platform=web, bots=empty, workspaces=off | light | `DeskShell/platform-web__bots-empty__workspaces-off.light.png` |
+| platform=web, bots=populated, workspaces=off | dark | `DeskShell/platform-web__bots-populated__workspaces-off.dark.png` |
+| platform=web, bots=populated, workspaces=off | light | `DeskShell/platform-web__bots-populated__workspaces-off.light.png` |
+| platform=web, bots=localOffline, workspaces=off | dark | `DeskShell/platform-web__bots-localOffline__workspaces-off.dark.png` |
+| platform=web, bots=localOffline, workspaces=off | light | `DeskShell/platform-web__bots-localOffline__workspaces-off.light.png` |
+| platform=web, bots=quotaExhausted, workspaces=off | dark | `DeskShell/platform-web__bots-quotaExhausted__workspaces-off.dark.png` |
+| platform=web, bots=quotaExhausted, workspaces=off | light | `DeskShell/platform-web__bots-quotaExhausted__workspaces-off.light.png` |
+| platform=desktop, bots=populated, workspaces=solo | dark | `DeskShell/platform-desktop__bots-populated__workspaces-solo.dark.png` |
+| platform=desktop, bots=populated, workspaces=solo | light | `DeskShell/platform-desktop__bots-populated__workspaces-solo.light.png` |
+| platform=desktop, bots=populated, workspaces=shared | dark | `DeskShell/platform-desktop__bots-populated__workspaces-shared.dark.png` |
+| platform=desktop, bots=populated, workspaces=shared | light | `DeskShell/platform-desktop__bots-populated__workspaces-shared.light.png` |
+| platform=web, bots=populated, workspaces=solo | dark | `DeskShell/platform-web__bots-populated__workspaces-solo.dark.png` |
+| platform=web, bots=populated, workspaces=solo | light | `DeskShell/platform-web__bots-populated__workspaces-solo.light.png` |
+| platform=web, bots=populated, workspaces=shared | dark | `DeskShell/platform-web__bots-populated__workspaces-shared.dark.png` |
+| platform=web, bots=populated, workspaces=shared | light | `DeskShell/platform-web__bots-populated__workspaces-shared.light.png` |
 | platform=desktop, bots=signedOut | dark | `DeskShell/platform-desktop__bots-signedOut.dark.png` |
 | platform=desktop, bots=signedOut | light | `DeskShell/platform-desktop__bots-signedOut.light.png` |
 | paneLayout=single, platform=desktop | dark | `DeskShell/paneLayout-single__platform-desktop.dark.png` |
@@ -181,7 +181,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
     - button aria-label=“New terminal” type=“button” title=“New terminal”
       - svg
-    - button aria-label=“Jump to terminal or Project” type=“button”
+    - button aria-label=“Jump to terminal or Space” type=“button”
       - svg
       - “Search”
       - “⌘K”
@@ -214,8 +214,8 @@ Only semantic elements, control flow (if / each) and component references are ke
             - button aria-expanded=“{{pausedBotsExpanded}}” type=“button”
               - svg
               - “{{pausedBotsLabel}}”
-      - section aria-label=“Projects”
-        - button aria-expanded=“{{spacesSec.expanded}}” type=“button” “Projects”
+      - section aria-label=“Spaces”
+        - button aria-expanded=“{{spacesSec.expanded}}” type=“button” “Spaces”
         - button aria-label=“Filter by computer” type=“button”
           - “All computers”
           - svg
@@ -224,7 +224,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - section aria-label=“{{m.name}}”
               - “{{m.name}}”
               - if `{{m.offline}}` “{{m.offlineFor}}”
-              - button aria-label=“New Project on this computer” type=“button”
+              - button aria-label=“New Space on this computer” type=“button”
                 - svg
               - each `{{m.spaces}}` as `s`
                 - a aria-current=“{{s.current}}”
@@ -290,8 +290,8 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - if `{{h.isDone}}`
     - if `{{hasAccount}}`
       - div role=“group” aria-label=“Labs”
-        - if `{{hasBoardsEntry}}`
-          - a aria-label=“Spaces” aria-current=“{{boardsCurrent}}” → DeskTaskList
+        - if `{{hasWorkspacesEntry}}`
+          - a aria-label=“Workspaces” aria-current=“{{workspacesCurrent}}” → DeskTaskList
             - svg
       - a aria-label=“Add phone” → DeskAddPhone
         - svg
@@ -346,7 +346,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“separator”
         - button role=“menuitem” type=“button”
           - svg
-          - “New project”
+          - “New space”
         - button role=“menuitem” type=“button”
           - svg
           - “New worktree...”
@@ -405,7 +405,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Collapse sidebar”
 - “New terminal”
-- “Jump to terminal or Project”
+- “Jump to terminal or Space”
 - “Search”
 - “⌘K”
 - “Bots”
@@ -413,10 +413,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sign in to create Bots”
 - “Paused”
 - “Computer offline”
-- “Projects”
+- “Spaces”
 - “Filter by computer”
 - “All computers”
-- “New Project on this computer”
+- “New Space on this computer”
 - “Behind remote”
 - “Inbox”
 - “Next needs you”
@@ -425,7 +425,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unread”
 - “{{a.title}} actions”
 - “Labs”
-- “Spaces”
+- “Workspaces”
 - “Add phone”
 - “Settings”
 - “Account and devices”
@@ -439,7 +439,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘T”
 - “Start an agent”
 - “Not installed”
-- “New project”
+- “New space”
 - “New worktree...”
 - “Open worktree...”
 - “{{single.title}} controls”
@@ -559,5 +559,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “minmax(0, 1fr) minmax(0, 1fr)”
 - “OpenCode”
 - “iPhone is observing”
-- “Bots, Projects and Inbox”
+- “Bots, Spaces and Inbox”
 - “needs you”

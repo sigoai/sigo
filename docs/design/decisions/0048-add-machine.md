@@ -1,7 +1,7 @@
 ---
 id: 0048
 title: Add a remote machine from the desktop
-group: Projects (decided 2026-12-03)
+group: Spaces (decided 2026-12-03)
 date: 2026-12-03
 ---
 

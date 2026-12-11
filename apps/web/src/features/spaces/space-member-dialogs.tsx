@@ -39,8 +39,8 @@ import {
   removalConsequences,
 } from "./space-members.ts";
 
-// Member removal, role demotion, and Leave Space confirmations (boards DeskBoardMembers states `remove` / `roleChange`
-// and DeskBoardGeneral state `member`, decision 0105). Each dialog lists only the consequences that actually apply.
+// Member removal, role demotion, and Leave Space confirmations (boards DeskWorkspaceMembers states `remove` / `roleChange`
+// and DeskWorkspaceGeneral state `member`, decision 0105). Each dialog lists only the consequences that actually apply.
 
 const ZERO_IMPACT = {
   openTasks: 0,

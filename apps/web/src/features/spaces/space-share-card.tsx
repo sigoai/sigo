@@ -29,7 +29,7 @@ import {
 } from "./space-share.ts";
 
 // Pure presentational components for the Space topbar share controls and Share popover card
-// (board DeskSpaceShare, decision 0105, SIGO-587). Zero network or query dependencies so Gallery renders every state
+// (board DeskWorkspaceShare, decision 0105, SIGO-587). Zero network or query dependencies so Gallery renders every state
 // directly from fixtures.
 
 export function SpaceShareTopBarControls({

@@ -57,11 +57,11 @@ body{margin:0}
     <sc-if value="{{isOpen}}">
       <div class="worktree-list" id="worktree-results" role="listbox" aria-label="Checkouts">
         <div class="worktree-row" role="option" aria-selected="false">
-          <div class="worktree-row-head"><strong>main</strong><span>sigo</span><span class="worktree-tag">Current</span><span class="worktree-tag">Main checkout</span><span class="worktree-tag">Project open</span></div>
+          <div class="worktree-row-head"><strong>main</strong><span>sigo</span><span class="worktree-tag">Current</span><span class="worktree-tag">Main checkout</span><span class="worktree-tag">Space open</span></div>
           <code class="worktree-code" style="color:var(--fg-subtle)">/Users/dev/Code/sigo</code>
         </div>
         <div class="worktree-row" id="selected" role="option" aria-selected="true">
-          <div class="worktree-row-head"><strong>feature/inbox</strong><span>feature+inbox</span><span class="worktree-tag">Project open</span></div>
+          <div class="worktree-row-head"><strong>feature/inbox</strong><span>feature+inbox</span><span class="worktree-tag">Space open</span></div>
           <code class="worktree-code" style="color:var(--fg-subtle)">/Users/dev/Code/sigo.worktrees/feature+inbox</code>
         </div>
         <div class="worktree-row" role="option" aria-selected="false">
@@ -96,7 +96,7 @@ class Component extends DCLogic {
       isNew: !isOpen,
       title: isOpen ? 'Open worktree' : 'New worktree',
       label: isOpen ? 'Filter worktrees' : 'Branch name',
-      hint: isOpen ? 'Enter opens Inbox in its last available Tab.' : "Enter creates the branch from this checkout's HEAD (main) and opens its Project.",
+      hint: isOpen ? 'Enter opens Inbox in its last available Tab.' : "Enter creates the branch from this checkout's HEAD (main) and opens its Space.",
       keys: isOpen ? 'Up and down to move, Esc to close' : 'Esc Close',
       action: isOpen ? 'Open worktree' : 'Create worktree'
     };

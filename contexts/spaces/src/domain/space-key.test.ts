@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { defaultSpaceColor, isValidSpaceKey, suggestSpaceKey } from "./space-key.ts";
 
-// Expected values come from design decision 0087 (DeskNewSpace board), not from the implementation.
+// Expected values come from design decision 0087 (DeskNewWorkspace board), not from the implementation.
 describe("suggestSpaceKey", () => {
   it("uses the initials of a 2-5 word name", () => {
     expect(suggestSpaceKey("Mobile app")).toBe("MA");

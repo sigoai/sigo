@@ -29,7 +29,7 @@ body{margin:0}
         <p style="margin: 0; color: var(--fg-muted); line-height: 19px">{{intro}}</p>
       </header>
 
-      <!-- Scrolls inside the dialog when someone has many Spaces -->
+      <!-- Scrolls inside the dialog when someone has many Workspaces -->
       <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 0 28px 4px; display: flex; flex-direction: column; gap: 18px">
         <div style="display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start">
           <sc-for list="{{columns}}" as="col" hint-placeholder-count="2">
@@ -54,7 +54,7 @@ body{margin:0}
                           <span style="{{it.stateStyle}}">{{it.state}}</span>
                         </label>
                         <sc-if value="{{it.hasAsk}}" hint-placeholder-val="{{ false }}">
-                          <a href="DeskSpaceTransfer.dc.html" style="{{askBtn}}">{{it.ask}}</a>
+                          <a href="DeskWorkspaceTransfer.dc.html" style="{{askBtn}}">{{it.ask}}</a>
                         </sc-if>
                       </div>
                     </sc-for>
@@ -120,9 +120,9 @@ class Component extends DCLogic {
       };
     };
 
-    // ADR-0052: nobody is removed. Owned Spaces over the quota turn read-only for every member (ADR-0046 freeze);
-    // joined Spaces over the quota turn read-only for this person only.
-    // Transferring an owned Space to a member frees an owning slot.
+    // ADR-0052: nobody is removed. Owned Workspaces over the quota turn read-only for every member (ADR-0046 freeze);
+    // joined Workspaces over the quota turn read-only for this person only.
+    // Transferring an owned Workspace to a member frees an owning slot.
     const columns = fromMax ? [
       { groups: [
         make('Bots', 5, [['Iris', true], ['PR acceptance', true], ['Sentry on-call', true], ['Release notes', true], ['Triage', true], ['Docs sync', false], ['Weekly digest', false]], 'Paused')
@@ -130,8 +130,8 @@ class Component extends DCLogic {
       { groups: [] }
     ] : [
       { groups: [
-        make('Spaces you own', 1, [['Payments', true, ''], ['Q1 launch', false, '4 others', 'Ana'], ['Side project', false, ''], ['Design review', false, '']], 'Read-only'),
-        make('Spaces you joined', 1, [['Platform', true, ''], ['Design guild', false, ''], ['Infra', false, '']], 'Read-only for you')
+        make('Workspaces you own', 1, [['Payments', true, ''], ['Q1 launch', false, '4 others', 'Ana'], ['Side project', false, ''], ['Design review', false, '']], 'Read-only'),
+        make('Workspaces you joined', 1, [['Platform', true, ''], ['Design guild', false, ''], ['Infra', false, '']], 'Read-only for you')
       ] },
       { groups: [
         make('Bots', 1, [['Iris', true], ['PR acceptance', false], ['Sentry on-call', false]], 'Paused'),
@@ -154,7 +154,7 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: this.props.platform ?? 'desktop',
       title: 'Choose what stays active on ' + to,
-      intro: 'Your ' + from + ' plan ended on Jan 9. Nothing is deleted and nobody is removed. Spaces you own but don’t keep turn read-only for everyone in them; Spaces you joined but don’t keep turn read-only for you only. Everything comes back the moment you upgrade again.',
+      intro: 'Your ' + from + ' plan ended on Jan 9. Nothing is deleted and nobody is removed. Workspaces you own but don’t keep turn read-only for everyone in them; Workspaces you joined but don’t keep turn read-only for you only. Everything comes back the moment you upgrade again.',
       columns, auto,
       askBtn: 'height: 24px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; text-decoration: none; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; background: var(--fill-strong); color: var(--fg);',
       secondaryBtn: capsule + ' font-weight: 500; background: var(--fill-strong); color: var(--fg);',

@@ -135,7 +135,7 @@ class Component extends DCLogic {
     const state = this.props.files ?? 'ready';
     const theme = this.props.theme ?? 'dark';
     const railOpen = this.props.rail !== false;
-    const selected = this.props.selected ?? (state === 'drag' || state === 'menu' ? 'pane-frame.tsx' : state === 'offline' ? '' : 'workspace-layout.tsx');
+    const selected = this.props.selected ?? (state === 'drag' || state === 'menu' ? 'pane-frame.tsx' : state === 'offline' ? '' : 'workbench-layout.tsx');
     const offline = state === 'offline';
 
     // [depth, name, kind, flags]; flags: open, mark (M modified / A added / D deleted), live (an agent is writing), dim (ignored by Git), dot (folder contains changes)
@@ -146,7 +146,7 @@ class Component extends DCLogic {
       [1, 'web/src', 'dir', { open: true, dot: true }],
       [2, 'features/workbench', 'dir', { open: true, dot: true }],
       [3, 'pane-drop.ts', 'file', { mark: 'A' }],
-      [3, 'workspace-layout.tsx', 'file', { mark: 'M', live: !offline }],
+      [3, 'workbench-layout.tsx', 'file', { mark: 'M', live: !offline }],
       [2, 'ui', 'dir', { open: true, dot: true }],
       [3, 'pane-frame.tsx', 'file', { mark: 'M' }],
       [3, 'pane-legacy.tsx', 'file', { mark: 'D' }],
@@ -168,7 +168,7 @@ class Component extends DCLogic {
       [0, 'apps/web/src', 'dir', { open: true }],
       [1, 'features/workbench', 'dir', { open: true }],
       [2, 'pane-drop.ts', 'file', { mark: 'A' }],
-      [2, 'workspace-layout.tsx', 'file', { mark: 'M', live: true }],
+      [2, 'workbench-layout.tsx', 'file', { mark: 'M', live: true }],
       [1, 'ui', 'dir', { open: true }],
       [2, 'pane-frame.tsx', 'file', { mark: 'M' }],
       [2, 'pane-legacy.tsx', 'file', { mark: 'D' }],

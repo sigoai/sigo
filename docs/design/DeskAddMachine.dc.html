@@ -17,7 +17,7 @@ body{margin:0}
 </style>
 </helmet>
 <!--
-  Entry: desktop sidebar Projects section, next to the + on this computer's group header ("Add remote machine…", or in the group header menu).
+  Entry: desktop sidebar Spaces section, next to the + on this computer's group header ("Add remote machine…", or in the group header menu).
   Only the local owner sees it in the local workbench; trusted devices and phones do not. DeskShell does not draw this entry; only the dialog itself is drawn here.
   Capability comes from herdr-core's `hc machine add [TARGET] [--name] [--install]`; the `--via` custom command is not exposed in the UI.
   Background: DeskShell's machine list is hardcoded in the component (MacBook Pro, vps-tokyo) and machines cannot be injected or removed,
@@ -189,7 +189,7 @@ body{margin:0}
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="8" cy="8" r="6.5" fill="var(--status-done)"></circle><path d="M5.3 8.2l1.8 1.8 3.6-3.8" fill="none" stroke="var(--surface-card)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
     <span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
       <span style="font-weight: 600">Added vps-tokyo</span>
-      <span style="color: var(--fg-muted)">In the Projects sidebar, now online</span>
+      <span style="color: var(--fg-muted)">In the Spaces sidebar, now online</span>
     </span>
     <button type="button" aria-label="Close notice" style="width: 22px; height: 22px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>

@@ -15,7 +15,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Account-level banner at the top of the main area. Only for states that need action or warn of a change; dismissible except past due and read-only. Read-only Spaces never show the Owner’s tier to members. kind="all" shows every variant. -->
+<!-- Account-level banner at the top of the main area. Only for states that need action or warn of a change; dismissible except past due and read-only. Read-only Workspaces never show the Owner’s tier to members. kind="all" shows every variant. -->
 <div class="{{themeClass}}" style="box-sizing: border-box; width: 100%; min-height: {{minH}}; display: flex; flex-direction: column; gap: 20px; padding: {{pad}}; background: {{ground}}; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
   <sc-for list="{{items}}" as="b" hint-placeholder-count="3">
     <div style="display: flex; flex-direction: column; gap: 6px">
@@ -50,11 +50,11 @@ class Component extends DCLogic {
         title: 'Apple couldn’t renew Pro.', body: 'Pro stays on while Apple retries. Check the payment method on your Apple Account.', cta: 'Open App Store', primary: true },
       ending: { caption: 'Canceled · shows in the last 7 days', tone: 'var(--fg-subtle)', dismissible: true,
         title: 'Pro ends Jan 9.', body: 'After that, anything over Free limits turns read-only. Nothing is deleted.', cta: 'Keep Pro', primary: false },
-      frozenHolder: { caption: 'Read-only Space · seen by its Owner', tone: 'var(--fg-subtle)', dismissible: false,
-        title: 'Q1 launch is read-only.', body: 'You didn’t keep it active on Free. Swap it for another Space, or upgrade.', cta: 'Upgrade', primary: true, cta2: 'Choose what stays active' },
-      frozenMember: { caption: 'Read-only Space · seen by members', tone: 'var(--fg-subtle)', dismissible: false,
+      frozenHolder: { caption: 'Read-only Workspace · seen by its Owner', tone: 'var(--fg-subtle)', dismissible: false,
+        title: 'Q1 launch is read-only.', body: 'You didn’t keep it active on Free. Swap it for another Workspace, or upgrade.', cta: 'Upgrade', primary: true, cta2: 'Choose what stays active' },
+      frozenMember: { caption: 'Read-only Workspace · seen by members', tone: 'var(--fg-subtle)', dismissible: false,
         title: 'Q1 launch is read-only.', body: 'Ask Mei, who owns it. Everything is still here.', cta: 'Ask Mei', primary: false },
-      frozenJoin: { caption: 'Read-only for you · a Space you joined beyond your Free quota', tone: 'var(--fg-subtle)', dismissible: false,
+      frozenJoin: { caption: 'Read-only for you · a Workspace you joined beyond your Free quota', tone: 'var(--fg-subtle)', dismissible: false,
         title: 'Platform is read-only for you.', body: 'You didn’t keep it active on Free. Swap it, or upgrade.', cta: 'Upgrade', primary: true, cta2: 'Choose what stays active' }
     };
     const keys = kind === 'all' ? Object.keys(all) : [kind];
