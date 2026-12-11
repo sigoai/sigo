@@ -19,23 +19,10 @@ a{color:var(--accent)}a:hover{opacity:.8}
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
 
-  <div style="height: 54px"></div>
-  <div style="height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
-    <button type="button" style="{{glassPill}}">
-      All computers
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
-    </button>
-    <div style="{{glassGroup}}">
-      <button type="button" aria-label="New terminal" style="width: 48px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-      </button>
-      <button type="button" aria-label="Settings" style="width: 48px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-      </button>
-    </div>
-  </div>
-
-  <h1 style="margin: 0; padding: 6px 20px 4px; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: 0.01em">Inbox</h1>
+  <!-- Decision 0125: the scroll content runs under the pinned native navigation bar; the large title is the first row of the content -->
+  <div style="{{scrollContent}}">
+  <div style="height: 106px"></div>
+  <h1 style="{{largeTitle}}">Inbox</h1>
 
   <div style="display: flex; flex-direction: column; gap: 10px; padding: 8px 16px 0">
     <sc-if value="{{showHandoff}}" hint-placeholder-val="{{ true }}">
@@ -150,6 +137,50 @@ a{color:var(--accent)}a:hover{opacity:.8}
 
   </div>
 
+  </div>
+
+  <!-- System scroll edge effect (automatic style) once content is under the bar; illustrative only, never a custom bar background (decision 0125) -->
+  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="{{edgeEffect}}"></div>
+  </sc-if>
+
+  <!-- Native navigation bar (decision 0125): pinned, transparent Liquid Glass on iOS 26+; bar button items only -->
+  <header aria-label="Inbox navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
+    <sc-if value="{{showFilter}}" hint-placeholder-val="{{ true }}">
+      <!-- Leading bar button item: Computer filter opens a native menu (UIMenu); hidden with one Computer -->
+      <button type="button" aria-label="Filter by computer" aria-haspopup="menu" aria-expanded="{{filterOpen}}" style="{{glassPill}}">
+        All computers
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+      </button>
+    </sc-if>
+    <span style="flex: 1"></span>
+    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
+      <span style="{{inlineTitle}}">Inbox</span>
+    </sc-if>
+    <!-- Trailing bar button item: Settings opens the Settings form sheet -->
+    <div style="{{glassGroup}}">
+      <button type="button" aria-label="Settings" style="width: 48px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+      </button>
+    </div>
+  </header>
+
+  <sc-if value="{{filterOpen}}" hint-placeholder-val="{{ false }}">
+    <!-- Native Computer filter menu (UIMenu) anchored to the leading bar item; offline Computers keep the (Offline) suffix -->
+    <div role="menu" aria-label="Filter by computer" style="position: absolute; left: 16px; top: 104px; z-index: 4; width: 250px; border-radius: 14px; background: var(--surface-float); box-shadow: var(--elevation-overlay); overflow: hidden">
+      <sc-for list="{{filterItems}}" as="f" hint-placeholder-count="3">
+        <button type="button" role="menuitemradio" aria-checked="{{f.checked}}" style="{{f.style}}">
+          <span style="width: 18px; flex: none; display: grid; place-items: center">
+            <sc-if value="{{f.isChecked}}" hint-placeholder-val="{{ false }}">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+            </sc-if>
+          </span>
+          <span style="flex: 1; text-align: left">{{f.label}}</span>
+        </button>
+      </sc-for>
+    </div>
+  </sc-if>
+
   <nav aria-label="Main navigation" style="position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 0 16px">
     <div style="{{tabBar}}">
       <a href="#" aria-current="page" style="position: relative; width: 104px; height: 54px; border-radius: 999px; background: var(--fill-selected); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--accent); font-size: 10px; font-weight: 600">
@@ -196,7 +227,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"handoff":{"editor":"boolean","default":true},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"workspaceItems":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"handoff":{"editor":"boolean","default":true},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"workspaceItems":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"computerFilter":{"editor":"enum","options":["closed","menu","single"],"default":"closed"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -288,9 +319,20 @@ class Component extends DCLogic {
       menuItem('Remind in 1 hr', 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2', 2),
       menuItem('Mute', 'M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20', 3)
     ];
+    // Native pinned navigation bar (decision 0125): top = large title at rest; scrolled = large title collapsed into the bar
+    const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
+    const computerFilter = this.props.computerFilter ?? 'closed';
+    const filterItem = (label, checked, i) => ({ label, checked: String(checked), isChecked: checked,
+      style: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 12px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px;' + (i ? ' border-top: 0.5px solid var(--line-hair);' : '') });
+    const filterItems = [filterItem('All computers', true, 0), filterItem('MacBook Pro', false, 1), filterItem('vps-tokyo (Offline)', false, 2)];
     const glass = 'border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)';
     return {
       themeClass: theme === 'light' ? 'si-light' : 'si-dark', groups,
+      scrolled, showFilter: computerFilter !== 'single', filterOpen: computerFilter === 'menu', filterItems,
+      scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-148px);' : ''),
+      largeTitle: 'margin: 0; padding: 6px 20px 4px; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: 0.01em;',
+      inlineTitle: 'position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; line-height: 22px; font-weight: 600;',
+      edgeEffect: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 130px; pointer-events: none; background: linear-gradient(var(--surface-grouped) 62%, transparent);',
       showMenu: pins === 'menu', menuCard, menuItems, menuLabel: 'Actions for Publish Relay Worker',
       showHandoff: this.props.handoff ?? true,
       glassPill: 'height: 44px; padding: 0 16px; border-radius: 999px; ' + glass + '; color: var(--fg); font: inherit; font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 6px;',

@@ -2432,7 +2432,9 @@
       "state": {
         "handoff": "true|false",
         "pins": "none",
-        "workspaceItems": "false"
+        "workspaceItems": "false",
+        "scroll": "top",
+        "computerFilter": "closed"
       },
       "platform": "ios",
       "target": {
@@ -2542,7 +2544,8 @@
         "mode": "observe|control",
         "prompt": "none",
         "interrupted": "none",
-        "pinch": "false"
+        "pinch": "false",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -2617,7 +2620,8 @@
         "mode": "observe",
         "prompt": "none",
         "interrupted": "none",
-        "pinch": "false"
+        "pinch": "false",
+        "scroll": "top"
       },
       "platform": "android",
       "target": {
@@ -2799,14 +2803,15 @@
       "board": "IOSQueue",
       "state": {
         "step": "request|done",
-        "requestMode": "options|terminal"
+        "requestMode": "options|terminal",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/inbox/mobile-queue-screen.tsx#MobileQueueScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "Queue covers Bot Question (inline quick options), Guardrail/Delivery ('View' opens full-screen inspection), and terminal Attention requests with skip and completion summary",
@@ -2814,6 +2819,15 @@
           "ticket": "SIGO-378"
         }
       ]
+    },
+    {
+      "board": "IOSQueue",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSChanges",
@@ -2841,7 +2855,9 @@
     },
     {
       "board": "IOSSpaces",
-      "state": {},
+      "state": {
+        "scroll": "top"
+      },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/account/space-list.tsx#SpaceList"
@@ -2877,6 +2893,15 @@
       ]
     },
     {
+      "board": "IOSSpaces",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSSpaceDetail",
       "state": {
         "tab": "split|single"
@@ -2904,7 +2929,9 @@
     },
     {
       "board": "IOSSettings",
-      "state": {},
+      "state": {
+        "scroll": "top"
+      },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
@@ -2913,7 +2940,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "scroll": "top"
+          },
           "what": "Look contains the JetBrains Mono font size control",
           "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
           "ticket": "SIGO-617"
@@ -2954,7 +2983,9 @@
     },
     {
       "board": "IOSSettings",
-      "state": {},
+      "state": {
+        "scroll": "top"
+      },
       "platform": "android",
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
@@ -2963,7 +2994,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "scroll": "top"
+          },
           "what": "Look contains the JetBrains Mono font size control",
           "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
           "ticket": "SIGO-617"
@@ -3001,6 +3034,24 @@
           "ticket": "SIGO-93"
         }
       ]
+    },
+    {
+      "board": "IOSSettings",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSettings",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSPair",
@@ -3159,7 +3210,8 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "pins": "none"
+        "pins": "none",
+        "scroll": "top"
       },
       "platform": "android",
       "target": {
@@ -3926,7 +3978,9 @@
       "state": {
         "handoff": "true|false",
         "pins": "pinned|menu",
-        "workspaceItems": "false"
+        "workspaceItems": "false",
+        "scroll": "top",
+        "computerFilter": "closed"
       },
       "platform": "ios",
       "target": {},
@@ -3935,7 +3989,17 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "pins": "pinned|menu"
+        "pins": "pinned|menu",
+        "scroll": "top"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "AndroidInbox",
+      "state": {
+        "scroll": "scrolled"
       },
       "platform": "android",
       "target": {},
@@ -3945,7 +4009,8 @@
       "board": "IOSTerminal",
       "state": {
         "prompt": "jump|unavailable",
-        "pinch": "false"
+        "pinch": "false",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {},
@@ -3955,7 +4020,8 @@
       "board": "IOSTerminal",
       "state": {
         "interrupted": "resume|shellOnly",
-        "pinch": "false"
+        "pinch": "false",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {},
@@ -3964,7 +4030,8 @@
     {
       "board": "IOSTerminal",
       "state": {
-        "pinch": "true"
+        "pinch": "true",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -3982,6 +4049,26 @@
           "ticket": "SIGO-620"
         }
       ]
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "observe|control",
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "observe",
+        "scroll": "scrolled"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSChanges",
@@ -4539,27 +4626,49 @@
       "board": "IOSBotsList",
       "state": {
         "platform": "ios",
-        "bots": "empty|populated|localOffline|quotaExhausted"
+        "bots": "empty|populated|localOffline|quotaExhausted",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "IOSBotsList",
       "state": {
         "platform": "android",
-        "bots": "empty|populated"
+        "bots": "empty|populated",
+        "scroll": "top"
       },
       "platform": "android",
       "target": {
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "ios",
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "android",
+        "scroll": "scrolled"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSBotChat",
@@ -4568,21 +4677,23 @@
         "sheet": "none|half|full",
         "voice": "idle",
         "model": "ready",
-        "turn": "normal"
+        "turn": "normal",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "page": "chat",
         "sheet": "none",
-        "voice": "recording|transcribed"
+        "voice": "recording|transcribed",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -4601,14 +4712,15 @@
     {
       "board": "IOSBotChat",
       "state": {
-        "page": "card"
+        "page": "card",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/bots/bot-decision-screen.tsx#BotDecisionScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",
@@ -4616,7 +4728,8 @@
         "page": "chat",
         "sheet": "none",
         "voice": "idle",
-        "model": "noModel|notFound|signIn|limitReached|keyRejected"
+        "model": "noModel|notFound|signIn|limitReached|keyRejected",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -4631,7 +4744,8 @@
         "page": "chat",
         "sheet": "settings",
         "voice": "idle",
-        "model": "ready|noModel|signIn|keyRejected"
+        "model": "ready|noModel|signIn|keyRejected",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -4646,7 +4760,18 @@
         "page": "chat",
         "sheet": "none",
         "voice": "idle",
-        "turn": "modelError|interrupted"
+        "turn": "modelError|interrupted",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "page": "chat|card",
+        "scroll": "scrolled"
       },
       "platform": "ios",
       "target": {},
@@ -6421,7 +6546,9 @@
       "state": {
         "handoff": "true|false",
         "pins": "none",
-        "workspaceItems": "true"
+        "workspaceItems": "true",
+        "scroll": "top",
+        "computerFilter": "closed"
       },
       "platform": "ios",
       "target": {
@@ -6429,6 +6556,24 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented"
+    },
+    {
+      "board": "IOSInbox",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSInbox",
+      "state": {
+        "computerFilter": "menu|single"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "ScratchTerminal",

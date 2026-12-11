@@ -18,17 +18,9 @@ a{color:var(--accent)}a:hover{opacity:.8}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 412px; height: 915px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <div style="height: 40px"></div>
-  <header style="height: 64px; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 16px">
-    <h1 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: 400">Inbox</h1>
-    <button type="button" aria-label="Search" style="width: 48px; height: 48px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); display: grid; place-items: center">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
-    </button>
-    <button type="button" aria-label="Account and settings" style="width: 48px; height: 48px; border: 0; border-radius: 999px; background: transparent; display: grid; place-items: center">
-      <span style="width: 32px; height: 32px; border-radius: 999px; background: var(--accent-dim); color: var(--fg-on-accent-dim); display: grid; place-items: center; font-size: 14px; font-weight: 500">A</span>
-    </button>
-  </header>
-
+  <!-- Decision 0125: content scrolls under the pinned Material 3 top app bar; the Computer filter chips are the first row of the content -->
+  <div style="{{scrollContent}}">
+  <div style="height: 104px"></div>
   <div role="group" aria-label="Filter" style="display: flex; gap: 8px; padding: 4px 16px 8px">
     <button type="button" aria-pressed="true" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 8px; border: 0; border-radius: 8px; background: var(--accent-dim); color: var(--fg-on-accent-dim); font: inherit; font-size: 14px; font-weight: 500">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>All computers
@@ -97,6 +89,18 @@ a{color:var(--accent)}a:hover{opacity:.8}
       </section>
     </sc-for>
   </div>
+  </div>
+
+  <!-- Material 3 small top app bar (decision 0125): pinned; flat at rest, elevated (surface container) once content scrolls under it -->
+  <header aria-label="Inbox top app bar" style="{{barStyle}}">
+    <h1 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: 400">Inbox</h1>
+    <button type="button" aria-label="Search" style="width: 48px; height: 48px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); display: grid; place-items: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
+    </button>
+    <button type="button" aria-label="Settings" style="width: 48px; height: 48px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); display: grid; place-items: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+    </button>
+  </header>
 
   <button type="button" style="position: absolute; right: 16px; bottom: 96px; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 20px 0 16px; border: 0; border-radius: 16px; background: var(--accent-dim); color: var(--fg-on-accent-dim); font: inherit; font-size: 15px; font-weight: 500; box-shadow: var(--elevation-overlay)">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
@@ -128,7 +132,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
   </nav>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"$preview":{"width":412,"height":915}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":412,"height":915}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -211,7 +215,11 @@ class Component extends DCLogic {
       tab('Spaces', 'M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5', false),
       tab('Computers', 'M4 5h16v10H4zM2 19h20', false)
     ];
+    // Material 3 top app bar (decision 0125): top = flat bar at rest; scrolled = elevated bar with content under it
+    const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
     return { themeClass: theme === 'light' ? 'sa-light' : 'sa-dark', groups, tabs,
+      scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-120px);' : ''),
+      barStyle: 'position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: 64px; padding: 40px 4px 0 16px; display: flex; align-items: center; gap: 4px; background: ' + (scrolled ? 'var(--surface-card)' : 'var(--surface-canvas)') + ';',
       showMenu: pins === 'menu', menuItems, menuLabel: 'Actions for Publish Relay Worker' };
   }
 }

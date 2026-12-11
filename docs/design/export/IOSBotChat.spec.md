@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:5b00a94a72a97cef`
+- Source hash: `sha256:e99962273353698f`
 - Page title: iOS · Bot conversation
 - Group: iOS
 - Preview size: 390 × 844
@@ -21,56 +21,62 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `voice` | enum | idle / recording / transcribed | "idle" |
 | `model` | enum | ready / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
 | `turn` | enum | normal / modelError / interrupted | "normal" |
+| `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal | ios | implemented | 0 |
-| page=chat, sheet=none, voice=recording / transcribed | ios | partial | 0 |
-| page=card | ios | implemented | 0 |
-| page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected | ios | implemented | 0 |
-| page=chat, sheet=settings, voice=idle, model=ready / noModel / signIn / keyRejected | ios | implemented | 0 |
-| page=chat, sheet=none, voice=idle, turn=modelError / interrupted | ios | not-started | 0 |
+| page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal, scroll=top | ios | partial | 0 |
+| page=chat, sheet=none, voice=recording / transcribed, scroll=top | ios | partial | 0 |
+| page=card, scroll=top | ios | partial | 0 |
+| page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected, scroll=top | ios | implemented | 0 |
+| page=chat, sheet=settings, voice=idle, model=ready / noModel / signIn / keyRejected, scroll=top | ios | implemented | 0 |
+| page=chat, sheet=none, voice=idle, turn=modelError / interrupted, scroll=top | ios | not-started | 0 |
+| page=chat / card, scroll=scrolled | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| page=chat, sheet=none, voice=idle, model=ready, turn=normal | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal.dark.png` |
-| page=chat, sheet=none, voice=idle, model=ready, turn=normal | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal.light.png` |
-| page=chat, sheet=half, voice=idle, model=ready, turn=normal | dark | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal.dark.png` |
-| page=chat, sheet=half, voice=idle, model=ready, turn=normal | light | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal.light.png` |
-| page=chat, sheet=full, voice=idle, model=ready, turn=normal | dark | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal.dark.png` |
-| page=chat, sheet=full, voice=idle, model=ready, turn=normal | light | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal.light.png` |
-| page=chat, sheet=none, voice=recording | dark | `IOSBotChat/page-chat__sheet-none__voice-recording.dark.png` |
-| page=chat, sheet=none, voice=recording | light | `IOSBotChat/page-chat__sheet-none__voice-recording.light.png` |
-| page=chat, sheet=none, voice=transcribed | dark | `IOSBotChat/page-chat__sheet-none__voice-transcribed.dark.png` |
-| page=chat, sheet=none, voice=transcribed | light | `IOSBotChat/page-chat__sheet-none__voice-transcribed.light.png` |
-| page=card | dark | `IOSBotChat/page-card.dark.png` |
-| page=card | light | `IOSBotChat/page-card.light.png` |
-| page=chat, sheet=none, voice=idle, model=noModel | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-noModel.dark.png` |
-| page=chat, sheet=none, voice=idle, model=noModel | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-noModel.light.png` |
-| page=chat, sheet=none, voice=idle, model=notFound | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-notFound.dark.png` |
-| page=chat, sheet=none, voice=idle, model=notFound | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-notFound.light.png` |
-| page=chat, sheet=none, voice=idle, model=signIn | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-signIn.dark.png` |
-| page=chat, sheet=none, voice=idle, model=signIn | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-signIn.light.png` |
-| page=chat, sheet=none, voice=idle, model=limitReached | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-limitReached.dark.png` |
-| page=chat, sheet=none, voice=idle, model=limitReached | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-limitReached.light.png` |
-| page=chat, sheet=none, voice=idle, model=keyRejected | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-keyRejected.dark.png` |
-| page=chat, sheet=none, voice=idle, model=keyRejected | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-keyRejected.light.png` |
-| page=chat, sheet=settings, voice=idle, model=ready | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-ready.dark.png` |
-| page=chat, sheet=settings, voice=idle, model=ready | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-ready.light.png` |
-| page=chat, sheet=settings, voice=idle, model=noModel | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-noModel.dark.png` |
-| page=chat, sheet=settings, voice=idle, model=noModel | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-noModel.light.png` |
-| page=chat, sheet=settings, voice=idle, model=signIn | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-signIn.dark.png` |
-| page=chat, sheet=settings, voice=idle, model=signIn | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-signIn.light.png` |
-| page=chat, sheet=settings, voice=idle, model=keyRejected | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyRejected.dark.png` |
-| page=chat, sheet=settings, voice=idle, model=keyRejected | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyRejected.light.png` |
-| page=chat, sheet=none, voice=idle, turn=modelError | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-modelError.dark.png` |
-| page=chat, sheet=none, voice=idle, turn=modelError | light | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-modelError.light.png` |
-| page=chat, sheet=none, voice=idle, turn=interrupted | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-interrupted.dark.png` |
-| page=chat, sheet=none, voice=idle, turn=interrupted | light | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-interrupted.light.png` |
+| page=chat, sheet=none, voice=idle, model=ready, turn=normal, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=idle, model=ready, turn=normal, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal__scroll-top.light.png` |
+| page=chat, sheet=half, voice=idle, model=ready, turn=normal, scroll=top | dark | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal__scroll-top.dark.png` |
+| page=chat, sheet=half, voice=idle, model=ready, turn=normal, scroll=top | light | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal__scroll-top.light.png` |
+| page=chat, sheet=full, voice=idle, model=ready, turn=normal, scroll=top | dark | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal__scroll-top.dark.png` |
+| page=chat, sheet=full, voice=idle, model=ready, turn=normal, scroll=top | light | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal__scroll-top.light.png` |
+| page=chat, sheet=none, voice=recording, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-recording__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=recording, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-recording__scroll-top.light.png` |
+| page=chat, sheet=none, voice=transcribed, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-transcribed__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=transcribed, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-transcribed__scroll-top.light.png` |
+| page=card, scroll=top | dark | `IOSBotChat/page-card__scroll-top.dark.png` |
+| page=card, scroll=top | light | `IOSBotChat/page-card__scroll-top.light.png` |
+| page=chat, sheet=none, voice=idle, model=noModel, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-noModel__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=idle, model=noModel, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-noModel__scroll-top.light.png` |
+| page=chat, sheet=none, voice=idle, model=notFound, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-notFound__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=idle, model=notFound, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-notFound__scroll-top.light.png` |
+| page=chat, sheet=none, voice=idle, model=signIn, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-signIn__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=idle, model=signIn, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-signIn__scroll-top.light.png` |
+| page=chat, sheet=none, voice=idle, model=limitReached, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-limitReached__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=idle, model=limitReached, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-limitReached__scroll-top.light.png` |
+| page=chat, sheet=none, voice=idle, model=keyRejected, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-keyRejected__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=idle, model=keyRejected, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-keyRejected__scroll-top.light.png` |
+| page=chat, sheet=settings, voice=idle, model=ready, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-ready__scroll-top.dark.png` |
+| page=chat, sheet=settings, voice=idle, model=ready, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-ready__scroll-top.light.png` |
+| page=chat, sheet=settings, voice=idle, model=noModel, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-noModel__scroll-top.dark.png` |
+| page=chat, sheet=settings, voice=idle, model=noModel, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-noModel__scroll-top.light.png` |
+| page=chat, sheet=settings, voice=idle, model=signIn, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-signIn__scroll-top.dark.png` |
+| page=chat, sheet=settings, voice=idle, model=signIn, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-signIn__scroll-top.light.png` |
+| page=chat, sheet=settings, voice=idle, model=keyRejected, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyRejected__scroll-top.dark.png` |
+| page=chat, sheet=settings, voice=idle, model=keyRejected, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyRejected__scroll-top.light.png` |
+| page=chat, sheet=none, voice=idle, turn=modelError, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-modelError__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=idle, turn=modelError, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-modelError__scroll-top.light.png` |
+| page=chat, sheet=none, voice=idle, turn=interrupted, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-interrupted__scroll-top.dark.png` |
+| page=chat, sheet=none, voice=idle, turn=interrupted, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-interrupted__scroll-top.light.png` |
+| page=chat, scroll=scrolled | dark | `IOSBotChat/page-chat__scroll-scrolled.dark.png` |
+| page=chat, scroll=scrolled | light | `IOSBotChat/page-chat__scroll-scrolled.light.png` |
+| page=card, scroll=scrolled | dark | `IOSBotChat/page-card__scroll-scrolled.dark.png` |
+| page=card, scroll=scrolled | light | `IOSBotChat/page-card__scroll-scrolled.light.png` |
 
 ## Shared components
 
@@ -88,9 +94,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - if `{{isChat}}`
-  - header
+  - header aria-label=“Bot navigation bar”
     - a aria-label=“Back to Bots” → IOSBotsList
       - svg
+      - “Bots”
     - button aria-expanded=“{{sheetOpen}}” type=“button”
       - svg
       - “Iris”
@@ -138,6 +145,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - button aria-label=“Hold to talk” type=“button”
     - svg
   - if `{{isRecording}}` “Release to transcribe; not sent automatically · swipe up to cancel”
+  - if `{{scrolled}}`
   - if `{{sheetOpen}}`
     - section role=“dialog” aria-label=“Iris home”
       - svg
@@ -184,20 +192,24 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “Done 12”
             - svg
 - if `{{isCard}}`
-  - header
-    - a aria-label=“Close”
+  - header aria-label=“Bot decision navigation bar”
+    - a aria-label=“Back to Inbox” → IOSInbox
       - svg
+      - “Inbox”
     - “Iris · awaiting review”
     - “1 more needs you”
     - a aria-label=“Open terminal” → IOSTerminal
       - svg
   - component **BotDecisionCard**
+  - if `{{scrolled}}`
 
 ## Copy
 
 ### Template
 
+- “Bot navigation bar”
 - “Back to Bots”
+- “Bots”
 - “Iris”
 - “How is the Safari payment button fix going?”
 - “Fixed. The delivery card is in the task, waiting on your review.”
@@ -228,7 +240,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Tasks”
 - “Profile”
 - “Done 12”
-- “Close”
+- “Bot decision navigation bar”
+- “Back to Inbox”
+- “Inbox”
 - “Iris · awaiting review”
 - “1 more needs you”
 - “Open terminal”

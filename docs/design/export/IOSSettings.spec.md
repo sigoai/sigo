@@ -3,7 +3,7 @@
 # iOS · Settings (IOSSettings)
 
 - Source: [IOSSettings.dc.html](../IOSSettings.dc.html)
-- Source hash: `sha256:ddbe4447a6107a95`
+- Source hash: `sha256:f9fe93faebd1a617`
 - Page title: Sigo iOS Settings
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,20 +16,25 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | partial | 1 |
-| — | android | partial | 1 |
+| scroll=top | ios | partial | 1 |
+| scroll=top | android | partial | 1 |
+| scroll=scrolled | ios | not-started | 0 |
+| scroll=scrolled | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export/IOSSettings/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | dark | `IOSSettings/default.dark.png` |
-| default | light | `IOSSettings/default.light.png` |
+| scroll=top | dark | `IOSSettings/scroll-top.dark.png` |
+| scroll=top | light | `IOSSettings/scroll-top.light.png` |
+| scroll=scrolled | dark | `IOSSettings/scroll-scrolled.dark.png` |
+| scroll=scrolled | light | `IOSSettings/scroll-scrolled.light.png` |
 
 ## Shared components
 
@@ -37,7 +42,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-switch-off`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-glass`
+`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-key-active`, `--fill-scrim`, `--fill-switch-off`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--surface-grouped`
 
 Variables defined in the board itself (should move into design-tokens): `--accent`, `--accent-dim`, `--danger`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-switch-off`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-glass`
 
@@ -45,36 +50,41 @@ Variables defined in the board itself (should move into design-tokens): `--accen
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- button type=“button” “Done”
-- h1 “Settings”
-- each `{{groups}}` as `g`
-  - section
-    - “{{g.label}}”
-    - each `{{g.rows}}` as `r`
-      - if `{{r.isLink}}`
-        - a
-          - if `{{r.isDot}}`
-          - if `{{r.isIcon}}`
-            - svg
+- section role=“dialog” aria-label=“Settings” aria-modal=“true”
+  - h1 “Settings”
+  - each `{{groups}}` as `g`
+    - section
+      - “{{g.label}}”
+      - each `{{g.rows}}` as `r`
+        - if `{{r.isLink}}`
+          - a
+            - if `{{r.isDot}}`
+            - if `{{r.isIcon}}`
+              - svg
+            - “{{r.label}}”
+            - if `{{r.hasSub}}` “{{r.sub}}”
+            - “{{r.value}}”
+            - if `{{r.isNav}}`
+              - svg
+        - if `{{r.isSwitch}}`
+          - svg
           - “{{r.label}}”
-          - if `{{r.hasSub}}` “{{r.sub}}”
-          - “{{r.value}}”
-          - if `{{r.isNav}}`
-            - svg
-      - if `{{r.isSwitch}}`
-        - svg
-        - “{{r.label}}”
-        - “{{r.sub}}”
-        - button role=“switch” aria-label=“{{r.label}}” aria-checked=“{{r.on}}” type=“button”
-    - if `{{g.hasFoot}}`
-      - p “{{g.foot}}”
+          - “{{r.sub}}”
+          - button role=“switch” aria-label=“{{r.label}}” aria-checked=“{{r.on}}” type=“button”
+      - if `{{g.hasFoot}}`
+        - p “{{g.foot}}”
+  - if `{{scrolled}}`
+  - header aria-label=“Settings navigation bar”
+    - if `{{scrolled}}` “Settings”
+    - button aria-label=“Done” type=“button” “Done”
 
 ## Copy
 
 ### Template
 
-- “Done”
 - “Settings”
+- “Settings navigation bar”
+- “Done”
 
 ### Script (default data and state-switched copy)
 

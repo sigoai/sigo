@@ -7,6 +7,8 @@ date: 2026-12-11
 
 # 0118 Mobile navigation: Root Tabs with native Push detail stack, clean cold start to Inbox, and per-terminal in-memory drafts
 
+> Partly superseded by [0125](./0125-mobile-native-pinned-navigation-bars.md) (2026-12-11): the hidden-header clause in §2 gives way to pinned native navigation bars; the rest of this decision stands.
+
 > 2026-12-11: replaces the legacy "Home overlays Terminal" phone shell (`Back to terminal` header bar and persisted `sigo.last-terminal-link` cold-start restore) with a standard native Root Tabs -> Push detail stack, clean cold starts, and per-terminal in-memory drafts (`SIGO-612`).
 
 ## Background
@@ -31,7 +33,7 @@ The original mobile shell kept a single `TerminalScreen` mounted underneath `Hom
 
 ### 2. Native Push/Pop transitions, iOS left-edge swipe-back, and iPad split continuity
 
-- Narrow layouts render the root Home screen and pushed detail screens inside `react-native-screens` (`ScreenStack` + `ScreenStackItem`) with `headerConfig={{ hidden: true }}` so Sigo's custom headers render inside standard native Push/Pop transitions.
+- ~~Narrow layouts render the root Home screen and pushed detail screens inside `react-native-screens` (`ScreenStack` + `ScreenStackItem`) with `headerConfig={{ hidden: true }}` so Sigo's custom headers render inside standard native Push/Pop transitions.~~ Superseded by [0125](./0125-mobile-native-pinned-navigation-bars.md) (2026-12-11): stack items keep `ScreenStack` + `ScreenStackItem` but show the pinned native header instead of a hidden one.
 - Detail stack items enable iOS interactive left-edge swipe-back (`gestureEnabled={true}`) while explicitly setting `fullScreenSwipeEnabled={false}`. On iOS 26+, `react-native-screens` defaults `fullScreenSwipeEnabled` to `true` when unset, which would steal horizontal panning inside wide-screen terminals; keeping swipe-back scoped to the left screen edge lets `UIScreenEdgePanGestureRecognizer` handle edge pops while horizontal `ScrollView` panning in the terminal viewport handles content drags cleanly.
 - Native `onDismissed` syncs back into the navigation stack idempotently by monotonic per-push entry key (`dismissMobileDetail`): half-swipe cancels leave the detail screen mounted and its live stream uninterrupted; completed swipes commit Pop and unmount the screen; JS back buttons, Android hardware back, and late native dismiss events from a previously popped push of the same terminal or Bot never double-pop or dismiss a newly pushed screen.
 - Android hardware back follows `pairing > pop detail stack > system exit on root tabs`, while keeping later-mounted overlays (Settings, Space detail, screen-text reader modal) ahead in LIFO priority.
@@ -56,7 +58,7 @@ The original mobile shell kept a single `TerminalScreen` mounted underneath `Hom
 
 ## Superseded old decisions
 
-None. Complements [0011](./0011-handoff-continue-watching.md), [0015](./0015-mobile-terminal-input-bar.md), [0016](./0016-draft-kept-after-other-input.md), [0018](./0018-platform-visual-style.md), [0053](./0053-mobile-bots.md), and [0110](./0110-ios-boundary-states-closure.md).
+None. Partly superseded itself by [0125](./0125-mobile-native-pinned-navigation-bars.md) (§2 hidden header). Complements [0011](./0011-handoff-continue-watching.md), [0015](./0015-mobile-terminal-input-bar.md), [0016](./0016-draft-kept-after-other-input.md), [0018](./0018-platform-visual-style.md), [0053](./0053-mobile-bots.md), and [0110](./0110-ios-boundary-states-closure.md).
 
 ## Corresponding check rules
 

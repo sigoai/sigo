@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:da28622fa91725ad`
+- Source hash: `sha256:3e5bc13298288cc0`
 - Page title: iOS · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,30 +18,37 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `bots` | enum | empty / populated / localOffline / quotaExhausted | "populated" |
+| `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, bots=empty / populated / localOffline / quotaExhausted | ios | implemented | 0 |
-| platform=android, bots=empty / populated | android | implemented | 0 |
+| platform=ios, bots=empty / populated / localOffline / quotaExhausted, scroll=top | ios | partial | 0 |
+| platform=android, bots=empty / populated, scroll=top | android | partial | 0 |
+| platform=ios, scroll=scrolled | ios | not-started | 0 |
+| platform=android, scroll=scrolled | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export/IOSBotsList/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=ios, bots=empty | dark | `IOSBotsList/platform-ios__bots-empty.dark.png` |
-| platform=ios, bots=empty | light | `IOSBotsList/platform-ios__bots-empty.light.png` |
-| platform=ios, bots=populated | dark | `IOSBotsList/platform-ios__bots-populated.dark.png` |
-| platform=ios, bots=populated | light | `IOSBotsList/platform-ios__bots-populated.light.png` |
-| platform=ios, bots=localOffline | dark | `IOSBotsList/platform-ios__bots-localOffline.dark.png` |
-| platform=ios, bots=localOffline | light | `IOSBotsList/platform-ios__bots-localOffline.light.png` |
-| platform=ios, bots=quotaExhausted | dark | `IOSBotsList/platform-ios__bots-quotaExhausted.dark.png` |
-| platform=ios, bots=quotaExhausted | light | `IOSBotsList/platform-ios__bots-quotaExhausted.light.png` |
-| platform=android, bots=empty | dark | `IOSBotsList/platform-android__bots-empty.dark.png` |
-| platform=android, bots=empty | light | `IOSBotsList/platform-android__bots-empty.light.png` |
-| platform=android, bots=populated | dark | `IOSBotsList/platform-android__bots-populated.dark.png` |
-| platform=android, bots=populated | light | `IOSBotsList/platform-android__bots-populated.light.png` |
+| platform=ios, bots=empty, scroll=top | dark | `IOSBotsList/platform-ios__bots-empty__scroll-top.dark.png` |
+| platform=ios, bots=empty, scroll=top | light | `IOSBotsList/platform-ios__bots-empty__scroll-top.light.png` |
+| platform=ios, bots=populated, scroll=top | dark | `IOSBotsList/platform-ios__bots-populated__scroll-top.dark.png` |
+| platform=ios, bots=populated, scroll=top | light | `IOSBotsList/platform-ios__bots-populated__scroll-top.light.png` |
+| platform=ios, bots=localOffline, scroll=top | dark | `IOSBotsList/platform-ios__bots-localOffline__scroll-top.dark.png` |
+| platform=ios, bots=localOffline, scroll=top | light | `IOSBotsList/platform-ios__bots-localOffline__scroll-top.light.png` |
+| platform=ios, bots=quotaExhausted, scroll=top | dark | `IOSBotsList/platform-ios__bots-quotaExhausted__scroll-top.dark.png` |
+| platform=ios, bots=quotaExhausted, scroll=top | light | `IOSBotsList/platform-ios__bots-quotaExhausted__scroll-top.light.png` |
+| platform=android, bots=empty, scroll=top | dark | `IOSBotsList/platform-android__bots-empty__scroll-top.dark.png` |
+| platform=android, bots=empty, scroll=top | light | `IOSBotsList/platform-android__bots-empty__scroll-top.light.png` |
+| platform=android, bots=populated, scroll=top | dark | `IOSBotsList/platform-android__bots-populated__scroll-top.dark.png` |
+| platform=android, bots=populated, scroll=top | light | `IOSBotsList/platform-android__bots-populated__scroll-top.light.png` |
+| platform=ios, scroll=scrolled | dark | `IOSBotsList/platform-ios__scroll-scrolled.dark.png` |
+| platform=ios, scroll=scrolled | light | `IOSBotsList/platform-ios__scroll-scrolled.light.png` |
+| platform=android, scroll=scrolled | dark | `IOSBotsList/platform-android__scroll-scrolled.dark.png` |
+| platform=android, scroll=scrolled | light | `IOSBotsList/platform-android__scroll-scrolled.light.png` |
 
 ## Shared components
 
@@ -55,9 +62,8 @@ Does not reference shared components.
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- button aria-label=“New Bot” type=“button”
-  - svg
-- h1 “Bots”
+- if `{{isIos}}`
+  - h1 “Bots”
 - if `{{isEmpty}}`
   - “No Bots yet”
   - a “New Bot”
@@ -72,6 +78,11 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{b.last}}”
           - if `{{b.hasCount}}`
             - span aria-label=“{{b.countLabel}}” “{{b.count}}”
+- if `{{edgeOn}}`
+- header aria-label=“Bots navigation bar”
+  - if `{{barTitle}}` “Bots”
+  - button aria-label=“New Bot” type=“button”
+    - svg
 - nav aria-label=“Main navigation”
   - each `{{tabs}}` as `t`
     - a aria-current=“{{t.current}}”
@@ -92,10 +103,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “New Bot”
 - “Bots”
 - “No Bots yet”
+- “New Bot”
 - “Bot list”
+- “Bots navigation bar”
 - “Main navigation”
 - “Go to terminal”
 

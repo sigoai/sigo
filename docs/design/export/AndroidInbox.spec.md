@@ -3,7 +3,7 @@
 # Android · Inbox (AndroidInbox)
 
 - Source: [AndroidInbox.dc.html](../AndroidInbox.dc.html)
-- Source hash: `sha256:bab156424223fcaa`
+- Source hash: `sha256:3b5ecfb33ac2ee59`
 - Page title: Sigo Android Inbox
 - Group: iPad / Android
 - Preview size: 412 × 915
@@ -17,24 +17,28 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `pins` | enum | none / pinned / menu | "none" |
+| `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| pins=none | android | partial | 0 |
-| pins=pinned / menu | android | not-started | 0 |
+| pins=none, scroll=top | android | partial | 0 |
+| pins=pinned / menu, scroll=top | android | not-started | 0 |
+| scroll=scrolled | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render AndroidInbox` into `docs/design/export/AndroidInbox/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| pins=none | dark | `AndroidInbox/pins-none.dark.png` |
-| pins=none | light | `AndroidInbox/pins-none.light.png` |
-| pins=pinned | dark | `AndroidInbox/pins-pinned.dark.png` |
-| pins=pinned | light | `AndroidInbox/pins-pinned.light.png` |
-| pins=menu | dark | `AndroidInbox/pins-menu.dark.png` |
-| pins=menu | light | `AndroidInbox/pins-menu.light.png` |
+| pins=none, scroll=top | dark | `AndroidInbox/pins-none__scroll-top.dark.png` |
+| pins=none, scroll=top | light | `AndroidInbox/pins-none__scroll-top.light.png` |
+| pins=pinned, scroll=top | dark | `AndroidInbox/pins-pinned__scroll-top.dark.png` |
+| pins=pinned, scroll=top | light | `AndroidInbox/pins-pinned__scroll-top.light.png` |
+| pins=menu, scroll=top | dark | `AndroidInbox/pins-menu__scroll-top.dark.png` |
+| pins=menu, scroll=top | light | `AndroidInbox/pins-menu__scroll-top.light.png` |
+| scroll=scrolled | dark | `AndroidInbox/scroll-scrolled.dark.png` |
+| scroll=scrolled | light | `AndroidInbox/scroll-scrolled.light.png` |
 
 ## Shared components
 
@@ -48,11 +52,6 @@ Does not reference shared components.
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- header
-  - h1 “Inbox”
-  - button aria-label=“Search” type=“button”
-    - svg
-  - button aria-label=“Account and settings” type=“button” “A”
 - div role=“group” aria-label=“Filter”
   - button aria-pressed=“true” type=“button”
     - svg
@@ -94,6 +93,12 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{a.pinned}}`
             - “{{a.machine}} ·”
             - “{{a.text}}”
+- header aria-label=“Inbox top app bar”
+  - h1 “Inbox”
+  - button aria-label=“Search” type=“button”
+    - svg
+  - button aria-label=“Settings” type=“button”
+    - svg
 - button type=“button”
   - svg
   - “New terminal”
@@ -115,10 +120,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Inbox”
-- “Search”
-- “Account and settings”
-- “A”
 - “Filter”
 - “All computers”
 - “MacBook Pro”
@@ -130,6 +131,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pinned”
 - “?”
 - “{{a.machine}} ·”
+- “Inbox top app bar”
+- “Inbox”
+- “Search”
+- “Settings”
 - “New terminal”
 - “Main navigation”
 - “2 need you”
