@@ -58,11 +58,11 @@ Without a daemon, account and Workspace commands call the HTTP API using the sam
 
 Use lazy command loading with `@stricli/core`, `@clack/prompts` for prompts, `node:util` `styleText` for styles, `string-width` for table alignment, and `@orpc/client` with Zod v4 for protocol calls. Verify signed updates with WebCrypto Ed25519. Keep Node 26, Vitest, and tsdown for development. Share the storage contract between the existing Node SQLite driver and the Bun SQLite driver.
 
-The initial release approach is `bun build --compile --bytecode` for macOS and Linux on arm64 and x64, pending the runtime verification below. Distribute through Desktop's command installer, a Homebrew tap, and a standalone install script. The executable runs without a system Node installation. Distribution excludes npm. Code-sign and notarize the macOS executable using the existing Apple signing credentials. All end-to-end CLI tests run against the compiled binary with isolated state, core, Service, and Relay as needed.
+Build releases with `bun build --compile --bytecode --format=esm` for macOS and Linux on arm64 and x64. Distribute through Desktop's command installer, a Homebrew tap, and a standalone install script. The executable runs without a system Node installation. Distribution excludes npm. Code-sign and notarize the macOS executable using the existing Apple signing credentials. All end-to-end CLI tests run against the compiled binary with isolated state, core, Service, and Relay as needed.
 
 ## Runtime verification (SIGO-682)
 
-SIGO-682 establishes whether to ship Bun or fall back to Node SEA. It verifies driver parity, oRPC over Unix WebSocket, system credential read/write through `Bun.secrets`, compiled CLI behavior against isolated core, and cold-start and executable-size measurements on macOS and Linux.
+Use Bun 1.4.5 for P1. The [runtime spike](../research/sigo-bun-runtime.md) passed SQLite driver parity, Unix-socket oRPC, credential-store operations, and compiled CLI tests with an isolated core on macOS arm64 and Linux arm64. Package the platform-specific native watcher and the Local workbench assets explicitly. The fixed-runner startup budget, x64 testing, release signing, and platform service checks still apply.
 
 ## Platform verification (SIGO-710)
 
