@@ -18,7 +18,7 @@ const ROW_ACTION =
   "cursor-pointer hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 /**
- * The files a finished turn changed, after its last message (decision 0113): `2 files changed +18 −4`, opening to one
+ * The files a finished turn changed, after its last message (decision 0117): `2 files changed +18 −4`, opening to one
  * row per file; a file row shows its changes in the file peek.
  */
 export function ChatChangesRow({

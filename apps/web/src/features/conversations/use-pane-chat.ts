@@ -52,7 +52,7 @@ export interface PaneChat {
   readonly loadOlder: () => void;
   /**
    * The plan whose task board the user folded, kept with the pane so it lasts while the pane shows the terminal; a new
-   * plan opens again (decision 0113).
+   * plan opens again (decision 0117).
    */
   readonly tasksFolded: string | undefined;
   readonly setTasksFolded: (plan: string | undefined) => void;

@@ -49,7 +49,7 @@ body{margin:0}
         </sc-for>
       </ul>
     </div>
-    <!-- The finished plan leaves one row where its last update was; it opens to the task list (decision 0113) -->
+    <!-- The finished plan leaves one row where its last update was; it opens to the task list (decision 0117) -->
     <sc-if value="{{planDone}}" hint-placeholder-val="{{ false }}">
     <button type="button" aria-expanded="false" style="{{toolRow}}">
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
@@ -58,7 +58,7 @@ body{margin:0}
     </button>
     </sc-if>
     <p style="margin: 0">Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.</p>
-    <!-- Files the turn edited, summed from its edit calls; a file row opens it in the Changes view (decisions 0038, 0113) -->
+    <!-- Files the turn edited, summed from its edit calls; a file row opens it in the Changes view (decisions 0038, 0117) -->
     <sc-if value="{{planDone}}" hint-placeholder-val="{{ false }}">
     <button type="button" aria-expanded="false" style="{{toolRow}}">
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
@@ -67,7 +67,7 @@ body{margin:0}
       <span style="flex: none; display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+18</span><span style="color: var(--fg-diff-removed)">−4</span></span>
     </button>
     </sc-if>
-    <!-- Sent while the agent works: shown at once, dimmed, until the agent's transcript records it (decision 0113) -->
+    <!-- Sent while the agent works: shown at once, dimmed, until the agent's transcript records it (decision 0117) -->
     <sc-if value="{{planOpen}}" hint-placeholder-val="{{ false }}">
     <div style="align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular); opacity: 0.55"><span style="display: block; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Queued</span>Also add a CHANGELOG entry when you're done.</div>
     </sc-if>
@@ -117,7 +117,7 @@ body{margin:0}
 
   <!-- The strip, request card and composer share the reading column (decision 0096) -->
   <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; display: flex; flex-direction: column">
-  <!-- Task board (decision 0113): the turn's latest plan (TodoWrite / update_plan), pinned above the working line; flat, not floating. Its header folds it to one row, and it folds by itself while a question is open -->
+  <!-- Task board (decision 0117): the turn's latest plan (TodoWrite / update_plan), pinned above the working line; flat, not floating. Its header folds it to one row, and it folds by itself while a question is open -->
   <sc-if value="{{planOpen}}" hint-placeholder-val="{{ false }}">
     <section aria-label="Tasks" style="{{s.board}}">
       <button type="button" aria-expanded="true" style="{{s.boardHead}}">
@@ -142,7 +142,7 @@ body{margin:0}
       </button>
     </section>
   </sc-if>
-  <!-- Working line (decisions 0093, 0116, 0113): one unframed line while the agent or its subagents work. The small Sigo mark (0042) traces its S (boards draw the still frame) and the text names the current step; the elapsed time ticks; running subagents fold under their count, and a row jumps to its group in the stream -->
+  <!-- Working line (decisions 0093, 0116, 0117): one unframed line while the agent or its subagents work. The small Sigo mark (0042) traces its S (boards draw the still frame) and the text names the current step; the elapsed time ticks; running subagents fold under their count, and a row jumps to its group in the stream -->
   <sc-if value="{{hasActivity}}" hint-placeholder-val="{{ false }}">
     <section aria-label="Running" style="margin: 0 12px 2px; font-size: 12px; line-height: 16px">
       <button type="button" aria-expanded="{{activityOpenAttr}}" style="{{s.actRow}}">
@@ -164,7 +164,7 @@ body{margin:0}
     </section>
   </sc-if>
 
-  <!-- Message input (decisions 0055, 0097): a two-row floating box, text on top, toolbar below with + on the left and Send on the right; no caption under it. An open question sits inside it, above the text field (decision 0113) -->
+  <!-- Message input (decisions 0055, 0097): a two-row floating box, text on top, toolbar below with + on the left and Send on the right; no caption under it. An open question sits inside it, above the text field (decision 0117) -->
   <sc-if value="{{hasComposer}}" hint-placeholder-val="{{ true }}">
   <div style="margin: 10px 12px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
     <sc-if value="{{showRequest}}" hint-placeholder-val="{{ true }}">
@@ -200,7 +200,7 @@ class Component extends DCLogic {
     // unavailable: unsupported agent version or repeated parse failures; error: the transcript could not be read (ADR-0012, decision 0091)
     const status = this.props.status ?? 'open';
     const activity = this.props.activity ?? 'none';
-    // Task board (decision 0113): none / open (working, 1 of 4 done, a queued message) / folded (a question is open, 3 of 4 done) / done (the turn ended)
+    // Task board (decision 0117): none / open (working, 1 of 4 done, a queued message) / folded (a question is open, 3 of 4 done) / done (the turn ended)
     const plan = this.props.plan ?? 'none';
     const planTasks = [
       { text: 'Merge SIGO-19 to SIGO-22 into the integration branch' },
@@ -219,7 +219,7 @@ class Component extends DCLogic {
     });
     // Small-size Sigo mark (decision 0042) as packages/brand smallMarkDots() draws it: [x, y, r, t]; t orders the S dots along the stroke, -1 is the ring
     const DOTS = [[8.1,5.245,1.05,0.266],[10.7,5.245,1.05,0.212],[13.3,5.245,1.05,0.121],[15.9,5.245,1.05,0.067],[6.8,7.497,1.05,0.321],[9.4,7.497,1.05,0.309],[14.6,7.497,1.05,0.024],[17.2,7.497,1.05,0.012],[8.1,9.748,1.05,0.376],[9.4,12,1.05,1],[12,12,1.05,0.5],[14.6,12,1.05,0.562],[15.9,14.252,1.05,0.624],[6.8,16.503,1.05,0.988],[9.4,16.503,1.05,0.976],[14.6,16.503,1.05,0.691],[17.2,16.503,1.05,0.679],[8.1,18.755,1.05,0.933],[10.7,18.755,1.05,0.879],[13.3,18.755,1.05,0.788],[15.9,18.755,1.05,0.734],[22.5,12,0.75,-1],[21.986,15.245,0.75,-1],[20.495,18.172,0.75,-1],[18.172,20.495,0.75,-1],[15.245,21.986,0.75,-1],[12,22.5,0.75,-1],[8.755,21.986,0.75,-1],[5.828,20.495,0.75,-1],[3.505,18.172,0.75,-1],[2.014,15.245,0.75,-1],[1.5,12,0.75,-1],[2.014,8.755,0.75,-1],[3.505,5.828,0.75,-1],[5.828,3.505,0.75,-1],[8.755,2.014,0.75,-1],[12,1.5,0.75,-1],[15.245,2.014,0.75,-1],[18.172,3.505,0.75,-1],[20.495,5.828,0.75,-1],[21.986,8.755,0.75,-1]];
-    // Still frame of the trace (decision 0113): the bright stretch ends just past the middle of the stroke, the dots behind it fade, the ring stays dim
+    // Still frame of the trace (decision 0117): the bright stretch ends just past the middle of the stroke, the dots behind it fade, the ring stays dim
     const head = 0.63;
     const mark = { hi: '', mid: '', lo: '' };
     for (const [x, y, r, t] of DOTS) {
@@ -244,15 +244,15 @@ class Component extends DCLogic {
         { type: 'Explore', task: 'Find every record kind Claude Code writes to transcripts', meta: '2m 14s · 18.4k tokens · 9 tools', label: 'Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools' },
         { type: 'Review', task: 'Check ChatThread against its board', meta: '48s · 6.1k tokens · 4 tools', label: 'Review, running 48 seconds, 6.1k tokens, 4 tools' }
       ],
-      // The board draws the working line without a question; a question sits inside the composer (decision 0113)
+      // The board draws the working line without a question; a question sits inside the composer (decision 0117)
       showRequest: status === 'open' && activity === 'none' && plan !== 'done',
-      // Core refuses messages while the agent waits on a request, so the placeholder says how to go on (decision 0113)
+      // Core refuses messages while the agent waits on a request, so the placeholder says how to go on (decision 0117)
       placeholder: status === 'open' && activity === 'none' && plan !== 'done' ? ((this.props.requestMode ?? 'options') === 'terminal' ? 'Answer in the terminal to continue' : 'Pick an option to continue') : 'Message Claude Code',
       planOpen: status === 'open' && plan === 'open', planFolded: status === 'open' && plan === 'folded', planDone: status === 'open' && plan === 'done',
       planCount: doneCount + '/' + planTasks.length, tasks, mark,
       // Asking: the agent waits, so the folded row shows the task's ring and its plain text, not the spinner and activeForm
       curTask: planTasks[Math.min(doneCount, 3)].text,
-      // One call in flight names the step; parallel subagents fall back to the task in progress, and without a plan to "Working" (decision 0113)
+      // One call in flight names the step; parallel subagents fall back to the task in progress, and without a plan to "Working" (decision 0117)
       step: plan === 'none' ? 'Working' : planTasks[1].active,
       loadingOlder: this.props.loadingOlder ?? false,
       jumpToLatest: this.props.jumpToLatest ?? false,

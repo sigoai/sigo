@@ -1,6 +1,3 @@
-import { realpath } from "node:fs/promises";
-import { basename, dirname, posix, relative, sep } from "node:path";
-
 import type { CoreSessions, ReadOnlyGitRunner } from "@sigo/environment/server";
 import {
   FILES_CHANNEL_CONTENT_TYPE,
@@ -20,14 +17,12 @@ import {
   createMachineWorktreeSource,
   createRemoteFilesPoller,
   type ActiveAgentTerminal,
-  type FilePanePathAuthorization,
   type FilesAgentWriteTracker,
   type FilesChangesTracker,
   type FilesChannelSession,
   type FilesChannelTransport,
   type FilesPathIndex,
   type FilesReader,
-  type FilesRootOpenFileTarget,
   type FilesWatcher,
   type FileTargetLocation,
   type ManagedFilesRoot,
@@ -35,13 +30,12 @@ import {
   type TerminalLocation,
   type WorktreeSource,
 } from "@sigo/files/server";
-import { nodeFiles } from "@sigo/layout/contract";
-import { readLayout } from "@sigo/layout/server";
 import type { StreamTunnelRoute } from "@sigo/relay/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { AgentProjection } from "@sigo/terminals/server";
 import { z } from "zod";
 
+import { authorizeFilePaneTarget, resolveSpaceLocation } from "./root-target.ts";
 import {
   authorizeObserveUpgrade,
   lostChannelReason,
@@ -133,86 +127,6 @@ async function resolveTerminalLocation(
   if (listedCwd) {
     return { cwd: listedCwd, isRemoteMachine, ...machineMeta };
   }
-  return undefined;
-}
-
-async function canonicalLocalPath(filePath: string): Promise<string | undefined> {
-  try {
-    return await realpath(filePath);
-  } catch {
-    try {
-      const parent = await realpath(dirname(filePath));
-      const name = basename(filePath);
-      return name ? `${parent}${sep}${name}` : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-}
-
-function isInsideRootPath(rootPath: string, filePath: string, remote: boolean): boolean {
-  if (remote) {
-    const normRoot = rootPath.replace(/\\/g, "/").replace(/\/+$/, "");
-    const normFile = filePath.replace(/\\/g, "/");
-    const rel = posix.relative(normRoot, normFile);
-    return Boolean(rel && rel !== "." && !rel.startsWith(".."));
-  }
-  const rel = relative(rootPath, filePath);
-  return Boolean(rel && rel !== "." && !rel.startsWith("..") && !rel.includes("\0"));
-}
-
-async function authorizeFilePaneTarget(
-  coreSessions: CoreSessions,
-  environmentId: string,
-  localSource: WorktreeSource,
-  resolveMachineSource: (machineId: string) => WorktreeSource,
-  target: FilesRootOpenFileTarget,
-  signal: AbortSignal,
-): Promise<FilePanePathAuthorization | undefined> {
-  if (target.environmentId !== environmentId) return undefined;
-  const core = await coreSessions.find(target.coreId, signal);
-  if (!core || signal.aborted) return undefined;
-  const isRemote = Boolean(core.machine);
-  const canonicalTarget = isRemote ? target.path : await canonicalLocalPath(target.path);
-
-  // 1. Check active `LayoutDocument` (`herdr-app`) `{ file: { path } }` blocks on this core.
-  const layout = await readLayout(core.documents(signal)).catch(() => undefined);
-  if (layout?.value) {
-    for (const space of layout.value.spaces) {
-      for (const tab of space.tabs) {
-        for (const pinnedPath of nodeFiles(tab.root)) {
-          if (pinnedPath === target.path) return "layout";
-          if (!isRemote && canonicalTarget) {
-            const canonicalPinned = await canonicalLocalPath(pinnedPath);
-            if (canonicalPinned && canonicalPinned === canonicalTarget) return "layout";
-          }
-        }
-      }
-    }
-  }
-
-  // 2. Check whether the path lies inside any live terminal's Files root on this core.
-  const directory = directoryShapeSchema.safeParse(core.directory);
-  const terminals = directory.data?.terminals ?? [];
-  const seenCwds = new Set<string>();
-  const source = core.machine ? resolveMachineSource(core.machine.id) : localSource;
-  const targetToCheck = canonicalTarget ?? target.path;
-  for (const terminal of terminals) {
-    if (signal.aborted) return undefined;
-    if (terminal.state === "finished") continue;
-    const cwd = terminal.foreground?.cwd ?? terminal.cwd;
-    if (!cwd || seenCwds.has(cwd)) continue;
-    seenCwds.add(cwd);
-    try {
-      const resolved = await source.resolveRoot(cwd, signal);
-      if (isInsideRootPath(resolved.rootPath, targetToCheck, isRemote)) {
-        return "terminal_root";
-      }
-    } catch {
-      // Ignore terminals whose cwd cannot be resolved into a Files root.
-    }
-  }
-
   return undefined;
 }
 
@@ -348,10 +262,21 @@ export class FilesChannels {
         authorizeFilePaneTarget(
           options.coreSessions,
           options.environmentId,
-          localSource,
-          resolveMachineSource,
           target,
           signal,
+          async (core, cwd, opSignal) => {
+            const source = core.machine ? resolveMachineSource(core.machine.id) : localSource;
+            const resolved = await source.resolveRoot(cwd, opSignal);
+            return resolved.rootPath;
+          },
+        ),
+      resolveSpace: (target, signal) =>
+        resolveSpaceLocation(
+          options.coreSessions,
+          options.environmentId,
+          target,
+          signal,
+          (coreId) => options.agents?.cwds(coreId),
         ),
     });
     this.#watcher = createLocalFilesWatcher({ ...(gitRunner && { gitRunner }) });

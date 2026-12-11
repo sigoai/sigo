@@ -74,6 +74,12 @@ export function terminalPaletteRows({
 }): PaletteTerminal[] {
   const rows: PaletteTerminal[] = [];
   const seen = new Set<string>();
+  const scratchKeys = new Set<string>();
+  for (const { coreId, terminals } of cores) {
+    for (const terminal of terminals) {
+      if (terminal.scratch) scratchKeys.add(terminalSpaceKey(coreId, terminal.address));
+    }
+  }
   // When the same machine is discovered via multiple entries, include the machine name in the subtitle so same-named Spaces remain distinguishable (SIGO-195 review A1).
   const machines = new Map(
     cores.flatMap((core) => (core.machine ? [[core.coreId, core.machine.name] as const] : [])),
@@ -88,6 +94,7 @@ export function terminalPaletteRows({
   for (const entry of reported) {
     const { reference } = entry;
     const key = terminalSpaceKey(reference.coreId, reference.address);
+    if (scratchKeys.has(key)) continue;
     seen.add(key);
     const space = spaceNames.get(key);
     const machine = machineOf(reference.coreId);
@@ -114,7 +121,7 @@ export function terminalPaletteRows({
   for (const { coreId, terminals } of cores) {
     for (const terminal of terminals) {
       const key = terminalSpaceKey(coreId, terminal.address);
-      if (terminal.state !== "live" || seen.has(key)) continue;
+      if (terminal.state !== "live" || terminal.scratch || seen.has(key)) continue;
       seen.add(key);
       const title = terminal.name || terminal.title || terminal.address;
       const space = spaceNames.get(key);

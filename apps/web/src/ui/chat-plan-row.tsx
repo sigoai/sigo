@@ -7,7 +7,7 @@ import { CHAT_TOOL_ROW_CLASS } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
 
 /**
- * The agent's plan as a turn left it (decision 0113): one line like a tool group, "Completed 2 of 4 tasks", that opens
+ * The agent's plan as a turn left it (decision 0117): one line like a tool group, "Completed 2 of 4 tasks", that opens
  * to the tasks. While the turn runs the line also names the task in progress.
  */
 export function ChatPlanRow({ entry }: { entry: Extract<ChatEntry, { kind: "plan" }> }) {

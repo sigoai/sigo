@@ -201,7 +201,7 @@ describe("ChatThread", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
     expect(onTerminal).toHaveBeenCalledOnce();
 
-    // The field stays, but nothing goes out until the question is answered (decision 0113).
+    // The field stays, but nothing goes out until the question is answered (decision 0117).
     expect(input).toHaveAttribute("placeholder", "Answer in the terminal to continue");
     fireEvent.change(input, { target: { value: "go on" } });
     fireEvent.keyDown(input, { key: "Enter" });

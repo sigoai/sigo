@@ -83,7 +83,7 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
     turn = { chat: [], edits: new Map() };
     tools = undefined;
   };
-  /** Counts a finished edit call toward the turn's changes (decision 0113); a failed or running one changed nothing. */
+  /** Counts a finished edit call toward the turn's changes (decision 0117); a failed or running one changed nothing. */
   const noteEdit = (call: ConversationEntry) => {
     if (call.kind !== "tool_call" || call.tool !== "edit") return;
     const result = results.get(call.toolUseId);
@@ -180,7 +180,7 @@ export function toChatEntries(all: readonly ConversationEntry[], live = false): 
   return chat;
 }
 
-/** The files a finished turn changed, as one row after its last message (decision 0113). */
+/** The files a finished turn changed, as one row after its last message (decision 0117). */
 function changesRow({ edits, editId }: Turn): ChatEntry[] {
   if (editId === undefined || edits.size === 0) return [];
   const files = [...edits.values()];
@@ -200,7 +200,7 @@ function changesRow({ edits, editId }: Turn): ChatEntry[] {
  * A finished turn keeps its answer, the messages after its last step, and folds the steps before it (decision 0102).
  * A compaction during the turn is one of its steps; a turn whose only step is a compaction folds nothing. The plan
  * row sits between the folded steps and the answer, or after everything while the turn runs; the files it changed
- * follow its last message once it has finished (decision 0113).
+ * follow its last message once it has finished (decision 0117).
  */
 function foldTurn(turn: Turn, finished: boolean, plan: ChatEntry | undefined): ChatEntry[] {
   const { chat, start, end } = turn;

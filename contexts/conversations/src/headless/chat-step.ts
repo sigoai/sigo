@@ -26,7 +26,7 @@ function describe(call: ToolCall): string {
 }
 
 /**
- * The working line's text (decision 0113): the one tool call in flight in the current turn; when several run or none
+ * The working line's text (decision 0117): the one tool call in flight in the current turn; when several run or none
  * does, the task in progress; otherwise `Working`. A subagent's own calls do not count; its call names its task.
  */
 export function chatStep(all: readonly ConversationEntry[]): string {

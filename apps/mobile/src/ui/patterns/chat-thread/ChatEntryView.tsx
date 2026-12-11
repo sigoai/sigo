@@ -88,7 +88,7 @@ function Folded({ label, children }: { readonly label: string; readonly children
   );
 }
 
-/** One task of a plan row (decision 0113): a check when done, a spinner while in progress, a ring until then. */
+/** One task of a plan row (decision 0117): a check when done, a spinner while in progress, a ring until then. */
 function PlanTaskRow({ task }: { readonly task: PlanTask }) {
   const colors = useThemeColors();
   const status =

@@ -237,7 +237,7 @@ function ChatThreadStatesGallery() {
   );
 }
 
-// ChatThread board `plan` states (decision 0113), with the board's four tasks: `done` of them finished, the next one in
+// ChatThread board `plan` states (decision 0117), with the board's four tasks: `done` of them finished, the next one in
 // progress while the turn runs.
 const PLAN_TASKS = [
   "Merge SIGO-19 to SIGO-22 into the integration branch",
@@ -270,7 +270,7 @@ function galleryPlan(done: number, running: boolean): ChatEntry {
   };
 }
 
-/** Sent while the agent works, before its transcript records it (decision 0113). */
+/** Sent while the agent works, before its transcript records it (decision 0117). */
 const QUEUED: ChatEntry = {
   kind: "user",
   id: "queued",
@@ -278,7 +278,7 @@ const QUEUED: ChatEntry = {
   queued: true,
 };
 
-/** What the board's finished turn changed (decision 0113). */
+/** What the board's finished turn changed (decision 0117). */
 const CHANGES: ChatEntry = {
   kind: "changes",
   id: "changes",
@@ -337,7 +337,7 @@ const WORKING_AGENTS = [
   },
 ] as const;
 
-// ChatThread board `activity` (decisions 0093, 0113): the working line alone, then with its subagent rows open.
+// ChatThread board `activity` (decisions 0093, 0117): the working line alone, then with its subagent rows open.
 function ChatWorkingLineGallery() {
   return (["collapsed", "agents"] as const).map((activity) => (
     <GalleryState key={activity} title="Working line" code={`activity=${activity}`}>
@@ -415,7 +415,7 @@ function ChatBlocksGallery() {
   ));
 }
 
-/** The request as it shows: inside the composer, above its text field (decision 0113). */
+/** The request as it shows: inside the composer, above its text field (decision 0117). */
 function InComposer({ refused, children }: { refused?: string; children: React.ReactNode }) {
   return (
     <div className="w-140 bg-surface-card">

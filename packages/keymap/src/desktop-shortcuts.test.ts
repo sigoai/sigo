@@ -58,6 +58,7 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     "keyboard-settings": ["workbench", "", "", ""],
     "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
     "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
+    "toggle-scratch": ["workbench", "Ctrl+`", "Ctrl+`", "Ctrl+`"],
     "next-attention": ["workbench", "Meta+j", "", ""],
     copy: ["terminal", "Meta+c", "Ctrl+Shift+c", "Ctrl+Shift+c"],
     paste: ["terminal", "Meta+v", "Ctrl+Shift+v", "Ctrl+Shift+v"],
@@ -138,6 +139,18 @@ test("shortcut action, scope, sidebar, space, and numpad labels are all English"
   ]);
   expect(DESKTOP_MENU_ACTIONS).toContainEqual({ id: "new-tab", menu: "terminal" });
   expect(DESKTOP_MENU_ACTIONS).toContainEqual({ id: "new-terminal", menu: "terminal" });
+  expect(DESKTOP_MENU_ACTIONS).toContainEqual({ id: "toggle-scratch", menu: "view" });
+  expect(SHORTCUT_ACTIONS["toggle-scratch"]).toEqual([
+    "Toggle Scratch",
+    "Current workbench",
+    "Requires an open workbench",
+  ]);
+  expect(desktopShortcutBindings("toggle-scratch", "macos", true)).toEqual(["⌃`"]);
+  expect(desktopShortcutBindings("toggle-scratch", "windows", true)).toEqual(["Ctrl+`"]);
+  expect(desktopShortcutBindings("toggle-scratch", "linux", true)).toEqual(["Ctrl+`"]);
+  expect(desktopShortcutBindings("toggle-scratch", "macos", false)).toEqual([
+    keyboardLayoutUnconfirmed,
+  ]);
   expect(SHORTCUT_ACTIONS["close-pane"][0]).toBe("Close pane (keep running)");
   expect(SHORTCUT_ACTIONS["close-tab"][0]).toBe("Close tab (keep running)");
   expect(SHORTCUT_ACTIONS["end-terminal"][0]).toBe("End terminal");

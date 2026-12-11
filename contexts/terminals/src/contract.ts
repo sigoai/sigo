@@ -1,8 +1,10 @@
 import {
   directoryFreshnessSchema,
   localCoreStatusSchema,
+  projectedTerminalScratchSchema,
   type DirectoryFreshness,
   type LocalCoreStatus,
+  type ProjectedTerminalScratch,
 } from "@sigo/environment/contract";
 import { z } from "zod";
 
@@ -15,6 +17,10 @@ import { referencePart, terminalReferenceSchema, type TerminalReference } from "
 export type { DirectoryFreshness, LocalCoreStatus };
 export { CHAT_BRIDGE_LABEL, CODEX_CHAT_LABEL } from "@sigo/environment/contract";
 export { terminalProgramSchema, type TerminalProgram } from "./programs.ts";
+export {
+  projectedTerminalScratchSchema as terminalScratchSchema,
+  type ProjectedTerminalScratch as TerminalScratch,
+};
 export { shownTitle, tabLabel, type TabLabelTerminal } from "./tab-label.ts";
 
 export { sameTerminalReference } from "./reference.ts";
@@ -53,6 +59,89 @@ export const finishedTerminalScreenSchema: z.ZodObject<{ text: z.ZodString }> = 
   text: z.string(),
 });
 
+export const SCRATCH_SUMMON_PATH = "/api/scratch/summon";
+export const SCRATCH_REMOVE_PATH = "/api/scratch/remove";
+
+export const scratchReferenceRequestSchema: z.ZodObject<{
+  reference: typeof terminalReferenceSchema;
+}> = z.object({
+  reference: terminalReferenceSchema,
+});
+export type ScratchReferenceRequest = z.infer<typeof scratchReferenceRequestSchema>;
+
+export const scratchRemoveReceiptSchema: z.ZodObject<{
+  removed: z.ZodLiteral<true>;
+}> = z.object({
+  removed: z.literal(true),
+});
+export type ScratchRemoveReceipt = z.infer<typeof scratchRemoveReceiptSchema>;
+
+export const scratchSummonTargetSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{
+      kind: z.ZodLiteral<"terminal">;
+      reference: typeof terminalReferenceSchema;
+    }>,
+    z.ZodObject<{
+      kind: z.ZodLiteral<"file">;
+      environmentId: typeof referencePart;
+      coreId: typeof referencePart;
+      path: z.ZodString;
+    }>,
+    z.ZodObject<{
+      kind: z.ZodLiteral<"space">;
+      environmentId: typeof referencePart;
+      coreId: typeof referencePart;
+      spaceId: typeof referencePart;
+    }>,
+  ],
+  "kind"
+> = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("terminal"),
+    reference: terminalReferenceSchema,
+  }),
+  z.object({
+    kind: z.literal("file"),
+    environmentId: referencePart,
+    coreId: referencePart,
+    path: z.string().min(1).max(4096),
+  }),
+  z.object({
+    kind: z.literal("space"),
+    environmentId: referencePart,
+    coreId: referencePart,
+    spaceId: referencePart,
+  }),
+]);
+export type ScratchSummonTarget = z.infer<typeof scratchSummonTargetSchema>;
+
+export const scratchSummonRequestSchema: z.ZodUnion<
+  [
+    z.ZodObject<{
+      target: typeof scratchSummonTargetSchema;
+    }>,
+    z.ZodObject<{
+      reference: typeof terminalReferenceSchema;
+    }>,
+  ]
+> = z.union([
+  z.object({ target: scratchSummonTargetSchema }),
+  z.object({ reference: terminalReferenceSchema }),
+]);
+export type ScratchSummonRequest = z.infer<typeof scratchSummonRequestSchema>;
+
+export const scratchSummonReceiptSchema: z.ZodObject<{
+  reference: typeof terminalReferenceSchema;
+  root: z.ZodString;
+  name: z.ZodString;
+}> = z.object({
+  reference: terminalReferenceSchema,
+  root: z.string().min(1).max(4096),
+  name: z.string().min(1).max(256),
+});
+export type ScratchSummonReceipt = z.infer<typeof scratchSummonReceiptSchema>;
+
 export const terminalSchema: z.ZodObject<{
   address: z.ZodString;
   name: z.ZodDefault<z.ZodNullable<z.ZodString>>;
@@ -66,6 +155,7 @@ export const terminalSchema: z.ZodObject<{
   finishedAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
   program: z.ZodOptional<typeof terminalProgramSchema>;
   chatHook: z.ZodOptional<z.ZodLiteral<true>>;
+  scratch: z.ZodOptional<typeof projectedTerminalScratchSchema>;
 }> = z.object({
   address: referencePart,
   name: z.string().nullable().default(null),
@@ -86,6 +176,10 @@ export const terminalSchema: z.ZodObject<{
   program: terminalProgramSchema.optional(),
   /** Sigo launched this Codex with its Chat hook, so Chat can follow it; a Codex typed into a terminal cannot be. */
   chatHook: z.literal(true).optional(),
+  /**
+   * Readonly Scratch metadata derived from the `sigo.scratch` label (Decision 0113); omitted for regular terminals so raw labels stay server-side.
+   */
+  scratch: projectedTerminalScratchSchema.optional(),
 });
 
 /**

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { PLAN_MAX_TASKS, PLAN_TASK_MAX_CHARS, type ConversationEntry } from "../contract/entry.ts";
 
-// Claude Code's task list as plan entries (decision 0113). Its plan tools draw no tool rows. TodoWrite sends the whole
+// Claude Code's task list as plan entries (decision 0117). Its plan tools draw no tool rows. TodoWrite sends the whole
 // list as its input. The task tools change one task at a time, and each result record says what changed in its
 // `toolUseResult` (Claude Code 2.1.229): TaskCreate gives the new task's id and subject, TaskUpdate the status it moved
 // to. The text of the result must agree, so another tool's result never reads as a task change.

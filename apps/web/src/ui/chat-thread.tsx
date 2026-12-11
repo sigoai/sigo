@@ -35,7 +35,7 @@ type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
 type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal">;
 
-/** The working line (decisions 0093, 0113): what the agent is doing now, then elapsed time and tokens. */
+/** The working line (decisions 0093, 0117): what the agent is doing now, then elapsed time and tokens. */
 interface ChatActivity {
   /** Such as `Editing request-card.tsx` (headless `chatStep`); `Working` when absent. */
   step?: string | undefined;
@@ -54,10 +54,10 @@ interface ChatThreadProps {
   /** The request when the terminal is blocked, inside the composer (so not on a read-only thread); `options` pick its mode. */
   request?: ChatRequest | undefined;
   /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
-  /** While the agent works: the working line above the composer (decisions 0093, 0113). */
+  /** While the agent works: the working line above the composer (decisions 0093, 0117). */
   activity?: ChatActivity | undefined;
   /**
-   * The id of the plan whose task board is folded, so the fold lasts until that plan's turn ends (decision 0113). The
+   * The id of the plan whose task board is folded, so the fold lasts until that plan's turn ends (decision 0117). The
    * pane keeps it so it lasts across view switches; without `onTasksFolded` the thread keeps it itself.
    */
   tasksFolded?: string | undefined;
@@ -117,7 +117,7 @@ function ChatThread({
   const [sends, setSends] = useState(0);
   const [ownFolded, setOwnFolded] = useState<string>();
   const foldPlan = onTasksFolded ?? setOwnFolded;
-  // Messages sent while the agent works show at once, dimmed, until its transcript records them (decision 0113).
+  // Messages sent while the agent works show at once, dimmed, until its transcript records them (decision 0117).
   const [queue, setQueue] = useState<readonly Queued[]>([]);
   const waiting = (message: Queued) => usersAfter(entries, message.after) < message.place;
   const queued = queue.filter(waiting).map((message): ChatEntry => ({
@@ -126,7 +126,7 @@ function ChatThread({
     text: message.text,
     queued: true,
   }));
-  // The running turn's plan leaves the stream for the board above the composer (decision 0113).
+  // The running turn's plan leaves the stream for the board above the composer (decision 0117).
   const last = entries.at(-1);
   const plan = last?.kind === "plan" && last.running ? last : undefined;
   return (
@@ -163,7 +163,7 @@ function ChatThread({
       {status !== "unavailable" && status !== "error" && (
         // Shares the reading column with the messages (decision 0096).
         <div className="mx-auto flex w-full max-w-180 flex-col">
-          {/* The board rises in with the plan and leaves the same way when the turn ends (decision 0113). */}
+          {/* The board rises in with the plan and leaves the same way when the turn ends (decision 0117). */}
           <AnimatePresence initial={false}>
             {plan && status === "open" && (
               <m.div key="tasks" {...presence.rise}>
@@ -214,7 +214,7 @@ function ChatThread({
               }}
               onTerminal={onTerminal}
               {...composer}
-              // The request sits in the composer, and the field waits until it is answered (decision 0113).
+              // The request sits in the composer, and the field waits until it is answered (decision 0117).
               question={
                 request && (
                   <RequestCard
@@ -403,7 +403,7 @@ function ChatEntryView({
         </div>
       );
     case "user":
-      // Sent while the agent works and not in its transcript yet: dimmed, nothing to act on (decision 0113). The
+      // Sent while the agent works and not in its transcript yet: dimmed, nothing to act on (decision 0117). The
       // board's 55% opacity reads 3.7:1 (WCAG 1.4.3), so a fainter bubble and fg-muted text dim it instead.
       return entry.queued ? (
         <div className="max-w-[78%] self-end rounded-bubble bg-fill-faint px-3.5 py-2 text-fg-muted">

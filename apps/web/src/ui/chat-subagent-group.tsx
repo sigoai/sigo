@@ -28,7 +28,7 @@ function chatNoticeAnchor(id: string): string {
   return `chat-notice-${id}`;
 }
 
-/** Id of a subagent's group, so the working line can jump to it (decision 0113). */
+/** Id of a subagent's group, so the working line can jump to it (decision 0117). */
 function chatSubagentAnchor(id: string): string {
   return `chat-subagent-${id}`;
 }

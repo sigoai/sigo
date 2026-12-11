@@ -135,7 +135,7 @@ export interface CoreSession {
   readonly status?: LocalCoreStatus;
   readonly directory: unknown;
   /** Get fresh terminal facts on this target, bypassing the shared directory cache. */
-  readDirectory(signal: AbortSignal): Promise<unknown>;
+  readDirectory(signal: AbortSignal, options?: { finished?: boolean }): Promise<unknown>;
   documents(signal: AbortSignal): CoreDocuments;
   observe(
     address: string,
@@ -240,9 +240,15 @@ function readFreshDirectory(
   coreId: string,
   session: CoreRpcSession | undefined,
   signal: AbortSignal,
+  options?: { finished?: boolean },
 ) {
   return withCoreSession(path, coreId, session, signal, async (core) =>
-    freshDirectorySchema.parse(await readSessionDirectory(core, { signal })),
+    freshDirectorySchema.parse(
+      await readSessionDirectory(core, {
+        signal,
+        ...(options?.finished !== undefined && { finished: options.finished }),
+      }),
+    ),
   );
 }
 
@@ -870,8 +876,8 @@ function localSession(
     name: coreDisplayName(path),
     ...(status && { status }),
     directory,
-    async readDirectory(signal) {
-      const { terminals } = await readFreshDirectory(path, coreId, rpcSession, signal);
+    async readDirectory(signal, options) {
+      const { terminals } = await readFreshDirectory(path, coreId, rpcSession, signal, options);
       return terminals.filter(({ address }) => !address.includes("/"));
     },
     documents: (signal: AbortSignal) => ({
@@ -1032,9 +1038,9 @@ function machineSession(
       },
     },
     directory: { terminals },
-    async readDirectory(signal) {
+    async readDirectory(signal, options) {
       assertIdentity();
-      const fresh = await readFreshDirectory(path, localCoreId, rpcSession, signal);
+      const fresh = await readFreshDirectory(path, localCoreId, rpcSession, signal, options);
       if (
         !fresh.machines?.some(
           ({ name, id, state }) =>

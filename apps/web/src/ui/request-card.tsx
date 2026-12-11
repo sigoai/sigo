@@ -55,7 +55,7 @@ const KEYCAP =
   "grid size-5 flex-none place-items-center rounded-inner bg-fill-regular font-mono text-caption text-fg-muted";
 
 /**
- * Desktop request (RequestCard board `platform=desk`, decisions 0031, 0116, 0113): sits inside the Chat composer above
+ * Desktop request (RequestCard board `platform=desk`, decisions 0031, 0116, 0117): sits inside the Chat composer above
  * its text field, which draws the frame. Options are rows with their key in a keycap; the first holds keyboard focus
  * (`›`), arrows move it and 1-9 pick. Never infers or highlights a recommended option.
  */
@@ -140,7 +140,7 @@ function RequestCard({
 }
 
 /**
- * The options as rows (decision 0113). The focused one is marked with fill-hover and `›`; it starts on the first, and
+ * The options as rows (decision 0117). The focused one is marked with fill-hover and `›`; it starts on the first, and
  * takes the keyboard when the request arrives while the keyboard is already in this thread, so a pane in the
  * background never takes focus. Arrows move it, 1-9 pick the nth option, Enter picks the focused one.
  */

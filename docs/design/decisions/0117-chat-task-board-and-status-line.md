@@ -1,11 +1,11 @@
 ---
-id: 0113
+id: 0117
 title: "Chat's bottom stack follows the turn: a pinned task board, a status line with the Sigo mark, the question inside the composer, queued messages, and one line each for the finished plan and the changes"
 group: Chat view (decided 2026-12-11)
 date: 2026-12-11
 ---
 
-# 0113 Chat's bottom stack follows the turn: a pinned task board, a status line with the Sigo mark, the question inside the composer, queued messages, and one line each for the finished plan and the changes
+# 0117 Chat's bottom stack follows the turn: a pinned task board, a status line with the Sigo mark, the question inside the composer, queued messages, and one line each for the finished plan and the changes
 
 > 2026-12-11, decided by the owner after trying three prototypes that borrow from the Claude app, Claude Code and Codex. The owner picked the "everything in the stream, task board at the bottom" variant, with the task board modelled on the Claude app's.
 

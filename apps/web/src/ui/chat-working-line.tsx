@@ -60,7 +60,7 @@ function stillOpacity(t: number): number {
   return behind < 0.15 ? 1 : behind < 0.4 ? 0.7 : 0.35;
 }
 
-/** The Sigo mark tracing its S while the agent works (decision 0113); the still frame under reduced motion. */
+/** The Sigo mark tracing its S while the agent works (decision 0117); the still frame under reduced motion. */
 function WorkingMark() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4 flex-none text-accent">
@@ -80,7 +80,7 @@ function WorkingMark() {
 }
 
 /**
- * The working line (decisions 0093, 0116, 0113): one unframed line while the agent works. The Sigo mark, what the agent
+ * The working line (decisions 0093, 0116, 0117): one unframed line while the agent works. The Sigo mark, what the agent
  * is doing now, then the elapsed time; running subagents fold under their count, and a row jumps to its group.
  */
 export function ChatWorkingLine({

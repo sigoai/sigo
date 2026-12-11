@@ -142,7 +142,9 @@ export function projectedShortcutPress(
         ? `Key${trigger.key.toUpperCase()}`
         : /^\d$/.test(trigger.key)
           ? `Digit${trigger.key}`
-          : trigger.key;
+          : trigger.key === "`"
+            ? "Backquote"
+            : trigger.key;
   return {
     key: physicalKey,
     code,

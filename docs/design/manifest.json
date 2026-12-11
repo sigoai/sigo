@@ -5849,6 +5849,64 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented"
+    },
+    {
+      "board": "ScratchTerminal",
+      "state": {
+        "scratch": "hidden|open|running-dot|zoomed|with-peek|offline|core-lost"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/scratch/scratch-sheet.tsx#ScratchSheet"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop",
+      "legacyDeviations": [
+        {
+          "what": "Zoom button tooltip shows the canonical keymap chord label (⇧⌘Enter on macOS, Ctrl+Shift+Enter elsewhere, reflecting user rebinding) instead of static ⌘⇧↵.",
+          "reason": "Matches pane-menu and @sigo/keymap shortcutChordLabel conventions and stays accurate when users rebind toggle-pane-zoom.",
+          "ticket": "SIGO-607"
+        },
+        {
+          "what": "Header icon buttons use the shared small ghost pill Button (26px, rounded-capsule) instead of 28px rounded-inner buttons.",
+          "reason": "Routes through apps/web/src/ui/button.tsx per Decision 0056 and matches TerminalPeek header buttons.",
+          "ticket": "SIGO-607"
+        },
+        {
+          "what": "The Scratch tab-strip entry button sits in the tab strip trailing slot immediately left of the persistent top-right FilesRailToggleButton anchor rather than flush against the right window edge.",
+          "reason": "Preserves the fixed top-right FilesRailToggleButton window anchor across Files rail collapse/expand (DeskShell rightAnchor).",
+          "ticket": "SIGO-608"
+        }
+      ]
+    },
+    {
+      "board": "ScratchTerminal",
+      "state": {
+        "scratch": "hidden|open|running-dot|zoomed|with-peek|offline|core-lost"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/scratch/scratch-sheet.tsx#ScratchSheet"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/scratch-terminal.spec.ts#drags the top handle to resize Scratch, persists height across reload, and keeps layout pane PTY untouched",
+      "legacyDeviations": [
+        {
+          "what": "Zoom button tooltip shows the canonical keymap chord label (⇧⌘Enter on macOS, Ctrl+Shift+Enter elsewhere, reflecting user rebinding) instead of static ⌘⇧↵.",
+          "reason": "Matches pane-menu and @sigo/keymap shortcutChordLabel conventions and stays accurate when users rebind toggle-pane-zoom.",
+          "ticket": "SIGO-607"
+        },
+        {
+          "what": "Header icon buttons use the shared small ghost pill Button (26px, rounded-capsule) instead of 28px rounded-inner buttons.",
+          "reason": "Routes through apps/web/src/ui/button.tsx per Decision 0056 and matches TerminalPeek header buttons.",
+          "ticket": "SIGO-607"
+        },
+        {
+          "what": "The Scratch tab-strip entry button sits in the tab strip trailing slot immediately left of the persistent top-right FilesRailToggleButton anchor rather than flush against the right window edge.",
+          "reason": "Preserves the fixed top-right FilesRailToggleButton window anchor across Files rail collapse/expand (DeskShell rightAnchor).",
+          "ticket": "SIGO-608"
+        }
+      ]
     }
   ]
 }

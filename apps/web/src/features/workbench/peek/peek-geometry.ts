@@ -6,12 +6,20 @@ export interface PaneGridBounds {
 }
 
 export type PeekPlacement =
-  | { readonly kind: "fill" }
+  | { readonly kind: "fill"; readonly outset?: number }
   | {
       readonly kind: "anchored";
       readonly preferredWidth: number;
       readonly minVisibleGridWidth: number;
       readonly minHeight: number;
+      readonly outset: number;
+    }
+  | {
+      readonly kind: "bottom";
+      readonly preferredHeight?: number;
+      readonly heightRatio?: number;
+      readonly minHeight: number;
+      readonly maxHeightRatio?: number;
       readonly outset: number;
     };
 
@@ -29,7 +37,35 @@ export function computePeekGeometry(
   const gridWidth = Math.max(0, bounds.right - bounds.left);
   const gridHeight = Math.max(0, bounds.bottom - bounds.top);
   if (placement.kind === "fill") {
-    return { left: bounds.left, top: bounds.top, width: gridWidth, height: gridHeight };
+    const outset = placement.outset ?? 0;
+    return {
+      left: gridWidth === 0 ? bounds.left : bounds.left - outset,
+      top: Math.max(0, bounds.top - outset),
+      width: gridWidth === 0 ? 0 : gridWidth + outset * 2,
+      height: gridHeight === 0 ? 0 : gridHeight + outset * 2,
+    };
+  }
+  if (placement.kind === "bottom") {
+    const {
+      preferredHeight,
+      heightRatio = 0.4,
+      minHeight,
+      maxHeightRatio = 0.85,
+      outset,
+    } = placement;
+    const rawHeight = preferredHeight ?? Math.round(gridHeight * heightRatio);
+    const maxHeight = Math.floor(gridHeight * maxHeightRatio);
+    const minClamped = Math.min(minHeight, gridHeight);
+    const innerHeight =
+      gridHeight === 0
+        ? 0
+        : Math.min(gridHeight, Math.max(minClamped, Math.min(maxHeight, rawHeight)));
+    return {
+      left: gridWidth === 0 ? bounds.left : bounds.left - outset,
+      top: Math.max(0, bounds.bottom - innerHeight),
+      width: gridWidth === 0 ? 0 : gridWidth + outset * 2,
+      height: innerHeight === 0 ? 0 : innerHeight + outset,
+    };
   }
 
   const { preferredWidth, minVisibleGridWidth, minHeight, outset } = placement;

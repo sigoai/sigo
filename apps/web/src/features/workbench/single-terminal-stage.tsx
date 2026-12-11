@@ -8,36 +8,42 @@ import { useCanvasStage } from "./use-canvas-stage.ts";
 
 const PEEK_SPACE = "terminal-peek";
 const PEEK_PANE = "terminal-peek";
-const PEEK_ROOT: LayoutNode = { id: PEEK_PANE, type: "block" };
 
 export function SingleTerminalStage({
   terminal,
+  spaceId = PEEK_SPACE,
+  paneId = PEEK_PANE,
   children,
 }: {
-  /** Switching the Peek terminal swaps the stage's tab key. */
+  /** Switching the overlay terminal swaps the stage's tab key. */
   terminal: string;
+  /** Space identifier used for canvas stage registration (defaults to Terminal Peek). */
+  spaceId?: string;
+  /** Pane identifier used for canvas stage registration (defaults to Terminal Peek). */
+  paneId?: string;
   children: ReactNode;
 }) {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const stage = useCanvasStage(element);
   const tree = useRef<HTMLDivElement>(null);
   const leaf = useRef<HTMLDivElement>(null);
-  const key = tabKey(PEEK_SPACE, terminal);
+  const key = tabKey(spaceId, terminal);
   useLayoutEffect(() => {
     const treeElement = tree.current;
     if (!stage || !treeElement) return;
+    const root: LayoutNode = { id: paneId, type: "block" };
     stage.setTab(key, {
-      root: PEEK_ROOT,
+      root,
       expanded: undefined,
       presented: true,
       element: treeElement,
     });
-    stage.registerLeaf(key, PEEK_PANE, leaf.current);
+    stage.registerLeaf(key, paneId, leaf.current);
     return () => {
-      stage.registerLeaf(key, PEEK_PANE, null);
+      stage.registerLeaf(key, paneId, null);
       stage.removeTab(key);
     };
-  }, [stage, key]);
+  }, [stage, key, paneId]);
   return (
     <div
       ref={setElement}
@@ -47,11 +53,11 @@ export function SingleTerminalStage({
       <div
         ref={tree}
         className="workspace-tree"
-        data-scene-space={PEEK_SPACE}
+        data-scene-space={spaceId}
         data-scene-tab={terminal}
         data-engine-layout=""
       >
-        <div ref={leaf} className="layout-leaf" data-layout-pane={PEEK_PANE}>
+        <div ref={leaf} className="layout-leaf" data-layout-pane={paneId}>
           {children}
         </div>
       </div>

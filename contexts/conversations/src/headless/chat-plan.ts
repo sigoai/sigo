@@ -18,7 +18,7 @@ export function applyPlan(plan: Map<string, ChatPlanTask>, { replace, tasks }: P
   }
 }
 
-/** The task in progress as it reads while the agent works on it (decision 0113). */
+/** The task in progress as it reads while the agent works on it (decision 0117). */
 export function currentTask(tasks: Iterable<ChatPlanTask>): string | undefined {
   for (const task of tasks) if (task.status === "in_progress") return task.active ?? task.text;
   return undefined;
@@ -26,7 +26,7 @@ export function currentTask(tasks: Iterable<ChatPlanTask>): string | undefined {
 
 const taskCount = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
 
-/** The plan as the turn left it (decision 0113), or nothing when it has no tasks. */
+/** The plan as the turn left it (decision 0117), or nothing when it has no tasks. */
 export function planRow(
   id: string,
   plan: ReadonlyMap<string, ChatPlanTask>,

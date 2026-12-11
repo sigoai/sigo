@@ -47,14 +47,14 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 - Not started (`notStarted`) shows a centred message, `No conversation yet`. The composer stays, because sending starts the conversation.
 - Unavailable (`unavailable`) and failed (`error`) show a centred message with the reason and `Open in terminal`; `error` adds `Try again`. No request card or composer.
 
-`activity` shows one unframed working line above the composer (decisions [0093](../../../../docs/design/decisions/0093-chat-running-strip.md), [0116](../../../../docs/design/decisions/0116-chat-quiet-by-default.md), [0113](../../../../docs/design/decisions/0113-chat-task-board-and-status-line.md)), 28px at 12px:
+`activity` shows one unframed working line above the composer (decisions [0093](../../../../docs/design/decisions/0093-chat-running-strip.md), [0116](../../../../docs/design/decisions/0116-chat-quiet-by-default.md), [0117](../../../../docs/design/decisions/0117-chat-task-board-and-status-line.md)), 28px at 12px:
 
 - The 16px small Sigo mark in `accent`: a bright stretch runs along the S once every 1.6s, the ring stays at 35%; the still frame shows under reduced motion and while the window rests.
 - The current step in `fg-muted` with a shimmer, cut short with an ellipsis: the one tool call in flight (a command's own description, else `Reading request-card.tsx`, `Editing …`, `Searching for "…"`, or a subagent's task); when several run or none does, the task in progress in its `activeForm`; otherwise `Working`.
 - Then elapsed time and tokens in `fg-subtle` with tabular figures, and `· 2 agents` with a chevron while subagents run.
 - Expanded (`agents`) lists one row per running subagent: type, task, then `elapsed · tokens · tools`. A row scrolls to the subagent's group in the stream. Folded (`collapsed`) keeps only the line.
 
-`plan` draws the turn's latest plan, from Claude Code `TodoWrite` and task tools, a Chat bridge's ACP `plan`, or Codex `update_plan` once its rollout records one (decision [0113](../../../../docs/design/decisions/0113-chat-task-board-and-status-line.md)):
+`plan` draws the turn's latest plan, from Claude Code `TodoWrite` and task tools, a Chat bridge's ACP `plan`, or Codex `update_plan` once its rollout records one (decision [0117](../../../../docs/design/decisions/0117-chat-task-board-and-status-line.md)):
 
 - Open (`open`): a flat task board above the working line (`surface-card`, 1px inset `line-hair`, `radius-card`, no elevation), rising in with `presence.rise`. A `Tasks` header with the count `1/4` and a fold chevron, then one 28px row per task: in progress (`accent` spinner, `fg` 500 text on a `fill-faint` row), done (bare `fg-subtle` check, `fg-subtle` text), pending (`line` ring, `fg-muted` text). A message sent while the agent works shows at once at the end of the stream, dimmed with a `Queued` caption, until the transcript records it.
 - Folded (`folded`): one 36px row with the current task's icon, `Tasks 3/4 · <task>` (the task in its `activeForm`). The fold lasts until that plan's turn ends. The board folds by itself while a question is open; the question then sits inside the composer, above its text field and a `line-hair` rule, with the first option holding keyboard focus.

@@ -8,6 +8,7 @@ import {
   inboxGroupOf,
   isAgentState,
   NO_INBOX_MARK,
+  SCRATCH_TERMINAL_LABEL,
   shownTitle,
   terminalSchema,
   type InboxEntry,
@@ -247,8 +248,11 @@ export function projectInbox(
         continue;
       }
       const reference = { environmentId, coreId, address: terminal.address };
-      // Bot-managed coding Runs surface only via their parent BotTask in Inbox (Decision 0049), never as raw terminal rows.
-      if (terminal.labels?.[BOT_OWNED_TERMINAL_LABEL]) {
+      // Bot-managed coding Runs (Decision 0049) and Scratch terminals (Decision 0113) never appear as Inbox rows or live fallback entries.
+      if (
+        terminal.labels?.[BOT_OWNED_TERMINAL_LABEL] ||
+        terminal.labels?.[SCRATCH_TERMINAL_LABEL]
+      ) {
         byAddress.set(terminal.address, {
           blocked: terminal.status?.state === "blocked",
           createdAt: terminal.created_ms,

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { PLAN_MAX_TASKS, PLAN_TASK_MAX_CHARS, type ConversationEntry } from "../contract/entry.ts";
 
-// An ACP `plan` session update as a plan entry (decision 0113). The protocol sends the whole plan each time, and the
+// An ACP `plan` session update as a plan entry (decision 0117). The protocol sends the whole plan each time, and the
 // client replaces what it had; entries have no ids, so a task's place in the list is its key.
 
 type PlanTask = Extract<ConversationEntry, { kind: "plan" }>["tasks"][number];

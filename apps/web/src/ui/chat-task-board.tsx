@@ -18,7 +18,7 @@ const ROW_STATE: Record<ChatPlanTask["status"], string> = {
   pending: "text-fg-muted",
 };
 
-/** A task's state icon (decision 0113): a bare check when done, an accent arc on a ring in progress, a ring until then. */
+/** A task's state icon (decision 0117): a bare check when done, an accent arc on a ring in progress, a ring until then. */
 function TaskIcon({ status }: { status: ChatPlanTask["status"] }) {
   return (
     <svg
@@ -98,7 +98,7 @@ export function ChatTaskList({
 }
 
 /**
- * The running turn's plan, pinned above the working line and the composer (ChatThread board `plan`, decision 0113).
+ * The running turn's plan, pinned above the working line and the composer (ChatThread board `plan`, decision 0117).
  * Flat on the pane: `surface-card` with a hairline, no elevation. Its header folds it to one line naming the task in
  * progress; `folded` comes from the pane, which keeps it across view switches. While a question is open it folds by
  * itself, and opening it then lasts until the question closes.

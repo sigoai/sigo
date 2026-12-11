@@ -1,14 +1,23 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useLayoutEffect, useRef } from "react";
 
+import { withPassiveFocus } from "../local-vt/local-vt-link.ts";
 import { focusTerminalPaneTarget } from "../terminal-pane-targets.ts";
 import { focusWhenReady, focusScene } from "../window-scene.ts";
 import { useWorkbenchStores, type WorkbenchStores } from "../workbench-stores.tsx";
 
-type FocusTarget = TerminalReference & { paneId?: string | undefined };
+type FocusTarget =
+  | (TerminalReference & { paneId?: string | undefined })
+  | { paneId: string; environmentId?: undefined; coreId?: undefined; address?: undefined };
 
 function restoreTerminalFocusSync(stores: WorkbenchStores, target: FocusTarget | undefined): void {
-  if (target && !target.paneId && focusTerminalPaneTarget(stores, target)) return;
+  if (
+    target &&
+    !target.paneId &&
+    target.address !== undefined &&
+    withPassiveFocus(() => focusTerminalPaneTarget(stores, target))
+  )
+    return;
   const preferredPaneId = target?.paneId;
   const root = stores.attachments.root;
   if (!root) return;
@@ -25,9 +34,9 @@ function restoreTerminalFocusSync(stores: WorkbenchStores, target: FocusTarget |
     ? targetPanel.querySelector(`[data-layout-pane="${CSS.escape(preferredPaneId)}"]`)
     : null;
   if (preferred?.getClientRects().length && !preferred.closest("[hidden], [inert]")) {
-    focusWhenReady(() => preferred, undefined);
+    focusWhenReady(() => preferred, undefined, { passive: true });
   } else {
-    focusScene(targetPanel);
+    focusScene(targetPanel, undefined, { passive: true });
   }
 }
 
@@ -49,7 +58,7 @@ export function usePeekFocusRestore(open: boolean, restoreFocusOnClose = true) {
   }, [open, restoreFocusOnClose, stores]);
 
   return {
-    rememberFocusTarget: (target: FocusTarget) => {
+    rememberFocusTarget: (target: FocusTarget | undefined) => {
       preferredFocusTargetRef.current = target;
     },
     setCloseFocus: (restoreFocus: boolean, target?: FocusTarget | null) => {

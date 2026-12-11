@@ -119,7 +119,7 @@ type ChatEntry =
   | { kind: "separator"; id: string; label: string; time?: string | undefined }
   /**
    * `time` (`HH:MM`) shows with Copy when the message is hovered or focused (decision 0102). `queued`: sent while the
-   * agent worked and not yet in its transcript, drawn dimmed with `Queued` (decision 0113).
+   * agent worked and not yet in its transcript, drawn dimmed with `Queued` (decision 0117).
    */
   | {
       kind: "user";
@@ -161,7 +161,7 @@ type ChatEntry =
   | { kind: "compaction"; id: string; text: string; time?: string | undefined }
   | { kind: "tools"; id: string; tools: readonly ChatTool[] }
   /**
-   * The agent's task plan as a turn left it (decision 0113): "Completed 2 of 4 tasks" before a finished turn's answer;
+   * The agent's task plan as a turn left it (decision 0117): "Completed 2 of 4 tasks" before a finished turn's answer;
    * "Tasks 1/4" at the end of the turn still `running`, with the task in progress as `current`. Desktop pins the running
    * turn's plan above the composer as the task board.
    */
@@ -173,7 +173,7 @@ type ChatEntry =
       running?: boolean | undefined;
       tasks: readonly ChatPlanTask[];
     }
-  /** The files a finished turn edited, after its last message (decision 0113): `2 files changed +18 −4`. */
+  /** The files a finished turn edited, after its last message (decision 0117): `2 files changed +18 −4`. */
   | {
       kind: "changes";
       id: string;

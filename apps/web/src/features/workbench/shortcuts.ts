@@ -383,15 +383,28 @@ function matchWebAction(event: KeyboardEvent) {
   );
 }
 
-/** Web workbench shortcuts outside editors, including Next needs you while Peek is loading. */
+/** Web workbench shortcuts outside editors, including Next needs you while Peek is loading and Scratch controls. */
 function matchWebWorkbenchAction(event: KeyboardEvent) {
   const target = event.target;
   const peekRoot = target instanceof Element && target.matches(".terminal-peek");
+  const inScratch = target instanceof Element && target.closest(".scratch-sheet") !== null;
+  const inPeek =
+    target instanceof Element &&
+    target.closest('.file-peek-sheet, [data-slot="file-peek"], .terminal-peek') !== null;
   if (
     !peekRoot &&
+    !inPeek &&
     target instanceof Element &&
     target.closest(
-      "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=dialog], [role=menu], [role=alertdialog]",
+      "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=dialog]:not(.scratch-sheet):not(.file-peek-sheet):not(.terminal-peek), [role=menu], [role=alertdialog]",
+    )
+  )
+    return undefined;
+  if (
+    inPeek &&
+    target instanceof Element &&
+    target.closest(
+      "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=menu], [role=alertdialog]",
     )
   )
     return undefined;
@@ -400,7 +413,11 @@ function matchWebWorkbenchAction(event: KeyboardEvent) {
     configuration.environment,
     "terminal",
     shortcutPress(event),
-    (id) => id === (peekRoot ? "next-attention" : "toggle-files") && shortcutAvailableNow(id),
+    (id) =>
+      (id === "toggle-scratch" ||
+        (inScratch && id === "toggle-pane-zoom") ||
+        (peekRoot ? id === "next-attention" : !inPeek && id === "toggle-files")) &&
+      shortcutAvailableNow(id),
   );
 }
 

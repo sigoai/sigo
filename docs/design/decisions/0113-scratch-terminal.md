@@ -1,0 +1,40 @@
+---
+id: 0113
+title: "Scratch terminal: one kept-alive shell per Files root, summoned over the pane grid with Ctrl+`"
+group: Workbench (decided 2026-12-10)
+date: 2026-12-10
+---
+
+# 0113 Scratch terminal: one kept-alive shell per Files root, summoned over the pane grid with Ctrl+`
+
+## Background
+
+Users often need a shell for a moment: run a command, check the repository, glance at a log. Today they split a pane (`Cmd+D` / `Cmd+Shift+D`). In Sigo that hurts twice. The split shrinks the neighbouring pane, so a running agent's PTY resizes and its TUI reflows, on every device watching it, once on open and again on close. And `Cmd+W` is `Close pane (keep running)`, so each throwaway shell stays alive in core and piles up in Cmd+K and terminal catalogs. Editors solve the first half with a terminal panel (VS Code and Zed toggle it with `` Ctrl+` ``), terminals with a drop-down window (Ghostty Quick Terminal, iTerm2 Hotkey Window), multiplexers with a popup (tmux `display-popup`), and tiling window managers with a scratchpad. None of them is bound to the repository of the focused work and shared across devices.
+
+## Decision
+
+- **Model**: each Files root (the Git top level of the focused terminal's working directory, or that directory outside a repository) has at most one **Scratch terminal**. It belongs to the environment, not to a device: every trusted device sees the same one. There is one per root and it has no tabs; long-running work moves into the layout with `Open as pane`.
+- **Context**: the Scratch follows the same focus rule as the Files rail. A File pane uses its file's root, an open Peek uses the pane beneath it, and an empty tab uses the Project repository. While the Scratch is open, focusing a pane in another root swaps the drawer to that root's Scratch. The header always reads `Scratch · <root name>`.
+- **Working directory**: a new Scratch starts at its Files root. Sigo never injects `cd` or any other keys afterwards. The shell stays wherever the user left it.
+- **Sheet**: the Scratch slides up from the bottom of the pane grid, full width, at 40% of the grid height by default. A drag handle resizes it and the height is remembered per device. It overlays the grid and never resizes any pane, so no other PTY changes size. With focus in the Scratch, `toggle-pane-zoom` (`Cmd+Shift+Enter`) expands it to the whole grid and back. Motion comes from the motion tokens and is skipped under reduced motion ([0020](./0020-motion-by-tokens.md)).
+- **Layers**, bottom to top: pane grid, Peek (File or Terminal), Scratch, then Cmd+K, menus, dialogs and toasts. Scratch and Peek coexist: opening one never closes the other.
+- **Shortcut**: `` Ctrl+` `` toggles the Scratch inside the workbench on every platform and is remappable in the keymap. `Cmd+J` stays `next-attention`. Inside the Scratch, `` Ctrl+` `` hides it and is not sent to the shell.
+- **Taking control on open**: summoning the Scratch is attention. It takes control at once and sizes the PTY to the sheet, with no Observing step. This is the one exception to Observing-on-open in [0083](./0083-terminal-peek.md).
+- **Hiding**: hiding returns focus to the pane that had it, and that pane takes control again, unless another device typed into it meanwhile. In that case it stays Observing with `<Device> just typed`. Clicking a pane above leaves the Scratch open and moves focus there. `Esc` belongs to the shell. Only `` Ctrl+` `` or the close button hides the Scratch.
+- **Lifecycle**: hiding keeps the shell running in core with its history. When the shell exits (`exit`), the sheet hides and the terminal is removed. The next summon creates a fresh one, without a `Finished · exit code` state.
+- **Open as pane**: `⌘↵` or the header button splits the focused pane and places the Scratch beside it, as with Peek. From then on it is an ordinary terminal and shows up everywhere terminals do. The next summon creates a fresh Scratch for that root.
+- **Entry**: a Scratch button sits at the right end of the tab strip, with a terminal icon and the shortcut hint. While hidden with a foreground process running, it carries a dot. When the computer is offline, it is disabled with `Computer offline`. A lost core inside the open sheet uses the existing core-lost state.
+- **Lists**: a Scratch never appears in Inbox, the Cmd+K terminal list, or tab names. Cmd+K offers one command, `Toggle Scratch`.
+- **Scope**: the first release covers Web, Desktop, and the Local workbench. Later releases add a mobile bottom sheet with the same model; an optional, default-off system-wide Desktop shortcut; and a finished-command success/failure mark, which needs shell integration.
+
+## Rationale
+
+The cost of a throwaway shell must be zero for everything else on screen: no layout change, no PTY resize, no leftover terminal. Binding the Scratch to the Files root makes its working directory right by construction, and reusing the Files rail focus rule means the rail and the Scratch can never disagree. A Scratch is summoned in order to type, so the Observing step that protects other people's terminals in Peek would only add a keystroke here. Keeping it out of lists is what stops it from becoming the clutter it replaces. `` Ctrl+` `` is the editor convention for toggling a terminal; `Cmd+J` in editors toggles the whole bottom panel, and in Sigo it already moves through attention.
+
+## Superseded old decisions
+
+None. [0083](./0083-terminal-peek.md) keeps Observing-on-open for every terminal except the Scratch.
+
+## Corresponding check rules
+
+Pending check: E2E asserts that summoning and hiding the Scratch leaves every pane's PTY size unchanged, that the Scratch is absent from Inbox and the Cmd+K terminal list, and that two devices summoning in the same Files root attach to the same terminal.

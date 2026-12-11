@@ -289,7 +289,7 @@ const planTaskSchema: z.ZodObject<{
 });
 
 /**
- * A change to the agent's task plan (decision 0113). With `replace`, `tasks` is the whole plan in order (a Chat
+ * A change to the agent's task plan (decision 0117). With `replace`, `tasks` is the whole plan in order (a Chat
  * bridge's ACP `plan` update); without it, each task updates the one with the same `key` or adds it at the end
  * (Claude Code's `TaskCreate` and `TaskUpdate`, one task at a time, with `text` only when it is known). Bounded, so it
  * has no free text to cut.

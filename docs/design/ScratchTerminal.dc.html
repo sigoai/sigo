@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo Workbench · Scratch terminal</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; font-family: var(--font-sans); font-size: 13px; line-height: 18px; color: var(--fg); -webkit-font-smoothing: antialiased">
+  <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" focus="claude" bots="{{bots}}" viewer="{{ '' }}" dim-main="{{dimMain}}" work-notice="{{workNotice}}" hint-size="100%,900px"></dc-import>
+  </div>
+
+  <!-- Scratch entry (decision 0113): right end of the tab strip, a terminal icon and the shortcut hint. Pressed while the Scratch is open; a dot while hidden with a foreground process. Offline: the same icon and hint, dimmed and disabled, with Computer offline as the tooltip and accessible name; no text label is added, so the tab strip never shifts. -->
+  <div style="{{entryWrap}}">
+    <button type="button" aria-label="{{entry.label}}" aria-pressed="{{entry.pressed}}" aria-disabled="{{entry.disabled}}" aria-description="{{entry.description}}" title="{{entry.title}}" style="{{entry.style}}">
+      <span aria-hidden="true" style="position: relative; width: 16px; height: 16px; flex: none; display: grid; place-items: center">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>
+        <span style="{{entry.dotStyle}}"></span>
+      </span>
+      <!-- Same key-hint chip as the Inbox ⌘J hint in the sidebar. -->
+      <kbd style="height: 18px; flex: none; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">⌃`</kbd>
+    </button>
+  </div>
+
+  <sc-if value="{{hasFilePeek}}" hint-placeholder-val="{{ false }}">
+    <!-- File peek (decision 0081) stays open under the Scratch: layers are pane grid, Peek, Scratch. Opening one never closes the other. -->
+    <section role="dialog" aria-modal="false" aria-label="orders.ts peek" style="{{filePeekStyle}}; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden">
+      <header style="height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; box-shadow: inset 0 -1px 0 var(--line-hair)">
+        <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600">orders.ts</h2>
+        <span style="font-size: 12px; color: var(--fg-subtle)">src/api/orders.ts</span>
+        <span style="flex: 1"></span>
+        <button type="button" title="Open as pane ⌘↵" style="flex: none; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500">Open as pane</button>
+        <button type="button" aria-label="Close peek" style="{{iconBtn}}">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+        </button>
+      </header>
+      <div role="region" aria-label="File content" style="flex: 1; min-height: 0; padding: 12px 0; font-family: var(--font-mono); font-size: 12px; line-height: 20px; background: var(--surface-card)">
+        <sc-for list="{{fileLines}}" as="f" hint-placeholder-count="12">
+          <div style="display: flex; white-space: pre"><span style="width: 48px; flex: none; padding-right: 14px; text-align: right; color: var(--fg-subtle)">{{f.n}}</span><span style="{{f.style}}">{{f.text}}</span></div>
+        </sc-for>
+      </div>
+    </section>
+  </sc-if>
+
+  <sc-if value="{{isOpen}}" hint-placeholder-val="{{ true }}">
+    <!-- Scratch sheet (decision 0113): slides up from the bottom of the pane grid, full width, 40% of the grid height by default. It overlays the grid and never resizes a pane, so no other PTY changes size. Summoning takes control at once: no Observing strip. Zoomed covers the whole grid. -->
+    <section role="dialog" aria-modal="false" aria-label="Scratch · {{root}}" style="{{sheetStyle}}">
+      <!-- Core lost: the sheet stays opaque over the grid; only its contents take the dimmed, desaturated, no-input treatment of DeskStateCoreLost. -->
+      <div style="{{contentStyle}}">
+      <sc-if value="{{hasHandle}}" hint-placeholder-val="{{ true }}">
+        <div role="separator" aria-orientation="horizontal" aria-label="Resize Scratch" title="Drag to resize" style="position: absolute; top: 0; left: 0; right: 0; height: 8px; display: grid; place-items: center">
+          <span aria-hidden="true" style="width: 36px; height: 4px; border-radius: var(--radius-capsule); background: var(--fill-strong)"></span>
+        </div>
+      </sc-if>
+      <header style="height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; box-shadow: inset 0 -1px 0 var(--line-hair)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>
+        <h2 style="margin: 0; flex: none; font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap">Scratch<span style="font-weight: 400; color: var(--fg-muted)"> · {{root}}</span></h2>
+        <span style="flex: 1"></span>
+        <button type="button" title="Open as pane ⌘↵" style="flex: none; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap">Open as pane<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘↵</kbd></button>
+        <button type="button" aria-label="{{zoomLabel}}" aria-pressed="{{zoomed}}" title="{{zoomLabel}} ⌘⇧↵" style="{{iconBtn}}">
+          <sc-if value="{{zoomed}}" hint-placeholder-val="{{ false }}">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M2.5 6.5l4-4M13.5 9.5l-4 4"></path></svg>
+          </sc-if>
+          <sc-if value="{{notZoomed}}" hint-placeholder-val="{{ true }}">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-4.5 4.5M2.5 13.5l4.5-4.5"></path></svg>
+          </sc-if>
+        </button>
+        <button type="button" aria-label="Hide Scratch" title="Hide ⌃`" style="{{iconBtn}}">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+        </button>
+      </header>
+
+      <div style="flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--surface-card)">
+        <!-- In control from the first frame: the PTY grid matches the sheet. The shell stays wherever the user left it; Sigo never injects cd. -->
+        <div role="region" aria-label="Terminal output" style="padding: 10px 16px; font-family: var(--font-mono); font-size: 12.5px; line-height: 20px; color: var(--fg)">
+          <sc-for list="{{lines}}" as="l" hint-placeholder-count="12">
+            <div style="height: 20px; white-space: pre; overflow: hidden"><sc-for list="{{l}}" as="seg" hint-placeholder-count="2"><span style="{{seg.style}}">{{seg.text}}</span></sc-for></div>
+          </sc-for>
+        </div>
+      </div>
+
+      </div>
+    </section>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"scratch":{"editor":"enum","options":["hidden","open","running-dot","zoomed","with-peek","offline","core-lost"],"default":"open"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Scratch terminal (decision 0113). scratch: hidden = only the entry at the right end of the tab strip /
+    // open = summoned with Ctrl+`, a 40% sheet over the bottom of the pane grid, in control at once /
+    // running-dot = hidden while a foreground process runs, the entry carries a dot /
+    // zoomed = toggle-pane-zoom with focus in the Scratch, the sheet covers the whole grid /
+    // with-peek = a File peek stays open beneath the Scratch /
+    // offline = the computer is offline, the entry icon is dimmed and disabled, Computer offline is its tooltip (no text label in the tab strip) /
+    // core-lost = the open sheet uses the existing core-lost state (DeskStateCoreLost).
+    const state = this.props.scratch ?? 'open';
+    const theme = this.props.theme ?? 'dark';
+    const open = ['open', 'zoomed', 'with-peek', 'core-lost'].includes(state);
+    const zoomed = state === 'zoomed';
+    const offline = state === 'offline';
+    const coreLost = state === 'core-lost';
+    const running = state === 'running-dot';
+
+    // Pane grid bounds (DeskShell): left 270px, right 6px, top 44px, bottom 6px, so 850px high. The sheet covers the full grid width and is outset by 2px
+    // on every free edge so no pane card edge or Needs-you ring shows beside or below it. Default height is 40% of the grid.
+    const gridLeft = 268, gridRight = 4, gridTop = 42, gridBottom = 4, gridH = 850;
+    const sheetH = Math.round(gridH * 0.4) + 2;
+    const dim = coreLost ? ' opacity: .45; filter: saturate(0); pointer-events: none;' : '';
+    const sheetStyle = 'position: absolute; z-index: 4; left: ' + gridLeft + 'px; right: ' + gridRight + 'px; bottom: ' + gridBottom + 'px; ' + (zoomed ? 'top: ' + gridTop + 'px;' : 'height: ' + sheetH + 'px;') + ' box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;';
+    const contentStyle = 'position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;' + dim;
+
+    const entryBase = 'height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px;';
+    const entry = {
+      label: offline ? 'Scratch, Computer offline' : 'Scratch',
+      title: offline ? 'Computer offline' : (open ? 'Hide Scratch ⌃`' : 'Scratch ⌃`'),
+      pressed: open, disabled: offline,
+      // Offline: tooltip Computer offline, icon and hint dimmed, no text label in the tab strip.
+      description: offline ? 'Disabled while the computer is offline. The tooltip reads Computer offline; the tab strip shows no text label.' : 'Toggle the Scratch terminal of this Files root',
+      style: entryBase + (open ? ' background: var(--fill-selected); color: var(--fg);' : ' background: transparent; color: var(--fg-muted);') + (offline ? ' opacity: .5;' : ''),
+      // Same cut-out badge as tab status marks: the ring takes the tab bar ground.
+      dotStyle: running ? 'position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-active); box-shadow: 0 0 0 2px var(--surface-ground);' : 'display: none;'
+    };
+    const entryWrap = 'position: absolute; z-index: 2; top: 8px; right: 8px; display: flex;' + dim;
+
+    const c = (text, tone) => ({ text, style: 'color: ' + ({ dim: 'var(--fg-subtle)', done: 'var(--status-done)', active: 'var(--status-active)', accent: 'var(--accent)', attention: 'var(--status-attention)', cursor: 'var(--fg); background: var(--fg);' }[tone] || 'var(--fg)') + ';' });
+    const prompt = (dir) => [c('~/repos/' + dir, 'accent'), c(' main', 'dim'), c(' ❯ ', 'done')];
+    const shortScreen = [
+      prompt('sigo').concat([c('git status -sb')]),
+      [c('## main...origin/main', 'done')],
+      [c(' M ', 'attention'), c('GLOSSARY.md')],
+      [c(' M ', 'attention'), c('docs/design/decisions/README.md')],
+      [c('?? ', 'dim'), c('docs/design/decisions/0113-scratch-terminal.md')],
+      prompt('sigo').concat([c('git log --oneline -3')]),
+      [c('240405cd1 ', 'active'), c('chore: merge main into feat/sigo-456-perf')],
+      [c('dd3225d76 ', 'active'), c('fix(web): prevent cross-client space-order ping-pong')],
+      [c('a508c6626 ', 'active'), c('feat(web): add public product and legal pages')],
+      prompt('sigo').concat([c(' ', 'cursor')])
+    ];
+    const longScreen = [
+      prompt('sigo').concat([c('pnpm test --filter @sigo/keymap')]),
+      [],
+      [c(' RUN ', 'accent'), c(' v3.2.4 ~/repos/sigo/packages/keymap', 'dim')],
+      [],
+      [c(' ✓ ', 'done'), c('src/bindings.test.ts '), c('(24 tests) 18ms', 'dim')],
+      [c(' ✓ ', 'done'), c('src/chords.test.ts '), c('(11 tests) 9ms', 'dim')],
+      [c(' ✓ ', 'done'), c('src/platform.test.ts '), c('(8 tests) 4ms', 'dim')],
+      [c(' ✓ ', 'done'), c('src/conflicts.test.ts '), c('(6 tests) 6ms', 'dim')],
+      [],
+      [c(' Test Files ', 'dim'), c('4 passed', 'done'), c(' (4)', 'dim')],
+      [c('      Tests ', 'dim'), c('49 passed', 'done'), c(' (49)', 'dim')],
+      [c('   Duration ', 'dim'), c('612ms', 'dim')],
+      []
+    ].concat(shortScreen);
+    const lines = zoomed ? longScreen : shortScreen;
+
+    const fileLines = [
+      ['import { z } from "zod";', ''],
+      ['', ''],
+      ['export const Order = z.object({', ''],
+      ['  id: z.string(),', ''],
+      ['  side: z.enum(["buy", "sell"]),', ''],
+      ['  closeTime: z.number().int(),', 'attention'],
+      ['  fee: z.number().optional(),', ''],
+      ['});', ''],
+      ['', ''],
+      ['export type Order = z.infer<typeof Order>;', ''],
+      ['', ''],
+      ['export async function listOrders(account: string) {', ''],
+      ['  const res = await fetch(`/v1/orders?account=${account}`);', ''],
+      ['  return z.array(Order).parse(await res.json());', ''],
+      ['}', '']
+    ].map(([text, tone], i) => ({ n: String(i + 1), text: text || ' ', style: tone ? 'color: var(--status-attention);' : 'color: var(--fg);' }));
+
+    const notice = {
+      title: 'Can’t reach local core',
+      detail: '~/.local/state/herdr/core.sock is not responding',
+      countdown: 'Retried 3 times, next in 8 s',
+      note: 'Below is the view from before the disconnect; input is disabled.',
+      primary: 'Reconnect now',
+      secondary: 'Use another socket',
+      hint: [['Terminals run inside the core. If the core process itself has stopped, first check in a terminal with '], ['hc ls', 'code'], [' whether the terminal is still running.']],
+      link: 'View connection log'
+    };
+
+    const iconBtn = 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      bots: offline ? 'localOffline' : 'signedOut',
+      dimMain: coreLost, workNotice: coreLost ? notice : null,
+      entry, entryWrap,
+      isOpen: open, hasHandle: open && !zoomed, zoomed, notZoomed: !zoomed,
+      zoomLabel: zoomed ? 'Restore Scratch' : 'Zoom Scratch',
+      hasFilePeek: state === 'with-peek', filePeekStyle: 'position: absolute; z-index: 3; top: ' + gridTop + 'px; bottom: ' + gridBottom + 'px; left: ' + gridLeft + 'px; right: ' + gridRight + 'px', fileLines,
+      root: 'sigo', sheetStyle, contentStyle, lines, iconBtn
+    };
+  }
+}
+</script>
+</body>
+</html>

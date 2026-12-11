@@ -43,7 +43,7 @@ None. The iOS composer is part of `IOSChat`.
 
 Code also takes `onSend`, the file search used by the picker, and the image upload flow from [ADR-0027](../../adr/0027-terminal-image-paste.md).
 
-`question` puts a request at the top of the box, above the text field and a `line-hair` rule (decision [0113](../../design/decisions/0113-chat-task-board-and-status-line.md)); ChatThread passes its [RequestCard](../../../apps/web/src/ui/request-card.spec.md). `refused` keeps the field but refuses to send, with its text as the placeholder (`Pick an option to continue`, `Answer in the terminal to continue`): Enter does nothing and Send stays disabled.
+`question` puts a request at the top of the box, above the text field and a `line-hair` rule (decision [0117](../../design/decisions/0117-chat-task-board-and-status-line.md)); ChatThread passes its [RequestCard](../../../apps/web/src/ui/request-card.spec.md). `refused` keeps the field but refuses to send, with its text as the placeholder (`Pick an option to continue`, `Answer in the terminal to continue`): Enter does nothing and Send stays disabled.
 
 ## Tokens
 

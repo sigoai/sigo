@@ -62,6 +62,7 @@ import { useCoreLink } from "./core-link.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
 import { EmptyWorkArea } from "./empty-work-area.tsx";
 import { captureFocus, returnFocus } from "./focus-return.ts";
+import { clearFocusedRoot, publishFocusedRoot, type FocusedRootTarget } from "./focused-root.ts";
 import { focusedTerminalCwd, publishFocusedTerminal } from "./focused-terminal.ts";
 import {
   directCreateErrorMessage,
@@ -93,6 +94,8 @@ import {
 } from "./pane-requests.ts";
 import { paneEntry } from "./pane-status.ts";
 import { sceneTiming } from "./scene-timing.ts";
+import { ScratchEntrySlot } from "./scratch/scratch-entry.tsx";
+import { useScratchFocused } from "./scratch/scratch-focus.ts";
 import { useShortcut } from "./shortcuts.ts";
 import { paneTerminals, tabAgent, tabStatus } from "./tab-status.ts";
 import { RuntimeScopeContext, useRuntimeScope } from "./terminal-runtime/use-terminal-runtime.ts";
@@ -179,6 +182,7 @@ export function Workspace({
           <>
             <WorkbenchTabStatus directory={directory} />
             {filesToggle}
+            <ScratchEntrySlot />
           </>
         }
         notices={notices}
@@ -591,6 +595,14 @@ function CoreWorkspace({
       };
       // While waiting, keep screen, selection, and URL on the current scene (switching Tabs within the same Space would switch Tab selection as soon as URL changes), then switch together once ready.
       const waitStage = stage;
+      // Focused Pane of the new scene (matching render-time selection): Inbox rows highlight against it on this frame, and it is the
+      // one Pane whose keyboard focus claims the grid (the switch is user attention only for it).
+      const nextPane =
+        nextTab &&
+        (target.paneId ??
+          (focusedPane && containsPane(nextTab.root, focusedPane)
+            ? focusedPane
+            : firstPane(nextTab.root)));
       // Remote Computer (SIGO-293): if any terminal in the target Tab lacks its first screen, mount ahead while keeping the old screen in main, then switch on the frame the first screen arrives.
       if (
         remoteMounts &&
@@ -609,18 +621,11 @@ function CoreWorkspace({
         (windowRole !== "active" || nextSpace.id !== space?.id || nextTab.id !== tab?.id) &&
         awaitTabRedraw(
           stores,
-          (signal) => waitStage.prepare(tabKey(nextSpace.id, nextTab.id), signal),
+          (signal) => waitStage.prepare(tabKey(nextSpace.id, nextTab.id), signal, nextPane),
           openWhenReady,
         )
       )
         return "holding";
-      // Focused Pane of the new scene (matching render-time selection): Inbox rows highlight against it on this frame.
-      const nextPane =
-        nextTab &&
-        (target.paneId ??
-          (focusedPane && containsPane(nextTab.root, focusedPane)
-            ? focusedPane
-            : firstPane(nextTab.root)));
       const nextNode = nextTab && nextPane ? findPane(nextTab.root, nextPane) : undefined;
       // Commit synchronously inside the input handler (ADR-0049 decision 1): only the shown Tab has DOM, so the target Tab's thin cards
       // mount and adopt their runtime sessions in this task, and the stage draws the complete new scene before the next frame;
@@ -1176,8 +1181,10 @@ function CoreWorkspace({
     focusPane(paneId);
     setZoom({ spaceId: space.id, tabId: tab.id, paneId });
   }
+  const scratchFocused = useScratchFocused();
   useShortcut("toggle-pane-zoom", () => (focused ? toggleZoom(focused) : false), {
     available: canZoom && !!focusedNode,
+    registered: !scratchFocused,
     ...(paneTarget && { target: paneTarget }),
   });
   useShortcut("split-right", () => split("right"), splitTarget);
@@ -1423,8 +1430,13 @@ function CoreWorkspace({
       })
     : undefined;
 
-  // Register focus on the displayed Pane before paint so Inbox and Space update on the same frame.
+  // Register focus on the displayed Pane before paint so Inbox, Space, Files rail, and Scratch update on the same frame.
   const focusAddress = focusedNode?.type === "block" ? focusedNode.content?.terminal : undefined;
+  const focusFilePath =
+    !focusAddress && focusedNode?.type === "block" ? focusedNode.content?.file?.path : undefined;
+  const focusSpaceId = !focusAddress && !focusFilePath ? space?.id : undefined;
+  const focusSpaceFolder =
+    !focusAddress && !focusFilePath && typeof space?.folder === "string" ? space.folder : null;
   const focusCwd = focusedReported?.cwd ?? focusedCwd ?? null;
   const focusTitle =
     focusedNode?.title ||
@@ -1457,6 +1469,49 @@ function CoreWorkspace({
     focusPaneId,
     windowRole,
     windowScene,
+  ]);
+  useLayoutEffect(() => {
+    if (windowRole === "hidden") return;
+    let target: FocusedRootTarget | undefined;
+    if (focusAddress) {
+      target = {
+        kind: "terminal",
+        environmentId,
+        coreId: core.coreId,
+        address: focusAddress,
+        cwd: focusCwd,
+        paneId: focusPaneId,
+      };
+    } else if (focusFilePath) {
+      target = {
+        kind: "file",
+        environmentId,
+        coreId: core.coreId,
+        path: focusFilePath,
+        paneId: focusPaneId,
+      };
+    } else if (focusSpaceId) {
+      target = {
+        kind: "space",
+        environmentId,
+        coreId: core.coreId,
+        spaceId: focusSpaceId,
+        folder: focusSpaceFolder,
+      };
+    }
+    if (!target) return;
+    publishFocusedRoot(target);
+    return () => clearFocusedRoot(target);
+  }, [
+    environmentId,
+    core.coreId,
+    focusAddress,
+    focusCwd,
+    focusFilePath,
+    focusPaneId,
+    focusSpaceId,
+    focusSpaceFolder,
+    windowRole,
   ]);
 
   // Pane operations are passed to memoized Tab panels via a stable reference (SIGO-298), swapping in this render's implementation after each commit.
@@ -1505,6 +1560,7 @@ function CoreWorkspace({
         <>
           <WorkbenchTabStatus directory={directory} viewers={viewers} />
           {filesToggle}
+          <ScratchEntrySlot />
         </>
       }
       notices={notices}

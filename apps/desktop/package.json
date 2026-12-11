@@ -2,7 +2,7 @@
   "name": "@sigo/desktop",
   "version": "0.0.0",
   "private": true,
-  "description": "Sigo desktop workbench",
+  "description": "Sigo AI workbench for desktop",
   "author": "Sigo",
   "type": "module",
   "main": "dist/main.js",

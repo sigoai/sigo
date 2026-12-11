@@ -633,7 +633,7 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     // The card carries the wait, so the pane's reply bar steps aside.
     await expect(claudePane.locator('[data-slot="pane-attention"]')).toHaveCount(0);
     // A message cannot slip into the waiting prompt: the composer refuses it until the request is answered
-    // (decision 0113), and the text stays in the composer.
+    // (decision 0117), and the text stays in the composer.
     await expect(composer).toHaveAttribute("placeholder", "Answer in the terminal to continue");
     await composer.fill("too early");
     await composer.press("Enter");

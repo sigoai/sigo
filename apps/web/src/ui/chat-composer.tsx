@@ -94,7 +94,7 @@ function ChatComposer({
 }: ChatComposerOptions & {
   onSend: (text: string) => void | Promise<boolean>;
   onTerminal?: (() => void) | undefined;
-  /** A request waiting on the user, above the text field and a hairline (decision 0113). */
+  /** A request waiting on the user, above the text field and a hairline (decision 0117). */
   question?: React.ReactNode;
   /** While set, sending is refused and this is the placeholder, such as `Pick an option to continue`. */
   refused?: string | undefined;

@@ -7,7 +7,7 @@ date: 2026-12-11
 
 # 0116 Chat stays quiet: a neutral request card, plain composer copy, one working line, prose above process, no frames around the bottom stack
 
-> Partly superseded by [0113](./0113-chat-task-board-and-status-line.md) (2026-12-11): the working line shows the Sigo mark and the current step instead of a spinner and `Working`; a flat task board joins the bottom stack, and on desktop the question moves into the composer.
+> Partly superseded by [0117](./0117-chat-task-board-and-status-line.md) (2026-12-11): the working line shows the Sigo mark and the current step instead of a spinner and `Working`; a flat task board joins the bottom stack, and on desktop the question moves into the composer.
 
 > 2026-12-11, decided by the owner after comparing Chat with the Claude and Codex apps: Chat felt heavy and stiff to use.
 

@@ -7,7 +7,7 @@ date: 2026-12-10
 
 # 0101 Chat tool calls: two or more in a row fold into one line, live and finished
 
-> Partly superseded by [0113](./0113-chat-task-board-and-status-line.md) (2026-12-11): plan calls (`TodoWrite`, `update_plan`) no longer draw tool rows; the plan shows in the task board.
+> Partly superseded by [0117](./0117-chat-task-board-and-status-line.md) (2026-12-11): plan calls (`TodoWrite`, `update_plan`) no longer draw tool rows; the plan shows in the task board.
 
 ## Background
 

@@ -154,7 +154,7 @@
   }
 }
 
-/* Working line mark (decision 0113): a bright stretch runs along the S once every 1.6s; each dot lights as it passes
+/* Working line mark (decision 0117): a bright stretch runs along the S once every 1.6s; each dot lights as it passes
    (`--mark-t` is the dot's place on the stroke) and fades behind it. Inline opacity is the still frame that shows under
    reduced motion and while the window rests. */
 @keyframes sigo-mark-trace {
@@ -178,7 +178,7 @@
   animation-play-state: paused;
 }
 
-/* Working line text (decision 0113): fg-muted with a lighter band passing through it. */
+/* Working line text (decision 0117): fg-muted with a lighter band passing through it. */
 @keyframes sigo-text-shimmer {
   from {
     background-position: 100% 0;
