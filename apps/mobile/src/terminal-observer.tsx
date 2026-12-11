@@ -58,6 +58,7 @@ import {
 } from "./terminal-clipboard-operation.ts";
 import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
 import { insertClipboardText, type DraftSelection } from "./terminal-draft-selection.ts";
+import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 import { meterClock, meterTerminal, type TerminalMeter } from "./terminal-metrics.ts";
@@ -169,8 +170,8 @@ export function TerminalObserver({
   title,
   place,
   hint,
-  draft,
-  setDraft,
+  draft: controlledDraft,
+  setDraft: controlledSetDraft,
   replyUnconfirmed,
   setReplyUnconfirmed,
   clipboardFeedback,
@@ -198,8 +199,9 @@ export function TerminalObserver({
   place?: TerminalPlace | undefined;
   /** Verification hint shown when opened from Inbox. */
   hint?: string | undefined;
-  draft: string;
-  setDraft: Dispatch<SetStateAction<string>>;
+  /** Optional controlled composer draft; when omitted, TerminalObserver binds to the in-memory terminal draft store. */
+  draft?: string | undefined;
+  setDraft?: Dispatch<SetStateAction<string>> | undefined;
   replyUnconfirmed: boolean;
   setReplyUnconfirmed: (unconfirmed: boolean) => void;
   clipboardFeedback: {
@@ -233,6 +235,13 @@ export function TerminalObserver({
   /** Terminal / Chat switch in the title, for an agent terminal with Chat (decision 0095). */
   view?: TerminalDetailHeaderProps["view"];
 }) {
+  const [storedDraft, setStoredDraft] = useTerminalDraft(
+    terminalDraftTargetFromLink(link),
+    "terminal",
+    { enabled: controlledDraft === undefined, accessSignal: environment.access?.signal },
+  );
+  const draft = controlledDraft ?? storedDraft;
+  const setDraft = controlledSetDraft ?? setStoredDraft;
   const terminal = useRef<TerminalSurface>(null);
   const viewer = useRef<Viewer | undefined>(undefined);
   const attemptSeq = useRef(0);

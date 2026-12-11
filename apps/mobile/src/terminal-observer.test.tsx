@@ -16,6 +16,7 @@ import {
   type TerminalChannel,
 } from "./terminal-channel.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
+import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
@@ -1436,4 +1437,142 @@ describe("图片粘贴的观察生命周期", () => {
       render(false);
     },
   );
+});
+
+describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
+  it("preserves Terminal view draft per terminal across unmount/remount, isolates Chat view draft, and clears on confirmed send or access abort", async () => {
+    terminalDrafts.clearAll();
+    const controller = new AbortController();
+    const env: EnvironmentConnection = {
+      ...environment(),
+      access: {
+        scope: { origin: "https://example.test", environmentId: "env" },
+        signal: controller.signal,
+      },
+    };
+    const firstLink = {
+      service: new URL("https://example.test"),
+      environmentId: "env",
+      reference: { environmentId: "env", coreId: "core", address: "t1" },
+      href: "sigo://remote?environment=env&core=core&terminal=t1",
+    };
+    const secondLink = {
+      service: new URL("https://example.test"),
+      environmentId: "env",
+      reference: { environmentId: "env", coreId: "core", address: "t2" },
+      href: "sigo://remote?environment=env&core=core&terminal=t2",
+    };
+
+    function StoredObserver({ link }: { link: typeof firstLink }) {
+      const [replyUnconfirmed, setReplyUnconfirmed] = useState(false);
+      const latestPaste = useRef<TerminalClipboardOperation | undefined>(undefined);
+      const [pasteNotice, setPasteNotice] = useState("");
+      return (
+        <TerminalObserver
+          link={link}
+          environment={env}
+          active
+          title="demo"
+          replyUnconfirmed={replyUnconfirmed}
+          setReplyUnconfirmed={setReplyUnconfirmed}
+          clipboardFeedback={{
+            pasteNotice,
+            setPasteNotice,
+            isCurrentPaste: (paste) => latestPaste.current === paste,
+            rememberPaste: (paste) => {
+              latestPaste.current = paste;
+            },
+          }}
+          onAccessRequired={vi.fn()}
+          onRetry={() => undefined}
+        />
+      );
+    }
+
+    const streams = [
+      new TerminalStream(),
+      new TerminalStream(),
+      new TerminalStream(),
+      new TerminalStream(),
+    ];
+    vi.mocked(openTerminalChannel)
+      .mockReset()
+      .mockImplementationOnce(openWith(() => (streams[0] as TerminalStream).events()))
+      .mockImplementationOnce(openWith(() => (streams[1] as TerminalStream).events()))
+      .mockImplementationOnce(openWith(() => (streams[2] as TerminalStream).events()))
+      .mockImplementationOnce(openWith(() => (streams[3] as TerminalStream).events()));
+    channel.input.mockReset().mockResolvedValue(undefined);
+
+    const openReady = async (renderer: Root, stream: TerminalStream) => {
+      await openTerminal(renderer);
+      layoutTerminal(renderer);
+      act(() => {
+        stream.push(controlEvent("self", 1));
+        stream.push(resizeEvent);
+        stream.push(dataEvent);
+      });
+      await flush();
+    };
+
+    try {
+      // Seed an independent Chat draft on the same terminal.
+      const firstTarget = terminalDraftTargetFromLink(firstLink);
+      terminalDrafts.set(firstTarget, "chat", "chat draft stays separate");
+
+      // Mount first terminal, type a Terminal view draft, then unmount.
+      const firstRenderer = createRoot({ textComponentTypes: ["Text"] });
+      act(() => firstRenderer.render(<StoredObserver link={firstLink} />));
+      await openReady(firstRenderer, streams[0] as TerminalStream);
+      expect(byTestID(firstRenderer, "terminal-composer").props.value).toBe("");
+      act(() => byTestID(firstRenderer, "terminal-composer").props.onChangeText("pnpm test"));
+      expect(byTestID(firstRenderer, "terminal-composer").props.value).toBe("pnpm test");
+      act(() => {
+        (streams[0] as TerminalStream).end();
+        firstRenderer.unmount();
+      });
+
+      // Switch to a second terminal: starts with its own empty draft.
+      const secondRenderer = createRoot({ textComponentTypes: ["Text"] });
+      act(() => secondRenderer.render(<StoredObserver link={secondLink} />));
+      await openReady(secondRenderer, streams[1] as TerminalStream);
+      expect(byTestID(secondRenderer, "terminal-composer").props.value).toBe("");
+      act(() => byTestID(secondRenderer, "terminal-composer").props.onChangeText("git diff"));
+      act(() => {
+        (streams[1] as TerminalStream).end();
+        secondRenderer.unmount();
+      });
+
+      // Remount first terminal: its Terminal draft is preserved, and Chat draft is untouched.
+      const remounted = createRoot({ textComponentTypes: ["Text"] });
+      act(() => remounted.render(<StoredObserver link={firstLink} />));
+      await openReady(remounted, streams[2] as TerminalStream);
+      expect(byTestID(remounted, "terminal-composer").props.value).toBe("pnpm test");
+      expect(terminalDrafts.get(firstTarget, "chat")).toBe("chat draft stays separate");
+
+      // Confirmed send clears the Terminal draft while leaving Chat draft intact.
+      act(() => byTestID(remounted, "terminal-composer").props.onSend());
+      await flush();
+      expect(channel.input).toHaveBeenCalledTimes(1);
+      expect(byTestID(remounted, "terminal-composer").props.value).toBe("");
+      expect(terminalDrafts.get(firstTarget, "terminal")).toBe("");
+      expect(terminalDrafts.get(firstTarget, "chat")).toBe("chat draft stays separate");
+
+      // Type another draft, then abort the environment access signal -> cleared immediately.
+      act(() => byTestID(remounted, "terminal-composer").props.onChangeText("secret command"));
+      expect(byTestID(remounted, "terminal-composer").props.value).toBe("secret command");
+      act(() => controller.abort());
+      expect(byTestID(remounted, "terminal-composer").props.value).toBe("");
+      act(() => {
+        (streams[2] as TerminalStream).end();
+        remounted.unmount();
+      });
+
+      // Second terminal's draft stayed isolated before unmount; clearAll cleans up in finally.
+      expect(terminalDrafts.get(terminalDraftTargetFromLink(secondLink), "terminal")).toBe(
+        "git diff",
+      );
+    } finally {
+      terminalDrafts.clearAll();
+    }
+  });
 });

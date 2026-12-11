@@ -33,6 +33,7 @@ import {
   CLIPBOARD_FAILURES,
   type TerminalClipboardOperation,
 } from "./terminal-clipboard-operation.ts";
+import { useTerminalDraft, type TerminalDraftTarget } from "./terminal-drafts.ts";
 import { TerminalSystemPaste, type ClipboardContent } from "./terminal-system-paste.tsx";
 import { Callout, ChatThread } from "./ui/index.ts";
 
@@ -98,6 +99,7 @@ function useTerminalInbox(
 export function TerminalChat({
   environment,
   reference,
+  draftTarget,
   cwd,
   active,
   header,
@@ -107,6 +109,8 @@ export function TerminalChat({
 }: {
   readonly environment: EnvironmentConnection;
   readonly reference: TerminalReference;
+  /** Draft identity including service origin and Environment ID; falls back to `environment.access?.scope`. */
+  readonly draftTarget?: TerminalDraftTarget | undefined;
   /** The terminal's working folder: `@` mentions are relative to it. */
   readonly cwd?: string | null | undefined;
   /** In the foreground: the conversation and Inbox are followed only then. */
@@ -120,6 +124,15 @@ export function TerminalChat({
   const client = active ? conversationsClientFor(environment) : undefined;
   const state = useConversation(client, reference);
   const { entry, others } = useTerminalInbox(environment, reference, active);
+  const [draft, setDraft] = useTerminalDraft(
+    draftTarget ?? {
+      serviceOrigin: environment.access?.scope.origin ?? "",
+      environmentId: environment.access?.scope.environmentId ?? reference.environmentId,
+      reference,
+    },
+    "chat",
+    { accessSignal: environment.access?.signal },
+  );
   const [sending, setSending] = useState(false);
   const [notice, setNoticeState] = useState({ text: "", terminal: false });
   // `terminal`: the notice offers Open in terminal, where the agent can be handled by hand.
@@ -261,6 +274,8 @@ export function TerminalChat({
             : undefined
         }
         agentName={chatAgentName(entry?.agent)}
+        draft={draft}
+        onDraftChange={setDraft}
         onSend={send}
         // Stop shows while core reports the agent working (SIGO-511).
         onStop={client && state.status === "open" && entry?.state === "working" ? stop : undefined}

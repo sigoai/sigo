@@ -4,7 +4,15 @@
 // Presentation only: conversation data and sending come in through props; the view switch lives in the screen header.
 import type { ConversationCommand, ConversationConfigOption } from "@sigo/conversations/contract";
 import type { ChatFileMatch, SearchChatFiles } from "@sigo/files/client";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -80,6 +88,9 @@ export interface ChatThreadProps {
   readonly onLoadOlder?: (() => void) | undefined;
   /** The agent's name for the composer placeholder. */
   readonly agentName?: string | undefined;
+  /** Controlled composer draft; when omitted, ChatThread holds draft text internally. */
+  readonly draft?: string | undefined;
+  readonly onDraftChange?: Dispatch<SetStateAction<string>> | undefined;
 }
 
 const NOTICES: Record<
@@ -145,9 +156,16 @@ export function ChatThread({
   loadingOlder = false,
   onLoadOlder,
   agentName = "claude",
+  draft: controlledDraft,
+  onDraftChange,
 }: ChatThreadProps) {
   const colors = useThemeColors();
-  const [draft, setDraft] = useState("");
+  const [uncontrolledDraft, setUncontrolledDraft] = useState("");
+  const draft = controlledDraft ?? uncontrolledDraft;
+  const setDraft: Dispatch<SetStateAction<string>> = (next) => {
+    if (controlledDraft === undefined) setUncontrolledDraft(next);
+    onDraftChange?.(next);
+  };
   const [caret, setCaret] = useState(0);
   /** Set once to put the caret after an inserted file, then released to the input. */
   const [selection, setSelection] = useState<{ start: number; end: number }>();
