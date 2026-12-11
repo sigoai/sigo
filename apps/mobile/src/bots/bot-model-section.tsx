@@ -16,6 +16,7 @@ import {
   useModelAccessMutations,
   type ReadinessTone,
 } from "@sigo/model-access/headless";
+import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Alert, AppState, Linking, Pressable, Text, View } from "react-native";
@@ -76,7 +77,16 @@ function RadioMark({ on }: { on: boolean }) {
   );
 }
 
-function PlanFixButton({ plan }: { plan: CodingPlanReadiness }) {
+function PlanFixButton({
+  plan,
+  onSignIn,
+  signingIn,
+}: {
+  readonly plan: CodingPlanReadiness;
+  readonly onSignIn: () => void;
+  /** A sign-in terminal is being opened; a second tap would open another. */
+  readonly signingIn: boolean;
+}) {
   const fix = plan.readiness.fix;
   const label = readinessAction(fix);
   if (!label) return null;
@@ -89,17 +99,7 @@ function PlanFixButton({ plan }: { plan: CodingPlanReadiness }) {
   }
   if (fix?.kind === "sign_in") {
     return (
-      <Button
-        size="small"
-        variant="secondary"
-        // Transitional until in-app sign-in opens a terminal running this command (removed by SIGO-639).
-        onPress={() =>
-          Alert.alert(
-            `Sign in to ${plan.displayName}`,
-            `Run ${fix.command} in a terminal on the Bot's computer.`,
-          )
-        }
-      >
+      <Button size="small" variant="secondary" disabled={signingIn} onPress={onSignIn}>
         {label}
       </Button>
     );
@@ -122,17 +122,20 @@ export function BotModelSection({
   botId,
   computerLabel,
   modelReadiness,
+  onOpenTerminal,
 }: {
   readonly service: URL;
   readonly environmentId: string;
   readonly botId: string;
   readonly computerLabel: string;
   readonly modelReadiness?: BotModelReadiness | undefined;
+  /** Shows a terminal of this computer in the terminal view, as Bot cards do. */
+  readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
 }) {
   const connection = relayConnectionFor(service, environmentId);
   const transport = createMobileBotTransport(connection);
   const overviewQuery = useQuery(modelAccessOverviewQueryOptions(connection.id, transport, botId));
-  const { detectClis, updateSlots } = useModelAccessMutations(connection.id, transport);
+  const { detectClis, updateSlots, signIn } = useModelAccessMutations(connection.id, transport);
   const [chosenType, setChosenType] = useState<BotModelType | undefined>(undefined);
   // Ticks the `Checked ... ago` footnote.
   const [now, setNow] = useState(() => Date.now());
@@ -178,6 +181,20 @@ export function BotModelSection({
         modelId: CODING_PLAN_MODEL_IDS[codingPlan],
         cliKind: codingPlan,
       },
+    });
+  }
+
+  // Sign in (decision 0119): a terminal on the Bot's computer runs the agent's own login command; readiness turns
+  // Ready on its own when that terminal exits.
+  function startSignIn(plan: CodingPlanReadiness) {
+    signIn.mutate(plan.codingPlan, {
+      onSuccess: ({ terminal }) =>
+        onOpenTerminal({ environmentId, ...terminal }, `Sign in to ${plan.displayName}`),
+      onError: () =>
+        Alert.alert(
+          `Could not sign in to ${plan.displayName}`,
+          `Could not open a terminal on ${computerLabel}. Try again.`,
+        ),
     });
   }
 
@@ -236,7 +253,11 @@ export function BotModelSection({
                     <ReadinessNote readiness={plan.readiness} />
                   </View>
                 </Pressable>
-                <PlanFixButton plan={plan} />
+                <PlanFixButton
+                  plan={plan}
+                  onSignIn={() => startSignIn(plan)}
+                  signingIn={signIn.isPending}
+                />
               </View>
             );
           })}

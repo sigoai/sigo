@@ -1,7 +1,16 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
+import { z } from "zod";
 
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
@@ -11,7 +20,8 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 // Each coding plan shows its Model readiness and fix, discovery refreshes on its own when the
 // window regains focus (so an external install turns `Not found` into `Ready`), a used-up limit
 // reads `Limit reached` with its reset time, and API keys / custom endpoints stay masked and
-// SSRF-guarded.
+// SSRF-guarded. SIGO-639: `Sign in` opens a terminal running the agent's own login command, and
+// readiness turns `Ready` on its own when that terminal exits.
 
 /** Records the page as a DeskBotChat settings state for `pnpm design:conformance` (no-op without SIGO_DESIGN_SHOTS). */
 const designShot = (page: Page, model: string) =>
@@ -148,6 +158,113 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       await form.getByRole("button", { name: "Verify & save" }).click();
       await expect(formError).toContainText("private or reserved");
       await form.getByRole("button", { name: "Cancel" }).click();
+    } finally {
+      await localEnv?.dispose();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test("Sign in opens a terminal running the agent's login command and readiness follows its exit", async ({
+    page,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-sign-in-e2e-");
+    const fakeBin = join(root, "fake-bin");
+    mkdirSync(fakeBin, { recursive: true });
+    for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
+      writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
+    }
+    // Codex is installed but signed out. `codex login` signs in at once, then stays open (like a login
+    // waiting on the browser) until the test releases it.
+    const signedIn = join(root, "codex-signed-in");
+    const release = join(root, "codex-login-release");
+    const argv = join(root, "codex-login-argv.txt");
+    const codex = join(fakeBin, "codex");
+    writeFileSync(
+      codex,
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi',
+        `if [ "$1" = "login" ] && [ "$2" = "status" ]; then [ -e '${signedIn}' ]; exit $?; fi`,
+        'if [ "$1" = "login" ]; then',
+        `  printf '%s %s\\n' "$0" "$*" > '${argv}'`,
+        "  echo 'Waiting for you to sign in in the browser...'",
+        `  : > '${signedIn}'`,
+        `  while [ ! -e '${release}' ]; do sleep 0.1; done`,
+        "  exit 0",
+        "fi",
+        "exit 2",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    chmodSync(codex, 0o755);
+
+    const core = await startCore(join(root, "core"), "sign-in-e2e");
+    let localEnv: LocalEnvironment | undefined;
+
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      await localEnv.signIn(page);
+      const owner = await localEnv.owner();
+      await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
+
+      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+      await sidebar.locator('[data-slot="bots-empty-new"]').click();
+      const dialog = page.locator('[data-slot="new-bot-dialog"]');
+      await dialog.locator('[data-preset="blank"]').click();
+      await dialog.getByLabel("Name").fill("Iris");
+      await dialog.getByRole("button", { name: /^Create/ }).click();
+      await expect(dialog).toBeHidden();
+
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      const homePanel = page.locator('[data-slot="bot-home-panel"]');
+      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      const section = homePanel.locator('[data-slot="bot-model-settings"]');
+      const codexRow = section.locator('[data-slot="coding-plan-row"][data-coding-plan="codex"]');
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText(
+        "Sign in required",
+        { timeout: 20_000 },
+      );
+      await section
+        .getByRole("radiogroup", { name: "Coding plan" })
+        .getByRole("radio", {
+          name: "Codex",
+        })
+        .click();
+
+      // Sign in opens the login terminal on this computer: the discovered Codex runs `login`.
+      await codexRow.getByRole("button", { name: "Sign in" }).click();
+      const peek = page.locator(".terminal-peek");
+      await expect(peek).toBeVisible({ timeout: 20_000 });
+      await expect.poll(() => existsSync(argv), { timeout: 20_000 }).toBe(true);
+      expect(readFileSync(argv, "utf8")).toBe(`${codex} login\n`);
+      await expect(peek).toContainText("type to take control");
+      await page.screenshot({ path: test.info().outputPath("sign-in-terminal.png") });
+      await expect(peek).not.toContainText("Terminal connection closed");
+      // The login finishes and its terminal exits: readiness turns Ready without any rescan.
+      const botId = z
+        .object({ bots: z.array(z.object({ id: z.string() })).length(1) })
+        .parse(await (await owner("/api/bots", {})).json()).bots[0]?.id;
+      writeFileSync(release, "");
+      await expect
+        .poll(
+          async () => {
+            const view = z
+              .object({ modelReadiness: z.object({ state: z.string() }) })
+              .parse(await (await owner("/api/bots/get", { botId })).json());
+            return view.modelReadiness.state;
+          },
+          { timeout: 20_000 },
+        )
+        .toBe("ready");
+      await page.goBack();
+      await expect(page.locator('[data-slot="bot-header-capsule"]')).toBeVisible();
+      if (!(await section.isVisible())) {
+        if (!(await homePanel.isVisible()))
+          await page.locator('[data-slot="bot-header-capsule"]').click();
+        await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      }
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
     } finally {
       await localEnv?.dispose();
       await core.stop();

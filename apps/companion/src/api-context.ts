@@ -14,6 +14,7 @@ import type { TerminalTarget } from "@sigo/terminals/server";
 
 import type { AccountLinker } from "./account-link.ts";
 import type { BotSnapshotPublisher } from "./bot-snapshots.ts";
+import type { CodingPlanSignIn } from "./coding-plan-sign-in.ts";
 import type { LivePreviewBroker } from "./live-preview.ts";
 import type { OwnerAccessOptions } from "./owner-access.ts";
 import type { TerminalDataChannels } from "./terminal-data-channel.ts";
@@ -60,6 +61,8 @@ export interface ApiOptions extends WorkbenchOptions {
   connectors: ConnectorService;
   /** Environment-scoped model credentials, CLI detection, slots, and quota window service (`@sigo/model-access`). */
   modelAccess: ModelAccessService;
+  /** Opens the terminal that signs in to a coding plan and refreshes discovery when it exits (ADR-0057). */
+  codingPlanSignIn: CodingPlanSignIn;
   /** Standing Routines service (`Schedule`, deterministic hysteresis `Condition`, and sealed `Webhook` triggers). */
   routines: RoutineService;
   /** End-to-end encrypted zero-wake presence & read snapshot publisher (ADR-0030, SIGO-379). */

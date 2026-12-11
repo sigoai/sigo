@@ -16,6 +16,7 @@ export const MODEL_ACCESS_API_PATHS: {
   readonly getQuota: "/api/models/quota";
   readonly reportQuota: "/api/models/quota/report";
   readonly clearQuota: "/api/models/quota/clear";
+  readonly signIn: "/api/models/sign-in";
 } = {
   overview: "/api/models/overview",
   detectCli: "/api/models/cli/detect",
@@ -25,6 +26,7 @@ export const MODEL_ACCESS_API_PATHS: {
   getQuota: "/api/models/quota",
   reportQuota: "/api/models/quota/report",
   clearQuota: "/api/models/quota/clear",
+  signIn: "/api/models/sign-in",
 };
 
 /** Orthogonal model billing/access modes (ADR-0032); never silently fall back across modes. */
@@ -462,6 +464,34 @@ export const detectCliAgentsResponseSchema: z.ZodType<DetectCliAgentsResponse> =
   detectedClis: z.array(detectedCliAgentSchema),
   recommendedCodingCli: codingCliChoiceSchema,
 });
+
+/** Open a terminal on the environment running a coding plan's own login command (ADR-0057, decision 0119). */
+export interface StartCodingPlanSignInRequest {
+  readonly codingPlan: CliSubscriptionKind;
+}
+
+export const startCodingPlanSignInRequestSchema: z.ZodType<StartCodingPlanSignInRequest> = z.object(
+  { codingPlan: cliSubscriptionKindSchema },
+);
+
+/**
+ * The sign-in terminal, which herdr-core owns: clients open it like any other terminal. When it exits, the
+ * environment runs host runtime discovery again and pushes the new Model readiness.
+ */
+export interface StartCodingPlanSignInResponse {
+  readonly terminal: { readonly coreId: string; readonly address: string };
+  /** The login command as the person would type it, for example `codex login`. */
+  readonly command: string;
+}
+
+export const startCodingPlanSignInResponseSchema: z.ZodType<StartCodingPlanSignInResponse> =
+  z.object({
+    terminal: z.object({
+      coreId: z.string().min(1).max(256),
+      address: z.string().min(1).max(256),
+    }),
+    command: z.string().min(1).max(256),
+  });
 
 export interface UpsertModelCredentialRequest {
   readonly id?: string | undefined;

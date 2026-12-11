@@ -122,6 +122,7 @@ import {
   type CloudHeartbeatReportResult,
   type CloudReporter,
 } from "./cloud-reporter.ts";
+import { createCodingPlanSignIn } from "./coding-plan-sign-in.ts";
 import {
   createConnectorAwareBotResponder,
   createConnectorGuardrailBridge,
@@ -527,6 +528,11 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
       });
     },
   });
+  const codingPlanSignIn = createCodingPlanSignIn({
+    coreSessions,
+    projection: sharedProjection,
+    modelAccess,
+  });
   let botPushSourceRef: BotPushSourceHandle | undefined;
   const routinesRuntime = createRoutinesRuntime({
     sqlite: botsSqlite,
@@ -812,6 +818,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     botsSqlite,
     botBrainEngine,
     botRunSupervisor,
+    codingPlanSignIn,
     botPushSource,
     /** Stop background publishers and close stores (after the loops started by `start` have settled). */
     async close() {
@@ -1022,6 +1029,7 @@ async function runCompanion(
       }
       botRuntimeLoops = [
         runtime.botRunSupervisor.start(shutdown.signal),
+        runtime.codingPlanSignIn.start(shutdown.signal),
         runtime.routinesRuntime.startScheduler(shutdown.signal),
       ];
       botRuntime = runtime;
@@ -1294,6 +1302,9 @@ async function runCompanion(
         },
         get modelAccess() {
           return loadedBotRuntime().modelAccess;
+        },
+        get codingPlanSignIn() {
+          return loadedBotRuntime().codingPlanSignIn;
         },
         get routines() {
           return loadedBotRuntime().routines;

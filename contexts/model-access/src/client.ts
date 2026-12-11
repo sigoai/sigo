@@ -6,6 +6,7 @@ import {
   getQuotaResponseSchema,
   modelAccessOverviewResponseSchema,
   reportQuotaResponseSchema,
+  startCodingPlanSignInResponseSchema,
   updateModelSlotsResponseSchema,
   upsertModelCredentialResponseSchema,
   type ClearQuotaRequest,
@@ -17,6 +18,8 @@ import {
   type ModelAccessOverviewResponse,
   type ReportQuotaRequest,
   type ReportQuotaResponse,
+  type StartCodingPlanSignInRequest,
+  type StartCodingPlanSignInResponse,
   type UpdateModelSlotsRequest,
   type UpdateModelSlotsResponse,
   type UpsertModelCredentialRequest,
@@ -116,4 +119,18 @@ export async function clearQuotaWindow(
 ): Promise<ClearQuotaResponse> {
   const raw = await transport.postJson(MODEL_ACCESS_API_PATHS.clearQuota, { ...request }, signal);
   return clearQuotaResponseSchema.parse(raw);
+}
+
+/** Open a terminal on the environment that runs the coding plan's own login command (ADR-0057). */
+export async function startCodingPlanSignIn(
+  transport: ModelAccessApiTransport,
+  request: StartCodingPlanSignInRequest,
+  signal?: AbortSignal,
+): Promise<StartCodingPlanSignInResponse> {
+  const raw = await transport.postJson(
+    MODEL_ACCESS_API_PATHS.signIn,
+    { codingPlan: request.codingPlan },
+    signal,
+  );
+  return startCodingPlanSignInResponseSchema.parse(raw);
 }

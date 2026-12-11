@@ -327,4 +327,38 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       sqlite.close();
     }
   });
+  it("a fresh refresh does not reuse a probe that read the agent before the caller's change", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-model-fresh-"));
+    dirs.push(dir);
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
+    let status = "sign_in_required";
+    const pending: Array<() => void> = [];
+    const service = createModelAccessService({
+      sqlite,
+      environmentId: "env-5",
+      stateDirectory: dir,
+      loginShell: {
+        run(): Promise<string> {
+          // The probe reads the login status when it starts, then waits like a slow login shell.
+          const line = `sigo-host-runtime:codex\t/opt/bin/codex\t${status}\tcodex-cli 1.0`;
+          return new Promise((resolve) => pending.push(() => resolve(line)));
+        },
+      },
+    });
+
+    try {
+      const stale = service.refreshHostRuntimes();
+      status = "ready";
+      const fresh = service.refreshHostRuntimes({ fresh: true });
+      pending.shift()?.();
+      expect((await stale)?.find(({ id }) => id === "codex")?.status).toBe("sign_in_required");
+      await expect.poll(() => pending.length).toBe(1);
+      pending.shift()?.();
+      expect((await fresh)?.find(({ id }) => id === "codex")?.status).toBe("ready");
+    } finally {
+      service.close();
+      sqlite.close();
+    }
+  });
 });
