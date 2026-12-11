@@ -243,9 +243,13 @@ export function nativeHeaderConfig(
     largeTitle: header.titleMode === "large",
     ...iosAppearance(header, env),
     ...(header.left !== undefined &&
-      header.left.length > 0 && { headerLeftBarButtonItems: header.left.map((item) => iosBarItem(item, env)) }),
+      header.left.length > 0 && {
+        headerLeftBarButtonItems: header.left.map((item) => iosBarItem(item, env)),
+      }),
     ...(header.right !== undefined &&
-      header.right.length > 0 && { headerRightBarButtonItems: header.right.map((item) => iosBarItem(item, env)) }),
+      header.right.length > 0 && {
+        headerRightBarButtonItems: header.right.map((item) => iosBarItem(item, env)),
+      }),
   };
 }
 

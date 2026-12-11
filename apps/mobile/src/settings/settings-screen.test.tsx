@@ -122,7 +122,12 @@ describe("SettingsScreen sheet (decision 0125)", () => {
     expect(header).toMatchObject({ hidden: false, title: "Settings", largeTitle: true });
     const done = barItem(header, "Done");
     // iOS 26: the native plain glass capsule with the accent label (board IOSSettings).
-    expect(done).toMatchObject({ type: "button", title: "Done", variant: "plain", tintColor: "#55f" });
+    expect(done).toMatchObject({
+      type: "button",
+      title: "Done",
+      variant: "plain",
+      tintColor: "#55f",
+    });
     expect(header.headerRightBarButtonItems).toHaveLength(1);
     if (done?.type !== "button") throw new Error("Done is not a button");
     act(() => done.onPress());

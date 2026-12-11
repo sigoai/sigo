@@ -67,7 +67,13 @@ describe("PageStack native header mapping", () => {
     const renderer = page({
       title: "Settings",
       right: [
-        { kind: "button", title: "Done", variant: "done", accessibilityLabel: "Done", onPress: vi.fn() },
+        {
+          kind: "button",
+          title: "Done",
+          variant: "done",
+          accessibilityLabel: "Done",
+          onPress: vi.fn(),
+        },
       ],
     });
     expect(barItem(stackItemHeader(renderer.container), "Done")).toMatchObject({
