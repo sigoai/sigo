@@ -10,6 +10,10 @@ import { waitedLabel } from "./waitedLabel.ts";
 export interface RequestOption {
   readonly key: string;
   readonly text: string;
+  /** Under the label, as the agent's question tool words it (decision 0119 §6). */
+  readonly description?: string | undefined;
+  /** `Other reply…`: opens the terminal, where the agent takes typed text, instead of sending `key`. */
+  readonly opensTerminal?: boolean | undefined;
 }
 
 /** Key row in key mode: `key` is passed to `onKey`, `glyph` is the keycap label, and `label` is the accessibility label. */
@@ -26,8 +30,12 @@ export interface RequestCardProps {
   readonly waitedSince: number | null;
   /** Current timestamp provided by the caller's clock so the component stays pure. */
   readonly now: number;
-  /** Question text (`status.msg`). */
+  /** Question text (`status.msg`), or the question as the agent's question tool asks it. */
   readonly question: string;
+  /** The question tool's short header, before `Waiting for reply` (decision 0119 §6). */
+  readonly header?: string | undefined;
+  /** The options are only in the terminal (several questions at once, or a multiple choice): only the way there. */
+  readonly inTerminal?: boolean | undefined;
   /** Number of other terminals still waiting for you; hides the "N more" link when 0. */
   readonly others: number;
   /** Options from core; renders option mode (full-width rows) when provided, or key mode (`1`-`3`, Enter, `esc`) otherwise. */
@@ -46,6 +54,8 @@ export function RequestCard({
   waitedSince,
   now,
   question,
+  header,
+  inTerminal,
   others,
   options,
   tool,
@@ -69,7 +79,7 @@ export function RequestCard({
           <View className="h-[5px] w-[5px] rounded-full bg-status-attention" />
         </View>
         <Text className="flex-1 text-label font-semibold text-status-attention">
-          {waited ? `Waiting for reply · ${waited}` : "Waiting for reply"}
+          {[header, "Waiting for reply", waited].filter(Boolean).join(" · ")}
         </Text>
         {others > 0 && (
           <Pressable
@@ -84,7 +94,21 @@ export function RequestCard({
       </View>
       <Text className="text-title font-semibold text-fg">{question}</Text>
       {tool && <ChatToolRow tool={tool} />}
-      {options ? (
+      {inTerminal ? (
+        <>
+          <Text className="text-body text-fg-muted">
+            The options are in the terminal; check them there, then come back
+          </Text>
+          <Pressable
+            testID="request-card-terminal"
+            accessibilityRole="link"
+            onPress={onTerminal}
+            className="h-[44px] justify-center self-start px-[2px]"
+          >
+            <Text className="text-body font-medium text-accent">Handle in terminal</Text>
+          </Pressable>
+        </>
+      ) : options ? (
         <View className="gap-[6px]">
           {options.map((option) => (
             <Pressable
@@ -92,13 +116,20 @@ export function RequestCard({
               testID={`request-card-option-${option.key}`}
               accessibilityRole="button"
               accessibilityLabel={`${option.key} ${option.text}`}
-              onPress={() => onKey(option.key)}
-              className="h-[44px] flex-row items-center gap-[12px] rounded-xl bg-fill-key px-[14px] active:bg-fill-key-active"
+              onPress={() => (option.opensTerminal ? onTerminal() : onKey(option.key))}
+              className={`flex-row gap-[12px] rounded-xl bg-fill-key px-[14px] active:bg-fill-key-active ${
+                option.description ? "min-h-[44px] items-start py-[10px]" : "h-[44px] items-center"
+              }`}
             >
               <Text className="font-mono text-label text-fg-subtle">{option.key}</Text>
-              <Text numberOfLines={1} className="min-w-0 flex-1 text-title text-fg">
-                {option.text}
-              </Text>
+              <View className="min-w-0 flex-1 gap-[2px]">
+                <Text numberOfLines={1} className="text-title text-fg">
+                  {option.text}
+                </Text>
+                {option.description && (
+                  <Text className="text-label text-fg-subtle">{option.description}</Text>
+                )}
+              </View>
             </Pressable>
           ))}
         </View>

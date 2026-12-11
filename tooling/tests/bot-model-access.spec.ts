@@ -1,132 +1,271 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { z } from "zod";
 
 import { startCore } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// SIGO-374 Playwright verification for DeskBotNew local coding agent auto-detection
-// and Bot/environment model credentials, SSRF-guarded custom HTTPS validation,
-// ModelSlotConfig updates, and environment-scoped Waiting: quota banner lifecycle.
+// SIGO-374 / SIGO-637: the Bot settings `Bot model` section (ADR-0057, decision 0122).
+// Each coding plan shows its Model readiness and fix, discovery refreshes on its own when the
+// window regains focus (so an external install turns `Not found` into `Ready`), a used-up limit
+// reads `Limit reached` with its reset time, and API keys / custom endpoints stay masked and
+// SSRF-guarded. SIGO-639: `Sign in` opens a terminal running the agent's own login command, and
+// readiness turns `Ready` on its own when that terminal exits.
 
-test.describe("Bot model access, CLI detection, and quota settings (SIGO-374)", () => {
+/** Records the page as a DeskBotChat settings state for `pnpm design:conformance` (no-op without SIGO_DESIGN_SHOTS). */
+const designShot = (page: Page, model: string) =>
+  recordDesignShot(page.locator('[data-slot="bot-home-panel"]'), {
+    board: "DeskBotChat",
+    state: { platform: "desktop", panel: "settings", env: "online", model },
+    theme: "dark",
+  });
+
+const RETIRED_COPY = ["Brain model slot", "BYOK", "Subscription CLI", "Hosted", "Scan CLIs"];
+
+test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () => {
   test.setTimeout(90_000);
 
-  test("DeskBotNew auto-detects local CLI into collapsed line and Bot settings manage BYOK, SSRF checks, slots, and quota banner", async ({
+  test("readiness follows an external install, a used-up limit, and saved API keys", async ({
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-model-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
-    // Install a deterministic executable `codex` shim on PATH so host detection finds Codex cleanly.
-    const codexShim = join(fakeBin, "codex");
-    writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
-    chmodSync(codexShim, 0o755);
+    // Companion's HOME is `root`; each login shell puts `fakeBin` on PATH. Codex is installed
+    // into it later, while the Bot settings are open, to stand in for an external install.
+    for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
+      writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
+    }
 
     const core = await startCore(join(root, "core"), "model-e2e");
     let localEnv: LocalEnvironment | undefined;
 
     try {
-      localEnv = await startLocalEnvironment({
-        root,
-        coreSocket: core.socketPath,
-        env: { PATH: `${fakeBin}:${process.env.PATH ?? ""}` },
-      });
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      await page.emulateMedia({ colorScheme: "dark" });
       await localEnv.signIn(page);
       const owner = await localEnv.owner();
-
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
-      // 1. Open DeskBotNew and verify the Agent selector row is removed while the detected local CLI appears in the Local card note.
+      // 1. Open DeskBotNew, verify the legacy Agent selector row is absent while the Bot model line shows No model ready, then create a Bot and open Bot settings.
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await sidebar.locator('[data-slot="bots-empty-new"]').click();
-
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(dialog).toBeVisible();
       await expect(dialog.locator('[data-slot="bot-agent-selector"]')).toHaveCount(0);
-      await expect(dialog.locator('[data-slot="bot-runtime-local-note"]')).toContainText(
-        /online · (Claude Code|Codex|Antigravity)$/,
-      );
-
-      // Create the Bot.
-      await dialog.getByRole("button", { name: /Create/ }).click();
+      await expect(dialog.locator('[data-slot="new-bot-model"]')).toContainText("No model ready");
+      await dialog.getByLabel("Name").fill("Nova");
+      await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
-      await expect(page.locator('[data-slot="bot-header-capsule"]')).toContainText("Nova");
 
-      // 2. Open Bot Home -> Settings -> Models and credentials.
       await page.locator('[data-slot="bot-header-capsule"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
-      await expect(homePanel).toBeVisible();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      const section = homePanel.locator('[data-slot="bot-model-settings"]');
+      await expect(section).toBeVisible();
 
-      const modelSection = homePanel.locator('[data-slot="bot-model-settings"]');
-      await expect(modelSection).toBeVisible();
+      // 2. No coding plan is installed: the Bot has no model and Codex reads `Not found`.
+      const plans = section.getByRole("radiogroup", { name: "Coding plan" });
+      const codexRow = section.locator('[data-slot="coding-plan-row"][data-coding-plan="codex"]');
+      await expect(section).toContainText("No coding plan is ready on this computer yet.");
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Not found");
+      await expect(codexRow.getByRole("link", { name: "Install guide" })).toBeVisible();
+      await expect(section.locator('[data-slot="bot-model-footnote"]')).toContainText(
+        "Checked on this computer",
+      );
+      for (const retired of RETIRED_COPY) {
+        await expect(homePanel).not.toContainText(retired);
+      }
+      await designShot(page, "noModel");
 
-      // 3. Add an encrypted BYOK API key and verify only masked keyHint is shown (never plaintext).
-      await modelSection.locator('[data-slot="add-credential-toggle"]').click();
-      const form = modelSection.locator('[data-slot="add-credential-form"]');
-      await expect(form).toBeVisible();
+      // 3. Install Codex outside Sigo, then return to the window: discovery refreshes on focus.
+      const codexShim = join(fakeBin, "codex");
+      writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
+      chmodSync(codexShim, 0o755);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready", {
+        timeout: 20_000,
+      });
 
-      const secretKey = "sk-ant-playwright-secret-99887766";
-      await form.getByLabel("Label").fill("Work Anthropic");
-      await form.getByLabel("Model ID").fill("claude-sonnet-4-5");
-      await form.getByLabel("API key").fill(secretKey);
-      await form.getByRole("button", { name: "Verify & save" }).click();
+      // 4. Choose Codex as the Bot model.
+      await plans.getByRole("radio", { name: "Codex" }).click();
+      await expect(plans.getByRole("radio", { name: "Codex" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await expect(section).not.toContainText("No coding plan is ready");
+      await designShot(page, "ready");
 
-      const savedRow = modelSection.locator('[data-slot="saved-credential-row"]');
-      await expect(savedRow).toHaveCount(1);
-      await expect(savedRow).toContainText("Work Anthropic");
-      await expect(savedRow).toContainText("sk-a...7766");
-      await expect(savedRow).not.toContainText(secretKey);
-
-      // Verify API overview returns masked metadata without plaintext secret.
-      const overviewRes = await owner("/api/models/overview", {});
-      expect(overviewRes.status).toBe(200);
-      const overviewText = await overviewRes.text();
-      expect(overviewText).toContain("Work Anthropic");
-      expect(overviewText).not.toContain(secretKey);
-
-      // 4. Reject non-HTTPS custom endpoint and private IP custom endpoint via SSRF guard.
-      await modelSection.locator('[data-slot="add-credential-toggle"]').click();
-      await form.locator('[data-slot="credential-kind-option"][data-kind="custom_https"]').click();
-      await form.getByLabel("Label").fill("Bad Plain HTTP");
-      await form.getByLabel("HTTPS endpoint URL").fill("http://api.example.com/v1");
-      await form.getByLabel("Model ID").fill("gpt-4o-mini");
-      await form.getByLabel("API key").fill("sk-custom-test-1234");
-      await form.getByRole("button", { name: "Verify & save" }).click();
-
-      const formErr = form.locator('[data-slot="credential-form-error"]');
-      await expect(formErr).toContainText("HTTPS");
-
-      await form.getByLabel("HTTPS endpoint URL").fill("https://127.0.0.1:8443/v1");
-      await form.getByRole("button", { name: "Verify & save" }).click();
-      await expect(formErr).toContainText("private or reserved");
-      await form.getByRole("button", { name: "Cancel" }).click();
-
-      // 5. Switch Brain billing mode to BYOK API key and verify persistence.
-      await modelSection.locator('[data-slot="model-mode-option"][data-mode="byok_api"]').click();
-      await expect(
-        modelSection.locator('[data-slot="model-mode-option"][data-mode="byok_api"]'),
-      ).toHaveAttribute("aria-checked", "true");
-
-      // 6. Report environment-scoped subscription quota exhaustion and verify Waiting: quota banner + Retry now.
+      // 5. Codex reports its limit used up: readiness is pushed as `Limit reached` with the reset.
       const reportRes = await owner("/api/models/quota/report", {
         subscriptionKey: "cli:codex",
         resetsAt: Date.now() + 30 * 60_000,
         reason: "5-hour usage limit reached",
       });
       expect(reportRes.status).toBe(200);
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toContainText(
+        /^Limit reached · resets \d{1,2}:\d{2}/,
+      );
+      await designShot(page, "limitReached");
+      expect(
+        (await owner("/api/models/quota/clear", { subscriptionKey: "cli:codex" })).status,
+      ).toBe(200);
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
 
-      // Re-scan/refresh triggers overview update; banner shows Waiting: quota.
-      await modelSection.locator('[data-slot="rescan-cli-button"]').click();
-      const quotaBanner = modelSection.locator('[data-slot="quota-window-banner"]');
-      await expect(quotaBanner).toBeVisible();
-      await expect(quotaBanner).toContainText("Waiting: quota (cli:codex)");
-      await expect(quotaBanner).toContainText("Resumes in");
+      // 6. Save an API key: only the masked hint is ever shown or returned.
+      await section.locator('[data-slot="bot-model-type"][data-type="byok_api"]').click();
+      await section.locator('[data-slot="add-credential-toggle"]').click();
+      const form = section.locator('[data-slot="add-credential-form"]');
+      const secretKey = "sk-ant-playwright-secret-99887766";
+      await form.getByLabel("Label").fill("Work Anthropic");
+      await form.getByLabel("Model ID").fill("claude-sonnet-4-5");
+      await form.getByLabel("API key").fill(secretKey);
+      await form.getByRole("button", { name: "Verify & save" }).click();
 
-      await quotaBanner.getByRole("button", { name: "Retry now" }).click();
-      await expect(quotaBanner).toBeHidden();
+      const savedRow = section.locator('[data-slot="saved-credential-row"]');
+      await expect(savedRow).toHaveCount(1);
+      await expect(savedRow).toContainText("Work Anthropic");
+      await expect(savedRow).toContainText("sk-a...7766");
+      await expect(savedRow).not.toContainText(secretKey);
+      await expect(section.getByRole("radio", { name: "Work Anthropic" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      const overviewText = await (await owner("/api/models/overview", {})).text();
+      expect(overviewText).toContain("Work Anthropic");
+      expect(overviewText).not.toContain(secretKey);
+
+      // 7. Custom endpoints must be public HTTPS (SSRF guard).
+      await section.locator('[data-slot="bot-model-type"][data-type="custom_https"]').click();
+      await section.locator('[data-slot="add-credential-toggle"]').click();
+      await form.getByLabel("Label").fill("Bad Plain HTTP");
+      await form.getByLabel("Endpoint URL").fill("http://api.example.com/v1");
+      await form.getByLabel("Model ID").fill("gpt-4o-mini");
+      await form.getByLabel("API key").fill("sk-custom-test-1234");
+      await form.getByRole("button", { name: "Verify & save" }).click();
+      const formError = form.locator('[data-slot="credential-form-error"]');
+      await expect(formError).toContainText("HTTPS");
+      await form.getByLabel("Endpoint URL").fill("https://127.0.0.1:8443/v1");
+      await form.getByRole("button", { name: "Verify & save" }).click();
+      await expect(formError).toContainText("private or reserved");
+      await form.getByRole("button", { name: "Cancel" }).click();
+    } finally {
+      await localEnv?.dispose();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test("Sign in opens a terminal running the agent's login command and readiness follows its exit", async ({
+    page,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-sign-in-e2e-");
+    const fakeBin = join(root, "fake-bin");
+    mkdirSync(fakeBin, { recursive: true });
+    for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
+      writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
+    }
+    // Codex is installed but signed out. `codex login` signs in at once, then stays open (like a login
+    // waiting on the browser) until the test releases it.
+    const signedIn = join(root, "codex-signed-in");
+    const release = join(root, "codex-login-release");
+    const argv = join(root, "codex-login-argv.txt");
+    const codex = join(fakeBin, "codex");
+    writeFileSync(
+      codex,
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi',
+        `if [ "$1" = "login" ] && [ "$2" = "status" ]; then [ -e '${signedIn}' ]; exit $?; fi`,
+        'if [ "$1" = "login" ]; then',
+        `  printf '%s %s\\n' "$0" "$*" > '${argv}'`,
+        "  echo 'Waiting for you to sign in in the browser...'",
+        `  : > '${signedIn}'`,
+        `  while [ ! -e '${release}' ]; do sleep 0.1; done`,
+        "  exit 0",
+        "fi",
+        "exit 2",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    chmodSync(codex, 0o755);
+
+    const core = await startCore(join(root, "core"), "sign-in-e2e");
+    let localEnv: LocalEnvironment | undefined;
+
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      await localEnv.signIn(page);
+      const owner = await localEnv.owner();
+      await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
+
+      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+      await sidebar.locator('[data-slot="bots-empty-new"]').click();
+      const dialog = page.locator('[data-slot="new-bot-dialog"]');
+      await dialog.getByLabel("Name").fill("Iris");
+      await dialog.getByRole("button", { name: /^Create/ }).click();
+      await expect(dialog).toBeHidden();
+
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      const homePanel = page.locator('[data-slot="bot-home-panel"]');
+      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      const section = homePanel.locator('[data-slot="bot-model-settings"]');
+      const codexRow = section.locator('[data-slot="coding-plan-row"][data-coding-plan="codex"]');
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText(
+        "Sign in required",
+        { timeout: 20_000 },
+      );
+      await section
+        .getByRole("radiogroup", { name: "Coding plan" })
+        .getByRole("radio", {
+          name: "Codex",
+        })
+        .click();
+
+      // Sign in opens the login terminal on this computer: the discovered Codex runs `login`.
+      await codexRow.getByRole("button", { name: "Sign in" }).click();
+      const peek = page.locator(".terminal-peek");
+      await expect(peek).toBeVisible({ timeout: 20_000 });
+      await expect.poll(() => existsSync(argv), { timeout: 20_000 }).toBe(true);
+      expect(readFileSync(argv, "utf8")).toBe(`${codex} login\n`);
+      await expect(peek).toContainText("type to take control");
+      await page.screenshot({ path: test.info().outputPath("sign-in-terminal.png") });
+      await expect(peek).not.toContainText("Terminal connection closed");
+      // The login finishes and its terminal exits: readiness turns Ready without any rescan.
+      const botId = z
+        .object({ bots: z.array(z.object({ id: z.string() })).length(1) })
+        .parse(await (await owner("/api/bots", {})).json()).bots[0]?.id;
+      writeFileSync(release, "");
+      await expect
+        .poll(
+          async () => {
+            const view = z
+              .object({ modelReadiness: z.object({ state: z.string() }) })
+              .parse(await (await owner("/api/bots/get", { botId })).json());
+            return view.modelReadiness.state;
+          },
+          { timeout: 20_000 },
+        )
+        .toBe("ready");
+      await page.goBack();
+      await expect(page.locator('[data-slot="bot-header-capsule"]')).toBeVisible();
+      if (!(await section.isVisible())) {
+        if (!(await homePanel.isVisible()))
+          await page.locator('[data-slot="bot-header-capsule"]').click();
+        await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      }
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
     } finally {
       await localEnv?.dispose();
       await core.stop();

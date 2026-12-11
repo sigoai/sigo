@@ -1,38 +1,37 @@
 import type { SqliteStore } from "@sigo/sqlite-store";
 
 import {
-  brainAdapterForCliKind,
+  autoPickedCodingPlan,
+  codingPlanTarget,
   pickRecommendedCodingCli,
   subscriptionKeyForCli,
-  type CliSubscriptionKind,
   type CoalescedQuotaEvent,
   type CodingCliChoice,
   type ConsolidatedWakeBatch,
   type DetectedCliAgent,
   type GetQuotaResponse,
-  type HostedCircuitState,
   type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
+  type ModelReadiness,
   type ModelSlotConfig,
   type ModelSlotKind,
-  type NormalizedModelError,
   type QuotaWindowState,
   type UpdateModelSlotsRequest,
   type UpsertModelCredentialRequest,
 } from "../contract.ts";
-import {
-  createHostedCircuitBreaker,
-  type HostedCircuitBreaker,
-} from "../domain/circuit-breaker.ts";
+import { resolveBotModel, type BotModelResolution } from "../domain/bot-model-resolution.ts";
 import type { HostLookupFn } from "../domain/endpoint-guard.ts";
-import {
-  normalizeModelError,
-  resolveEffectiveSlotTarget,
-  type SlotResolutionResult,
-} from "../domain/error-normalization.ts";
-import { detectInstalledCliAgents, type CliProbePort } from "../infrastructure/cli-detector.ts";
+import { ModelAccessError } from "../domain/model-access-error.ts";
+import { botModelReadiness, codingPlanReadiness } from "../domain/model-readiness.ts";
 import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
 import { loadOrCreateMasterKey } from "../infrastructure/envelope-crypto.ts";
+import {
+  probeHostRuntimes,
+  undiscoveredHostRuntimes,
+  type HostRuntime,
+  type HostRuntimeProbe,
+  type LoginShellPort,
+} from "../infrastructure/host-runtime-discovery.ts";
 import {
   createModelAccessStore,
   type ModelAccessStore,
@@ -45,41 +44,31 @@ import {
   type ReportQuotaExhaustedInput,
 } from "./quota-manager.ts";
 
-/** Typed domain error surfaced by `ModelAccessService` with normalized error payload. */
-export class ModelAccessError extends Error {
-  readonly error: NormalizedModelError;
-
-  constructor(error: NormalizedModelError) {
-    super(error.message);
-    this.name = "ModelAccessError";
-    this.error = error;
-  }
-}
-
 export interface ModelAccessServiceOptions {
   readonly sqlite: SqliteStore;
   readonly environmentId: string;
   readonly stateDirectory: string;
   /** Optional injected 32-byte master key (defaults to `$SIGO_STATE_DIR/model-master.key`). */
   readonly masterKey?: Uint8Array | undefined;
-  /** Injectable CLI detector probe (defaults to host PATH + `--version`). */
-  readonly cliProbe?: CliProbePort | undefined;
+  /** The environment's login shell, which host runtime discovery runs in (ADR-0057). */
+  readonly loginShell: LoginShellPort;
   /** Injectable fetch function for custom endpoint tool-call probes. */
   readonly fetchFn?: typeof globalThis.fetch | undefined;
   /** Injectable DNS lookup for SSRF guard testing. */
   readonly lookupHost?: HostLookupFn | undefined;
   /** Strictly for automated loopback HTTPS provider stub tests. */
   readonly allowLoopbackForTests?: boolean | undefined;
-  /** Whether Sigo Hosted model routing is enabled on this environment. */
-  readonly hostedConfigured?: boolean | undefined;
-  readonly hostedCircuitFailureThreshold?: number | undefined;
-  readonly hostedCircuitResetTimeoutMs?: number | undefined;
   readonly timerScheduler?: QuotaTimerScheduler | undefined;
   readonly onQuotaExhausted?: ((window: QuotaWindowState) => void | Promise<void>) | undefined;
   readonly onQuotaResume?:
     | ((batches: readonly ConsolidatedWakeBatch[]) => void | Promise<void>)
     | undefined;
   readonly onCredentialsChanged?: (() => void) | undefined;
+  /**
+   * Called after anything Model readiness depends on changed: discovery ran, a Bot model or
+   * credential was saved or removed, or a quota window was reported or cleared.
+   */
+  readonly onReadinessInputsChanged?: (() => void) | undefined;
   readonly now?: (() => number) | undefined;
 }
 
@@ -94,22 +83,62 @@ export interface ModelAccessService {
   readonly environmentId: string;
   readonly store: ModelAccessStore;
   readonly quota: QuotaManager;
-  readonly hostedCircuit: HostedCircuitBreaker;
+
+  /**
+   * Run host runtime discovery again and store its coding plans, so Bot settings, the Create menu,
+   * and the Chat bridge read one result (ADR-0057). Undefined when the login shell fails.
+   */
+  refreshHostRuntimes(options?: {
+    /**
+     * Only a probe that starts after this call: wait out one already running, which may have read the agent before
+     * the change the caller knows about (a sign-in terminal that just exited).
+     */
+    readonly fresh?: boolean;
+  }): Promise<readonly HostRuntime[] | undefined>;
 
   detectCliAgents(): Promise<{
     readonly detectedClis: readonly DetectedCliAgent[];
     readonly recommendedCodingCli: CodingCliChoice;
   }>;
+  /** The last stored host runtime discovery result (no probe runs). */
+  listCliDetections(): readonly DetectedCliAgent[];
+  /** Every host runtime the last probe in this process found, or `undefined` before one ran. */
+  latestHostRuntimes(): readonly HostRuntime[] | undefined;
   getOverview(botId?: string): ModelAccessOverviewResponse;
+  /** The Bot's Model readiness on this environment (ADR-0057). */
+  botModelReadiness(botId: string): ModelReadiness;
+  /** Record that a provider rejected a saved credential (for example HTTP 401 during a turn). */
+  markCredentialRejected(credentialId: string): void;
   listCredentials(): ModelCredentialSummary[];
   listDecryptedCredentials(): DecryptedModelCredential[];
   readDecryptedSecret(credentialId: string): string | undefined;
   upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary>;
   deleteCredential(credentialId: string): boolean;
 
-  getEffectiveSlots(botId?: string): ModelSlotConfig;
-  updateSlots(request: UpdateModelSlotsRequest): ModelSlotConfig;
-  resolveSlot(slotKind: ModelSlotKind, botId?: string): SlotResolutionResult;
+  /** The Bot's saved model selection, or `undefined` when it has none. */
+  getBotModel(botId: string): ModelSlotConfig | undefined;
+  /** Save a Bot's model selection, ready or not, and return it with its new readiness. */
+  updateSlots(request: UpdateModelSlotsRequest): {
+    readonly slots: ModelSlotConfig;
+    readonly readiness: ModelReadiness;
+  };
+  /** Forget a deleted Bot's model selection. */
+  deleteBotModel(botId: string): void;
+  /**
+   * Give a new Bot without a model the first `Ready` coding plan (Claude Code, Codex, Antigravity)
+   * from the stored discovery result, or leave it with `No model`; returns its readiness.
+   */
+  pickModelForNewBot(botId: string): ModelReadiness;
+  /**
+   * Resolve the model a Bot turn uses from the Bot's persisted selection, the stored discovery
+   * result, and saved credentials (ADR-0057). Without `registeredProviders` it only checks
+   * whether the selection can answer on this computer (the typed error behind a refused send).
+   */
+  resolveBotModel(request: {
+    readonly botId: string;
+    readonly slot: ModelSlotKind;
+    readonly registeredProviders?: ReadonlySet<string> | undefined;
+  }): BotModelResolution;
 
   getQuotaSnapshot(): GetQuotaResponse;
   reportQuotaExhausted(input: ReportQuotaExhaustedInput): QuotaWindowState;
@@ -121,118 +150,13 @@ export interface ModelAccessService {
   getNextWakeAt(): number | undefined;
   waitForPendingWake(): Promise<void>;
 
-  recordHostedSuccess(): void;
-  recordHostedFailure(error: unknown): NormalizedModelError;
-  hostedCircuitState(): HostedCircuitState;
-
   close(): void;
-}
-
-const DEFAULT_CLI_MODEL_IDS: Readonly<Record<CliSubscriptionKind, string>> = {
-  "claude-code": "claude-sonnet-4-5",
-  codex: "gpt-5-codex",
-  antigravity: "antigravity-pro",
-};
-
-function defaultCliAgents(now: number): DetectedCliAgent[] {
-  return [
-    {
-      id: "claude-code",
-      binary: "claude",
-      displayName: "Claude Code",
-      detected: false,
-      brainAdapterKind: "claude-agent-sdk",
-      codingRunCommand: "claude",
-      updatedAt: now,
-    },
-    {
-      id: "codex",
-      binary: "codex",
-      displayName: "Codex",
-      detected: false,
-      brainAdapterKind: "codex-app-server",
-      codingRunCommand: "codex",
-      updatedAt: now,
-    },
-    {
-      id: "antigravity",
-      binary: "agy",
-      displayName: "Antigravity",
-      detected: false,
-      brainAdapterKind: "antigravity-acp",
-      codingRunCommand: "agy",
-      updatedAt: now,
-    },
-  ];
-}
-
-function buildDefaultSlots(
-  detectedClis: readonly DetectedCliAgent[],
-  hostedConfigured: boolean,
-  now: number,
-): ModelSlotConfig {
-  const recommended = pickRecommendedCodingCli(detectedClis);
-  const detectedCli = detectedClis.find((cli) => cli.detected);
-  if (detectedCli) {
-    const adapter = brainAdapterForCliKind(detectedCli.id);
-    const modelId = DEFAULT_CLI_MODEL_IDS[detectedCli.id];
-    return {
-      scopeId: "environment",
-      brain: {
-        mode: "subscription_cli",
-        provider: adapter,
-        modelId,
-        cliKind: detectedCli.id,
-      },
-      routineCheap: {
-        mode: "subscription_cli",
-        provider: adapter,
-        modelId,
-        cliKind: detectedCli.id,
-      },
-      defaultCodingCli: recommended,
-      updatedAt: now,
-    };
-  }
-
-  return {
-    scopeId: "environment",
-    brain: hostedConfigured
-      ? { mode: "hosted", provider: "sigo-hosted", modelId: "sigo-brain-default" }
-      : {
-          mode: "subscription_cli",
-          provider: "claude-agent-sdk",
-          modelId: DEFAULT_CLI_MODEL_IDS["claude-code"],
-          cliKind: "claude-code",
-        },
-    routineCheap: hostedConfigured
-      ? { mode: "hosted", provider: "sigo-hosted", modelId: "sigo-routine-mini" }
-      : {
-          mode: "subscription_cli",
-          provider: "claude-agent-sdk",
-          modelId: DEFAULT_CLI_MODEL_IDS["claude-code"],
-          cliKind: "claude-code",
-        },
-    defaultCodingCli: recommended,
-    updatedAt: now,
-  };
 }
 
 export function createModelAccessService(options: ModelAccessServiceOptions): ModelAccessService {
   const clock = options.now ?? (() => Date.now());
   const masterKey = options.masterKey ?? loadOrCreateMasterKey(options.stateDirectory);
   const store = createModelAccessStore(options.sqlite, options.environmentId, masterKey);
-  const hostedConfigured = options.hostedConfigured === true;
-
-  const hostedCircuit = createHostedCircuitBreaker({
-    ...(options.hostedCircuitFailureThreshold !== undefined && {
-      failureThreshold: options.hostedCircuitFailureThreshold,
-    }),
-    ...(options.hostedCircuitResetTimeoutMs !== undefined && {
-      resetTimeoutMs: options.hostedCircuitResetTimeoutMs,
-    }),
-    now: clock,
-  });
 
   const quota = createQuotaManager({
     store,
@@ -244,36 +168,53 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
 
   function currentDetectedClis(): DetectedCliAgent[] {
     const stored = store.listCliDetections();
-    return stored.length > 0 ? stored : defaultCliAgents(clock());
+    return stored.length > 0 ? stored : undiscoveredHostRuntimes(clock());
   }
 
-  function currentEnvironmentSlots(): ModelSlotConfig {
-    return (
-      store.getSlots("environment") ??
-      buildDefaultSlots(currentDetectedClis(), hostedConfigured, clock())
-    );
+  function readinessInputsChanged(): void {
+    options.onReadinessInputsChanged?.();
   }
 
-  function getEffectiveSlots(botId?: string): ModelSlotConfig {
-    const envSlots = currentEnvironmentSlots();
-    if (!botId) return envSlots;
-    const botSlots = store.getSlots(botId);
-    if (!botSlots) return envSlots;
-    return botSlots;
+  function readinessOf(botId: string): ModelReadiness {
+    return botModelReadiness({
+      selection: store.getBotModel(botId),
+      discovery: store.listCliDetections(),
+      credentials: store.listCredentials(),
+      quotaWindows: store.listQuotaWindows(),
+    });
+  }
+
+  /** Concurrent callers (Bot runtime load, the Create menu) share one login shell probe. */
+  let probing: Promise<HostRuntimeProbe | undefined> | undefined;
+  let latestRuntimes: readonly HostRuntime[] | undefined;
+  function probe(): Promise<HostRuntimeProbe | undefined> {
+    probing ??= probeHostRuntimes({ shell: options.loginShell, now: clock })
+      .then((result) => {
+        if (result) {
+          latestRuntimes = result.runtimes;
+          store.saveCliDetections(result.codingPlans);
+          readinessInputsChanged();
+        }
+        return result;
+      })
+      .finally(() => {
+        probing = undefined;
+      });
+    return probing;
   }
 
   return {
     environmentId: options.environmentId,
     store,
     quota,
-    hostedCircuit,
+
+    async refreshHostRuntimes(refresh) {
+      if (refresh?.fresh && probing) await probing.catch(() => undefined);
+      return (await probe())?.runtimes;
+    },
 
     async detectCliAgents() {
-      const detectedClis = await detectInstalledCliAgents({
-        ...(options.cliProbe !== undefined && { probe: options.cliProbe }),
-        now: clock,
-      });
-      store.saveCliDetections(detectedClis);
+      const detectedClis = (await probe())?.codingPlans ?? currentDetectedClis();
       return {
         detectedClis,
         recommendedCodingCli: pickRecommendedCodingCli(detectedClis),
@@ -281,20 +222,18 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
     },
 
     getOverview(botId?: string): ModelAccessOverviewResponse {
-      const detectedClis = currentDetectedClis();
-      const environmentSlots = currentEnvironmentSlots();
-      const botSlots = botId ? store.getSlots(botId) : undefined;
-      const effectiveSlots = botSlots ?? environmentSlots;
+      const discovery = store.listCliDetections();
+      const credentials = store.listCredentials();
+      const quotaWindows = store.listQuotaWindows();
+      const botModel = botId ? store.getBotModel(botId) : undefined;
       return {
         environmentId: options.environmentId,
-        credentials: store.listCredentials(),
-        detectedClis,
-        environmentSlots,
-        ...(botSlots !== undefined && { botSlots }),
-        effectiveSlots,
-        quotaWindows: store.listQuotaWindows(),
-        hostedCircuit: hostedCircuit.snapshot(),
-        hostedConfigured,
+        credentials,
+        detectedClis: currentDetectedClis(),
+        codingPlans: codingPlanReadiness({ discovery, credentials, quotaWindows }),
+        ...(botModel !== undefined && { botModel }),
+        ...(botId !== undefined && { readiness: readinessOf(botId) }),
+        quotaWindows,
       };
     },
 
@@ -378,6 +317,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         now,
       });
       options.onCredentialsChanged?.();
+      readinessInputsChanged();
       return saved;
     },
 
@@ -385,36 +325,81 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
       const deleted = store.deleteCredential(credentialId);
       if (deleted) {
         options.onCredentialsChanged?.();
+        readinessInputsChanged();
       }
       return deleted;
     },
 
-    getEffectiveSlots,
+    botModelReadiness: readinessOf,
 
-    updateSlots(request: UpdateModelSlotsRequest): ModelSlotConfig {
-      const scopeId = request.scopeId ?? "environment";
-      const base = store.getSlots(scopeId) ?? currentEnvironmentSlots();
-      const nextBrain = request.brain ?? base.brain;
-      const nextRoutine = request.routineCheap ?? base.routineCheap;
-      const nextCodingCli = request.defaultCodingCli ?? base.defaultCodingCli;
-      return store.upsertSlots({
-        scopeId,
-        brain: nextBrain,
-        routineCheap: nextRoutine,
-        defaultCodingCli: nextCodingCli,
-        now: clock(),
-      });
+    markCredentialRejected(credentialId: string): void {
+      if (store.markCredentialRejected(credentialId)) readinessInputsChanged();
     },
 
-    resolveSlot(slotKind: ModelSlotKind, botId?: string): SlotResolutionResult {
-      const effective = getEffectiveSlots(botId);
-      const target = slotKind === "brain" ? effective.brain : effective.routineCheap;
-      return resolveEffectiveSlotTarget(target, {
+    getBotModel(botId: string): ModelSlotConfig | undefined {
+      return store.getBotModel(botId);
+    },
+
+    updateSlots(request: UpdateModelSlotsRequest) {
+      const existing = store.getBotModel(request.botId);
+      const brain = request.brain ?? existing?.brain;
+      if (!brain) {
+        throw new ModelAccessError({
+          kind: "invalid_request",
+          code: "bot_model_required",
+          message: "Choose a Bot model before setting the Routine model.",
+          retryable: false,
+        });
+      }
+      // Routines follow the Bot model unless the owner set a Routine model on its own (ADR-0057).
+      const routineCheap = request.routineCheap ?? store.getRoutineModelOverride(request.botId);
+      const slots = store.upsertBotModel({
+        botId: request.botId,
+        brain,
+        ...(routineCheap !== undefined && { routineCheap }),
+        now: clock(),
+      });
+      readinessInputsChanged();
+      return { slots, readiness: readinessOf(request.botId) };
+    },
+
+    deleteBotModel(botId: string): void {
+      store.deleteBotModel(botId);
+    },
+
+    pickModelForNewBot(botId: string): ModelReadiness {
+      if (store.getBotModel(botId) === undefined) {
+        const picked = autoPickedCodingPlan(
+          codingPlanReadiness({
+            discovery: store.listCliDetections(),
+            credentials: store.listCredentials(),
+            quotaWindows: store.listQuotaWindows(),
+          }),
+        );
+        if (picked) {
+          store.upsertBotModel({ botId, brain: codingPlanTarget(picked.codingPlan), now: clock() });
+          readinessInputsChanged();
+        }
+      }
+      return readinessOf(botId);
+    },
+
+    listCliDetections() {
+      return store.listCliDetections();
+    },
+
+    latestHostRuntimes() {
+      return latestRuntimes;
+    },
+
+    resolveBotModel({ botId, slot, registeredProviders }) {
+      return resolveBotModel({
+        selection: store.getBotModel(botId),
+        slot,
+        discovery: store.listCliDetections(),
         credentials: store.listCredentials(),
-        detectedClis: currentDetectedClis(),
-        hostedConfigured,
-        hostedCircuitOpen: !hostedCircuit.canAttempt(),
         exhaustedSubscriptions: quota.exhaustedSubscriptionKeys(),
+        registeredProviders,
       });
     },
 
@@ -423,7 +408,9 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
     },
 
     reportQuotaExhausted(input: ReportQuotaExhaustedInput): QuotaWindowState {
-      return quota.reportExhausted(input);
+      const window = quota.reportExhausted(input);
+      readinessInputsChanged();
+      return window;
     },
 
     enqueueQuotaEvent(input: EnqueueQuotaEventInput): CoalescedQuotaEvent {
@@ -432,6 +419,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
 
     async clearQuotaWindow(subscriptionKey: string) {
       const result = await quota.clearWindow(subscriptionKey);
+      readinessInputsChanged();
       return { window: result.window, flushedBatches: result.batches.length };
     },
 
@@ -441,27 +429,6 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
 
     waitForPendingWake(): Promise<void> {
       return quota.waitForPendingWake();
-    },
-
-    recordHostedSuccess(): void {
-      hostedCircuit.recordSuccess();
-    },
-
-    recordHostedFailure(error: unknown): NormalizedModelError {
-      hostedCircuit.recordFailure();
-      const normalized = normalizeModelError(error, "hosted", clock());
-      if (!hostedCircuit.canAttempt()) {
-        return {
-          ...normalized,
-          kind: "circuit_open",
-          code: "hosted_circuit_open",
-        };
-      }
-      return normalized;
-    },
-
-    hostedCircuitState(): HostedCircuitState {
-      return hostedCircuit.snapshot();
     },
 
     close(): void {

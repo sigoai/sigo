@@ -6,8 +6,11 @@ import {
   CHAT_STOP_FAILURE_COPY,
   chatAgentName,
   chatPermission,
+  chatQuestion,
+  chatQuestionOptions,
   chatViewStatus,
   toChatEntries,
+  useAgentSettings,
   useConversation,
 } from "@sigo/conversations/headless";
 import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
@@ -136,6 +139,9 @@ export function TerminalChat({
   // A Chat bridge's permission request brings its options and the tool it asks about (decision 0106).
   const permission =
     request && state.status === "open" ? chatPermission(state.entries, entry?.message) : undefined;
+  // Claude Code's question tool, read from its transcript (decision 0119 §6).
+  const ask =
+    request && state.status === "open" && !permission ? chatQuestion(state.entries) : undefined;
   const { status, detail, retry } = chatViewStatus(state);
   const viewing = state.status === "open";
   const reportViewing = useEffectEvent((value: boolean) => onViewing?.(value));
@@ -152,13 +158,23 @@ export function TerminalChat({
     return false;
   }
 
-  /** Switches an agent setting (a Chat bridge, decision 0109); the new settings come back in the conversation. */
-  async function changeSetting(configId: string, value: string): Promise<void> {
-    if (!client) return;
+  /** Switches an agent setting (decisions 0109, 0114); true once the agent took it, else says why. */
+  async function changeSetting(configId: string, value: string): Promise<boolean> {
+    if (!client) return false;
     setNotice("");
     const outcome = await client.setConfig(reference, configId, value);
     if (outcome !== "set") setNotice(CHAT_CONFIG_FAILURE_COPY[outcome]);
+    return outcome === "set";
   }
+  // A choice shows at once; one made while the agent works waits until it is free (decision 0120).
+  const { settings, onSetting } = useAgentSettings(
+    state.status === "open" ? state.config : undefined,
+    {
+      working: entry?.state === "working",
+      free: state.status === "open" && entry?.state !== "working" && entry?.state !== "blocked",
+      setConfig: changeSetting,
+    },
+  );
 
   /** Stops the agent's turn; when core saw no stop, says why and offers the terminal (SIGO-511). */
   async function stop(): Promise<void> {
@@ -254,7 +270,10 @@ export function TerminalChat({
         onRetry={retry ? () => client?.retry(reference) : undefined}
         request={
           request && {
-            question: entry?.message ?? entry?.title ?? "",
+            question: ask?.question ?? entry?.message ?? entry?.title ?? "",
+            ...(ask?.header && { header: ask.header }),
+            ...(ask &&
+              (ask.several ? { inTerminal: true } : { options: chatQuestionOptions(ask) })),
             waitedSince: entry?.since ?? null,
             now,
             others,
@@ -276,8 +295,8 @@ export function TerminalChat({
         onKey={onKey}
         onTerminal={onTerminal}
         onInbox={onInbox}
-        settings={state.status === "open" ? state.config : undefined}
-        onSetting={(configId, value) => void changeSetting(configId, value)}
+        settings={settings}
+        onSetting={onSetting}
         listCommands={
           client && state.status === "open" ? () => client.commands(reference) : undefined
         }

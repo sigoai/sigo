@@ -5,6 +5,7 @@ import type {
   BotDelegatedAnswer,
   BotDeliveryProof,
   BotDocument,
+  BotModelReadiness,
   BotStreamEvent,
   BotSummary,
   BotTask,
@@ -21,6 +22,8 @@ export interface BotConversationViewState {
   readonly delegatedAnswers: readonly BotDelegatedAnswer[];
   readonly proofs: readonly BotDeliveryProof[];
   readonly activeTurn: ActiveBotTurn | null;
+  /** The Bot's Model readiness; absent until Companion reports it. */
+  readonly modelReadiness?: BotModelReadiness | undefined;
   readonly deleted: boolean;
 }
 
@@ -49,6 +52,7 @@ export function initialBotConversationViewState(
     delegatedAnswers: initial.delegatedAnswers,
     proofs: initial.proofs,
     activeTurn: initial.activeTurn,
+    ...(initial.modelReadiness !== undefined && { modelReadiness: initial.modelReadiness }),
     deleted: false,
   };
 }
@@ -170,6 +174,10 @@ export function applyBotConversationEvent(
         bot: event.bot,
         proofs: upsertById(state.proofs, event.proof, true),
       };
+    }
+    case "model_readiness_updated": {
+      if (event.botId !== botId) return state;
+      return { ...state, modelReadiness: event.modelReadiness };
     }
     case "bot_deleted": {
       if (event.botId !== botId) return state;

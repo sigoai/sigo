@@ -27,13 +27,15 @@ Manifest records (`docs/design/manifest.json`):
 | block=turn | desktop | implemented | 0 |
 | block=background | desktop | implemented | 0 |
 | block=subagent | desktop | implemented | 0 |
-| block=attachments / messages | desktop | not-started | 0 |
+| block=attachments | desktop | implemented | 0 |
+| block=messages | desktop | not-started | 0 |
 | block=markdown | web | implemented | 0 |
 | block=notices | web | partial | 0 |
 | block=turn | web | implemented | 0 |
 | block=background | web | implemented | 0 |
 | block=subagent | web | implemented | 0 |
-| block=attachments / messages | web | not-started | 0 |
+| block=attachments | web | implemented | 0 |
+| block=messages | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/ChatBlocks/`, 2×, not committed):
 

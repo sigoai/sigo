@@ -33,6 +33,8 @@ import {
   layoutWatchTargetSchema,
   spacePlace,
   spacePlaces,
+  type AgentAvailability,
+  type AgentPreset,
   type LayoutSnapshot,
   type LayoutReleaseFailure,
   type LayoutSpace,
@@ -46,8 +48,8 @@ import {
   HERDR_SPACE_LABEL,
   HERDR_TAB_LABEL,
   layoutShowsTerminal,
-  probeTabAgents,
   readLayout,
+  targetLoginArgv,
   TERMINAL_NAME_LABEL,
   type TerminalLauncher,
   type WorktreeRejection,
@@ -59,6 +61,12 @@ import {
   agentLimitsRequestSchema,
   claudeArgsFromSettings,
 } from "@sigo/model-access/contract";
+import {
+  probeHostRuntimes,
+  type HostRuntime,
+  type HostRuntimeId,
+  type LoginShellPort,
+} from "@sigo/model-access/server";
 import type { InboxSource } from "@sigo/notifications/server";
 import {
   CHAT_BRIDGE_LABEL,
@@ -224,6 +232,63 @@ export interface WorkbenchOptions {
   chatBridge?: { readonly command: readonly string[]; readonly folder: string };
   /** Reads Agent limits on a core (ADR-0053); `AGENT_LIMITS_PATH` returns 501 when absent. */
   agentLimits?: AgentLimitsReader;
+  /**
+   * This computer's host runtime discovery, the one Bot settings read (ADR-0057). Absent, the Create menu probes this
+   * computer's cores like a remote machine's, and Antigravity launches without Chat.
+   */
+  hostRuntimes?: LocalHostRuntimes;
+}
+
+/** This computer's host runtime discovery, shared by Bot settings, the Create menu, and the Chat bridge (ADR-0057). */
+export interface LocalHostRuntimes {
+  /** Run discovery again; undefined when the login shell fails. */
+  refresh(): Promise<readonly HostRuntime[] | undefined>;
+  /** The latest discovery result without probing, or undefined before one ran. */
+  latest(): readonly HostRuntime[] | undefined;
+  /** Absolute path of an agent from the latest discovery, if it found one. */
+  executable(id: HostRuntimeId): string | undefined;
+}
+
+const PRESET_RUNTIMES: Record<AgentPreset, HostRuntimeId> = {
+  claude: "claude-code",
+  codex: "codex",
+  opencode: "opencode",
+  antigravity: "antigravity",
+};
+
+/** Create menu availability: an agent found is available, signed in or not, since its terminal is where it signs in. */
+function availabilityOf(runtimes: readonly HostRuntime[]): AgentAvailability {
+  const of = (preset: AgentPreset) => {
+    const runtime = runtimes.find(({ id }) => id === PRESET_RUNTIMES[preset]);
+    return runtime && runtime.status !== "not_found" ? "available" : "missing";
+  };
+  return {
+    claude: of("claude"),
+    codex: of("codex"),
+    opencode: of("opencode"),
+    antigravity: of("antigravity"),
+  };
+}
+
+/** A core's login shell over `machine.exec`, which a remote machine target runs on that machine. */
+function coreLoginShell(core: Pick<CoreSession, "exec">, signal: AbortSignal): LoginShellPort {
+  return {
+    async run(command) {
+      const result = await core
+        .exec({ argv: targetLoginArgv(command), cwd: null, timeoutSeconds: 8 }, signal)
+        .catch(() => undefined);
+      if (!result || result.code !== 0 || result.timedOut || result.truncated) return undefined;
+      return result.stdout.toString("utf8");
+    },
+  };
+}
+
+/** The Chat bridge's agent path: the latest discovery, or a new one when that found none. */
+async function bridgeExecutable(hostRuntimes: LocalHostRuntimes): Promise<string | undefined> {
+  const known = hostRuntimes.executable("antigravity");
+  if (known) return known;
+  const runtimes = await hostRuntimes.refresh();
+  return runtimes?.find(({ id }) => id === "antigravity")?.executablePath;
 }
 
 /**
@@ -234,19 +299,30 @@ export interface WorkbenchOptions {
  */
 function withAgentChat(
   launcher: TerminalLauncher,
-  { codexReports: reports, chatBridge }: Pick<WorkbenchOptions, "codexReports" | "chatBridge">,
+  {
+    codexReports: reports,
+    chatBridge,
+    hostRuntimes,
+  }: Pick<WorkbenchOptions, "codexReports" | "chatBridge" | "hostRuntimes">,
   machine: unknown,
 ): TerminalLauncher {
   if (machine) return launcher;
   return {
     ...launcher,
     async agentLaunch(preset, cwd) {
-      if (preset === "antigravity" && chatBridge) {
+      // The bridge starts agy by the path discovery found, never by command name; not found, agy launches plain.
+      const executable =
+        preset === "antigravity" && chatBridge && hostRuntimes
+          ? await bridgeExecutable(hostRuntimes)
+          : undefined;
+      if (chatBridge && executable) {
         // A new id per terminal: the bridge records its conversation under it, and reopens it when the terminal's
         // command runs again (a rerun or a restore).
         const program = [
           ...chatBridge.command,
           "agy",
+          "--executable",
+          executable,
           "--bridges",
           chatBridge.folder,
           "--conversation",
@@ -609,7 +685,7 @@ async function listDirectory(
 
 async function agentAvailability(
   request: WorkbenchRequest,
-  { coreSessions, repositories }: WorkbenchOptions,
+  { coreSessions, hostRuntimes }: WorkbenchOptions,
   access: WorkbenchAccess,
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
@@ -623,31 +699,78 @@ async function agentAvailability(
   const unwatch = access.watch(controller);
   const signal = AbortSignal.any([
     controller.signal,
-    AbortSignal.timeout(4_000),
+    AbortSignal.timeout(10_000),
     ...(request.signal ? [request.signal] : []),
   ]);
+  const remembered = rememberedAvailability(coreSessions);
   try {
-    const { coreId, spaceId, terminal } = target.data;
-    const core = await coreSessions.find(coreId, signal);
+    const core = await coreSessions.find(target.data.coreId, signal);
     if (!core) return reject(404, "core_unavailable");
-    const availability = await probeTabAgents(
-      core.documents(signal),
-      coreTerminalLauncher(core, repositories, coreId, signal),
-      { kind: "tab-current-directory", spaceId, terminal },
-      async (argv, cwd) => {
-        const result = await core.exec({ argv, cwd, timeoutSeconds: 3 }, signal);
-        if (result.code !== 0 || result.timedOut || result.truncated) return undefined;
-        return result.stdout.toString("utf8");
-      },
+    // One host runtime discovery per computer (ADR-0057): this computer's is the one Bot settings read.
+    // It answers from the stored result at once and refreshes it in the background, throttled.
+    const stored = !core.machine ? hostRuntimes?.latest() : undefined;
+    if (hostRuntimes && stored) {
+      refreshInBackground(hostRuntimes);
+      return send(200, availabilityOf(stored));
+    }
+    const runtimes = await untilAborted(
+      !core.machine && hostRuntimes
+        ? hostRuntimes.refresh()
+        : probeHostRuntimes({ shell: coreLoginShell(core, signal) }).then(
+            (probe) => probe?.runtimes,
+          ),
+      signal,
     );
     if (!access.active()) return reject(401, "session_required");
-    if (availability && !signal.aborted) return send(200, availability);
+    if (runtimes && !signal.aborted) {
+      const availability = availabilityOf(runtimes);
+      remembered.set(target.data.coreId, availability);
+      return send(200, availability);
+    }
   } catch {
     if (!access.active()) return reject(401, "session_required");
   } finally {
     unwatch();
   }
+  // A remote machine that did not answer in time shows the agents it had last time.
+  const lastKnown = remembered.get(target.data.coreId);
+  if (lastKnown) return send(200, lastKnown);
   return reject(503, "agent_availability_unknown");
+}
+
+/** How often opening the Create menu may run this computer's discovery in the background. */
+const BACKGROUND_DISCOVERY_INTERVAL_MS = 30_000;
+const backgroundDiscoveryAt = new WeakMap<LocalHostRuntimes, number>();
+
+function refreshInBackground(hostRuntimes: LocalHostRuntimes): void {
+  const last = backgroundDiscoveryAt.get(hostRuntimes);
+  const now = Date.now();
+  if (last !== undefined && now - last < BACKGROUND_DISCOVERY_INTERVAL_MS) return;
+  backgroundDiscoveryAt.set(hostRuntimes, now);
+  // Best-effort: the next opening reads whatever this probe stored.
+  void hostRuntimes.refresh().catch(() => undefined);
+}
+
+/** Last availability each core answered with, so a slow remote machine does not show no agents. */
+const availabilityByCore = new WeakMap<CoreSessions, Map<string, AgentAvailability>>();
+
+function rememberedAvailability(coreSessions: CoreSessions): Map<string, AgentAvailability> {
+  let remembered = availabilityByCore.get(coreSessions);
+  if (!remembered) {
+    remembered = new Map();
+    availabilityByCore.set(coreSessions, remembered);
+  }
+  return remembered;
+}
+
+/** `work`, or undefined once `signal` aborts first. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+  if (signal.aborted) return Promise.resolve(undefined);
+  return new Promise((resolve, reject) => {
+    const abort = () => resolve(undefined);
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 async function agentLimits(

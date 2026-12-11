@@ -64,13 +64,9 @@ export function createWebModelAccessTransport(client: EnvironmentClient): ModelA
   };
 }
 
-export function useModelAccessMutations(environmentId: string, botId?: string) {
+export function useModelAccessMutations(environmentId: string) {
   const client = computerClient(useWorkbench(), environmentId);
-  return useSharedModelAccess(
-    environmentKey(client.target),
-    createWebModelAccessTransport(client),
-    botId,
-  );
+  return useSharedModelAccess(environmentKey(client.target), createWebModelAccessTransport(client));
 }
 
 export function useModelAccessOverview(environmentId: string, botId?: string, enabled = true) {

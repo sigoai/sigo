@@ -26,6 +26,11 @@ export interface TerminalFlow {
   readonly rows: readonly FlowRow[];
 }
 
+export interface FlowSourceRow {
+  readonly wrapped: boolean;
+  readonly glyphs: readonly FlowGlyph[];
+}
+
 const visibleBlankStyles = STYLE.inverse | STYLE.underline | STYLE.strikethrough | STYLE.overline;
 
 function readFlowGlyphs(frame: VtFrame, row: number, extras: ReturnType<typeof decodeExtras>) {
@@ -82,6 +87,36 @@ function wrapFlowLine(
   rows.push({ line, startColumn, glyphs: current });
 }
 
+/** Project ordered source rows whose glyphs and soft wraps come from a single capture. */
+export function projectFlowRows(
+  source: Iterable<FlowSourceRow>,
+  columns: number,
+): TerminalFlow | undefined {
+  if (!Number.isSafeInteger(columns) || columns < 1) return undefined;
+
+  const logical: FlowGlyph[][] = [];
+  let current: FlowGlyph[] = [];
+  let lastContentLine = 0;
+  for (const row of source) {
+    for (const glyph of row.glyphs) current.push(glyph);
+    if (row.wrapped) continue;
+    logical.push(current);
+    if (current.length > 0) lastContentLine = logical.length;
+    current = [];
+  }
+  if (current.length > 0) {
+    logical.push(current);
+    lastContentLine = logical.length;
+  }
+  logical.length = lastContentLine;
+  const rows: FlowRow[] = [];
+  const lines = logical.map((glyphs, line) => {
+    wrapFlowLine(rows, glyphs, line, columns);
+    return { text: glyphs.map((glyph) => glyph.text).join("") };
+  });
+  return { lines, rows };
+}
+
 /**
  * Rewrap a complete Ghostty capture for presentation while its parser stays at the source grid.
  * Callers must confirm that the program uses flowing output, including when it uses the main
@@ -107,27 +142,11 @@ export function projectTerminalFlow(
     return undefined;
   }
 
-  const logical: FlowGlyph[][] = [];
-  let current: FlowGlyph[] = [];
-  let lastContentLine = 0;
+  const source: FlowSourceRow[] = [];
   for (let row = 0; row < frame.rows; row += 1) {
     const extras = decodeExtras(frame.extras, row * EXTRA_WORDS);
     if (extras.truncated) return undefined;
-    for (const glyph of readFlowGlyphs(frame, row, extras)) current.push(glyph);
-    if (extras.wrapped) continue;
-    logical.push(current);
-    if (current.length > 0) lastContentLine = logical.length;
-    current = [];
+    source.push({ wrapped: extras.wrapped, glyphs: readFlowGlyphs(frame, row, extras) });
   }
-  if (current.length > 0) {
-    logical.push(current);
-    lastContentLine = logical.length;
-  }
-  logical.length = lastContentLine;
-  const rows: FlowRow[] = [];
-  const lines = logical.map((glyphs, line) => {
-    wrapFlowLine(rows, glyphs, line, columns);
-    return { text: glyphs.map((glyph) => glyph.text).join("") };
-  });
-  return { lines, rows };
+  return projectFlowRows(source, columns);
 }

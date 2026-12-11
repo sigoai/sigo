@@ -1,4 +1,4 @@
-import type { BotDecisionCardView } from "@sigo/bots/contract";
+import type { BotDecisionCardView, ErrorDecisionPayload } from "@sigo/bots/contract";
 import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -40,6 +40,7 @@ vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
     fillKey: "#2C2C2E",
     fgOnPrimary: "#000",
     fgDisabled: "#555",
+    lineControl: "#666",
   }),
 }));
 vi.mock("../../../platform/theme/themeState.ts", () => ({
@@ -190,6 +191,126 @@ describe("BotDecisionCard (mobile)", () => {
 
     act(() => byTestId(root, "bot-decision-card-card-delivery-approve-merge").props.onPress());
     expect(onAnswer).toHaveBeenCalledWith({ decision: "approve_merge" });
+    act(() => root.unmount());
+  });
+});
+
+describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
+  function turnErrorCard(
+    payload: Omit<ErrorDecisionPayload, "tried" | "turnId" | "retryItemId">,
+  ): BotDecisionCardView {
+    return {
+      id: "card-turn",
+      botId: "bot-iris",
+      kind: "error",
+      status: "pending",
+      version: 1,
+      createdAt: 1000,
+      updatedAt: 1000,
+      payload: { tried: [], turnId: "turn_1", retryItemId: "item_1", ...payload },
+    };
+  }
+
+  function allText(root: ReturnType<typeof createRoot>): string {
+    return root.container
+      .queryAll((node) => node.type === "Text")
+      .map((n) => String(n.props.children))
+      .join(" ");
+  }
+
+  it("shows the model failure cause and last output, with Retry and Open model settings", () => {
+    const onAnswer = vi.fn();
+    const onOpenModelSettings = vi.fn();
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotDecisionCard
+          botName="Iris"
+          onAnswer={onAnswer}
+          onOpenModelSettings={onOpenModelSettings}
+          card={turnErrorCard({
+            title: "Codex stopped before answering",
+            summary: "Codex exited with code 1 before its first reply.",
+            cause: "model",
+            agentLabel: "codex",
+            outputTail: ["error: Codex exited (code 1)"],
+          })}
+        />,
+      ),
+    );
+    const text = allText(root);
+    expect(text).toContain("Error");
+    expect(text).toContain("Last output from codex");
+    expect(text).toContain("error: Codex exited (code 1)");
+
+    act(() => byTestId(root, "bot-decision-card-card-turn-open-model-settings").props.onPress());
+    expect(onOpenModelSettings).toHaveBeenCalledTimes(1);
+    act(() => byTestId(root, "bot-decision-card-card-turn-retry").props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "retry" });
+    act(() => root.unmount());
+  });
+
+  it("quotes an interrupted message and offers Dismiss", () => {
+    const onAnswer = vi.fn();
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotDecisionCard
+          botName="Iris"
+          onAnswer={onAnswer}
+          card={turnErrorCard({
+            title: "Your message was interrupted",
+            summary: "Sigo restarted on MacBook Pro while Iris was answering.",
+            cause: "interrupted",
+            quote: "Check the JPY rounding",
+          })}
+        />,
+      ),
+    );
+    const text = allText(root);
+    expect(text).toContain("Check the JPY rounding");
+    expect(text).toContain("Iris does not rerun it on its own");
+    act(() => byTestId(root, "bot-decision-card-card-turn-dismiss").props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
+    act(() => root.unmount());
+  });
+
+  it("gives a Routine turn failure no Retry: Open model settings and Dismiss only", () => {
+    const onAnswer = vi.fn();
+    const root = createRoot();
+    const card: BotDecisionCardView = {
+      id: "card-turn",
+      botId: "bot-iris",
+      kind: "error",
+      status: "pending",
+      version: 1,
+      createdAt: 1000,
+      updatedAt: 1000,
+      payload: {
+        title: "Codex stopped before answering",
+        summary: "Codex exited with code 3.",
+        tried: [],
+        cause: "model",
+        turnId: "turn_r",
+      },
+    };
+    act(() =>
+      root.render(
+        <BotDecisionCard
+          botName="Iris"
+          onAnswer={onAnswer}
+          onOpenModelSettings={() => undefined}
+          card={card}
+        />,
+      ),
+    );
+    expect(
+      root.container.queryAll((n) => n.props.testID === "bot-decision-card-card-turn-retry"),
+    ).toHaveLength(0);
+    expect(allText(root)).not.toContain("Retry sends your last message again");
+    byTestId(root, "bot-decision-card-card-turn-open-model-settings");
+    act(() => byTestId(root, "bot-decision-card-card-turn-dismiss").props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
     act(() => root.unmount());
   });
 });

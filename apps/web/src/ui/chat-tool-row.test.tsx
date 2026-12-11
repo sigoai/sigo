@@ -94,6 +94,57 @@ describe("ChatToolRow", () => {
     expect(screen.getByRole("button", { name: "Open diff" })).toBeVisible();
   });
 
+  test("a closed edit shows six lines from its first change, without the hunk header; the rest opens in place (decision 0119)", () => {
+    const line = (num: string, sign: "+" | "-" | " ", text: string) => ({
+      num,
+      sign,
+      parts: [{ text }],
+    });
+    const tool: ChatTool = {
+      id: "e",
+      kind: "edit",
+      label: "Edit",
+      summary: "chat-thread.tsx",
+      status: "done",
+      block: {
+        label: "Changes",
+        lines: [
+          { num: "", sign: " ", hunk: true, parts: [{ text: "@@ -10,9 +10,10 @@" }] },
+          line("10", " ", "context before"),
+          line("11", "-", "old one"),
+          line("11", "+", "new one"),
+          ...["12", "13", "14", "15", "16", "17"].map((num) => line(num, " ", `same ${num}`)),
+        ],
+      },
+    };
+    render(<ChatToolRow tool={tool} />);
+    const preview = screen.getByRole("region", { name: "Changes, first 6 lines" });
+    expect(preview).toHaveTextContent("old one");
+    expect(preview).not.toHaveTextContent("context before");
+    expect(preview).not.toHaveTextContent("@@");
+    expect(preview).toHaveTextContent("same 15");
+    expect(preview).not.toHaveTextContent("same 16");
+    fireEvent.click(screen.getByRole("button", { name: "Show 3 more lines" }));
+    expect(screen.queryByRole("region", { name: "Changes, first 6 lines" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Changes" })).toHaveTextContent("context before");
+    expect(screen.getByRole("button", { name: /Edit/ })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("a failed edit shows only its row", () => {
+    render(
+      <ChatToolRow
+        tool={{
+          id: "e",
+          kind: "edit",
+          label: "Edit",
+          status: "failed",
+          block: { label: "Changes", lines: [{ num: "1", sign: "+", parts: [{ text: "x" }] }] },
+        }}
+      />,
+    );
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
   test("keeps thinking with nothing to show as a plain row without a dot", () => {
     render(<ChatToolRow tool={{ id: "k", kind: "thinking", label: "Thinking", thoughts: [] }} />);
     expect(screen.queryByRole("button")).toBeNull();

@@ -55,15 +55,6 @@ const stubSkills = {
   },
 };
 
-const stubSlot = { mode: "hosted", provider: "test", modelId: "test" };
-const stubSlots = {
-  scopeId: "environment",
-  brain: stubSlot,
-  routineCheap: stubSlot,
-  defaultCodingCli: "codex",
-  updatedAt: 0,
-};
-
 describe("Bot settings public queries", () => {
   test.each([
     {
@@ -104,11 +95,7 @@ describe("Bot settings public queries", () => {
       read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
         client.fetchQuery(modelAccessOverviewQueryOptions(key, { postJson }, bot)),
       useWrite(postJson: () => Promise<unknown>) {
-        const { mutateAsync } = useModelAccessMutations(
-          environment,
-          { postJson },
-          bot,
-        ).deleteCredential;
+        const { mutateAsync } = useModelAccessMutations(environment, { postJson }).deleteCredential;
         return () => mutateAsync("credential-1");
       },
       response: { deleted: true, credentialId: "credential-1" },
@@ -116,16 +103,8 @@ describe("Bot settings public queries", () => {
         environmentId: "same-id",
         credentials: [],
         detectedClis: [],
-        environmentSlots: stubSlots,
-        effectiveSlots: stubSlots,
+        codingPlans: [],
         quotaWindows: [],
-        hostedCircuit: {
-          state: "closed",
-          consecutiveFailures: 0,
-          openedAt: null,
-          nextAttemptAt: null,
-        },
-        hostedConfigured: false,
       },
     },
   ])(

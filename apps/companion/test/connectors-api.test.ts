@@ -11,6 +11,7 @@ import {
   sendBotMessage,
   type BotApiTransport,
 } from "@sigo/bots/client";
+import { createConnectorAwareBotResponder, createDefaultBotResponder } from "@sigo/bots/testing";
 import { buildOAuthCallbackRedirect } from "@sigo/cloud-environments/contract";
 import {
   approveMcpDrift,
@@ -27,10 +28,10 @@ import {
   startConnectorOAuth,
   type ConnectorApiTransport,
 } from "@sigo/connectors/client";
-import { createFauxBrainProvider, type FauxBrainProviderHandle } from "@sigo/pi-brain-adapter";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion } from "../src/daemon.ts";
+import { createFakeCodingPlan, type FakeCodingPlan } from "./fake-coding-plan.ts";
 
 let root: string;
 let assets: string;
@@ -79,7 +80,7 @@ afterEach(async () => {
 
 async function startTestCompanion(options?: {
   stateDirectory?: string;
-  botBrainProvider?: FauxBrainProviderHandle;
+  codingPlan?: FakeCodingPlan;
   serviceOrigin?: URL;
 }) {
   const stateDirectory = options?.stateDirectory ?? join(root, "state");
@@ -90,7 +91,12 @@ async function startTestCompanion(options?: {
     port: 0,
     webAssets: assets,
     ...(options?.serviceOrigin && { serviceOrigin: options.serviceOrigin }),
-    ...(options?.botBrainProvider && { botBrainProvider: options.botBrainProvider }),
+    ...(options?.codingPlan && {
+      modelAccess: {
+        loginShell: options.codingPlan.loginShell,
+        cliSubprocess: options.codingPlan.cliSubprocess,
+      },
+    }),
   });
   if (started.kind !== "started") throw new Error("Companion failed to start.");
   running.push(started.companion);
@@ -110,7 +116,7 @@ async function startTestCompanion(options?: {
   if (!setCookie) throw new Error("Expected local owner session cookie.");
   const cookie = setCookie.split(";")[0] ?? "";
 
-  const transport: BotApiTransport & ConnectorApiTransport = {
+  const baseTransport: BotApiTransport & ConnectorApiTransport = {
     async postJson(path, body, signal) {
       const response = await fetch(`${origin}${path}`, {
         method: "POST",
@@ -141,6 +147,7 @@ async function startTestCompanion(options?: {
       });
     },
   };
+  const transport = baseTransport;
 
   return { companion: started.companion, stateDirectory, origin, cookie, transport };
 }
@@ -247,6 +254,9 @@ describe("Companion Connectors API integration (GitHub, Linear, Sentry, Slack, M
 
     const env = await startTestCompanion({
       serviceOrigin: new URL(relayStub.url),
+      codingPlan: createFakeCodingPlan({
+        defaultResponder: createConnectorAwareBotResponder(createDefaultBotResponder()),
+      }),
     });
 
     // 1. Create two Bots: Bot A (`issue-to-pr` gets onboarding Connect services SettingsCard), Bot B (`blank`).
@@ -489,7 +499,7 @@ describe("Companion Connectors API integration (GitHub, Linear, Sentry, Slack, M
       res.end(JSON.stringify({ error: "unsupported" }));
     });
 
-    const provider = createFauxBrainProvider({ tokensPerSecond: 1000 });
+    const provider = createFakeCodingPlan();
     provider.queueResponses([
       // Turn 1: read GitHub issue (taints the turn!), then attempt external_send comment -> MUST pause on Guardrail!
       {
@@ -521,7 +531,7 @@ describe("Companion Connectors API integration (GitHub, Linear, Sentry, Slack, M
       },
     ]);
 
-    const env = await startTestCompanion({ botBrainProvider: provider });
+    const env = await startTestCompanion({ codingPlan: provider });
     const bot = await createBot(env.transport, {
       name: "GuardBot",
       preset: "blank",

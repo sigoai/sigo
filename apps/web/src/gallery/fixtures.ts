@@ -95,6 +95,25 @@ export const GALLERY_REQUEST_OPTIONS = [
   { key: "3", text: "Other reply…" },
 ] as const;
 
+/** RequestCard `requestMode=question` (decision 0119): Claude Code's question tool, in its own words. */
+export const GALLERY_REQUEST_QUESTION = {
+  header: "Acceptance",
+  options: [
+    {
+      key: "1",
+      text: "Mark as unverified, advance to done",
+      description: "Android checks stay open as unverified items; the ticket moves to done now.",
+    },
+    {
+      key: "2",
+      text: "Wait for Android testing",
+      description:
+        "Keep the ticket in review until observing, take control and input are tested on a device.",
+    },
+    { key: "3", text: "Other reply…", opensTerminal: true },
+  ],
+} as const;
+
 /** ChatBlocks `markdown` (decision 0089): the board's answer, as the Markdown an agent would write. */
 export const GALLERY_CHAT_BLOCKS_MARKDOWN = [
   { kind: "user", id: "u", text: "Why do tool rows lose their status after I press esc?" },
@@ -131,6 +150,27 @@ export const GALLERY_CHAT_BLOCKS_NOTICES = [
   { kind: "notice", id: "n", text: "Interrupted", tone: "stopped", time: "12:44" },
   { kind: "user", id: "u2", text: "Use danger for the dot, not the attention colour" },
   { kind: "command", id: "m", command: "/model", output: "Set model to Opus 5.5", time: "12:46" },
+] as const;
+
+/** ChatBlocks `block=attachments` (decision 0089): `@` files as chips, images Chat sent as thumbnails above the bubble. */
+export const GALLERY_CHAT_BLOCKS_ATTACHMENTS = [
+  {
+    kind: "user",
+    id: "u1",
+    text: "Compare @apps/web/src/ui/chat-thread.tsx with @docs/design/ChatThread.dc.html and list what the board has that the code doesn't.",
+  },
+  {
+    kind: "agent",
+    id: "a",
+    spans: [
+      "The board has failed and interrupted tool rows and a designed expanded body; the code renders only finished rows and raw text when expanded.",
+    ],
+  },
+  {
+    kind: "user",
+    id: "u2",
+    text: "'/Users/me/.local/state/herdr-core/default/files/t70/sigo-chat.png' '/Users/me/.local/state/herdr-core/default/files/t70/sigo-chat-2.png' The tool row clips here, in both themes.",
+  },
 ] as const;
 
 /** ChatBlocks `block=turn` (decision 0102): a finished turn, its work folded above the answer. */
@@ -475,8 +515,49 @@ export const GALLERY_CHAT_TOOL_ENTRIES = {
 } satisfies Record<string, readonly ConversationEntry[]>;
 
 /** Composer callbacks for Chat gallery states: the toolbar shows `+` as on the ChatComposer board; nothing uploads. */
+/** Claude Code's settings as Companion reads them (board ChatAgentSettings, decision 0114). */
+export const GALLERY_CHAT_SETTINGS = [
+  {
+    id: "model",
+    name: "Model",
+    value: "opus",
+    label: "Opus 5.5",
+    note: "Claude Code also keeps this as its default for new sessions",
+    more: { name: "More models in terminal", command: "model" },
+    choices: [
+      { value: "default", name: "Default", description: "Use the default model" },
+      { value: "opus", name: "Opus", description: "Most capable for ambitious work" },
+      { value: "sonnet", name: "Sonnet", description: "Most efficient for everyday tasks" },
+      { value: "haiku", name: "Haiku", description: "Fastest for quick answers" },
+    ],
+  },
+  {
+    id: "effort",
+    name: "Effort",
+    value: "high",
+    note: "For this session only",
+    choices: [
+      { value: "low", name: "Low" },
+      { value: "medium", name: "Medium" },
+      { value: "high", name: "High" },
+      { value: "xhigh", name: "Extra high" },
+      { value: "max", name: "Max" },
+    ],
+  },
+];
+
 export const GALLERY_CHAT_COMPOSER = {
   searchFiles: async () => [],
   attachImage: async () => undefined,
   listCommands: async () => [],
+  settings: GALLERY_CHAT_SETTINGS,
+  onSetting: () => undefined,
+  // Board ChatComposer state=usage (decision 0119).
+  usage: {
+    updated: "Updated 2 min ago",
+    windows: [
+      { name: "5-hour limit", short: "5-hour", usedPercent: 34, resets: "Resets 3:40 PM" },
+      { name: "Weekly limit", short: "weekly", usedPercent: 12, resets: "Resets Mon 9:00 AM" },
+    ],
+  },
 };

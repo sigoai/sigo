@@ -52,8 +52,10 @@ interface FeedCallbacks {
   readonly pollMs: number;
   readonly onEntries: (entries: readonly ConversationEntry[]) => void;
   readonly onUnreadable: () => void;
-  /** A Chat bridge's agent changed its settings. */
+  /** The agent's settings changed: a Chat bridge's agent reported it, or Claude Code's or Codex's record says so. */
   readonly onConfig: (options: readonly ConversationConfigOption[]) => void;
+  /** Types text into the agent's terminal as a Chat message goes (paste plus Enter): how a setting's command is sent. */
+  readonly type: (text: string) => Promise<"sent" | ConversationSendFailure>;
 }
 
 export interface ConversationChannelTransport {
@@ -260,7 +262,11 @@ export function createConversationChannelSession(
     start: (feed: FeedCallbacks) => Promise<ConversationFeed>,
   ): Promise<void> {
     let unreadable = false;
+    const reference = references.get(id);
     const feed = await start({
+      type: (text) =>
+        (reference && options.send?.(reference, text, lifetime.signal)) ??
+        Promise.resolve("forbidden"),
       latestCount,
       pollMs: notStartedPollMs,
       onEntries: (entries) => {
@@ -340,7 +346,10 @@ export function createConversationChannelSession(
     );
   }
 
-  /** Switches a Chat bridge agent's setting; its new settings reach the subscription before the answer. */
+  /**
+   * Switches one of the agent's settings: a Chat bridge's agent takes it itself, Claude Code and Codex by the command
+   * typed into their terminal (decision 0114). The new settings reach the subscription as the agent reports them.
+   */
   async function setConfig(id: number, seq: number, configId: string, value: string) {
     const feed = feeds.get(id);
     if (!references.has(id) || !feed)

@@ -16,6 +16,7 @@ export const MODEL_ACCESS_API_PATHS: {
   readonly getQuota: "/api/models/quota";
   readonly reportQuota: "/api/models/quota/report";
   readonly clearQuota: "/api/models/quota/clear";
+  readonly signIn: "/api/models/sign-in";
 } = {
   overview: "/api/models/overview",
   detectCli: "/api/models/cli/detect",
@@ -25,15 +26,14 @@ export const MODEL_ACCESS_API_PATHS: {
   getQuota: "/api/models/quota",
   reportQuota: "/api/models/quota/report",
   clearQuota: "/api/models/quota/clear",
+  signIn: "/api/models/sign-in",
 };
 
-/** Orthogonal model billing/access modes (ADR-0032); never silently fall back across modes. */
-export const MODEL_ACCESS_MODES = [
-  "subscription_cli",
-  "byok_api",
-  "custom_https",
-  "hosted",
-] as const;
+/**
+ * Orthogonal model billing/access modes (ADR-0032); never silently fall back across modes. A Sigo
+ * hosted mode returns with the Free model (ADR-0057), not before.
+ */
+export const MODEL_ACCESS_MODES = ["subscription_cli", "byok_api", "custom_https"] as const;
 export type ModelAccessMode = (typeof MODEL_ACCESS_MODES)[number];
 export const modelAccessModeSchema: z.ZodType<ModelAccessMode> = z.enum(MODEL_ACCESS_MODES);
 
@@ -82,6 +82,8 @@ export const NORMALIZED_MODEL_ERROR_KINDS = [
   "cli_unavailable",
   "transient",
   "invalid_request",
+  "no_model",
+  "sign_in_required",
 ] as const;
 export type NormalizedModelErrorKind = (typeof NORMALIZED_MODEL_ERROR_KINDS)[number];
 export const normalizedModelErrorKindSchema: z.ZodType<NormalizedModelErrorKind> = z.enum(
@@ -93,7 +95,8 @@ export interface NormalizedModelError {
   readonly code: string;
   readonly message: string;
   readonly retryable: boolean;
-  readonly billingMode: ModelAccessMode;
+  /** Billing mode of the selection that failed; absent when no Bot model is selected (`no_model`). */
+  readonly billingMode?: ModelAccessMode | undefined;
   readonly resetsAt?: number | undefined;
   readonly httpStatus?: number | undefined;
   readonly detail?: string | undefined;
@@ -104,7 +107,7 @@ export const normalizedModelErrorSchema: z.ZodType<NormalizedModelError> = z.obj
   code: z.string().min(1).max(80),
   message: z.string().min(1).max(600),
   retryable: z.boolean(),
-  billingMode: modelAccessModeSchema,
+  billingMode: modelAccessModeSchema.optional(),
   resetsAt: z.number().int().positive().optional(),
   httpStatus: z.number().int().min(100).max(599).optional(),
   detail: z.string().max(1000).optional(),
@@ -139,12 +142,25 @@ export const modelCredentialSummarySchema: z.ZodType<ModelCredentialSummary> = z
   updatedAt: z.number().int(),
 });
 
-/** Locally detected personal subscription coding CLI agent metadata. */
+/**
+ * Host runtime discovery status of one coding agent, found through the environment's login shell:
+ * `ready` (installed and signed in), `sign_in_required` (installed, its own login status check fails),
+ * or `not_found`.
+ */
+export const HOST_RUNTIME_STATUSES = ["ready", "sign_in_required", "not_found"] as const;
+export type HostRuntimeStatus = (typeof HOST_RUNTIME_STATUSES)[number];
+export const hostRuntimeStatusSchema: z.ZodType<HostRuntimeStatus> = z.enum(HOST_RUNTIME_STATUSES);
+
+/**
+ * Host runtime discovery result for one coding agent on an environment. `executablePath` is the
+ * absolute path the login shell resolved; `detected` is true whenever `status` is not `not_found`.
+ */
 export interface DetectedCliAgent {
   readonly id: CliSubscriptionKind;
   readonly binary: string;
   readonly displayName: string;
   readonly detected: boolean;
+  readonly status: HostRuntimeStatus;
   readonly executablePath?: string | undefined;
   readonly version?: string | undefined;
   readonly brainAdapterKind: CliBrainAdapterKind;
@@ -157,6 +173,7 @@ export const detectedCliAgentSchema: z.ZodType<DetectedCliAgent> = z.object({
   binary: z.string().min(1).max(64),
   displayName: z.string().min(1).max(80),
   detected: z.boolean(),
+  status: hostRuntimeStatusSchema,
   executablePath: z.string().max(4096).optional(),
   version: z.string().max(160).optional(),
   brainAdapterKind: cliBrainAdapterKindSchema,
@@ -181,22 +198,134 @@ export const modelSlotTargetSchema: z.ZodType<ModelSlotTarget> = z.object({
   cliKind: cliSubscriptionKindSchema.optional(),
 });
 
-/** Per-environment (`"environment"`) or per-Bot (`botId`) model slot assignment. */
+/**
+ * A Bot's model selection (ADR-0057): stored per Bot only, there is no environment-wide default.
+ * `routineCheap` is the model Routines of this Bot use; it follows `brain` unless set on its own.
+ */
 export interface ModelSlotConfig {
-  readonly scopeId: string;
+  readonly botId: string;
   readonly brain: ModelSlotTarget;
   readonly routineCheap: ModelSlotTarget;
-  readonly defaultCodingCli: CodingCliChoice;
   readonly updatedAt: number;
 }
 
 export const modelSlotConfigSchema: z.ZodType<ModelSlotConfig> = z.object({
-  scopeId: z.string().min(1).max(128),
+  botId: z.string().min(1).max(128),
   brain: modelSlotTargetSchema,
   routineCheap: modelSlotTargetSchema,
-  defaultCodingCli: codingCliChoiceSchema,
   updatedAt: z.number().int(),
 });
+
+/**
+ * Model readiness (ADR-0057, design decision 0122): whether a Bot model can answer on the Bot's
+ * environment right now. `credential_rejected` is the credential-invalid state of an API key or
+ * custom endpoint (UI label `Key rejected`).
+ */
+export const MODEL_READINESS_STATES = [
+  "ready",
+  "no_model",
+  "not_found",
+  "sign_in_required",
+  "limit_reached",
+  "credential_rejected",
+] as const;
+export type ModelReadinessState = (typeof MODEL_READINESS_STATES)[number];
+export const modelReadinessStateSchema: z.ZodType<ModelReadinessState> =
+  z.enum(MODEL_READINESS_STATES);
+
+/** The one machine-readable action that fixes a readiness that is not `ready`. */
+export type ModelReadinessFix =
+  | { readonly kind: "open_model_settings" }
+  | {
+      readonly kind: "install";
+      readonly codingPlan: CliSubscriptionKind;
+      readonly command?: string | undefined;
+      readonly guideUrl: string;
+    }
+  | { readonly kind: "sign_in"; readonly codingPlan: CliSubscriptionKind; readonly command: string }
+  | { readonly kind: "wait_for_reset"; readonly resetsAt: number | null }
+  | { readonly kind: "replace_key"; readonly credentialId?: string | undefined };
+
+export const modelReadinessFixSchema: z.ZodType<ModelReadinessFix> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("open_model_settings") }),
+  z.object({
+    kind: z.literal("install"),
+    codingPlan: cliSubscriptionKindSchema,
+    command: z.string().min(1).max(200).optional(),
+    guideUrl: z.string().url().max(400),
+  }),
+  z.object({
+    kind: z.literal("sign_in"),
+    codingPlan: cliSubscriptionKindSchema,
+    command: z.string().min(1).max(200),
+  }),
+  z.object({ kind: z.literal("wait_for_reset"), resetsAt: z.number().int().nullable() }),
+  z.object({ kind: z.literal("replace_key"), credentialId: z.string().min(1).max(128).optional() }),
+]);
+
+export interface ModelReadiness {
+  readonly state: ModelReadinessState;
+  /** The coding plan the selection uses, when it is one. */
+  readonly codingPlan?: CliSubscriptionKind | undefined;
+  /** The saved API key or custom endpoint the selection uses, when it is one. */
+  readonly credentialId?: string | undefined;
+  /** `null` exactly when `state` is `ready`. */
+  readonly fix: ModelReadinessFix | null;
+  /** When host runtime discovery last ran on the environment (epoch ms), or null before it ran. */
+  readonly checkedAt: number | null;
+}
+
+export const modelReadinessSchema: z.ZodType<ModelReadiness> = z.object({
+  state: modelReadinessStateSchema,
+  codingPlan: cliSubscriptionKindSchema.optional(),
+  credentialId: z.string().min(1).max(128).optional(),
+  fix: modelReadinessFixSchema.nullable(),
+  checkedAt: z.number().int().nullable(),
+});
+
+/** Readiness of one coding plan on the environment, as Bot settings lists it. */
+export interface CodingPlanReadiness {
+  readonly codingPlan: CliSubscriptionKind;
+  readonly displayName: string;
+  readonly readiness: ModelReadiness;
+}
+
+export const codingPlanReadinessSchema: z.ZodType<CodingPlanReadiness> = z.object({
+  codingPlan: cliSubscriptionKindSchema,
+  displayName: z.string().min(1).max(80),
+  readiness: modelReadinessSchema,
+});
+
+/** How to install and sign in to each coding plan's agent (fix actions of Model readiness). */
+export const CODING_PLAN_SETUP: Readonly<
+  Record<
+    CliSubscriptionKind,
+    {
+      readonly displayName: string;
+      readonly installCommand?: string;
+      readonly installGuideUrl: string;
+      readonly signInCommand: string;
+    }
+  >
+> = {
+  "claude-code": {
+    displayName: "Claude Code",
+    installCommand: "npm install -g @anthropic-ai/claude-code",
+    installGuideUrl: "https://docs.anthropic.com/en/docs/claude-code/setup",
+    signInCommand: "claude auth login",
+  },
+  codex: {
+    displayName: "Codex",
+    installCommand: "npm install -g @openai/codex",
+    installGuideUrl: "https://developers.openai.com/codex/cli",
+    signInCommand: "codex login",
+  },
+  antigravity: {
+    displayName: "Antigravity",
+    installGuideUrl: "https://antigravity.google/download",
+    signInCommand: "agy login",
+  },
+};
 
 /** Environment-scoped rolling quota window status shared across Bots on the same subscription. */
 export const QUOTA_WINDOW_STATUSES = ["ok", "exhausted"] as const;
@@ -272,21 +401,6 @@ export interface ConsolidatedWakeBatch {
   readonly resumedAt: number;
 }
 
-/** Hosted routing circuit breaker snapshot. */
-export interface HostedCircuitState {
-  readonly state: "closed" | "open" | "half_open";
-  readonly consecutiveFailures: number;
-  readonly openedAt: number | null;
-  readonly nextAttemptAt: number | null;
-}
-
-export const hostedCircuitStateSchema: z.ZodType<HostedCircuitState> = z.object({
-  state: z.enum(["closed", "open", "half_open"]),
-  consecutiveFailures: z.number().int().nonnegative(),
-  openedAt: z.number().int().nullable(),
-  nextAttemptAt: z.number().int().nullable(),
-});
-
 // ---- Request & Response Wire Schemas ----
 
 export interface ModelAccessOverviewRequest {
@@ -301,24 +415,23 @@ export interface ModelAccessOverviewResponse {
   readonly environmentId: string;
   readonly credentials: readonly ModelCredentialSummary[];
   readonly detectedClis: readonly DetectedCliAgent[];
-  readonly environmentSlots: ModelSlotConfig;
-  readonly botSlots?: ModelSlotConfig | undefined;
-  readonly effectiveSlots: ModelSlotConfig;
+  /** Readiness of every coding plan on this environment. */
+  readonly codingPlans: readonly CodingPlanReadiness[];
+  /** The requested Bot's model selection; absent when it has none or no Bot was requested. */
+  readonly botModel?: ModelSlotConfig | undefined;
+  /** The requested Bot's Model readiness; absent when no Bot was requested. */
+  readonly readiness?: ModelReadiness | undefined;
   readonly quotaWindows: readonly QuotaWindowState[];
-  readonly hostedCircuit: HostedCircuitState;
-  readonly hostedConfigured: boolean;
 }
 
 export const modelAccessOverviewResponseSchema: z.ZodType<ModelAccessOverviewResponse> = z.object({
   environmentId: z.string().min(1).max(128),
   credentials: z.array(modelCredentialSummarySchema),
   detectedClis: z.array(detectedCliAgentSchema),
-  environmentSlots: modelSlotConfigSchema,
-  botSlots: modelSlotConfigSchema.optional(),
-  effectiveSlots: modelSlotConfigSchema,
+  codingPlans: z.array(codingPlanReadinessSchema),
+  botModel: modelSlotConfigSchema.optional(),
+  readiness: modelReadinessSchema.optional(),
   quotaWindows: z.array(quotaWindowStateSchema),
-  hostedCircuit: hostedCircuitStateSchema,
-  hostedConfigured: z.boolean(),
 });
 
 export interface DetectCliAgentsResponse {
@@ -330,6 +443,34 @@ export const detectCliAgentsResponseSchema: z.ZodType<DetectCliAgentsResponse> =
   detectedClis: z.array(detectedCliAgentSchema),
   recommendedCodingCli: codingCliChoiceSchema,
 });
+
+/** Open a terminal on the environment running a coding plan's own login command (ADR-0057, decision 0122). */
+export interface StartCodingPlanSignInRequest {
+  readonly codingPlan: CliSubscriptionKind;
+}
+
+export const startCodingPlanSignInRequestSchema: z.ZodType<StartCodingPlanSignInRequest> = z.object(
+  { codingPlan: cliSubscriptionKindSchema },
+);
+
+/**
+ * The sign-in terminal, which herdr-core owns: clients open it like any other terminal. When it exits, the
+ * environment runs host runtime discovery again and pushes the new Model readiness.
+ */
+export interface StartCodingPlanSignInResponse {
+  readonly terminal: { readonly coreId: string; readonly address: string };
+  /** The login command as the person would type it, for example `codex login`. */
+  readonly command: string;
+}
+
+export const startCodingPlanSignInResponseSchema: z.ZodType<StartCodingPlanSignInResponse> =
+  z.object({
+    terminal: z.object({
+      coreId: z.string().min(1).max(256),
+      address: z.string().min(1).max(256),
+    }),
+    command: z.string().min(1).max(256),
+  });
 
 export interface UpsertModelCredentialRequest {
   readonly id?: string | undefined;
@@ -383,26 +524,30 @@ export const deleteModelCredentialResponseSchema: z.ZodType<DeleteModelCredentia
     credentialId: z.string().min(1).max(128),
   });
 
+/**
+ * Save a Bot's model selection. A selection that is not ready is still saved; its readiness then
+ * shows the fix. Without a saved selection, `brain` is required and `routineCheap` follows it.
+ */
 export interface UpdateModelSlotsRequest {
-  readonly scopeId?: string | undefined;
+  readonly botId: string;
   readonly brain?: ModelSlotTarget | undefined;
   readonly routineCheap?: ModelSlotTarget | undefined;
-  readonly defaultCodingCli?: CodingCliChoice | undefined;
 }
 
 export const updateModelSlotsRequestSchema: z.ZodType<UpdateModelSlotsRequest> = z.object({
-  scopeId: z.string().min(1).max(128).optional(),
+  botId: z.string().min(1).max(128),
   brain: modelSlotTargetSchema.optional(),
   routineCheap: modelSlotTargetSchema.optional(),
-  defaultCodingCli: codingCliChoiceSchema.optional(),
 });
 
 export interface UpdateModelSlotsResponse {
   readonly slots: ModelSlotConfig;
+  readonly readiness: ModelReadiness;
 }
 
 export const updateModelSlotsResponseSchema: z.ZodType<UpdateModelSlotsResponse> = z.object({
   slots: modelSlotConfigSchema,
+  readiness: modelReadinessSchema,
 });
 
 export interface GetQuotaResponse {
@@ -485,6 +630,35 @@ export function brainAdapterForCliKind(cliKind: CliSubscriptionKind): CliBrainAd
     case "antigravity":
       return "antigravity-acp";
   }
+}
+
+/** Model ID a coding plan Bot model records; the coding agent runs its own default model. */
+export const CODING_PLAN_MODEL_IDS: Readonly<Record<CliSubscriptionKind, string>> = {
+  "claude-code": "claude-sonnet-4-5",
+  codex: "gpt-5-codex",
+  antigravity: "antigravity-pro",
+};
+
+/** The Bot model target that selects a coding plan. */
+export function codingPlanTarget(codingPlan: CliSubscriptionKind): ModelSlotTarget {
+  return {
+    mode: "subscription_cli",
+    provider: brainAdapterForCliKind(codingPlan),
+    modelId: CODING_PLAN_MODEL_IDS[codingPlan],
+    cliKind: codingPlan,
+  };
+}
+
+/**
+ * The coding plan a new Bot gets (ADR-0057, decision 0122): the first `Ready` one in the order
+ * Claude Code, Codex, Antigravity, or `undefined` when none is ready (the Bot has `No model`).
+ */
+export function autoPickedCodingPlan(
+  codingPlans: readonly CodingPlanReadiness[],
+): CodingPlanReadiness | undefined {
+  return CLI_SUBSCRIPTION_KINDS.map((kind) =>
+    codingPlans.find((plan) => plan.codingPlan === kind),
+  ).find((plan) => plan?.readiness.state === "ready");
 }
 
 /** Map a brain adapter identifier back to its canonical CLI subscription kind. */

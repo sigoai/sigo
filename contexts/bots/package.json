@@ -23,6 +23,11 @@
       "@sigo/source": "./src/server.ts",
       "types": "./src/server.ts",
       "import": "./dist/server.js"
+    },
+    "./testing": {
+      "@sigo/source": "./src/testing/index.ts",
+      "types": "./src/testing/index.ts",
+      "import": "./dist/testing/index.js"
     }
   },
   "scripts": {

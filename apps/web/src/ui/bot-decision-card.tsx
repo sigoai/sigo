@@ -1,7 +1,9 @@
 import {
   formatDecisionResolvedLine,
+  isTurnErrorCard,
   type BotDecisionAnswer,
   type BotDecisionCardView,
+  type ErrorDecisionPayload,
 } from "@sigo/bots/contract";
 import {
   AlertTriangle,
@@ -53,6 +55,10 @@ export interface BotDecisionCardProps {
   readonly onOpenMedia?: ((mediaId: string) => void) | undefined;
   /** Optional rich interactive body for `setting` cards (Connect services, Automations, Repo binding). */
   readonly settingContent?: ReactNode | undefined;
+  /** Bot name used in turn `Error` card copy (decision 0122). */
+  readonly botName?: string | undefined;
+  /** Open Bot settings at the Bot model section (`Open model settings` on a model `Error` card). */
+  readonly onOpenModelSettings?: (() => void) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -88,7 +94,7 @@ function kindMetaOf(
     case "delivery":
       return { label: "To review", toneClass: "text-status-attention" };
     case "error":
-      return { label: "Failed", toneClass: "text-danger" };
+      return { label: isTurnErrorCard(card) ? "Error" : "Failed", toneClass: "text-danger" };
     case "setting":
       return { label: "Setting", toneClass: "text-fg-muted" };
   }
@@ -107,6 +113,61 @@ function KindIcon({ kind }: { readonly kind: BotDecisionCardView["kind"] }) {
     case "setting":
       return <SlidersHorizontal aria-hidden="true" className="size-3.5 flex-none" />;
   }
+}
+
+function TurnErrorBody({
+  payload,
+  botName,
+  stale,
+}: {
+  readonly payload: ErrorDecisionPayload;
+  readonly botName: string;
+  readonly stale: boolean;
+}) {
+  if (payload.cause === "interrupted") {
+    return (
+      <>
+        <p className="m-0 text-body whitespace-pre-wrap">{payload.summary}</p>
+        {payload.quote && (
+          <blockquote
+            data-slot="decision-quote"
+            className="m-0 border-l-2 border-line-control py-0.5 pl-2.5 text-body whitespace-pre-wrap text-fg-muted"
+          >
+            {payload.quote}
+          </blockquote>
+        )}
+        <p className="m-0 text-label text-fg-subtle">
+          {botName} does not rerun it on its own, because it may have already run tools.
+          {payload.retryItemId !== undefined && " Retry sends it again."}
+        </p>
+      </>
+    );
+  }
+  const tail = payload.outputTail ?? [];
+  return (
+    <>
+      <p className="m-0 text-body whitespace-pre-wrap">{payload.summary}</p>
+      {tail.length > 0 && (
+        <section aria-label="Last output" className="flex flex-col gap-1.5">
+          <h4 className="m-0 text-label font-semibold text-fg-muted">
+            Last output from {payload.agentLabel ?? "the agent"}
+          </h4>
+          <pre
+            className={cn(
+              "m-0 rounded-inner bg-surface-terminal px-2.5 py-2 font-mono text-label break-all whitespace-pre-wrap",
+              stale ? "text-fg-terminal-dim" : "text-fg-terminal",
+            )}
+          >
+            {tail.join("\n")}
+          </pre>
+        </section>
+      )}
+      <p className="m-0 text-label text-fg-subtle">
+        {payload.retryItemId !== undefined && "Retry sends your last message again. "}If it keeps
+        failing, switch {botName} to another model.
+      </p>
+    </>
+  );
 }
 
 const BTN_BASE =
@@ -133,6 +194,8 @@ export function BotDecisionCard({
   onOpenFileDiff,
   onOpenMedia,
   settingContent,
+  botName,
+  onOpenModelSettings,
   className,
 }: BotDecisionCardProps) {
   const [composeMode, setComposeMode] = useState<InlineComposeMode>(null);
@@ -234,10 +297,11 @@ export function BotDecisionCard({
     }
   }
 
+  const turnError = card.kind === "error" && isTurnErrorCard(card) ? card.payload : undefined;
   const hasTerminal =
     onOpenTerminal !== undefined &&
     (card.kind === "guardrail" ||
-      card.kind === "error" ||
+      (card.kind === "error" && turnError === undefined) ||
       (card.kind === "delivery" && card.payload.terminalRef !== undefined) ||
       (card.kind === "question" && card.payload.terminalRef !== undefined));
 
@@ -380,8 +444,13 @@ export function BotDecisionCard({
         </>
       )}
 
+      {/* Turn Error body: model failure or interrupted turn (decision 0122) */}
+      {turnError && (
+        <TurnErrorBody payload={turnError} botName={botName ?? "The Bot"} stale={isStale} />
+      )}
+
       {/* Error / Failed body */}
-      {card.kind === "error" && (
+      {card.kind === "error" && turnError === undefined && (
         <>
           <p className="m-0 text-body whitespace-pre-wrap">{card.payload.summary}</p>
           {card.payload.tried.length > 0 && (
@@ -796,7 +865,56 @@ export function BotDecisionCard({
             </>
           )}
 
-          {card.kind === "error" && (
+          {turnError && (
+            <>
+              {turnError.cause === "model" && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  data-slot="decision-open-model-settings"
+                  onClick={onOpenModelSettings}
+                  className={cn(
+                    BTN_BASE,
+                    "bg-surface-popover font-medium text-fg shadow-rest ring-1 ring-line-hair hover:bg-fill-hover disabled:text-fg-disabled",
+                  )}
+                >
+                  Open model settings
+                </button>
+              )}
+              {(turnError.cause !== "model" || turnError.retryItemId === undefined) && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  data-slot="decision-dismiss"
+                  onClick={() => onAnswer?.({ decision: "dismiss" })}
+                  className={cn(
+                    BTN_BASE,
+                    "bg-surface-popover font-medium text-fg shadow-rest ring-1 ring-line-hair hover:bg-fill-hover disabled:text-fg-disabled",
+                  )}
+                >
+                  Dismiss
+                </button>
+              )}
+              {turnError.retryItemId !== undefined && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  data-slot="decision-retry"
+                  onClick={() => onAnswer?.({ decision: "retry" })}
+                  className={cn(
+                    BTN_BASE,
+                    isStale
+                      ? "bg-fill-faint text-fg-disabled"
+                      : "bg-accent text-fg-on-accent hover:opacity-90",
+                  )}
+                >
+                  Retry
+                </button>
+              )}
+            </>
+          )}
+
+          {card.kind === "error" && turnError === undefined && (
             <>
               <button
                 type="button"

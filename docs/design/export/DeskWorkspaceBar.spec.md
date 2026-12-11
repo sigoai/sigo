@@ -3,7 +3,7 @@
 # Component · DeskWorkspaceBar Workspace top bar (DeskWorkspaceBar)
 
 - Source: [DeskWorkspaceBar.dc.html](../DeskWorkspaceBar.dc.html)
-- Source hash: `sha256:6a77f05b48ab6f65`
+- Source hash: `sha256:b1b9bc47b40636fb`
 - Page title: Component · Workspace top bar
 - Group: Shared components
 - Preview size: 1440 × 120
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `tab` | enum | tasks / documents / designs | "tasks" |
+| `tab` | enum | tasks / projects / documents / designs | "tasks" |
 | `menu` | enum | closed / workspaces / recentlyDeleted / members | "closed" |
 | `workspace` | enum | payments / personal | "payments" |
 | `primary` | boolean | true / false | true |
@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| tab=tasks / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments / personal, primary=true / false, platform=desktop | desktop | partial | 0 |
-| tab=tasks / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments / personal, primary=true / false, platform=web | web | partial | 0 |
+| tab=tasks / projects / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments / personal, primary=true / false, platform=desktop | desktop | partial | 0 |
+| tab=tasks / projects / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments / personal, primary=true / false, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/export/DeskWorkspaceBar/`, 2×, not committed):
 
@@ -65,6 +65,38 @@ State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/e
 | platform=desktop, tab=tasks, menu=members, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-members__workspace-personal__primary-true.light.png` |
 | platform=desktop, tab=tasks, menu=members, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-members__workspace-personal__primary-false.dark.png` |
 | platform=desktop, tab=tasks, menu=members, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-desktop__tab-tasks__menu-members__workspace-personal__primary-false.light.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-true.dark.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-true.light.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-false.dark.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-false.light.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=personal, primary=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-personal__primary-true.dark.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-personal__primary-true.light.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-personal__primary-false.dark.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-personal__primary-false.light.png` |
+| platform=desktop, tab=projects, menu=workspaces, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-workspaces__workspace-payments__primary-true.dark.png` |
+| platform=desktop, tab=projects, menu=workspaces, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-workspaces__workspace-payments__primary-true.light.png` |
+| platform=desktop, tab=projects, menu=workspaces, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-workspaces__workspace-payments__primary-false.dark.png` |
+| platform=desktop, tab=projects, menu=workspaces, workspace=payments, primary=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-workspaces__workspace-payments__primary-false.light.png` |
+| platform=desktop, tab=projects, menu=workspaces, workspace=personal, primary=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-workspaces__workspace-personal__primary-true.dark.png` |
+| platform=desktop, tab=projects, menu=workspaces, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-workspaces__workspace-personal__primary-true.light.png` |
+| platform=desktop, tab=projects, menu=workspaces, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-workspaces__workspace-personal__primary-false.dark.png` |
+| platform=desktop, tab=projects, menu=workspaces, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-workspaces__workspace-personal__primary-false.light.png` |
+| platform=desktop, tab=projects, menu=recentlyDeleted, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-recentlyDeleted__workspace-payments__primary-true.dark.png` |
+| platform=desktop, tab=projects, menu=recentlyDeleted, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-recentlyDeleted__workspace-payments__primary-true.light.png` |
+| platform=desktop, tab=projects, menu=recentlyDeleted, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-recentlyDeleted__workspace-payments__primary-false.dark.png` |
+| platform=desktop, tab=projects, menu=recentlyDeleted, workspace=payments, primary=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-recentlyDeleted__workspace-payments__primary-false.light.png` |
+| platform=desktop, tab=projects, menu=recentlyDeleted, workspace=personal, primary=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-recentlyDeleted__workspace-personal__primary-true.dark.png` |
+| platform=desktop, tab=projects, menu=recentlyDeleted, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-recentlyDeleted__workspace-personal__primary-true.light.png` |
+| platform=desktop, tab=projects, menu=recentlyDeleted, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-recentlyDeleted__workspace-personal__primary-false.dark.png` |
+| platform=desktop, tab=projects, menu=recentlyDeleted, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-recentlyDeleted__workspace-personal__primary-false.light.png` |
+| platform=desktop, tab=projects, menu=members, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-members__workspace-payments__primary-true.dark.png` |
+| platform=desktop, tab=projects, menu=members, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-members__workspace-payments__primary-true.light.png` |
+| platform=desktop, tab=projects, menu=members, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-members__workspace-payments__primary-false.dark.png` |
+| platform=desktop, tab=projects, menu=members, workspace=payments, primary=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-members__workspace-payments__primary-false.light.png` |
+| platform=desktop, tab=projects, menu=members, workspace=personal, primary=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-members__workspace-personal__primary-true.dark.png` |
+| platform=desktop, tab=projects, menu=members, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-members__workspace-personal__primary-true.light.png` |
+| platform=desktop, tab=projects, menu=members, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-members__workspace-personal__primary-false.dark.png` |
+| platform=desktop, tab=projects, menu=members, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-members__workspace-personal__primary-false.light.png` |
 | platform=desktop, tab=documents, menu=closed, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-desktop__tab-documents__menu-closed__workspace-payments__primary-true.dark.png` |
 | platform=desktop, tab=documents, menu=closed, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-desktop__tab-documents__menu-closed__workspace-payments__primary-true.light.png` |
 | platform=desktop, tab=documents, menu=closed, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-desktop__tab-documents__menu-closed__workspace-payments__primary-false.dark.png` |
@@ -161,6 +193,38 @@ State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/e
 | platform=web, tab=tasks, menu=members, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-web__tab-tasks__menu-members__workspace-personal__primary-true.light.png` |
 | platform=web, tab=tasks, menu=members, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-tasks__menu-members__workspace-personal__primary-false.dark.png` |
 | platform=web, tab=tasks, menu=members, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-web__tab-tasks__menu-members__workspace-personal__primary-false.light.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-true.dark.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-true.light.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-false.dark.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-false.light.png` |
+| platform=web, tab=projects, menu=closed, workspace=personal, primary=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-personal__primary-true.dark.png` |
+| platform=web, tab=projects, menu=closed, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-personal__primary-true.light.png` |
+| platform=web, tab=projects, menu=closed, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-personal__primary-false.dark.png` |
+| platform=web, tab=projects, menu=closed, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-personal__primary-false.light.png` |
+| platform=web, tab=projects, menu=workspaces, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-workspaces__workspace-payments__primary-true.dark.png` |
+| platform=web, tab=projects, menu=workspaces, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-workspaces__workspace-payments__primary-true.light.png` |
+| platform=web, tab=projects, menu=workspaces, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-workspaces__workspace-payments__primary-false.dark.png` |
+| platform=web, tab=projects, menu=workspaces, workspace=payments, primary=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-workspaces__workspace-payments__primary-false.light.png` |
+| platform=web, tab=projects, menu=workspaces, workspace=personal, primary=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-workspaces__workspace-personal__primary-true.dark.png` |
+| platform=web, tab=projects, menu=workspaces, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-workspaces__workspace-personal__primary-true.light.png` |
+| platform=web, tab=projects, menu=workspaces, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-workspaces__workspace-personal__primary-false.dark.png` |
+| platform=web, tab=projects, menu=workspaces, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-workspaces__workspace-personal__primary-false.light.png` |
+| platform=web, tab=projects, menu=recentlyDeleted, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-recentlyDeleted__workspace-payments__primary-true.dark.png` |
+| platform=web, tab=projects, menu=recentlyDeleted, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-recentlyDeleted__workspace-payments__primary-true.light.png` |
+| platform=web, tab=projects, menu=recentlyDeleted, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-recentlyDeleted__workspace-payments__primary-false.dark.png` |
+| platform=web, tab=projects, menu=recentlyDeleted, workspace=payments, primary=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-recentlyDeleted__workspace-payments__primary-false.light.png` |
+| platform=web, tab=projects, menu=recentlyDeleted, workspace=personal, primary=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-recentlyDeleted__workspace-personal__primary-true.dark.png` |
+| platform=web, tab=projects, menu=recentlyDeleted, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-recentlyDeleted__workspace-personal__primary-true.light.png` |
+| platform=web, tab=projects, menu=recentlyDeleted, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-recentlyDeleted__workspace-personal__primary-false.dark.png` |
+| platform=web, tab=projects, menu=recentlyDeleted, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-recentlyDeleted__workspace-personal__primary-false.light.png` |
+| platform=web, tab=projects, menu=members, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-members__workspace-payments__primary-true.dark.png` |
+| platform=web, tab=projects, menu=members, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-members__workspace-payments__primary-true.light.png` |
+| platform=web, tab=projects, menu=members, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-members__workspace-payments__primary-false.dark.png` |
+| platform=web, tab=projects, menu=members, workspace=payments, primary=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-members__workspace-payments__primary-false.light.png` |
+| platform=web, tab=projects, menu=members, workspace=personal, primary=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-members__workspace-personal__primary-true.dark.png` |
+| platform=web, tab=projects, menu=members, workspace=personal, primary=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-members__workspace-personal__primary-true.light.png` |
+| platform=web, tab=projects, menu=members, workspace=personal, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-members__workspace-personal__primary-false.dark.png` |
+| platform=web, tab=projects, menu=members, workspace=personal, primary=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-members__workspace-personal__primary-false.light.png` |
 | platform=web, tab=documents, menu=closed, workspace=payments, primary=true | dark | `DeskWorkspaceBar/platform-web__tab-documents__menu-closed__workspace-payments__primary-true.dark.png` |
 | platform=web, tab=documents, menu=closed, workspace=payments, primary=true | light | `DeskWorkspaceBar/platform-web__tab-documents__menu-closed__workspace-payments__primary-true.light.png` |
 | platform=web, tab=documents, menu=closed, workspace=payments, primary=false | dark | `DeskWorkspaceBar/platform-web__tab-documents__menu-closed__workspace-payments__primary-false.dark.png` |
@@ -337,5 +401,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “L”
 - “, switch Workspace”
 - “New Task”
+- “New Project”
 - “New Document”
 - “New Design”

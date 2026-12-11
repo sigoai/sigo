@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:0cd63104cf7716f3`
+- Source hash: `sha256:ec5d547bd159f484`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 300
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `platform` | enum | desk / ios | "desk" |
 | `theme` | enum | dark / light | "dark" |
-| `requestMode` | enum | options / terminal | "options" |
+| `requestMode` | enum | options / question / terminal | "options" |
 | `settled` | boolean | true / false | false |
 | `waited` | data | — | — |
 | `question` | data | — | — |
@@ -29,10 +29,11 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, requestMode=options / terminal, settled=false | desktop | implemented | 0 |
+| platform=desk, requestMode=options / question / terminal, settled=false | desktop | implemented | 0 |
 | platform=ios, requestMode=options / terminal, settled=false | ios | implemented | 0 |
 | platform=desk, requestMode=options, settled=true | desktop | implemented | 0 |
 | platform=ios, settled=true, requestMode=options | ios | not-started | 0 |
+| platform=desk, requestMode=question, settled=false | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render RequestCard` into `docs/design/export/RequestCard/`, 2×, not committed):
 
@@ -40,6 +41,8 @@ State screenshots (run `pnpm design:render RequestCard` into `docs/design/export
 | --- | --- | --- |
 | platform=desk, requestMode=options, settled=false | dark | `RequestCard/platform-desk__requestMode-options__settled-false.dark.png` |
 | platform=desk, requestMode=options, settled=false | light | `RequestCard/platform-desk__requestMode-options__settled-false.light.png` |
+| platform=desk, requestMode=question, settled=false | dark | `RequestCard/platform-desk__requestMode-question__settled-false.dark.png` |
+| platform=desk, requestMode=question, settled=false | light | `RequestCard/platform-desk__requestMode-question__settled-false.light.png` |
 | platform=desk, requestMode=terminal, settled=false | dark | `RequestCard/platform-desk__requestMode-terminal__settled-false.dark.png` |
 | platform=desk, requestMode=terminal, settled=false | light | `RequestCard/platform-desk__requestMode-terminal__settled-false.light.png` |
 | platform=ios, requestMode=options, settled=false | dark | `RequestCard/platform-ios__requestMode-options__settled-false.dark.png` |
@@ -85,6 +88,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{o.pointer}}”
             - “{{o.key}}”
             - “{{o.text}}”
+            - if `{{o.hasDescription}}` “{{o.description}}”
     - if `{{isTerminal}}`
       - p “The options are in the terminal; check them there, then come back”
     - if `{{deskTerminal}}`
@@ -105,10 +109,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “Mark as unverified, advance to done”
-- “Wait for me to finish testing on Android”
+- “Android checks stay open as unverified items; the ticket moves to done now.”
+- “Wait for Android testing”
+- “Keep the ticket in review until observing, take control and input are tested on a device.”
 - “Other reply…”
+- “Wait for me to finish testing on Android”
 - “Pick”
 - “Answered”
 - “Waiting for reply”
+- “Acceptance · Waiting for reply · 4 min”
 - “Waiting for reply · 4 min”
 - “Mark them as "unverified items" and advance to done?”

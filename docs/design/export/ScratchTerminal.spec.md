@@ -3,7 +3,7 @@
 # Desktop · Workbench · Scratch terminal (ScratchTerminal)
 
 - Source: [ScratchTerminal.dc.html](../ScratchTerminal.dc.html)
-- Source hash: `sha256:7289e25b149f98b7`
+- Source hash: `sha256:411d9580d429d376`
 - Page title: Sigo Workbench · Scratch terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900

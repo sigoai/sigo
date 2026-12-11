@@ -327,13 +327,13 @@
       "x": 4560,
       "y": -2460,
       "w": 640,
-      "h": 300,
+      "h": 380,
       "title": "Component · ChatComposer chat composer",
       "is_interactive": true
     },
     "ChatAgentSettings.dc.html": {
       "x": 4560,
-      "y": -2120,
+      "y": -2040,
       "w": 640,
       "h": 600,
       "title": "Component · ChatAgentSettings chat agent settings",
@@ -341,7 +341,7 @@
     },
     "ChatTextSize.dc.html": {
       "x": 4560,
-      "y": -1480,
+      "y": -1400,
       "w": 640,
       "h": 460,
       "title": "Component · ChatTextSize chat text size",
@@ -581,6 +581,33 @@
       "w": 1440,
       "h": 900,
       "title": "Desktop · Task list",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskProjectList.dc.html": {
+      "x": 24360,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Projects",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskProjectDetail.dc.html": {
+      "x": 25880,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Project",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskNewProject.dc.html": {
+      "x": 28920,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · New Project",
       "expand": "fill",
       "is_interactive": true
     },
@@ -991,6 +1018,9 @@
     "DeskTaskDetail.dc.html",
     "DeskTaskList.dc.html",
     "DeskNewTask.dc.html",
+    "DeskProjectList.dc.html",
+    "DeskProjectDetail.dc.html",
+    "DeskNewProject.dc.html",
     "DeskWorkspaceStatuses.dc.html",
     "DeskWorkspaceLabels.dc.html",
     "DeskWorkspaceGeneral.dc.html",

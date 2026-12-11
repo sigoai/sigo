@@ -16,7 +16,7 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 100%; pointer-events: none; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
-  <!-- Top bar on the window ground (decision 0076): same 52px row and tab track as the workbench bar in DeskShell; Workspace switcher, Tasks / Documents / Designs tabs, members, Invite and the primary button for the selected tab. Shared by DeskTaskList, DeskTaskDetail and DeskWorkspaceDocuments; the host board draws the window ground and the card below it -->
+  <!-- Top bar on the window ground (decision 0076): same 52px row and tab track as the workbench bar in DeskShell; Workspace switcher, Tasks / Projects / Documents / Designs tabs (decision 0123), members, Invite and the primary button for the selected tab. Shared by DeskTaskList, DeskTaskDetail, DeskWorkspaceDocuments, DeskProjectList and DeskProjectDetail; the host board draws the window ground and the card below it -->
   <header style="pointer-events: auto; position: absolute; top: 0; right: 8px; left: 276px; height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 2px 0 0">
     <!-- Workspace switcher (decisions 0069 / 0076): opens a menu of every Workspace plus All Workspaces, Recently deleted (Owners only), New Workspace and Workspace settings -->
     <button type="button" aria-haspopup="menu" aria-expanded="{{switcherExpanded}}" aria-label="{{switcherLabel}}" style="{{switcherBtn}}">
@@ -31,7 +31,7 @@ body{margin:0}
       </span>
     </sc-if>
     <div role="tablist" aria-label="{{workspaceName}} tabs" style="min-width: 0; height: 34px; box-sizing: border-box; padding: 3px; display: flex; align-items: center; gap: 2px; overflow: hidden; border-radius: var(--radius-capsule); background: var(--fill-regular)">
-      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
         <button type="button" role="tab" aria-selected="{{t.selected}}" style="{{t.style}}">{{t.name}}</button>
       </sc-for>
     </div>
@@ -119,7 +119,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","personal"],"default":"payments"},"primary":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":120}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","projects","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","personal"],"default":"payments"},"primary":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":120}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -164,9 +164,9 @@ class Component extends DCLogic {
       switcherBtn: 'height: 34px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 4px; font-size: 14px; border: 0; border-radius: var(--radius-capsule); color: var(--fg); font: inherit; font-weight: 600; background: ' + (switcherOpen ? 'var(--fill-selected)' : 'transparent') + ';',
       workspaceInitial: workspace.name.charAt(0),
       workspaceTile: 'width: 20px; height: 20px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--tile-' + workspace.tone + '); color: var(--fg-on-tile-' + workspace.tone + ');',
-      tabs: ['tasks', 'documents', 'designs'].map((k) => ({ name: k.charAt(0).toUpperCase() + k.slice(1), selected: String(k === tab),
+      tabs: ['tasks', 'projects', 'documents', 'designs'].map((k) => ({ name: k.charAt(0).toUpperCase() + k.slice(1), selected: String(k === tab),
         style: 'height: 28px; display: flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12.5px; white-space: nowrap; color: ' + (k === tab ? 'var(--fg); font-weight: 600; background: var(--fill-segment-on);' : 'var(--fg-muted); font-weight: 400; background: transparent; box-shadow: none;') })),
-      showPrimary, primaryLabel: tab === 'tasks' ? 'New Task' : tab === 'documents' ? 'New Document' : 'New Design',
+      showPrimary, primaryLabel: tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',
       members, membersOpen, membersExpanded: String(membersOpen), membersLabel: 'Members: ' + members.length, membersHeading: members.length + (members.length === 1 ? ' member' : ' members'),
       stackBtn: 'height: 30px; display: inline-flex; align-items: center; padding: 0 6px 0 4px; border: 0; border-radius: var(--radius-capsule); background: ' + (membersOpen ? 'var(--fill-selected)' : 'transparent') + '; font: inherit;',
       ghostBtn: capsule + ' padding: 0 12px 0 10px; background: var(--fill-regular); color: var(--fg); font-weight: 500;',

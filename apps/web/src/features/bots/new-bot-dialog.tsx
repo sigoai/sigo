@@ -13,8 +13,13 @@ import {
   type NewBotRuntimeChoice,
   type NewBotUpgradeLabel,
 } from "@sigo/cloud-environments/headless";
-import type { CodingCliChoice } from "@sigo/model-access/contract";
-import { buildDetectedAgentOptions, defaultAgentOptionId } from "@sigo/model-access/headless";
+import {
+  autoPickedCodingPlan,
+  codingPlanTarget,
+  type CliSubscriptionKind,
+  type CodingCliChoice,
+} from "@sigo/model-access/contract";
+import { defaultAgentOptionId } from "@sigo/model-access/headless";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Cloud, Laptop, RotateCw, X } from "lucide-react";
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -35,7 +40,8 @@ import { settingsLink } from "../settings/settings-links.ts";
 import { isApple } from "../workbench/shortcuts.ts";
 import { botLink } from "./bot-links.ts";
 import { useCreateBotMutation } from "./bots-api.ts";
-import { useModelAccessOverview } from "./model-access-api.ts";
+import { useModelAccessMutations, useModelAccessOverview } from "./model-access-api.ts";
+import { NewBotModelRow } from "./new-bot-model-row.tsx";
 
 export function toBotAgentDriver(choice: CodingCliChoice): BotAgentDriver {
   if (choice === "codex") return "codex";
@@ -63,6 +69,7 @@ export interface NewBotDialogViewProps {
     readonly onSubmit: () => void;
   };
   readonly renderUpgradeLink?: ((label: NewBotUpgradeLabel) => ReactNode) | undefined;
+  readonly modelRow?: ReactNode | undefined;
 }
 
 /**
@@ -77,6 +84,7 @@ export function NewBotDialogView({
   runtimeChoice,
   submit,
   renderUpgradeLink,
+  modelRow,
 }: NewBotDialogViewProps) {
   const cloudLabelId = useId();
   const cloudDescId = useId();
@@ -237,6 +245,8 @@ export function NewBotDialogView({
               </div>
             </div>
           </div>
+
+          {modelRow}
         </div>
 
         <footer className="flex items-center justify-end px-5.5 pt-1 pb-4.5">
@@ -283,22 +293,22 @@ export function NewBotDialog({
   const provisionCloud = useProvisionCloudEnvironment();
   const modelOverview = useModelAccessOverview(environmentId, undefined, open);
   const detectedClis = modelOverview.data?.detectedClis ?? [];
-  const agentOptions = buildDetectedAgentOptions(detectedClis);
   const recommendedChoice = defaultAgentOptionId(detectedClis);
-  const selectedAgent =
-    agentOptions.find((option) => option.id === recommendedChoice) ?? agentOptions[0];
+  const codingPlans = modelOverview.data?.codingPlans ?? [];
+  // Companion gives a new Bot the first Ready coding plan on its computer (ADR-0057).
+  const autoPicked = autoPickedCodingPlan(codingPlans);
+  const modelAccess = useModelAccessMutations(environmentId);
 
   const runtimeChoice = resolveNewBotRuntimeChoice({
     hasOnlineLocal: localOnline,
     computerName,
-    agentName: selectedAgent?.label ?? "Claude Code",
-    agentDetected: modelOverview.data !== undefined ? (selectedAgent?.detected ?? false) : true,
     cloudUsage: cloudUsage.data,
   });
 
   const [name, setName] = useState(DEFAULT_NEW_BOT_NAME);
   const [avatar, setAvatar] = useState<BotAvatar>(DEFAULT_NEW_BOT_AVATAR);
   const [selectedRuntime, setSelectedRuntime] = useState<BotRuntimeTarget | null>(null);
+  const [chosenPlan, setChosenPlan] = useState<CliSubscriptionKind | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
 
   if (open !== wasOpen) {
@@ -307,6 +317,7 @@ export function NewBotDialog({
       setName(DEFAULT_NEW_BOT_NAME);
       setAvatar(DEFAULT_NEW_BOT_AVATAR);
       setSelectedRuntime(null);
+      setChosenPlan(null);
     }
   }
 
@@ -356,6 +367,12 @@ export function NewBotDialog({
       },
       {
         onSuccess(created) {
+          if (runtime === "local" && chosenPlan !== null && chosenPlan !== autoPicked?.codingPlan) {
+            modelAccess.updateSlots.mutate(
+              { botId: created.bot.id, brain: codingPlanTarget(chosenPlan) },
+              { onError: () => toast.error("Could not change the Bot model.") },
+            );
+          }
           onOpenChange(false);
           onCreated?.();
           void navigate(botLink(created.bot.environmentId, created.bot.id));
@@ -395,6 +412,18 @@ export function NewBotDialog({
           {label}
         </Link>
       )}
+      modelRow={
+        runtime === "local" ? (
+          <NewBotModelRow
+            environmentId={environmentId}
+            codingPlans={codingPlans}
+            autoPicked={autoPicked}
+            chosen={chosenPlan}
+            computerLabel={computerName}
+            onChoose={setChosenPlan}
+          />
+        ) : undefined
+      }
     />
   );
 }

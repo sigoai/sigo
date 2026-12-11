@@ -1,6 +1,6 @@
-import { chatAgentName, chatPermission } from "@sigo/conversations/headless";
+import { chatAgentName, chatPermission, chatQuestion } from "@sigo/conversations/headless";
 import type { RepositoryProjection } from "@sigo/environment/contract";
-import { chatFileSearch } from "@sigo/files/client";
+import { chatFileSearch, chatImageRead } from "@sigo/files/client";
 import {
   isFilePane,
   isTerminalPane,
@@ -23,6 +23,7 @@ import { PaneCard, toast, type ChatToolOpen } from "../../ui/index.ts";
 import { useChatActivity } from "../conversations/chat-activity.ts";
 import { PaneChatBody } from "../conversations/pane-chat.tsx";
 import { useChatRequest } from "../conversations/use-chat-request.ts";
+import { useChatUsage } from "../conversations/use-chat-usage.ts";
 import { usePaneChat } from "../conversations/use-pane-chat.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { rerunTerminal } from "../environment/environment-api.ts";
@@ -454,12 +455,14 @@ const WorkbenchPane = memo(function WorkbenchPane({
     chat.conversation.status === "open"
       ? chatPermission(chat.conversation.entries, reported?.message)
       : undefined,
+    chat.conversation.status === "open" ? chatQuestion(chat.conversation.entries) : undefined,
   );
   const chatActivity = useChatActivity(
     reported,
     chat.conversation.status === "open" ? chat.conversation.entries : [],
     chat.view === "chat",
   );
+  const chatUsage = useChatUsage(client, coreId, reported?.agent, chat.view === "chat");
   // Reported terminals use the foreground cwd from Inbox (tracks cd); regular terminals fall back to cwd from the directory.
   const worktreeInfo = worktreeInfoAt(repository, reported?.cwd ?? entry?.cwd);
   const metaParts = [agentLabel(reported?.agent ?? null), worktreeInfo?.name];
@@ -763,9 +766,18 @@ const WorkbenchPane = memo(function WorkbenchPane({
                     reference,
                     reported?.cwd ?? undefined,
                   )(query, signal),
+                images: {
+                  computer: `${reference.environmentId}\0${reference.coreId}`,
+                  read: (path, signal) =>
+                    chatImageRead(getFilesChannelClient(client, desktopBridge), reference)(
+                      path,
+                      signal,
+                    ),
+                },
               }}
               agent={chat}
               agentName={chatAgentName(reported?.agent)}
+              usage={chatUsage}
               onTerminal={() => chat.setView("terminal")}
               onRetry={chat.retry}
             />

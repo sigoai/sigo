@@ -4,6 +4,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import { runCompanion } from "./companion-fixture.ts";
+import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // Environment on the local workbench (ADR-0014): a real Companion started by `sigo start`, unlinked from any Account or Relay.
@@ -51,6 +52,11 @@ export interface LocalEnvironmentOptions {
   env?: NodeJS.ProcessEnv;
   /** Start calibration tests from real initial preferences. */
   uncalibratedKeyboard?: boolean;
+  /**
+   * Put the scripted coding agent on the login shell's PATH (ADR-0057: Companion has no scripted
+   * model), so Codex is Ready and every new Bot answers with the scripted Bot replies.
+   */
+  scriptedCodingAgent?: boolean;
 }
 
 export interface LocalEnvironment {
@@ -151,10 +157,17 @@ export async function startLocalEnvironment(
     SIGO_PORT: "0",
   };
   delete env.SIGO_RELAY_ORIGIN;
+  if (options.scriptedCodingAgent) installScriptedCodingAgent(root);
   const companion = runCompanion(env);
   try {
     const origin = await companion.origin;
     const environmentId = await readLocalEnvironmentId(origin);
+    if (options.scriptedCodingAgent) {
+      // Discovery runs before any Bot exists, so a new Bot picks the scripted Codex.
+      const owner = await localOwnerFetch(stateDirectory, origin);
+      const detected = await owner("/api/models/cli/detect", {});
+      if (!detected.ok) throw new Error(`Coding plan discovery failed: ${detected.status}`);
+    }
     return {
       env,
       companion,

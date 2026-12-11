@@ -75,6 +75,13 @@ exec /bin/sleep 60
         { mode: 0o700 },
       );
   }
+  // This computer's agents come from Companion's host runtime discovery (ADR-0057), in the login shell of Companion's
+  // HOME (`root`): its profiles put only the host agents on PATH, so agents installed on this machine never count.
+  for (const profile of [".zprofile", ".bash_profile", ".profile"])
+    writeFileSync(
+      join(root, profile),
+      `export PATH=${quote(join(root, "host-bin"))}:/usr/bin:/bin\n`,
+    );
   let source: Awaited<ReturnType<typeof startCore>> | undefined;
   let destination: Awaited<ReturnType<typeof startCore>> | undefined;
   let workbench: Awaited<ReturnType<typeof startLocalEnvironment>> | undefined;
@@ -258,7 +265,7 @@ exec /bin/sleep 60
   }
 });
 
-test("Create menu keeps keyboard focus during checks and accepts a launch after a probe timeout", async ({
+test("Create menu keeps keyboard focus during checks and keeps the last known agents after a probe timeout", async ({
   page,
 }) => {
   test.skip(Boolean(process.env.SIGO_TEST_HC), "Uses controlled core probe replies.");
@@ -312,10 +319,8 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
               timedOut,
               stdout: [
                 "Shell startup output",
-                "sigo-agent-availability:claude=missing",
-                "sigo-agent-availability:codex=available",
-                "sigo-agent-availability:opencode=missing",
-                "sigo-agent-availability:antigravity=available",
+                "sigo-host-runtime:codex\t/remote/bin/codex\tsign_in_required\tcodex-cli 1.0",
+                "sigo-host-runtime:antigravity\t/remote/bin/agy\tready\t1.5.27",
               ].join("\n"),
             };
           },
@@ -332,7 +337,7 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
       ).result,
     ).toEqual({ version: 1 });
     await page.route(`**${availabilityPath}`, (route) => {
-      if (route.request().postDataJSON().spaceId !== "host-space") return route.fallback();
+      if (route.request().postDataJSON().coreId !== "local-probe") return route.fallback();
       return route.fulfill({
         json: {
           claude: "available",
@@ -351,7 +356,7 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     const terminal = page.getByRole("menuitem", { name: "Terminal", exact: true });
     await page.getByRole("button", { name: "Host Space", exact: true }).click();
 
-    await api.holdReply(availabilityPath, "host-space");
+    await api.holdReply(availabilityPath, "local-probe");
     await create.press("Enter");
     await expect(terminal).toBeFocused();
     await expect(group.getByText("Checking…", { exact: true })).toHaveCount(4);
@@ -367,7 +372,7 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     await expect(create).toBeEnabled();
     await api.release();
 
-    await api.holdReply(availabilityPath, "host-space");
+    await api.holdReply(availabilityPath, "local-probe");
     await create.press("Enter");
     await expect.poll(api.held).toBe(1);
     await page.keyboard.press("Escape");
@@ -375,7 +380,7 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     await remoteSpace.click();
     await expect(remoteSpace).toHaveAttribute("aria-pressed", "true");
     await expect(create).toBeEnabled();
-    await api.holdReply(availabilityPath, "remote-space");
+    await api.holdReply(availabilityPath, "remote-core");
     await create.press("Enter");
     await expect(terminal).toBeFocused();
     await page.keyboard.press("ArrowDown");
@@ -397,11 +402,18 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     expect((await readSpaces(socket, { on: "remote" }))?.[0]?.tabs).toHaveLength(1);
     await page.keyboard.press("Escape");
 
+    // A probe that times out keeps the remote machine's last known agents instead of none.
     timedOut = true;
     await create.press("Enter");
-    const unknown = group.getByRole("menuitem", { name: "Codex Unable to check" });
-    await expect(unknown).toBeEnabled();
-    await unknown.press("Enter");
+    await expect(group.getByRole("menuitem")).toHaveText([
+      "Codex",
+      "Antigravity",
+      "Claude CodeNot installed",
+      "OpenCodeNot installed",
+    ]);
+    const codex = group.getByRole("menuitem", { name: "Codex", exact: true });
+    await expect(codex).toBeEnabled();
+    await codex.press("Enter");
     await expect
       .poll(async () => (await readSpaces(socket, { on: "remote" }))?.[0]?.tabs.length)
       .toBe(2);
@@ -437,9 +449,10 @@ test("Desktop Create menu starts an agent through the local Companion @desktop",
   const log = join(root, "codex.log");
   mkdirSync(bin);
   writeFileSync(shell, `#!/bin/sh\nexport PATH="${bin}"\nexec /bin/sh "$@"\n`, { mode: 0o700 });
+  // Host runtime discovery checks the version and sign-in of the codex its login shell finds; only a launch logs.
   writeFileSync(
     join(bin, "codex"),
-    `#!/bin/sh\nprintf '%s\\n' "$PWD" > "${log}"\nexec /bin/sleep 60\n`,
+    `#!/bin/sh\ncase "$1" in --version|login) exit 0;; esac\nprintf '%s\\n' "$PWD" > "${log}"\nexec /bin/sleep 60\n`,
     { mode: 0o700 },
   );
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -479,6 +492,9 @@ test("Desktop Create menu starts an agent through the local Companion @desktop",
         })
       ).result,
     ).toEqual({ version: 1 });
+    // Desktop's HOME is `coreRoot`; its login shell profiles put the codex above on PATH.
+    for (const profile of [".zprofile", ".bash_profile", ".profile"])
+      writeFileSync(join(coreRoot, profile), `export PATH="${bin}:/usr/bin:/bin"\n`);
     app = await launchDesktop(coreRoot, undefined, { env: { HC_SOCKET: socket } });
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Create", exact: true }).press("Enter");

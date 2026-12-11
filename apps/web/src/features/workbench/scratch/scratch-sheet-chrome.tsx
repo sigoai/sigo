@@ -1,4 +1,4 @@
-import { Maximize2, Minimize2, Terminal, X } from "lucide-react";
+import { ChevronsDown, ChevronsUp, Terminal, X } from "lucide-react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
@@ -153,7 +153,7 @@ export function ScratchSheetHeader({
   return (
     <header className="flex h-10 flex-none items-center gap-2 border-b border-line-hair pr-2 pl-3.5">
       <Terminal className="size-4 flex-none text-fg-muted" aria-hidden="true" />
-      <h2 id={titleId} className="min-w-0 truncate text-label font-semibold">
+      <h2 id={titleId} className="m-0 min-w-0 truncate text-body font-semibold">
         Scratch
         {rootName && <span className="font-normal text-fg-muted"> · {rootName}</span>}
       </h2>
@@ -183,7 +183,7 @@ export function ScratchSheetHeader({
         title={zoomTitle}
         onClick={onToggleZoom}
       >
-        {zoomed ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        {zoomed ? <ChevronsDown aria-hidden="true" /> : <ChevronsUp aria-hidden="true" />}
       </Button>
       <Button
         type="button"

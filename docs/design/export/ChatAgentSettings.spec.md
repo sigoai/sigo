@@ -3,7 +3,7 @@
 # Component · ChatAgentSettings chat agent settings (ChatAgentSettings)
 
 - Source: [ChatAgentSettings.dc.html](../ChatAgentSettings.dc.html)
-- Source hash: `sha256:0adaa79b16b35fec`
+- Source hash: `sha256:9bec427e68242553`
 - Page title: Component · Chat agent settings
 - Group: Shared components
 - Preview size: 640 × 600
@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu | desktop | not-started | 0 |
-| state=claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu | web | not-started | 0 |
+| state=claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu | desktop | implemented | 0 |
+| state=claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatAgentSettings` into `docs/design/export/ChatAgentSettings/`, 2×, not committed):
 
@@ -52,7 +52,7 @@ Does not reference shared components.
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-popover`
+`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-popover`
 
 ## Structure
 
@@ -76,40 +76,41 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
     - if `{{menu.hasNote}}`
       - div role=“separator”
+      - if `{{working}}` “Switches when {{agentName}} is idle”
       - “{{menu.note}}”
-- if `{{working}}`
-  - div role=“tooltip” “Available when Claude is idle”
+- button aria-label=“Add image or file” type=“button”
+  - svg
 - label
   - “Message {{agentName}}”
   - textarea placeholder=“Message {{agentName}}”
-- button aria-label=“Add image or file” type=“button”
-  - svg
-- div role=“group” aria-label=“{{agent}} settings”
-  - each `{{controls}}` as `c`
-    - button aria-label=“{{c.aria}}” aria-expanded=“{{c.expanded}}” type=“button” title=“{{c.title}}”
-      - “{{c.label}}”
-      - svg
-- span role=“status”
 - if `{{working}}`
   - button aria-label=“Stop” type=“button” title=“Stop the agent's turn”
     - svg
 - if `{{idle}}`
   - button aria-label=“Send” type=“button” title=“Send (⏎) · New line (⇧⏎)”
     - svg
+- div role=“group” aria-label=“{{agent}} settings”
+  - each `{{controls}}` as `c`
+    - button aria-label=“{{c.aria}}” aria-expanded=“{{c.expanded}}” type=“button” title=“{{c.title}}”
+      - “{{c.label}}”
+      - svg
+- button aria-label=“Usage: 5-hour 34%, weekly 12%” type=“button”
+  - svg
 
 ## Copy
 
 ### Template
 
 - “More models in terminal”
-- “Available when Claude is idle”
-- “Message {{agentName}}”
+- “Switches when {{agentName}} is idle”
 - “Add image or file”
-- “{{agent}} settings”
+- “Message {{agentName}}”
 - “Stop”
 - “Stop the agent's turn”
 - “Send”
 - “Send (⏎) · New line (⇧⏎)”
+- “{{agent}} settings”
+- “Usage: 5-hour 34%, weekly 12%”
 
 ### Script (default data and state-switched copy)
 
@@ -118,12 +119,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Effort”
 - “Permissions”
 - “Default”
+- “Sonnet”
 - “Opus 5.5”
 - “High”
 - “Use the default model”
 - “Opus”
 - “Most capable for ambitious work”
-- “Sonnet”
 - “Most efficient for everyday tasks”
 - “Haiku”
 - “Fastest for quick answers”

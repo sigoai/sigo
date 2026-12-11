@@ -1,8 +1,11 @@
 use super::*;
 use crate::atlas::{Bitmap, GlyphStyle};
 use crate::glyphs::{GlyphInstance, glyph_flags};
-use crate::overlay::{FIXED_LAYER_INSTANCES as LAYER, Overlay};
+use crate::overlay::{FIXED_LAYER_INSTANCES, Overlay};
 use crate::test_screen::{DEFAULT, Screen};
+
+/// Overlay slots the scene reserves: the fixed layer rounded up to a power of two.
+const LAYER: usize = FIXED_LAYER_INSTANCES.next_power_of_two();
 
 /// Test platform rasterizer: records drawn grapheme clusters and requested bitmap dimensions; the color test glyph emits a color bitmap, others emit coverage.
 /// Ink occupies only the left 2/3 of the width (the scene grants one extra cell of width; trimming trailing empty columns should match the character's own cells).
@@ -483,4 +486,18 @@ fn underline_styles_ride_on_the_instance_flags() {
             0,
         ]
     );
+}
+
+#[test]
+fn cell_shader_validates() {
+    // The cell shader (including the scrollbar capsule branch) must pass WGSL validation, not only compile on a GPU.
+    use wgpu::naga;
+    let module =
+        naga::front::wgsl::parse_str(include_str!("shader.wgsl")).expect("shader.wgsl parses");
+    naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .expect("shader.wgsl validates");
 }

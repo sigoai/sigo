@@ -120,11 +120,12 @@ test("Chat for a Claude terminal shows the latest entries, streams appends, and 
     const first = channel.frames[0]!;
     expect(first).toMatchObject({ id: 1, op: "opened", conversationId: SESSION_ID });
     if (first.op !== "opened") throw new Error("unreachable");
-    // Counted independently from the fixture: messages, thinking, and every tool call with its result.
+    // Counted independently from the fixture: messages, thinking, and every tool call with its result. The fixture's
+    // first typed message follows the same record as its second, so Claude Code went back and dropped it (0119 §8).
     const count = (kind: string) => first.entries.filter((entry) => entry.kind === kind).length;
-    expect(first.entries).toHaveLength(82);
+    expect(first.entries).toHaveLength(81);
     expect(["user", "assistant", "thinking", "tool_call", "tool_result"].map(count)).toEqual([
-      2, 4, 20, 28, 28,
+      1, 4, 20, 28, 28,
     ]);
 
     // The agent appends to its transcript; the open Chat receives it once, with no refresh.

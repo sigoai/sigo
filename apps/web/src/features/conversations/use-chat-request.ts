@@ -1,4 +1,5 @@
-import type { ChatPermission } from "@sigo/conversations/headless";
+import type { ConversationAsk } from "@sigo/conversations/contract";
+import { chatQuestionOptions, type ChatPermission } from "@sigo/conversations/headless";
 import type { InboxEntry, InboxRequest, QuickReplyInput } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
 
@@ -17,6 +18,8 @@ interface Card {
   readonly question: string;
   /** A Chat bridge's permission request: its options and tool, kept so a settled card still names the answer. */
   readonly permission?: ChatPermission | undefined;
+  /** Claude Code's question tool: the question, header and options as it asks them (decision 0119 §6). */
+  readonly ask?: ConversationAsk | undefined;
 }
 
 /** `live`: the current request. `checking`: it went away; the computer is asked who answered. `settled`: answered elsewhere. */
@@ -61,6 +64,8 @@ export function useChatRequest(
   enabled: boolean,
   /** The conversation's waiting permission request, from a Chat bridge (`chatPermission`). */
   permission?: ChatPermission,
+  /** The question Claude Code's question tool waits on (`chatQuestion`). */
+  ask?: ConversationAsk,
 ): ChatRequestState {
   const live: Card | undefined =
     enabled && entry?.state === "blocked" && entry.request
@@ -69,6 +74,7 @@ export function useChatRequest(
           request: entry.request,
           question: entry.message ?? entry.title,
           ...(permission && { permission }),
+          ...(!permission && ask && { ask }),
         }
       : undefined;
   const [shown, setShown] = useState<Shown>();
@@ -86,8 +92,9 @@ export function useChatRequest(
     (shown?.phase !== "live" ||
       shown.card.key !== live.key ||
       shown.card.question !== live.question ||
-      // The conversation can bring a bridge's options a moment after Inbox reports the request.
-      (shown.card.permission === undefined) !== (live.permission === undefined))
+      // The conversation can bring a bridge's options, or the question tool's, a moment after Inbox reports the request.
+      (shown.card.permission === undefined) !== (live.permission === undefined) ||
+      shown.card.ask?.question !== live.ask?.question)
   ) {
     setShown({ phase: "live", card: live });
   } else if (!live && shown?.phase === "live") {
@@ -131,7 +138,8 @@ export function useChatRequest(
   // Without a bridge's options the card offers bare keys; the terminal's last lines (as Quick reply shows them) say
   // what they answer. shortcut: read once per request, so a prompt redrawn while waiting is not followed.
   const [tail, setTail] = useState<{ readonly key: string; readonly lines: readonly string[] }>();
-  const peek = shown?.phase === "live" && !shown.card.permission ? shown.card : undefined;
+  const peek =
+    shown?.phase === "live" && !shown.card.permission && !shown.card.ask ? shown.card : undefined;
   useEffect(() => {
     if (!peek) return;
     const controller = new AbortController();
@@ -166,14 +174,18 @@ export function useChatRequest(
     });
   }
 
+  const { ask: asked } = shown?.card ?? {};
   return {
     request: shown && {
-      question: shown.card.question,
+      question: asked?.question ?? shown.card.question,
+      ...(asked?.header && { header: asked.header }),
+      ...(asked &&
+        (asked.several ? { inTerminal: true } : { options: chatQuestionOptions(asked) })),
       ...(shown.card.permission && {
         options: shown.card.permission.options,
         tool: shown.card.permission.tool,
       }),
-      ...(!shown.card.permission && tail?.key === shown.card.key && { tail: tail.lines }),
+      ...(!shown.card.permission && !asked && tail?.key === shown.card.key && { tail: tail.lines }),
       waitedSince: attention?.since ?? null,
       now,
       ...(shown.phase === "settled" && { settled: shown.settled }),

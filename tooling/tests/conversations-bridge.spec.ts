@@ -45,7 +45,8 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
   try {
     core("server", "start");
     coreStarted = true;
-    // The shim comes first on PATH, so a real `agy` installed on this machine is never started.
+    // The bridge starts the shim by its path, as Companion passes the one host runtime discovery found, so a real
+    // `agy` installed on this machine is never started.
     mkdirSync(join(root, "bin"));
     writeFileSync(
       join(root, "bin", "agy"),
@@ -60,12 +61,12 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
         "--no-notify",
         "--name",
         "agy",
-        "env",
-        `PATH=${join(root, "bin")}:${process.env.PATH}`,
         process.execPath,
         SIGO_CLI,
         "chat",
         "agy",
+        "--executable",
+        join(root, "bin", "agy"),
         "--bridges",
         join(root, "state", "chat-bridges"),
       ),

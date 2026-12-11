@@ -37,6 +37,9 @@ import {
   type BotDeliveryProof,
   type BotDocument,
   type BotDocumentKind,
+  type BotModelReadiness,
+  type BotTurnTerminalStatus,
+  isTurnErrorCard,
   type BotLivePreviewSpec,
   type BotRuntimeTarget,
   type BotStreamEvent,
@@ -71,7 +74,7 @@ import {
   type BotRunRow,
   type BotTaskStore,
 } from "../infrastructure/bot-task-store.ts";
-import { BotServiceError, type BotServiceErrorCode } from "./bot-error.ts";
+import { BotModelNotReadyError, BotServiceError, type BotServiceErrorCode } from "./bot-error.ts";
 import type { BotRunPort } from "./bot-run-port.ts";
 import {
   createBotTaskOrchestrator,
@@ -80,8 +83,29 @@ import {
   type RunInterruptionEvent,
 } from "./bot-task-orchestrator.ts";
 import { BOT_CORE_TOOL_PACK_NAME } from "./bot-tools.ts";
+import {
+  defaultTurnFailureDescription,
+  engineFailureReason,
+  interruptedRoutineTurnCardPayload,
+  interruptedTurnCardPayload,
+  isBenignUnansweredReason,
+  modelFailureCardPayload,
+  thrownFailure,
+  type BotTurnFailureDescription,
+  type BotTurnFailureInput,
+  type BotTurnSettledRecord,
+  type BotTurnStartedRecord,
+} from "./bot-turn-failure.ts";
 
-export { BotServiceError, type BotServiceErrorCode };
+export { BotModelNotReadyError, BotServiceError, type BotServiceErrorCode };
+
+const CLOSE_SETTLEMENT_GRACE_MS = 1_000;
+export type {
+  BotTurnFailureDescription,
+  BotTurnFailureInput,
+  BotTurnSettledRecord,
+  BotTurnStartedRecord,
+};
 
 export interface PreprocessedUserMessage {
   readonly content: string;
@@ -144,6 +168,21 @@ export interface BotServiceOptions {
     readonly text: string;
     readonly turnId: string;
   }) => PreprocessedUserMessage | undefined;
+  /** Describe why a Bot turn failed, in plain words, for its `Error` card (ADR-0057). */
+  readonly describeTurnFailure?: (
+    input: BotTurnFailureInput,
+  ) => BotTurnFailureDescription | undefined;
+  /** Called once for every Bot turn as it starts, before its model is resolved (turn log). */
+  readonly onTurnStarted?: (record: BotTurnStartedRecord) => void;
+  /** Called once for every Bot turn that leaves `running` (structured turn log). */
+  readonly onTurnSettled?: (record: BotTurnSettledRecord) => void;
+  /** Model readiness of a Bot, computed by Companion from Model access (ADR-0057). */
+  readonly modelReadiness?: (botId: string) => BotModelReadiness;
+  /**
+   * Run host runtime discovery again before a send is refused for a Bot model that is not
+   * `Ready`, so an agent installed or signed in outside Sigo is noticed by that send (ADR-0057).
+   */
+  readonly refreshModelReadiness?: () => Promise<void>;
   readonly now?: () => number;
 }
 
@@ -172,6 +211,11 @@ export interface BotService {
   getRevision(): number;
   listBots(): BotSummary[];
   getBot(botId: string): GetBotResponse | undefined;
+  /**
+   * Recompute Model readiness of the given Bots (all Bots when omitted) and stream
+   * `model_readiness_updated` for each one whose readiness changed.
+   */
+  publishModelReadiness(botIds?: readonly string[]): void;
   createBot(input: CreateBotRequest): Promise<CreateBotResponse>;
   sendMessage(input: SendBotMessageRequest): Promise<SendBotMessageResponse>;
   markRead(botId: string, readSeq: number): BotSummary | undefined;
@@ -269,200 +313,6 @@ export interface BotService {
   close(): Promise<void>;
 }
 
-/**
- * Pure request shape accepted by `createDefaultBotResponder`, mirroring `FauxRecordedRequest`
- * without importing `@sigo/pi-brain-adapter` (preserving ADR-0031 package boundaries).
- */
-export interface DefaultBotResponderRequest {
-  readonly systemPrompt: string;
-  readonly messages: readonly {
-    readonly role: "user" | "assistant" | "toolResult" | "system";
-    readonly text: string;
-    readonly toolName?: string;
-    readonly toolCallId?: string;
-  }[];
-  readonly toolNames: readonly string[];
-}
-
-export type DefaultBotResponderStep =
-  | { readonly kind: "text"; readonly text: string }
-  | {
-      readonly kind: "tool_call";
-      readonly id?: string;
-      readonly name: string;
-      readonly args: Record<string, unknown>;
-      readonly text?: string;
-    };
-
-/**
- * Deterministic default responder for Stage 2 Companion runtime before real provider drivers (Stage 5).
- * Calls `bot_update_memory` when the user asks the Bot to remember something, and otherwise replies
- * concisely referencing the Bot's identity and the user's message(s) (including steered interjections).
- */
-export function createDefaultBotResponder(): (
-  request: DefaultBotResponderRequest,
-) => DefaultBotResponderStep {
-  return (request) => {
-    const soulMatch = /<soul>[\s\S]*?^#\s+([^\n]+)/m.exec(request.systemPrompt);
-    const botName = soulMatch?.[1]?.trim() || "Bot";
-
-    const lastMsg = request.messages[request.messages.length - 1];
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "bot_update_memory") {
-      if (
-        lastMsg.text.toLowerCase().includes("declined") ||
-        lastMsg.text.toLowerCase().includes("refused")
-      ) {
-        return {
-          kind: "text",
-          text: lastMsg.text,
-        };
-      }
-      return {
-        kind: "text",
-        text: `Got it — I saved that to MEMORY.md and will apply it going forward.`,
-      };
-    }
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "save_skill") {
-      return {
-        kind: "text",
-        text: lastMsg.text,
-      };
-    }
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "read_skill") {
-      const priorUser = request.messages.toReversed().find((m) => m.role === "user");
-      if (
-        priorUser &&
-        /save\s+skill\s+([a-z0-9-]+)\s*:\s*(.+)/i.test(priorUser.text) &&
-        request.toolNames.includes("save_skill")
-      ) {
-        const match = /save\s+skill\s+([a-z0-9-]+)\s*:\s*(.+)/i.exec(priorUser.text);
-        if (match?.[1] && match[2]) {
-          const slug = match[1].toLowerCase();
-          const body = match[2].trim();
-          return {
-            kind: "tool_call",
-            id: `skill_save_${randomBytes(4).toString("hex")}`,
-            name: "save_skill",
-            args: {
-              slug,
-              name: slug,
-              description: body.slice(0, 140),
-              body: `# ${slug}\n\n${body}`,
-            },
-          };
-        }
-      }
-      return {
-        kind: "text",
-        text: `${botName} loaded the requested skill and is ready to apply it.`,
-      };
-    }
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "bot_create_task") {
-      return {
-        kind: "text",
-        text: `Got it — ${lastMsg.text}. I am working on it now and will surface any decisions here.`,
-      };
-    }
-
-    // Collect trailing user messages since the last assistant/tool message (captures steered interjections too).
-    const trailingUserTexts: string[] = [];
-    for (let i = request.messages.length - 1; i >= 0; i -= 1) {
-      const msg = request.messages[i];
-      if (!msg) continue;
-      if (msg.role === "user") trailingUserTexts.unshift(msg.text.trim());
-      else break;
-    }
-    const combinedUser = trailingUserTexts.join(" / ").trim();
-    const lastUser = trailingUserTexts[trailingUserTexts.length - 1] ?? "";
-
-    const rememberMatch =
-      /(?:^|\n)(?:please\s+)?(?:remember|save to memory|note in memory)[:\s-]+([^\n<]+)/i.exec(
-        lastUser,
-      );
-    if (rememberMatch?.[1] && request.toolNames.includes("bot_update_memory")) {
-      const entry = rememberMatch[1].trim();
-      return {
-        kind: "tool_call",
-        id: `mem_call_${randomBytes(4).toString("hex")}`,
-        name: "bot_update_memory",
-        args: {
-          entry,
-          summary: `Saved to MEMORY.md: ${entry}`,
-        },
-      };
-    }
-
-    const readSkillMatch = /^read\s+skill\s+([a-z0-9-]+)\b/i.exec(lastUser);
-    if (readSkillMatch?.[1] && request.toolNames.includes("read_skill")) {
-      return {
-        kind: "tool_call",
-        id: `skill_read_${randomBytes(4).toString("hex")}`,
-        name: "read_skill",
-        args: { slug: readSkillMatch[1].toLowerCase() },
-      };
-    }
-
-    const saveSkillMatch =
-      /(?:^|\n|User request:\s*)save\s+skill\s+([a-z0-9-]+)\s*:\s*([^\n<]+)/i.exec(lastUser);
-    if (saveSkillMatch?.[1] && saveSkillMatch[2] && request.toolNames.includes("save_skill")) {
-      const slug = saveSkillMatch[1].toLowerCase();
-      const body = saveSkillMatch[2].trim();
-      return {
-        kind: "tool_call",
-        id: `skill_save_${randomBytes(4).toString("hex")}`,
-        name: "save_skill",
-        args: {
-          slug,
-          name: slug,
-          description: body.slice(0, 140),
-          body: `# ${slug}\n\n${body}`,
-        },
-      };
-    }
-
-    const slashSkillMatch = /^\[Invoked skill \/([a-z0-9-]+) \((.+)\)\]/i.exec(lastUser);
-    if (slashSkillMatch?.[1] && slashSkillMatch[2]) {
-      const slug = slashSkillMatch[1];
-      const skillName = slashSkillMatch[2];
-      const requestLine = /User request:\s*([^\n]+)/i.exec(lastUser)?.[1]?.trim();
-      return {
-        kind: "text",
-        text: requestLine
-          ? `${botName} applied /${slug} (${skillName}) to: "${requestLine}".`
-          : `${botName} loaded /${slug} (${skillName}) and is ready to proceed.`,
-      };
-    }
-
-    const taskMatch = /^(?:task|fix|implement|investigate|upgrade|work on):\s*(.+)$/i.exec(
-      lastUser,
-    );
-    if (taskMatch?.[1] && request.toolNames.includes("bot_create_task")) {
-      const title = taskMatch[1].trim().slice(0, 180);
-      return {
-        kind: "tool_call",
-        id: `task_call_${randomBytes(4).toString("hex")}`,
-        name: "bot_create_task",
-        args: {
-          title,
-          acceptanceCriteria: [`Complete: ${title}`],
-        },
-      };
-    }
-
-    if (trailingUserTexts.length > 1) {
-      return {
-        kind: "text",
-        text: `${botName} updated course with your follow-up: "${combinedUser}".`,
-      };
-    }
-
-    return {
-      kind: "text",
-      text: `${botName} received: "${lastUser || "your message"}". Ready for the next step.`,
-    };
-  };
-}
-
 /** Construct the authoritative `@sigo/bots` application service. */
 export function createBotService(options: BotServiceOptions): BotService {
   const clock = options.now ?? (() => Date.now());
@@ -521,6 +371,7 @@ export function createBotService(options: BotServiceOptions): BotService {
       await options.engine.ensureBotSession(botId, buildBrainConfig(bot));
       const timestamp = clock();
       const turnId = `turn_${randomUUID().slice(0, 12)}`;
+      startTurnMeta({ botId, turnId, kind: "system", modelSlot: "brain", startedAt: timestamp });
       const tracker = await ensureTracker(botId, turnId, timestamp);
       const handle = await options.engine.submitEvent({
         botId,
@@ -533,6 +384,169 @@ export function createBotService(options: BotServiceOptions): BotService {
     },
   });
   orchestrator.recoverPendingDecisions();
+
+  /** Start time and kind of every turn this service started, for the turn log. */
+  const turnMeta = new Map<
+    string,
+    {
+      readonly kind: "user" | "system";
+      readonly modelSlot: "brain" | "routineCheap";
+      readonly startedAt: number;
+    }
+  >();
+
+  /** Remember a started turn for its settlement record and report it to the turn log. */
+  function startTurnMeta(record: BotTurnStartedRecord & { readonly startedAt: number }): void {
+    const { startedAt, ...started } = record;
+    turnMeta.set(record.turnId, { kind: record.kind, modelSlot: record.modelSlot, startedAt });
+    try {
+      options.onTurnStarted?.(started);
+    } catch {
+      // The turn log is best-effort; a failing sink must not break the turn.
+    }
+  }
+
+  function recordTurnSettled(
+    botId: string,
+    turnId: string,
+    status: BotTurnTerminalStatus,
+    finishedAt: number,
+    failure?: BotTurnFailureDescription,
+  ): void {
+    const meta = turnMeta.get(turnId);
+    turnMeta.delete(turnId);
+    try {
+      options.onTurnSettled?.({
+        botId,
+        turnId,
+        kind: meta?.kind ?? "user",
+        modelSlot: meta?.modelSlot ?? "brain",
+        status,
+        startedAt: meta?.startedAt ?? finishedAt,
+        finishedAt,
+        ...(failure !== undefined && { failure }),
+      });
+    } catch {
+      // The turn log is best-effort; a failing sink must not break turn settlement.
+    }
+  }
+
+  function emitTurnFinished(botId: string, turnId: string, status: BotTurnTerminalStatus): void {
+    const bot = options.store.getBot(botId);
+    if (!bot || closed) return;
+    emit({ kind: "turn_finished", revision: nextRev(), botId, turnId, status, bot });
+  }
+
+  function finishTurnWithoutAnswer(
+    botId: string,
+    turnId: string,
+    status: "aborted" | "unanswered",
+    finishedAt: number,
+  ): void {
+    options.store.settleTurn(turnId, status, finishedAt);
+    emitTurnFinished(botId, turnId, status);
+    recordTurnSettled(botId, turnId, status, finishedAt);
+  }
+
+  function userItemOfTurn(botId: string, turnId: string) {
+    const item = options.store.findItemByTurnAndKind(botId, turnId, "user_message");
+    return item?.kind === "user_message" ? item : undefined;
+  }
+
+  /**
+   * End a turn whose Bot model could not answer (ADR-0057): settle it `failed` and open an `Error`
+   * card with the cause and Retry. The error never becomes an assistant message.
+   */
+  function failTurn(
+    failure: BotTurnFailureInput & {
+      /** Item Retry sends again when it differs from the turn's own user message (a retried turn). */
+      readonly retryItem?: BotConversationItem | undefined;
+    },
+  ): void {
+    const { retryItem, ...input } = failure;
+    const finishedAt = clock();
+    const description =
+      options.describeTurnFailure?.(input) ?? defaultTurnFailureDescription(input);
+    options.store.settleTurn(input.turnId, "failed", finishedAt);
+    const meta = turnMeta.get(input.turnId);
+    // A Routine turn's prompt is not stored, so its card has no Retry.
+    const userItem =
+      meta?.kind === "system"
+        ? undefined
+        : (retryItem ?? userItemOfTurn(input.botId, input.turnId));
+    // A reached coding plan limit shows as `Limit reached` readiness with its reset time, not as a card.
+    const opensCard = description.failureCode !== "limit_reached";
+    if (opensCard && options.store.getBot(input.botId) && !closed) {
+      orchestrator.openDecisionCard({
+        botId: input.botId,
+        kind: "error",
+        intentKey: `turn_failed:${input.turnId}`,
+        payload: modelFailureCardPayload({ turnId: input.turnId, description, userItem }),
+      });
+    }
+    emitTurnFinished(input.botId, input.turnId, "failed");
+    recordTurnSettled(input.botId, input.turnId, "failed", finishedAt, description);
+  }
+
+  /** A newer message went through, so open Error cards about earlier turns turn stale (decision 0122). */
+  function supersedeStaleTurnCards(botId: string, answeredTurnId: string): void {
+    for (const card of orchestrator.listDecisionCards(botId)) {
+      if (card.status !== "pending" || !isTurnErrorCard(card)) continue;
+      if (card.kind === "error" && card.payload.turnId === answeredTurnId) continue;
+      orchestrator.expireDecisionCard(botId, card.id, "A newer message already went through");
+    }
+  }
+
+  /**
+   * Restart reconciliation (ADR-0057): a turn still `running` in `bots.sqlite` was cut off by a
+   * Companion or computer restart. Mark it `interrupted`, open an `Error` card with Retry for user
+   * turns, and abort the engine's leftover work so nothing reruns on its own.
+   */
+  function reconcileInterruptedTurns(): Promise<void> {
+    const interruptedBots = new Set<string>();
+    for (const turn of options.store.listRunningTurns()) {
+      const finishedAt = clock();
+      options.store.settleTurn(turn.id, "interrupted", finishedAt);
+      interruptedBots.add(turn.botId);
+      const bot = options.store.getBot(turn.botId);
+      const userItem = userItemOfTurn(turn.botId, turn.id);
+      const computerName = options.environmentName || "this computer";
+      const payload =
+        turn.kind === "system"
+          ? interruptedRoutineTurnCardPayload({
+              turnId: turn.id,
+              botName: bot?.name ?? "",
+              computerName,
+            })
+          : userItem
+            ? interruptedTurnCardPayload({
+                turnId: turn.id,
+                botName: bot?.name ?? "",
+                computerName,
+                userItem,
+              })
+            : undefined;
+      if (bot && payload) {
+        orchestrator.openDecisionCard({
+          botId: turn.botId,
+          kind: "error",
+          intentKey: `turn_interrupted:${turn.id}`,
+          payload,
+        });
+      }
+      turnMeta.set(turn.id, { kind: turn.kind, modelSlot: "brain", startedAt: turn.startedAt });
+      recordTurnSettled(turn.botId, turn.id, "interrupted", finishedAt, {
+        failureCode: "interrupted",
+        summary: "Companion restarted while the turn was running.",
+      });
+    }
+    const abortBotTurns = options.engine.abortBotTurns?.bind(options.engine);
+    if (!abortBotTurns || interruptedBots.size === 0) return Promise.resolve();
+    return Promise.allSettled([...interruptedBots].map((botId) => abortBotTurns(botId))).then(
+      () => undefined,
+    );
+  }
+  const reconciled = reconcileInterruptedTurns();
 
   function buildDocuments(bot: BotSummary): BotDocument[] {
     const soulContent = options.files.readDocument(bot.id, "soul") ?? "";
@@ -602,7 +616,44 @@ export function createBotService(options: BotServiceOptions): BotService {
       delegatedAnswers: orchestrator.listDelegatedAnswers(botId),
       proofs: orchestrator.listDeliveryProofs(botId),
       activeTurn: activeTurnSnapshot(botId),
+      ...(options.modelReadiness !== undefined && {
+        modelReadiness: options.modelReadiness(botId),
+      }),
     };
+  }
+
+  const publishedReadiness = new Map<string, string>();
+
+  /**
+   * Refuse a send while the Bot model is not `Ready` (ADR-0057), before any turn or conversation
+   * item exists. Discovery runs once more first; the refusal re-streams the readiness so a client
+   * that still showed `Ready` shows the fix card.
+   */
+  async function requireReadyModel(bot: BotSummary): Promise<void> {
+    const readinessOf = options.modelReadiness;
+    if (!readinessOf || readinessOf(bot.id).state === "ready") return;
+    await options.refreshModelReadiness?.().catch(() => undefined);
+    const readiness = readinessOf(bot.id);
+    if (readiness.state === "ready") return;
+    publishedReadiness.delete(bot.id);
+    publishModelReadiness([bot.id]);
+    throw new BotModelNotReadyError(bot, readiness);
+  }
+
+  function publishModelReadiness(botIds?: readonly string[]): void {
+    const readinessOf = options.modelReadiness;
+    if (!readinessOf) return;
+    for (const botId of botIds ?? listBots().map((bot) => bot.id)) {
+      if (!options.store.getBot(botId)) {
+        publishedReadiness.delete(botId);
+        continue;
+      }
+      const modelReadiness = readinessOf(botId);
+      const fingerprint = JSON.stringify(modelReadiness);
+      if (publishedReadiness.get(botId) === fingerprint) continue;
+      publishedReadiness.set(botId, fingerprint);
+      emit({ kind: "model_readiness_updated", revision: nextRev(), botId, modelReadiness });
+    }
   }
 
   async function createBot(input: CreateBotRequest): Promise<CreateBotResponse> {
@@ -695,6 +746,9 @@ export function createBotService(options: BotServiceOptions): BotService {
       bot,
       items,
       documents: buildDocuments(bot),
+      ...(options.modelReadiness !== undefined && {
+        modelReadiness: options.modelReadiness(botId),
+      }),
     };
   }
 
@@ -746,7 +800,6 @@ export function createBotService(options: BotServiceOptions): BotService {
     tracker.inFlightCount += 1;
 
     const task = (async () => {
-      let finalStatus: "done" | "unanswered" | "aborted" = "done";
       try {
         const outcome = await handle.wait();
         const finishedAt = clock();
@@ -833,119 +886,22 @@ export function createBotService(options: BotServiceOptions): BotService {
           } else {
             options.store.settleTurn(turnId, "done", finishedAt);
           }
+          recordTurnSettled(botId, turnId, "done", finishedAt);
+          supersedeStaleTurnCards(botId, turnId);
+        } else if (isBenignUnansweredReason(outcome.reason)) {
+          const status = outcome.reason === "aborted" ? "aborted" : "unanswered";
+          finishTurnWithoutAnswer(botId, turnId, status, finishedAt);
         } else {
-          finalStatus = outcome.reason === "aborted" ? "aborted" : "unanswered";
-          const failureDetail =
-            finalStatus === "unanswered" && outcome.reason !== "superseded"
-              ? (outcome.detail ?? outcome.reason ?? "Model provider returned no response")
-              : undefined;
-          let errorItem: BotConversationItem | undefined;
-          let latestBot = options.store.getBot(botId);
-          options.store.sqlite.transaction((tx) => {
-            if (failureDetail) {
-              const errorText = `Could not generate a reply: ${failureDetail}`;
-              const appended = options.store.appendItem(
-                botId,
-                {
-                  kind: "assistant_message",
-                  id: `item_${randomUUID().slice(0, 12)}`,
-                  turnId,
-                  text: errorText,
-                  durationMs: Math.max(0, finishedAt - tracker.startedAt),
-                  createdAt: finishedAt,
-                },
-                {
-                  preview: truncatePreview(errorText),
-                  activityAt: finishedAt,
-                },
-                tx,
-              );
-              errorItem = appended.item;
-              latestBot = appended.bot;
-            }
-            options.store.settleTurn(turnId, finalStatus, finishedAt, tx);
-          });
-          if (errorItem) {
-            emit({
-              kind: "conversation_item",
-              revision: nextRev(),
-              botId,
-              item: errorItem,
-            });
-          }
-          if (latestBot) {
-            emit({
-              kind: "turn_finished",
-              revision: nextRev(),
-              botId,
-              turnId,
-              status: finalStatus,
-              bot: latestBot,
-            });
-            if (errorItem) {
-              emit({
-                kind: "bots_updated",
-                revision: nextRev(),
-                bots: listBots(),
-              });
-            }
-          }
-        }
-      } catch (error: unknown) {
-        const finishedAt = clock();
-        const reason = error instanceof Error ? error.message : String(error);
-        let errorItem: BotConversationItem | undefined;
-        let latestBot = options.store.getBot(botId);
-        if (!closed && latestBot) {
-          options.store.sqlite.transaction((tx) => {
-            const errorText = `Could not generate a reply: ${reason}`;
-            const appended = options.store.appendItem(
-              botId,
-              {
-                kind: "assistant_message",
-                id: `item_${randomUUID().slice(0, 12)}`,
-                turnId,
-                text: errorText,
-                durationMs: Math.max(0, finishedAt - tracker.startedAt),
-                createdAt: finishedAt,
-              },
-              {
-                preview: truncatePreview(errorText),
-                activityAt: finishedAt,
-              },
-              tx,
-            );
-            errorItem = appended.item;
-            latestBot = appended.bot;
-            options.store.settleTurn(turnId, "unanswered", finishedAt, tx);
-          });
-        } else {
-          options.store.settleTurn(turnId, "unanswered", finishedAt);
-        }
-        if (latestBot && !closed) {
-          if (errorItem) {
-            emit({
-              kind: "conversation_item",
-              revision: nextRev(),
-              botId,
-              item: errorItem,
-            });
-          }
-          emit({
-            kind: "turn_finished",
-            revision: nextRev(),
+          failTurn({
             botId,
             turnId,
-            status: "unanswered",
-            bot: latestBot,
+            reason: engineFailureReason(outcome.reason),
+            ...(outcome.detail !== undefined && { detail: outcome.detail }),
           });
-          if (errorItem) {
-            emit({
-              kind: "bots_updated",
-              revision: nextRev(),
-              bots: listBots(),
-            });
-          }
+        }
+      } catch (error: unknown) {
+        if (!closed && options.store.getBot(botId)) {
+          failTurn({ botId, turnId, ...thrownFailure(error) });
         }
       } finally {
         tracker.handles.delete(handle);
@@ -967,7 +923,132 @@ export function createBotService(options: BotServiceOptions): BotService {
     });
   }
 
+  /**
+   * Hand one user turn to the brain engine. Whatever happens after the turn row exists, the turn
+   * ends: an engine call that throws (for example a typed `ModelAccessError`) settles it `failed`
+   * with an `Error` card, which is how the owner learns about it. Sends whose Bot model is not
+   * `Ready` never get here (`requireReadyModel`).
+   */
+  async function submitUserTurn(input: {
+    readonly bot: BotSummary;
+    readonly turnId: string;
+    readonly operationId: string;
+    readonly startedAt: number;
+    readonly content: string;
+    readonly steered: boolean;
+    readonly tainted: boolean;
+    readonly taintSource: string | undefined;
+    readonly steerSummary: string;
+    readonly retryItem?: BotConversationItem | undefined;
+  }): Promise<void> {
+    const botId = input.bot.id;
+    let submitted = false;
+    try {
+      await options.engine.ensureBotSession(botId, buildBrainConfig(input.bot));
+      const tracker = await ensureTracker(botId, input.turnId, input.startedAt);
+      if (input.steered) {
+        tracker.activities.push({
+          kind: "turn_steered",
+          id: `steer_${randomUUID().slice(0, 12)}`,
+          summary: `Steered active turn with: ${truncatePreview(input.steerSummary, 80)}`,
+          createdAt: input.startedAt,
+        });
+      }
+      const handle = await options.engine.submitEvent({
+        botId,
+        operationId: input.operationId,
+        content: input.content,
+        whenBusy: "steer",
+        metadata: {
+          turnId: input.turnId,
+          steered: input.steered,
+          tainted: input.tainted,
+          ...(input.taintSource !== undefined && { taintSource: input.taintSource }),
+        },
+      });
+      submitted = true;
+      trackSettlement(botId, input.turnId, tracker, handle);
+    } catch (error: unknown) {
+      if (submitted) throw error;
+      const tracker = activeTurns.get(botId);
+      if (tracker && tracker.inFlightCount <= 0 && tracker.turnId === input.turnId) {
+        activeTurns.delete(botId);
+        await tracker.unsubscribeStream?.().catch(() => undefined);
+      }
+      failTurn({
+        botId,
+        turnId: input.turnId,
+        ...thrownFailure(error),
+        retryItem: input.retryItem,
+      });
+    }
+  }
+
+  /**
+   * Retry from a turn `Error` card: run a new turn that sends the same user message again
+   * (no duplicate bubble in the conversation). Never runs on its own; only the owner's Retry calls it.
+   */
+  async function retryTurnFromCard(card: BotDecisionCardView): Promise<void> {
+    if (card.kind !== "error" || !card.payload.retryItemId) return;
+    await reconciled;
+    const bot = options.store.getBot(card.botId);
+    if (!bot || bot.status !== "active") return;
+    const item = options.store
+      .listItems(card.botId)
+      .find((candidate) => candidate.id === card.payload.retryItemId);
+    if (item?.kind !== "user_message") return;
+    const operationId = `retry_${card.id}`;
+    if (options.store.getTurnByOperationId(operationId)) return;
+    const timestamp = clock();
+    const turnId = `turn_${randomUUID().slice(0, 12)}`;
+    const processed = options.preprocessUserMessage?.({ bot, text: item.text, turnId });
+    const runningTracker = activeTurns.get(card.botId);
+    options.store.insertTurn({
+      id: turnId,
+      botId: card.botId,
+      operationId,
+      kind: "user",
+      tainted: processed?.tainted === true,
+      startedAt: timestamp,
+    });
+    startTurnMeta({
+      botId: card.botId,
+      turnId,
+      kind: "user",
+      modelSlot: "brain",
+      startedAt: timestamp,
+    });
+    await submitUserTurn({
+      bot,
+      turnId,
+      operationId,
+      startedAt: timestamp,
+      content: processed?.content ?? item.text,
+      steered: runningTracker !== undefined,
+      tainted: processed?.tainted === true,
+      taintSource: processed?.taintSource,
+      steerSummary: item.text,
+      retryItem: item,
+    });
+  }
+
+  /**
+   * Retry runs a new turn, so it is refused like a send while the Bot model is not `Ready`
+   * (ADR-0057): the card stays open and no turn is created.
+   */
+  async function requireReadyModelForRetry(input: {
+    readonly botId: string;
+    readonly cardId: string;
+  }): Promise<void> {
+    const card = orchestrator.listDecisionCards(input.botId).find((c) => c.id === input.cardId);
+    if (card?.kind !== "error" || !isTurnErrorCard(card) || card.status !== "pending") return;
+    if (card.payload.retryItemId === undefined) return;
+    const bot = options.store.getBot(input.botId);
+    if (bot) await requireReadyModel(bot);
+  }
+
   async function sendMessage(input: SendBotMessageRequest): Promise<SendBotMessageResponse> {
+    await reconciled;
     const bot = options.store.getBot(input.botId);
     if (!bot) {
       throw new BotServiceError("bot_not_found", `Bot "${input.botId}" not found.`);
@@ -993,6 +1074,8 @@ export function createBotService(options: BotServiceOptions): BotService {
         };
       }
     }
+
+    await requireReadyModel(bot);
 
     const timestamp = clock();
     const runningTracker = activeTurns.get(input.botId);
@@ -1063,17 +1146,13 @@ export function createBotService(options: BotServiceOptions): BotService {
       return { userItem: appended.item, updatedBot: appended.bot };
     });
 
-    await options.engine.ensureBotSession(input.botId, buildBrainConfig(updatedBot));
-    const tracker = await ensureTracker(input.botId, turnId, timestamp);
-    if (steered) {
-      tracker.activities.push({
-        kind: "turn_steered",
-        id: `steer_${randomUUID().slice(0, 12)}`,
-        summary: `Steered active turn with: ${truncatePreview(input.text, 80)}`,
-        createdAt: timestamp,
-      });
-    }
-
+    startTurnMeta({
+      botId: input.botId,
+      turnId,
+      kind: "user",
+      modelSlot: "brain",
+      startedAt: timestamp,
+    });
     emit({
       kind: "conversation_item",
       revision: nextRev(),
@@ -1086,20 +1165,17 @@ export function createBotService(options: BotServiceOptions): BotService {
       bots: listBots(),
     });
 
-    const handle = await options.engine.submitEvent({
-      botId: input.botId,
+    await submitUserTurn({
+      bot: updatedBot,
+      turnId,
       operationId: input.operationId,
+      startedAt: timestamp,
       content: submissionContent,
-      whenBusy: "steer",
-      metadata: {
-        turnId,
-        steered,
-        tainted: isTainted,
-        ...(taintSource !== undefined && { taintSource }),
-      },
+      steered,
+      tainted: isTainted,
+      taintSource,
+      steerSummary: input.text,
     });
-
-    trackSettlement(input.botId, turnId, tracker, handle);
 
     return {
       bot: updatedBot,
@@ -1246,6 +1322,7 @@ export function createBotService(options: BotServiceOptions): BotService {
   async function executeSystemTurn(
     input: ExecuteSystemTurnRequest,
   ): Promise<ExecuteSystemTurnResponse> {
+    await reconciled;
     const bot = options.store.getBot(input.botId);
     if (!bot) return { executed: false, reason: "bot_not_found" };
     if (bot.status !== "active") return { executed: false, reason: "bot_paused" };
@@ -1276,6 +1353,13 @@ export function createBotService(options: BotServiceOptions): BotService {
       tainted: isTainted,
       startedAt: timestamp,
     });
+    startTurnMeta({
+      botId: input.botId,
+      turnId,
+      kind: "system",
+      modelSlot: input.modelSlot ?? "brain",
+      startedAt: timestamp,
+    });
 
     const baseConfig = buildBrainConfig(bot);
     const routineConfig: BrainBotConfig = {
@@ -1285,31 +1369,36 @@ export function createBotService(options: BotServiceOptions): BotService {
         sections: input.promptSectionsOverride,
       }),
     };
-    await options.engine.ensureBotSession(input.botId, routineConfig);
-
-    const tracker = await ensureTracker(input.botId, turnId, timestamp);
-    if (input.activitySummary) {
-      tracker.activities.push({
-        kind: "tool_activity",
-        id: `sys_${randomUUID().slice(0, 12)}`,
-        toolName: "routine",
-        summary: input.activitySummary,
-        createdAt: timestamp,
+    let tracker: ActiveTurnTracker;
+    let handle: BrainSubmissionHandle;
+    try {
+      await options.engine.ensureBotSession(input.botId, routineConfig);
+      tracker = await ensureTracker(input.botId, turnId, timestamp);
+      if (input.activitySummary) {
+        tracker.activities.push({
+          kind: "tool_activity",
+          id: `sys_${randomUUID().slice(0, 12)}`,
+          toolName: "routine",
+          summary: input.activitySummary,
+          createdAt: timestamp,
+        });
+      }
+      handle = await options.engine.submitEvent({
+        botId: input.botId,
+        operationId: input.operationId,
+        content: input.promptText,
+        whenBusy: "followUp",
+        metadata: {
+          turnId,
+          source: "routine",
+          tainted: isTainted,
+          ...(input.taintSource !== undefined && { taintSource: input.taintSource }),
+        },
       });
+    } catch (error: unknown) {
+      failTurn({ botId: input.botId, turnId, ...thrownFailure(error) });
+      throw error;
     }
-
-    const handle = await options.engine.submitEvent({
-      botId: input.botId,
-      operationId: input.operationId,
-      content: input.promptText,
-      whenBusy: "followUp",
-      metadata: {
-        turnId,
-        source: "routine",
-        tainted: isTainted,
-        ...(input.taintSource !== undefined && { taintSource: input.taintSource }),
-      },
-    });
 
     trackSettlement(input.botId, turnId, tracker, handle);
     const outcome = await handle.wait();
@@ -1416,7 +1505,16 @@ export function createBotService(options: BotServiceOptions): BotService {
     activeTurns.clear();
     await Promise.allSettled(handlesToAbort.map((handle) => handle.abort()));
     if (pendingSettlements.size > 0) {
-      await Promise.allSettled(pendingSettlements);
+      // A generation already in flight cannot be withdrawn and settles only once the engine closes.
+      // Its turn stays `running` and is reconciled to `interrupted` on the next start (ADR-0057).
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled(pendingSettlements),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, CLOSE_SETTLEMENT_GRACE_MS);
+        }),
+      ]);
+      clearTimeout(timer);
     }
     listeners.clear();
   }
@@ -1738,6 +1836,7 @@ export function createBotService(options: BotServiceOptions): BotService {
     getRevision: () => revision,
     listBots,
     getBot,
+    publishModelReadiness,
     createBot,
     sendMessage,
     markRead,
@@ -1766,8 +1865,21 @@ export function createBotService(options: BotServiceOptions): BotService {
     updateTask: (input) => orchestrator.updateTask(input),
     startRunForTask: (taskId, options) => orchestrator.startRunForTask(taskId, options),
     openDecisionCard: (input) => orchestrator.openDecisionCard(input),
-    answerDecisionCard: (input, actorLabel = "This computer") =>
-      orchestrator.answerDecisionCard(input, actorLabel),
+    answerDecisionCard: async (input, actorLabel = "This computer") => {
+      if ("decision" in input.answer && input.answer.decision === "retry") {
+        await requireReadyModelForRetry(input);
+      }
+      const result = await orchestrator.answerDecisionCard(input, actorLabel);
+      if (
+        result.ok &&
+        result.card.kind === "error" &&
+        isTurnErrorCard(result.card) &&
+        result.card.answer?.decision === "retry"
+      ) {
+        await retryTurnFromCard(result.card);
+      }
+      return result;
+    },
     expireDecisionCard: (botId, cardId, reason) =>
       orchestrator.expireDecisionCard(botId, cardId, reason),
     replyToDecisionCard: (input) => orchestrator.replyToDecisionCard(input),

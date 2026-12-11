@@ -310,7 +310,9 @@ describe("ChatComposer / commands", () => {
 describe("ChatComposer Stop (decision 0108)", () => {
   test("while the agent works, an empty draft offers Stop in the Send slot; typing brings Send back", async () => {
     let finish: () => void = () => undefined;
-    const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const onStop = vi.fn(
+      () => new Promise<undefined>((resolve) => (finish = () => resolve(undefined))),
+    );
     const onSend = vi.fn();
     render(<ChatComposer onSend={onSend} onStop={onStop} />);
     const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
@@ -354,8 +356,7 @@ describe("ChatComposer agent settings (decision 0109)", () => {
 
   test("shows one selector per setting the agent reports, with its current choice, and switches it", async () => {
     const user = userEvent.setup();
-    let finish: () => void = () => undefined;
-    const onSetting = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const onSetting = vi.fn();
     render(<ChatComposer onSend={vi.fn()} settings={SETTINGS} onSetting={onSetting} />);
     const model = screen.getByRole("button", { name: "Model: Gemini 4 Neon" });
     expect(screen.getByRole("button", { name: "Mode: Default" })).toBeVisible();
@@ -365,10 +366,101 @@ describe("ChatComposer agent settings (decision 0109)", () => {
     expect(screen.getByText("Faster")).toBeVisible();
     await user.click(screen.getByRole("menuitemradio", { name: /Gemini 4 Hydrogen/ }));
     expect(onSetting).toHaveBeenCalledExactlyOnceWith("model", "gemini-4-hydrogen");
-    // While the agent takes it, the selector waits; the new choice comes back with the agent's settings.
-    expect(model).toBeDisabled();
-    await act(async () => finish());
+    // The owner shows the choice at once; the selector never waits on the agent (decision 0120).
     expect(model).toBeEnabled();
+  });
+
+  test("draws Claude Code's and Codex's settings as the agent words them, under the box (decisions 0114, 0119)", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn(async () => true);
+    const onTerminal = vi.fn();
+    render(
+      <ChatComposer
+        onSend={onSend}
+        onTerminal={onTerminal}
+        onSetting={vi.fn(async () => undefined)}
+        settings={[
+          {
+            id: "model",
+            name: "Model",
+            value: "opus",
+            label: "Opus 5.5",
+            note: "Claude Code also keeps this as its default for new sessions",
+            more: { name: "More models in terminal", command: "model" },
+            choices: [
+              { value: "default", name: "Default", description: "Use the default model" },
+              { value: "opus", name: "Opus", description: "Most capable for ambitious work" },
+            ],
+          },
+          {
+            id: "permissions",
+            name: "Permissions",
+            value: ":workspace",
+            choices: [
+              { value: ":full-access", name: "Full Access", danger: true },
+              { value: ":workspace", name: "Default" },
+            ],
+          },
+        ]}
+      />,
+    );
+    const settings = screen.getByRole("group", { name: "claude settings" });
+    // The row sits under the box, not in it.
+    expect(settings.closest("[data-slot='chat-composer-box']")).toBeNull();
+    // The selector says which model, the menu checks its family.
+    await user.click(screen.getByRole("button", { name: "Model: Opus 5.5" }));
+    expect(screen.getByRole("menuitemradio", { name: /^Opus/ })).toBeChecked();
+    expect(
+      screen.getByText("Claude Code also keeps this as its default for new sessions"),
+    ).toBeVisible();
+    // More models runs the agent's own picker in the terminal.
+    await user.click(screen.getByRole("menuitem", { name: "More models in terminal" }));
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("/model");
+    expect(onTerminal).toHaveBeenCalledOnce();
+    // A dangerous choice comes last, in danger.
+    await user.click(screen.getByRole("button", { name: "Permissions: Default" }));
+    const names = screen.getAllByRole("menuitemradio").map((item) => item.textContent);
+    expect(names).toEqual(["Default", "Full Access"]);
+    expect(screen.getByText("Full Access")).toHaveClass("text-danger");
+  });
+
+  test("takes a choice while the agent works and says it switches once the agent is idle (decision 0120)", async () => {
+    const user = userEvent.setup();
+    const onSetting = vi.fn(async () => undefined);
+    render(
+      <ChatComposer
+        agentName="Claude Code"
+        onSend={vi.fn()}
+        onStop={vi.fn(async () => undefined)}
+        settings={SETTINGS}
+        onSetting={onSetting}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Model: Gemini 4 Neon" }));
+    expect(screen.getByText("Switches when Claude Code is idle")).toBeVisible();
+    await user.click(screen.getAllByRole("menuitemradio").at(-1)!);
+    expect(onSetting).toHaveBeenCalledOnce();
+  });
+
+  test("shows the agent's usage as a ring named with both windows, and its card on hover", async () => {
+    const user = userEvent.setup();
+    render(
+      <ChatComposer
+        onSend={vi.fn()}
+        usage={{
+          updated: "Updated 2 min ago",
+          windows: [
+            { name: "5-hour limit", short: "5-hour", usedPercent: 34, resets: "Resets 3:40 PM" },
+            { name: "Weekly limit", short: "weekly", usedPercent: 12.4 },
+          ],
+        }}
+      />,
+    );
+    const ring = screen.getByRole("button", { name: "Usage: 5-hour 34%, weekly 12%" });
+    await user.hover(ring);
+    const card = await screen.findByRole("tooltip");
+    expect(card).toHaveTextContent("Updated 2 min ago");
+    expect(card).toHaveTextContent("Resets 3:40 PM");
   });
 
   test("shows no selectors when the agent reports no settings", () => {
@@ -380,10 +472,10 @@ describe("ChatComposer agent settings (decision 0109)", () => {
 describe("ChatComposer focus", () => {
   test("a press anywhere in the box focuses the text, while its buttons keep their own press", async () => {
     const { input } = renderComposer();
-    const box = input.closest<HTMLElement>("[data-slot='chat-composer']");
+    const box = input.closest<HTMLElement>("[data-slot='chat-composer-box']");
     if (!box) throw new Error("composer box missing");
     const toolbarGap = screen.getByRole("button", { name: "Send" }).parentElement;
-    if (!toolbarGap) throw new Error("toolbar missing");
+    if (!toolbarGap) throw new Error("row missing");
 
     expect(fireEvent.mouseDown(box)).toBe(false);
     expect(input).toHaveFocus();

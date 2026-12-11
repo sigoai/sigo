@@ -2,10 +2,21 @@ import { watch, type FSWatcher } from "node:fs";
 import { basename, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { ConversationEntry } from "../contract.ts";
+import type {
+  ConversationConfigOption,
+  ConversationEntry,
+  ConversationSendFailure,
+} from "../contract.ts";
+import { configOutcome, followAgentSettings, offered } from "./agent-settings.ts";
 import type { ConversationFeed } from "./claude-feed.ts";
 import { codexLineParser } from "./codex-rollout.ts";
 import { codexBaseHistory, readCodexReport, resolveCodexConversation } from "./codex-session.ts";
+import {
+  codexSettingCommand,
+  codexSettings,
+  codexSettingsReader,
+  type CodexCurrent,
+} from "./codex-settings.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
 import { startTranscriptTail, type TranscriptTail } from "./transcript-tail.ts";
 
@@ -38,10 +49,28 @@ export async function startCodexFeed(options: {
   readonly pollMs: number;
   readonly onEntries: (entries: readonly ConversationEntry[]) => void;
   readonly onUnreadable: () => void;
+  /** Codex's model, effort or permissions changed (decision 0114). */
+  readonly onConfig: (options: readonly ConversationConfigOption[]) => void;
+  /** Types a command into Codex's input, as a Chat message goes. */
+  readonly type: (text: string) => Promise<"sent" | ConversationSendFailure>;
 }): Promise<ConversationFeed> {
-  const { reportPath, latestCount, pollMs, onEntries, onUnreadable } = options;
+  const { reportPath, latestCount, pollMs, onUnreadable } = options;
   let stopped = false;
   let current = options.sessionId;
+  let transcriptPath = options.transcriptPath;
+  const codexCurrent = codexSettingsReader();
+  // What Chat last sent, shown until a settings record newer than the ones it was sent after says what Codex runs with.
+  let sent: { readonly after: number | undefined; readonly next: CodexCurrent } | undefined;
+  const settings = followAgentSettings(async () => {
+    const recorded = await codexCurrent(transcriptPath);
+    if (sent && recorded.seen !== sent.after) sent = undefined;
+    return codexSettings(transcriptPath, sent?.next ?? recorded);
+  }, options.onConfig);
+  const onEntries = (entries: readonly ConversationEntry[]): void => {
+    options.onEntries(entries);
+    void settings.refresh();
+  };
+  await settings.refresh();
   const opened = await startRollout(options.transcriptPath, onEntries, onUnreadable);
   let tail: TranscriptTail | undefined = opened.tail;
   const { history } = opened;
@@ -58,6 +87,9 @@ export async function startCodexFeed(options: {
         const next = await startRollout(resolved.transcriptPath, onEntries, onUnreadable);
         if (stopped || current !== target) return next.tail.stop();
         tail = next.tail;
+        transcriptPath = resolved.transcriptPath;
+        sent = undefined;
+        void settings.refresh();
         if (next.tail.unreadable) return onUnreadable();
         if (next.history.length > 0) onEntries(latestWithinBudget(next.history, latestCount));
         return;
@@ -100,6 +132,20 @@ export async function startCodexFeed(options: {
       const page = latestWithinBudget(history.slice(0, from), count);
       from -= page.length;
       return { entries: page, more: from > 0 };
+    },
+    config: () => settings.current(),
+    async setConfig(configId, value) {
+      // Only a choice Codex offers is typed into its input.
+      if (!offered(settings.current(), configId, value)) return "failed";
+      const recorded = await codexCurrent(transcriptPath);
+      const shown = sent && recorded.seen === sent.after ? sent.next : recorded;
+      const change = await codexSettingCommand(transcriptPath, shown, configId, value);
+      if (!change) return "failed";
+      const outcome = configOutcome(await options.type(change.command));
+      if (outcome !== "set") return outcome;
+      sent = { after: recorded.seen, next: change.next };
+      await settings.refresh();
+      return "set";
     },
     stop() {
       stopped = true;

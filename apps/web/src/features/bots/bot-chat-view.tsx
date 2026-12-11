@@ -56,13 +56,15 @@ import { workbenchLink } from "../workbench/workbench-links.ts";
 import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
+import { BotModelFix, BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import {
   BotProofDiffDialog,
   BotProofMediaDialog,
   type ProofDiffViewerData,
 } from "./bot-proof-viewers.tsx";
-import { useBotAvoidWake, useBotConversation } from "./bots-api.ts";
+import { isModelNotReadyRefusal, useBotAvoidWake, useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
+import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 
 function DelegatedAnswerEntryRow({
   entry,
@@ -450,6 +452,8 @@ export function BotChatView({
   } = useBotConversation(environmentId, botId, { avoidWake, active: !waitingForUsage });
 
   const canReadLive = !waitingForUsage && readOnlySource === "live";
+  // Model readiness stays current on its own: app focus refreshes host runtime discovery (ADR-0057).
+  useDiscoveryRefreshOnFocus(environmentId, canReadLive);
   const { skills } = useBotSkills(environmentId, botId, canReadLive);
   const { claimProposalUrl, invalidate: invalidateRoutines } = useBotRoutines(
     environmentId,
@@ -540,12 +544,16 @@ export function BotChatView({
     ? formatQuotaResetTime(cloudUsage.data.resetsAt)
     : undefined;
 
+  // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card instead.
+  const modelReadiness = isQuotaExhausted ? undefined : view.modelReadiness;
+  const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
+
   function handleToggleHome() {
     setHomeSettingsOpen(false);
     setHomeOpen((open) => !open);
   }
 
-  function handleViewGuardrails() {
+  function openBotSettings() {
     setHomeSettingsOpen(true);
     setHomeOpen(true);
   }
@@ -569,7 +577,12 @@ export function BotChatView({
       return;
     }
     sendMessage.mutate(text, {
-      onError() {
+      onError(error) {
+        if (isModelNotReadyRefusal(error)) {
+          // Nothing was added; the fix card shows from the readiness the refusal streams (decision 0122).
+          setComposerDraft(text);
+          return;
+        }
         toast.error("Could not send message. Please try again.");
       },
     });
@@ -817,6 +830,7 @@ export function BotChatView({
             <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" muted={isPaused} />
             <span className="font-semibold">{bot.name}</span>
             <span className="text-label font-normal text-fg-subtle">{pillNote}</span>
+            {modelReadiness && <BotReadinessStatus readiness={modelReadiness} />}
           </button>
           <div className="absolute right-4 flex items-center gap-2">
             <button
@@ -899,6 +913,8 @@ export function BotChatView({
                     pending={answerDecision.isPending}
                     previewBusy={proofId !== undefined && previewBusyProofId === proofId}
                     onAnswer={(answer) => handleAnswerCard(card, answer)}
+                    botName={bot.name}
+                    onOpenModelSettings={openBotSettings}
                     onStartReply={() => setReplyingToCard(card)}
                     onReply={(text) => replyDecision.mutate({ cardId: card.id, text })}
                     {...(terminal && { onOpenTerminal: () => handleOpenTerminal(terminal) })}
@@ -966,9 +982,15 @@ export function BotChatView({
 
             {isFirstMessage && (
               <BotFirstMessagePrompts
-                disabled={!canReadLive || isPaused || isQuotaExhausted || sendMessage.isPending}
+                disabled={
+                  !canReadLive ||
+                  isPaused ||
+                  isQuotaExhausted ||
+                  modelNotReady ||
+                  sendMessage.isPending
+                }
                 onSelectStarter={handleSend}
-                onViewGuardrails={handleViewGuardrails}
+                onViewGuardrails={openBotSettings}
               />
             )}
 
@@ -1106,6 +1128,16 @@ export function BotChatView({
                   onMoveToCloud={() => setMigrationDirection("to_cloud")}
                 />
               )}
+              {modelReadiness && (
+                <BotModelFix
+                  environmentId={environmentId}
+                  botId={bot.id}
+                  botName={bot.name}
+                  runtime={bot.runtime}
+                  readiness={modelReadiness}
+                  onOpenModelSettings={openBotSettings}
+                />
+              )}
               <SlashSkillMenu
                 suggestions={slashSuggestions}
                 onSelect={(skill) =>
@@ -1115,6 +1147,7 @@ export function BotChatView({
               <MessageComposer
                 label={`Message ${bot.name}`}
                 disabled={!canReadLive}
+                sendDisabled={modelNotReady && !replyingToCard}
                 value={composerDraft}
                 onValueChange={setComposerDraft}
                 placeholder={
@@ -1133,6 +1166,7 @@ export function BotChatView({
 
       {homeOpen && (
         <BotHomePanel
+          modelReadiness={view.modelReadiness}
           environmentId={environmentId}
           bot={bot}
           tasks={tasks}

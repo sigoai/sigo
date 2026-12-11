@@ -52,16 +52,16 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("region", { name: "Waiting for reply" })).toBeNull();
   });
 
-  test("shows the running strip above the composer only while there is activity", () => {
-    renderThread({ activity: { detail: "1 m 02 s · 3.2k tokens" } });
+  test("shows the live row, before the composer, only while there is activity", () => {
+    renderThread({ activity: { detail: "1 m 02 s" } });
     const strip = screen.getByRole("region", { name: "Running" });
-    expect(strip).toHaveTextContent("Working1 m 02 s · 3.2k tokens");
+    expect(strip).toHaveTextContent("Thinking1 m 02 s");
     expect(
       strip.compareDocumentPosition(screen.getByRole("textbox", { name: "Message claude" })),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  test("names the step on the working line and folds running subagents under their count", () => {
+  test("while the agent works, its turn shows only its text and the live row ends the stream, opening to its calls (decision 0120)", () => {
     const agent = (task: string, status: "running" | "done") => ({
       type: "Explore",
       task,
@@ -71,21 +71,33 @@ describe("ChatThread", () => {
     });
     renderThread({
       entries: [
+        ...ENTRIES,
+        { kind: "user", id: "u2", text: "Map the pane code" },
+        { kind: "agent", id: "a2", spans: ["Reading the pane first."] },
+        {
+          kind: "tools",
+          id: "t2",
+          tools: [{ id: "c2", kind: "command", label: "pnpm lint", status: "done" }],
+        },
         { kind: "subagent", id: "s1", agent: agent("Map the pane code", "running") },
         { kind: "subagent", id: "s2", agent: agent("Read the board", "done") },
       ],
       activity: { step: "Editing request-card.tsx", detail: "1m 02s" },
     });
-    const line = screen.getByRole("region", { name: "Running" });
-    const fold = within(line).getByRole("button", { expanded: false });
+    const stream = screen.getByRole("region", { name: "Conversation" });
+    // This turn shows its text; its calls wait behind the live row.
+    expect(within(stream).getByText("Reading the pane first.")).toBeInTheDocument();
+    expect(within(stream).queryByText(/pnpm lint/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Subagent Explore, running" })).toBeNull();
+    const live = within(stream).getByRole("region", { name: "Running" });
+    expect(live.parentElement?.lastElementChild).toBe(live);
+    const fold = within(live).getByRole("button", { expanded: false });
     expect(fold).toHaveTextContent("Editing request-card.tsx1m 02s · 1 agent");
     fireEvent.click(fold);
-    const row = within(line).getByRole("button", { name: /Map the pane code/ });
-    const group = screen.getByRole("region", { name: "Subagent Explore, running" });
-    group.scrollIntoView = vi.fn();
-    fireEvent.click(row);
-    expect(group.scrollIntoView).toHaveBeenCalled();
-    expect(within(line).queryByText("Read the board")).toBeNull();
+    expect(within(live).getByText(/pnpm lint/)).toBeInTheDocument();
+    expect(
+      within(live).getByRole("region", { name: "Subagent Explore, running" }),
+    ).toBeInTheDocument();
   });
 
   test("shows a message sent while the agent works as queued until the transcript records it", async () => {
@@ -125,12 +137,130 @@ describe("ChatThread", () => {
     await vi.waitFor(() => expect(within(list()).queryByText("never sent")).toBeNull());
   });
 
-  test("a message sent while the agent is idle is not queued", () => {
-    renderThread();
+  test("a message sent while the agent is idle shows at once as a plain bubble, with the working line under it", () => {
+    const props = {
+      onKey: vi.fn(),
+      onTerminal: vi.fn(),
+      onSend: vi.fn(() => Promise.resolve(true)),
+    };
+    const { rerender } = render(<ChatThread {...props} entries={ENTRIES} />);
     const input = screen.getByRole("textbox", { name: "Message claude" });
     fireEvent.change(input, { target: { value: "hello" } });
     fireEvent.keyDown(input, { key: "Enter" });
+    const list = () => screen.getByRole("region", { name: "Conversation" });
+    expect(within(list()).getByText("hello")).toBeInTheDocument();
     expect(screen.queryByText("Queued")).toBeNull();
+    expect(screen.getByRole("region", { name: "Running" })).toHaveTextContent("Thinking");
+
+    // The transcript's message takes its place: shown once, and the line waits for the agent's own report.
+    rerender(
+      <ChatThread {...props} entries={[...ENTRIES, { kind: "user", id: "u2", text: "hello" }]} />,
+    );
+    expect(within(list()).getAllByText("hello")).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
+  });
+
+  test("a message's images sit above it as thumbnails and its @ files are chips, each opening in the file peek (decision 0089)", () => {
+    const image = "/Users/me/.local/state/herdr-core/default/files/t70/sigo-chat.png";
+    const onOpenFile = vi.fn();
+    renderThread({
+      entries: [
+        {
+          kind: "user",
+          id: "u",
+          text: `'${image}' Compare @apps/web/src/ui/chat-thread.tsx, then fix`,
+        },
+      ],
+      onOpenFile,
+      renderImage: (path) => <span data-testid="drawn">{path}</span>,
+    });
+    const list = within(screen.getByRole("region", { name: "Conversation" }));
+    expect(list.getByRole("group", { name: "1 image" })).toBeInTheDocument();
+    expect(list.getByTestId("drawn")).toHaveTextContent(image);
+    // The path is not repeated as words in the bubble.
+    expect(list.getByText(/Compare/)).not.toHaveTextContent("sigo-chat");
+
+    fireEvent.click(list.getByRole("button", { name: "Open image sigo-chat.png" }));
+    expect(onOpenFile).toHaveBeenLastCalledWith({ file: image });
+    const chip = list.getByRole("button", { name: "chat-thread.tsx" });
+    expect(chip).toHaveAttribute("title", "apps/web/src/ui/chat-thread.tsx");
+    fireEvent.click(chip);
+    expect(onOpenFile).toHaveBeenLastCalledWith({ file: "apps/web/src/ui/chat-thread.tsx" });
+  });
+
+  test("a queued message shows its images and files but opens nothing", () => {
+    renderThread({
+      entries: [{ kind: "user", id: "u", text: "'/tmp/a.png' read @README.md", queued: true }],
+      onOpenFile: vi.fn(),
+    });
+    const list = within(screen.getByRole("region", { name: "Conversation" }));
+    expect(list.getByRole("img", { name: "Image a.png" })).toBeInTheDocument();
+    expect(list.getByText("README.md")).toBeInTheDocument();
+    expect(list.queryByRole("button", { name: /a\.png|README/ })).toBeNull();
+  });
+
+  test("the first message of a new conversation opens the stream before the transcript exists", () => {
+    render(
+      <ChatThread
+        entries={[]}
+        status="notStarted"
+        onSend={() => Promise.resolve(true)}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "Conversation" })).toBeNull();
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(input, { target: { value: "start here" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(
+      within(screen.getByRole("region", { name: "Conversation" })).getByText("start here"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No conversation yet")).toBeNull();
+  });
+
+  test("Stop before the answer takes the message out of the stream and back into the field", async () => {
+    const onStop = vi.fn(async () => ({ id: "u", text: "Wrap up SIGO-13" }));
+    renderThread({ activity: { detail: "2 s" }, composer: { onStop } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Message claude" })).toHaveValue(
+        "Wrap up SIGO-13",
+      ),
+    );
+    expect(
+      within(screen.getByRole("region", { name: "Conversation" })).queryByText("Wrap up SIGO-13"),
+    ).toBeNull();
+  });
+
+  test("a message sent from here and handed back leaves no copy of it in the stream", async () => {
+    // Seen on Claude Code 2.1.345: the transcript recorded the message, then Stop handed it back.
+    const props = {
+      onKey: vi.fn(),
+      onTerminal: vi.fn(),
+      onSend: vi.fn(() => Promise.resolve(true)),
+    };
+    const { rerender } = render(<ChatThread {...props} entries={ENTRIES} />);
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    fireEvent.change(input, { target: { value: "Count to 40" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const recorded = [...ENTRIES, { kind: "user", id: "u2", text: "Count to 40" } as const];
+    const onStop = vi.fn(async () => ({ id: "u2", text: "Count to 40" }));
+    rerender(
+      <ChatThread
+        {...props}
+        entries={recorded}
+        activity={{ detail: "2 s" }}
+        composer={{ onStop }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await vi.waitFor(() => expect(input).toHaveValue("Count to 40"));
+    rerender(<ChatThread {...props} entries={recorded} composer={{ onStop }} />);
+    expect(
+      within(screen.getByRole("region", { name: "Conversation" })).queryByText("Count to 40"),
+    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
   });
 
   test("has no running strip while the agent is not working", () => {
@@ -138,13 +268,15 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
   });
 
-  test("renders a two-row composer: the draft above a toolbar whose Send waits until there is text", () => {
+  test("renders a one-row composer: the draft beside a Send that waits until there is text", () => {
     renderThread();
     const input = screen.getByRole("textbox", { name: "Message claude" });
     expect(input).toHaveAttribute("rows", "1");
-    const composer = input.closest('[data-slot="chat-composer"]');
+    const composer = input.closest('[data-slot="chat-composer-box"]');
     expect(composer).toHaveClass("rounded-card", "bg-surface-popover", "shadow-rest");
     const sendButton = screen.getByRole("button", { name: "Send" });
+    // Send stays on the draft's row (decision 0119).
+    expect(sendButton.parentElement).toBe(input.closest("label")?.parentElement);
     expect(sendButton).toBeDisabled();
     expect(sendButton).toHaveClass("size-8", "rounded-capsule", "bg-fill-regular");
     fireEvent.change(input, { target: { value: "ship it" } });
@@ -228,7 +360,7 @@ describe("ChatThread", () => {
   test("Enter sends trimmed text and clears; Shift+Enter, IME composition, and blank input do not send", () => {
     const { onSend } = renderThread();
     const input = screen.getByRole("textbox", { name: "Message claude" });
-    expect(input).toHaveAttribute("placeholder", "Message claude; sending takes control");
+    expect(input).toHaveAttribute("placeholder", "Message claude");
 
     // Empty draft does not send on click or Enter.
     fireEvent.click(screen.getByRole("button", { name: "Send" }));

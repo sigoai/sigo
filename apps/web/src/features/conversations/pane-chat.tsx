@@ -1,28 +1,33 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type {
   ConversationSendFailure,
-  ConversationStopFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import {
+  CHAT_CONFIG_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
   CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
-  CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
   chatStep,
   chatViewStatus,
   toChatEntries,
+  useAgentSettings,
 } from "@sigo/conversations/headless";
+import type { ReadChatImage } from "@sigo/files/client";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import {
   ChatThread,
   toast,
   type ChatActivity,
+  type ChatHandBack,
   type ChatThreadProps,
   type ChatToolOpen,
+  type ChatUsage,
   type SearchChatFiles,
 } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
@@ -64,16 +69,25 @@ async function sendMessage(
   return false;
 }
 
-/** Stops the agent's turn; when core saw no stop, says why and offers the terminal, where it can be stopped. */
+/**
+ * Stops the agent's turn; when core saw no stop, says why and offers the terminal, where it can be stopped. Resolves
+ * with the message the agent put back into its input, when it does so and Stop came before its answer: the last entry
+ * is then the user's own (decision 0119 §8).
+ */
 async function stopTurn(
-  stop: () => Promise<"stopped" | ConversationStopFailure>,
+  agent: Pick<PaneChatAgent, "stop" | "handsBack">,
+  state: ConversationState,
   onTerminal: () => void,
-): Promise<void> {
-  const outcome = await stop();
-  if (outcome === "stopped") return;
+): Promise<ChatHandBack | undefined> {
+  const outcome = await agent.stop();
+  if (outcome === "stopped") {
+    const last = agent.handsBack && state.status === "open" ? state.entries.at(-1) : undefined;
+    return last?.kind === "user" ? { id: last.id, text: last.text } : undefined;
+  }
   toast.error(CHAT_STOP_FAILURE_COPY[outcome], {
     action: { label: "Open in terminal", onClick: onTerminal },
   });
+  return undefined;
 }
 
 /** Switches an agent setting; when it did not change, says why. */
@@ -81,9 +95,10 @@ async function changeSetting(
   setConfig: PaneChatAgent["setConfig"],
   configId: string,
   value: string,
-): Promise<void> {
+): Promise<boolean> {
   const outcome = await setConfig(configId, value);
   if (outcome !== "set") toast.error(CHAT_CONFIG_FAILURE_COPY[outcome]);
+  return outcome === "set";
 }
 
 /** The thread's status and its message for a conversation state (decision 0091). */
@@ -95,10 +110,43 @@ function threadStatus(
   return { status, ...(detail && { statusDetail: detail }), ...(retry && { onRetry }) };
 }
 
-/** The pane's files as Chat reaches them: open one in the file peek, or search for the `@` picker. */
+/**
+ * The pane's files as Chat reaches them: open one in the file peek, search for the `@` picker, or read an image a
+ * message was sent with; `computer` tells apart the same path on two computers.
+ */
 export interface PaneChatFiles {
   readonly open: (open: ChatToolOpen) => void;
   readonly search: SearchChatFiles;
+  readonly images?: { readonly computer: string; readonly read: ReadChatImage } | undefined;
+}
+
+/** An image a message was sent with, read once from the terminal's computer and kept while Chat runs. */
+function SentImage({
+  path,
+  images,
+}: {
+  readonly path: string;
+  readonly images: NonNullable<PaneChatFiles["images"]>;
+}) {
+  const { data } = useQuery({
+    queryKey: ["chat-sent-image", images.computer, path],
+    queryFn: ({ signal }) => images.read(path, signal),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+  const ref = useRef<HTMLImageElement | null>(null);
+  // The object URL lives as long as this thumbnail, like the file peek's image (FileBlobImageViewer).
+  useEffect(() => {
+    const img = ref.current;
+    if (!data || !img) return;
+    const url = URL.createObjectURL(data);
+    img.src = url;
+    return () => {
+      img.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
+  }, [data]);
+  return <img ref={ref} alt="" className="block size-full object-cover" />;
 }
 
 /**
@@ -109,6 +157,7 @@ export type PaneChatAgent = Pick<
   PaneChat,
   | "send"
   | "stop"
+  | "handsBack"
   | "uploadImage"
   | "commands"
   | "setConfig"
@@ -125,6 +174,7 @@ export function PaneChatBody({
   files,
   agent,
   agentName,
+  usage,
   onTerminal,
   onRetry,
 }: {
@@ -135,11 +185,22 @@ export function PaneChatBody({
   readonly agent: PaneChatAgent;
   /** The agent named in the composer (`chatAgentName`). */
   readonly agentName?: string | undefined;
+  /** The agent's limits for the ring under the composer (`useChatUsage`). */
+  readonly usage?: ChatUsage | undefined;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
 }) {
   const desktopBridge = useDesktopBridge();
   const refusesImages = state.status === "open" && state.images === false;
+  const images = files?.images;
+  const { settings, onSetting } = useAgentSettings(
+    state.status === "open" ? state.config : undefined,
+    {
+      working: activity != null,
+      free: !activity && !request.request && state.status === "open",
+      setConfig: (configId, value) => changeSetting(agent.setConfig, configId, value),
+    },
+  );
   return (
     <ChatThread
       bare
@@ -161,6 +222,7 @@ export function PaneChatBody({
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       onOpenFile={files?.open}
+      renderImage={images && ((path) => <SentImage path={path} images={images} />)}
       onCopy={(text) => void copyFileText(text, "Copied message", desktopBridge)}
       composer={{
         agentName,
@@ -172,10 +234,11 @@ export function PaneChatBody({
         imagesRefused: refusesImages ? CHAT_IMAGES_REFUSED : undefined,
         listCommands: agent.commands,
         // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
-        onStop: activity ? () => stopTurn(agent.stop, onTerminal) : undefined,
-        // A Chat bridge's agent settings, as it reports them (decision 0109).
-        settings: state.status === "open" ? state.config : undefined,
-        onSetting: (configId, value) => changeSetting(agent.setConfig, configId, value),
+        onStop: activity ? () => stopTurn(agent, state, onTerminal) : undefined,
+        // The agent's settings: a Chat bridge's as it reports them (0109), Claude Code's and Codex's as they keep them (0114).
+        settings,
+        onSetting,
+        usage,
       }}
       loadingOlder={state.status === "open" && state.older === "loading"}
       onLoadOlder={

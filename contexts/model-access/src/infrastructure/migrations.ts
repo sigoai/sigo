@@ -82,5 +82,94 @@ export const MODEL_ACCESS_MIGRATIONS: NamespaceMigrationSet = {
         );
       `,
     },
+    {
+      version: 2,
+      name: "replace_cli_detections_with_host_runtimes",
+      // Host runtime discovery (ADR-0057) replaces PATH-walk detection; its rows are rediscovered at startup.
+      sql: `
+        DROP TABLE model_cli_detections;
+
+        CREATE TABLE model_host_runtimes (
+          agent_id TEXT PRIMARY KEY,
+          binary TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          executable_path TEXT,
+          version TEXT,
+          updated_at INTEGER NOT NULL
+        );
+      `,
+    },
+    {
+      version: 3,
+      name: "store_bot_models_per_bot",
+      // ADR-0057: the Bot model is stored per Bot only. The environment default moves into every
+      // Bot that had none (read from the bots namespace's `bot_bots`, which Companion migrates
+      // first), then the environment scope is gone. No compatibility layer is kept.
+      sql: `
+        CREATE TABLE model_bot_models (
+          bot_id TEXT PRIMARY KEY,
+          brain_json TEXT NOT NULL,
+          routine_cheap_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
+          SELECT scope_id, brain_json, routine_cheap_json, updated_at
+          FROM model_slots WHERE scope_id <> 'environment';
+
+        INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
+          SELECT bot.id, env.brain_json, env.routine_cheap_json, env.updated_at
+          FROM bot_bots AS bot
+          JOIN model_slots AS env ON env.scope_id = 'environment'
+          WHERE bot.id NOT IN (SELECT bot_id FROM model_bot_models);
+
+        DROP TABLE model_slots;
+      `,
+    },
+    {
+      version: 4,
+      name: "routine_model_follows_bot_model",
+      // ADR-0057: a Routine runs on the Bot model unless the owner set a Routine model on its own.
+      // NULL means "follows the Bot model"; a stored copy equal to the Bot model becomes NULL.
+      sql: `
+        CREATE TABLE model_bot_models_v4 (
+          bot_id TEXT PRIMARY KEY,
+          brain_json TEXT NOT NULL,
+          routine_cheap_json TEXT,
+          updated_at INTEGER NOT NULL
+        );
+
+        INSERT INTO model_bot_models_v4 (bot_id, brain_json, routine_cheap_json, updated_at)
+          SELECT bot_id, brain_json,
+            CASE WHEN routine_cheap_json = brain_json THEN NULL ELSE routine_cheap_json END,
+            updated_at
+          FROM model_bot_models;
+
+        DROP TABLE model_bot_models;
+        ALTER TABLE model_bot_models_v4 RENAME TO model_bot_models;
+      `,
+    },
+    {
+      version: 5,
+      name: "drop_hosted_bot_models",
+      // ADR-0057: Hosted is no longer a Bot model mode until the Free model ships. A Bot on Hosted
+      // has No model; a Hosted Routine model follows the Bot model again.
+      sql: `
+        DELETE FROM model_bot_models WHERE json_extract(brain_json, '$.mode') = 'hosted';
+        UPDATE model_bot_models SET routine_cheap_json = NULL
+          WHERE json_extract(routine_cheap_json, '$.mode') = 'hosted';
+      `,
+    },
+    {
+      version: 6,
+      name: "routines_follow_bot_model",
+      // ADR-0057: there was never a Routine model UI, so every Routine model stored so far is the
+      // silent default (often Claude Code), never the owner's choice. Clear them all so every
+      // Routine follows its Bot model; only a Routine model set after this runs is the owner's.
+      sql: `
+        UPDATE model_bot_models SET routine_cheap_json = NULL;
+      `,
+    },
   ],
 };

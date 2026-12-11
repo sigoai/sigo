@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Workspace · Projects</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
+  <!-- Sidebar reuses DeskShell with the footer Workspaces entry active (decision 0069); the main area shows the Workspace's Projects tab (decision 0123) -->
+  <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
+  </div>
+
+  <!-- Window ground over the DeskShell main area (decision 0070) -->
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+
+  <!-- Shared Workspace top bar (decisions 0076 / 0123) with Projects selected; its primary button reads New Project -->
+  <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
+    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="projects" menu="closed" workspace="payments" hint-size="100%,900px"></dc-import>
+  </div>
+
+  <!-- Workspace card (decision 0070): the Projects list -->
+  <main aria-label="Payments Projects" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+
+    <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+      <!-- Empty state (decision 0123): one sentence on what a Project is and what Bots get from it -->
+      <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 40px 96px; text-align: center">
+        <svg width="40" height="40" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width=".6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25" stroke-dasharray="1.4 1.1"></circle><circle cx="8" cy="8" r="3.25" stroke-dasharray="1.4 1.1"></circle><circle cx="8" cy="8" r=".6"></circle></svg>
+        <div style="display: flex; flex-direction: column; gap: 6px; max-width: 420px">
+          <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">No Projects in Payments yet</h2>
+          <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">Projects group Tasks toward one goal. Give a Project a brief and its repositories, and Bots start with both.</p>
+        </div>
+        <button type="button" style="height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+          New Project
+        </button>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{hasRows}}" hint-placeholder-val="{{ true }}">
+      <!-- Card header: title and count; column captions line up with the row cells -->
+      <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 20px">
+        <h1 style="margin: 0; font-size: 14px; font-weight: 600">Projects</h1>
+        <span style="font-size: 12px; color: var(--fg-subtle)">{{openCount}} open</span>
+        <span style="flex: 1"></span>
+        <div aria-hidden="true" style="{{captionRow}}">
+          <span style="width: 28px; text-align: center">Lead</span>
+          <span style="width: 84px">Target</span>
+          <span style="width: 92px">Progress</span>
+          <span style="width: 44px; text-align: right">Tasks</span>
+        </div>
+      </header>
+
+      <!-- Rows grouped by Project status (decision 0123): In progress, Planned, Paused, then Closed (Completed and Canceled) folded -->
+      <div role="list" aria-label="Projects" style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px 12px; overflow: hidden">
+        <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+          <section aria-label="{{g.aria}}" style="display: flex; flex-direction: column">
+            <div style="height: 32px; display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 0 12px; border-radius: var(--radius-row); background: var(--fill-faint)">
+              <sc-if value="{{g.foldable}}" hint-placeholder-val="{{ false }}">
+                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{g.arrowStyle}}"><path d="M6 3.5l4.5 4.5L6 12.5"></path></svg>
+              </sc-if>
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none">
+                <circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{g.glyph.ring}}" stroke-dasharray="{{g.glyph.dash}}"></circle>
+                <path d="{{g.glyph.pie}}" style="{{g.glyph.pieStyle}}"></path>
+                <path d="{{g.glyph.mark}}" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="{{g.glyph.markStyle}}"></path>
+              </svg>
+              <span style="font-size: 12.5px; font-weight: 600">{{g.name}}</span>
+              <span style="font-size: 12px; color: var(--fg-subtle)">{{g.count}}</span>
+            </div>
+            <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+              <a href="#" role="listitem" aria-label="{{r.aria}}" style="{{r.rowStyle}}">
+                <span aria-hidden="true" style="{{r.iconTile}}">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{r.iconPath}}"></path></svg>
+                </span>
+                <span style="flex: none; max-width: 260px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span>
+                <span style="{{r.summaryStyle}}">{{r.summary}}</span>
+                <span aria-hidden="true" style="width: 28px; flex: none; display: grid; place-items: center"><span style="{{r.leadStyle}}">{{r.lead}}</span></span>
+                <span style="{{r.dateStyle}}">{{r.date}}</span>
+                <span style="width: 92px; flex: none; display: flex; align-items: center; gap: 6px">
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="flex: none; transform: rotate(-90deg)">
+                    <circle cx="8" cy="8" r="6" fill="none" stroke-width="2" style="stroke: var(--fill-strong)"></circle>
+                    <circle cx="8" cy="8" r="6" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="{{r.ringDash}}" style="{{r.ringStyle}}"></circle>
+                  </svg>
+                  <span style="font-size: 12px; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{r.pct}}</span>
+                </span>
+                <span style="width: 44px; flex: none; text-align: right; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.tasks}}</span>
+              </a>
+            </sc-for>
+          </section>
+        </sc-for>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","closed","empty"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'list';
+    const isEmpty = state === 'empty';
+    const closedOpen = state === 'closed';
+
+    // Pie slice from 12 o'clock and status glyphs, same shapes as the Task status glyphs (decision 0071)
+    const pie = (frac, r) => {
+      if (frac <= 0) return '';
+      if (frac >= 1) return 'M' + (8 - r) + ' 8a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0Z';
+      const a = 2 * Math.PI * frac, x = (8 + r * Math.sin(a)).toFixed(2), y = (8 - r * Math.cos(a)).toFixed(2);
+      return 'M8 8L8 ' + (8 - r) + 'A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + 'Z';
+    };
+    const glyph = (cat, color, frac) => ({
+      ring: 'stroke: ' + color + ';', dash: 'none',
+      pie: cat === 'started' ? pie(frac, 3.5) : cat === 'closed' ? pie(1, 7) : '',
+      pieStyle: 'fill: ' + color + ';',
+      mark: cat === 'closed' ? 'M5.2 8.3l1.9 1.9 3.7-4.1' : cat === 'paused' ? 'M6.6 5.8v4.4M9.4 5.8v4.4' : '',
+      markStyle: 'stroke: ' + (cat === 'paused' ? color : 'var(--surface-card)') + ';'
+    });
+
+    // Project icons: one stroke glyph on a toned tile (Workspace tile tones)
+    const ICON = {
+      card: 'M2.5 4.5h11v7h-11zM2.5 7h11',
+      bolt: 'M9 1.75L4 9h4l-1 5.25L12 7H8z',
+      shield: 'M8 1.75l5 2v4c0 3-2.2 5.2-5 6.5-2.8-1.3-5-3.5-5-6.5v-4z',
+      globe: 'M8 1.75a6.25 6.25 0 1 0 0 12.5 6.25 6.25 0 0 0 0-12.5zM1.75 8h12.5M8 1.75c1.8 1.9 2.6 4 2.6 6.25S9.8 12.35 8 14.25C6.2 12.35 5.4 10.25 5.4 8S6.2 3.65 8 1.75z',
+      receipt: 'M4 1.75h8v12.5l-2-1.25-2 1.25-2-1.25-2 1.25zM6 5.5h4M6 8h4',
+      flag: 'M3.5 14.25V2.25M3.5 2.75h8l-1.75 3 1.75 3h-8'
+    };
+    // Board day is Thu Dec 11 2026; an open Project whose target date has passed shows it in the danger color
+    const P = [
+      { group: 'progress', name: 'Payments v2', summary: 'Move card checkout to the new ledger and 3DS2', icon: 'card', tone: 1, lead: 'Z', date: 'Dec 19', done: 12, total: 18 },
+      { group: 'progress', name: 'Instant payouts', summary: 'Same-day payouts for verified merchants', icon: 'bolt', tone: 3, lead: 'M', date: 'Dec 5', overdue: true, done: 7, total: 9 },
+      { group: 'progress', name: 'Fraud rules engine', summary: 'Let risk analysts write rules without a deploy', icon: 'shield', tone: 4, lead: 'L', date: 'Jan 16', done: 3, total: 14 },
+      { group: 'planned', name: 'Multi-currency wallets', summary: 'Hold balances in EUR, GBP and JPY', icon: 'globe', tone: 2, lead: 'Z', date: 'Feb 27', done: 0, total: 6 },
+      { group: 'planned', name: 'Invoice PDFs', summary: '', icon: 'receipt', tone: 4, lead: 'M', date: '', done: 0, total: 2 },
+      { group: 'paused', name: 'Merchant onboarding revamp', summary: 'Waiting on the new KYC vendor contract', icon: 'flag', tone: 2, lead: 'L', date: 'Mar 13', done: 4, total: 11 },
+      { group: 'closed', name: 'Apple Pay', summary: 'Completed Nov 28', icon: 'card', tone: 1, lead: 'Z', date: 'Nov 28', done: 10, total: 10 },
+      { group: 'closed', name: 'Legacy ledger export', summary: 'Canceled Nov 3', icon: 'receipt', tone: 3, lead: 'M', date: '', done: 1, total: 4, canceled: true }
+    ];
+    const G = [
+      ['progress', 'In progress', glyph('started', 'var(--status-active)', 0.5)],
+      ['planned', 'Planned', glyph('unstarted', 'var(--fg-subtle)')],
+      ['paused', 'Paused', glyph('paused', 'var(--status-attention)')],
+      ['closed', 'Closed', glyph('closed', 'var(--status-done)')]
+    ];
+    const C = 2 * Math.PI * 6;
+    const groups = G.map(([key, name, g]) => {
+      const all = P.filter((p) => p.group === key);
+      const foldable = key === 'closed';
+      const shown = foldable && !closedOpen ? [] : all;
+      return { name, count: String(all.length), glyph: g, foldable, aria: name + ', ' + all.length + ' Projects' + (foldable && !closedOpen ? ', collapsed' : ''),
+        arrowStyle: 'flex: none; color: var(--fg-subtle);' + (closedOpen ? ' transform: rotate(90deg);' : ''),
+        rows: shown.map((p) => {
+          const frac = p.total ? p.done / p.total : 0;
+          const pct = Math.round(frac * 100) + '%';
+          const closed = key === 'closed';
+          return {
+            name: p.name, summary: p.summary, lead: p.lead, date: p.date || 'No date', pct, tasks: String(p.total),
+            aria: p.name + ', ' + name + ', ' + pct + ' done' + (p.date ? ', target ' + p.date : '') + (p.overdue ? ', overdue' : ''),
+            iconPath: ICON[p.icon],
+            iconTile: 'width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--tile-' + p.tone + '); color: var(--fg-on-tile-' + p.tone + ');' + (closed ? ' opacity: .55;' : ''),
+            summaryStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle);',
+            leadStyle: 'width: 20px; height: 20px; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 10px; font-weight: 600; background: var(--fill-strong); color: var(--fg);',
+            dateStyle: 'width: 84px; flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: ' + (p.overdue ? 'var(--danger)' : p.date ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
+            ringDash: (C * frac).toFixed(2) + ' ' + C.toFixed(2),
+            ringStyle: 'stroke: ' + (p.canceled ? 'var(--fg-subtle)' : frac >= 1 ? 'var(--status-done)' : 'var(--status-active)') + ';',
+            rowStyle: 'height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-row); text-decoration: none; color: ' + (closed ? 'var(--fg-muted)' : 'var(--fg)') + ';'
+          };
+        }) };
+    });
+
+    return {
+      theme, platform: this.props.platform ?? 'desktop', themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      isEmpty, hasRows: !isEmpty, groups,
+      openCount: String(P.filter((p) => p.group !== 'closed').length),
+      captionRow: 'display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--fg-subtle);'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -4,13 +4,8 @@ import * as openaiCompletionsApi from "@earendil-works/pi-ai/api/openai-completi
 import { createModels, createProvider, hasApi } from "@earendil-works/pi-ai/models";
 
 import type { CliMcpToolExecutor } from "./cli-mcp-bridge.ts";
-import {
-  createNodeCliSubprocessPort,
-  type CliSubprocessPort,
-  type SubscriptionCliAdapterKind,
-} from "./cli-subprocess-port.ts";
-import { resolveFauxModels } from "./faux-models.ts";
-import type { FauxBrainProviderHandle } from "./faux-provider.ts";
+import type { CliSubprocessPort, SubscriptionCliAdapterKind } from "./cli-subprocess-port.ts";
+import { superviseModelStream, type ModelTurnSupervision } from "./model-turn-supervision.ts";
 import {
   createSubscriptionCliProvider,
   type CliSessionCursor,
@@ -28,7 +23,8 @@ export interface BrainQuotaExhaustedEvent {
 }
 
 export interface RegisterCliSubscriptionProvidersOptions {
-  readonly subprocess?: CliSubprocessPort | undefined;
+  /** Coding plan subprocess port, always injected by the composition root (Node in production, fake in tests). */
+  readonly subprocess: CliSubprocessPort;
   readonly mcpBridgeSocketPath?: string | undefined;
   readonly onQuotaExhausted?: ((event: BrainQuotaExhaustedEvent) => void) | undefined;
 }
@@ -55,12 +51,11 @@ export interface RegisterAnthropicByokProviderOptions {
 
 /**
  * Pi-free multi-provider registry handle passed into `createPiBrainAdapter`.
- * Supports dynamic registration of faux, personal subscription CLI, BYOK, and custom HTTPS providers
+ * Supports dynamic registration of personal subscription CLI, BYOK, and custom HTTPS providers
  * without leaking `@earendil-works/*` types outside `@sigo/pi-brain-adapter` (ADR-0031, ADR-0032).
  */
 export interface BrainProviderRegistryHandle {
-  registerFauxProvider(handle: FauxBrainProviderHandle): void;
-  registerCliSubscriptionProviders(options?: RegisterCliSubscriptionProvidersOptions): void;
+  registerCliSubscriptionProviders(options: RegisterCliSubscriptionProvidersOptions): void;
   registerOpenAiCompatibleProvider(options: RegisterOpenAiCompatibleProviderOptions): void;
   registerAnthropicByokProvider(options: RegisterAnthropicByokProviderOptions): void;
   unregisterProvider(providerId: string): void;
@@ -72,6 +67,8 @@ export interface BrainProviderRegistryHandle {
 
 interface InternalRegistryBinding {
   readonly models: MutableModels;
+  /** Add a provider to the registry; test support uses it to register a scripted provider. */
+  addProvider(provider: Provider): void;
   setSessionScopeResolver(resolver: SessionScopeResolver): void;
   setBridgeToolExecutor(executor: CliMcpToolExecutor | undefined): void;
   invalidateBotCliSessions(botId: string, keepEpoch?: number): Promise<void>;
@@ -82,6 +79,7 @@ const registryBindings = new WeakMap<BrainProviderRegistryHandle, InternalRegist
 /** Internal lookup used by `createPiBrainAdapter` to obtain the bound `pi-ai` `Models` collection. */
 export function resolveProviderRegistryBinding(handle: BrainProviderRegistryHandle): {
   readonly models: Models;
+  addProvider(provider: Provider): void;
   setSessionScopeResolver(resolver: SessionScopeResolver): void;
   setBridgeToolExecutor(executor: CliMcpToolExecutor | undefined): void;
   invalidateBotCliSessions(botId: string, keepEpoch?: number): Promise<void>;
@@ -116,8 +114,19 @@ const defaultScopeResolver: SessionScopeResolver = (sessionId) => ({
  * Create a Pi-free multi-provider registry backing `createPiBrainAdapter` with dynamic provider
  * updates for BYOK keys, custom HTTPS OpenAI-compatible endpoints, and personal subscription CLIs.
  */
-export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
+export interface BrainProviderRegistryOptions {
+  /**
+   * Deadlines for API key and custom endpoint turns, the same ones coding plan turns get
+   * (ADR-0057), so every Bot turn ends.
+   */
+  readonly modelTurnSupervision?: ModelTurnSupervision | undefined;
+}
+
+export function createBrainProviderRegistry(
+  registryOptions: BrainProviderRegistryOptions = {},
+): BrainProviderRegistryHandle {
   const models: MutableModels = createModels();
+  const supervision = registryOptions.modelTurnSupervision ?? {};
   const cliControllers = new Map<SubscriptionCliAdapterKind, SubscriptionCliProviderController>();
 
   let scopeResolver: SessionScopeResolver = defaultScopeResolver;
@@ -132,15 +141,8 @@ export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
   };
 
   const handle: BrainProviderRegistryHandle = {
-    registerFauxProvider(fauxHandle: FauxBrainProviderHandle): void {
-      const fauxModels = resolveFauxModels(fauxHandle);
-      for (const provider of fauxModels.getProviders()) {
-        models.setProvider(provider);
-      }
-    },
-
-    registerCliSubscriptionProviders(options: RegisterCliSubscriptionProvidersOptions = {}): void {
-      const subprocess = options.subprocess ?? createNodeCliSubprocessPort();
+    registerCliSubscriptionProviders(options: RegisterCliSubscriptionProvidersOptions): void {
+      const { subprocess } = options;
       const specs: readonly {
         readonly adapter: SubscriptionCliAdapterKind;
         readonly defaultModels: readonly { readonly id: string; readonly name: string }[];
@@ -218,20 +220,40 @@ export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
         api: {
           stream: (m, ctx, opts) => {
             const target = hasApi(m, "openai-completions") ? m : model;
-            return openaiCompletionsApi.stream(target, ctx, {
-              ...opts,
-              apiKey: options.apiKey,
-              fetch: safeFetch,
-              maxRetries: 0,
+            return superviseModelStream({
+              start: (signal) =>
+                openaiCompletionsApi.stream(target, ctx, {
+                  ...opts,
+                  signal,
+                  apiKey: options.apiKey,
+                  fetch: safeFetch,
+                  maxRetries: 0,
+                }),
+              signal: opts?.signal,
+              supervision,
+              botId: dynamicScopeResolver(opts?.sessionId).botId,
+              provider: options.providerId,
+              modelId: target.id,
+              api: target.api,
             });
           },
           streamSimple: (m, ctx, opts) => {
             const target = hasApi(m, "openai-completions") ? m : model;
-            return openaiCompletionsApi.streamSimple(target, ctx, {
-              ...opts,
-              apiKey: options.apiKey,
-              fetch: safeFetch,
-              maxRetries: 0,
+            return superviseModelStream({
+              start: (signal) =>
+                openaiCompletionsApi.streamSimple(target, ctx, {
+                  ...opts,
+                  signal,
+                  apiKey: options.apiKey,
+                  fetch: safeFetch,
+                  maxRetries: 0,
+                }),
+              signal: opts?.signal,
+              supervision,
+              botId: dynamicScopeResolver(opts?.sessionId).botId,
+              provider: options.providerId,
+              modelId: target.id,
+              api: target.api,
             });
           },
         },
@@ -270,20 +292,40 @@ export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
         api: {
           stream: (m, ctx, opts) => {
             const target = hasApi(m, "anthropic-messages") ? m : model;
-            return anthropicMessagesApi.stream(target, ctx, {
-              ...opts,
-              apiKey: options.apiKey,
-              fetch: safeFetch,
-              maxRetries: 0,
+            return superviseModelStream({
+              start: (signal) =>
+                anthropicMessagesApi.stream(target, ctx, {
+                  ...opts,
+                  signal,
+                  apiKey: options.apiKey,
+                  fetch: safeFetch,
+                  maxRetries: 0,
+                }),
+              signal: opts?.signal,
+              supervision,
+              botId: dynamicScopeResolver(opts?.sessionId).botId,
+              provider: options.providerId,
+              modelId: target.id,
+              api: target.api,
             });
           },
           streamSimple: (m, ctx, opts) => {
             const target = hasApi(m, "anthropic-messages") ? m : model;
-            return anthropicMessagesApi.streamSimple(target, ctx, {
-              ...opts,
-              apiKey: options.apiKey,
-              fetch: safeFetch,
-              maxRetries: 0,
+            return superviseModelStream({
+              start: (signal) =>
+                anthropicMessagesApi.streamSimple(target, ctx, {
+                  ...opts,
+                  signal,
+                  apiKey: options.apiKey,
+                  fetch: safeFetch,
+                  maxRetries: 0,
+                }),
+              signal: opts?.signal,
+              supervision,
+              botId: dynamicScopeResolver(opts?.sessionId).botId,
+              provider: options.providerId,
+              modelId: target.id,
+              api: target.api,
             });
           },
         },
@@ -320,6 +362,9 @@ export function createBrainProviderRegistry(): BrainProviderRegistryHandle {
 
   registryBindings.set(handle, {
     models,
+    addProvider(provider) {
+      models.setProvider(provider);
+    },
     setSessionScopeResolver(resolver) {
       scopeResolver = resolver;
     },

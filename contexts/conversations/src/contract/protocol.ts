@@ -114,19 +114,27 @@ export const CONVERSATIONS_MAX_CONFIG_CHOICES: number = 100;
 const configValueSchema: z.ZodString = z.string().min(1).max(256);
 
 /**
- * A setting a Chat bridge's agent reports (ACP `configOptions`, SIGO-512), shown as one selector in the composer.
- * `value` is the current choice; `category` (model, thought level, mode...) is for presentation only.
+ * A setting the agent supplies, shown as one selector in the composer: a Chat bridge's agent reports it (ACP
+ * `configOptions`, SIGO-512); for Claude Code and Codex, Companion reads it from what the agent keeps (decision 0114).
+ * `value` is the current choice; `category` (model, thought level, mode...) is for presentation only. `label` is what
+ * the selector shows when it says more than the choice's name (`Opus 5.5` for Opus); `note` ends the menu; `more` is a
+ * last item that runs an agent command in the terminal, for choices the menu does not list. A `danger` choice comes
+ * last, after a rule.
  */
 export const conversationConfigOptionSchema: z.ZodObject<{
   id: z.ZodString;
   name: z.ZodString;
   category: z.ZodOptional<z.ZodString>;
   value: z.ZodString;
+  label: z.ZodOptional<z.ZodString>;
+  note: z.ZodOptional<z.ZodString>;
+  more: z.ZodOptional<z.ZodObject<{ name: z.ZodString; command: z.ZodString }>>;
   choices: z.ZodArray<
     z.ZodObject<{
       value: z.ZodString;
       name: z.ZodString;
       description: z.ZodOptional<z.ZodString>;
+      danger: z.ZodOptional<z.ZodLiteral<true>>;
     }>
   >;
 }> = z.object({
@@ -134,12 +142,21 @@ export const conversationConfigOptionSchema: z.ZodObject<{
   name: z.string().min(1).max(128),
   category: z.string().min(1).max(64).optional(),
   value: configValueSchema,
+  label: z.string().min(1).max(128).optional(),
+  note: z.string().min(1).max(200).optional(),
+  more: z
+    .object({
+      name: z.string().min(1).max(128),
+      command: z.string().regex(/^\w[\w:.-]{0,127}$/),
+    })
+    .optional(),
   choices: z
     .array(
       z.object({
         value: configValueSchema,
         name: z.string().min(1).max(256),
         description: z.string().min(1).max(300).optional(),
+        danger: z.literal(true).optional(),
       }),
     )
     .min(1)
@@ -148,8 +165,9 @@ export const conversationConfigOptionSchema: z.ZodObject<{
 export type ConversationConfigOption = z.infer<typeof conversationConfigOptionSchema>;
 
 /**
- * Why a setting did not change: this caller may not control terminals, the agent has no settings Chat can change (not
- * a Chat bridge, or it ended), the subscription is not open, the agent refused it, or the outcome is unknown.
+ * Why a setting did not change: this caller may not control terminals, the agent has no settings Chat can change (it
+ * reports none, or it ended), the subscription is not open, the agent refused it (or the choice is not one it
+ * offers), or the outcome is unknown.
  */
 export const conversationConfigFailureSchema: z.ZodEnum<{
   forbidden: "forbidden";

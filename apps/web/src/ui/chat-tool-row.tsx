@@ -9,6 +9,7 @@ import { Braces, ChevronRight, Clock, File, Pencil, Search, SquareTerminal } fro
 import { useState } from "react";
 import type * as React from "react";
 
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
 import { statusTone } from "./status-badge.tsx";
@@ -36,6 +37,17 @@ const STATUS_TEXT = {
 
 /** Lines a body shows before `Show all` (decision 0088). */
 const BODY_LINES = 12;
+/** Lines a closed edit shows from its first change (decision 0119). */
+const PREVIEW_LINES = 6;
+
+/** A diff's first lines from its first change, without hunk headers, and how many it leaves out. */
+function diffPreview(lines: readonly ChatToolLine[]) {
+  const body = lines.filter((line) => !line.hunk);
+  const first = body.findIndex((line) => line.sign === "+" || line.sign === "-");
+  if (first < 0) return undefined;
+  const shown = body.slice(first, first + PREVIEW_LINES);
+  return { shown, more: body.length - shown.length };
+}
 
 /** The 28px line a tool row and a tool group share (decisions 0030, 0101). */
 const CHAT_TOOL_ROW_CLASS =
@@ -54,6 +66,11 @@ function ChatToolRow({
   const [expanded, setExpanded] = useState(tool.defaultExpanded ?? false);
   const Icon = TOOL_ICONS[tool.kind];
   const expandable = (tool.thoughts?.length ?? 0) > 0 || tool.block !== undefined;
+  // A closed edit that went through shows its first changed lines; the rest opens in place (decision 0119).
+  const preview =
+    !expanded && tool.kind === "edit" && tool.status === "done" && tool.block
+      ? diffPreview(tool.block.lines)
+      : undefined;
   const content = (
     <>
       <ChevronRight
@@ -120,6 +137,28 @@ function ChatToolRow({
       ) : (
         <div className={CHAT_TOOL_ROW_CLASS}>{content}</div>
       )}
+      {preview && tool.block && (
+        <div
+          role="region"
+          aria-label={`${tool.block.label}, first ${preview.shown.length} lines`}
+          className="ml-6.5 overflow-hidden rounded-row bg-fill-faint font-mono text-body-sm text-fg-muted shadow-[inset_0_0_0_0.5px_var(--line-hair)]"
+        >
+          <div className={cn("pt-1.5", preview.more === 0 && "pb-1.5")}>
+            {(tool.block.path && renderLines?.(preview.shown, tool.block.path)) ?? (
+              <ChatToolLines lines={preview.shown} />
+            )}
+          </div>
+          {preview.more > 0 && (
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              className="mt-1.5 h-6.5 w-full cursor-pointer border-0 bg-transparent pr-3 pl-14.5 text-left font-sans text-caption text-fg-subtle shadow-[inset_0_1px_0_var(--line-hair)] hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
+            >
+              {`Show ${preview.more} more ${preview.more === 1 ? "line" : "lines"}`}
+            </button>
+          )}
+        </div>
+      )}
       {expanded && tool.thoughts && tool.thoughts.length > 0 && (
         <div className="ml-6.5 flex flex-col gap-1.5 py-0.5 pl-3 text-body-sm text-fg-muted shadow-[inset_1px_0_0_var(--line-hair)]">
           {tool.thoughts.map((thought, index) => (
@@ -167,7 +206,8 @@ function ToolBlock({
         aria-label={block.label}
         // Long lines scroll sideways, so the surface takes keyboard focus.
         tabIndex={0}
-        className="ml-6.5 overflow-x-auto rounded-row bg-fill-faint font-mono text-body-sm text-fg-muted shadow-[inset_0_0_0_0.5px_var(--line-hair)] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        {...thinScrollPointer}
+        className="thin-scroll ml-6.5 overflow-x-auto rounded-row bg-fill-faint font-mono text-body-sm text-fg-muted shadow-[inset_0_0_0_0.5px_var(--line-hair)] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
         <div className="w-max min-w-full py-1.5">{coloured ?? <ChatToolLines lines={lines} />}</div>
       </div>

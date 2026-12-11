@@ -1,7 +1,5 @@
 import type { ConversationEntry } from "../contract.ts";
 import { startsTurn } from "./chat-entries.ts";
-import { applyPlan, currentTask } from "./chat-plan.ts";
-import type { ChatPlanTask } from "./chat-view-types.ts";
 
 type ToolCall = Extract<ConversationEntry, { kind: "tool_call" }>;
 
@@ -26,24 +24,18 @@ function describe(call: ToolCall): string {
 }
 
 /**
- * The working line's text (decision 0117): the one tool call in flight in the current turn; when several run or none
- * does, the task in progress; otherwise `Working`. A subagent's own calls do not count; its call names its task.
+ * The live row's text, as the Claude app words it (decisions 0117, 0120): the latest call in flight in the current
+ * round, else `Thinking`. A subagent's own calls do not count; its call names its task. The task in progress is not
+ * repeated here: the task board shows it.
  */
 export function chatStep(all: readonly ConversationEntry[]): string {
   const turn = all.slice(all.findLastIndex(startsTurn) + 1);
   const ended = new Set(
     turn.flatMap((entry) => (entry.kind === "tool_result" ? [entry.toolUseId] : [])),
   );
-  const running = turn.filter(
+  const latest = turn.findLast(
     (entry): entry is ToolCall =>
       entry.kind === "tool_call" && entry.parent === undefined && !ended.has(entry.toolUseId),
   );
-  const [only] = running;
-  if (only && running.length === 1) return describe(only);
-  const plan = new Map<string, ChatPlanTask>();
-  for (const entry of all) {
-    if (entry.kind === "plan") applyPlan(plan, entry);
-    else if (entry.kind === "new_conversation") plan.clear();
-  }
-  return currentTask(plan.values()) ?? "Working";
+  return latest ? describe(latest) : "Thinking";
 }

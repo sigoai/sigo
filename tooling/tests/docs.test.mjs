@@ -61,7 +61,12 @@ const FORBIDDEN_CONTENT_RULES = [
     pattern: new RegExp(["@", "(?:sigla|berth)/"].join(""), "i"),
   },
   { label: "private canvas URL", pattern: new RegExp(["claude", "\\.ai/artifact/"].join(""), "i") },
-  { label: "dangerous sandbox override", pattern: new RegExp(["danger-", "full-access"].join("")) },
+  {
+    label: "dangerous sandbox override",
+    pattern: new RegExp(["danger-", "full-access"].join("")),
+    // Chat names Codex's profile as a choice the user can pick (decision 0114); nothing runs with it by default.
+    allow: [/^contexts\/conversations\/src\/server\/codex-settings\.ts$/],
+  },
 ];
 
 const PRIVATE_TRACKER_HOST = new RegExp(["multica\\.", "sigla\\.pro"].join(""), "i");
@@ -92,7 +97,8 @@ export function findForbiddenTrackedPaths(files) {
 export function findHygieneViolations(file, text) {
   const hits = [];
   for (const rule of FORBIDDEN_CONTENT_RULES) {
-    if (rule.pattern.test(text)) hits.push(`${file} (${rule.label})`);
+    if (rule.pattern.test(text) && !rule.allow?.some((allowed) => allowed.test(file)))
+      hits.push(`${file} (${rule.label})`);
   }
   if (
     PRIVATE_TRACKER_HOST.test(text) &&

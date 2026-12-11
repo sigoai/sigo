@@ -87,6 +87,8 @@
     "sigo/no-emoji-icon": "error",
     // Forbid hand-written string literal unions duplicating @sigo/*/contract z.enum schemas (SIGO-560).
     "sigo/derive-from-schema": "error",
+    // ADR-0057: production code never imports scripted models or names test-only switches (SIGO-640).
+    "sigo/no-test-doubles": "error",
     // Block names retired by the Workspace / Space / Document rename (ADR-0056); allowlists in tooling/terminology-rule.mjs.
     "sigo/terminology": "error",
     "react/exhaustive-deps": "error",

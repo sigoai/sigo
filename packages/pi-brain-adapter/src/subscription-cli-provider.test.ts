@@ -18,7 +18,20 @@ import {
   type CliSubprocessEvent,
   type CliSubprocessPort,
   type CliSubprocessRequest,
+  type NodeCliSubprocessPortOptions,
+  type SubscriptionCliAdapterKind,
 } from "./cli-subprocess-port.ts";
+
+/** Start each adapter's fake CLI script directly, adding Sigo's brain-turn variables to this process's environment. */
+function launchFakes(
+  scripts: Partial<Record<SubscriptionCliAdapterKind, string>>,
+): NodeCliSubprocessPortOptions["launch"] {
+  return ({ adapter, args, env }) => {
+    const file = scripts[adapter];
+    if (!file) throw new Error(`No fake CLI for ${adapter}`);
+    return { file, args, env: { ...process.env, ...env }, executable: file };
+  };
+}
 
 describe("personal subscription CLI brain providers & multi-provider registry", () => {
   const dirs: string[] = [];
@@ -467,7 +480,7 @@ console.log(JSON.stringify({
     );
 
     const subprocess = createNodeCliSubprocessPort({
-      binaries: { "claude-agent-sdk": fakeCliScript },
+      launch: launchFakes({ "claude-agent-sdk": fakeCliScript }),
     });
     const registry = createBrainProviderRegistry();
     registry.registerCliSubscriptionProviders({ subprocess });
@@ -576,11 +589,11 @@ console.log(JSON.stringify({
     );
 
     const subprocess = createNodeCliSubprocessPort({
-      binaries: {
+      launch: launchFakes({
         "codex-app-server": fakeCodex,
         "antigravity-acp": fakeAgy,
         "claude-agent-sdk": fakeClaudeAuthErr,
-      },
+      }),
     });
     const registry = createBrainProviderRegistry();
     registry.registerCliSubscriptionProviders({ subprocess });

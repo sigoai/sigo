@@ -132,20 +132,28 @@ describe("TerminalControl sends a Chat message", () => {
     await expect(sender.send(REFERENCE, PHONE, "hi", AbortSignal.timeout(1000))).resolves.toBe(
       "sent",
     );
-    expect(typed).toEqual([{ text: "hi", unlessBlocked: true }]);
+    // The agent's input is emptied first, so nothing left there is sent with the message (decision 0119).
+    expect(typed).toEqual([
+      { keys: Array(64).fill("ctrl+u") },
+      { text: "hi", unlessBlocked: true },
+    ]);
     expect(sender.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE, input: null });
     // Nobody held control: the sender now does, so an old observer's version no longer writes.
     expect(watched(sender).generation).not.toBe(before.generation);
   });
 
   test("maps a blocked agent and a missing terminal, and credits nobody", async () => {
-    const blocked = control(async () => {
-      throw new CoreRpcError("blocked", { method: "terminal.send" });
+    const typed: unknown[] = [];
+    const blocked = control(async (value) => {
+      typed.push(value);
+      if (typeof value === "object" && value !== null && "text" in value)
+        throw new CoreRpcError("blocked", { method: "terminal.send" });
     });
     await expect(blocked.send(REFERENCE, PHONE, "hi", AbortSignal.timeout(1000))).resolves.toBe(
       "blocked",
     );
     expect(blocked.handlerSince(REFERENCE, 0)).toBeNull();
+    expect(typed).toHaveLength(2);
     const gone = new TerminalControl(failingCore(new TerminalUnavailable()), "env-1");
     await expect(gone.send(REFERENCE, PHONE, "hi", AbortSignal.timeout(1000))).resolves.toBe(
       "unavailable",

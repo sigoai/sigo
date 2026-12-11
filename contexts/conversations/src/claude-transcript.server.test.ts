@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { parseClaudeLine, parseClaudeTranscript } from "./server/claude-transcript.ts";
+import { startTranscriptTail } from "./server/transcript-tail.ts";
 
 const fixture = readFileSync(
   new URL("../test/fixtures/claude-basic.jsonl", import.meta.url),
@@ -478,7 +482,44 @@ describe("parseClaudeLine subagents", () => {
       text: "",
       lineCount: 0,
       background: true,
+      taskId: "a9",
     });
+  });
+
+  it("marks a background command or monitor as started, with its task id, not as finished (decision 0121)", () => {
+    const started = [{ type: "text", text: "Command running in background with ID: bq1." }];
+    expect(
+      only(result(started, { toolUseResult: { stdout: "", backgroundTaskId: "bq1" } })),
+    ).toMatchObject({ status: "done", text: "", background: true, taskId: "bq1" });
+    expect(
+      only(result(started, { toolUseResult: { taskId: "bm1", timeoutMs: 300000 } })),
+    ).toMatchObject({ background: true, taskId: "bm1" });
+    // A task tool's result names a task too, but starts nothing.
+    expect(
+      only(result(started, { toolUseResult: { taskId: "3", success: true } })),
+    ).not.toHaveProperty("background");
+  });
+
+  it("reads a monitor's event as a notice that keeps the event and finishes no call", () => {
+    const line = JSON.stringify({
+      type: "user",
+      uuid: "n1",
+      message: {
+        role: "user",
+        content: [
+          "<task-notification>",
+          "<task-id>bm1</task-id>",
+          "<tool-use-id>t-m1</tool-use-id>",
+          '<summary>Monitor event: "CI results"</summary>',
+          "<event>Boss CI/CD: failure</event>",
+          "</task-notification>",
+        ].join("\n"),
+      },
+    });
+    const parsed = parseClaudeLine(line);
+    const notice = parsed.kind === "entries" ? parsed.entries[0] : undefined;
+    expect(notice).toMatchObject({ kind: "notice", result: "Boss CI/CD: failure" });
+    expect(notice).not.toHaveProperty("toolUseId");
   });
 
   it("reads a background subagent's finish with the call it answers, its result and usage", () => {
@@ -666,5 +707,123 @@ describe("parseClaudeLine plan", () => {
       }),
     );
     expect(renamed.kind === "entries" && renamed.entries[0]?.kind).toBe("tool_result");
+  });
+});
+
+describe("Claude transcript branches (decision 0119)", () => {
+  const user = (uuid: string, parentUuid: string | null, text: string) =>
+    JSON.stringify({ type: "user", uuid, parentUuid, message: { role: "user", content: text } });
+  const answer = (uuid: string, parentUuid: string, text: string) =>
+    JSON.stringify({
+      type: "assistant",
+      uuid,
+      parentUuid,
+      message: { role: "assistant", content: [{ type: "text", text }] },
+    });
+
+  async function opening(lines: readonly string[]): Promise<string[]> {
+    const dir = await mkdtemp(join(tmpdir(), "claude-branch-"));
+    try {
+      const path = join(dir, "t.jsonl");
+      await writeFile(path, `${lines.join("\n")}\n`);
+      const tail = await startTranscriptTail(path, () => undefined);
+      tail.stop();
+      return tail.initial.map((entry) => `${entry.kind}:${entry.text}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("drops a message Claude Code took back, as its next message follows the same record", async () => {
+    // As Claude Code 2.1.345 writes it: stopped before the answer, the message stays in the file and the next one
+    // follows the record before it.
+    await expect(
+      opening([
+        user("u1", "h0", "first"),
+        answer("a1", "u1", "done"),
+        user("u2", "a1", "stopped early"),
+        user("u3", "a1", "sent instead"),
+      ]),
+    ).resolves.toEqual(["user:first", "assistant:done", "user:sent instead"]);
+  });
+
+  it("drops everything after the point a rewind went back to", async () => {
+    await expect(
+      opening([
+        user("u1", "h0", "first"),
+        answer("a1", "u1", "one"),
+        user("u2", "a1", "second"),
+        answer("a2", "u2", "two"),
+        user("u3", "h0", "first, again"),
+      ]),
+    ).resolves.toEqual(["user:first, again"]);
+  });
+
+  it("keeps messages that follow different records, and those without one", async () => {
+    await expect(
+      opening([
+        user("u1", null, "first"),
+        answer("a1", "u1", "one"),
+        user("u2", null, "after a compaction"),
+        user("u3", "u2", "next"),
+      ]),
+    ).resolves.toEqual(["user:first", "assistant:one", "user:after a compaction", "user:next"]);
+  });
+});
+
+describe("parseClaudeLine question tool (decision 0119 §6)", () => {
+  const asked = (questions: unknown) =>
+    JSON.stringify({
+      type: "assistant",
+      uuid: "a1",
+      message: {
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: { questions } },
+        ],
+      },
+    });
+  const call = (line: string) => {
+    const parsed = parseClaudeLine(line);
+    return parsed.kind === "entries" ? parsed.entries[0] : undefined;
+  };
+
+  it("keeps the header, the question and each option's label and description for the request card", () => {
+    const entry = call(
+      asked([
+        {
+          question: "How should edits show?",
+          header: "Diff preview",
+          multiSelect: false,
+          options: [
+            { label: "Short diff (Recommended)", description: "First lines of each edit." },
+            { label: "Folded", description: "One line per turn." },
+          ],
+        },
+      ]),
+    );
+    expect(entry).toMatchObject({
+      kind: "tool_call",
+      name: "AskUserQuestion",
+      ask: {
+        header: "Diff preview",
+        question: "How should edits show?",
+        options: [
+          { label: "Short diff (Recommended)", description: "First lines of each edit." },
+          { label: "Folded", description: "One line per turn." },
+        ],
+      },
+    });
+    expect(entry?.kind === "tool_call" && entry.ask?.several).toBeUndefined();
+  });
+
+  it("marks several questions, or a multiple choice, as `several`", () => {
+    const one = { question: "Which?", options: [{ label: "A" }, { label: "B" }] };
+    expect(call(asked([one, one]))).toMatchObject({ ask: { question: "Which?", several: true } });
+    expect(call(asked([{ ...one, multiSelect: true }]))).toMatchObject({ ask: { several: true } });
+  });
+
+  it("leaves a malformed input as a plain call", () => {
+    expect(call(asked("not a list"))).not.toHaveProperty("ask");
   });
 });

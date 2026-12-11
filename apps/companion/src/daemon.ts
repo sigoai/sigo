@@ -8,6 +8,7 @@ import { environmentKeyFingerprint, type IssuedTicket } from "@sigo/access/contr
 import { Access, localWorkbenchUrl, LocalOwnerAuth, ServiceDiscovery } from "@sigo/access/server";
 import {
   blockTaintedWritesRule,
+  type BrainModelRef,
   createBotToolPackRegistry,
   createCapabilityGate,
   requireGuardrailForExternalSendRule,
@@ -19,7 +20,6 @@ import {
   createBotFileStore,
   createBotService,
   createBotStore,
-  createDefaultBotResponder,
   type BotService,
 } from "@sigo/bots/server";
 import {
@@ -63,7 +63,7 @@ import { cliKindForBrainAdapter, subscriptionKeyForCli } from "@sigo/model-acces
 import {
   MODEL_ACCESS_MIGRATIONS,
   createModelAccessService,
-  type CliProbePort,
+  type LoginShellPort,
   type HostLookupFn,
   type ModelAccessService,
   type QuotaTimerScheduler,
@@ -71,10 +71,13 @@ import {
 import { InboxMarks, Notifications, PUSH_REGISTRATION_CASCADE } from "@sigo/notifications/server";
 import {
   createBrainProviderRegistry,
-  createFauxBrainProvider,
+  createNodeCliSubprocessPort,
   createPiBrainAdapter,
+  DEFAULT_CLI_TURN_DEADLINES,
+  superviseCliTurns,
+  type CliTurnDeadlines,
   type CliSubprocessPort,
-  type FauxBrainProviderHandle,
+  type ModelTurnTimeoutReport,
 } from "@sigo/pi-brain-adapter";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
@@ -113,15 +116,14 @@ import {
 import { createBotRunSupervisor } from "./bot-run-supervisor.ts";
 import { createBotSnapshotPublisher } from "./bot-snapshots.ts";
 import { botRuntimeNeededAtBoot, botsSqlitePath } from "./bot-state.ts";
+import { createBotTurnLog } from "./bot-turn-log.ts";
 import {
   createCloudReporter,
   type CloudHeartbeatReportResult,
   type CloudReporter,
 } from "./cloud-reporter.ts";
-import {
-  createConnectorAwareBotResponder,
-  createConnectorGuardrailBridge,
-} from "./connectors-api.ts";
+import { createCodingPlanSignIn } from "./coding-plan-sign-in.ts";
+import { createConnectorGuardrailBridge } from "./connectors-api.ts";
 import {
   conversationsChannelRegistration,
   ConversationsChannels,
@@ -133,6 +135,11 @@ import {
   FilesChannels,
   type FilesChannelsTestOverrides,
 } from "./files-channel.ts";
+import {
+  createLocalLoginShell,
+  localHostRuntimes,
+  loginShellCodingPlanLaunch,
+} from "./host-login-shell.ts";
 import {
   handleApi,
   handleLocalSession,
@@ -154,16 +161,13 @@ import {
 } from "./loopback.ts";
 import {
   findBotsUsingSubscription,
+  markRejectedCredential,
   resolveBotBrainModelRef,
   resumeCoalescedQuotaBatches,
   suspendTasksForQuotaWindow,
   syncCredentialsIntoBrainRegistry,
 } from "./model-access-runtime.ts";
-import {
-  createRoutineAwareBotResponder,
-  createRoutinesRuntime,
-  type CompanionRoutinesTestOptions,
-} from "./routines-runtime.ts";
+import { createRoutinesRuntime, type CompanionRoutinesTestOptions } from "./routines-runtime.ts";
 import { createSkillsBotBridge } from "./skills-api.ts";
 import { handleStreamUpgrade, type StreamChannelRegistration } from "./stream-socket.ts";
 import {
@@ -222,16 +226,17 @@ export interface CompanionOptions {
   pushAccessToken?: string;
   /** Snooze duration (default 1 hour); shortened during acceptance to observe scheduled re-pushes. */
   inboxSnoozeMs?: number;
-  /** Optional deterministic Bot brain provider injected by integration tests (defaults to local faux responder). */
-  botBrainProvider?: FauxBrainProviderHandle;
+  /** Bot turn deadlines for coding plan subprocesses (defaults cover cold start and long tool calls); tests shorten them. */
+  botTurnDeadlines?: Partial<CliTurnDeadlines>;
   /** Optional `@sigo/model-access` & CLI brain provider overrides for integration tests. */
   modelAccess?: {
-    readonly cliProbe?: CliProbePort | undefined;
+    /** Login shell host runtime discovery runs in; production uses this computer's, tests inject a fake. */
+    readonly loginShell?: LoginShellPort | undefined;
+    /** Coding plan subprocess port; production uses the Node implementation, tests inject a fake here. */
     readonly cliSubprocess?: CliSubprocessPort | undefined;
     readonly fetchFn?: typeof globalThis.fetch | undefined;
     readonly lookupHost?: HostLookupFn | undefined;
     readonly allowLoopbackForTests?: boolean | undefined;
-    readonly hostedConfigured?: boolean | undefined;
     readonly masterKey?: Uint8Array | undefined;
     readonly timerScheduler?: QuotaTimerScheduler | undefined;
     readonly now?: (() => number) | undefined;
@@ -311,6 +316,16 @@ export type CompanionStart =
   | { kind: "already_running"; holder: CompanionHolder };
 
 /** Rejection reply (JSON error code) for the local listener entrypoint. */
+/**
+ * Placeholder Bot service model: every Bot turn resolves the Bot's own model through
+ * `resolveBotBrainModelRef` (ADR-0057), which throws for `No model`, so this ref never reaches a
+ * provider. Production registers no scripted model.
+ */
+const BOT_MODEL_RESOLVED_PER_TURN: BrainModelRef = {
+  provider: "sigo-bot-model",
+  modelId: "resolved-per-turn",
+};
+
 function refuse(response: ServerResponse, status: number, error: string) {
   response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   response.end(JSON.stringify({ error }));
@@ -417,7 +432,18 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     getEngine: () => botBrainEngineRef,
   });
   let modelAccessRef: ModelAccessService | undefined;
-  const providerRegistry = createBrainProviderRegistry();
+  // Every Bot turn ends: coding plan, API key, and custom endpoint turns share these deadlines.
+  const botTurnDeadlines =
+    options.botTurnDeadlines !== undefined
+      ? { ...DEFAULT_CLI_TURN_DEADLINES, ...options.botTurnDeadlines }
+      : undefined;
+  let recordModelTimeout: ((report: ModelTurnTimeoutReport) => void) | undefined;
+  const providerRegistry = createBrainProviderRegistry({
+    modelTurnSupervision: {
+      ...(botTurnDeadlines !== undefined && { deadlines: botTurnDeadlines }),
+      onTimeout: (report) => recordModelTimeout?.(report),
+    },
+  });
 
   const connectorGuardrailBridge = createConnectorGuardrailBridge({
     getBots: () => botsRef,
@@ -441,9 +467,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     ...(options.modelAccess?.masterKey !== undefined && {
       masterKey: options.modelAccess.masterKey,
     }),
-    ...(options.modelAccess?.cliProbe !== undefined && {
-      cliProbe: options.modelAccess.cliProbe,
-    }),
+    loginShell: options.modelAccess?.loginShell ?? createLocalLoginShell(),
     ...(options.modelAccess?.fetchFn !== undefined && {
       fetchFn: options.modelAccess.fetchFn,
     }),
@@ -453,9 +477,6 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     ...(options.modelAccess?.allowLoopbackForTests !== undefined && {
       allowLoopbackForTests: options.modelAccess.allowLoopbackForTests,
     }),
-    ...(options.modelAccess?.hostedConfigured !== undefined && {
-      hostedConfigured: options.modelAccess.hostedConfigured,
-    }),
     ...(options.modelAccess?.timerScheduler !== undefined && {
       timerScheduler: options.modelAccess.timerScheduler,
     }),
@@ -463,6 +484,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     onCredentialsChanged: () => {
       syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
     },
+    onReadinessInputsChanged: () => botsRef?.publishModelReadiness(),
     onQuotaExhausted: async (window) => {
       if (!botsRef) return;
       await suspendTasksForQuotaWindow(
@@ -474,6 +496,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     },
     onQuotaResume: async (batches) => {
       if (!botsRef) return;
+      botsRef.publishModelReadiness();
       await resumeCoalescedQuotaBatches(
         batches,
         botsRef,
@@ -481,6 +504,8 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
       );
     },
   });
+  const botTurnLog = createBotTurnLog({ stateDirectory, modelAccess });
+  recordModelTimeout = (report) => botTurnLog.recordModelTimeout(report);
   modelAccessRef = modelAccess;
   await modelAccess.detectCliAgents();
   syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
@@ -513,6 +538,11 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
         payload: { runId: event.runId, reason: event.reason },
       });
     },
+  });
+  const codingPlanSignIn = createCodingPlanSignIn({
+    coreSessions,
+    projection: sharedProjection,
+    modelAccess,
   });
   let botPushSourceRef: BotPushSourceHandle | undefined;
   const routinesRuntime = createRoutinesRuntime({
@@ -604,19 +634,18 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     blockTaintedWritesRule(),
     requireGuardrailForExternalSendRule(),
   ]);
-  const botProvider =
-    options.botBrainProvider ??
-    createFauxBrainProvider({
-      tokensPerSecond: 160,
-      defaultResponder: createRoutineAwareBotResponder(
-        createConnectorAwareBotResponder(createDefaultBotResponder()),
-      ),
-    });
-  providerRegistry.registerFauxProvider(botProvider);
   providerRegistry.registerCliSubscriptionProviders({
-    ...(options.modelAccess?.cliSubprocess !== undefined && {
-      subprocess: options.modelAccess.cliSubprocess,
-    }),
+    // Every coding plan turn ends: deadlines stop a silent agent, and each turn reports for the turn log.
+    subprocess: superviseCliTurns(
+      options.modelAccess?.cliSubprocess ??
+        createNodeCliSubprocessPort({
+          launch: loginShellCodingPlanLaunch(() => modelAccess.listCliDetections()),
+        }),
+      {
+        ...(botTurnDeadlines !== undefined && { deadlines: botTurnDeadlines }),
+        onTurnReport: (report) => botTurnLog.recordCliReport(report),
+      },
+    ),
     onQuotaExhausted: (evt) => {
       const botsService = botsRef;
       if (
@@ -648,15 +677,12 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
   const botBrainEngine = await createPiBrainAdapter({
     engineDbPath: join(stateDirectory, "pi-engine.sqlite"),
     providerRegistry,
-    resolveBotModel: (botId, defaultModel, slot) =>
+    resolveBotModel: (botId, _configuredModel, slot) =>
       resolveBotBrainModelRef({
         botId,
-        defaultModel,
         ...(slot !== undefined && { slot }),
         modelAccess,
         registry: providerRegistry,
-        explicitTestProvider: options.botBrainProvider !== undefined,
-        hasLiveCliSubprocess: options.modelAccess?.cliSubprocess !== undefined,
       }),
     toolPacks: botToolPacks,
     capabilityGate: botCapabilityGate,
@@ -720,7 +746,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     store: botStore,
     files: botFiles,
     engine: botBrainEngine,
-    model: botProvider.modelRef,
+    model: BOT_MODEL_RESOLVED_PER_TURN,
     toolPackNames: [
       BOT_CORE_TOOL_PACK_NAME,
       SKILLS_TOOL_PACK_NAME,
@@ -729,9 +755,14 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     ],
     runPort: botRunSupervisor,
     getPromptSections: (bot) => skillsBridge.getPromptSections(bot),
-    onBotCreated: (bot) => skillsBridge.onBotCreated(bot),
+    onBotCreated: (bot) => {
+      // A new Bot starts on the first Ready coding plan, or with No model (ADR-0057).
+      modelAccess.pickModelForNewBot(bot.id);
+      return skillsBridge.onBotCreated(bot);
+    },
     onBotDeleted: async (botId) => {
       skillsBridge.onBotDeleted(botId);
+      modelAccess.deleteBotModel(botId);
       await routines.deleteRoutinesForBot(botId);
       await botRunSupervisor.cleanupBotWorktrees(botId);
     },
@@ -742,6 +773,16 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     },
     preprocessUserMessage: (msg) =>
       routinesRuntime.scrubUserMessage(msg.text, skillsBridge.preprocessUserMessage(msg)),
+    describeTurnFailure: (input) => {
+      markRejectedCredential(modelAccess, input);
+      return botTurnLog.describeTurnFailure(input);
+    },
+    onTurnStarted: (record) => botTurnLog.recordTurnStarted(record),
+    onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
+    modelReadiness: (botId) => modelAccess.botModelReadiness(botId),
+    refreshModelReadiness: async () => {
+      await modelAccess.refreshHostRuntimes();
+    },
   });
   botsRef = bots;
   const botSnapshots = createBotSnapshotPublisher({
@@ -785,6 +826,7 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     botsSqlite,
     botBrainEngine,
     botRunSupervisor,
+    codingPlanSignIn,
     botPushSource,
     /** Stop background publishers and close stores (after the loops started by `start` have settled). */
     async close() {
@@ -995,6 +1037,7 @@ async function runCompanion(
       }
       botRuntimeLoops = [
         runtime.botRunSupervisor.start(shutdown.signal),
+        runtime.codingPlanSignIn.start(shutdown.signal),
         runtime.routinesRuntime.startScheduler(shutdown.signal),
       ];
       botRuntime = runtime;
@@ -1016,6 +1059,11 @@ async function runCompanion(
     if (!botRuntime) throw new Error("Bot runtime is not loaded.");
     return botRuntime;
   }
+  // The Create menu and the Chat bridge read the host runtime discovery Bot settings read (ADR-0057).
+  const hostRuntimes = localHostRuntimes({
+    loginShell: options.modelAccess?.loginShell ?? createLocalLoginShell(),
+    modelAccess: () => botRuntime?.modelAccess,
+  });
   // Agent limits share ADR-0032's quota record with Bots (ADR-0053). Reading limits never loads the Bot runtime:
   // without it no Bot is running, so there is nothing to pause.
   const agentLimits = createAgentLimitsReader({
@@ -1238,6 +1286,7 @@ async function runCompanion(
         ...(options.chatBridgeCommand && {
           chatBridge: { command: options.chatBridgeCommand, folder: chatBridges },
         }),
+        hostRuntimes,
         agentLimits,
         origin,
         watchCore,
@@ -1261,6 +1310,9 @@ async function runCompanion(
         },
         get modelAccess() {
           return loadedBotRuntime().modelAccess;
+        },
+        get codingPlanSignIn() {
+          return loadedBotRuntime().codingPlanSignIn;
         },
         get routines() {
           return loadedBotRuntime().routines;

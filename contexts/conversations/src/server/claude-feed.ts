@@ -12,7 +12,9 @@ import type {
   ConversationSendFailure,
   ConversationStopFailure,
 } from "../contract.ts";
+import { configOutcome, followAgentSettings, offered } from "./agent-settings.ts";
 import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
+import { claudeSettingCommand, claudeSettings } from "./claude-settings.ts";
 import { startConversationTail } from "./claude-subagents.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
 import type { ChatImageOutcome } from "./image-uploads.ts";
@@ -36,7 +38,10 @@ export interface ConversationFeed {
   send?(text: string): Promise<"sent" | ConversationSendFailure>;
   /** The agent's slash commands as it reported them (a Chat bridge); without it, Claude Code's are listed. */
   commands?(): readonly ConversationCommand[];
-  /** The agent's settings (a Chat bridge whose agent reports ACP config options); without it, Chat shows none. */
+  /**
+   * The agent's settings: what a Chat bridge's agent reports (ACP config options), or what Claude Code and Codex keep
+   * (decision 0114); without it, Chat shows none.
+   */
   config?(): readonly ConversationConfigOption[];
   setConfig?(configId: string, value: string): Promise<"set" | ConversationConfigFailure>;
   /** Stops the agent's turn itself (a Chat bridge cancels it through ACP); without it, core presses the stop key. */
@@ -67,10 +72,25 @@ export async function startClaudeFeed(options: {
   readonly onEntries: (entries: readonly ConversationEntry[]) => void;
   /** The conversation followed turned unreadable after the feed started; nothing more streams. */
   readonly onUnreadable: () => void;
+  /** Claude Code's model or effort changed (decision 0114). */
+  readonly onConfig: (options: readonly ConversationConfigOption[]) => void;
+  /** Types a command into Claude Code's input, as a Chat message goes. */
+  readonly type: (text: string) => Promise<"sent" | ConversationSendFailure>;
 }): Promise<ConversationFeed> {
-  const { claudeHome, pid, latestCount, pollMs, onEntries, onUnreadable } = options;
+  const { claudeHome, pid, latestCount, pollMs, onUnreadable } = options;
   let stopped = false;
   let current = options.sessionId;
+  let transcriptPath = options.transcriptPath;
+  // The record names each reply's model and confirms `/model` and `/effort` at once, so it is read again as it grows.
+  const settings = followAgentSettings(
+    () => claudeSettings(claudeHome, transcriptPath),
+    options.onConfig,
+  );
+  const onEntries = (entries: readonly ConversationEntry[]): void => {
+    options.onEntries(entries);
+    void settings.refresh();
+  };
+  await settings.refresh();
   let tail: TranscriptTail | undefined = await startConversationTail(
     options.transcriptPath,
     onEntries,
@@ -92,6 +112,8 @@ export async function startClaudeFeed(options: {
         const next = await startConversationTail(path, onEntries, pollMs, onUnreadable);
         if (stopped || current !== target) return next.stop();
         tail = next;
+        transcriptPath = path;
+        void settings.refresh();
         if (next.unreadable) return onUnreadable();
         if (next.initial.length > 0) onEntries(latestWithinBudget(next.initial, latestCount));
         return;
@@ -133,6 +155,16 @@ export async function startClaudeFeed(options: {
       const page = latestWithinBudget(history.slice(0, from), count);
       from -= page.length;
       return { entries: page, more: from > 0 };
+    },
+    config: () => settings.current(),
+    async setConfig(configId, value) {
+      // Only a choice Claude Code offers is typed into its input.
+      const command = offered(settings.current(), configId, value)
+        ? claudeSettingCommand(configId, value)
+        : undefined;
+      if (!command) return "failed";
+      // Claude Code confirms in its record at once; the selector follows it from there.
+      return configOutcome(await options.type(command));
     },
     stop() {
       stopped = true;

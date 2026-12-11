@@ -22,7 +22,7 @@ Amber card pinned above the mobile Chat composer whenever an agent is blocked wa
 ## States
 
 - `platform`: desk / ios
-- `requestMode`: options / terminal
+- `requestMode`: options / question / terminal (`question`: options with descriptions from Claude Code's question tool, decision 0119)
 - `settled`: true / false
 
 Derived from whether `options` is passed: `terminal` when option text is unavailable, `options` once structured options arrive (SIGO-320).

@@ -14,26 +14,63 @@ export function thinkingRow(entry: Extract<ConversationEntry, { kind: "thinking"
   return { id: entry.id, kind: "thinking", label: "Thinking", thoughts };
 }
 
+/** Where a task the agent started in the background stands (decision 0121): running, or how it ended. */
+export type BackgroundEnd =
+  | { readonly tone: "running" }
+  | { readonly tone: "done" | "failed" | "stopped"; readonly text: string };
+
+const BACKGROUND_STATUS = {
+  running: "running",
+  done: "done",
+  failed: "failed",
+  stopped: "interrupted",
+} as const satisfies Record<BackgroundEnd["tone"], Status>;
+
 export function toolRow(
   call: ToolCall,
   result: ToolResult | undefined,
   turnEnded: boolean,
+  /** Set for a call that went to the background: its result only said it started. */
+  background?: BackgroundEnd,
 ): ChatTool {
-  const status: Status = result?.status ?? (turnEnded ? "interrupted" : "running");
+  const status: Status = background
+    ? BACKGROUND_STATUS[background.tone]
+    : (result?.status ?? (turnEnded ? "interrupted" : "running"));
   const row = { id: call.id, status };
+  const parts = rowParts(call, result, status);
+  if (!background) return { ...row, ...parts };
+  // A background task runs on after its call returned, until its notice (or a stop) ends it.
+  const state =
+    background.tone === "running"
+      ? "Running in the background"
+      : background.tone === "done"
+        ? "Finished in the background"
+        : background.tone === "failed"
+          ? background.text
+          : "Stopped";
+  return {
+    ...row,
+    ...parts,
+    background: true,
+    summary: call.tool === "command" ? state : [call.text, state].filter(Boolean).join(" · "),
+    ...(parts.block && { block: { ...parts.block, lead: state, rest: undefined } }),
+  };
+}
+
+function rowParts(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
   switch (call.tool) {
     case "command":
-      return { ...row, ...commandRow(call, result, status) };
+      return commandRow(call, result, status);
     case "file":
-      return { ...row, ...fileRow(call, result, status) };
+      return fileRow(call, result, status);
     case "edit":
-      return { ...row, ...editRow(call, result, status) };
+      return editRow(call, result, status);
     case "search":
-      return { ...row, ...searchRow(call, result, status) };
+      return searchRow(call, result, status);
     // Subagents get their own group (chat-subagents.ts); one nested deeper still reads as a tool.
     case "agent":
     case "other":
-      return { ...row, ...otherRow(call, result, status) };
+      return otherRow(call, result, status);
   }
 }
 

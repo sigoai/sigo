@@ -1406,8 +1406,6 @@ function CoreWorkbenchArea({
       agents={{
         client,
         coreId: core.coreId,
-        spaceId: space.id,
-        terminal: sourceTerminal,
         launch: (preset) => createTab({ kind: "agent-preset", preset }),
       }}
       createPending={createSpace.isPending}

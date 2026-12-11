@@ -1,6 +1,6 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 
-import type { FilesSearchEntry } from "../contract.ts";
+import { FILES_IMAGE_MAX_BYTES, type FilesSearchEntry } from "../contract.ts";
 import type { FilesChannelClient } from "./files-channel-client.ts";
 
 // Files for the Chat composer's `@` picker (decision 0090), searched on the terminal's computer through the Files
@@ -113,5 +113,35 @@ export function chatFileSearch(
         .slice(0, PICKER_ROWS)
         .map((entry) => chatFileMatch(entry, root.rootPath, cwd))
     );
+  };
+}
+
+/** Reads an image a Chat message was sent with, or `null` when it is gone, too large or not an image. */
+export type ReadChatImage = (path: string, signal: AbortSignal) => Promise<Blob | null>;
+
+/**
+ * An image a Chat message was sent with (decision 0089), read from the terminal's computer for its thumbnail: Chat
+ * saved it there and typed its absolute path (ADR-0027), which resolves like a path clicked in the terminal.
+ */
+export function chatImageRead(
+  files: FilesChannelClient,
+  reference: TerminalReference,
+): ReadChatImage {
+  return async (path, signal) => {
+    if (!files.resolveTerminalPath) return null;
+    const resolved = await files.resolveTerminalPath(
+      reference,
+      { kind: "path", value: path },
+      { priority: "pane", signal },
+    );
+    if (!resolved.found || !resolved.root || !resolved.relativePath) return null;
+    const reply = await files.readFile(resolved.root.handle, resolved.relativePath, {
+      priority: "pane",
+      signal,
+      maxBytes: FILES_IMAGE_MAX_BYTES,
+    });
+    if (reply.partial || reply.meta.kind !== "image") return null;
+    // A copy, so the Blob owns a plain ArrayBuffer of its own.
+    return new Blob([new Uint8Array(reply.bytes)], { type: reply.meta.mime });
   };
 }

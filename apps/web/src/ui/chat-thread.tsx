@@ -1,10 +1,17 @@
-import type { ChatEntry, ChatSpan } from "@sigo/conversations/headless";
+import {
+  mentionParts,
+  sentImages,
+  type ChatEntry,
+  type ChatSpan,
+} from "@sigo/conversations/headless";
 import {
   ArrowDown,
   ChevronRight,
   CircleCheck,
   CircleStop,
   Copy,
+  File,
+  ImageIcon,
   Slash,
   SquareTerminal,
   TriangleAlert,
@@ -35,9 +42,9 @@ type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
 type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal">;
 
-/** The working line (decisions 0093, 0117): what the agent is doing now, then elapsed time and tokens. */
+/** The live row (decisions 0117, 0119, 0120): what the agent is doing now, then elapsed time and tokens. */
 interface ChatActivity {
-  /** Such as `Editing request-card.tsx` (headless `chatStep`); `Working` when absent. */
+  /** Such as `Editing request-card.tsx` (headless `chatStep`); `Thinking` when absent. */
   step?: string | undefined;
   /** Such as `1m 02s · 3.2k tokens`. */
   detail: string;
@@ -54,7 +61,10 @@ interface ChatThreadProps {
   /** The request when the terminal is blocked, inside the composer (so not on a read-only thread); `options` pick its mode. */
   request?: ChatRequest | undefined;
   /** Send text from the composer (trimmed, non-empty). Sending takes control and writes to the same terminal (decisions 0012, 0032). Omit for a read-only thread: no composer is shown. */
-  /** While the agent works: the working line above the composer (decisions 0093, 0117). */
+  /**
+   * While the agent works: the live row at the end of the stream, and the turn shows only its text; its calls so far
+   * open under the row (decisions 0119, 0120).
+   */
   activity?: ChatActivity | undefined;
   /**
    * The id of the plan whose task board is folded, so the fold lasts until that plan's turn ends (decision 0117). The
@@ -76,6 +86,8 @@ interface ChatThreadProps {
   onLoadOlder?: (() => void) | undefined;
   /** Opens a tool row's file in the file peek; without it, file and edit footers have no `Open` action. */
   onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
+  /** Draws an image a message was sent with, filling its thumbnail, over an image icon that shows until it loads. */
+  renderImage?: ((path: string) => React.ReactNode) | undefined;
   /** Copies a message's text from its hover actions; messages have no Copy without it. */
   onCopy?: ((text: string) => void) | undefined;
   /** Key or option pressed on the Request card. */
@@ -105,6 +117,7 @@ function ChatThread({
   renderToolLines,
   onOpenFile,
   onCopy,
+  renderImage,
   composer,
   loadingOlder,
   onLoadOlder,
@@ -117,18 +130,35 @@ function ChatThread({
   const [sends, setSends] = useState(0);
   const [ownFolded, setOwnFolded] = useState<string>();
   const foldPlan = onTasksFolded ?? setOwnFolded;
-  // Messages sent while the agent works show at once, dimmed, until its transcript records them (decision 0117).
+  // Messages the agent handed back when Stop came before its answer: they are in the composer again (decision 0119 §8).
+  const [handedBack, setHandedBack] = useState<ReadonlySet<string>>(new Set());
+  const shown =
+    handedBack.size > 0 ? entries.filter((entry) => !handedBack.has(entry.id)) : entries;
+  // A sent message shows at once until the agent's transcript records it (decision 0119 §7): dimmed as queued while the
+  // agent works (decision 0117), else a plain bubble.
   const [queue, setQueue] = useState<readonly Queued[]>([]);
-  const waiting = (message: Queued) => usersAfter(entries, message.after) < message.place;
-  const queued = queue.filter(waiting).map((message): ChatEntry => ({
+  const waiting = (message: Queued) => usersAfter(shown, message.after) < message.place;
+  const pending = queue.filter(waiting);
+  const queued = pending.map((message): ChatEntry => ({
     kind: "user",
-    id: `queued-${message.id}`,
+    id: `sent-${message.id}`,
     text: message.text,
-    queued: true,
+    ...(message.queued && { queued: true }),
   }));
+  // The first message of a new conversation opens the stream itself, before the transcript exists (decision 0119 §7).
+  const listed = status === "open" || (status === "notStarted" && pending.length > 0);
+  // Until the agent reports work on a message it was just sent, the working line says only that it works.
+  const working =
+    activity ??
+    (pending.some((message) => !message.queued) && !request ? { detail: "" } : undefined);
   // The running turn's plan leaves the stream for the board above the composer (decision 0117).
-  const last = entries.at(-1);
+  const last = shown.at(-1);
   const plan = last?.kind === "plan" && last.running ? last : undefined;
+  // While the agent works, its turn shows only its text: the calls wait behind the live row (decision 0120).
+  const turn = shown.slice(shown.findLastIndex((entry) => entry.kind === "user") + 1);
+  const calls = working ? turn.filter((entry) => CALL_KINDS.has(entry.kind)) : [];
+  const stream = (plan ? shown.slice(0, -1) : shown).filter((entry) => !calls.includes(entry));
+  const renderers = { renderMarkdown, renderToolLines, onOpenFile, onCopy, renderImage };
   return (
     <div
       data-slot="chat-thread"
@@ -138,16 +168,31 @@ function ChatThread({
         className,
       )}
     >
-      {status === "open" ? (
+      {listed ? (
         <ChatMessageList
-          entries={[...(plan ? entries.slice(0, -1) : entries), ...queued]}
+          entries={[...stream, ...queued]}
           sends={sends}
           loadingOlder={loadingOlder}
           onLoadOlder={onLoadOlder}
-          renderMarkdown={renderMarkdown}
-          renderToolLines={renderToolLines}
-          onOpenFile={onOpenFile}
-          onCopy={onCopy}
+          {...renderers}
+          live={
+            working && (
+              <ChatWorkingLine
+                step={working.step ?? "Thinking"}
+                detail={working.detail}
+                agents={
+                  turn.filter(
+                    (entry) => entry.kind === "subagent" && entry.agent.status === "running",
+                  ).length
+                }
+              >
+                {calls.length > 0 &&
+                  calls.map((entry) => (
+                    <ChatEntryView key={entry.id} entry={entry} {...renderers} />
+                  ))}
+              </ChatWorkingLine>
+            )
+          }
         />
       ) : status === "loading" ? (
         <ChatSkeleton />
@@ -178,32 +223,20 @@ function ChatThread({
               </m.div>
             )}
           </AnimatePresence>
-          {activity && (
-            <ChatWorkingLine
-              step={activity.step ?? "Working"}
-              detail={activity.detail}
-              agents={entries.flatMap((entry) =>
-                entry.kind === "subagent" && entry.agent.status === "running"
-                  ? [{ id: entry.id, agent: entry.agent }]
-                  : [],
-              )}
-            />
-          )}
           {onSend && (
             <ChatComposer
               onSend={(text) => {
                 setSends((count) => count + 1);
                 const sent = onSend(text);
-                if (!activity) return sent;
                 const id = sends;
-                const ahead = queue.filter(waiting);
                 setQueue([
-                  ...ahead,
+                  ...pending,
                   {
                     id,
                     text,
-                    after: entries.findLast((entry) => entry.kind === "user")?.id,
-                    place: ahead.length + 1,
+                    after: shown.findLast((entry) => entry.kind === "user")?.id,
+                    place: pending.length + 1,
+                    queued: activity !== undefined,
                   },
                 ]);
                 // A message that did not go out goes back to the field instead (ChatComposer).
@@ -214,6 +247,20 @@ function ChatThread({
               }}
               onTerminal={onTerminal}
               {...composer}
+              onStop={
+                composer?.onStop &&
+                (async () => {
+                  const back = await composer.onStop?.();
+                  if (back) {
+                    setHandedBack((ids) => new Set(ids).add(back.id));
+                    // The message handed back was the last one recorded when Stop was pressed, so its own copy here
+                    // had already given way; keep only the copies that were still waiting then.
+                    const waitingThen = new Set(pending.map((message) => message.id));
+                    setQueue((all) => all.filter((message) => waitingThen.has(message.id)));
+                  }
+                  return back;
+                })
+              }
               // The request sits in the composer, and the field waits until it is answered (decision 0117).
               question={
                 request && (
@@ -241,7 +288,7 @@ function ChatThread({
 }
 
 /**
- * A message sent while the agent worked: it is in the transcript once `place` user messages follow `after`, the last
+ * A message sent from the composer: it is in the transcript once `place` user messages follow `after`, the last
  * user message when it was sent (counting from there ignores earlier pages loaded above).
  */
 interface Queued {
@@ -249,12 +296,17 @@ interface Queued {
   readonly text: string;
   readonly after: string | undefined;
   readonly place: number;
+  /** Sent while the agent worked, so its input queued it (decision 0117). */
+  readonly queued: boolean;
 }
 
 function usersAfter(entries: readonly ChatEntry[], after: string | undefined): number {
   const from = after === undefined ? 0 : entries.findIndex((entry) => entry.id === after) + 1;
   return entries.slice(from).filter((entry) => entry.kind === "user").length;
 }
+
+/** Entries that are the agent's process rather than its text: they fold behind the live row while it works. */
+const CALL_KINDS: ReadonlySet<ChatEntry["kind"]> = new Set(["tools", "subagent"]);
 
 /** How far from the bottom still counts as reading the latest entries. */
 const FOLLOW_SLACK = 16;
@@ -267,7 +319,7 @@ const OLDER_SLACK = 320;
  */
 type EntryRenderers = Pick<
   ChatThreadProps,
-  "renderMarkdown" | "renderToolLines" | "onOpenFile" | "onCopy"
+  "renderMarkdown" | "renderToolLines" | "onOpenFile" | "onCopy" | "renderImage"
 >;
 
 function ChatMessageList({
@@ -275,12 +327,15 @@ function ChatMessageList({
   sends = 0,
   loadingOlder = false,
   onLoadOlder,
+  live,
   ...renderers
 }: {
   entries: readonly ChatEntry[];
   sends?: number;
   loadingOlder?: boolean | undefined;
   onLoadOlder?: (() => void) | undefined;
+  /** The live row, the stream's last row while the agent works. */
+  live?: React.ReactNode;
 } & EntryRenderers) {
   const listRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
@@ -341,7 +396,7 @@ function ChatMessageList({
         aria-label="Conversation"
         data-slot="chat-thread-list"
         // The scrollbar shows while the pointer is over the list or it is scrolled back, as the terminal's does
-        // (styles.css `.chat-scroll`). Attributes, not `:hover`: Chromium repaints a styled scrollbar only on them.
+        // (styles.css `.thin-scroll`). Attributes, not `:hover`: Chromium repaints a styled scrollbar only on them.
         data-pointer-inside={pointerInside ? "" : undefined}
         data-scrolled-back={following ? undefined : ""}
         // The list scrolls even when nothing in it can take focus, so keyboard users reach it directly.
@@ -349,7 +404,7 @@ function ChatMessageList({
         onScroll={onScroll}
         onPointerEnter={() => setPointerInside(true)}
         onPointerLeave={() => setPointerInside(false)}
-        className="chat-scroll flex min-h-0 flex-1 flex-col overflow-auto [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
+        className="chat-scroll thin-scroll flex min-h-0 flex-1 flex-col overflow-auto [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset"
       >
         {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows.
             The list scrolls edge to edge; its content is one centred column, at most 720 with gutters (decision 0096). */}
@@ -366,6 +421,7 @@ function ChatMessageList({
           {entries.map((entry) => (
             <ChatEntryView key={entry.id} entry={entry} {...renderers} />
           ))}
+          {live}
         </div>
       </div>
       {unseen > 0 && (
@@ -388,6 +444,7 @@ function ChatEntryView({
   renderToolLines,
   onOpenFile,
   onCopy,
+  renderImage,
 }: { entry: ChatEntry } & EntryRenderers) {
   switch (entry.kind) {
     case "separator":
@@ -403,18 +460,13 @@ function ChatEntryView({
         </div>
       );
     case "user":
-      // Sent while the agent works and not in its transcript yet: dimmed, nothing to act on (decision 0117). The
-      // board's 55% opacity reads 3.7:1 (WCAG 1.4.3), so a fainter bubble and fg-muted text dim it instead.
-      return entry.queued ? (
-        <div className="max-w-[78%] self-end rounded-bubble bg-fill-faint px-3.5 py-2 text-fg-muted">
-          <span className="block text-caption">Queued</span>
-          {entry.text}
-        </div>
-      ) : (
-        <div className="group flex max-w-[78%] flex-col items-end gap-1 self-end">
-          <div className="rounded-bubble bg-fill-regular px-3.5 py-2">{entry.text}</div>
-          <MessageActions text={entry.text} time={entry.time} onCopy={onCopy} side="end" />
-        </div>
+      return (
+        <UserMessage
+          entry={entry}
+          onOpenFile={onOpenFile}
+          onCopy={onCopy}
+          renderImage={renderImage}
+        />
       );
     case "agent":
       return (
@@ -503,6 +555,143 @@ function ChatEntryView({
  * A message's time and Copy (decision 0102), shown while the message is hovered or holds focus. The row keeps its
  * height when hidden, so the list does not move under the pointer.
  */
+/**
+ * A message the user sent (decisions 0089, 0090): the images it was sent with above it, as thumbnails that open in the
+ * file peek, and its `@` file references as chips. Sent while the agent works and not in its transcript yet, it is
+ * dimmed with nothing to act on (decision 0117); the board's 55% opacity reads 3.7:1 (WCAG 1.4.3), so a fainter bubble
+ * and fg-muted text dim it instead.
+ */
+function UserMessage({
+  entry,
+  onOpenFile,
+  onCopy,
+  renderImage,
+}: { entry: Extract<ChatEntry, { kind: "user" }> } & Pick<
+  EntryRenderers,
+  "onOpenFile" | "onCopy" | "renderImage"
+>) {
+  const { images, text } = sentImages(entry.text);
+  const open = entry.queued ? undefined : onOpenFile;
+  const words = mentionParts(text).map((part, index) =>
+    typeof part === "string" ? (
+      part
+    ) : (
+      // oxlint-disable-next-line react/no-array-index-key -- the parts of one fixed text, so order is identity
+      <FileChip key={index} path={part.mention} onOpenFile={open} />
+    ),
+  );
+  return (
+    <div className="group flex max-w-[78%] flex-col items-end gap-1 self-end">
+      {images.length > 0 && (
+        <div
+          role="group"
+          aria-label={images.length === 1 ? "1 image" : `${images.length} images`}
+          className="mb-0.5 flex flex-wrap justify-end gap-1.5"
+        >
+          {images.map((path) => (
+            <ImageThumbnail key={path} path={path} onOpenFile={open} renderImage={renderImage} />
+          ))}
+        </div>
+      )}
+      {entry.queued ? (
+        <div className="rounded-bubble bg-fill-faint px-3.5 py-2 text-fg-muted">
+          <span className="block text-caption">Queued</span>
+          {words}
+        </div>
+      ) : (
+        <>
+          {text && <div className="rounded-bubble bg-fill-regular px-3.5 py-2">{words}</div>}
+          <MessageActions text={entry.text} time={entry.time} onCopy={onCopy} side="end" />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The last part of a path, which a chip or thumbnail is named by. */
+function baseName(path: string): string {
+  return (
+    path
+      .replace(/[\\/]+$/u, "")
+      .split(/[\\/]/u)
+      .at(-1) || path
+  );
+}
+
+/** An `@` file reference in a sent message (decision 0089): its name, the whole path on hover; opens in the file peek. */
+function FileChip({
+  path,
+  onOpenFile,
+}: {
+  path: string;
+  onOpenFile: ((open: ChatToolOpen) => void) | undefined;
+}) {
+  const look =
+    "inline-flex h-5 items-center gap-1 rounded-inner bg-fill-strong px-1.5 align-top font-mono text-label text-fg";
+  const content = (
+    <>
+      <File aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
+      {baseName(path)}
+    </>
+  );
+  return onOpenFile ? (
+    <button
+      type="button"
+      title={path}
+      onClick={() => onOpenFile({ file: path })}
+      className={cn(
+        look,
+        "cursor-pointer border-0 hover:bg-fill-strong/80 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
+      )}
+    >
+      {content}
+    </button>
+  ) : (
+    <span title={path} className={look}>
+      {content}
+    </span>
+  );
+}
+
+/** An image a message was sent with (decision 0089): a thumbnail that opens it in the file peek. */
+function ImageThumbnail({
+  path,
+  onOpenFile,
+  renderImage,
+}: {
+  path: string;
+  onOpenFile: ((open: ChatToolOpen) => void) | undefined;
+  renderImage: ((path: string) => React.ReactNode) | undefined;
+}) {
+  const look =
+    "relative grid h-24 w-38 flex-none place-items-center overflow-hidden rounded-row bg-surface-ground p-0 ring-[0.5px] ring-line-hair";
+  // The icon stays under the image, so a thumbnail still loading, gone or unreadable shows it.
+  const content = (
+    <>
+      <ImageIcon aria-hidden="true" className="size-5 text-fg-subtle" />
+      {renderImage && <span className="absolute inset-0">{renderImage(path)}</span>}
+    </>
+  );
+  return onOpenFile ? (
+    <button
+      type="button"
+      aria-label={`Open image ${baseName(path)}`}
+      title={path}
+      onClick={() => onOpenFile({ file: path })}
+      className={cn(
+        look,
+        "cursor-zoom-in border-0 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
+      )}
+    >
+      {content}
+    </button>
+  ) : (
+    <div role="img" aria-label={`Image ${baseName(path)}`} title={path} className={look}>
+      {content}
+    </div>
+  );
+}
+
 function MessageActions({
   text,
   time,

@@ -7,13 +7,10 @@ import {
   createBotFileStore,
   createBotService,
   createBotStore,
-  createDefaultBotResponder,
 } from "@sigo/bots/server";
-import {
-  createBrainProviderRegistry,
-  createFauxBrainProvider,
-  createPiBrainAdapter,
-} from "@sigo/pi-brain-adapter";
+import { createDefaultBotResponder } from "@sigo/bots/testing";
+import { createBrainProviderRegistry, createPiBrainAdapter } from "@sigo/pi-brain-adapter";
+import { createFauxBrainProvider, registerFauxProvider } from "@sigo/pi-brain-adapter/testing";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 import { afterEach, describe, expect, test } from "vitest";
 
@@ -43,7 +40,7 @@ describe("createBotPushSource (SIGO-378)", () => {
       defaultResponder: createDefaultBotResponder(),
     });
     const registry = createBrainProviderRegistry();
-    registry.registerFauxProvider(provider);
+    registerFauxProvider(registry, provider);
     const engine = await createPiBrainAdapter({
       engineDbPath: join(dir, "pi-engine.sqlite"),
       providerRegistry: registry,
@@ -145,7 +142,7 @@ describe("createBotPushSource (SIGO-378)", () => {
       defaultResponder: createDefaultBotResponder(),
     });
     const registry = createBrainProviderRegistry();
-    registry.registerFauxProvider(provider);
+    registerFauxProvider(registry, provider);
     const engine = await createPiBrainAdapter({
       engineDbPath: join(dir, "pi-engine.sqlite"),
       providerRegistry: registry,

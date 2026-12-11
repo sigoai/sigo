@@ -56,6 +56,14 @@
   gap: calc(var(--spacing) * 4);
   padding: calc(var(--spacing) * 4);
   background: var(--surface-terminal);
+  /* Hidden for the first beat: a first frame that arrives quickly replaces it without a skeleton flash. */
+  animation: terminal-peek-loading-in var(--duration-fast) ease-out 180ms backwards;
+}
+
+@keyframes terminal-peek-loading-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .terminal-peek-loading > span {
