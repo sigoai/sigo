@@ -72,7 +72,9 @@ describe("pane title bar agent marks (SIGO-529)", () => {
       grid: { cols: 80, rows: 24 },
     });
     // The Terminal | Chat switch passes through, so the renderer keeps its width clear (decision 0115).
-    expect(paneChromeOf({ ...base, status: "idle", views: "chat" })).toMatchObject({ views: "chat" });
+    expect(paneChromeOf({ ...base, status: "idle", views: "chat" })).toMatchObject({
+      views: "chat",
+    });
     expect(paneChromeOf({ ...base, status: "exited" })).toMatchObject({
       status: "exited",
       muted: true,
