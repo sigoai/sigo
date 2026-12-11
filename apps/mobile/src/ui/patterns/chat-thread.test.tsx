@@ -480,4 +480,40 @@ describe("ChatThread (IOSChat)", () => {
     await act(async () => finish());
     expect(stop()[0]?.props.accessibilityLabel).toBe("Stop");
   });
+
+  it("supports controlled draft and onDraftChange so drafts survive remount and clear on send", async () => {
+    let value = "unsent message";
+    const onDraftChange = vi.fn((next: string | ((current: string) => string)) => {
+      value = typeof next === "function" ? next(value) : next;
+    });
+    const onSend = vi.fn(async () => false);
+    const { renderer } = renderThread({ draft: value, onDraftChange, onSend });
+
+    expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe("unsent message");
+    act(() => byTestID(renderer, "chat-thread-composer-input").props.onChangeText("updated draft"));
+    expect(value).toBe("updated draft");
+
+    // Failed send clears optimistically then restores the controlled draft.
+    act(() =>
+      renderer.render(
+        <ChatThread
+          entries={ENTRIES}
+          draft={value}
+          onDraftChange={onDraftChange}
+          onSend={onSend}
+          onKey={vi.fn()}
+          onTerminal={vi.fn()}
+          onInbox={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () => byTestID(renderer, "chat-thread-composer-send").props.onPress());
+    expect(onSend).toHaveBeenCalledWith("updated draft");
+    expect(value).toBe("updated draft");
+
+    // Confirmed send clears the controlled draft.
+    onSend.mockResolvedValueOnce(true);
+    await act(async () => byTestID(renderer, "chat-thread-composer-send").props.onPress());
+    expect(value).toBe("");
+  });
 });

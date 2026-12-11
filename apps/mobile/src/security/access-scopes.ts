@@ -27,6 +27,7 @@ import {
   removeInboxSnapshot,
   saveInboxSnapshot,
 } from "../storage/inbox-snapshot-cache.ts";
+import { terminalDrafts } from "../terminal-drafts.ts";
 
 const snapshotKeys = z.record(z.string(), z.string().regex(/^[A-Za-z0-9_-]{43}$/));
 const pending = new Map<string, Promise<unknown>>();
@@ -144,6 +145,7 @@ const mobileFences: AccessFenceStore = {
 };
 
 export const mobileAccess = createAccessScopeCoordinator(eraseKeys);
+terminalDrafts.bindAccess(mobileAccess);
 const mobileLifecycle = createAccessLifecycle(mobileAccess, mobileFences);
 
 export function restoreMobileAccessFences(): void {
