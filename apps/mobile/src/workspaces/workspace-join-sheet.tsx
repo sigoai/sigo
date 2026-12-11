@@ -41,7 +41,7 @@ import { mobileWorkspacesApi } from "./workspaces-api.ts";
 // Implements ready, otherAccount, upgrade (StoreKit seam), expired (plus revoked/linkOff), and removed states.
 
 const DISCLOSURE_COPY =
-  "You'll see every Task, Page, Design, and published evidence here, including what already exists.";
+  "You'll see every Task, Document, Design, and published evidence here, including what already exists.";
 
 function tilePalette(
   color: WorkspaceColor,

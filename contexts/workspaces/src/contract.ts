@@ -653,7 +653,7 @@ export type JoinInviteLinkOutput = z.infer<typeof joinInviteLinkOutputSchema>;
 
 /**
  * Resource reference used to request access to a Workspace without knowing or disclosing the Workspace or item name
- * (ADR-0052, SIGO-589). Supports direct Workspace/Task/Page/Design links as well as expired/revoked invitation or
+ * (ADR-0052, SIGO-589). Supports direct Workspace/Task/Document/Design links as well as expired/revoked invitation or
  * disabled/expired Invite link tokens.
  */
 export const accessRequestTargetSchema: z.ZodDiscriminatedUnion<

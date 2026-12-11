@@ -239,8 +239,8 @@ export function WorkspaceShareInviteRow({
       )}
 
       <p className="m-0 px-4 pt-2 pb-3 text-label text-fg-subtle">
-        People you invite can see every Task, Page, Design, and published evidence here, including
-        what already exists.
+        People you invite can see every Task, Document, Design, and published evidence here,
+        including what already exists.
       </p>
     </>
   );

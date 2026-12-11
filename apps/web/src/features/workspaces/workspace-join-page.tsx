@@ -566,8 +566,8 @@ export function WorkspaceJoinView({
 
           {showDisclosure && (
             <p className="m-0 self-stretch border-t border-line-hair pt-4 text-body-sm text-fg-subtle">
-              You&apos;ll see every Task, Page, Design, and published evidence here, including what
-              already exists.
+              You&apos;ll see every Task, Document, Design, and published evidence here, including
+              what already exists.
             </p>
           )}
         </section>

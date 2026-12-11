@@ -326,8 +326,8 @@ export function WorkspaceInviteDialog({
         )}
 
         <p className="m-0 text-label text-fg-subtle">
-          People you invite can see every Task, Page, Design, and published evidence here, including
-          what already exists.
+          People you invite can see every Task, Document, Design, and published evidence here,
+          including what already exists.
         </p>
 
         {submitError && (

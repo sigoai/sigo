@@ -11,6 +11,8 @@
 //   decisions 0008, 0009, 0023, and 0019 (logic in design-decision-rules.mjs).
 // - derive-from-schema: forbid hand-written string literal unions duplicating @sigo/*/contract z.enum schemas
 //   (logic in derive-from-schema-rule.mjs).
+// - terminology: block names retired by the Workspace / Space / Document rename (ADR-0056; logic and allowlists in
+//   terminology-rule.mjs).
 import { relative, sep } from "node:path";
 
 import { boundaryRule } from "./boundaries.mjs";
@@ -18,6 +20,7 @@ import { deriveFromSchemaRule } from "./derive-from-schema-rule.mjs";
 import { designDecisionRules } from "./design-decision-rules.mjs";
 import { motionRule } from "./motion-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
+import { terminologyRule } from "./terminology-rule.mjs";
 
 const directive = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?=\s|$)/;
 
@@ -250,6 +253,7 @@ export default {
     motion: motionRule,
     "ui-copy": uiCopyRule,
     "derive-from-schema": deriveFromSchemaRule,
+    terminology: terminologyRule,
     ...designDecisionRules,
   },
 };

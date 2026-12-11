@@ -801,7 +801,7 @@ test.describe("Workspaces: settings General", () => {
       await expect(inviteDialog).toBeVisible();
       await expect(
         inviteDialog.getByText(
-          "People you invite can see every Task, Page, Design, and published evidence here, including what already exists.",
+          "People you invite can see every Task, Document, Design, and published evidence here, including what already exists.",
         ),
       ).toBeVisible();
 

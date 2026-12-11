@@ -45,7 +45,7 @@ export function WorkspaceInvitationEmail({
               {`${inviterName} invited you to join ${workspaceName} as a ${roleLabel}`}
             </Heading>
             <Text style={emailStyles.paragraph}>
-              {`Open the invitation to preview ${workspaceName} and join. You'll see every Task, Page, Design, and published evidence there, including what already exists.`}
+              {`Open the invitation to preview ${workspaceName} and join. You'll see every Task, Document, Design, and published evidence there, including what already exists.`}
             </Text>
             <Section style={emailStyles.actionSection}>
               <Button style={emailStyles.button} href={joinUrl}>

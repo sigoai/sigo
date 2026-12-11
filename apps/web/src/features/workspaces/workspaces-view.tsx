@@ -53,7 +53,7 @@ export function WorkspacesView({
   requested: string;
   /** Workspace settings page open over the view, if any. */
   settings: WorkspaceSettingsPage | undefined;
-  /** Linked Task, Page, or Design inside the requested Workspace, if any. */
+  /** Linked Task, Document, or Design inside the requested Workspace, if any. */
   resource?: LinkedWorkspaceResource | undefined;
 }) {
   const api = useWorkspacesApi();

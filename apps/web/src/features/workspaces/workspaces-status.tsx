@@ -23,7 +23,7 @@ export function workspacesErrorStatus(error: unknown, online: boolean): Workspac
 const COPY: Record<WorkspacesStatusKind, { title: string; hint: string; icon: ReactNode }> = {
   noWorkspaces: {
     title: "Create your first Workspace",
-    hint: "A Workspace holds the Tasks, Pages and Designs you share with people and Bots. Only you can see it until you invite someone.",
+    hint: "A Workspace holds the Tasks, Documents and Designs you share with people and Bots. Only you can see it until you invite someone.",
     icon: <Layers />,
   },
   unavailable: {

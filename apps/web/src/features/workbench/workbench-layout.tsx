@@ -377,8 +377,8 @@ function CoreWorkbenchArea({
 
   const spaces = layout.data?.value?.spaces ?? [];
   // In-place selection leads the URL: URL updates follow behind.
-  const shownWorkspaceId = presented ?? spaceId;
-  const space = spaces.find(({ id }) => id === shownWorkspaceId) ?? spaces[0];
+  const shownSpaceId = presented ?? spaceId;
+  const space = spaces.find(({ id }) => id === shownSpaceId) ?? spaces[0];
   // Unnamed display name matches sidebar Spaces: auto-named from checkout/first-terminal location, falling back to Space N.
   const spaceName = space && resolveSpaceName(space, spaces.indexOf(space), layout.data ?? {});
   const selectedTab =

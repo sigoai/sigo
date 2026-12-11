@@ -25,7 +25,7 @@ import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 
 // DeskWorkspaceNoAccess states (decision 0105, ADR-0052):
-// - `request`: non-member opens a link to a Workspace / Task / Page / Design without disclosing Workspace or item names.
+// - `request`: non-member opens a link to a Workspace / Task / Document / Design without disclosing Workspace or item names.
 // - `pending`: non-member has an open Access request and can withdraw it.
 // - `removed`: membership ended while the Workspace was open; does not disclose removal vs Workspace deletion.
 

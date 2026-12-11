@@ -137,7 +137,7 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     expect(text).toContain("Leen invited you to join Payments as a Member");
     expect(text).toContain("Leen, Ken, and 3 others are here");
     expect(text).toContain(
-      "You'll see every Task, Page, Design, and published evidence here, including what already exists.",
+      "You'll see every Task, Document, Design, and published evidence here, including what already exists.",
     );
     expect(text).toContain("Join Payments");
     expect(text).toContain("Decline");
