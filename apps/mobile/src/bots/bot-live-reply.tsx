@@ -1,38 +1,27 @@
 import type { BotConversationStore } from "@sigo/bots/client";
-import type { ActiveBotTurn } from "@sigo/bots/contract";
-import { useStore } from "@sigo/state/react";
+import { useShallow, useStore } from "@sigo/state/react";
 import { createStreamingTextSmoother } from "@sigo/streaming-render";
-import { memo, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
 import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 
-export function BotLiveReply({
-  turnId,
-  conversation,
-  active,
-}: {
+interface LiveReplyProps {
   readonly turnId: string;
   readonly conversation: BotConversationStore;
   readonly active: boolean;
-}) {
-  const turn = useStore(conversation.store, ({ live }) => live.activeTurn);
-  // The store replaces the page map whenever an authoritative stream snapshot arrives.
-  const snapshot = useStore(conversation.store, ({ pages }) => pages);
-  if (turn?.turnId !== turnId) return null;
-  return <LiveReplyParts turn={turn} active={active} snapshot={snapshot} />;
 }
 
-function LiveReplyParts({
-  turn,
-  active,
-  snapshot,
-}: {
-  readonly turn: ActiveBotTurn;
-  readonly active: boolean;
-  readonly snapshot: object;
-}) {
+export function BotLiveReply({ turnId, conversation, active }: LiveReplyProps) {
+  const partIds = useStore(
+    conversation.store,
+    useShallow(({ live }) =>
+      live.activeTurn?.turnId === turnId
+        ? live.activeTurn.parts.flatMap((part) => (part.kind === "text" ? [part.id] : []))
+        : [],
+    ),
+  );
   const reducedMotion = useReducedMotion();
   const [foreground, setForeground] = useState(
     () => AppState.currentState !== "background" && AppState.currentState !== "inactive",
@@ -44,39 +33,40 @@ function LiveReplyParts({
     return () => subscription.remove();
   }, []);
 
-  const hasText = turn.parts.some((part) => part.kind === "text" && part.text.length > 0);
+  if (partIds.length === 0) return null;
   return (
-    <View testID="bot-chat-streaming" {...(hasText && { className: "gap-3" })}>
-      {turn.parts.map(
-        (part) =>
-          part.kind === "text" && (
-            <LiveTextPart
-              key={part.id}
-              text={part.text}
-              snapshot={snapshot}
-              immediate={!active || !foreground || reducedMotion}
-            />
-          ),
-      )}
+    <View testID="bot-chat-streaming" className="gap-3">
+      {partIds.map((id) => (
+        <LiveTextPart
+          key={id}
+          conversation={conversation}
+          turnId={turnId}
+          active={active && foreground && !reducedMotion}
+          partId={id}
+        />
+      ))}
     </View>
   );
 }
 
-// A delta changes only its own text part, even if the turn contains other parts.
-const LiveTextPart = memo(function LiveTextPart({
-  text,
-  snapshot,
-  immediate,
-}: {
-  readonly text: string;
-  readonly snapshot: object;
-  readonly immediate: boolean;
-}) {
+function LiveTextPart({
+  conversation,
+  turnId,
+  partId,
+  active,
+}: LiveReplyProps & { readonly partId: string }) {
+  const text = useStore(conversation.store, ({ live }) => {
+    const turn = live.activeTurn;
+    const part = turn?.turnId === turnId ? turn.parts.find(({ id }) => id === partId) : undefined;
+    return part?.kind === "text" ? part.text : "";
+  });
+  const snapshot = useStore(conversation.store, ({ replyBaselines }) => replyBaselines.get(partId));
+  const immediate = !active || snapshot?.completed === true;
   const [visible, setVisible] = useState({ text, snapshot });
   const cursor = useRef<
     | {
         text: string;
-        snapshot: object;
+        snapshot: typeof snapshot;
         smoother: ReturnType<typeof createStreamingTextSmoother>;
       }
     | undefined
@@ -85,7 +75,7 @@ const LiveTextPart = memo(function LiveTextPart({
   useEffect(() => {
     const now = performance.now();
     let current = cursor.current;
-    if (current?.snapshot !== snapshot || !text.startsWith(current.text)) {
+    if (!current || current.snapshot !== snapshot || !text.startsWith(current.text)) {
       const smoother = createStreamingTextSmoother();
       smoother.setMode("replay");
       smoother.append(text, now);
@@ -117,5 +107,5 @@ const LiveTextPart = memo(function LiveTextPart({
     immediate || visible.snapshot !== snapshot || !text.startsWith(visible.text)
       ? text
       : visible.text;
-  return rendered ? <BotMarkdown text={rendered} streaming /> : null;
-});
+  return rendered ? <BotMarkdown text={rendered} streaming={!snapshot?.completed} /> : null;
+}

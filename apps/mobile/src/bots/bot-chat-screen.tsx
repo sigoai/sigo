@@ -19,7 +19,7 @@ import {
 } from "@sigo/bots/contract";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { memo, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Pressable,
@@ -56,7 +56,7 @@ import {
   ProofMediaModal,
   type ActiveLivePreviewGrant,
 } from "./live-preview-sheet.tsx";
-import { useBotConversation, type BotConversationActions } from "./use-bot-conversation.ts";
+import { useBotConversation } from "./use-bot-conversation.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import {
@@ -246,25 +246,7 @@ interface BotChatScreenProps {
   readonly voiceBackend?: VoiceDictationBackend | undefined;
 }
 
-export function BotChatScreen(props: BotChatScreenProps) {
-  const conv = useBotConversation({
-    service: props.service,
-    environmentId: props.environmentId,
-    botId: props.botId,
-    active: props.active,
-    avoidWake: props.online === false || props.quotaExhausted === true,
-  });
-  return (
-    <BotChatContent
-      key={JSON.stringify([props.service.origin, props.environmentId, props.botId])}
-      {...props}
-      conv={conv}
-    />
-  );
-}
-
-// The connector receives store events; stable shell props keep history and the composer out of the live render loop.
-const BotChatContent = memo(function BotChatContent({
+export function BotChatScreen({
   service,
   environmentId,
   environmentName,
@@ -283,8 +265,7 @@ const BotChatContent = memo(function BotChatContent({
   onMoveBackToLocal,
   onMoveToCloud,
   voiceBackend,
-  conv,
-}: BotChatScreenProps & { readonly conv: BotConversationActions }) {
+}: BotChatScreenProps) {
   const colors = useThemeColors();
   const homeSheet = useSheet();
   const [tabletHomeOpen, setTabletHomeOpen] = useState(false);
@@ -316,6 +297,13 @@ const BotChatContent = memo(function BotChatContent({
   const timeline = useBotTimelineScroll(list);
   const dragOriginY = useRef<number | null>(null);
 
+  const conv = useBotConversation({
+    service,
+    environmentId,
+    botId,
+    active,
+    avoidWake: !online || quotaExhaustedProp,
+  });
   const voice = useVoiceDictation({
     backend: voiceBackend,
     onTranscript: (transcript) => {
@@ -1096,7 +1084,7 @@ const BotChatContent = memo(function BotChatContent({
       />
     </View>
   );
-});
+}
 
 const styles = StyleSheet.create({
   nameCapsule: {

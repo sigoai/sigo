@@ -525,6 +525,21 @@ describe("BotChatScreen (IOSBotChat)", () => {
       ),
     ).toHaveLength(1);
 
+    act(() =>
+      mockLiveConversation.apply({
+        kind: "part_completed",
+        revision: 4,
+        botId: "iris",
+        turnId: "t1",
+        part: { id: "reply", kind: "text", text: "**Retried reply** **Final**" },
+      }),
+    );
+    expect(
+      byTestId(root, "bot-chat-streaming").queryAll(
+        (node) => node.type === "Text" && node.props.children === "Final",
+      ),
+    ).toHaveLength(1);
+
     // Expand collapsed activity and submit a correction on the DelegatedAnswer.
     act(() => byTestId(root, "bot-activity-toggle-act-1").props.onPress());
     act(() => byTestId(root, "bot-delegated-correct-del-1").props.onPress());
