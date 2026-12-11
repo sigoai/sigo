@@ -63,6 +63,7 @@ import { useWorkbench } from "../workbench/workbench-context.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
 import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
+import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
 import { BotModelFix, BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import {
@@ -70,6 +71,8 @@ import {
   BotProofMediaDialog,
   type ProofDiffViewerData,
 } from "./bot-proof-viewers.tsx";
+import { BotReplyMarkdown } from "./bot-reply-markdown.tsx";
+import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 import { isModelNotReadyRefusal, useBotAvoidWake, useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
@@ -428,7 +431,7 @@ export function BotChatView({
     readonly url: string;
     readonly copied: boolean;
   } | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const timelineRef = useRef<BotTimelineHandle>(null);
   const now = useNow();
 
   const cloudEnv = cloudUsage.data?.environments.find((env) => env.environmentId === environmentId);
@@ -441,6 +444,7 @@ export function BotChatView({
 
   const {
     view,
+    conversation,
     isLoading,
     isError,
     readOnlySource,
@@ -490,15 +494,6 @@ export function BotChatView({
     markRead.mutate(latestSeq);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per unread seq boundary
   }, [bot?.id, botUnread, latestSeq, readOnlySource, avoidWake]);
-
-  // Keep latest message / streaming reply in view.
-  const liveText = activeTurn ? botReplyText(activeTurn.parts) : "";
-  const scrollSignal = `${items.at(-1)?.seq ?? 0}:${liveText.length}`;
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [scrollSignal]);
 
   if (isLoading) {
     return (
@@ -695,16 +690,7 @@ export function BotChatView({
   }
 
   function handleSelectTask(taskId: string) {
-    const container = scrollRef.current;
-    if (!container) return;
-    const cards = container.querySelectorAll<HTMLElement>(
-      `[data-slot="bot-decision-card"][data-task-id="${CSS.escape(taskId)}"]`,
-    );
-    const target = cards[cards.length - 1];
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
-      target.focus({ preventScroll: true });
-    }
+    timelineRef.current?.scrollToTask(taskId);
   }
 
   function handleOpenDiff(proofId: string, initialFilePath?: string) {
@@ -873,176 +859,170 @@ export function BotChatView({
           </div>
         </header>
 
-        {/* Scrollable message stream (max-width 680px = 170 spacing units) */}
-        <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-auto">
-          <div className="mx-auto mt-auto flex w-full max-w-170 flex-col gap-4 px-8 pt-4 pb-4">
-            {hasEarlierMessages && (
-              <div className="flex justify-center">
-                <Button
-                  type="button"
-                  size="small"
-                  variant="secondary"
-                  disabled={loadingEarlier}
-                  data-slot="bot-load-earlier-button"
-                  onClick={() => void loadEarlierMessages()}
-                >
-                  {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
-                </Button>
-              </div>
-            )}
-            {items.map((item) => {
-              if (item.kind === "system_notice") {
-                if (item.code === "stopped") {
-                  return (
-                    <p
-                      key={item.id}
-                      data-slot="bot-turn-stopped"
-                      className="m-0 text-caption text-fg-subtle"
-                    >
-                      {item.text}
-                    </p>
-                  );
-                }
+        <BotTimeline ref={timelineRef}>
+          {hasEarlierMessages && (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                size="small"
+                variant="secondary"
+                disabled={loadingEarlier}
+                data-slot="bot-load-earlier-button"
+                onClick={() => {
+                  timelineRef.current?.pauseFollowing();
+                  void loadEarlierMessages();
+                }}
+              >
+                {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
+              </Button>
+            </div>
+          )}
+          {items.map((item) => {
+            if (item.kind === "system_notice") {
+              if (item.code === "stopped") {
                 return (
-                  <div
+                  <p
                     key={item.id}
-                    role="separator"
-                    aria-label={item.code === "created" ? "New" : "Notice"}
-                    className="flex items-center gap-2.5 text-caption text-fg-subtle"
+                    data-slot="bot-turn-stopped"
+                    className="m-0 text-caption text-fg-subtle"
                   >
-                    <span className="h-px flex-1 bg-line-hair" />
-                    <span>{item.text}</span>
-                    <span className="h-px flex-1 bg-line-hair" />
-                  </div>
-                );
-              }
-              if (item.kind === "decision_card") {
-                const card = cardsById.get(item.cardId);
-                if (!card) return null;
-                const terminal = terminalRefForCard(card);
-                const relTime = formatBotRelativeTime(card.settledAt ?? card.createdAt, now);
-                const settingContent =
-                  card.kind === "setting" && card.payload.settingKind === "connect" ? (
-                    <ConnectServicesCardBody
-                      environmentId={environmentId}
-                      botId={bot.id}
-                      details={card.payload.details}
-                      disabled={card.status !== "pending"}
-                    />
-                  ) : card.kind === "setting" && card.payload.settingKind === "automation" ? (
-                    <AutomationCardBody details={card.payload.details} />
-                  ) : undefined;
-                const proofId = card.kind === "delivery" ? card.payload.proofId : undefined;
-                const deliveryMedia =
-                  card.kind === "delivery"
-                    ? (proofsById.get(proofId ?? "")?.media ?? card.payload.media)
-                    : undefined;
-                return (
-                  <BotDecisionCard
-                    key={item.id}
-                    card={card}
-                    currentDeviceLabel="This computer"
-                    timeLabel={card.status === "pending" ? `waiting ${relTime}` : relTime}
-                    pending={answerDecision.isPending}
-                    previewBusy={proofId !== undefined && previewBusyProofId === proofId}
-                    onAnswer={(answer) => handleAnswerCard(card, answer)}
-                    botName={bot.name}
-                    onOpenModelSettings={openBotSettings}
-                    onStartReply={() => setReplyingToCard(card)}
-                    onReply={(text) => replyDecision.mutate({ cardId: card.id, text })}
-                    {...(terminal && { onOpenTerminal: () => handleOpenTerminal(terminal) })}
-                    {...(settingContent !== undefined && { settingContent })}
-                    {...(proofId && {
-                      onOpenPreview: () => handleOpenLivePreview(proofId, false),
-                      onWakePreview: () => handleOpenLivePreview(proofId, true),
-                      onOpenFileDiff: (filePath) => handleOpenDiff(proofId, filePath),
-                    })}
-                    {...(deliveryMedia &&
-                      deliveryMedia.length > 0 && {
-                        onOpenMedia: (mediaId) =>
-                          setMediaViewer({
-                            title: card.payload.title,
-                            media: deliveryMedia,
-                            initialMediaId: mediaId,
-                          }),
-                      })}
-                  />
-                );
-              }
-              if (item.kind === "user_message") {
-                return (
-                  <div
-                    key={item.id}
-                    data-slot="bot-user-message"
-                    data-steered={item.steered ? "true" : undefined}
-                    data-reply-card={item.replyToCardId}
-                    className="flex max-w-[78%] flex-col gap-1 self-end rounded-bubble bg-fill-regular px-4 py-2 text-body-lg whitespace-pre-wrap text-fg"
-                  >
-                    {item.replyToCardId && (
-                      <span className="inline-flex items-center gap-1 text-caption text-fg-subtle">
-                        <Reply aria-hidden="true" className="size-3 flex-none" />
-                        <span>
-                          {item.replyToTaskNumber ? `#${item.replyToTaskNumber} ` : ""}
-                          {item.replyToTitle ?? "Quoted decision"}
-                        </span>
-                      </span>
-                    )}
-                    <span>{item.text}</span>
-                  </div>
-                );
-              }
-              if (item.kind === "activity_summary") {
-                return (
-                  <ActivitySummaryRow
-                    key={item.id}
-                    item={item}
-                    correcting={correctDelegated.isPending}
-                    onCorrectDelegated={handleCorrectDelegated}
-                    onOpenTerminal={handleOpenTerminal}
-                  />
+                    {item.text}
+                  </p>
                 );
               }
               return (
-                <p
+                <div
                   key={item.id}
-                  data-slot="bot-assistant-message"
-                  className="m-0 text-body-lg whitespace-pre-wrap text-fg"
+                  role="separator"
+                  aria-label={item.code === "created" ? "New" : "Notice"}
+                  className="flex items-center gap-2.5 text-caption text-fg-subtle"
                 >
-                  {botReplyText(item.parts)}
-                </p>
+                  <span className="h-px flex-1 bg-line-hair" />
+                  <span>{item.text}</span>
+                  <span className="h-px flex-1 bg-line-hair" />
+                </div>
               );
-            })}
+            }
+            if (item.kind === "decision_card") {
+              const card = cardsById.get(item.cardId);
+              if (!card) return null;
+              const terminal = terminalRefForCard(card);
+              const relTime = formatBotRelativeTime(card.settledAt ?? card.createdAt, now);
+              const settingContent =
+                card.kind === "setting" && card.payload.settingKind === "connect" ? (
+                  <ConnectServicesCardBody
+                    environmentId={environmentId}
+                    botId={bot.id}
+                    details={card.payload.details}
+                    disabled={card.status !== "pending"}
+                  />
+                ) : card.kind === "setting" && card.payload.settingKind === "automation" ? (
+                  <AutomationCardBody details={card.payload.details} />
+                ) : undefined;
+              const proofId = card.kind === "delivery" ? card.payload.proofId : undefined;
+              const deliveryMedia =
+                card.kind === "delivery"
+                  ? (proofsById.get(proofId ?? "")?.media ?? card.payload.media)
+                  : undefined;
+              return (
+                <BotDecisionCard
+                  key={item.id}
+                  card={card}
+                  currentDeviceLabel="This computer"
+                  timeLabel={card.status === "pending" ? `waiting ${relTime}` : relTime}
+                  pending={answerDecision.isPending}
+                  previewBusy={proofId !== undefined && previewBusyProofId === proofId}
+                  onAnswer={(answer) => handleAnswerCard(card, answer)}
+                  botName={bot.name}
+                  onOpenModelSettings={openBotSettings}
+                  onStartReply={() => setReplyingToCard(card)}
+                  onReply={(text) => replyDecision.mutate({ cardId: card.id, text })}
+                  {...(terminal && { onOpenTerminal: () => handleOpenTerminal(terminal) })}
+                  {...(settingContent !== undefined && { settingContent })}
+                  {...(proofId && {
+                    onOpenPreview: () => handleOpenLivePreview(proofId, false),
+                    onWakePreview: () => handleOpenLivePreview(proofId, true),
+                    onOpenFileDiff: (filePath) => handleOpenDiff(proofId, filePath),
+                  })}
+                  {...(deliveryMedia &&
+                    deliveryMedia.length > 0 && {
+                      onOpenMedia: (mediaId) =>
+                        setMediaViewer({
+                          title: card.payload.title,
+                          media: deliveryMedia,
+                          initialMediaId: mediaId,
+                        }),
+                    })}
+                />
+              );
+            }
+            if (item.kind === "user_message") {
+              return (
+                <div
+                  key={item.id}
+                  data-slot="bot-user-message"
+                  data-steered={item.steered ? "true" : undefined}
+                  data-reply-card={item.replyToCardId}
+                  className="flex max-w-[78%] flex-col gap-1 self-end rounded-bubble bg-fill-regular px-4 py-2 text-body-lg whitespace-pre-wrap text-fg"
+                >
+                  {item.replyToCardId && (
+                    <span className="inline-flex items-center gap-1 text-caption text-fg-subtle">
+                      <Reply aria-hidden="true" className="size-3 flex-none" />
+                      <span>
+                        {item.replyToTaskNumber ? `#${item.replyToTaskNumber} ` : ""}
+                        {item.replyToTitle ?? "Quoted decision"}
+                      </span>
+                    </span>
+                  )}
+                  <span>{item.text}</span>
+                </div>
+              );
+            }
+            if (item.kind === "activity_summary") {
+              return (
+                <ActivitySummaryRow
+                  key={item.id}
+                  item={item}
+                  correcting={correctDelegated.isPending}
+                  onCorrectDelegated={handleCorrectDelegated}
+                  onOpenTerminal={handleOpenTerminal}
+                />
+              );
+            }
+            return (
+              <div key={item.id} data-slot="bot-assistant-message" className="min-w-0">
+                <BotReplyMarkdown text={botReplyText(item.parts)} />
+              </div>
+            );
+          })}
 
-            {isFirstMessage && (
-              <BotFirstMessagePrompts
-                disabled={
-                  !canReadLive ||
-                  isPaused ||
-                  isQuotaExhausted ||
-                  modelNotReady ||
-                  sendMessage.isPending
-                }
-                onSelectStarter={handleSend}
-                onViewGuardrails={openBotSettings}
+          {isFirstMessage && (
+            <BotFirstMessagePrompts
+              disabled={
+                !canReadLive ||
+                isPaused ||
+                isQuotaExhausted ||
+                modelNotReady ||
+                sendMessage.isPending
+              }
+              onSelectStarter={handleSend}
+              onViewGuardrails={openBotSettings}
+            />
+          )}
+
+          {activeTurn &&
+            !items.some(
+              (item) => item.kind === "assistant_message" && item.turnId === activeTurn.turnId,
+            ) && (
+              <BotLiveReply
+                key={activeTurn.turnId}
+                conversation={conversation}
+                turnId={activeTurn.turnId}
               />
             )}
+        </BotTimeline>
 
-            {activeTurn && (
-              <div
-                data-slot="bot-streaming-reply"
-                role="status"
-                aria-live="polite"
-                className="flex flex-col gap-1 text-body-lg whitespace-pre-wrap text-fg"
-              >
-                {liveText ? (
-                  <p className="m-0 text-body-lg whitespace-pre-wrap text-fg">{liveText}</p>
-                ) : (
-                  <span className="text-body text-fg-subtle">{bot.name} is thinking…</span>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+        <BotReplyAnnouncement conversation={conversation} botName={bot.name} />
 
         {/* Bottom composer or paused notice */}
         <div className="mx-auto flex w-full max-w-170 flex-none flex-col gap-2 px-8 pt-2 pb-5">

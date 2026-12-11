@@ -3,6 +3,7 @@ import type {
   BotDecisionCardView,
   BotDeliveryProof,
   BotDocument,
+  BotStreamEvent,
   BotSummary,
   BotTask,
 } from "@sigo/bots/contract";
@@ -10,14 +11,16 @@ import { botDetailQueryOptions, useBotConversationSubscription } from "@sigo/bot
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
-import { useState, type ReactElement } from "react";
+import { Profiler, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { toast, Toaster } from "../../ui/index.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
+import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotProofDiffDialog } from "./bot-proof-viewers.tsx";
+import { BotTimeline } from "./bot-timeline.tsx";
 
 function render(ui: ReactElement) {
   const stores = createWorkbenchStores();
@@ -345,6 +348,145 @@ test("renders a warm conversation on its first render while both live transports
   } finally {
     unmount();
     queryClient.clear();
+  }
+});
+
+test("streams a formatted reply without rendering the timeline and announces settlement once", async () => {
+  const queries = createTestQueryClient();
+  const { readable, writable } = new TransformStream<Uint8Array>();
+  const writer = writable.getWriter();
+  const client = {
+    environmentKey: "local:env_local",
+    environmentId: sampleBot.environmentId,
+    transport: {
+      postJson: () => new Promise<unknown>(() => undefined),
+      openStream: async () => new Response(readable),
+    },
+    snapshots: {
+      readPresence: async () => null,
+      readConversation: async () => null,
+      readArchivePage: async () => null,
+    },
+  };
+  async function emit(event: BotStreamEvent) {
+    await act(async () => {
+      await writer.write(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+    });
+  }
+  const timelineCommit = vi.fn();
+  function Conversation() {
+    const { conversation, view } = useBotConversationSubscription(client, sampleBot.id, {
+      includeLiveReplyParts: false,
+    });
+    return (
+      <>
+        <BotTimeline>
+          <Profiler id="timeline" onRender={timelineCommit}>
+            <ol>
+              {view.items.map((item) => (
+                <li key={item.id}>{item.kind}</li>
+              ))}
+            </ol>
+          </Profiler>
+          {view.activeTurn && (
+            <BotLiveReply conversation={conversation} turnId={view.activeTurn.turnId} />
+          )}
+        </BotTimeline>
+        <BotReplyAnnouncement conversation={conversation} botName={sampleBot.name} />
+      </>
+    );
+  }
+  const { unmount } = renderView(
+    <QueryClientProvider client={queries}>
+      <Conversation />
+    </QueryClientProvider>,
+  );
+  const turnId = "turn_1";
+  const botId = sampleBot.id;
+  const part = { id: "reply", kind: "text", text: "# Summary\n\n**first" } as const;
+  try {
+    await emit({
+      kind: "snapshot",
+      revision: 1,
+      environmentId: sampleBot.environmentId,
+      bots: [sampleBot],
+      conversation: {
+        bot: sampleBot,
+        items: [],
+        tasks: [],
+        decisionCards: [],
+        proofs: [],
+        delegatedAnswers: [],
+        documents: [],
+        activeTurn: { turnId, startedAt: 1, parts: [part] },
+      },
+    });
+    const heading = await screen.findByRole("heading", { name: "Summary" });
+    expect(screen.getByText("first").closest("strong")).toBeVisible();
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    const announcements: string[] = [];
+    const observer = new MutationObserver(() => {
+      announcements.push(status.textContent ?? "");
+    });
+    observer.observe(status, { subtree: true, childList: true, characterData: true });
+    try {
+      timelineCommit.mockClear();
+      const delta = " reply**";
+      await emit({
+        kind: "part_delta",
+        botId,
+        turnId,
+        partId: part.id,
+        offset: part.text.length,
+        delta,
+        revision: 2,
+      });
+      expect(await screen.findByText("first reply")).toBeVisible();
+      expect(screen.getByRole("heading", { name: "Summary" })).toBe(heading);
+      expect(timelineCommit).not.toHaveBeenCalled();
+      expect(announcements).toEqual([]);
+
+      const finished = { ...part, text: part.text + delta };
+      await emit({ kind: "part_completed", botId, turnId, part: finished, revision: 3 });
+      await emit({
+        kind: "conversation_item",
+        botId,
+        revision: 4,
+        item: {
+          kind: "assistant_message",
+          id: "reply_1",
+          botId,
+          turnId,
+          seq: 5,
+          parts: [finished],
+          createdAt: 2,
+        },
+      });
+      await emit({
+        kind: "turn_finished",
+        botId,
+        turnId,
+        status: "done",
+        bot: sampleBot,
+        revision: 5,
+      });
+      await emit({
+        kind: "turn_finished",
+        botId,
+        turnId,
+        status: "done",
+        bot: sampleBot,
+        revision: 6,
+      });
+      expect(announcements).toEqual(["Iris replied."]);
+    } finally {
+      observer.disconnect();
+    }
+  } finally {
+    unmount();
+    queries.clear();
+    await writer.close();
   }
 });
 
