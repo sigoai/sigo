@@ -8,38 +8,11 @@ import { fileURLToPath } from "node:url";
 import { environmentKeyFingerprint, type IssuedTicket } from "@sigo/access/contract";
 import { Access, localWorkbenchUrl, LocalOwnerAuth, ServiceDiscovery } from "@sigo/access/server";
 import {
-  blockTaintedWritesRule,
-  type BrainModelRef,
-  createBotToolPackRegistry,
-  createCapabilityGate,
-  requireGuardrailForExternalSendRule,
-} from "@sigo/bot-tooling";
-import {
-  BOT_CORE_TOOL_PACK_NAME,
-  BOT_MIGRATIONS,
-  createBotCoreToolPack,
-  createBotFileStore,
-  createBotService,
-  createBotStore,
-  type BotService,
-} from "@sigo/bots/server";
-import {
   previewProxyRequestSchema,
   RELAY_PREVIEW_REQUEST,
   RELAY_PREVIEW_RESPONSE,
   RELAY_WEBHOOK_DELIVER,
 } from "@sigo/cloud-environments/contract";
-import {
-  CONNECTOR_MIGRATIONS,
-  CONNECTOR_TOOL_PACK_NAME,
-  createConnectorCapabilityGateRule,
-  createConnectorService,
-  createConnectorStore,
-  createConnectorToolPack,
-  createConnectorVault,
-  findFirstPartyConnectorTool,
-  loadOrCreateVaultMasterKey,
-} from "@sigo/connectors/server";
 import {
   ENVIRONMENT_HELLO_PATH,
   environmentHello,
@@ -65,45 +38,16 @@ import {
   type CoreReport,
   type CoreSource,
 } from "@sigo/environment/server";
-import { cliKindForBrainAdapter, subscriptionKeyForCli } from "@sigo/model-access/contract";
+import { subscriptionKeyForCli } from "@sigo/model-access/contract";
 import {
-  MODEL_ACCESS_MIGRATIONS,
-  createModelAccessService,
   type LoginShellPort,
   type HostLookupFn,
-  type ModelAccessService,
   type QuotaTimerScheduler,
 } from "@sigo/model-access/server";
 import { InboxMarks, Notifications, PUSH_REGISTRATION_CASCADE } from "@sigo/notifications/server";
-import {
-  createBrainProviderRegistry,
-  createNodeCliSubprocessPort,
-  createPiBrainAdapter,
-  DEFAULT_CLI_TURN_DEADLINES,
-  superviseCliTurns,
-  type CliTurnDeadlines,
-  type CliSubprocessPort,
-  type ModelTurnTimeoutReport,
-} from "@sigo/pi-brain-adapter";
+import { type CliTurnDeadlines, type CliSubprocessPort } from "@sigo/pi-brain-adapter";
 import { readRelayOrigin } from "@sigo/relay/contract";
-import {
-  createRoutinesToolPack,
-  ROUTINE_MIGRATIONS,
-  ROUTINES_TOOL_PACK_NAME,
-} from "@sigo/routines/server";
-import {
-  createSkillFileStore,
-  createSkillService,
-  createSkillsToolPack,
-  createSkillStore,
-  SKILL_MIGRATIONS,
-  SKILLS_TOOL_PACK_NAME,
-} from "@sigo/skills/server";
-import {
-  assertPrivateStateDirectory,
-  openNodeSqliteStore,
-  runNamespaceMigrations,
-} from "@sigo/sqlite-store";
+import { assertPrivateStateDirectory, openNodeSqliteStore } from "@sigo/sqlite-store";
 import {
   AgentProjection,
   HandoffTracker,
@@ -118,22 +62,15 @@ import {
 import { AccountLinker } from "./account-link.ts";
 import { createAgentLimitsReader } from "./agent-limits.ts";
 import { ownerAccess } from "./api-context.ts";
-import {
-  createBotPushSource,
-  deferredBotPushSource,
-  type BotPushSourceHandle,
-} from "./bot-push-alerts.ts";
-import { createBotRunSupervisor } from "./bot-run-supervisor.ts";
-import { createBotSnapshotPublisher } from "./bot-snapshots.ts";
-import { botRuntimeNeededAtBoot, botsSqlitePath } from "./bot-state.ts";
-import { createBotTurnLog } from "./bot-turn-log.ts";
+import { deferredBotPushSource } from "./bot-push-alerts.ts";
+import { botRuntimeRoute } from "./bot-runtime-routes.ts";
+import { createBotRuntime, signEnvironmentMessage, type BotRuntime } from "./bot-runtime.ts";
+import { botRuntimeNeededAtBoot } from "./bot-state.ts";
 import {
   createCloudReporter,
   type CloudHeartbeatReportResult,
   type CloudReporter,
 } from "./cloud-reporter.ts";
-import { createCodingPlanSignIn } from "./coding-plan-sign-in.ts";
-import { createConnectorGuardrailBridge } from "./connectors-api.ts";
 import {
   conversationsChannelRegistration,
   ConversationsChannels,
@@ -145,11 +82,7 @@ import {
   FilesChannels,
   type FilesChannelsTestOverrides,
 } from "./files-channel.ts";
-import {
-  createLocalLoginShell,
-  localHostRuntimes,
-  loginShellCodingPlanLaunch,
-} from "./host-login-shell.ts";
+import { createLocalLoginShell, localHostRuntimes } from "./host-login-shell.ts";
 import {
   handleApi,
   handleLocalSession,
@@ -169,20 +102,15 @@ import {
   readPageOrigins,
   TUNNEL_HEADER,
 } from "./loopback.ts";
-import {
-  findBotsUsingSubscription,
-  markRejectedCredential,
-  resolveBotBrainModelRef,
-  resumeCoalescedQuotaBatches,
-  suspendTasksForQuotaWindow,
-  syncCredentialsIntoBrainRegistry,
-} from "./model-access-runtime.ts";
+import { findBotsUsingSubscription } from "./model-access-runtime.ts";
 import { approvalRequestNotice, newDeviceNotice, unlinkedNotice } from "./notices.ts";
 import { serveProtocolHello } from "./protocol-http.ts";
 import { startProtocolSocket } from "./protocol-socket.ts";
-import { createRoutinesRuntime, type HostDaemonRoutinesTestOptions } from "./routines-runtime.ts";
-import { createSkillsBotBridge } from "./skills-api.ts";
+import { createRelaySupervisor } from "./relay-supervisor.ts";
+import { type HostDaemonRoutinesTestOptions } from "./routines-runtime.ts";
+import { createRuntimeSupervisor, type RuntimeSupervisorOptions } from "./runtime-supervisor.ts";
 import { handleStreamUpgrade, type StreamChannelRegistration } from "./stream-socket.ts";
+import { createStreamsSupervisor } from "./streams-supervisor.ts";
 import {
   TerminalDataChannels,
   type OpenChannel,
@@ -194,6 +122,8 @@ import { markLocalEnvironment, WebAssets } from "./web-assets.ts";
 import type { WorkbenchTarget } from "./workbench.ts";
 
 export interface HostDaemonOptions {
+  /** Use the packaged executable for independently supervised workers. */
+  workers?: RuntimeSupervisorOptions;
   /** Host kind, recorded in the single-instance lock for `sigo status` and later callers to display; Host daemon does not alter behavior based on it. */
   host: HostDaemonLauncher;
   appVersion?: string;
@@ -325,6 +255,7 @@ export interface HostDaemon {
   openLocalConversations(cookie: string, transport: RecordTransport): OpenChannel | undefined;
   /** Stop listeners and Relay connection, abort in-flight core requests, and close local storage once active API calls finish. */
   stop(): Promise<void>;
+  upgradeWorkers?(): Promise<void>;
 }
 
 /**
@@ -336,32 +267,9 @@ export type HostDaemonStart =
   | { kind: "already_running"; holder: HostDaemonHolder };
 
 /** Rejection reply (JSON error code) for the local listener entrypoint. */
-/**
- * Placeholder Bot service model: every Bot turn resolves the Bot's own model through
- * `resolveBotBrainModelRef` (ADR-0057), which throws for `No model`, so this ref never reaches a
- * provider. Production registers no scripted model.
- */
-const BOT_MODEL_RESOLVED_PER_TURN: BrainModelRef = {
-  provider: "sigo-bot-model",
-  modelId: "resolved-per-turn",
-};
-
 function refuse(response: ServerResponse, status: number, error: string) {
   response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   response.end(JSON.stringify({ error }));
-}
-
-/** Sign with the environment private key (ECDSA P-256, SHA-256; WebCrypto outputs P1363), base64url-encoded. */
-async function signEnvironmentMessage(
-  signingKey: Awaited<ReturnType<typeof loadRelayIdentity>>["signingKey"],
-  message: string,
-): Promise<string> {
-  const signature = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" },
-    signingKey,
-    new TextEncoder().encode(message),
-  );
-  return Buffer.from(signature).toString("base64url");
 }
 
 /**
@@ -399,464 +307,6 @@ function listenLoopback(listener: Server, requestedPort: number) {
 function backgroundFailed(loop: string, error: unknown) {
   console.error(`${loop} failed:`, error);
 }
-
-/** Everything `createBotRuntime` needs from the Host daemon composition root. */
-interface BotRuntimeDeps {
-  readonly options: HostDaemonOptions;
-  readonly environmentId: string;
-  readonly coreSessions: CoreSessions;
-  readonly projection: NonNullable<CoreSessions["projection"]>;
-  readonly identity: Awaited<ReturnType<typeof loadRelayIdentity>>;
-  readonly serviceOrigin: () => URL | undefined;
-}
-
-/**
- * Bot runtime (ADR-0030, ADR-0031): Bots, Skills (with disk sync), Connectors, Model access (with CLI agent detection),
- * Routines, and the Pi engine. A Desktop-hosted Host daemon builds it on first use (ADR-0049 decision 8); the Live Preview
- * listener is a separate lazily built subsystem.
- */
-async function createBotRuntime(deps: BotRuntimeDeps) {
-  const { options, environmentId, coreSessions, identity, serviceOrigin } = deps;
-  const { stateDirectory } = options;
-  const sharedProjection = deps.projection;
-  // Shared authoritative `bots.sqlite` + disposable `pi-engine.sqlite`.
-  const botsSqlite = (options.openBotStore ?? openNodeSqliteStore)(botsSqlitePath(stateDirectory), {
-    privateDir: true,
-  });
-  runNamespaceMigrations(botsSqlite, [
-    BOT_MIGRATIONS,
-    SKILL_MIGRATIONS,
-    CONNECTOR_MIGRATIONS,
-    MODEL_ACCESS_MIGRATIONS,
-    ROUTINE_MIGRATIONS,
-  ]);
-  const botFiles = createBotFileStore(join(stateDirectory, "bots"));
-  const botStore = createBotStore(botsSqlite, botFiles);
-  const skillStore = createSkillStore(botsSqlite);
-  const skillFiles = createSkillFileStore(
-    join(stateDirectory, "skills"),
-    join(stateDirectory, "skills-mounts"),
-  );
-  const skills = createSkillService({ store: skillStore, files: skillFiles });
-  skills.syncAllActiveSkillsToDisk();
-  let botsRef: BotService | undefined;
-  let botBrainEngineRef: Awaited<ReturnType<typeof createPiBrainAdapter>> | undefined;
-  const skillsBridge = createSkillsBotBridge({
-    skills,
-    getBots: () => botsRef,
-    getEngine: () => botBrainEngineRef,
-  });
-  let modelAccessRef: ModelAccessService | undefined;
-  // Every Bot turn ends: coding plan, API key, and custom endpoint turns share these deadlines.
-  const botTurnDeadlines =
-    options.botTurnDeadlines !== undefined
-      ? { ...DEFAULT_CLI_TURN_DEADLINES, ...options.botTurnDeadlines }
-      : undefined;
-  let recordModelTimeout: ((report: ModelTurnTimeoutReport) => void) | undefined;
-  const providerRegistry = createBrainProviderRegistry({
-    modelTurnSupervision: {
-      ...(botTurnDeadlines !== undefined && { deadlines: botTurnDeadlines }),
-      onTimeout: (report) => recordModelTimeout?.(report),
-    },
-  });
-
-  const connectorGuardrailBridge = createConnectorGuardrailBridge({
-    getBots: () => botsRef,
-  });
-  const connectorVault = createConnectorVault(loadOrCreateVaultMasterKey(stateDirectory));
-  const connectorStore = createConnectorStore({
-    sqlite: botsSqlite,
-    vault: connectorVault,
-    environmentId,
-  });
-  const connectors = createConnectorService({
-    store: connectorStore,
-    defaultRelayOrigin: () => serviceOrigin()?.origin,
-    onOpenGuardrailDecision: connectorGuardrailBridge.openGuardrailDecision,
-  });
-
-  const modelAccess = createModelAccessService({
-    sqlite: botsSqlite,
-    environmentId,
-    stateDirectory,
-    ...(options.modelAccess?.masterKey !== undefined && {
-      masterKey: options.modelAccess.masterKey,
-    }),
-    loginShell: options.modelAccess?.loginShell ?? createLocalLoginShell(),
-    ...(options.modelAccess?.fetchFn !== undefined && {
-      fetchFn: options.modelAccess.fetchFn,
-    }),
-    ...(options.modelAccess?.lookupHost !== undefined && {
-      lookupHost: options.modelAccess.lookupHost,
-    }),
-    ...(options.modelAccess?.allowLoopbackForTests !== undefined && {
-      allowLoopbackForTests: options.modelAccess.allowLoopbackForTests,
-    }),
-    ...(options.modelAccess?.timerScheduler !== undefined && {
-      timerScheduler: options.modelAccess.timerScheduler,
-    }),
-    ...(options.modelAccess?.now !== undefined && { now: options.modelAccess.now }),
-    onCredentialsChanged: () => {
-      syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
-    },
-    onReadinessInputsChanged: () => botsRef?.publishModelReadiness(),
-    onQuotaExhausted: async (window) => {
-      if (!botsRef) return;
-      await suspendTasksForQuotaWindow(
-        window,
-        botsRef,
-        modelAccess,
-        options.modelAccess?.now?.() ?? Date.now(),
-      );
-    },
-    onQuotaResume: async (batches) => {
-      if (!botsRef) return;
-      botsRef.publishModelReadiness();
-      await resumeCoalescedQuotaBatches(
-        batches,
-        botsRef,
-        options.modelAccess?.now?.() ?? Date.now(),
-      );
-    },
-  });
-  const botTurnLog = createBotTurnLog({ stateDirectory, modelAccess });
-  recordModelTimeout = (report) => botTurnLog.recordModelTimeout(report);
-  modelAccessRef = modelAccess;
-  await modelAccess.detectCliAgents();
-  syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
-  const botRunSupervisor = createBotRunSupervisor({
-    environmentId,
-    stateDirectory,
-    coreSessions,
-    projection: sharedProjection,
-    getBots: () => botsRef,
-    mountSkillsForRun: (mountInput) => skills.mountSkillsForRun(mountInput),
-    onRunQuotaExhausted: async (event) => {
-      const botsService = botsRef;
-      const ma = modelAccessRef;
-      if (!botsService || !ma) return;
-      const affectedBotIds = findBotsUsingSubscription(botsService, ma, event.subscriptionKey, [
-        event.botId,
-      ]);
-      ma.reportQuotaExhausted({
-        subscriptionKey: event.subscriptionKey,
-        ...(event.resetsAt !== undefined && { resetsAt: event.resetsAt }),
-        reason: event.reason,
-        affectedBotIds,
-      });
-      ma.enqueueQuotaEvent({
-        subscriptionKey: event.subscriptionKey,
-        botId: event.botId,
-        taskId: event.taskId,
-        source: "run_quota_exhausted",
-        entityKey: `task:${event.taskId}`,
-        payload: { runId: event.runId, reason: event.reason },
-      });
-    },
-  });
-  const codingPlanSignIn = createCodingPlanSignIn({
-    coreSessions,
-    projection: sharedProjection,
-    modelAccess,
-  });
-  let botPushSourceRef: BotPushSourceHandle | undefined;
-  const routinesRuntime = createRoutinesRuntime({
-    sqlite: botsSqlite,
-    stateDirectory,
-    environmentId,
-    getBots: () => botsRef,
-    skills,
-    connectors,
-    modelAccess,
-    serviceOrigin,
-    signEnvironmentMessage: (message) => signEnvironmentMessage(identity.signingKey, message),
-    onRoutineHitNotification: (input) => {
-      botPushSourceRef?.notifyRoutineHit(input);
-    },
-    onBotMuteChanged: () => {
-      botPushSourceRef?.notifyMuteChanged();
-    },
-    testOptions: options.routines,
-  });
-  const routines = routinesRuntime.service;
-  const botToolPacks = createBotToolPackRegistry();
-  botToolPacks.register(
-    createBotCoreToolPack({
-      store: botStore,
-      files: botFiles,
-      onMemoryUpdated: (botId, receipt) => botsRef?.handleMemoryUpdated(botId, receipt),
-      onCreateTask: async (input) => {
-        const created = await botsRef?.createTask({
-          botId: input.botId,
-          title: input.title,
-          ...(input.acceptanceCriteria && { acceptanceCriteria: input.acceptanceCriteria }),
-          ...(input.command && { command: input.command }),
-        });
-        return created?.task;
-      },
-    }),
-  );
-  botToolPacks.register(
-    createSkillsToolPack({
-      skills,
-      getActiveTurnId: (botId) => botsRef?.getActiveTurnId(botId),
-      onSkillSaved: (receipt) => skillsBridge.onSkillSaved(receipt),
-      onUntrustedSkillRead: (info) => skillsBridge.onUntrustedSkillRead(info),
-      getTurnTaintLineage: (botId) => skillsBridge.getTurnTaintLineage(botId),
-    }),
-  );
-  botToolPacks.register(
-    createConnectorToolPack({
-      service: connectors,
-      onOpenConnectServicesCard: ({ botId, payload }) => {
-        const opened = botsRef?.openDecisionCard({
-          botId,
-          kind: "setting",
-          payload,
-        });
-        return opened ? { cardId: opened.card.id } : undefined;
-      },
-    }),
-  );
-  botToolPacks.register(createRoutinesToolPack(routines));
-  // CapabilityGate parks are routed once through `onGateDecisionParked` so connector and skill guardrails never open duplicate DecisionCards.
-  const botCapabilityGate = createCapabilityGate([
-    createConnectorCapabilityGateRule({
-      resolveConnection(botId, toolName, args) {
-        const explicitConnId =
-          args !== null &&
-          typeof args === "object" &&
-          "connectionId" in args &&
-          typeof args.connectionId === "string"
-            ? args.connectionId
-            : undefined;
-        if (toolName === "mcp_call_tool") {
-          if (!explicitConnId) return undefined;
-          const connection = connectors.getConnection(explicitConnId);
-          if (!connection) return undefined;
-          return { connection, grant: connectorStore.getGrant(botId, connection.id) };
-        }
-        const found = findFirstPartyConnectorTool(toolName);
-        if (!found) return undefined;
-        if (explicitConnId) {
-          const connection = connectors.getConnection(explicitConnId);
-          if (!connection) return undefined;
-          return { connection, grant: connectorStore.getGrant(botId, connection.id) };
-        }
-        return connectors.findBotConnectionForConnector(botId, found.manifest.id);
-      },
-    }),
-    blockTaintedWritesRule(),
-    requireGuardrailForExternalSendRule(),
-  ]);
-  providerRegistry.registerCliSubscriptionProviders({
-    // Every coding plan turn ends: deadlines stop a silent agent, and each turn reports for the turn log.
-    subprocess: superviseCliTurns(
-      options.modelAccess?.cliSubprocess ??
-        createNodeCliSubprocessPort({
-          launch: loginShellCodingPlanLaunch(() => modelAccess.listCliDetections()),
-        }),
-      {
-        ...(botTurnDeadlines !== undefined && { deadlines: botTurnDeadlines }),
-        onTurnReport: (report) => botTurnLog.recordCliReport(report),
-      },
-    ),
-    onQuotaExhausted: (evt) => {
-      const botsService = botsRef;
-      if (
-        evt.provider === "claude-agent-sdk" ||
-        evt.provider === "codex-app-server" ||
-        evt.provider === "antigravity-acp"
-      ) {
-        const cliKind = cliKindForBrainAdapter(evt.provider);
-        const subscriptionKey = subscriptionKeyForCli(cliKind);
-        const affectedBotIds = botsService
-          ? findBotsUsingSubscription(
-              botsService,
-              modelAccess,
-              subscriptionKey,
-              evt.botId ? [evt.botId] : [],
-            )
-          : evt.botId
-            ? [evt.botId]
-            : [];
-        modelAccess.reportQuotaExhausted({
-          subscriptionKey,
-          ...(evt.resetsAt !== undefined && { resetsAt: evt.resetsAt }),
-          reason: evt.message,
-          affectedBotIds,
-        });
-      }
-    },
-  });
-  const botBrainEngine = await createPiBrainAdapter({
-    engineDbPath: join(stateDirectory, "pi-engine.sqlite"),
-    providerRegistry,
-    resolveBotModel: (botId, _configuredModel, slot) =>
-      resolveBotBrainModelRef({
-        botId,
-        ...(slot !== undefined && { slot }),
-        modelAccess,
-        registry: providerRegistry,
-      }),
-    toolPacks: botToolPacks,
-    capabilityGate: botCapabilityGate,
-    toolIdempotency: botStore.toolIdempotency,
-    compactionMirror: botStore.compactionMirror,
-    recoverySeed: botStore.recoverySeed,
-    onGateDecisionParked: async (info) => {
-      if (
-        info.kind === "guardrail" &&
-        typeof info.payload["ruleId"] === "string" &&
-        typeof info.payload["ruleLabel"] === "string" &&
-        typeof info.payload["actionCommand"] === "string" &&
-        typeof info.payload["detail"] === "string"
-      ) {
-        botsRef?.openDecisionCard({
-          botId: info.botId,
-          kind: "guardrail",
-          intentKey: info.signalKey,
-          payload: {
-            title: `Approve ${info.toolName}`,
-            ruleId: info.payload["ruleId"],
-            ruleLabel: info.payload["ruleLabel"],
-            actionCommand: info.payload["actionCommand"],
-            detail: info.payload["detail"],
-            signalKey: info.signalKey,
-            toolName: info.toolName,
-          },
-          ...(info.expiresAt !== undefined && { expiresAt: info.expiresAt }),
-        });
-        return;
-      }
-      if (info.kind === "guardrail" && info.payload["effect"] === "external_send") {
-        botsRef?.openDecisionCard({
-          botId: info.botId,
-          kind: "guardrail",
-          intentKey: info.signalKey,
-          payload: {
-            title: `Approve ${info.toolName}`,
-            ruleId: "external_send",
-            ruleLabel: "External send requires human approval",
-            actionCommand: `${info.toolName} ${JSON.stringify(info.payload["args"] ?? {})}`.slice(
-              0,
-              400,
-            ),
-            detail: "External actions always require explicit human approval.",
-            signalKey: info.signalKey,
-            toolName: info.toolName,
-          },
-          ...(info.expiresAt !== undefined && { expiresAt: info.expiresAt }),
-        });
-        return;
-      }
-      await skillsBridge.onGateDecisionParked(info);
-    },
-    onTurnTainted: (botId) => botsRef?.markTurnTainted(botId),
-  });
-  botBrainEngineRef = botBrainEngine;
-  const bots = createBotService({
-    environmentId,
-    environmentName: environmentName(),
-    store: botStore,
-    files: botFiles,
-    engine: botBrainEngine,
-    model: BOT_MODEL_RESOLVED_PER_TURN,
-    toolPackNames: [
-      BOT_CORE_TOOL_PACK_NAME,
-      SKILLS_TOOL_PACK_NAME,
-      CONNECTOR_TOOL_PACK_NAME,
-      ROUTINES_TOOL_PACK_NAME,
-    ],
-    runPort: botRunSupervisor,
-    getPromptSections: (bot) => skillsBridge.getPromptSections(bot),
-    onBotCreated: (bot) => {
-      // A new Bot starts on the first Ready coding plan, or with No model (ADR-0057).
-      modelAccess.pickModelForNewBot(bot.id);
-      return skillsBridge.onBotCreated(bot);
-    },
-    onBotDeleted: async (botId) => {
-      skillsBridge.onBotDeleted(botId);
-      modelAccess.deleteBotModel(botId);
-      await routines.deleteRoutinesForBot(botId);
-      await botRunSupervisor.cleanupBotWorktrees(botId);
-    },
-    beforeDecisionSettled: (card, answer) => routinesRuntime.beforeDecisionSettled(card, answer),
-    onDecisionSettled: async (card, answer) => {
-      routinesRuntime.onDecisionSettled(card, answer);
-      await skillsBridge.onDecisionSettled(card, answer);
-    },
-    preprocessUserMessage: (msg) =>
-      routinesRuntime.scrubUserMessage(msg.text, skillsBridge.preprocessUserMessage(msg)),
-    describeTurnFailure: (input) => {
-      markRejectedCredential(modelAccess, input);
-      return botTurnLog.describeTurnFailure(input);
-    },
-    onTurnStarted: (record) => botTurnLog.recordTurnStarted(record),
-    onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
-    modelReadiness: (botId) => modelAccess.botModelReadiness(botId),
-    refreshModelReadiness: async () => {
-      await modelAccess.refreshHostRuntimes();
-    },
-  });
-  botsRef = bots;
-  const botSnapshots = createBotSnapshotPublisher({
-    stateDirectory,
-    environmentId,
-    environmentName: environmentName(),
-    bots,
-    skills,
-    routines,
-    connectors,
-    serviceOrigin,
-    signEnvironmentMessage: (message) => signEnvironmentMessage(identity.signingKey, message),
-    ...(options.snapshots?.hotWindowSize !== undefined && {
-      hotWindowSize: options.snapshots.hotWindowSize,
-    }),
-    ...(options.snapshots?.archivePageSize !== undefined && {
-      archivePageSize: options.snapshots.archivePageSize,
-    }),
-    ...(options.snapshots?.debounceMs !== undefined && {
-      debounceMs: options.snapshots.debounceMs,
-    }),
-    ...(options.snapshots?.fetchFn !== undefined && {
-      fetchFn: options.snapshots.fetchFn,
-    }),
-  });
-  const stopBotSnapshots = botSnapshots.start();
-  const unsubConnectorGuardrails = connectorGuardrailBridge.attachBotEvents(bots, botBrainEngine);
-  const botPushSource = createBotPushSource(bots, {
-    isBotMuted: (botId) => routines.isBotNotificationsMuted(botId),
-    ...(options.routines?.now !== undefined && { now: options.routines.now }),
-  });
-  botPushSourceRef = botPushSource;
-  return {
-    bots,
-    skills,
-    connectors,
-    modelAccess,
-    routines,
-    routinesRuntime,
-    botSnapshots,
-    botsSqlite,
-    botBrainEngine,
-    botRunSupervisor,
-    codingPlanSignIn,
-    botPushSource,
-    /** Stop background publishers and close stores (after the loops started by `start` have settled). */
-    async close() {
-      unsubConnectorGuardrails();
-      stopBotSnapshots();
-      await botSnapshots.publishAllNow().catch(() => undefined);
-      await bots.close();
-      modelAccess.close();
-      await botBrainEngine.close();
-      botsSqlite.close();
-    },
-  };
-}
-
-type BotRuntime = Awaited<ReturnType<typeof createBotRuntime>>;
 
 async function runHostDaemon(
   options: HostDaemonOptions,
@@ -1032,6 +482,26 @@ async function runHostDaemon(
   // left an enabled Bot or Routine (`botRuntimeNeededAtBoot`). A CLI Host daemon builds it during startup as before.
   const lazyBotRuntime = options.lazyBotRuntime ?? options.host === "desktop";
   const botPush = deferredBotPushSource();
+  const workerConfig = {
+    stateDirectory,
+    environmentId,
+    ...(fixedSockets && { coreSockets: fixedSockets }),
+    ...(options.serviceOrigin && { serviceOrigin: options.serviceOrigin.href }),
+  };
+  const protocol = environmentHello(options.appVersion ?? "0.0.0");
+  const streamsSupervisor =
+    options.workers &&
+    createStreamsSupervisor({
+      config: workerConfig,
+      protocol,
+      holder: lock.holder,
+      log,
+    });
+  const runtimeSupervisor =
+    options.workers &&
+    streamsSupervisor &&
+    createRuntimeSupervisor(options.workers, workerConfig, log, streamsSupervisor);
+  if (runtimeSupervisor) botPush.attach(runtimeSupervisor.pushSource);
   let botRuntime: BotRuntime | undefined;
   let botRuntimeLoading: Promise<BotRuntime> | undefined;
   let botRuntimeLoops: Promise<unknown>[] = [];
@@ -1087,6 +557,7 @@ async function runHostDaemon(
     quota: {
       exhaustion(agent) {
         const key = subscriptionKeyForCli(agent);
+        if (runtimeSupervisor) return runtimeSupervisor.exhausted(key);
         const window = botRuntime?.modelAccess
           .getQuotaSnapshot()
           .windows.find((candidate) => candidate.subscriptionKey === key);
@@ -1098,6 +569,10 @@ async function runHostDaemon(
         };
       },
       report(agent, resetsAt) {
+        if (runtimeSupervisor) {
+          runtimeSupervisor.reportQuota(subscriptionKeyForCli(agent), resetsAt);
+          return;
+        }
         const runtime = botRuntime;
         if (!runtime) return;
         const key = subscriptionKeyForCli(agent);
@@ -1167,6 +642,7 @@ async function runHostDaemon(
   function switchCore() {
     abortCoreStreams();
     coreSessions.reset();
+    runtimeSupervisor?.onCoreChanged();
     agents.refresh();
   }
   // Local environment runtime state (SIGO-165): exposed to desktop window and local browser via Local owner API.
@@ -1193,7 +669,6 @@ async function runHostDaemon(
       else coreLog.unreachable(sockets, result.error);
     }
   }
-  const protocol = environmentHello(options.appVersion ?? "0.0.0");
   let origin = new URL(`http://127.0.0.1:${options.port}`);
   // Local owner (ADR-0014): current round's credential is written to the state directory after listen starts; Relay tunnel requests are identified by the in-memory tunnel key.
   const localOwner = new LocalOwnerAuth(stateDirectory, options.localSecret);
@@ -1256,7 +731,9 @@ async function runHostDaemon(
       }
       if (path.startsWith("/preview/")) {
         track(
-          loadLivePreview().then((broker) => broker.handleMainOriginHttp(request, response)),
+          runtimeSupervisor
+            ? runtimeSupervisor.previewHttp(request, response)
+            : loadLivePreview().then((broker) => broker.handleMainOriginHttp(request, response)),
           response,
         );
         return;
@@ -1290,6 +767,18 @@ async function runHostDaemon(
       return;
     }
     const apiCaller = caller;
+    const workerRoute = runtimeSupervisor && botRuntimeRoute(path);
+    if (runtimeSupervisor && workerRoute) {
+      track(
+        runtimeSupervisor.serveRoute(request, response, workerRoute, caller, {
+          access,
+          origin,
+          watchCore,
+        }),
+        response,
+      );
+      return;
+    }
     const handled = () =>
       handleApi(request, response, apiCaller, {
         access,
@@ -1353,10 +842,26 @@ async function runHostDaemon(
     ...(options.extraStreamChannels ?? []),
   ];
   const streamRoutes = streamChannels.map(({ route }) => route);
+  const relaySupervisor =
+    options.workers &&
+    createRelaySupervisor({
+      executable: options.workers.executable,
+      config: workerConfig,
+      activation: () => ({
+        service: serviceOrigin()?.origin,
+        port,
+        tunnelKey,
+        streamRoutes,
+      }),
+      log,
+      onReady: onRelayReady,
+      onFrame: handleRelayControl,
+    });
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, serve);
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
     handleStreamUpgrade(request, socket, head, streamChannels, {
       api: { access, watchCore, origin },
+      delegate: streamsSupervisor?.forward,
       refusal: (upgrade) =>
         loopbackRefusal(
           // Validate Upgrade Origin as non-GET so cross-site pages cannot open a stream channel using local cookies.
@@ -1371,6 +876,7 @@ async function runHostDaemon(
     }),
   );
   function computeNextScheduledWakeAt(): number | null {
+    if (runtimeSupervisor) return runtimeSupervisor.nextWakeAt();
     if (!botRuntime) return null;
     const candidates = [
       botRuntime.botBrainEngine.getWakeState().nextWakeAt,
@@ -1389,7 +895,9 @@ async function runHostDaemon(
         signEnvironmentMessage: (message) => signEnvironmentMessage(identity.signingKey, message),
         getNextScheduledWakeAt: computeNextScheduledWakeAt,
         onQuotaExhausted: async () => {
-          await botRuntime?.botSnapshots.publishAllNow().catch(() => undefined);
+          await (
+            runtimeSupervisor?.publishSnapshots() ?? botRuntime?.botSnapshots.publishAllNow()
+          )?.catch(() => undefined);
           await options.cloudReporter?.onQuotaExhausted?.();
         },
         ...(options.cloudReporter?.intervalMs !== undefined && {
@@ -1427,7 +935,13 @@ async function runHostDaemon(
     .catch((error: unknown) => backgroundFailed("Push notifications", error));
   let stopProtocolSocket: (() => Promise<void>) | undefined;
   const closed = new Promise<void>((resolve) => server.once("close", resolve)).then(async () => {
-    await stopProtocolSocket?.();
+    for (const stopped of await Promise.allSettled([
+      stopProtocolSocket?.(),
+      relaySupervisor?.stop(),
+      runtimeSupervisor?.stop(),
+    ])) {
+      if (stopped.status === "rejected") backgroundFailed("Host daemon shutdown", stopped.reason);
+    }
     // In-flight API calls may still inspect Access sessions after the socket closes.
     await Promise.allSettled([
       ...pendingApi,
@@ -1469,16 +983,19 @@ async function runHostDaemon(
 
   try {
     port = await listenLoopback(server, options.port);
-    if (!lazyBotRuntime) await loadBotRuntime();
-    stopProtocolSocket = await startProtocolSocket(stateDirectory, protocol, lock.holder);
+    origin = new URL(`http://127.0.0.1:${port}`);
+    if (runtimeSupervisor) await runtimeSupervisor.start();
+    else if (!lazyBotRuntime) await loadBotRuntime();
+    await relaySupervisor?.start();
+    if (!streamsSupervisor)
+      stopProtocolSocket = await startProtocolSocket(stateDirectory, protocol, lock.holder);
   } catch (error) {
     await stop().catch(() => undefined);
     throw error;
   }
-  origin = new URL(`http://127.0.0.1:${port}`);
   const credential = localOwner.publish(origin);
   log(`Listening at ${origin.origin}`);
-  if (lazyBotRuntime && botRuntimeNeededAtBoot(stateDirectory)) {
+  if (!runtimeSupervisor && lazyBotRuntime && botRuntimeNeededAtBoot(stateDirectory)) {
     // An earlier run left an enabled Bot or Routine that must run: build it now, after the first screen is served.
     void loadBotRuntime().catch((error: unknown) => backgroundFailed("Bot runtime", error));
   }
@@ -1492,6 +1009,10 @@ async function runHostDaemon(
   let relay: AbortController | undefined;
   /** (Re)connect Relay based on the current account link: once at startup and once after linking; stays local-only if no Service is linked. */
   function refreshRelay() {
+    if (relaySupervisor) {
+      relaySupervisor.refresh();
+      return;
+    }
     relay?.abort();
     relay = undefined;
     if (shutdown.signal.aborted) return;
@@ -1507,53 +1028,65 @@ async function runHostDaemon(
         identity,
         local: { port, origin, tunnelKey },
         streamRoutes,
-        onReady: (sendFrame) => {
-          relaySend = sendFrame;
-          botRuntime?.routinesRuntime.onRelayReady(sendFrame);
-          botRuntime?.botSnapshots.schedulePublish();
-        },
-        onControlFrame: (frame, sendFrame) => {
-          if (frame.startsWith(RELAY_PREVIEW_REQUEST)) {
-            const rawJson = frame.slice(RELAY_PREVIEW_REQUEST.length);
-            let parsedJson: unknown;
-            try {
-              parsedJson = JSON.parse(rawJson);
-            } catch {
-              return true;
-            }
-            const parsed = previewProxyRequestSchema.safeParse(parsedJson);
-            if (!parsed.success) return true;
-            void loadLivePreview()
-              .then((broker) => broker.handleTunneledRequest(parsed.data))
-              .then((res) => {
-                sendFrame(`${RELAY_PREVIEW_RESPONSE}${JSON.stringify(res)}`);
-              })
-              .catch(() => {
-                sendFrame(
-                  `${RELAY_PREVIEW_RESPONSE}${JSON.stringify({
-                    requestId: parsed.data.requestId,
-                    status: 502,
-                    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-                    bodyBase64: Buffer.from(
-                      JSON.stringify({ error: "preview_proxy_failed" }),
-                    ).toString("base64"),
-                  })}`,
-                );
-              });
-            return true;
-          }
-          if (botRuntime) return botRuntime.routinesRuntime.onRelayControlFrame(frame, sendFrame);
-          if (!frame.startsWith(RELAY_WEBHOOK_DELIVER)) return false;
-          void loadBotRuntime()
-            .then((runtime) => runtime.routinesRuntime.onRelayControlFrame(frame, sendFrame))
-            .catch((error: unknown) => backgroundFailed("Bot runtime", error));
-          return true;
-        },
+        onReady: onRelayReady,
+        onControlFrame: handleRelayControl,
       },
       signal,
     ).catch((error: unknown) => {
       if (!signal.aborted) console.error(error);
     });
+  }
+
+  function onRelayReady(sendFrame: (frame: string) => void) {
+    relaySend = sendFrame;
+    runtimeSupervisor?.onRelayReady(sendFrame);
+    botRuntime?.routinesRuntime.onRelayReady(sendFrame);
+    botRuntime?.botSnapshots.schedulePublish();
+  }
+
+  function handleRelayControl(frame: string, sendFrame: (frame: string) => void): boolean {
+    if (frame.startsWith(RELAY_PREVIEW_REQUEST)) {
+      const rawJson = frame.slice(RELAY_PREVIEW_REQUEST.length);
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawJson);
+      } catch {
+        return true;
+      }
+      const parsed = previewProxyRequestSchema.safeParse(parsedJson);
+      if (!parsed.success) return true;
+      const preview = runtimeSupervisor
+        ? runtimeSupervisor.relayPreview(parsed.data)
+        : loadLivePreview().then((broker) => broker.handleTunneledRequest(parsed.data));
+      void preview
+        .then((res) => {
+          sendFrame(`${RELAY_PREVIEW_RESPONSE}${JSON.stringify(res)}`);
+        })
+        .catch(() => {
+          sendFrame(
+            `${RELAY_PREVIEW_RESPONSE}${JSON.stringify({
+              requestId: parsed.data.requestId,
+              status: 502,
+              headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+              bodyBase64: Buffer.from(JSON.stringify({ error: "preview_proxy_failed" })).toString(
+                "base64",
+              ),
+            })}`,
+          );
+        });
+      return true;
+    }
+    if (runtimeSupervisor) {
+      if (!frame.startsWith(RELAY_WEBHOOK_DELIVER)) return false;
+      runtimeSupervisor.onRelayFrame(frame);
+      return true;
+    }
+    if (botRuntime) return botRuntime.routinesRuntime.onRelayControlFrame(frame, sendFrame);
+    if (!frame.startsWith(RELAY_WEBHOOK_DELIVER)) return false;
+    void loadBotRuntime()
+      .then((runtime) => runtime.routinesRuntime.onRelayControlFrame(frame, sendFrame))
+      .catch((error: unknown) => backgroundFailed("Bot runtime", error));
+    return true;
   }
 
   /** Verify account link on startup; print a local notice once if unlinked. */
@@ -1565,7 +1098,7 @@ async function runHostDaemon(
     .catch((error: unknown) => {
       if (!shutdown.signal.aborted) console.error(error);
     });
-  refreshRelay();
+  if (!relaySupervisor) refreshRelay();
 
   /** "Add phone": issues an AddDeviceTicket locally with the environment identity and computer name needed for the QR code (called by Local owner via API). */
   async function issueTicket(): Promise<IssuedTicket> {
@@ -1593,7 +1126,10 @@ async function runHostDaemon(
         : Promise.resolve({ sent: false, quotaExhausted: false, warning80: false }),
     reportCloudHibernateNow: () =>
       cloudReporter ? cloudReporter.reportHibernateNow() : Promise.resolve(false),
-    publishBotSnapshotsNow: async () => (await loadBotRuntime()).botSnapshots.publishAllNow(),
+    publishBotSnapshotsNow: async () =>
+      runtimeSupervisor?.publishSnapshots() ??
+      (await loadBotRuntime()).botSnapshots.publishAllNow(),
+    ...(runtimeSupervisor && { upgradeWorkers: () => runtimeSupervisor.upgrade() }),
     openLocalRecords(cookie, transport) {
       if (shutdown.signal.aborted) return undefined;
       const caller = localOwnerCaller(cookie);

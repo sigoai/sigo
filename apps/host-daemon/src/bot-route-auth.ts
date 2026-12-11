@@ -1,82 +1,104 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { proofSchema } from "@sigo/access/contract";
+import { accessSessionCookie } from "@sigo/access/server";
 
-import type {
-  ApiOptions,
-  ApiRoute,
-  DeviceContext,
-  DeviceHandler,
-  OwnerHandler,
+import {
+  ownerAccess,
+  type ApiCaller,
+  type ApiOptions,
+  type ApiRoute,
+  type BotRuntimeApiOptions,
 } from "./api-context.ts";
 import { readJson, reject } from "./http-io.ts";
 
 export interface BotRouteAccess {
   active(): boolean;
   watch(controller: AbortController): () => void;
-  /** Human-readable actor label shown in settled DecisionCard receipts and MCP approval records. */
   readonly actorLabel: string;
-  /** Stable actor identifier (`owner:<session>` or `device:<label>`) for audit/preview grants. */
   readonly actorId: string;
 }
 
 export type BotScopeAction = (
   request: IncomingMessage,
   response: ServerResponse,
-  options: ApiOptions,
+  options: BotRuntimeApiOptions,
   body: unknown,
   access: BotRouteAccess,
 ) => Promise<void>;
 
-export interface BotScopeRouteOptions {
+export interface BotScopeRoute extends ApiRoute {
+  readonly action: BotScopeAction;
+}
+
+interface BotScopeRouteOptions {
   readonly maxBodyBytes?: number | undefined;
 }
 
-/**
- * Shared Host daemon route wrapper authorizing Local owner or Trusted device callers under the `"bots"` scope.
- * Consolidates session/proof verification across `bots-api`, `bots-delivery-api`, `bot-migration-api`,
- * `skills-api`, `connectors-api`, `model-access-api`, and `routines-api`.
- */
+export async function authorizeBotRoute(
+  request: IncomingMessage,
+  response: ServerResponse,
+  options: Pick<ApiOptions, "access" | "origin" | "watchCore">,
+  caller: ApiCaller,
+  maxBodyBytes?: number,
+): Promise<{ body: unknown; access: BotRouteAccess } | undefined> {
+  if (caller.kind === "owner") {
+    const body = await readJson(request, maxBodyBytes);
+    return {
+      body,
+      access: {
+        ...ownerAccess(caller, options),
+        actorLabel: "This computer",
+        actorId: `owner:${caller.session}`,
+      },
+    };
+  }
+  const session = accessSessionCookie(options.origin).read(request.headers.cookie);
+  if (!session || !options.access.hasSession(session)) {
+    reject(response, 401, "session_required");
+    return undefined;
+  }
+  const body = await readJson(request, maxBodyBytes);
+  const proof = proofSchema.safeParse(body);
+  if (!proof.success) {
+    reject(response, 400, "invalid_request");
+    return undefined;
+  }
+  if (!options.access.authorizeSession("bots", session, proof.data)) {
+    reject(response, 403, "invalid_proof");
+    return undefined;
+  }
+  const deviceLabel = options.access.sessionDeviceName(session);
+  return {
+    body,
+    access: {
+      active: () => options.access.hasSession(session),
+      watch: (controller) => options.access.watchAccessSession(session, controller),
+      actorLabel: deviceLabel ?? "Another device",
+      actorId: `device:${deviceLabel ?? "trusted-device"}`,
+    },
+  };
+}
+
+/** Use the same proof and revocation checks for the in-process and isolated Bot runtime. */
 export function createBotScopeRoute(
   action: BotScopeAction,
   routeOptions: BotScopeRouteOptions = {},
-): ApiRoute {
+): BotScopeRoute {
   const { maxBodyBytes } = routeOptions;
-
-  const owner: OwnerHandler = async ({ request, response, options, caller, access }) => {
-    const body = await readJson(request, maxBodyBytes);
-    return action(request, response, options, body, {
-      ...access,
-      actorLabel: "This computer",
-      actorId: `owner:${caller.session}`,
-    });
+  const run = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+    options: ApiOptions,
+    caller: ApiCaller,
+  ) => {
+    const authorized = await authorizeBotRoute(request, response, options, caller, maxBodyBytes);
+    if (authorized) await action(request, response, options, authorized.body, authorized.access);
   };
-
-  const device: DeviceHandler = async (context: DeviceContext) => {
-    const { request, response, options, session } = context;
-    if (!session || !options.access.hasSession(session)) {
-      return reject(response, 401, "session_required");
-    }
-    const body = await readJson(request, maxBodyBytes);
-    const proof = proofSchema.safeParse(body);
-    if (!proof.success) return reject(response, 400, "invalid_request");
-    if (!options.access.authorizeSession("bots", session, proof.data)) {
-      return reject(response, 403, "invalid_proof");
-    }
-    const deviceLabel = options.access.sessionDeviceName(session);
-    return action(request, response, options, body, {
-      active: () => options.access.hasSession(session),
-      watch(controller) {
-        return options.access.watchAccessSession(session, controller);
-      },
-      actorLabel: deviceLabel ?? "Another device",
-      actorId: `device:${deviceLabel ?? "trusted-device"}`,
-    });
-  };
-
   return {
-    owner,
-    device,
+    action,
+    owner: ({ request, response, options, caller }) => run(request, response, options, caller),
+    device: ({ request, response, options }) => run(request, response, options, { kind: "device" }),
     ...(maxBodyBytes !== undefined && { maxBodyBytes }),
   };
 }

@@ -1,0 +1,141 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
+import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
+import { createDevice } from "./environment-client.ts";
+import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { localOwnerFetch } from "./local-environment.ts";
+import { openDeviceRecords, type RecordsChannel } from "./records-channel.ts";
+import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
+
+test("a crashed runtime worker restarts independently of the Computer service", async () => {
+  const home = mkdtempSync(join(tmpdir(), "sigo-workers-"));
+  const stateDirectory = join(home, "state");
+  const env = { PATH: process.env.PATH, HOME: home, SIGO_STATE_DIR: stateDirectory };
+  const daemon = runHostDaemon(env, 20_000);
+  try {
+    const origin = await daemon.origin;
+    const opened = runSigoCapture(env, ["open", "--print", "--json"]);
+    const token = new URL(JSON.parse(opened.stdout).url).searchParams.get("token");
+    const session = await fetch(new URL("/api/local/session", origin), {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ token: token }),
+    });
+    const cookie = session.headers.getSetCookie()[0]?.split(";")[0];
+    if (!cookie) throw new Error("Local owner cookie unavailable");
+    const listBots = () =>
+      fetch(new URL("/api/bots", origin), {
+        method: "POST",
+        headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+        body: "{}",
+      });
+    const activePids = () => activeWorkerPids(daemon.output(), "Runtime");
+
+    await expect.poll(() => activePids().length, { timeout: 5_000 }).toBe(1);
+    const [pid] = activePids();
+    if (!pid || pid === daemon.pid) throw new Error("Runtime must run as a separate process");
+    expect((await listBots()).status).toBe(200);
+    process.kill(pid, "SIGSTOP");
+    try {
+      const response = await fetch(origin);
+      expect(response.status).toBe(200);
+      expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${daemon.pid}`);
+      await expect(
+        fetch(new URL("/api/bots", origin), {
+          method: "POST",
+          headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+          body: "{}",
+          signal: AbortSignal.timeout(250),
+        }),
+      ).rejects.toThrow();
+    } finally {
+      process.kill(pid, "SIGKILL");
+    }
+    await expect.poll(() => activePids().length, { timeout: 12_000 }).toBe(2);
+    expect(activePids()[1]).not.toBe(pid);
+    expect((await listBots()).status).toBe(200);
+    expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${daemon.pid}`);
+  } finally {
+    await daemon.stop();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the same encrypted Relay terminal stream survives Runtime worker failure", async ({
+  browser,
+}) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
+  test.setTimeout(90_000);
+  const root = mkdtempSync("/tmp/sigo-relay-worker-");
+  const core = await startCore(join(root, "core"), "relay-worker-probe");
+  let linked: LinkedEnvironment | undefined;
+  let channel: RecordsChannel | undefined;
+  try {
+    linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
+    const { hostDaemon, target } = linked;
+    const owner = await localOwnerFetch(join(root, "state"), await hostDaemon.origin);
+    const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
+    const coreId = directory.cores[0]?.coreId;
+    if (!coreId) throw new Error("Missing isolated core.");
+    const device = await createDevice();
+    const session = await linked.trust(device);
+    const opened = await openDeviceRecords(target, device, session);
+    expect(opened.status).toBe(200);
+    channel = opened.channel;
+    if (!channel) throw new Error("Missing Relay terminal channel.");
+    const live = channel;
+    live.send({
+      kind: "mount",
+      mountId: 1,
+      visible: true,
+      reference: { environmentId: target.environmentId, coreId, address: "t7" },
+    });
+    await expect.poll(() => live.output(1).toString()).toContain("KEYS[]");
+    const before = await core.probe();
+    const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
+    const streams = activeWorkerPids(hostDaemon.output(), "Streams");
+    const relay = activeWorkerPids(hostDaemon.output(), "Relay");
+    expect(streams).toHaveLength(1);
+    expect(relay).toHaveLength(1);
+    const [runtimePid] = runtimePids();
+    if (!runtimePid) throw new Error("Missing Runtime worker PID.");
+    process.kill(runtimePid, "SIGSTOP");
+    try {
+      await coreRpc(core.socketPath, "terminal.send", {
+        terminal: "t7",
+        text: "r",
+        force: true,
+        wait: false,
+      });
+      await expect.poll(() => live.output(1).toString()).toContain("KEYS[720d]");
+    } finally {
+      process.kill(runtimePid, "SIGKILL");
+    }
+    await expect.poll(runtimePids).toHaveLength(2);
+    expect(runtimePids()[1]).not.toBe(runtimePid);
+    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual(streams);
+    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual(relay);
+    expect((await owner("/api/bots")).status).toBe(200);
+    await coreRpc(core.socketPath, "terminal.send", {
+      terminal: "t7",
+      text: "s",
+      force: true,
+      wait: false,
+    });
+    await expect.poll(() => live.output(1).toString()).toContain("KEYS[720d730d]");
+    expect((await core.probe()).pid).toBe(before.pid);
+  } finally {
+    channel?.close();
+    await cleanUp(
+      () => linked?.dispose(),
+      () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
