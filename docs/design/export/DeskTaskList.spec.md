@@ -24,12 +24,16 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| tab=tasks / documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
-| tab=tasks / documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
+| tab=tasks, state=mine / all / empty, platform=desktop | desktop | partial | 1 |
+| tab=tasks, state=mine / all / empty, platform=web | web | partial | 1 |
+| tab=tasks, state=members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
+| tab=documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
+| tab=documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=desktop | desktop | implemented | 0 |
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
-| tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=desktop | desktop | not-started | 0 |
-| tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=web | web | not-started | 0 |
+| tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=desktop | desktop | partial | 1 |
+| tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -41,6 +45,12 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=all | light | `DeskTaskList/platform-desktop__tab-tasks__state-all.light.png` |
 | platform=desktop, tab=tasks, state=empty | dark | `DeskTaskList/platform-desktop__tab-tasks__state-empty.dark.png` |
 | platform=desktop, tab=tasks, state=empty | light | `DeskTaskList/platform-desktop__tab-tasks__state-empty.light.png` |
+| platform=web, tab=tasks, state=mine | dark | `DeskTaskList/platform-web__tab-tasks__state-mine.dark.png` |
+| platform=web, tab=tasks, state=mine | light | `DeskTaskList/platform-web__tab-tasks__state-mine.light.png` |
+| platform=web, tab=tasks, state=all | dark | `DeskTaskList/platform-web__tab-tasks__state-all.dark.png` |
+| platform=web, tab=tasks, state=all | light | `DeskTaskList/platform-web__tab-tasks__state-all.light.png` |
+| platform=web, tab=tasks, state=empty | dark | `DeskTaskList/platform-web__tab-tasks__state-empty.dark.png` |
+| platform=web, tab=tasks, state=empty | light | `DeskTaskList/platform-web__tab-tasks__state-empty.light.png` |
 | platform=desktop, tab=tasks, state=members | dark | `DeskTaskList/platform-desktop__tab-tasks__state-members.dark.png` |
 | platform=desktop, tab=tasks, state=members | light | `DeskTaskList/platform-desktop__tab-tasks__state-members.light.png` |
 | platform=desktop, tab=tasks, state=switcher | dark | `DeskTaskList/platform-desktop__tab-tasks__state-switcher.dark.png` |
@@ -53,6 +63,18 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=display | light | `DeskTaskList/platform-desktop__tab-tasks__state-display.light.png` |
 | platform=desktop, tab=tasks, state=bulk | dark | `DeskTaskList/platform-desktop__tab-tasks__state-bulk.dark.png` |
 | platform=desktop, tab=tasks, state=bulk | light | `DeskTaskList/platform-desktop__tab-tasks__state-bulk.light.png` |
+| platform=web, tab=tasks, state=members | dark | `DeskTaskList/platform-web__tab-tasks__state-members.dark.png` |
+| platform=web, tab=tasks, state=members | light | `DeskTaskList/platform-web__tab-tasks__state-members.light.png` |
+| platform=web, tab=tasks, state=switcher | dark | `DeskTaskList/platform-web__tab-tasks__state-switcher.dark.png` |
+| platform=web, tab=tasks, state=switcher | light | `DeskTaskList/platform-web__tab-tasks__state-switcher.light.png` |
+| platform=web, tab=tasks, state=switcherDeleted | dark | `DeskTaskList/platform-web__tab-tasks__state-switcherDeleted.dark.png` |
+| platform=web, tab=tasks, state=switcherDeleted | light | `DeskTaskList/platform-web__tab-tasks__state-switcherDeleted.light.png` |
+| platform=web, tab=tasks, state=board | dark | `DeskTaskList/platform-web__tab-tasks__state-board.dark.png` |
+| platform=web, tab=tasks, state=board | light | `DeskTaskList/platform-web__tab-tasks__state-board.light.png` |
+| platform=web, tab=tasks, state=display | dark | `DeskTaskList/platform-web__tab-tasks__state-display.dark.png` |
+| platform=web, tab=tasks, state=display | light | `DeskTaskList/platform-web__tab-tasks__state-display.light.png` |
+| platform=web, tab=tasks, state=bulk | dark | `DeskTaskList/platform-web__tab-tasks__state-bulk.dark.png` |
+| platform=web, tab=tasks, state=bulk | light | `DeskTaskList/platform-web__tab-tasks__state-bulk.light.png` |
 | platform=desktop, tab=documents, state=mine | dark | `DeskTaskList/platform-desktop__tab-documents__state-mine.dark.png` |
 | platform=desktop, tab=documents, state=mine | light | `DeskTaskList/platform-desktop__tab-documents__state-mine.light.png` |
 | platform=desktop, tab=documents, state=all | dark | `DeskTaskList/platform-desktop__tab-documents__state-all.dark.png` |
@@ -89,24 +111,6 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=designs, state=display | light | `DeskTaskList/platform-desktop__tab-designs__state-display.light.png` |
 | platform=desktop, tab=designs, state=bulk | dark | `DeskTaskList/platform-desktop__tab-designs__state-bulk.dark.png` |
 | platform=desktop, tab=designs, state=bulk | light | `DeskTaskList/platform-desktop__tab-designs__state-bulk.light.png` |
-| platform=web, tab=tasks, state=mine | dark | `DeskTaskList/platform-web__tab-tasks__state-mine.dark.png` |
-| platform=web, tab=tasks, state=mine | light | `DeskTaskList/platform-web__tab-tasks__state-mine.light.png` |
-| platform=web, tab=tasks, state=all | dark | `DeskTaskList/platform-web__tab-tasks__state-all.dark.png` |
-| platform=web, tab=tasks, state=all | light | `DeskTaskList/platform-web__tab-tasks__state-all.light.png` |
-| platform=web, tab=tasks, state=empty | dark | `DeskTaskList/platform-web__tab-tasks__state-empty.dark.png` |
-| platform=web, tab=tasks, state=empty | light | `DeskTaskList/platform-web__tab-tasks__state-empty.light.png` |
-| platform=web, tab=tasks, state=members | dark | `DeskTaskList/platform-web__tab-tasks__state-members.dark.png` |
-| platform=web, tab=tasks, state=members | light | `DeskTaskList/platform-web__tab-tasks__state-members.light.png` |
-| platform=web, tab=tasks, state=switcher | dark | `DeskTaskList/platform-web__tab-tasks__state-switcher.dark.png` |
-| platform=web, tab=tasks, state=switcher | light | `DeskTaskList/platform-web__tab-tasks__state-switcher.light.png` |
-| platform=web, tab=tasks, state=switcherDeleted | dark | `DeskTaskList/platform-web__tab-tasks__state-switcherDeleted.dark.png` |
-| platform=web, tab=tasks, state=switcherDeleted | light | `DeskTaskList/platform-web__tab-tasks__state-switcherDeleted.light.png` |
-| platform=web, tab=tasks, state=board | dark | `DeskTaskList/platform-web__tab-tasks__state-board.dark.png` |
-| platform=web, tab=tasks, state=board | light | `DeskTaskList/platform-web__tab-tasks__state-board.light.png` |
-| platform=web, tab=tasks, state=display | dark | `DeskTaskList/platform-web__tab-tasks__state-display.dark.png` |
-| platform=web, tab=tasks, state=display | light | `DeskTaskList/platform-web__tab-tasks__state-display.light.png` |
-| platform=web, tab=tasks, state=bulk | dark | `DeskTaskList/platform-web__tab-tasks__state-bulk.dark.png` |
-| platform=web, tab=tasks, state=bulk | light | `DeskTaskList/platform-web__tab-tasks__state-bulk.light.png` |
 | platform=web, tab=documents, state=mine | dark | `DeskTaskList/platform-web__tab-documents__state-mine.dark.png` |
 | platform=web, tab=documents, state=mine | light | `DeskTaskList/platform-web__tab-documents__state-mine.light.png` |
 | platform=web, tab=documents, state=all | dark | `DeskTaskList/platform-web__tab-documents__state-all.dark.png` |

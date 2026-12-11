@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     conditions: ["@sigo/source", "module", "browser", "development|production"],
-    dedupe: ["react", "react-dom", "@tanstack/react-query"],
+    dedupe: ["react", "react-dom", "@tanstack/react-query", "@tanstack/react-db"],
   },
   ssr: {
     resolve: {
@@ -15,6 +15,11 @@ export default defineConfig({
   },
   test: {
     name: "web",
+    server: {
+      deps: {
+        inline: ["@tanstack/react-db"],
+      },
+    },
     // Test timeout acts strictly as a hang guard (SIGO-307): component tests never assert wall-clock bounds,
     // spending 0.1-0.5s on jsdom rendering and user-event CPU work; when parallel quality gates oversubscribe CPU cores,
     // individual tests can be starved past the 5s default (menu.test "trigger opens menu" measured 137ms, timed out under load). Match the browser project's 15s.

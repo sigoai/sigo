@@ -44,6 +44,7 @@ const WORKSPACE_HOME = [
   /^contexts\/tasks\//,
   /^packages\/collab\//,
   /^apps\/web\/src\/features\/workspaces\//,
+  /^apps\/web\/src\/features\/tasks\//,
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api\.ts$/,
   /^apps\/server\/src\/workspace-store\.ts$/,

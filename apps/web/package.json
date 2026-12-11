@@ -31,6 +31,7 @@
     "@sigo/routines": "workspace:*",
     "@sigo/skills": "workspace:*",
     "@sigo/state": "workspace:*",
+    "@sigo/tasks": "workspace:*",
     "@sigo/terminal-renderer": "workspace:*",
     "@sigo/terminal-view": "workspace:*",
     "@sigo/terminal-vt": "workspace:*",

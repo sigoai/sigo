@@ -30,8 +30,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments / personal, primary=true / false, platform=desktop, offline=false, guest=false | desktop | partial | 0 |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments / personal, primary=true / false, platform=web, offline=false, guest=false | web | partial | 0 |
-| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, guest=true / false, platform=desktop | desktop | not-started | 0 |
-| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, guest=true / false, platform=web | web | not-started | 0 |
+| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, guest=true / false, platform=desktop | desktop | partial | 1 |
+| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, guest=true / false, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/export/DeskWorkspaceBar/`, 2×, not committed):
 

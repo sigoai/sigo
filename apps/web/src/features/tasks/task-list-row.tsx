@@ -1,0 +1,296 @@
+import {
+  classifyTaskDueDate,
+  shouldShowDueDateInRow,
+  TASK_PRIORITY_LABELS,
+  type TaskPriority,
+  type TaskRow,
+  type TaskStatusRow,
+} from "@sigo/tasks/contract";
+import type { WorkspaceMember } from "@sigo/workspaces/contract";
+import { Calendar as CalendarIcon, Ellipsis, Trash2 } from "lucide-react";
+
+import {
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../../ui/index.ts";
+import {
+  formatShortDueDate,
+  formatTaskUpdatedTime,
+  TaskOwnerAvatar,
+  TaskPriorityIcon,
+  TaskStatusGlyph,
+} from "./task-glyphs.tsx";
+import {
+  TaskDueDatePicker,
+  TaskOwnerPicker,
+  TaskPriorityPicker,
+  TaskStatusPicker,
+} from "./task-pickers.tsx";
+
+// Single virtualized Task row matching DeskTaskList (Decision 0072, 0073, 0124, SIGO-653).
+// Displays priority, identifier (or muted `KEY-...` while pending), status glyph, title,
+// due date (only within 7 days or overdue), owner avatar, and updated relative time.
+// For Guests, every property renders as plain text with zero pickers, hover affordances, or disabled controls.
+
+export type ActiveRowPickerKind = "status" | "priority" | "owner" | "dueDate";
+
+export interface TaskListRowProps {
+  readonly task: TaskRow;
+  readonly workspaceKey: string;
+  readonly status: TaskStatusRow | undefined;
+  readonly statuses: readonly TaskStatusRow[];
+  readonly members: readonly WorkspaceMember[];
+  readonly memberNameById: ReadonlyMap<string, string>;
+  readonly selected: boolean;
+  readonly canMutate: boolean;
+  readonly activePicker: ActiveRowPickerKind | null;
+  readonly onActivePickerChange: (picker: ActiveRowPickerKind | null) => void;
+  readonly onSelectRow: () => void;
+  readonly onOpenTask: () => void;
+  readonly onChangeStatus: (statusId: string) => void;
+  readonly onChangePriority: (priority: TaskPriority) => void;
+  readonly onChangeOwner: (ownerId: string | null) => void;
+  readonly onChangeDueDate: (dueDate: string | null) => void;
+  readonly onDeleteTask: () => void;
+  readonly now: number;
+}
+
+export function TaskListRow({
+  task,
+  workspaceKey,
+  status,
+  statuses,
+  members,
+  memberNameById,
+  selected,
+  canMutate,
+  activePicker,
+  onActivePickerChange,
+  onSelectRow,
+  onOpenTask,
+  onChangeStatus,
+  onChangePriority,
+  onChangeOwner,
+  onChangeDueDate,
+  onDeleteTask,
+  now,
+}: TaskListRowProps) {
+  const isPendingNumber = task.number === null;
+  const displayIdentifier = isPendingNumber
+    ? `${workspaceKey}-\u2026`
+    : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
+  const identifierAria = isPendingNumber ? "Number pending" : displayIdentifier;
+  const statusName = status?.name ?? "Planned";
+  const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
+  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${task.title}, ${statusName}, ${priorityLabel}`;
+
+  const showDue = shouldShowDueDateInRow(task.dueDate, now);
+  const dueUrgency = classifyTaskDueDate(task.dueDate, now);
+  const dueText = task.dueDate ? formatShortDueDate(task.dueDate) : "";
+
+  const ownerName = task.ownerId ? (memberNameById.get(task.ownerId) ?? "Former member") : null;
+  const updatedText = formatTaskUpdatedTime(task.updatedAt, now);
+
+  return (
+    <div
+      data-slot="task-row"
+      data-task-id={task.id}
+      data-selected={selected ? "true" : undefined}
+      onMouseEnter={onSelectRow}
+      className={cn(
+        "group relative flex h-9 items-center gap-2.5 rounded-row px-3 text-fg",
+        selected ? "bg-fill-selected" : "hover:bg-fill-hover",
+      )}
+    >
+      {/* Priority */}
+      {canMutate ? (
+        <TaskPriorityPicker
+          value={task.priority}
+          open={activePicker === "priority"}
+          onOpenChange={(open) => onActivePickerChange(open ? "priority" : null)}
+          onChange={onChangePriority}
+          trigger={
+            <button
+              type="button"
+              aria-label={`Priority: ${priorityLabel}`}
+              title={`Priority: ${priorityLabel}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectRow();
+              }}
+              className="grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+            >
+              <TaskPriorityIcon priority={task.priority} withRole={false} />
+            </button>
+          }
+        />
+      ) : (
+        <TaskPriorityIcon priority={task.priority} />
+      )}
+
+      {/* Identifier (or muted pending placeholder `PAY-...`) */}
+      <span
+        aria-label={identifierAria}
+        data-pending-number={isPendingNumber ? "true" : undefined}
+        className={cn(
+          "w-13 flex-none text-label tabular-nums",
+          isPendingNumber ? "text-fg-disabled" : "text-fg-subtle",
+        )}
+      >
+        {displayIdentifier}
+      </span>
+
+      {/* Status glyph */}
+      {canMutate ? (
+        <TaskStatusPicker
+          value={task.statusId}
+          statuses={statuses}
+          open={activePicker === "status"}
+          onOpenChange={(open) => onActivePickerChange(open ? "status" : null)}
+          onChange={onChangeStatus}
+          trigger={
+            <button
+              type="button"
+              aria-label={`Status: ${statusName}`}
+              title={`Status: ${statusName}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectRow();
+              }}
+              className="grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+            >
+              <TaskStatusGlyph status={status} />
+            </button>
+          }
+        />
+      ) : (
+        <TaskStatusGlyph status={status} />
+      )}
+
+      {/* Title (main click/keyboard target to open Task detail) */}
+      <a
+        href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
+        aria-label={rowAriaLabel}
+        onFocus={onSelectRow}
+        onClick={(event) => {
+          event.preventDefault();
+          onSelectRow();
+          onOpenTask();
+        }}
+        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-body-lg text-fg no-underline outline-none focus-visible:underline"
+      >
+        <span className="min-w-0 truncate">{task.title}</span>
+      </a>
+
+      {/* Due date badge (shown only within 7 days or overdue; picker still opens via Shift+D) */}
+      {canMutate ? (
+        <TaskDueDatePicker
+          value={task.dueDate}
+          now={now}
+          align="end"
+          open={activePicker === "dueDate"}
+          onOpenChange={(open) => onActivePickerChange(open ? "dueDate" : null)}
+          onChange={onChangeDueDate}
+          trigger={
+            showDue ? (
+              <button
+                type="button"
+                title="Due date"
+                aria-label={`Due date: ${dueText}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectRow();
+                }}
+                className={cn(
+                  "inline-flex h-5 flex-none cursor-pointer items-center gap-1 rounded-capsule border-0 bg-transparent px-1.5 text-label ring-1 ring-line-hair outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
+                  dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
+                )}
+              >
+                <CalendarIcon aria-hidden="true" className="size-3" />
+                <span>{dueText}</span>
+              </button>
+            ) : (
+              // Hidden anchor so `Shift D` opens the popover anchored cleanly to the selected row.
+              <span className="size-0 flex-none" />
+            )
+          }
+        />
+      ) : showDue ? (
+        <span
+          title="Due date"
+          className={cn(
+            "inline-flex h-5 flex-none items-center gap-1 rounded-capsule px-1.5 text-label ring-1 ring-line-hair",
+            dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
+          )}
+        >
+          <CalendarIcon aria-hidden="true" className="size-3" />
+          <span>{dueText}</span>
+        </span>
+      ) : null}
+
+      {/* Owner avatar */}
+      {canMutate ? (
+        <TaskOwnerPicker
+          value={task.ownerId}
+          members={members}
+          align="end"
+          open={activePicker === "owner"}
+          onOpenChange={(open) => onActivePickerChange(open ? "owner" : null)}
+          onChange={onChangeOwner}
+          trigger={
+            <button
+              type="button"
+              aria-label={ownerName ? `Owner: ${ownerName}` : "Unassigned"}
+              title={ownerName ? `Owner: ${ownerName}` : "Unassigned"}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectRow();
+              }}
+              className="grid size-6 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+            >
+              <TaskOwnerAvatar name={ownerName} withRole={false} />
+            </button>
+          }
+        />
+      ) : (
+        <TaskOwnerAvatar name={ownerName} />
+      )}
+
+      {/* Updated relative time */}
+      <span className="w-8.5 flex-none text-right text-label text-fg-subtle tabular-nums">
+        {updatedText}
+      </span>
+
+      {/* Row overflow menu for Delete Task (hidden for Guests) */}
+      {canMutate && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`More actions for ${displayIdentifier}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectRow();
+              }}
+              className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle opacity-0 transition-opacity outline-none group-hover:opacity-100 hover:bg-fill-regular hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus"
+            >
+              <Ellipsis aria-hidden="true" className="size-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" aria-label={`Actions for ${displayIdentifier}`}>
+            <DropdownMenuItem
+              className="flex items-center gap-2 text-danger focus:text-danger"
+              onSelect={onDeleteTask}
+            >
+              <Trash2 aria-hidden="true" className="size-3.5" />
+              <span>Delete Task</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
+  );
+}

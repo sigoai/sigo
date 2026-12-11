@@ -1,0 +1,218 @@
+import { DEFAULT_TASK_STATUSES } from "@sigo/tasks/contract";
+import type { Workspace, WorkspaceMember } from "@sigo/workspaces/contract";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { NewTaskDialog } from "./new-task-dialog.tsx";
+import { clearNewTaskDraft, readNewTaskDraft } from "./task-draft-storage.ts";
+
+const WORKSPACE: Workspace = {
+  id: "ws-pay",
+  name: "Payments",
+  key: "PAY",
+  color: "tile-1",
+  role: "owner",
+  memberCount: 3,
+  membersCanInvite: true,
+  canInvite: true,
+  version: 1,
+  createdAt: 1000,
+  updatedAt: 1000,
+};
+
+const MEMBERS: readonly WorkspaceMember[] = [
+  {
+    accountId: "acc-zio",
+    name: "Zio",
+    role: "owner",
+    joinedAt: 1000,
+    via: "created",
+    you: true,
+  },
+  {
+    accountId: "acc-mei",
+    name: "Mei",
+    role: "member",
+    joinedAt: 1001,
+    via: "invitation",
+    you: false,
+  },
+  {
+    accountId: "acc-sam",
+    name: "Sam Guest",
+    role: "guest",
+    joinedAt: 1002,
+    via: "link",
+    you: false,
+  },
+];
+
+describe("NewTaskDialog", () => {
+  const origin = "https://api.sigo.sh";
+
+  afterEach(() => {
+    cleanup();
+    clearNewTaskDraft(origin, WORKSPACE.id);
+    localStorage.clear();
+  });
+
+  it("focuses the title input, submits via Cmd+Enter, and clears the draft", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn();
+    const onOpenChange = vi.fn();
+
+    render(
+      <NewTaskDialog
+        open
+        onOpenChange={onOpenChange}
+        workspace={WORKSPACE}
+        serviceOrigin={origin}
+        statuses={DEFAULT_TASK_STATUSES}
+        members={MEMBERS}
+        onCreate={onCreate}
+      />,
+    );
+
+    const title = screen.getByRole("textbox", { name: "Title" });
+    await waitFor(() => expect(title).toHaveFocus());
+    expect(screen.getByRole("button", { name: /Create Task/ })).toBeDisabled();
+
+    await user.type(title, "Fix Safari pay click");
+    expect(screen.getByRole("button", { name: /Create Task/ })).toBeEnabled();
+
+    fireEvent.keyDown(title, { key: "Enter", metaKey: true });
+
+    expect(onCreate).toHaveBeenCalledWith({
+      title: "Fix Safari pay click",
+      description: "",
+      statusId: "status_planned",
+      priority: "none",
+      ownerId: null,
+      dueDate: null,
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(readNewTaskDraft(origin, WORKSPACE.id)).toBeNull();
+  });
+
+  it("supports Create more without closing the dialog and announces each created Task", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn();
+    const onOpenChange = vi.fn();
+
+    render(
+      <NewTaskDialog
+        open
+        onOpenChange={onOpenChange}
+        workspace={WORKSPACE}
+        serviceOrigin={origin}
+        statuses={DEFAULT_TASK_STATUSES}
+        members={MEMBERS}
+        onCreate={onCreate}
+      />,
+    );
+
+    await user.click(screen.getByRole("switch", { name: "Create more" }));
+    const title = screen.getByRole("textbox", { name: "Title" });
+    await user.type(title, "First rapid task");
+    await user.click(screen.getByRole("button", { name: /Create Task/ }));
+
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(title).toHaveValue("");
+    expect(screen.getByRole("status")).toHaveTextContent("Created First rapid task");
+
+    await user.type(title, "Second rapid task");
+    fireEvent.keyDown(title, { key: "Enter", metaKey: true });
+    expect(onCreate).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("status")).toHaveTextContent("Created Second rapid task");
+  });
+
+  it("restores an unsent draft on reopen and clears it on Discard", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn();
+
+    const { rerender } = render(
+      <NewTaskDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        serviceOrigin={origin}
+        statuses={DEFAULT_TASK_STATUSES}
+        members={MEMBERS}
+        onCreate={onCreate}
+      />,
+    );
+
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "Saved draft title");
+    await user.type(screen.getByRole("textbox", { name: "Description" }), "- [[ ] Verify checkout");
+
+    // Close and reopen dialog.
+    rerender(
+      <NewTaskDialog
+        open={false}
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        serviceOrigin={origin}
+        statuses={DEFAULT_TASK_STATUSES}
+        members={MEMBERS}
+        onCreate={onCreate}
+      />,
+    );
+    rerender(
+      <NewTaskDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        serviceOrigin={origin}
+        statuses={DEFAULT_TASK_STATUSES}
+        members={MEMBERS}
+        onCreate={onCreate}
+      />,
+    );
+
+    expect(screen.getByText("Draft restored")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Saved draft title");
+    expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+      "- [ ] Verify checkout",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByText("Draft restored")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("");
+    expect(readNewTaskDraft(origin, WORKSPACE.id)).toBeNull();
+  });
+
+  it("excludes Guests from the Task owner picker and allows choosing Owner or Member", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn();
+
+    render(
+      <NewTaskDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        serviceOrigin={origin}
+        statuses={DEFAULT_TASK_STATUSES}
+        members={MEMBERS}
+        onCreate={onCreate}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Owner: Unassigned" }));
+    expect(screen.getByRole("menuitem", { name: /Zio/ })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Mei" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: /Sam Guest/ })).toBeNull();
+
+    await user.click(screen.getByRole("menuitem", { name: "Mei" }));
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "Assigned task");
+    await user.click(screen.getByRole("button", { name: /Create Task/ }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Assigned task",
+        ownerId: "acc-mei",
+      }),
+    );
+  });
+});

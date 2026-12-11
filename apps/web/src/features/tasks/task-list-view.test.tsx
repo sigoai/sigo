@@ -1,0 +1,534 @@
+import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
+import {
+  DEFAULT_TASK_STATUSES,
+  TASKS_COLLECTION,
+  TASK_STATUSES_COLLECTION,
+  type TaskRow,
+} from "@sigo/tasks/contract";
+import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
+import {
+  openWorkspaceSyncSession,
+  type WorkspaceMutationRejection,
+  type WorkspaceSyncSession,
+} from "@sigo/workspaces/headless";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { TaskListView } from "./task-list-view.tsx";
+import { WorkspaceNewTaskButton, WorkspaceOfflineStatus } from "./workspace-task-bar-controls.tsx";
+import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
+
+const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
+
+const WORKSPACE: Workspace = {
+  id: "ws-pay",
+  name: "Payments",
+  key: "PAY",
+  color: "tile-1",
+  role: "owner",
+  memberCount: 3,
+  membersCanInvite: true,
+  canInvite: true,
+  version: 1,
+  createdAt: NOW - 86_400_000,
+  updatedAt: NOW - 86_400_000,
+};
+
+const MEMBERS: readonly WorkspaceMember[] = [
+  {
+    accountId: "acc-zio",
+    name: "Zio",
+    role: "owner",
+    joinedAt: NOW - 86_400_000,
+    via: "created",
+    you: true,
+  },
+  {
+    accountId: "acc-mei",
+    name: "Mei",
+    role: "member",
+    joinedAt: NOW - 50_000,
+    via: "invitation",
+    you: false,
+  },
+  {
+    accountId: "acc-sam",
+    name: "Sam Guest",
+    role: "guest",
+    joinedAt: NOW - 40_000,
+    via: "link",
+    you: false,
+  },
+];
+
+function makeTask(
+  overrides: Partial<TaskRow> & { readonly id: string; readonly title: string },
+): TaskRow {
+  return {
+    number: 1,
+    identifier: "PAY-1",
+    statusId: "status_planned",
+    priority: "none",
+    ownerId: null,
+    dueDate: null,
+    descriptionMarkdown: "",
+    descriptionSource: "client",
+    projectId: null,
+    parentTaskId: null,
+    createdBy: "acc-zio",
+    createdAt: NOW - 3_600_000,
+    updatedAt: NOW - 600_000,
+    deletedAt: null,
+    deletedBy: null,
+    ...overrides,
+  };
+}
+
+async function createSeededSession(options: {
+  readonly tasks: readonly TaskRow[];
+  readonly role?: WorkspaceRole;
+}): Promise<{
+  readonly session: WorkspaceSyncSession;
+  readonly emitRejection: (rejection: WorkspaceMutationRejection) => void;
+}> {
+  const rejectionListeners = new Set<(rejection: WorkspaceMutationRejection) => void>();
+  const session = openWorkspaceSyncSession({
+    workspaceId: WORKSPACE.id,
+    serviceOrigin: "https://api.sigo.sh",
+    getToken: () => "test-token",
+    collections: TASK_SYNC_COLLECTIONS,
+    indexedDB: null,
+    broadcastChannel: null,
+    autoReconnect: false,
+    connectWebSocket: () => new Promise(() => undefined),
+    storage: {
+      loadInitialState: async () => ({
+        seq: 5,
+        workspaceKey: WORKSPACE.key,
+        role: options.role ?? "owner",
+        collections: {
+          [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
+          [TASKS_COLLECTION]: options.tasks,
+        },
+      }),
+      saveSnapshot: async () => undefined,
+      saveDelta: async () => undefined,
+      clear: async () => undefined,
+    },
+    outbox: {
+      enqueue: async (input) => {
+        const rawPayload =
+          input.payload && typeof input.payload === "object"
+            ? (input.payload as Record<string, unknown>)
+            : {};
+        const taskId = typeof rawPayload["id"] === "string" ? rawPayload["id"] : "t-1";
+        if (input.type === "tasks.delete") {
+          return {
+            mutationId: input.mutationId,
+            seq: 6,
+            deduplicated: false,
+            changes: [
+              {
+                seq: 6,
+                collection: TASKS_COLLECTION,
+                entityId: taskId,
+                op: "delete",
+                payload: null,
+                actorAccountId: "acc-zio",
+                createdAt: NOW,
+              },
+            ],
+            result: {
+              deleted: true,
+              deletedAt: NOW,
+              restoreDeadline: NOW + 30 * 86_400_000,
+            },
+          };
+        }
+        const existing =
+          session.getCollection(tasksCollectionDescriptor).get(taskId) ??
+          options.tasks.find((task) => task.id === taskId) ??
+          makeTask({ id: taskId, title: "Updated" });
+        return {
+          mutationId: input.mutationId,
+          seq: 6,
+          deduplicated: false,
+          changes: [
+            {
+              seq: 6,
+              collection: TASKS_COLLECTION,
+              entityId: taskId,
+              op: "upsert",
+              payload: existing,
+              actorAccountId: "acc-zio",
+              createdAt: NOW,
+            },
+          ],
+          result: {
+            task: existing,
+          },
+        };
+      },
+      pendingCount: () => 0,
+    },
+  });
+  await session.localReady;
+
+  const originalOnRejected = session.onMutationRejected.bind(session);
+  const patchedSession: WorkspaceSyncSession = {
+    ...session,
+    onMutationRejected: (listener) => {
+      rejectionListeners.add(listener);
+      const unsub = originalOnRejected(listener);
+      return () => {
+        rejectionListeners.delete(listener);
+        unsub();
+      };
+    },
+  };
+
+  return {
+    session: patchedSession,
+    emitRejection: (rejection) => {
+      for (const listener of rejectionListeners) listener(rejection);
+    },
+  };
+}
+
+function renderList(options: {
+  readonly session: WorkspaceSyncSession;
+  readonly role?: WorkspaceRole;
+  readonly onOpenTask?: (task: TaskRow) => void;
+  readonly initialFirstLoad?: boolean;
+  readonly initialProgress?: { loaded: number; total: number } | null;
+  readonly initialOffline?: boolean;
+  readonly initialPendingCount?: number;
+}) {
+  const workspace: Workspace = {
+    ...WORKSPACE,
+    role: options.role ?? "owner",
+    canInvite: (options.role ?? "owner") !== "guest",
+  };
+  return render(
+    <WorkspaceTasksSyncProvider
+      workspace={workspace}
+      members={MEMBERS}
+      currentAccountId="acc-zio"
+      sessionOverride={options.session}
+      {...(options.initialFirstLoad !== undefined && {
+        initialFirstLoad: options.initialFirstLoad,
+      })}
+      {...(options.initialProgress !== undefined && { initialProgress: options.initialProgress })}
+      {...(options.initialOffline !== undefined && { initialOffline: options.initialOffline })}
+      {...(options.initialPendingCount !== undefined && {
+        initialPendingCount: options.initialPendingCount,
+      })}
+    >
+      <WorkspaceOfflineStatus />
+      <WorkspaceNewTaskButton />
+      <TaskListView onOpenTask={options.onOpenTask ?? vi.fn()} now={NOW} />
+    </WorkspaceTasksSyncProvider>,
+  );
+}
+
+describe("TaskListView", () => {
+  const sessions: WorkspaceSyncSession[] = [];
+
+  afterEach(() => {
+    cleanup();
+    for (const session of sessions) session.close();
+    sessions.length = 0;
+  });
+
+  it("groups by Started, Unstarted, Backlog, folds Completed and Canceled, and sorts by priority", async () => {
+    const tasks: TaskRow[] = [
+      makeTask({
+        id: "t-backlog",
+        number: 1,
+        identifier: "PAY-1",
+        title: "Backlog work",
+        statusId: "status_backlog",
+        priority: "low",
+      }),
+      makeTask({
+        id: "t-planned-low",
+        number: 2,
+        identifier: "PAY-2",
+        title: "Planned low",
+        statusId: "status_planned",
+        priority: "low",
+      }),
+      makeTask({
+        id: "t-planned-urgent",
+        number: 3,
+        identifier: "PAY-3",
+        title: "Planned urgent",
+        statusId: "status_planned",
+        priority: "urgent",
+        dueDate: "2026-12-08", // overdue relative to 2026-12-10
+      }),
+      makeTask({
+        id: "t-started",
+        number: 4,
+        identifier: "PAY-4",
+        title: "In progress task",
+        statusId: "status_in_progress",
+        priority: "high",
+        ownerId: "acc-zio",
+        dueDate: "2026-12-15", // within 7 days
+      }),
+      makeTask({
+        id: "t-pending",
+        number: null,
+        identifier: null,
+        title: "Pending local task",
+        statusId: "status_planned",
+        priority: "high",
+        dueDate: "2026-12-30", // > 7 days away, hidden in row
+      }),
+      makeTask({
+        id: "t-done",
+        number: 5,
+        identifier: "PAY-5",
+        title: "Accepted task",
+        statusId: "status_accepted",
+      }),
+      makeTask({
+        id: "t-canceled",
+        number: 6,
+        identifier: "PAY-6",
+        title: "Canceled task",
+        statusId: "status_canceled",
+      }),
+    ];
+    const { session } = await createSeededSession({ tasks });
+    sessions.push(session);
+    const user = userEvent.setup();
+
+    renderList({ session });
+
+    // Open category headings in order: Started -> Unstarted -> Backlog.
+    const headers = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((el) => el.getAttribute("data-category"));
+    expect(headers).toEqual(["started", "unstarted", "backlog"]);
+
+    // Completed and Canceled start folded with their counts.
+    const completedBtn = screen.getByRole("button", { name: /Completed\s*1/ });
+    const canceledBtn = screen.getByRole("button", { name: /Canceled\s*1/ });
+    expect(completedBtn).toHaveAttribute("aria-expanded", "false");
+    expect(canceledBtn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Accepted task")).toBeNull();
+
+    // Expanding Completed reveals Accepted task in place.
+    await user.click(completedBtn);
+    expect(completedBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Accepted task")).toBeVisible();
+
+    // Pending number renders muted placeholder `PAY-...` with accessible label.
+    const pendingEl = screen.getByLabelText("Number pending");
+    expect(pendingEl).toHaveTextContent("PAY-\u2026");
+
+    // Due date displays only for overdue (Dec 8) and within-7-days (Dec 15), NOT Dec 30.
+    expect(screen.getByText("Dec 8")).toBeVisible();
+    expect(screen.getByText("Dec 15")).toBeVisible();
+    expect(screen.queryByText("Dec 30")).toBeNull();
+
+    // Within Unstarted, priority sorts Urgent -> High -> Low.
+    const rowTitles = screen.getAllByRole("link").map((link) => link.textContent?.trim());
+    expect(rowTitles.indexOf("Planned urgent")).toBeLessThan(
+      rowTitles.indexOf("Pending local task"),
+    );
+    expect(rowTitles.indexOf("Pending local task")).toBeLessThan(rowTitles.indexOf("Planned low"));
+  });
+
+  it("switches between My tasks and All tasks and applies Status, Priority, Owner, and Due date filters", async () => {
+    const tasks: TaskRow[] = [
+      makeTask({
+        id: "t-mine",
+        number: 10,
+        identifier: "PAY-10",
+        title: "My urgent task",
+        statusId: "status_in_progress",
+        priority: "urgent",
+        ownerId: "acc-zio",
+        dueDate: "2026-12-08",
+      }),
+      makeTask({
+        id: "t-mei",
+        number: 11,
+        identifier: "PAY-11",
+        title: "Mei planned task",
+        statusId: "status_planned",
+        priority: "low",
+        ownerId: "acc-mei",
+      }),
+    ];
+    const { session } = await createSeededSession({ tasks });
+    sessions.push(session);
+    const user = userEvent.setup();
+
+    renderList({ session });
+
+    // Switch to My tasks.
+    await user.click(screen.getByRole("radio", { name: "My tasks" }));
+    expect(screen.getByText("My urgent task")).toBeVisible();
+    expect(screen.queryByText("Mei planned task")).toBeNull();
+
+    // Switch back to All tasks and filter by Priority -> Low.
+    await user.click(screen.getByRole("radio", { name: "All tasks" }));
+    expect(screen.getByText("Mei planned task")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Priority" }));
+    await user.click(screen.getByRole("menuitem", { name: "Low" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText("My urgent task")).toBeNull();
+    expect(screen.getByText("Mei planned task")).toBeVisible();
+
+    // Clear filter and filter by Due date -> Overdue.
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await user.click(screen.getByRole("button", { name: "Due date" }));
+    await user.click(screen.getByRole("menuitem", { name: "Overdue" }));
+    expect(screen.getByText("My urgent task")).toBeVisible();
+    expect(screen.queryByText("Mei planned task")).toBeNull();
+  });
+
+  it("supports keyboard S/P/A/Shift+D edits, Undo toast, and Cmd+Z revert without spinners", async () => {
+    const tasks: TaskRow[] = [
+      makeTask({
+        id: "t-1",
+        number: 38,
+        identifier: "PAY-38",
+        title: "Update pricing copy",
+        statusId: "status_planned",
+        priority: "medium",
+        ownerId: "acc-zio",
+      }),
+    ];
+    const { session } = await createSeededSession({ tasks });
+    sessions.push(session);
+    const user = userEvent.setup();
+
+    renderList({ session });
+
+    // Press `P` on selected row -> choose Urgent.
+    fireEvent.keyDown(window, { key: "p" });
+    const urgentItem = await screen.findByRole("menuitem", { name: "Urgent" });
+    await user.click(urgentItem);
+
+    // Undo toast appears immediately.
+    expect(screen.getByRole("status")).toHaveTextContent("PAY-38 priority set to Urgent");
+    expect(screen.getByRole("button", { name: /Undo/ })).toBeVisible();
+    expect(session.getCollection(tasksCollectionDescriptor).get("t-1")).toMatchObject({
+      priority: "urgent",
+    });
+
+    // Press Cmd+Z -> reverts priority back to medium!
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    await waitFor(() => {
+      expect(session.getCollection(tasksCollectionDescriptor).get("t-1")).toMatchObject({
+        priority: "medium",
+      });
+    });
+
+    // Press `A` -> Owner menu never lists Guest.
+    fireEvent.keyDown(window, { key: "a" });
+    expect(await screen.findByRole("menuitem", { name: "Mei" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: /Sam Guest/ })).toBeNull();
+    await user.keyboard("{Escape}");
+
+    // Delete via Meta+Backspace -> disappears and Undo restores it.
+    fireEvent.keyDown(window, { key: "Backspace", metaKey: true });
+    expect(screen.getByRole("status")).toHaveTextContent("PAY-38 deleted");
+    await user.click(screen.getByRole("button", { name: /Undo/ }));
+    await waitFor(() => {
+      expect(screen.getByText("Update pricing copy")).toBeVisible();
+    });
+  });
+
+  it("renders Guest view read-only without New Task, My tasks, pickers, or disabled controls", async () => {
+    const tasks: TaskRow[] = [
+      makeTask({
+        id: "t-guest",
+        number: 41,
+        identifier: "PAY-41",
+        title: "Fix Safari pay click",
+        statusId: "status_in_review",
+        priority: "urgent",
+        ownerId: "acc-mei",
+      }),
+    ];
+    const { session } = await createSeededSession({ tasks, role: "guest" });
+    sessions.push(session);
+
+    renderList({ session, role: "guest" });
+
+    expect(screen.getByText("Fix Safari pay click")).toBeVisible();
+    expect(screen.queryByRole("radio", { name: "My tasks" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New Task" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Priority: Urgent/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Status: In review/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /More actions/ })).toBeNull();
+
+    // Shortcuts S/P/A/C do nothing for Guests.
+    fireEvent.keyDown(window, { key: "s" });
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("shows first-load progress without spinners and quiet Offline pending status in top bar", async () => {
+    const { session } = await createSeededSession({ tasks: [] });
+    sessions.push(session);
+
+    renderList({
+      session,
+      initialFirstLoad: true,
+      initialProgress: { loaded: 3412, total: 10000 },
+      initialOffline: true,
+      initialPendingCount: 3,
+    });
+
+    expect(
+      screen.getByRole("progressbar", { name: "Tasks downloaded to this device" }),
+    ).toBeVisible();
+    expect(screen.getByText("Getting Payments ready on this device")).toBeVisible();
+    expect(screen.getByText("3,412 of 10,000 Tasks")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("Offline \u00B7 3 changes pending");
+  });
+
+  it("shows non-blocking rejection toast without modal dialogs when the server rejects a mutation", async () => {
+    const tasks: TaskRow[] = [
+      makeTask({
+        id: "t-41",
+        number: 41,
+        identifier: "PAY-41",
+        title: "Fix Safari pay click",
+      }),
+    ];
+    const { session, emitRejection } = await createSeededSession({ tasks });
+    sessions.push(session);
+
+    renderList({ session });
+
+    act(() => {
+      emitRejection({
+        mutationId: "m-1",
+        type: "tasks.update",
+        payload: { id: "t-41", priority: "high" },
+        code: "CONFLICT",
+        reason: "Task was deleted",
+        data: {
+          reason: "task_deleted",
+          taskId: "t-41",
+          identifier: "PAY-41",
+          deletedBy: "acc-mei",
+          deletedByName: "Mei",
+          deletedAt: NOW,
+        },
+      });
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("PAY-41 was deleted by Mei");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});

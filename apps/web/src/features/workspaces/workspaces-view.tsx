@@ -5,6 +5,7 @@ import {
   useDeletedWorkspaces,
   useRestoreWorkspace,
   useWorkspace,
+  useWorkspaceMembers,
   useWorkspaces,
 } from "@sigo/workspaces/headless";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +14,15 @@ import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
+import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
+import {
+  WorkspaceNewTaskButton,
+  WorkspaceOfflineStatus,
+  WorkspaceTabsPill,
+  WorkspaceTasksCardContent,
+  WorkspaceTasksSyncProvider,
+} from "../tasks/index.ts";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
@@ -22,8 +31,10 @@ import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
 import {
+  closeTaskLink,
   closeWorkspacesLink,
   shownWorkspaceId,
+  taskLink,
   WORKSPACES_OPEN,
   workspaceSettingsLink,
   workspacesLink,
@@ -106,6 +117,7 @@ function SignedInWorkspacesView({
 
   const watchedId = isForeignLink ? undefined : (tracked?.id ?? current?.id);
   const detail = useWorkspace(api, watchedId ?? "", { enabled: Boolean(watchedId) });
+  const membersQuery = useWorkspaceMembers(api, watchedId ?? "", { enabled: Boolean(watchedId) });
 
   useEffect(() => {
     if (!watchedId) return;
@@ -116,6 +128,17 @@ function SignedInWorkspacesView({
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [watchedId, detail]);
+
+  const detailNotFound =
+    detail.isError && workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.notFound;
+  const trackedVanished =
+    tracked !== undefined && workspaces.isSuccess && !list.some(({ id }) => id === tracked.id);
+
+  useEffect(() => {
+    if (!isForeignLink && (detailNotFound || trackedVanished) && tracked?.id) {
+      void eraseWorkspaceTaskStorage(api.origin, tracked.id);
+    }
+  }, [isForeignLink, detailNotFound, trackedVanished, tracked?.id, api.origin]);
 
   if (isForeignLink) {
     const target: AccessRequestTarget = resource
@@ -137,11 +160,6 @@ function SignedInWorkspacesView({
     );
   }
 
-  const detailNotFound =
-    detail.isError && workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.notFound;
-  const trackedVanished =
-    tracked !== undefined && workspaces.isSuccess && !list.some(({ id }) => id === tracked.id);
-
   if (detailNotFound || trackedVanished) {
     return (
       <WorkspaceNoAccessRemoved
@@ -155,6 +173,7 @@ function SignedInWorkspacesView({
   }
 
   const activeWorkspace = detail.data && detail.data.id === current?.id ? detail.data : current;
+  const members = membersQuery.data ?? [];
   const paused = workspaces.fetchStatus === "paused";
   const status: WorkspacesStatusKind | undefined = paused
     ? "offline"
@@ -164,7 +183,7 @@ function SignedInWorkspacesView({
         ? "noWorkspaces"
         : undefined;
 
-  return (
+  const content = (
     <div data-slot="workspaces-view" className="workspaces-view">
       <header data-slot="workspace-top-bar" className="flex h-13 items-center gap-1.5 pr-2.5 pl-3">
         {workspaces.isSuccess ? (
@@ -191,12 +210,15 @@ function SignedInWorkspacesView({
             Only you
           </span>
         )}
+        {activeWorkspace && <WorkspaceTabsPill workspaceName={activeWorkspace.name} />}
         {restore.isError &&
           workspaceErrorCode(restore.error) !== WORKSPACE_ERROR_CODES.limitReached && (
             <p role="alert" className="m-0 truncate text-label text-danger">
               {workspaceFailureMessage(restore.error, "restore")}
             </p>
           )}
+        <span className="flex-1" />
+        {activeWorkspace && <WorkspaceOfflineStatus />}
         {activeWorkspace && (
           <WorkspaceSharePopover
             key={activeWorkspace.id}
@@ -205,6 +227,7 @@ function SignedInWorkspacesView({
             onManageMembers={() => void navigate(workspaceSettingsLink("members"))}
           />
         )}
+        {activeWorkspace && <WorkspaceNewTaskButton />}
       </header>
       {restore.isError &&
         workspaceErrorCode(restore.error) === WORKSPACE_ERROR_CODES.limitReached && (
@@ -218,7 +241,7 @@ function SignedInWorkspacesView({
         )}
       <section
         aria-label={activeWorkspace ? `${activeWorkspace.name} Tasks` : "Workspaces"}
-        className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
+        className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
         {workspaces.isPending && !paused && <WorkspacesLoading />}
         {status && (
@@ -229,7 +252,14 @@ function SignedInWorkspacesView({
             onNewWorkspace={() => setCreating(true)}
           />
         )}
-        {activeWorkspace && <p>No tasks in {activeWorkspace.name} yet.</p>}
+        {activeWorkspace && (
+          <WorkspaceTasksCardContent
+            key={activeWorkspace.id}
+            selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
+            onOpenTask={(taskKey) => void navigate(taskLink(activeWorkspace.id, taskKey))}
+            onCloseTask={() => void navigate(closeTaskLink())}
+          />
+        )}
       </section>
       {activeWorkspace && settings && (
         <WorkspaceSettingsDialog
@@ -237,7 +267,10 @@ function SignedInWorkspacesView({
           workspace={activeWorkspace}
           workspaces={list}
           page={settings}
-          onWorkspaceExit={() => setTracked(undefined)}
+          onWorkspaceExit={() => {
+            void eraseWorkspaceTaskStorage(api.origin, activeWorkspace.id);
+            setTracked(undefined);
+          }}
         />
       )}
       <NewWorkspaceDialog
@@ -252,5 +285,22 @@ function SignedInWorkspacesView({
         }}
       />
     </div>
+  );
+
+  return (
+    <WorkspaceTasksSyncProvider
+      workspace={activeWorkspace}
+      members={members}
+      onAccessRevoked={() => {
+        void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
+        if (activeWorkspace) {
+          void queryClient.invalidateQueries({
+            queryKey: workspacesQueryKeys.detail(api.origin, activeWorkspace.id),
+          });
+        }
+      }}
+    >
+      {content}
+    </WorkspaceTasksSyncProvider>
   );
 }

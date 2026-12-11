@@ -60,6 +60,9 @@ export async function addWorkspaceMember(
         "INSERT INTO workspace_memberships (workspace_id, account_id, role, joined_at, invited_by, via) VALUES (?, ?, ?, ?, ?, ?)",
       )
       .bind(workspaceId, account.accountId, role, joinedAt, invitedBy, via),
+    d1
+      .prepare("UPDATE workspaces SET roster_version = roster_version + 1 WHERE id = ?")
+      .bind(workspaceId),
     joinedEvent(d1, workspaceId, account.accountId, role, via, invitedBy, joinedAt),
   ]);
 }
