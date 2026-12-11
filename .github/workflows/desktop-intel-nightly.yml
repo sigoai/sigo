@@ -1,0 +1,22 @@
+name: Desktop Intel nightly
+# The Rosetta terminal check for the Intel DMG is not a release gate (ADR-0043). Run it nightly
+# as an unsigned preview of main so regressions in the Intel build still surface.
+on:
+  schedule:
+    - cron: "43 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    if: github.repository == 'sigoai/sigo'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the Intel preview on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run desktop-package.yml --repo "$GITHUB_REPOSITORY" --ref main -f target=mac-x64
