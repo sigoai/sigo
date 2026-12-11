@@ -4,7 +4,7 @@ board: DeskWorkspaceBar
 
 # DeskWorkspaceBar (Pending Implementation)
 
-The Workspace top bar on the window ground above the Workspace card: Workspace switcher, `Tasks` / `Documents` / `Designs` tabs, member avatar stack, `Invite`, and one primary button that follows the selected tab. Shared by the Task list, Task detail, and Documents boards. Board [DeskWorkspaceBar](../../design/DeskWorkspaceBar.dc.html), design decision [0076](../../design/decisions/0076-space-top-bar-tasks-pages-designs.md).
+The Workspace top bar on the window ground above the Workspace card: Workspace switcher, `Tasks` / `Documents` / `Designs` tabs, member avatar stack, `Invite`, and one primary button that follows the selected tab. Shared by the Task list, Task detail, and Documents boards. Board [DeskWorkspaceBar](../../design/DeskWorkspaceBar.dc.html), design decision [0076](../../design/decisions/0076-workspace-top-bar-tasks-documents-designs.md).
 
 ## Structure
 

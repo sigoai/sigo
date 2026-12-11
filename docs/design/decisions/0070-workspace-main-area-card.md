@@ -9,7 +9,7 @@ date: 2026-12-06
 
 > 2026-12-06, decided by the owner: the Workspace main area should read as a card, like the terminal pane cards in the workbench and like Linear's content panel.
 
-> **Revised 2026-12-06 by [0076](./0076-space-top-bar-tasks-pages-designs.md).** The card now starts below the Workspace top bar instead of 8px from the window top.
+> **Revised 2026-12-06 by [0076](./0076-workspace-top-bar-tasks-documents-designs.md).** The card now starts below the Workspace top bar instead of 8px from the window top.
 
 ## Background
 

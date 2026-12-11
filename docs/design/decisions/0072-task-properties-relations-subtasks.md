@@ -68,4 +68,4 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 
 ## Corresponding check rules
 
-Pending check: none yet; relies on design review. Boards: `DeskTaskDetail` (states `blocked`, `parent`, `menu`), `DeskTaskList`, `DeskNewTask`. `Workspace settings` > `Labels`: `DeskWorkspaceLabels` ([0074](./0074-board-settings-dialog.md)).
+Pending check: none yet; relies on design review. Boards: `DeskTaskDetail` (states `blocked`, `parent`, `menu`), `DeskTaskList`, `DeskNewTask`. `Workspace settings` > `Labels`: `DeskWorkspaceLabels` ([0074](./0074-workspace-settings-dialog.md)).

@@ -11,7 +11,7 @@ date: 2026-12-06
 
 ## Background
 
-The Desktop first-launch page (`DeskCoreMissing`) did two jobs in one blocking card: confirm the local core, then offer GitHub and Google sign-in with a `Not now` escape. Local use already works without an account ([0007](./0007-desktop-local-without-login.md)), so the page asked a question most first launches did not need answered, and it was a second sign-in surface next to Settings. [0069](./0069-boards-entry-in-sidebar-footer.md) had already put the account card at the top of Settings but only drew the signed-in state.
+The Desktop first-launch page (`DeskCoreMissing`) did two jobs in one blocking card: confirm the local core, then offer GitHub and Google sign-in with a `Not now` escape. Local use already works without an account ([0007](./0007-desktop-local-without-login.md)), so the page asked a question most first launches did not need answered, and it was a second sign-in surface next to Settings. [0069](./0069-workspaces-entry-in-sidebar-footer.md) had already put the account card at the top of Settings but only drew the signed-in state.
 
 ## Decision
 

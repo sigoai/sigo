@@ -11,7 +11,7 @@ date: 2026-12-09
 
 ## Background
 
-The Workspace switcher has offered `New Workspace…` since [0069](./0069-boards-entry-in-sidebar-footer.md), and [0074](./0074-board-settings-dialog.md) promised `Recently deleted` with `Restore`, but neither had a screen. ADR-0045 makes the Workspace key unique per Owner across live, deleted, and former keys, so creation needs a visible conflict state.
+The Workspace switcher has offered `New Workspace…` since [0069](./0069-workspaces-entry-in-sidebar-footer.md), and [0074](./0074-workspace-settings-dialog.md) promised `Recently deleted` with `Restore`, but neither had a screen. ADR-0045 makes the Workspace key unique per Owner across live, deleted, and former keys, so creation needs a visible conflict state.
 
 ## Decision
 
@@ -31,7 +31,7 @@ The Workspace switcher has offered `New Workspace…` since [0069](./0069-boards
 
 ## Superseded old decisions
 
-The last-Owner and Owner-leave guidance in [0074](./0074-board-settings-dialog.md) (revised in place).
+The last-Owner and Owner-leave guidance in [0074](./0074-workspace-settings-dialog.md) (revised in place).
 
 ## Corresponding check rules
 

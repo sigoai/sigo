@@ -40,7 +40,7 @@ Sigo should instead feel like a personal assistant product, such as Grok bots: e
 
 ### Tasks belong to a Workspace
 
-- A Task belongs to exactly one Workspace and is numbered within it: `PAY-41`. It keeps the rest of [Design Decision 0065](../design/decisions/0065-task-first-class.md): title, description, optional human **Task owner** (a Workspace member), optional delegated Bot, comments, and the workflow status set `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`. (Revised by [Design Decision 0071](../design/decisions/0071-board-statuses-linear-categories.md): this is now the default status set inside fixed categories, plus `Backlog` and `Duplicate`.) Execution state remains separate from Task status. `Needs you` is still derived per person, never stored on the Task.
+- A Task belongs to exactly one Workspace and is numbered within it: `PAY-41`. It keeps the rest of [Design Decision 0065](../design/decisions/0065-task-first-class.md): title, description, optional human **Task owner** (a Workspace member), optional delegated Bot, comments, and the workflow status set `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`. (Revised by [Design Decision 0071](../design/decisions/0071-workspace-statuses-linear-categories.md): this is now the default status set inside fixed categories, plus `Backlog` and `Duplicate`.) Execution state remains separate from Task status. `Needs you` is still derived per person, never stored on the Task.
 - Moving a Task to another Workspace gives it a new number in the target Workspace and keeps its history and a redirect from the old number. Only someone who is a member of both Workspaces can move it.
 - Delivery revisions, published evidence, and review requests keep [Design Decision 0067](../design/decisions/0067-delivery-and-review.md). The Task detail layout keeps [Design Decision 0066](../design/decisions/0066-task-detail.md), minus the Project property.
 
@@ -59,7 +59,7 @@ Sigo should instead feel like a personal assistant product, such as Grok bots: e
 
 ### Inbox and Reviews are personal and span Workspaces
 
-> **Revised 2026-12-06 by [Design Decision 0069](../design/decisions/0069-boards-entry-in-sidebar-footer.md).** There is no separate `Reviews` page: review requests live in `Inbox`. Workspaces open from a footer entry (a Labs feature, on by default), not from a sidebar section, and the Task list title switches Workspaces.
+> **Revised 2026-12-06 by [Design Decision 0069](../design/decisions/0069-workspaces-entry-in-sidebar-footer.md).** There is no separate `Reviews` page: review requests live in `Inbox`. Workspaces open from a footer entry (a Labs feature, on by default), not from a sidebar section, and the Task list title switches Workspaces.
 
 - `Inbox` stays one personal list. Task rows from every Workspace the person belongs to appear there under the per-person rules of 0065 and 0067, plus delegation requests for the person's Bots. Each Task row shows its Workspace key.
 - `Reviews` is a personal page across all Workspaces (`Waiting on me`, `Requested by me`, `Closed`) with a Workspace filter.

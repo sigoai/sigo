@@ -46,4 +46,4 @@ date: 2026-12-06
 
 ## Corresponding check rules
 
-Pending check: none yet; relies on design review. Boards: `DeskTaskList`, `DeskTaskDetail`, `DeskNewTask`. `Workspace settings` > `Statuses`: `DeskWorkspaceStatuses` ([0074](./0074-board-settings-dialog.md)).
+Pending check: none yet; relies on design review. Boards: `DeskTaskList`, `DeskTaskDetail`, `DeskNewTask`. `Workspace settings` > `Statuses`: `DeskWorkspaceStatuses` ([0074](./0074-workspace-settings-dialog.md)).

@@ -7,7 +7,7 @@ date: 2026-12-10
 
 # 0105 Workspace membership: top-bar share popover, Members page, invitation preview, Access requests, and Inbox items
 
-> 2026-12-10: the screens for [ADR-0052](../../adr/0052-space-membership-invitations-and-join-quota.md). This decision supersedes the Members page bullets of [0074](./0074-board-settings-dialog.md). Boards: `DeskWorkspaceShare`, `DeskWorkspaceMembers` (redrawn), `WebWorkspaceJoin`, `DeskWorkspaceNoAccess`, `DeskInboxWorkspaceItems`, `IOSWorkspaceJoin`, plus copy updates in `DeskWorkspaceGeneral`, `DeskWorkspaceTransfer`, `LimitNotice`, `DeskDowngrade`, and `DeskPlans`.
+> 2026-12-10: the screens for [ADR-0052](../../adr/0052-space-membership-invitations-and-join-quota.md). This decision supersedes the Members page bullets of [0074](./0074-workspace-settings-dialog.md). Boards: `DeskWorkspaceShare`, `DeskWorkspaceMembers` (redrawn), `WebWorkspaceJoin`, `DeskWorkspaceNoAccess`, `DeskInboxWorkspaceItems`, `IOSWorkspaceJoin`, plus copy updates in `DeskWorkspaceGeneral`, `DeskWorkspaceTransfer`, `LimitNotice`, `DeskDowngrade`, and `DeskPlans`.
 
 ## Background
 
@@ -19,7 +19,7 @@ The model is Figma and Linear: sharing happens where you are, and Settings is fo
 
 ### Share popover (`DeskWorkspaceShare`)
 
-- **Entry.** The Workspace top bar's right side has an avatar stack of up to 4 avatars plus `+N`, then an `Invite` button ([0076](./0076-space-top-bar-tasks-pages-designs.md)).
+- **Entry.** The Workspace top bar's right side has an avatar stack of up to 4 avatars plus `+N`, then an `Invite` button ([0076](./0076-workspace-top-bar-tasks-documents-designs.md)).
   - The Owner sees `Invite` always. A Member sees it when `Members can invite` is on. A Guest never sees it.
   - Clicking the avatar stack opens the same popover.
 - **Popover.** It is 440px wide, anchored under the button, with the title `Invite to <Workspace>`.

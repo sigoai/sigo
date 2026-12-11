@@ -56,4 +56,4 @@ Sidebar sectioning relies on design review. Inbox navigation is checked by [work
 ## Revision
 
 - 2026-12-06: SIGO-391 Workspace collaboration adds the Workspace switcher and `Tasks` / `Reviews` rows at the top of the sidebar ([0064](./0064-workspace-boundary-and-sidebar.md)) and Task rows in Inbox ([0067](./0067-delivery-and-review.md)). Spaces above Inbox is unchanged.
-- 2026-12-06: [0069](./0069-boards-entry-in-sidebar-footer.md) replaces the Workspace rows of 0064. The sidebar body is Bots, Spaces, and Inbox again; Workspaces open from a footer icon and there is no `Reviews` row.
+- 2026-12-06: [0069](./0069-workspaces-entry-in-sidebar-footer.md) replaces the Workspace rows of 0064. The sidebar body is Bots, Spaces, and Inbox again; Workspaces open from a footer icon and there is no `Reviews` row.

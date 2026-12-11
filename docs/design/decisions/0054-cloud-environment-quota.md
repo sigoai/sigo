@@ -58,4 +58,4 @@ Pending check: none yet; relies on design review. Boards: [`DeskSettingsNav`](..
 ## Revision
 
 - 2026-12-06: SIGO-391 Workspace collaboration. Cloud time is attributed to the Workspace, not the account; the account row badge shows the current Workspace's plan ([0068](./0068-workspace-bots.md)).
-- 2026-12-06: [0069](./0069-boards-entry-in-sidebar-footer.md) removes the bottom-left account row. The avatar, name, and plan badge move to an account card at the top of the Settings nav; `Plan and usage` stays in Settings.
+- 2026-12-06: [0069](./0069-workspaces-entry-in-sidebar-footer.md) removes the bottom-left account row. The avatar, name, and plan badge move to an account card at the top of the Settings nav; `Plan and usage` stays in Settings.

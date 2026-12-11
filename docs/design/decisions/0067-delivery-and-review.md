@@ -9,7 +9,7 @@ date: 2026-12-06
 
 > **Amended 2026-12-06 by [ADR-0033](../../adr/0033-personal-accounts-and-boards.md).** `Reviews` is a personal page across all Workspaces with a Workspace filter. PR state and checks come from published evidence captured through the bot owner's connection.
 
-> **Revised 2026-12-06 by [0069](./0069-boards-entry-in-sidebar-footer.md).** The `Reviews` page and sidebar row are removed. Review requests live only in `Inbox` under `Needs you` and in the Task timeline.
+> **Revised 2026-12-06 by [0069](./0069-workspaces-entry-in-sidebar-footer.md).** The `Reviews` page and sidebar row are removed. Review requests live only in `Inbox` under `Needs you` and in the Task timeline.
 
 > 2026-12-06, decided by the owner for SIGO-391: review requests go into the existing Inbox; the `Reviews` sidebar row opens a full list. Acceptance is a Sigo decision on one revision and does not merge.
 

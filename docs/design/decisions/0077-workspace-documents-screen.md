@@ -7,7 +7,7 @@ date: 2026-12-06
 
 # 0077 Workspace Documents screen: Document tree, block editor, margin comments, revisions, and Bot Suggestions
 
-> 2026-12-06, owner-approved defaults for the `Documents` tab of a Workspace. Builds on [ADR-0034](../../adr/0034-board-docs-and-designs.md) and fills in the `Documents` card that [0076](./0076-space-top-bar-tasks-pages-designs.md) left as a placeholder. Drawn in the `DeskWorkspaceDocuments` board.
+> 2026-12-06, owner-approved defaults for the `Documents` tab of a Workspace. Builds on [ADR-0034](../../adr/0034-board-docs-and-designs.md) and fills in the `Documents` card that [0076](./0076-workspace-top-bar-tasks-documents-designs.md) left as a placeholder. Drawn in the `DeskWorkspaceDocuments` board.
 
 ## Background
 
@@ -17,8 +17,8 @@ date: 2026-12-06
 
 ### Layout
 
-- The `Documents` tab fills the Workspace card of [0070](./0070-board-main-area-card.md) with two columns: a **Document tree** on the left and the **editor** on the right, separated by a hairline.
-- **Document tree**: about 240px, always visible (it does not collapse). Rows are nested Documents with an expand arrow when a Document has children, a document glyph, the title, and a `+` that appears on row hover, and stays on the open row, and adds a child Document. The open Document uses the flat selected fill of [0059](./0059-flat-selection-no-shadow.md). `New Document` sits at the bottom of the tree. The top-bar primary button `New Document` ([0076](./0076-space-top-bar-tasks-pages-designs.md)) creates a top-level Document.
+- The `Documents` tab fills the Workspace card of [0070](./0070-workspace-main-area-card.md) with two columns: a **Document tree** on the left and the **editor** on the right, separated by a hairline.
+- **Document tree**: about 240px, always visible (it does not collapse). Rows are nested Documents with an expand arrow when a Document has children, a document glyph, the title, and a `+` that appears on row hover, and stays on the open row, and adds a child Document. The open Document uses the flat selected fill of [0059](./0059-flat-selection-no-shadow.md). `New Document` sits at the bottom of the tree. The top-bar primary button `New Document` ([0076](./0076-workspace-top-bar-tasks-documents-designs.md)) creates a top-level Document.
 - **Editor**: a centered column with a readable measure, a large title, then blocks. The card header holds the Document controls; the Task-only controls of 0076 do not appear on this tab.
 - **Empty Workspace** (no Documents yet): the tree shows only `New Document`, and the editor area shows one sentence about what Documents are, who can see them (every Workspace member and the Bots added to the Workspace), and a `New Document` button.
 

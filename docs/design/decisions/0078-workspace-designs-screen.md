@@ -7,7 +7,7 @@ date: 2026-12-06
 
 # 0078 Workspace Designs screen: Design list, Frame canvas, Frame comments, revisions, and Bot Suggestions
 
-> 2026-12-06, owner-approved structure with defaults for the rest. Builds on [ADR-0034](../../adr/0034-board-docs-and-designs.md) and fills in the `Designs` card that [0076](./0076-space-top-bar-tasks-pages-designs.md) left as a placeholder. Mirrors [0077](./0077-space-pages-screen.md) for revisions, comments, and Suggestions. Drawn in the `DeskWorkspaceDesigns` board.
+> 2026-12-06, owner-approved structure with defaults for the rest. Builds on [ADR-0034](../../adr/0034-board-docs-and-designs.md) and fills in the `Designs` card that [0076](./0076-workspace-top-bar-tasks-documents-designs.md) left as a placeholder. Mirrors [0077](./0077-workspace-documents-screen.md) for revisions, comments, and Suggestions. Drawn in the `DeskWorkspaceDesigns` board.
 
 ## Background
 
@@ -23,7 +23,7 @@ ADR-0034 fixed the data model: a Design is a flat list item made of **Frames**, 
 
 ### Design list
 
-- The `Designs` tab opens a **grid of Design cards** inside the Workspace card of [0070](./0070-board-main-area-card.md). The card header has the title `Designs`, the count, and a sort control (`Last edited`, `Name`). The top-bar primary button `New Design` ([0076](./0076-space-top-bar-tasks-pages-designs.md)) creates a Design and opens its canvas.
+- The `Designs` tab opens a **grid of Design cards** inside the Workspace card of [0070](./0070-workspace-main-area-card.md). The card header has the title `Designs`, the count, and a sort control (`Last edited`, `Name`). The top-bar primary button `New Design` ([0076](./0076-workspace-top-bar-tasks-documents-designs.md)) creates a Design and opens its canvas.
 - A card has a thumbnail of the first Frames, the title, `N Frames`, and `Edited by M 5m ago`. A pending Bot Suggestion shows a small `Suggestion` pill on the card.
 - **Empty Workspace**: one sentence on what Designs are and who can see them (every Workspace member and the Bots added to the Workspace), a `New Design` button, and a second line that a Bot can generate the first one.
 
@@ -37,13 +37,13 @@ ADR-0034 fixed the data model: a Design is a flat list item made of **Frames**, 
 
 ### Design info and read receipts
 
-- `Edited by` opens a small info popover with the creator, the last editor, the revision count, and the **Read receipts**: which Bots read which revision, for example `Iris read #14` and `Ada read #11, 3 revisions ago`. It is secondary and carries no badge, as in [0077](./0077-space-pages-screen.md).
+- `Edited by` opens a small info popover with the creator, the last editor, the revision count, and the **Read receipts**: which Bots read which revision, for example `Iris read #14` and `Ada read #11, 3 revisions ago`. It is secondary and carries no badge, as in [0077](./0077-workspace-documents-screen.md).
 
 ### Comments
 
 - Comments anchor to a **Frame** (never to a point or an element), per ADR-0034. A Frame with open threads shows a numbered pin at its top-right corner.
 - The comments entry in the header toggles a **right panel** of threads, grouped by Frame, each with replies and a reply field. Selecting a thread selects its Frame and scrolls it into view. Threads are resolvable.
-- A thread whose Frame changed after it was written shows `Edited since` with the revision it was written at, like [0077](./0077-space-pages-screen.md).
+- A thread whose Frame changed after it was written shows `Edited since` with the revision it was written at, like [0077](./0077-workspace-documents-screen.md).
 
 ### Design revisions, history, and conflicts
 

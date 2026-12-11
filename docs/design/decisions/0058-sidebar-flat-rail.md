@@ -7,7 +7,7 @@ date: 2026-12
 
 # 0058 Desktop sidebar is a flat full-height rail
 
-> **Revised 2026-12-06 by [0069](./0069-boards-entry-in-sidebar-footer.md).** The sidebar body holds only personal sections (Bots, Spaces, Inbox); Workspaces open from a footer icon.
+> **Revised 2026-12-06 by [0069](./0069-workspaces-entry-in-sidebar-footer.md).** The sidebar body holds only personal sections (Bots, Spaces, Inbox); Workspaces open from a footer icon.
 
 > 2026-12-04, decided by the owner: the sidebar is not a floating card. It sits flush with the window edges, like Linear, and does not use native vibrancy.
 
