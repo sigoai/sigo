@@ -263,7 +263,7 @@ The Workspace member with the `Owner` or `Member` role who answers for a Task; G
 _Avoid_: Assignee
 
 **Description revision**:
-One saved version of a Task's description, attributed to its author, listed in `Show description history`. Consecutive edits by the same person within a few minutes form one revision.
+One settled version of a Task's description, listed in `Show description history`. A revision closes when nobody has edited the description for five minutes or everyone has left it, and it is attributed to every person and Bot who edited it since the previous revision.
 _Avoid_: Description version, edit (as a noun)
 
 **Deleted Task**:
