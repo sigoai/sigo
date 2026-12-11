@@ -198,7 +198,7 @@ export function DesktopUpdateRestartNotice() {
     <div
       role="status"
       data-slot="desktop-update-restarting"
-      className="grid min-h-dvh place-items-center bg-surface-canvas text-body-lg text-fg"
+      className="grid min-h-dvh place-items-center bg-surface-ground text-body-lg text-fg"
     >
       Restarting to update Sigo…
     </div>,
