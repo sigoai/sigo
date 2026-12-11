@@ -31,13 +31,30 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
       await withPeer(path, async (peer) => {
         await expect(peer.status(undefined)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
         await expect(peer.hello(compatible)).resolves.toEqual({
-          daemon: { protocolVersion: [1], appVersion: "2.0.0", features: [] },
+          daemon: {
+            protocolVersion: [1],
+            appVersion: "2.0.0",
+            features: ["host-daemon-diagnostics"],
+          },
           result: { kind: "compatible", protocolVersion: 1, features: [] },
         });
         await expect(peer.hello(compatible)).rejects.toMatchObject({ code: "CONFLICT" });
+        await expect(peer.diagnostics(undefined)).rejects.toMatchObject({
+          code: "PRECONDITION_FAILED",
+        });
         await expect(peer.status(undefined)).resolves.toMatchObject({
           host: "desktop",
           pid: process.pid,
+        });
+      });
+      await withPeer(path, async (peer) => {
+        await expect(peer.diagnostics(undefined)).rejects.toMatchObject({
+          code: "PRECONDITION_FAILED",
+        });
+        await peer.hello({ ...compatible, features: ["host-daemon-diagnostics"] });
+        await expect(peer.diagnostics(undefined)).resolves.toEqual({
+          core: { state: "unreachable", source: "explicit" },
+          relay: "unconfigured",
         });
       });
       await withPeer(path, async (peer) => {
