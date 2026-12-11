@@ -3796,7 +3796,8 @@
       "state": {
         "platform": "desk",
         "kind": "question|guardrail|delivery|failed|setting",
-        "state": "open"
+        "state": "open",
+        "cause": "task"
       },
       "platform": "desktop",
       "target": {
@@ -3875,7 +3876,8 @@
       "state": {
         "platform": "ios",
         "kind": "question|guardrail|delivery|failed|setting",
-        "state": "open"
+        "state": "open",
+        "cause": "task"
       },
       "platform": "ios",
       "target": {
@@ -3944,6 +3946,30 @@
         "state": "open",
         "preview": "ready",
         "viewer": "reviewer|teammate"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "failed",
+        "state": "open",
+        "cause": "model|interrupted"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "failed",
+        "state": "open",
+        "cause": "model|interrupted"
       },
       "platform": "ios",
       "target": {},
@@ -4032,7 +4058,9 @@
       "state": {
         "platform": "desktop",
         "panel": "closed|tasks|library",
-        "env": "online"
+        "env": "online",
+        "model": "ready",
+        "turn": "normal"
       },
       "platform": "desktop",
       "target": {
@@ -4089,6 +4117,54 @@
           "ticket": "SIGO-373"
         }
       ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "env": "online",
+        "model": "noModel|notFound|signIn|limitReached|keyRejected"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "settings",
+        "env": "online",
+        "model": "ready|noModel|notFound|signIn|limitReached|keyRejected"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "env": "online",
+        "turn": "modelError|interrupted"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "settings",
+        "env": "online",
+        "model": "signIn"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskBotNew",
@@ -4154,6 +4230,30 @@
       ]
     },
     {
+      "board": "DeskBotNew",
+      "state": {
+        "platform": "desktop",
+        "step": "dialog",
+        "env": "local",
+        "model": "autoPicked|noModel"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotNew",
+      "state": {
+        "platform": "desktop",
+        "step": "firstMessage",
+        "env": "local",
+        "model": "noModel"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskSettingsNav",
       "state": {
         "page": "plan",
@@ -4212,7 +4312,9 @@
       "state": {
         "page": "chat",
         "sheet": "none|half|full",
-        "voice": "idle"
+        "voice": "idle",
+        "model": "ready",
+        "turn": "normal"
       },
       "platform": "ios",
       "target": {
@@ -4253,6 +4355,42 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "page": "chat",
+        "sheet": "none",
+        "voice": "idle",
+        "model": "noModel|notFound|signIn|limitReached|keyRejected"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "page": "chat",
+        "sheet": "settings",
+        "voice": "idle",
+        "model": "ready|noModel|signIn|keyRejected"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "page": "chat",
+        "sheet": "none",
+        "voice": "idle",
+        "turn": "modelError|interrupted"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskTaskDetail",

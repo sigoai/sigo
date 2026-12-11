@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:25528f92492aec63`
+- Source hash: `sha256:f6a345530fd94c4d`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 640 × 1000
@@ -21,6 +21,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `state` | enum | open / resolved / resolvedElsewhere / stale | "open" |
 | `preview` | enum | ready / unavailable / asleep | "ready" |
 | `viewer` | enum | owner / reviewer / teammate | "owner" |
+| `cause` | enum | task / model / interrupted | "task" |
 | `item` | data | — | — |
 | `taskId` | data | — | — |
 
@@ -28,29 +29,31 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, kind=question / guardrail / delivery / failed / setting, state=open | desktop | partial | 0 |
+| platform=desk, kind=question / guardrail / delivery / failed / setting, state=open, cause=task | desktop | partial | 0 |
 | platform=desk, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale, viewer=owner | desktop | partial | 0 |
 | platform=desk, kind=delivery, state=open, preview=ready / unavailable / asleep, viewer=owner | desktop | partial | 0 |
 | platform=desk, kind=delivery, state=open, preview=ready, viewer=reviewer / teammate | desktop | not-started | 0 |
-| platform=ios, kind=question / guardrail / delivery / failed / setting, state=open | ios | partial | 0 |
+| platform=ios, kind=question / guardrail / delivery / failed / setting, state=open, cause=task | ios | partial | 0 |
 | platform=ios, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale, viewer=owner | ios | partial | 0 |
 | platform=ios, kind=delivery, state=open, preview=ready / unavailable / asleep, viewer=owner | ios | partial | 0 |
 | platform=ios, kind=delivery, state=open, preview=ready, viewer=reviewer / teammate | ios | not-started | 0 |
+| platform=desk, kind=failed, state=open, cause=model / interrupted | desktop | not-started | 0 |
+| platform=ios, kind=failed, state=open, cause=model / interrupted | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/export/BotDecisionCard/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desk, kind=question, state=open | dark | `BotDecisionCard/platform-desk__kind-question__state-open.dark.png` |
-| platform=desk, kind=question, state=open | light | `BotDecisionCard/platform-desk__kind-question__state-open.light.png` |
-| platform=desk, kind=guardrail, state=open | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-open.dark.png` |
-| platform=desk, kind=guardrail, state=open | light | `BotDecisionCard/platform-desk__kind-guardrail__state-open.light.png` |
-| platform=desk, kind=delivery, state=open | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open.dark.png` |
-| platform=desk, kind=delivery, state=open | light | `BotDecisionCard/platform-desk__kind-delivery__state-open.light.png` |
-| platform=desk, kind=failed, state=open | dark | `BotDecisionCard/platform-desk__kind-failed__state-open.dark.png` |
-| platform=desk, kind=failed, state=open | light | `BotDecisionCard/platform-desk__kind-failed__state-open.light.png` |
-| platform=desk, kind=setting, state=open | dark | `BotDecisionCard/platform-desk__kind-setting__state-open.dark.png` |
-| platform=desk, kind=setting, state=open | light | `BotDecisionCard/platform-desk__kind-setting__state-open.light.png` |
+| platform=desk, kind=question, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-question__state-open__cause-task.dark.png` |
+| platform=desk, kind=question, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-question__state-open__cause-task.light.png` |
+| platform=desk, kind=guardrail, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-open__cause-task.dark.png` |
+| platform=desk, kind=guardrail, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-guardrail__state-open__cause-task.light.png` |
+| platform=desk, kind=delivery, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open__cause-task.dark.png` |
+| platform=desk, kind=delivery, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__cause-task.light.png` |
+| platform=desk, kind=failed, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-task.dark.png` |
+| platform=desk, kind=failed, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-task.light.png` |
+| platform=desk, kind=setting, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-setting__state-open__cause-task.dark.png` |
+| platform=desk, kind=setting, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-setting__state-open__cause-task.light.png` |
 | platform=desk, kind=guardrail, state=resolved, viewer=owner | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-resolved__viewer-owner.dark.png` |
 | platform=desk, kind=guardrail, state=resolved, viewer=owner | light | `BotDecisionCard/platform-desk__kind-guardrail__state-resolved__viewer-owner.light.png` |
 | platform=desk, kind=guardrail, state=resolvedElsewhere, viewer=owner | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-resolvedElsewhere__viewer-owner.dark.png` |
@@ -73,16 +76,16 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=desk, kind=delivery, state=open, preview=ready, viewer=reviewer | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__preview-ready__viewer-reviewer.light.png` |
 | platform=desk, kind=delivery, state=open, preview=ready, viewer=teammate | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open__preview-ready__viewer-teammate.dark.png` |
 | platform=desk, kind=delivery, state=open, preview=ready, viewer=teammate | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__preview-ready__viewer-teammate.light.png` |
-| platform=ios, kind=question, state=open | dark | `BotDecisionCard/platform-ios__kind-question__state-open.dark.png` |
-| platform=ios, kind=question, state=open | light | `BotDecisionCard/platform-ios__kind-question__state-open.light.png` |
-| platform=ios, kind=guardrail, state=open | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-open.dark.png` |
-| platform=ios, kind=guardrail, state=open | light | `BotDecisionCard/platform-ios__kind-guardrail__state-open.light.png` |
-| platform=ios, kind=delivery, state=open | dark | `BotDecisionCard/platform-ios__kind-delivery__state-open.dark.png` |
-| platform=ios, kind=delivery, state=open | light | `BotDecisionCard/platform-ios__kind-delivery__state-open.light.png` |
-| platform=ios, kind=failed, state=open | dark | `BotDecisionCard/platform-ios__kind-failed__state-open.dark.png` |
-| platform=ios, kind=failed, state=open | light | `BotDecisionCard/platform-ios__kind-failed__state-open.light.png` |
-| platform=ios, kind=setting, state=open | dark | `BotDecisionCard/platform-ios__kind-setting__state-open.dark.png` |
-| platform=ios, kind=setting, state=open | light | `BotDecisionCard/platform-ios__kind-setting__state-open.light.png` |
+| platform=ios, kind=question, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-question__state-open__cause-task.dark.png` |
+| platform=ios, kind=question, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-question__state-open__cause-task.light.png` |
+| platform=ios, kind=guardrail, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-open__cause-task.dark.png` |
+| platform=ios, kind=guardrail, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-guardrail__state-open__cause-task.light.png` |
+| platform=ios, kind=delivery, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-delivery__state-open__cause-task.dark.png` |
+| platform=ios, kind=delivery, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-delivery__state-open__cause-task.light.png` |
+| platform=ios, kind=failed, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-task.dark.png` |
+| platform=ios, kind=failed, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-task.light.png` |
+| platform=ios, kind=setting, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-setting__state-open__cause-task.dark.png` |
+| platform=ios, kind=setting, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-setting__state-open__cause-task.light.png` |
 | platform=ios, kind=guardrail, state=resolved, viewer=owner | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-resolved__viewer-owner.dark.png` |
 | platform=ios, kind=guardrail, state=resolved, viewer=owner | light | `BotDecisionCard/platform-ios__kind-guardrail__state-resolved__viewer-owner.light.png` |
 | platform=ios, kind=guardrail, state=resolvedElsewhere, viewer=owner | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-resolvedElsewhere__viewer-owner.dark.png` |
@@ -105,6 +108,14 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=ios, kind=delivery, state=open, preview=ready, viewer=reviewer | light | `BotDecisionCard/platform-ios__kind-delivery__state-open__preview-ready__viewer-reviewer.light.png` |
 | platform=ios, kind=delivery, state=open, preview=ready, viewer=teammate | dark | `BotDecisionCard/platform-ios__kind-delivery__state-open__preview-ready__viewer-teammate.dark.png` |
 | platform=ios, kind=delivery, state=open, preview=ready, viewer=teammate | light | `BotDecisionCard/platform-ios__kind-delivery__state-open__preview-ready__viewer-teammate.light.png` |
+| platform=desk, kind=failed, state=open, cause=model | dark | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-model.dark.png` |
+| platform=desk, kind=failed, state=open, cause=model | light | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-model.light.png` |
+| platform=desk, kind=failed, state=open, cause=interrupted | dark | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-interrupted.dark.png` |
+| platform=desk, kind=failed, state=open, cause=interrupted | light | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-interrupted.light.png` |
+| platform=ios, kind=failed, state=open, cause=model | dark | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-model.dark.png` |
+| platform=ios, kind=failed, state=open, cause=model | light | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-model.light.png` |
+| platform=ios, kind=failed, state=open, cause=interrupted | dark | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-interrupted.dark.png` |
+| platform=ios, kind=failed, state=open, cause=interrupted | light | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-interrupted.light.png` |
 
 ## Shared components
 
@@ -112,7 +123,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-faint`, `--fill-key`, `--fill-regular`, `--fill-segment`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--status-attention`, `--status-attention-dim`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`, `--surface-terminal`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-faint`, `--fill-key`, `--fill-regular`, `--fill-segment`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--status-attention`, `--status-attention-dim`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`, `--surface-terminal`
 
 ## Structure
 
@@ -219,7 +230,17 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “+{{f.add}}”
             - “−{{f.del}}”
         - a → MainChanges “3 more files”
-    - if `{{isFailed}}`
+    - if `{{isModelFailure}}`
+      - p “Codex exited with code 1 before its first reply. Nothing was changed.”
+      - section aria-label=“Last output”
+        - h4 “Last output from codex”
+        - pre “{{causeOutput}}”
+      - p “Retry sends your last message again. If it keeps failing, switch Iris to another model.”
+    - if `{{isInterrupted}}`
+      - p “Sigo restarted on MacBook Pro while Iris was answering, so this message was not finished.”
+      - “Linear ENG-215: checkout total rounds wrong for JPY; take a look”
+      - p “Iris does not rerun it on its own, because it may have already run tools. Retry sends it again.”
+    - if `{{isTaskFailed}}`
       - p
         - “Build fails in SSR with”
         - code “ERR_REQUIRE_ESM”
@@ -295,6 +316,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “+{{f.add}}”
 - “−{{f.del}}”
 - “3 more files”
+- “Codex exited with code 1 before its first reply. Nothing was changed.”
+- “Last output”
+- “Last output from codex”
+- “Retry sends your last message again. If it keeps failing, switch Iris to another model.”
+- “Sigo restarted on MacBook Pro while Iris was answering, so this message was not finished.”
+- “Linear ENG-215: checkout total rounds wrong for JPY; take a look”
+- “Iris does not rerun it on its own, because it may have already run tools. Retry sends it again.”
 - “Build fails in SSR with”
 - “ERR_REQUIRE_ESM”
 - “, from vite-plugin-pwa 0.19.”
@@ -318,6 +346,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Approve”
 - “Request changes…”
 - “Accept”
+- “Open model settings”
+- “Retry”
+- “Dismiss”
 - “Cancel task”
 - “Try another approach…”
 - “Later”
@@ -333,6 +364,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “waiting 1 min”
 - “To review”
 - “Revision r2 · 18m elapsed”
+- “Error”
+- “Codex stopped before answering”
+- “Turn ended”
+- “Your message was interrupted”
+- “Not answered”
 - “Failed”
 - “ZIO-44”
 - “Upgrade vite to 7.2”
@@ -343,18 +379,21 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You replied: fix Safari only, Chrome in a separate task”
 - “You approved migration 0312”
 - “You accepted revision r2 · merge PR #10812 on GitHub”
+- “You retried the message”
 - “You cancelled the task”
 - “Connected GitHub Issues”
 - “Bound zio-314/sigo”
 - “Replied on iPhone: fix Safari only”
 - “Approved migration 0312 on iPhone”
 - “Accepted revision r2 on iPhone”
+- “Retried on iPhone”
 - “Cancelled the task in Inbox”
 - “Connected GitHub Issues on iPhone”
 - “Bound zio-314/sigo on iPhone”
 - “Stale request · task PAY-41 was cancelled by you”
 - “Stale request · migration 0312 was run manually by someone else”
 - “Superseded by r3 · review the new revision”
+- “Stale request · a newer message already went through”
 - “Stale request · Iris changed dependency versions; task resumed”
 - “Stale request · already changed in Bot settings”
 - “G”

@@ -187,7 +187,23 @@ body{margin:0}
       </section>
     </sc-if>
 
-    <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}">
+    <!-- Bot model failures (ADR-0057, decision 0119): the turn already ended; the card states the cause in plain words, shows the agent's last output or the unanswered message, and offers Retry. Never retried automatically -->
+    <sc-if value="{{isModelFailure}}" hint-placeholder-val="{{ false }}">
+      <p style="{{s.lead}}">Codex exited with code 1 before its first reply. Nothing was changed.</p>
+      <section aria-label="Last output" style="{{s.block}}">
+        <h4 style="{{s.blockTitle}}">Last output from codex</h4>
+        <pre style="{{s.code}}">{{causeOutput}}</pre>
+      </section>
+      <p style="{{s.small}}">Retry sends your last message again. If it keeps failing, switch Iris to another model.</p>
+    </sc-if>
+
+    <sc-if value="{{isInterrupted}}" hint-placeholder-val="{{ false }}">
+      <p style="{{s.lead}}">Sigo restarted on MacBook Pro while Iris was answering, so this message was not finished.</p>
+      <blockquote style="{{s.quote}}">Linear ENG-215: checkout total rounds wrong for JPY; take a look</blockquote>
+      <p style="{{s.small}}">Iris does not rerun it on its own, because it may have already run tools. Retry sends it again.</p>
+    </sc-if>
+
+    <sc-if value="{{isTaskFailed}}" hint-placeholder-val="{{ false }}">
       <p style="{{s.lead}}">Build fails in SSR with <code style="{{s.inlineCode}}">ERR_REQUIRE_ESM</code>, from vite-plugin-pwa 0.19.</p>
       <section aria-label="Tried so far" style="{{s.block}}">
         <h4 style="{{s.blockTitle}}">Tried so far</h4>
@@ -253,7 +269,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable","asleep"],"default":"ready"},"viewer":{"editor":"enum","options":["owner","reviewer","teammate"],"default":"owner"},"item":{"editor":null},"taskId":{"editor":null},"$preview":{"width":640,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable","asleep"],"default":"ready"},"viewer":{"editor":"enum","options":["owner","reviewer","teammate"],"default":"owner"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"item":{"editor":null},"taskId":{"editor":null},"$preview":{"width":640,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -266,6 +282,9 @@ class Component extends DCLogic {
     const isOwner = viewer === 'owner';
     // Setting card content: repo (bind repo) / connect (connect services); not a state axis, set by the first guide message
     const item = this.props.item ?? 'repo';
+    // Failed card cause (decision 0119): task = a task Run gave up; model = the Bot model failed mid-turn (exit, first-event or idle timeout); interrupted = the turn was cut off by a Companion or computer restart
+    const cause = kind === 'failed' ? (this.props.cause ?? 'task') : 'task';
+    const modelCause = cause !== 'task';
     const stale = state === 'stale';
     const line = state === 'resolved' || state === 'resolvedElsewhere';
     // Font tokens exist only in the Desk stylesheet; iOS still writes the font stack
@@ -345,6 +364,7 @@ class Component extends DCLogic {
       foot: 'display: flex; align-items: center; gap: 8px; ' + (ios ? 'flex-direction: column-reverse; align-items: stretch;' : '') + ' padding-top: ' + (ios ? 2 : 4) + 'px;',
       reply: btnBase + ' background: transparent; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg-muted)') + '; font-weight: 500; padding: 0 ' + (ios ? 8 : 6) + 'px;' + (ios ? ' align-self: center;' : ' margin-left: -6px;'),
       actions: 'display: flex; gap: 8px; ' + (ios ? 'flex-direction: column-reverse; align-items: stretch;' : 'align-items: center;'),
+      quote: 'margin: 0; padding: 2px 0 2px ' + (ios ? 12 : 10) + 'px; border-left: 2px solid var(--line-control); color: var(--fg-muted);',
       kbd: 'margin-left: 2px; font-family: inherit; font-size: 11px; font-weight: 400; opacity: .75;'
     };
 
@@ -353,7 +373,9 @@ class Component extends DCLogic {
       question: [],
       guardrail: [act('Open terminal', ghost), act('Decline with note…', secondary), act('Approve', primary, true)],
       delivery: viewer === 'teammate' ? [] : [act('Request changes…', secondary), act('Accept', primary, true)],
-      failed: [act('Cancel task', dangerText), act('Try another approach…', secondary), act('Open terminal', primary)],
+      failed: cause === 'model' ? [act('Open model settings', secondary), act('Retry', primary)]
+        : cause === 'interrupted' ? [act('Dismiss', secondary), act('Retry', primary)]
+        : [act('Cancel task', dangerText), act('Try another approach…', secondary), act('Open terminal', primary)],
       setting: [act('Later', secondary), act(item === 'connect' ? 'Done' : 'Bind', primary)]
     };
     // Phone: Open terminal sits in the guardrail / failed button group; delivery card puts it top-right in the header (desktop) or above the button group (phone)
@@ -365,7 +387,9 @@ class Component extends DCLogic {
       question: { label: 'Question', task: taskId ?? 'PAY-41', title: 'Fix Safari pay click', meta: 'waiting 3 min' },
       guardrail: { label: 'Guardrail · needs approval', task: 'ZIO-43', title: 'Add index to orders table', meta: 'waiting 1 min' },
       delivery: { label: 'To review', task: taskId ?? 'PAY-41', title: 'Fix Safari pay click', meta: 'Revision r2 · 18m elapsed' },
-      failed: { label: 'Failed', task: 'ZIO-44', title: 'Upgrade vite to 7.2', meta: 'Stopped after 2 retries' },
+      failed: cause === 'model' ? { label: 'Error', task: '', title: 'Codex stopped before answering', meta: 'Turn ended' }
+        : cause === 'interrupted' ? { label: 'Error', task: '', title: 'Your message was interrupted', meta: 'Not answered' }
+        : { label: 'Failed', task: 'ZIO-44', title: 'Upgrade vite to 7.2', meta: 'Stopped after 2 retries' },
       setting: { label: 'Setting', task: '', title: item === 'connect' ? 'Connect services' : 'Bind repo', meta: '' }
     };
     const k = kinds[kind];
@@ -373,21 +397,21 @@ class Component extends DCLogic {
       question: 'You replied: fix Safari only, Chrome in a separate task',
       guardrail: 'You approved migration 0312',
       delivery: 'You accepted revision r2 · merge PR #10812 on GitHub',
-      failed: 'You cancelled the task',
+      failed: modelCause ? 'You retried the message' : 'You cancelled the task',
       setting: item === 'connect' ? 'Connected GitHub Issues' : 'Bound zio-314/sigo'
     };
     const elsewhereText = {
       question: 'Replied on iPhone: fix Safari only',
       guardrail: 'Approved migration 0312 on iPhone',
       delivery: 'Accepted revision r2 on iPhone',
-      failed: 'Cancelled the task in Inbox',
+      failed: modelCause ? 'Retried on iPhone' : 'Cancelled the task in Inbox',
       setting: item === 'connect' ? 'Connected GitHub Issues on iPhone' : 'Bound zio-314/sigo on iPhone'
     };
     const staleText = {
       question: 'Stale request · task PAY-41 was cancelled by you',
       guardrail: 'Stale request · migration 0312 was run manually by someone else',
       delivery: 'Superseded by r3 · review the new revision',
-      failed: 'Stale request · Iris changed dependency versions; task resumed',
+      failed: modelCause ? 'Stale request · a newer message already went through' : 'Stale request · Iris changed dependency versions; task resumed',
       setting: 'Stale request · already changed in Bot settings'
     };
     const service = (letter, name, note, connected) => ({ letter, name, note, connected, canConnect: !connected,
@@ -407,6 +431,8 @@ class Component extends DCLogic {
       lineText: state === 'resolved' ? resolvedText[kind] : elsewhereText[kind],
       lineTime: '2 min ago',
       isQuestion: kind === 'question', isGuardrail: kind === 'guardrail', isDelivery: kind === 'delivery', isFailed: kind === 'failed', isSetting: kind === 'setting',
+      isTaskFailed: kind === 'failed' && !modelCause, isModelFailure: kind === 'failed' && cause === 'model', isInterrupted: kind === 'failed' && cause === 'interrupted',
+      causeOutput: 'error: stream disconnected\nretrying in 2s (1/1)\nerror: Codex exited (code 1)',
       isRepo: item !== 'connect', isConnect: item === 'connect',
       kindLabel: stale ? (kind === 'delivery' ? 'Superseded' : 'Stale request') : k.label, task: k.task, title: k.title, meta: stale ? '' : k.meta,
       hasDiff: kind === 'delivery',

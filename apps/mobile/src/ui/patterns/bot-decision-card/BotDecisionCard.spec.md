@@ -29,18 +29,20 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 - `state`: open / resolved / resolvedElsewhere / stale
 - `preview`: ready / unavailable / asleep
 - `viewer`: owner / reviewer / teammate
+- `cause`: task / model / interrupted (only on `failed` cards; decision 0119)
 
 ## Props mapping
 
-| Board      | Code              | Notes                                                                                                                                                                                                               |
-| ---------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform` | —                 | Separate Web and Mobile components; this component is always `ios`                                                                                                                                                  |
-| `kind`     | `card.kind`       | `question`, `guardrail`, `delivery`, `error`, `setting`                                                                                                                                                             |
-| `state`    | `card.status`     | `pending` -> `open`; `answered` -> `resolved` / `resolvedElsewhere`; `expired` / `superseded` -> `stale`                                                                                                            |
-| `preview`  | `proof.preview`   | `ready`, `unavailable`, `asleep` on `delivery` cards                                                                                                                                                                |
-| `viewer`   | —                 | Not yet implemented (SIGO-391, decision 0067): `owner` shows Open terminal and the live preview; `reviewer` and `teammate` get a private-preview row; only `owner` and `reviewer` see `Request changes…` / `Accept` |
-| `taskId`   | `card.taskNumber` | Task id on delivery and question cards; will carry the Board key (`PAY-41`) once Boards land (ADR-0033)                                                                                                             |
-| `item`     | `card`            | Full `BotDecisionCardView` data object (`payload`, `taskNumber`, `answeredBy`, `staleReason`)                                                                                                                       |
+| Board      | Code              | Notes                                                                                                                                                                                                                                                                           |
+| ---------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | —                 | Separate Web and Mobile components; this component is always `ios`                                                                                                                                                                                                              |
+| `kind`     | `card.kind`       | `question`, `guardrail`, `delivery`, `error`, `setting`                                                                                                                                                                                                                         |
+| `state`    | `card.status`     | `pending` -> `open`; `answered` -> `resolved` / `resolvedElsewhere`; `expired` / `superseded` -> `stale`                                                                                                                                                                        |
+| `preview`  | `proof.preview`   | `ready`, `unavailable`, `asleep` on `delivery` cards                                                                                                                                                                                                                            |
+| `viewer`   | —                 | Not yet implemented (SIGO-391, decision 0067): `owner` shows Open terminal and the live preview; `reviewer` and `teammate` get a private-preview row; only `owner` and `reviewer` see `Request changes…` / `Accept`                                                             |
+| `cause`    | —                 | Not yet implemented (SIGO-631, decision 0119): `task` is today's failed task card; `model` is a Bot model failure with the agent's last output and `Open model settings` / `Retry`; `interrupted` is a turn cut off by a restart, quoting the message, with `Dismiss` / `Retry` |
+| `taskId`   | `card.taskNumber` | Task id on delivery and question cards; will carry the Board key (`PAY-41`) once Boards land (ADR-0033)                                                                                                                                                                         |
+| `item`     | `card`            | Full `BotDecisionCardView` data object (`payload`, `taskNumber`, `answeredBy`, `staleReason`)                                                                                                                                                                                   |
 
 ## Tokens
 

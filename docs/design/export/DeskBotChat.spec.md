@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:5442fb68d2622817`
+- Source hash: `sha256:448469063ed2e85d`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,43 +17,79 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `panel` | enum | closed / tasks / library | "closed" |
+| `panel` | enum | closed / tasks / library / settings | "closed" |
 | `env` | enum | online / localOffline / quotaExhausted | "online" |
+| `model` | enum | ready / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
+| `turn` | enum | normal / modelError / interrupted | "normal" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, panel=closed / tasks / library, env=online | desktop | implemented | 0 |
+| platform=desktop, panel=closed / tasks / library, env=online, model=ready, turn=normal | desktop | implemented | 0 |
 | platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 0 |
 | platform=web, panel=tasks, env=online | web | implemented | 0 |
+| platform=desktop, panel=closed, env=online, model=noModel / notFound / signIn / limitReached / keyRejected | desktop | not-started | 0 |
+| platform=desktop, panel=settings, env=online, model=ready / noModel / notFound / signIn / limitReached / keyRejected | desktop | not-started | 0 |
+| platform=desktop, panel=closed, env=online, turn=modelError / interrupted | desktop | not-started | 0 |
+| platform=web, panel=settings, env=online, model=signIn | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, panel=closed, env=online | dark | `DeskBotChat/platform-desktop__panel-closed__env-online.dark.png` |
-| platform=desktop, panel=closed, env=online | light | `DeskBotChat/platform-desktop__panel-closed__env-online.light.png` |
-| platform=desktop, panel=tasks, env=online | dark | `DeskBotChat/platform-desktop__panel-tasks__env-online.dark.png` |
-| platform=desktop, panel=tasks, env=online | light | `DeskBotChat/platform-desktop__panel-tasks__env-online.light.png` |
-| platform=desktop, panel=library, env=online | dark | `DeskBotChat/platform-desktop__panel-library__env-online.dark.png` |
-| platform=desktop, panel=library, env=online | light | `DeskBotChat/platform-desktop__panel-library__env-online.light.png` |
+| platform=desktop, panel=closed, env=online, model=ready, turn=normal | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__model-ready__turn-normal.dark.png` |
+| platform=desktop, panel=closed, env=online, model=ready, turn=normal | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-ready__turn-normal.light.png` |
+| platform=desktop, panel=tasks, env=online, model=ready, turn=normal | dark | `DeskBotChat/platform-desktop__panel-tasks__env-online__model-ready__turn-normal.dark.png` |
+| platform=desktop, panel=tasks, env=online, model=ready, turn=normal | light | `DeskBotChat/platform-desktop__panel-tasks__env-online__model-ready__turn-normal.light.png` |
+| platform=desktop, panel=library, env=online, model=ready, turn=normal | dark | `DeskBotChat/platform-desktop__panel-library__env-online__model-ready__turn-normal.dark.png` |
+| platform=desktop, panel=library, env=online, model=ready, turn=normal | light | `DeskBotChat/platform-desktop__panel-library__env-online__model-ready__turn-normal.light.png` |
 | platform=desktop, panel=closed, env=localOffline | dark | `DeskBotChat/platform-desktop__panel-closed__env-localOffline.dark.png` |
 | platform=desktop, panel=closed, env=localOffline | light | `DeskBotChat/platform-desktop__panel-closed__env-localOffline.light.png` |
 | platform=desktop, panel=closed, env=quotaExhausted | dark | `DeskBotChat/platform-desktop__panel-closed__env-quotaExhausted.dark.png` |
 | platform=desktop, panel=closed, env=quotaExhausted | light | `DeskBotChat/platform-desktop__panel-closed__env-quotaExhausted.light.png` |
 | platform=web, panel=tasks, env=online | dark | `DeskBotChat/platform-web__panel-tasks__env-online.dark.png` |
 | platform=web, panel=tasks, env=online | light | `DeskBotChat/platform-web__panel-tasks__env-online.light.png` |
+| platform=desktop, panel=closed, env=online, model=noModel | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__model-noModel.dark.png` |
+| platform=desktop, panel=closed, env=online, model=noModel | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-noModel.light.png` |
+| platform=desktop, panel=closed, env=online, model=notFound | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__model-notFound.dark.png` |
+| platform=desktop, panel=closed, env=online, model=notFound | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-notFound.light.png` |
+| platform=desktop, panel=closed, env=online, model=signIn | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__model-signIn.dark.png` |
+| platform=desktop, panel=closed, env=online, model=signIn | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-signIn.light.png` |
+| platform=desktop, panel=closed, env=online, model=limitReached | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__model-limitReached.dark.png` |
+| platform=desktop, panel=closed, env=online, model=limitReached | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-limitReached.light.png` |
+| platform=desktop, panel=closed, env=online, model=keyRejected | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__model-keyRejected.dark.png` |
+| platform=desktop, panel=closed, env=online, model=keyRejected | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-keyRejected.light.png` |
+| platform=desktop, panel=settings, env=online, model=ready | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-ready.dark.png` |
+| platform=desktop, panel=settings, env=online, model=ready | light | `DeskBotChat/platform-desktop__panel-settings__env-online__model-ready.light.png` |
+| platform=desktop, panel=settings, env=online, model=noModel | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-noModel.dark.png` |
+| platform=desktop, panel=settings, env=online, model=noModel | light | `DeskBotChat/platform-desktop__panel-settings__env-online__model-noModel.light.png` |
+| platform=desktop, panel=settings, env=online, model=notFound | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-notFound.dark.png` |
+| platform=desktop, panel=settings, env=online, model=notFound | light | `DeskBotChat/platform-desktop__panel-settings__env-online__model-notFound.light.png` |
+| platform=desktop, panel=settings, env=online, model=signIn | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-signIn.dark.png` |
+| platform=desktop, panel=settings, env=online, model=signIn | light | `DeskBotChat/platform-desktop__panel-settings__env-online__model-signIn.light.png` |
+| platform=desktop, panel=settings, env=online, model=limitReached | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-limitReached.dark.png` |
+| platform=desktop, panel=settings, env=online, model=limitReached | light | `DeskBotChat/platform-desktop__panel-settings__env-online__model-limitReached.light.png` |
+| platform=desktop, panel=settings, env=online, model=keyRejected | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-keyRejected.dark.png` |
+| platform=desktop, panel=settings, env=online, model=keyRejected | light | `DeskBotChat/platform-desktop__panel-settings__env-online__model-keyRejected.light.png` |
+| platform=desktop, panel=closed, env=online, turn=modelError | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__turn-modelError.dark.png` |
+| platform=desktop, panel=closed, env=online, turn=modelError | light | `DeskBotChat/platform-desktop__panel-closed__env-online__turn-modelError.light.png` |
+| platform=desktop, panel=closed, env=online, turn=interrupted | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__turn-interrupted.dark.png` |
+| platform=desktop, panel=closed, env=online, turn=interrupted | light | `DeskBotChat/platform-desktop__panel-closed__env-online__turn-interrupted.light.png` |
+| platform=web, panel=settings, env=online, model=signIn | dark | `DeskBotChat/platform-web__panel-settings__env-online__model-signIn.dark.png` |
+| platform=web, panel=settings, env=online, model=signIn | light | `DeskBotChat/platform-web__panel-settings__env-online__model-signIn.light.png` |
 
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bots={{shellBots}}, bot-selected=Iris)
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=delivery, state=open, preview=ready, task-id=ZIO-41)
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=guardrail, state=open)
+- **BotDecisionCard** (theme={{theme}}, platform=desk, kind=failed, state=open, cause=model)
+- **BotDecisionCard** (theme={{theme}}, platform=desk, kind=failed, state=open, cause=interrupted)
 
 ## Token
 
-`--accent`, `--elevation-rest`, `--elevation-sidebar`, `--fg`, `--fg-bot-1`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-canvas`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-vibrancy`
+`--accent`, `--danger`, `--elevation-rest`, `--elevation-sidebar`, `--fg`, `--fg-bot-1`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-canvas`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-terminal`, `--surface-vibrancy`
 
 ## Structure
 
@@ -66,6 +102,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “Iris”
       - “{{pillNote}}”
+      - if `{{notReady}}`
+        - span role=“status” “{{readinessLabel}}”
     - button aria-label=“Home” aria-pressed=“{{panelOpen}}” type=“button”
       - svg
   - “Linear ENG-212: the pay button in Safari does nothing when clicked; please fix.”
@@ -78,11 +116,17 @@ Only semantic elements, control flow (if / each) and component references are ke
   - button aria-expanded=“false” type=“button”
     - “Worked 6m”
     - svg
-  - p
-    - “Also,”
-    - “ZIO-43”
-    - “index migration touches the production database, so your approval is needed under the guardrail:”
-  - component **BotDecisionCard**
+  - if `{{turnNormal}}`
+    - p
+      - “Also,”
+      - “ZIO-43”
+      - “index migration touches the production database, so your approval is needed under the guardrail:”
+    - component **BotDecisionCard**
+  - if `{{turnModelError}}`
+    - “Draft the 2.14 release notes from the merged PRs”
+    - component **BotDecisionCard**
+  - if `{{turnInterrupted}}`
+    - component **BotDecisionCard**
   - if `{{isOffline}}`
     - div role=“status”
       - “MacBook offline · 2 events queued; resumes when back online”
@@ -94,6 +138,18 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “New events are queued and resume at 8:00, or move Iris to this Mac now. History, tasks, delivery evidence and terminals stay viewable.”
       - button type=“button” “View plan”
       - button type=“button” “Move back to local”
+  - if `{{hasFix}}`
+    - section role=“status” aria-label=“{{fix.title}}”
+      - svg
+      - “{{fix.title}}”
+      - “{{fix.body}}”
+      - if `{{fix.hasCommand}}`
+        - “{{fix.command}}”
+        - button aria-label=“Copy command” type=“button”
+          - svg
+      - if `{{fix.hasNote}}` “{{fix.note}}”
+      - each `{{fix.actions}}` as `a`
+        - button type=“button” “{{a.label}}”
   - if `{{hasInput}}`
     - button aria-label=“Add attachment” type=“button”
       - svg
@@ -106,17 +162,47 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
   - if `{{hasPanel}}`
     - aside aria-label=“Iris home”
-      - button aria-label=“Bot settings” type=“button”
+      - button aria-label=“Bot settings” aria-pressed=“{{settingsPressed}}” type=“button”
         - svg
       - button aria-label=“Collapse home” type=“button”
         - svg
-      - svg
-      - h2 “Iris”
-      - “{{homeStatus}}”
-      - if `{{hasUsageHint}}` “12 min of cloud computer left today”
-      - div role=“tablist” aria-label=“Home”
-        - each `{{tabs}}` as `t`
-          - button role=“tab” aria-selected=“{{t.selected}}” type=“button” “{{t.label}}”
+      - if `{{isHome}}`
+        - svg
+        - h2 “Iris”
+        - “{{homeStatus}}”
+        - if `{{hasUsageHint}}` “12 min of cloud computer left today”
+        - div role=“tablist” aria-label=“Home”
+          - each `{{tabs}}` as `t`
+            - button role=“tab” aria-selected=“{{t.selected}}” type=“button” “{{t.label}}”
+      - if `{{isSettings}}`
+        - h2 “Settings”
+        - section aria-label=“Bot model”
+          - h3 “Bot model”
+          - div role=“radiogroup” aria-label=“Bot model type”
+            - each `{{modes}}` as `m`
+              - button role=“radio” aria-checked=“{{m.on}}” type=“button” “{{m.label}}”
+          - if `{{isPlanMode}}`
+            - if `{{hasPlanLead}}`
+              - p “No coding plan is ready on the cloud computer yet. Sign in to one below, or use an API key.”
+            - div role=“radiogroup” aria-label=“Coding plan”
+              - each `{{plans}}` as `c`
+                - span role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}”
+                - “{{c.name}}”
+                - “{{c.status}}”
+                - if `{{c.hasAction}}`
+                  - button type=“button” “{{c.action}}”
+          - if `{{isKeyMode}}`
+            - “A”
+            - “Anthropic”
+            - “claude-sonnet-4-5 · sk-ant-…4f2a”
+            - “Key rejected”
+            - button type=“button” “Replace key”
+          - p “{{modelFootnote}}”
+        - section aria-label=“Runtime environment”
+          - h3 “Runtime environment”
+          - a
+            - “Cloud computer”
+            - “Move…”
       - if `{{isTasks}}`
         - each `{{taskGroups}}` as `g`
           - section aria-label=“{{g.label}}”
@@ -176,6 +262,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Also,”
 - “ZIO-43”
 - “index migration touches the production database, so your approval is needed under the guardrail:”
+- “Draft the 2.14 release notes from the merged PRs”
 - “MacBook offline · 2 events queued; resumes when back online”
 - “Move to cloud”
 - “Iris paused”
@@ -183,6 +270,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New events are queued and resume at 8:00, or move Iris to this Mac now. History, tasks, delivery evidence and terminals stay viewable.”
 - “View plan”
 - “Move back to local”
+- “Copy command”
 - “Add attachment”
 - “Message Iris”
 - “Assign work, ask a follow-up, or say a settings change”
@@ -192,6 +280,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Bot settings”
 - “Collapse home”
 - “12 min of cloud computer left today”
+- “Settings”
+- “Bot model”
+- “Bot model type”
+- “No coding plan is ready on the cloud computer yet. Sign in to one below, or use an API key.”
+- “Coding plan”
+- “A”
+- “Anthropic”
+- “claude-sonnet-4-5 · sk-ant-…4f2a”
+- “Key rejected”
+- “Replace key”
+- “Runtime environment”
+- “Cloud computer”
+- “Move…”
 - “Done 12”
 - “Delivery evidence”
 - “Rules and memory”
@@ -199,6 +300,33 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “M”
+- “Ready”
+- “No model”
+- “Not found”
+- “Sign in required”
+- “Limit reached”
+- “Key rejected”
+- “Choose another model”
+- “Iris has no model yet”
+- “No coding plan is ready on the cloud computer. Sign in to one, or add an API key, and Iris can answer.”
+- “Open model settings”
+- “Codex is not installed on the cloud computer”
+- “Install it, then come back. Sigo notices on its own; there is nothing to rescan.”
+- “npm install -g @openai/codex”
+- “Install guide”
+- “Codex needs you to sign in”
+- “Sign in opens a terminal on the cloud computer running codex login. Iris is ready as soon as it finishes.”
+- “Sign in”
+- “Codex limit reached until 14:30”
+- “Your Codex plan resets at 14:30. Wait until then, or switch Iris to another model now.”
+- “Resets at 14:30”
+- “Anthropic rejected Iris’s API key”
+- “The key may have been revoked or expired. Replace it to keep going.”
+- “Replace key”
+- “Limit reached · resets 14:30”
+- “Claude Code”
+- “Codex”
+- “Antigravity”
 - “MacBook offline · 2 events queued”
 - “Paused · cloud time used up today”
 - “Local · offline”
@@ -206,6 +334,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cloud computer”
 - “Tasks”
 - “Library”
+- “Coding plan”
+- “API key”
+- “Custom endpoint”
+- “Checked on the cloud computer just now. Routines use the same model.”
 - “Needs you”
 - “ZIO-41”
 - “Fix Safari pay click”
