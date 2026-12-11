@@ -73,7 +73,7 @@ function makeTextReadState(
 const SAMPLE_DIFF: FilesFileDiffReply = {
   meta: {
     root: "r1",
-    path: "apps/web/src/features/workbench/workspace-layout.tsx",
+    path: "apps/web/src/features/workbench/workbench-layout.tsx",
     status: "modified",
     added: 2,
     removed: 1,

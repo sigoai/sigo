@@ -77,7 +77,7 @@ test("本机工作台：目录响应超过 3 秒时保留窗格并标待同步�
     await expect(page.getByRole("button", { name: "慢目录测试" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "主标签" })).toBeVisible();
     await expect(output).toContainText("KEYS[", { timeout: 20_000 });
-    expect(await opacity(page, ".workspace-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("1");
 
     const beforeProbe = await core.probe();
     const initialDirectory = await owner("/api/terminals");
@@ -113,7 +113,7 @@ test("本机工作台：目录响应超过 3 秒时保留窗格并标待同步�
     await expect(page.getByRole("button", { name: "慢目录测试" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "主标签" })).toBeVisible();
     await expect(pane).toHaveCount(1);
-    expect(await opacity(page, ".workspace-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("1");
 
     // During the timeout, the pane continues showing new screen output (`hc keys` takes a single key name).
     core.update("z");
@@ -179,7 +179,7 @@ test("桌面工作台：目录读取超时期间保住真实隔离 core 终端�
     await expect(page.getByRole("button", { name: "慢目录测试" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "主标签" })).toBeVisible();
     await expect(output).toContainText("KEYS[", { timeout: 20_000 });
-    expect(await opacity(page, ".workspace-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("1");
 
     const beforeProbe = await core.probe();
     expect(beforeProbe.pid).toBeDefined();
@@ -194,7 +194,7 @@ test("桌面工作台：目录读取超时期间保住真实隔离 core 终端�
     await expect(page.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "慢目录测试" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "主标签" })).toBeVisible();
-    expect(await opacity(page, ".workspace-tree")).toBe("1");
+    expect(await opacity(page, ".workbench-tree")).toBe("1");
 
     // During the timeout: new screen output arrives in real time, and typed input reaches the real probe once (`hc keys` takes a single key name).
     core.update("z");

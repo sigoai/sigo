@@ -32,7 +32,7 @@ function makeSkill(
 }
 
 describe("@sigo/skills headless helpers", () => {
-  test("groups skills into official, custom, untrusted, and workspace sections and filters `/` suggestions", () => {
+  test("groups skills into official, custom, untrusted, and checkout sections and filters `/` suggestions", () => {
     const skills: SkillSummary[] = [
       makeSkill({
         id: "official:issue-to-pr",
@@ -52,10 +52,10 @@ describe("@sigo/skills headless helpers", () => {
         inCatalog: false,
       }),
       makeSkill({
-        id: "workspace:repo-lint",
+        id: "checkout:repo-lint",
         slug: "repo-lint",
         name: "Repo Lint",
-        sourceKind: "workspace",
+        sourceKind: "checkout",
         readOnly: true,
       }),
     ];
@@ -64,7 +64,7 @@ describe("@sigo/skills headless helpers", () => {
     expect(grouped.official.map((s) => s.slug)).toEqual(["issue-to-pr"]);
     expect(grouped.custom.map((s) => s.slug)).toEqual(["release-notes"]);
     expect(grouped.untrusted.map((s) => s.slug)).toEqual(["vendor-audit"]);
-    expect(grouped.workspace.map((s) => s.slug)).toEqual(["repo-lint"]);
+    expect(grouped.checkout.map((s) => s.slug)).toEqual(["repo-lint"]);
 
     expect(extractSlashQuery("/rel")).toBe("rel");
     expect(extractSlashQuery("/release-notes extra")).toBeUndefined();

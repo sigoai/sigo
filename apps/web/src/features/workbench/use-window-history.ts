@@ -12,8 +12,8 @@ import { defaultSpaceSelection } from "./space-selection.ts";
 import { sameTarget, sceneLink, type WindowSceneTarget } from "./window-scene.ts";
 import { workbenchForRoute } from "./workbench-context.ts";
 import { searchId, workbenchSearchSchema } from "./workbench-links.ts";
+import { subscribeWorkbenchPosition, workbenchPosition } from "./workbench-position.ts";
 import type { WorkbenchStores } from "./workbench-stores.tsx";
-import { subscribeWorkspacePosition, workspacePosition } from "./workspace-position.ts";
 
 type Location = RouterHistory["location"];
 
@@ -28,7 +28,7 @@ function readAddress(router: ReturnType<typeof createAppRouter>, location: Locat
   if (leaf?.id === "/computers/$environmentId") {
     if (space && core)
       target = {
-        kind: "workspace",
+        kind: "workbench",
         environmentId,
         coreId: core,
         spaceId: space,
@@ -76,7 +76,7 @@ async function resolveAddress(
   // A workbench without Spaces still has a canonical empty scene.
   if (!space) return { kind: "empty", environmentId, coreId: core.coreId } as const;
   return {
-    kind: "workspace",
+    kind: "workbench",
     environmentId,
     ...space,
     ...(address.tabId && { tabId: address.tabId }),
@@ -171,7 +171,7 @@ export function useWindowHistory(stores: WorkbenchStores) {
         committed = location;
         return;
       }
-      const position = workspacePosition(stores);
+      const position = workbenchPosition(stores);
       if (
         action.type === "REPLACE" &&
         committed.href === location.href &&
@@ -185,7 +185,7 @@ export function useWindowHistory(stores: WorkbenchStores) {
         displayed ??
         (position
           ? {
-              kind: "workspace" as const,
+              kind: "workbench" as const,
               environmentId: position.environmentId,
               coreId: position.coreId,
               spaceId: position.spaceId,
@@ -213,7 +213,7 @@ export function useWindowHistory(stores: WorkbenchStores) {
           retry || !target ? resolveAddress(router.options.context, next, signal, retry) : target,
         async navigate(published) {
           restore(
-            published.kind === "workspace" && published.tabId
+            published.kind === "workbench" && published.tabId
               ? { ...location, state: { ...location.state, tabId: published.tabId } }
               : location,
           );
@@ -232,7 +232,7 @@ export function useWindowHistory(stores: WorkbenchStores) {
   }, [router, scene, stores]);
   useLayoutEffect(() => {
     function rememberTab() {
-      const position = workspacePosition(stores);
+      const position = workbenchPosition(stores);
       if (!position || scene.snapshot().phase !== "idle") return;
       const location = router.history.location;
       const address = readAddress(router, location);
@@ -241,7 +241,7 @@ export function useWindowHistory(stores: WorkbenchStores) {
         address?.legacy ||
         address?.environmentId !== position.environmentId ||
         (address.target &&
-          (address.target.kind !== "workspace" ||
+          (address.target.kind !== "workbench" ||
             address.target.spaceId !== position.spaceId ||
             address.target.coreId !== position.coreId))
       )
@@ -250,7 +250,7 @@ export function useWindowHistory(stores: WorkbenchStores) {
       router.history.replace(location.href, { ...location.state, tabId: position.tabId });
     }
     rememberTab();
-    return subscribeWorkspacePosition(stores, rememberTab);
+    return subscribeWorkbenchPosition(stores, rememberTab);
   }, [router, scene, stores]);
   return initial;
 }

@@ -369,11 +369,11 @@ export function CanvasTransitionDebugPage() {
 
       <div
         ref={stageHostRef}
-        className="workspace-stage relative h-96 w-full overflow-hidden rounded-card border border-line bg-surface-ground"
+        className="workbench-stage relative h-96 w-full overflow-hidden rounded-card border border-line bg-surface-ground"
       >
         <div
           ref={treeRef}
-          className="workspace-tree relative h-full w-full"
+          className="workbench-tree relative h-full w-full"
           data-engine-layout=""
           data-scene-space="debug-space"
           data-scene-tab="debug-tab"

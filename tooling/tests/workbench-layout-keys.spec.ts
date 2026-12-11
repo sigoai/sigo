@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { layoutEditSchema, layoutSnapshotSchema } from "../../contexts/layout/src/contract.ts";
+import { layoutEditSchema, versionedLayoutSchema } from "../../contexts/layout/src/contract.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
@@ -49,7 +49,7 @@ async function splitCore(root: string, uniqueOther = false) {
     return {
       core,
       read: async () =>
-        layoutSnapshotSchema.parse((await layoutRpc(core.socketPath, "doc.get")).result),
+        versionedLayoutSchema.parse((await layoutRpc(core.socketPath, "doc.get")).result),
       write: async (version: number, next: object) => {
         expect(
           (await layoutRpc(core.socketPath, "doc.set", { version, value: next })).result,

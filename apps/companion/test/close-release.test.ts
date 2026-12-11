@@ -1,5 +1,5 @@
 import { CoreSessions, type CoreSession } from "@sigo/environment/server";
-import { layoutReceiptSchema, type LayoutDocument } from "@sigo/layout/contract";
+import { layoutReceiptSchema, type LayoutSnapshot } from "@sigo/layout/contract";
 import { closingTerminals } from "@sigo/layout/server";
 import { TerminalControl } from "@sigo/terminals/server";
 import { describe, expect, test, vi } from "vitest";
@@ -29,7 +29,7 @@ const tab = (id: string, ...terminals: string[]) => ({
         },
 });
 
-function seed(): LayoutDocument {
+function seed(): LayoutSnapshot {
   return {
     spaces: [
       { id: "sp-a", name: "sigo", folder: "", tabs: [tab("tb-a", "t1"), tab("tb-b", "t2")] },
@@ -47,7 +47,7 @@ describe("closingTerminals", () => {
   test("close-pane 只取目标窗格的终端", () => {
     const document = {
       spaces: [{ id: "sp-a", name: "sigo", folder: "", tabs: [tab("tb-a", "t1", "t2")] }],
-    } as LayoutDocument;
+    } as LayoutSnapshot;
     expect(
       closingTerminals(document, {
         kind: "close-pane",
@@ -64,7 +64,7 @@ interface ReleaseFakes {
   kills: string[];
   active: () => boolean;
   mayControl: () => boolean;
-  document?: LayoutDocument;
+  document?: LayoutSnapshot;
   failAddress?: string;
   failWrite?: boolean;
   configureLayout?: (layout: ReturnType<typeof memoryDocuments>) => void;
@@ -148,7 +148,7 @@ async function close(
 
 describe("关窗格/标签后的收尾", () => {
   test("旧布局回执仍可读取，多个终端部分结束失败不掩盖已写入布局", async () => {
-    const document: LayoutDocument = {
+    const document: LayoutSnapshot = {
       spaces: [{ id: "sp-a", tabs: [tab("tb-a", "t1", "t2", "t1")] }],
     };
     const result = await close(

@@ -6,7 +6,7 @@ export function animateTerminalPin(from: DOMRectReadOnly, paneId: string): void 
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   afterPaint(() => {
     const pane = document.querySelector(
-      `.workbench-layer:not([data-layer-hidden]) .workspace-tree:not([hidden]) [data-layout-pane="${CSS.escape(paneId)}"]`,
+      `.workbench-layer:not([data-layer-hidden]) .workbench-tree:not([hidden]) [data-layout-pane="${CSS.escape(paneId)}"]`,
     );
     const to = pane?.getBoundingClientRect();
     if (!to?.width || !to.height) return;

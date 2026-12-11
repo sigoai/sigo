@@ -39,7 +39,7 @@ import { useTabChosen } from "./use-workbench-selection.ts";
 // (agent mark with a status badge, weight 500 for every Tab) and `+`.
 // Double-click the name to rename inline; Tabs can be closed, reordered by drag, or adjusted via keyboard from the menu. Callers issue layout intents to persist changes.
 
-export interface WorkspaceTab {
+export interface WorkbenchTab {
   id: string;
   /** Display name (tabLabel). */
   name: string;
@@ -54,7 +54,7 @@ export interface WorkspaceTab {
 type Editing = { kind: "space" } | { kind: "tab"; id: string; version: number | undefined };
 
 function tabButton(tabId: string) {
-  const selector = `[data-workspace-tab="${CSS.escape(tabId)}"]`;
+  const selector = `[data-workbench-tab="${CSS.escape(tabId)}"]`;
   return document.querySelector<HTMLElement>(
     `${selector}:not([data-scene-role="source"] *, [data-scene-role="hidden"] *, [data-layer-hidden] *)`,
   );
@@ -63,7 +63,7 @@ function tabButton(tabId: string) {
 /** dataTransfer MIME type used while dragging a Tab; only accepts Tabs dragged within this page. */
 const TAB_DRAG_TYPE = "application/x-sigo-tab";
 
-export function WorkspaceTabBar({
+export function WorkbenchTabBar({
   space,
   showSpace = false,
   tabs,
@@ -87,7 +87,7 @@ export function WorkspaceTabBar({
   space: { name: string; target?: { environmentId: string; coreId: string; spaceId: string } };
   /** Show Space tile and name on the left of the tab bar (only when the sidebar is collapsed, decision 0055). */
   showSpace?: boolean;
-  tabs: readonly WorkspaceTab[];
+  tabs: readonly WorkbenchTab[];
   selectedTabId: string | undefined;
   /** Reject new edits while layout has not loaded yet or an update is in flight. */
   disabled: boolean;
@@ -248,7 +248,7 @@ export function WorkspaceTabBar({
                 onStartMove={() => onStartMove(tab.id)}
                 onClose={() => onClose(tab.id)}
               >
-                <WorkspaceTabButton
+                <WorkbenchTabButton
                   tab={tab}
                   index={index}
                   space={space.target}
@@ -288,7 +288,7 @@ export function WorkspaceTabBar({
  * so switching Tabs only re-renders the outgoing and incoming buttons; pending handoffs follow the pending Tab; otherwise tracks the committed selection.
  * Refs and pointer/context-menu handlers injected via Slot by the outer `ContextMenuTrigger asChild` still land on the button (`trigger`).
  */
-function WorkspaceTabButton({
+function WorkbenchTabButton({
   tab,
   index,
   space,
@@ -305,7 +305,7 @@ function WorkspaceTabButton({
   onClose,
   ...trigger
 }: Omit<ComponentProps<"button">, "onClick" | "onDoubleClick" | "onDrop" | "draggable"> & {
-  tab: WorkspaceTab;
+  tab: WorkbenchTab;
   index: number;
   space: { environmentId: string; coreId: string; spaceId: string } | undefined;
   committed: boolean;
@@ -333,7 +333,7 @@ function WorkspaceTabButton({
         {...trigger}
         type="button"
         role="tab"
-        data-workspace-tab={tab.id}
+        data-workbench-tab={tab.id}
         aria-selected={committed}
         data-selected={selected || undefined}
         data-status={tab.status}

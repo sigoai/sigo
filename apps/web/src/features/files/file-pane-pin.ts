@@ -18,7 +18,7 @@ import type { FileReadDocument } from "./file-read-query.ts";
 
 // Shared pinning orchestration across all 4 triggers (Enter on tree row/Peek, double-click,
 // "Open as pane" button, and dragging Peek header onto pane grid, Decision 0081 / SIGO-432):
-// rejects binary files before mutating LayoutDocument and submits `open-file-pane` on the active workspace.
+// rejects binary files before mutating LayoutSnapshot and submits `open-file-pane` on the active workbench.
 
 export type PinFilePaneOutcome = "pinned" | "rejected_binary" | "unavailable";
 
@@ -27,7 +27,7 @@ export interface PinFileTargetOptions {
   readonly environmentKey: string;
   readonly channelClient: FilesChannelClient;
   readonly queryClient: QueryClient;
-  readonly workspaceTarget: () => OpenFilePaneTarget | undefined;
+  readonly workbenchTarget: () => OpenFilePaneTarget | undefined;
   readonly knownKind?: FilesFileKind | undefined;
   readonly paneOptions?: OpenFilePaneOptions | undefined;
   readonly onPinned?: (() => void) | undefined;
@@ -70,11 +70,11 @@ async function resolveFileKindForPin(
   }
 }
 
-/** Verify a file is non-binary and pin it into the active workspace tab as a shared File pane. */
+/** Verify a file is non-binary and pin it into the active workbench tab as a shared File pane. */
 export async function pinFileTargetAsPane({
   target,
   environmentKey,
-  workspaceTarget: readWorkspaceTarget,
+  workbenchTarget: readWorkbenchTarget,
   channelClient,
   queryClient,
   knownKind,
@@ -86,7 +86,7 @@ export async function pinFileTargetAsPane({
     return "unavailable";
   }
 
-  const workspaceTarget = readWorkspaceTarget();
+  const workbenchTarget = readWorkbenchTarget();
   const checked = await resolveFileKindForPin(
     target,
     environmentKey,
@@ -104,16 +104,16 @@ export async function pinFileTargetAsPane({
   }
 
   if (
-    !workspaceTarget ||
-    workspaceTarget !== readWorkspaceTarget() ||
-    workspaceTarget.environmentId !== target.environmentId
+    !workbenchTarget ||
+    workbenchTarget !== readWorkbenchTarget() ||
+    workbenchTarget.environmentId !== target.environmentId
   ) {
-    toast.error("No active workspace pane available.");
+    toast.error("No active workbench pane available.");
     return "unavailable";
   }
 
   const absolutePath = joinAbsoluteFilePath(target.rootPath, target.path);
-  const ok = await workspaceTarget.openFilePane(absolutePath, paneOptions);
+  const ok = await workbenchTarget.openFilePane(absolutePath, paneOptions);
   if (!ok) {
     toast.error("Could not open file pane.");
     return "unavailable";

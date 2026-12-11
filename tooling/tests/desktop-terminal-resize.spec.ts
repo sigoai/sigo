@@ -47,7 +47,7 @@ async function dragAndCapture(
   readGrid: () => Promise<number>,
   arm: string,
 ) {
-  const scene = page.locator('.workspace-tree[data-scene-tab="resize"]:not([hidden])');
+  const scene = page.locator('.workbench-tree[data-scene-tab="resize"]:not([hidden])');
   const viewport = scene.locator(`[data-scene-address="${address}"]`);
   const canvas = viewport.locator("canvas").first();
   await expect(canvas).toBeVisible();

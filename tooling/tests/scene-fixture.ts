@@ -21,7 +21,7 @@ export async function waitForScene(page: Page, stage: SceneStage) {
     // Terminal parsing and software rendering queue up when the full suite runs in parallel, so handoff takes longer than a solo run; handoff itself has a 10s timeout.
     await expect(terminalCanvas(stage.target)).toBeVisible({ timeout: 15_000 });
     await expect(
-      page.locator("[data-scene-handoff], .workspace-tree[data-scene-sizing]"),
+      page.locator("[data-scene-handoff], .workbench-tree[data-scene-sizing]"),
     ).toHaveCount(0, { timeout: 15_000 });
     await expect(stage.target.getByRole("textbox", { name: "Terminal input" })).toBeEnabled();
   }

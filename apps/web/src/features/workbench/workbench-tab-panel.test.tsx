@@ -22,7 +22,7 @@ import {
 import { CanvasStage } from "./canvas-stage.ts";
 import { resolveWorkbench, WorkbenchContext } from "./workbench-context.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
-import { PaneActions, WorkspaceTabPanel } from "./workspace-tab-panel.tsx";
+import { PaneActions, WorkbenchTabPanel } from "./workbench-tab-panel.tsx";
 
 function createMockRenderer(): TerminalRenderer {
   return {
@@ -94,7 +94,7 @@ function readPanelCommits(): Map<string, number> {
   return (Reflect.get(window, "sigoPanelCommits") as Map<string, number> | undefined) ?? new Map();
 }
 
-describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
+describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
   afterEach(() => {
     resetEnvironmentProjectionStores();
     vi.unstubAllGlobals();
@@ -164,7 +164,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
       if (!topology.projection) return <span data-testid="loading">loading</span>;
       return (
         <div>
-          <WorkspaceTabPanel
+          <WorkbenchTabPanel
             environmentId="env-local"
             coreId="core-1"
             spaceId="space-1"
@@ -185,7 +185,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
             machineRecoveries={0}
             actions={actions}
           />
-          <WorkspaceTabPanel
+          <WorkbenchTabPanel
             environmentId="env-local"
             coreId="core-1"
             spaceId="space-2"
@@ -207,7 +207,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
             actions={actions}
           />
           {showLateTab && (
-            <WorkspaceTabPanel
+            <WorkbenchTabPanel
               environmentId="env-local"
               coreId="core-1"
               spaceId="space-3"
@@ -339,7 +339,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
     expect(bgCommitsBefore).toBeGreaterThan(0);
 
     // Push single-terminal title updates on foreground t1 and background t3:
-    // target panes update immediately, while ALL mounted WorkspaceTabPanel commit counts stay completely unchanged (0 panel commits!).
+    // target panes update immediately, while ALL mounted WorkbenchTabPanel commit counts stay completely unchanged (0 panel commits!).
     streams[0]!.push({
       kind: "delta",
       revision: 2,
@@ -435,7 +435,7 @@ describe("WorkspaceTabPanel per-pane terminal subscription isolation", () => {
             version: null,
           };
       return (
-        <WorkspaceTabPanel
+        <WorkbenchTabPanel
           environmentId="env-local"
           coreId="core-m1"
           spaceId="space-m1"

@@ -84,9 +84,9 @@ export function watchSwitch() {
           : [...record.addedNodes];
       for (const el of staged) {
         if (!(el instanceof HTMLElement)) continue;
-        const panel = el.matches(".workspace-tree[data-preparing]")
+        const panel = el.matches(".workbench-tree[data-preparing]")
           ? el
-          : el.querySelector<HTMLElement>(".workspace-tree[data-preparing]");
+          : el.querySelector<HTMLElement>(".workbench-tree[data-preparing]");
         if (panel)
           stamps.push({
             phase: "prepare",

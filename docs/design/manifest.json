@@ -244,7 +244,7 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "DeskShell only hosts the whole-window grid, sidebar collapse and dimMain; focus, panes, viewer, offlineMachine/offlineFor and grid are provided by data and context, platform comes from WorkbenchContext, and workNotice goes through the Workspace notices slot",
+          "what": "DeskShell only hosts the whole-window grid, sidebar collapse and dimMain; focus, panes, viewer, offlineMachine/offlineFor and grid are provided by data and context, platform comes from WorkbenchContext, and workNotice goes through the WorkbenchArea notices slot",
           "reason": "Data-driven, no display props",
           "ticket": "SIGO-141"
         },
@@ -319,7 +319,7 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "DeskShell only hosts the whole-window grid, sidebar collapse and dimMain; focus, panes, viewer, offlineMachine/offlineFor and grid are provided by data and context, platform comes from WorkbenchContext, and workNotice goes through the Workspace notices slot",
+          "what": "DeskShell only hosts the whole-window grid, sidebar collapse and dimMain; focus, panes, viewer, offlineMachine/offlineFor and grid are provided by data and context, platform comes from WorkbenchContext, and workNotice goes through the WorkbenchArea notices slot",
           "reason": "Data-driven, no display props",
           "ticket": "SIGO-141"
         },
@@ -1369,7 +1369,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workbench/workspace-layout.tsx#Workspace"
+        "component": "apps/web/src/features/workbench/workbench-layout.tsx#WorkbenchArea"
       },
       "fixture": "e2e:tooling/tests/pane-chrome.spec.ts#local workbench: pane header shows status, agent name, and core grid; typing takes control and waiting bar matches Inbox",
       "status": "partial",
@@ -1410,7 +1410,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workbench/workspace-layout.tsx#Workspace"
+        "component": "apps/web/src/features/workbench/workbench-layout.tsx#WorkbenchArea"
       },
       "fixture": "e2e:tooling/tests/pane-chrome.spec.ts#local workbench: pane header shows status, agent name, and core grid; typing takes control and waiting bar matches Inbox",
       "status": "partial",
@@ -1465,7 +1465,7 @@
       "state": {},
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workbench/workspace-layout.tsx#Workspace"
+        "component": "apps/web/src/features/workbench/workbench-layout.tsx#WorkbenchArea"
       },
       "fixture": "e2e:tooling/tests/desktop-appearance.spec.ts#appearance settings switch density to compact and theme to light and persist across reopen @desktop",
       "status": "partial",
@@ -1492,7 +1492,7 @@
       "state": {},
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workbench/workspace-layout.tsx#Workspace"
+        "component": "apps/web/src/features/workbench/workbench-layout.tsx#WorkbenchArea"
       },
       "fixture": "e2e:tooling/tests/workbench-routes.spec.ts#local workbench uses /computers/<id>, reload keeps Space, history preserves connection and sidebar collapse, Inbox locates pane, Cmd+K opens Peek for a terminal, and invalid routes recover",
       "status": "partial",
@@ -3406,7 +3406,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+        "component": "apps/web/src/features/workbench/workbench-tab-panel.tsx#WorkbenchTabPanel"
       },
       "fixture": "e2e:tooling/tests/terminal-file-drop.spec.ts#drops a Desktop file into the local terminal as an absolute path without Enter",
       "status": "implemented",
@@ -3425,7 +3425,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+        "component": "apps/web/src/features/workbench/workbench-tab-panel.tsx#WorkbenchTabPanel"
       },
       "fixture": "e2e:tooling/tests/terminal-file-drop.spec.ts#blocks Desktop file drops while Observing and after a takeover during the drag",
       "status": "implemented",
@@ -3453,7 +3453,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+        "component": "apps/web/src/features/workbench/workbench-tab-panel.tsx#WorkbenchTabPanel"
       },
       "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#uploads a Web file to a Remote machine and inserts the landed path without Enter",
       "status": "implemented",
@@ -3491,7 +3491,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+        "component": "apps/web/src/features/workbench/workbench-tab-panel.tsx#WorkbenchTabPanel"
       },
       "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#uploads a Web file to a Remote machine and inserts the landed path without Enter",
       "status": "implemented",
@@ -3529,7 +3529,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workbench/workspace-tab-panel.tsx#WorkspaceTabPanel"
+        "component": "apps/web/src/features/workbench/workbench-tab-panel.tsx#WorkbenchTabPanel"
       },
       "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#refuses an upload after control changes during the drag",
       "status": "implemented",
@@ -5010,7 +5010,7 @@
         "component": "apps/web/src/features/workbench/peek/terminal-peek.tsx#TerminalPeek"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron Peek observes, sends controlled Escape, and pins to the workspace @desktop",
+      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron Peek observes, sends controlled Escape, and pins to the workbench @desktop",
       "legacyDeviations": [
         {
           "what": "The size notice shows the measured PTY dimensions.",
@@ -5029,7 +5029,7 @@
         "component": "apps/web/src/features/workbench/peek/terminal-peek.tsx#TerminalPeek"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron Peek observes, sends controlled Escape, and pins to the workspace @desktop",
+      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron Peek observes, sends controlled Escape, and pins to the workbench @desktop",
       "legacyDeviations": [
         {
           "what": "The former Observing strip retains its height and takes the terminal background.",

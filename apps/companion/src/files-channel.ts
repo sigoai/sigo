@@ -175,7 +175,7 @@ async function authorizeFilePaneTarget(
   const isRemote = Boolean(core.machine);
   const canonicalTarget = isRemote ? target.path : await canonicalLocalPath(target.path);
 
-  // 1. Check active `LayoutDocument` (`herdr-app`) `{ file: { path } }` blocks on this core.
+  // 1. Check active `LayoutSnapshot` (`herdr-app`) `{ file: { path } }` blocks on this core.
   const layout = await readLayout(core.documents(signal)).catch(() => undefined);
   if (layout?.value) {
     for (const space of layout.value.spaces) {

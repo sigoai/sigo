@@ -213,7 +213,7 @@ export interface BotRunSupervisorOptions {
   readonly mountSkillsForRun?: (input: {
     readonly botId: string;
     readonly runId: string;
-    readonly workspaceRoot?: string | undefined;
+    readonly checkoutRoot?: string | undefined;
   }) => RunSkillMountResult;
   readonly onRunQuotaExhausted?: (event: {
     readonly botId: string;
@@ -309,7 +309,7 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
     const skillMount = options.mountSkillsForRun?.({
       botId: input.botId,
       runId: input.runId,
-      workspaceRoot: cwd,
+      checkoutRoot: cwd,
     });
     const shellCommand = skillMount
       ? `export SIGO_SKILLS_DIR='${skillMount.mountDir.replaceAll("'", "'\\''")}'; ${command}`

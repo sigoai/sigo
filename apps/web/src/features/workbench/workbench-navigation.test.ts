@@ -4,7 +4,7 @@ import {
   paneNavigationTarget,
   tabNavigationTarget,
   type VisiblePane,
-} from "./workspace-navigation.ts";
+} from "./workbench-navigation.ts";
 
 test("标签按当前 Space 循环，直达第八项和实际最后一项", () => {
   const tabs = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];

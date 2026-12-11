@@ -77,7 +77,7 @@ export interface Surface {
   presentedSeq: number;
   /** Layout changed; redraw the entire surface. */
   dirty: boolean;
-  /** Surface is parked on a 1x1 canvas while its workspace layer is hidden (SIGO-462). */
+  /** Surface is parked on a 1x1 canvas while its workbench layer is hidden (SIGO-462). */
   parked?: boolean;
   failed: boolean;
 }

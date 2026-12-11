@@ -11,7 +11,7 @@ import type { SyntaxHighlightClient, SyntaxHighlightOutcome } from "./syntax-hig
 function makeMeta(overrides: Partial<FilesFileReadMeta> = {}): FilesFileReadMeta {
   return {
     root: "r1",
-    path: "apps/web/src/features/workbench/workspace-layout.tsx",
+    path: "apps/web/src/features/workbench/workbench-layout.tsx",
     size: 1200,
     kind: "text",
     mime: "text/plain",
@@ -57,8 +57,8 @@ describe("FilePeekSheet", () => {
       />,
     );
 
-    expect(screen.getByRole("dialog", { name: "workspace-layout.tsx peek" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "workspace-layout.tsx" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "workbench-layout.tsx peek" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "workbench-layout.tsx" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Open as pane/ })).toBeTruthy();
     expect(screen.getByRole("region", { name: "File content" })).toBeTruthy();
     expect(screen.getByText("const a = 1;")).toBeTruthy();

@@ -11,7 +11,7 @@ import type { BotService, PreprocessedUserMessage } from "@sigo/bots/server";
 import type { GateDecisionParkedInfo } from "@sigo/pi-brain-adapter";
 import {
   deleteSkillRequestSchema,
-  discoverWorkspaceSkillsRequestSchema,
+  discoverCheckoutSkillsRequestSchema,
   executeRevocationRequestSchema,
   exportSkillRequestSchema,
   forkOfficialSkillRequestSchema,
@@ -38,7 +38,7 @@ function handleSkillError(response: ServerResponse, error: unknown): void {
     if (error.code === "skill_not_found") return reject(response, 404, error.code);
     if (
       error.code === "official_skill_read_only" ||
-      error.code === "workspace_skill_read_only" ||
+      error.code === "checkout_skill_read_only" ||
       error.code === "slug_conflict"
     ) {
       return reject(response, 409, error.code);
@@ -64,7 +64,7 @@ function skillRoute(
   return createBotScopeRoute((_req, response, options, body) => action(response, options, body));
 }
 
-/** Routes for `@sigo/skills`: Official skills, SKILL.md sync, fork, import/export, workspace discovery, and cascade revocation. */
+/** Routes for `@sigo/skills`: Official skills, SKILL.md sync, fork, import/export, checkout discovery, and cascade revocation. */
 export const SKILL_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [SKILL_API_PATHS.list]: skillRoute(async (res, options, body) => {
     const parsed = listSkillsRequestSchema.safeParse(body ?? {});
@@ -79,7 +79,7 @@ export const SKILL_ROUTES: Readonly<Record<string, ApiRoute>> = {
     if (!parsed.success) return reject(res, 400, "invalid_request");
     const skill = options.skills.getSkill(parsed.data.slugOrId, {
       ...(parsed.data.botId !== undefined && { botId: parsed.data.botId }),
-      ...(parsed.data.workspaceRoot !== undefined && { workspaceRoot: parsed.data.workspaceRoot }),
+      ...(parsed.data.checkoutRoot !== undefined && { checkoutRoot: parsed.data.checkoutRoot }),
     });
     if (!skill) return reject(res, 404, "skill_not_found");
     return send(res, 200, { skill });
@@ -182,11 +182,11 @@ export const SKILL_ROUTES: Readonly<Record<string, ApiRoute>> = {
     return send(res, 200, { versions: options.skills.listVersions(parsed.data.skillId) });
   }),
 
-  [SKILL_API_PATHS.discoverWorkspace]: skillRoute(async (res, options, body) => {
-    const parsed = discoverWorkspaceSkillsRequestSchema.safeParse(body);
+  [SKILL_API_PATHS.discoverCheckout]: skillRoute(async (res, options, body) => {
+    const parsed = discoverCheckoutSkillsRequestSchema.safeParse(body);
     if (!parsed.success) return reject(res, 400, "invalid_request");
-    const skills = options.skills.discoverWorkspaceSkills(parsed.data.workspaceRoot);
-    return send(res, 200, { workspaceRoot: parsed.data.workspaceRoot, skills });
+    const skills = options.skills.discoverCheckoutSkills(parsed.data.checkoutRoot);
+    return send(res, 200, { checkoutRoot: parsed.data.checkoutRoot, skills });
   }),
 
   [SKILL_API_PATHS.catalog]: skillRoute(async (res, options, body) => {

@@ -879,7 +879,7 @@ test("Header worktree entry rejects replaced checkouts and converges across clie
     await page.goto(local.href);
     await row(page, "sp-plain").click();
     await expect(row(page, "sp-plain")).toHaveAttribute("aria-pressed", "true");
-    await page.locator("[data-workspace-tab]").filter({ hasText: "Main" }).first().focus();
+    await page.locator("[data-workbench-tab]").filter({ hasText: "Main" }).first().focus();
     await createMenuButton(page).focus();
     await expect(createMenuButton(page)).toBeFocused();
     await page.keyboard.press("Enter");

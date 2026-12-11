@@ -17,8 +17,8 @@ import { CompactWorktreeDialog, type WorktreeDialogMode } from "./compact-worktr
 import { worktreeCatalogQuery, type CompactWorktreeProject } from "./compact-worktree.ts";
 import { useShortcutHint } from "./shortcuts.ts";
 import { useWindowScene } from "./window-scene.ts";
+import { subscribeWorkbenchPosition, workbenchPosition } from "./workbench-position.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
-import { subscribeWorkspacePosition, workspacePosition } from "./workspace-position.ts";
 
 export function TabCreateMenu({
   disabled,
@@ -59,7 +59,7 @@ export function TabCreateMenu({
   const noRepository = !catalog.isFetching && !catalog.isError && catalog.data?.kind === "not-git";
 
   function openWorktrees(mode: WorktreeDialogMode) {
-    const origin = workspacePosition(stores);
+    const origin = workbenchPosition(stores);
     const state = scene.snapshot();
     const next = {
       mode,
@@ -67,7 +67,7 @@ export function TabCreateMenu({
         ...worktrees,
         source: catalog.data?.kind === "repository" ? catalog.data.source : worktrees.source,
       },
-      stillOrigin: () => workspacePosition(stores) === origin && scene.snapshot() === state,
+      stillOrigin: () => workbenchPosition(stores) === origin && scene.snapshot() === state,
     };
     gesture.current = next;
     setDialog(next);
@@ -80,7 +80,7 @@ export function TabCreateMenu({
       gesture.current = undefined;
       setDialog(undefined);
     }
-    const unsubPosition = subscribeWorkspacePosition(stores, checkOrigin);
+    const unsubPosition = subscribeWorkbenchPosition(stores, checkOrigin);
     const unsubScene = scene.subscribe(checkOrigin);
     return () => {
       unsubPosition();
@@ -101,7 +101,7 @@ export function TabCreateMenu({
   }
 
   function select(action: () => void) {
-    const origin = workspacePosition(stores);
+    const origin = workbenchPosition(stores);
     if (
       !origin ||
       origin.environmentId !== worktrees.client.target.environmentId ||
@@ -111,7 +111,7 @@ export function TabCreateMenu({
       return;
     const state = scene.snapshot();
     afterClose.current ??= () => {
-      if (workspacePosition(stores) !== origin || scene.snapshot() !== state) return;
+      if (workbenchPosition(stores) !== origin || scene.snapshot() !== state) return;
       const button = trigger.current;
       if (!button?.isConnected || button.disabled) return;
       // Release the menu's focus scope before starting an action that can move focus.

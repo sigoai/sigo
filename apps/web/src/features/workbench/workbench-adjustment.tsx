@@ -97,7 +97,7 @@ function stepDraft(draft: Draft, direction: -1 | 1): Draft {
   };
 }
 
-export function useWorkspaceAdjustment({
+export function useWorkbenchAdjustment({
   spaceId,
   tab,
   focused,
@@ -137,7 +137,7 @@ export function useWorkspaceAdjustment({
       toast.error("Pane size changed. Start the adjustment again.");
   }, [adjustment]);
   useLayoutEffect(() => {
-    const panel = focusReturn.current?.fallback?.closest(".workspace-tree");
+    const panel = focusReturn.current?.fallback?.closest(".workbench-tree");
     if (!panel || !resizeTarget || !resizeStart || resizeVertical === undefined) return;
     const check = () => {
       if (!resizeGeometryChanged(measureNow(resizeTarget), resizeStart, resizeVertical)) return;
@@ -171,7 +171,7 @@ export function useWorkspaceAdjustment({
   function visiblePanel() {
     if (!spaceId || !tab) return null;
     return document.querySelector(
-      `.workspace-tree[data-scene-space="${CSS.escape(spaceId)}"][data-scene-tab="${CSS.escape(tab.id)}"]:not([hidden]):not([inert])`,
+      `.workbench-tree[data-scene-space="${CSS.escape(spaceId)}"][data-scene-tab="${CSS.escape(tab.id)}"]:not([hidden]):not([inert])`,
     );
   }
 
@@ -195,7 +195,7 @@ export function useWorkspaceAdjustment({
     const item = tabs[from];
     if (!item || tabs.length < 2) return false;
     const button = document.querySelector<HTMLElement>(
-      `[data-workspace-tab="${CSS.escape(tabId)}"]`,
+      `[data-workbench-tab="${CSS.escape(tabId)}"]`,
     );
     return begin(
       { kind: "move-tab", tabId, name: item.name, from, index: from, count: tabs.length },

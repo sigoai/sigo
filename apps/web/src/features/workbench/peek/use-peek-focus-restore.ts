@@ -14,7 +14,7 @@ function restoreTerminalFocusSync(stores: WorkbenchStores, target: FocusTarget |
   if (!root) return;
   const targetPanel =
     root.querySelector<HTMLElement>(
-      '.window-scene-slot[data-scene-role="active"] .workbench-layer:not([data-layer-hidden]) .workspace-tree:not([hidden])',
+      '.window-scene-slot[data-scene-role="active"] .workbench-layer:not([data-layer-hidden]) .workbench-tree:not([hidden])',
     ) ??
     root.querySelector<HTMLElement>(
       '.window-scene-slot[data-scene-role="active"] .workbench-layer:not([data-layer-hidden])',

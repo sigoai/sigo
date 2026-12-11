@@ -140,7 +140,7 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
     }
   });
 
-  test("rejects arbitrary paths outside authorized terminal roots and LayoutDocument file panes", async () => {
+  test("rejects arbitrary paths outside authorized terminal roots and LayoutSnapshot file panes", async () => {
     const { rawDir } = createTempRepo();
     const outsideDir = mkdtempSync("/tmp/sigo-outside-");
     tempDirs.push(outsideDir);
@@ -161,7 +161,7 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
       controller.signal,
     );
 
-    // Arbitrary paths outside that root and not in LayoutDocument must fail closed with outside_root.
+    // Arbitrary paths outside that root and not in LayoutSnapshot must fail closed with outside_root.
     await expect(
       reader.openRootForFile?.(
         { environmentId: "env-1", coreId: "core-1", path: "/etc/passwd" },
@@ -177,7 +177,7 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
     ).rejects.toMatchObject({ code: "outside_root" });
   });
 
-  test("scopes non-repo LayoutDocument file panes strictly to the pinned file without exposing dirname(path) to dir.list", async () => {
+  test("scopes non-repo LayoutSnapshot file panes strictly to the pinned file without exposing dirname(path) to dir.list", async () => {
     const standaloneDir = mkdtempSync("/tmp/sigo-standalone-");
     tempDirs.push(standaloneDir);
     const pinnedFile = join(standaloneDir, "notes.md");

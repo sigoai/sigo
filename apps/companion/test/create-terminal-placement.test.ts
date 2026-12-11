@@ -1,4 +1,4 @@
-import type { LayoutDocument, LayoutEdit } from "@sigo/layout/contract";
+import type { LayoutSnapshot, LayoutEdit } from "@sigo/layout/contract";
 import { layoutIds } from "@sigo/layout/contract";
 import { createTerminal, type CoreDocuments, type TerminalLauncher } from "@sigo/layout/server";
 import { expect, test } from "vitest";
@@ -72,7 +72,7 @@ function newSpace(version: number): LayoutEdit & { intent: { kind: "create-termi
 }
 
 /** Document after an external client (Herdr App / rodeo) adopts the terminal into layout via the herdr.space tag. */
-function adopted(spaceId: string, terminal: string): LayoutDocument {
+function adopted(spaceId: string, terminal: string): LayoutSnapshot {
   return {
     spaces: [
       {
@@ -94,7 +94,7 @@ function adopted(spaceId: string, terminal: string): LayoutDocument {
   };
 }
 
-function terminalsOf(document: LayoutDocument): string[] {
+function terminalsOf(document: LayoutSnapshot): string[] {
   return JSON.stringify(document).match(/"terminal":"[^"]+"/g) ?? [];
 }
 

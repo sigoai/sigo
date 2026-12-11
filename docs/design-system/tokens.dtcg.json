@@ -1363,7 +1363,7 @@
             }
           }
         ],
-        "$description": "Floating surface lifted above the workspace, such as a work notice, toast or popover (dark adds a top inner highlight)."
+        "$description": "Floating surface lifted above the workbench, such as a work notice, toast or popover (dark adds a top inner highlight)."
       },
       "rest": {
         "$value": [
@@ -2872,7 +2872,7 @@
             }
           }
         ],
-        "$description": "Floating surface lifted above the workspace, such as a work notice, toast or popover (dark adds a top inner highlight)."
+        "$description": "Floating surface lifted above the workbench, such as a work notice, toast or popover (dark adds a top inner highlight)."
       },
       "rest": {
         "$value": [
@@ -4343,7 +4343,7 @@
             }
           }
         ],
-        "$description": "Floating surface lifted above the workspace, such as a work notice, toast or popover (dark adds a top inner highlight)."
+        "$description": "Floating surface lifted above the workbench, such as a work notice, toast or popover (dark adds a top inner highlight)."
       },
       "rest": {
         "$value": [
@@ -5749,7 +5749,7 @@
             }
           }
         ],
-        "$description": "Floating surface lifted above the workspace, such as a work notice, toast or popover (dark adds a top inner highlight)."
+        "$description": "Floating surface lifted above the workbench, such as a work notice, toast or popover (dark adds a top inner highlight)."
       },
       "rest": {
         "$value": [
@@ -7038,7 +7038,7 @@
             }
           }
         ],
-        "$description": "Floating surface lifted above the workspace, such as a work notice, toast or popover (dark adds a top inner highlight)."
+        "$description": "Floating surface lifted above the workbench, such as a work notice, toast or popover (dark adds a top inner highlight)."
       },
       "rest": {
         "$value": [
@@ -8322,7 +8322,7 @@
             }
           }
         ],
-        "$description": "Floating surface lifted above the workspace, such as a work notice, toast or popover (dark adds a top inner highlight)."
+        "$description": "Floating surface lifted above the workbench, such as a work notice, toast or popover (dark adds a top inner highlight)."
       },
       "rest": {
         "$value": [

@@ -227,13 +227,13 @@
 .workbench:empty {
   display: none;
 }
-.workspace-empty {
+.workbench-empty {
   margin: 0;
   padding: 24px;
 }
 /* Pane cards sit on the ground (decision 0022): card gap is 6, tightening to 4 beyond 4 panes; even a single pane keeps an outer margin of 6 as a card.
    The layout tree fills the pane area. Gap is formed by the outer padding and divider widths; dividers are the spaces between cards. */
-.workspace-tree {
+.workbench-tree {
   --pane-gap: var(--spacing-pane-gap);
   flex: 1 1 0;
   min-width: 0;
@@ -241,10 +241,10 @@
   display: flex;
   padding: var(--pane-gap);
 }
-.workspace-tree[data-panes="dense"] {
+.workbench-tree[data-panes="dense"] {
   --pane-gap: var(--spacing-pane-gap-dense);
 }
-.workspace-tree[hidden] {
+.workbench-tree[hidden] {
   display: none;
 }
 /* Pane cards and dividers render flat under the tab panel (SIGO-339), with positions and sizes written onto elements by the layout engine. */
@@ -308,43 +308,43 @@
 }
 /* Divider accent line on the canvas (SIGO-352, SIGO-529): the renderer draws the line next to the panes from design tokens and the divider's hover, drag,
    and focus state, so it moves on the same frame as the terminal content while dragging. Once the canvas shows chrome the DOM line is not painted. */
-.workspace-stage[data-canvas-chrome] .layout-divider::after {
+.workbench-stage[data-canvas-chrome] .layout-divider::after {
   visibility: hidden;
 }
 /* Single canvas (SIGO-286): card and divider positions are computed by the layout engine and written onto elements (including outer margin);
    pane surfaces render onto one canvas in the main area, layered over cards (transparent outside panes, ignores pointer events). */
-.workspace-stage[data-canvas-stage] {
+.workbench-stage[data-canvas-stage] {
   overflow: clip;
 }
-.workspace-tree[data-engine-layout] {
+.workbench-tree[data-engine-layout] {
   padding: 0;
 }
-.workspace-tree[data-engine-layout]:not([hidden]) {
+.workbench-tree[data-engine-layout]:not([hidden]) {
   display: block;
 }
 /* The canvas (z-index 1, first child of main area) must sit above card backgrounds and below z-indexed overlays inside cards (search bar, history boundary hint,
    jump-to-bottom): cards cannot create their own stacking context, so z-1 on the focused card does not apply here (cards never overlap, differing only in shadow order). */
-.workspace-tree[data-engine-layout] [data-slot="pane-card"] {
+.workbench-tree[data-engine-layout] [data-slot="pane-card"] {
   z-index: auto;
 }
 /* Pane title bars on the canvas (SIGO-303, drawn natively from tokens and card metadata since SIGO-529): once the canvas shows the title bar surface and
    ink, the DOM title bar keeps layout, semantics, and hit targets;
    its static ink (`data-chrome-paint`) turns transparent (opacity keeps it in the accessibility tree), and its interactive layers -- buttons with their focus
    rings, hover and open-menu fills, and the In progress spinner, whose glyph box the canvas leaves empty -- are lifted above the canvas (which sits at z-index 1). */
-.workspace-stage[data-canvas-chrome] [data-slot="pane-card-head"] [data-chrome-paint] {
+.workbench-stage[data-canvas-chrome] [data-slot="pane-card-head"] [data-chrome-paint] {
   opacity: 0;
 }
 /* The handover is a switch, never a fade (SIGO-366): under Reduce Motion every property transitions for 0.01ms (reduced-motion.css), so without
    this the DOM ink would still read and paint at its old opacity until the next frame advances the transition -- a frame showing both copies when
    the canvas copy arrives late. The canvas draws this ink from published card content, so it has no DOM transition to keep. */
-.workspace-stage [data-slot="pane-card-head"] [data-chrome-paint] {
+.workbench-stage [data-slot="pane-card-head"] [data-chrome-paint] {
   transition-property: none;
 }
-.workspace-stage[data-canvas-chrome] [data-slot="pane-card-head"] :is(button, a, [tabindex]) {
+.workbench-stage[data-canvas-chrome] [data-slot="pane-card-head"] :is(button, a, [tabindex]) {
   position: relative;
   z-index: 2;
 }
-.workspace-stage[data-canvas-chrome]
+.workbench-stage[data-canvas-chrome]
   [data-slot="pane-card-head"]
   [data-slot="status-dot"][data-tone="active"] {
   position: relative;
@@ -425,7 +425,7 @@
 
 @media (max-width: 680px) {
   /* When vertical split space is tight, the pane area scrolls so headers, toolbars, and wrapped keyboard guides keep their natural height. */
-  .workbench-panes[data-web] .workspace-tree:has(.layout-divider) {
+  .workbench-panes[data-web] .workbench-tree:has(.layout-divider) {
     &,
     &
       :is(
@@ -513,7 +513,7 @@
   min-height: 0;
   min-width: 0;
 }
-/* Persistent main-area layers (ADR-0028): other computers, other cores, and the workspace beneath the single-terminal page stay mounted in the same grid cell;
+/* Persistent main-area layers (ADR-0028): other computers, other cores, and the workbench beneath the single-terminal page stay mounted in the same grid cell;
    the visible one sits on top, while background layers keep laying out normally (pane sizes and reserved dimensions stay intact) and are simply clipped out and ignore pointer events. */
 .workbench-layer {
   display: grid;
@@ -713,8 +713,8 @@
 .workbench-shell[data-core="lost"] {
   &
     :is(
-      .workspace-tree,
-      .workspace-stage > canvas,
+      .workbench-tree,
+      .workbench-stage > canvas,
       .workbench-tabs > :not(button, [data-slot="sidebar-expand-slot"], [data-reveal="out"])
     ) {
     opacity: 0.45;
@@ -840,7 +840,7 @@
 }
 
 /* Full-window handoff: background target occupies the same rectangle as foreground, revealed only during commit tasks. */
-.workspace-stage {
+.workbench-stage {
   display: flex;
   flex: 1 1 0;
   min-height: 0;

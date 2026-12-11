@@ -64,7 +64,7 @@ test("three visited tabs reuse their live canvases when switching in changed ord
     });
     await page.reload();
     await expect(page.getByRole("tab", { name: "AAAA-tab", exact: true })).toBeVisible();
-    await expect(page.locator(".workspace-tree:not([hidden]) canvas")).toHaveCount(4);
+    await expect(page.locator(".workbench-tree:not([hidden]) canvas")).toHaveCount(4);
     await page.evaluate(() => document.fonts.ready);
     const records: { target: string; published: number; interactive: number }[] = [];
     const traces: unknown[] = [];
@@ -90,7 +90,7 @@ test("three visited tabs reuse their live canvases when switching in changed ord
       await expect(tab).toHaveAttribute("aria-selected", "true");
       await expect(page.locator("[data-scene-handoff], [data-scene-sizing]")).toHaveCount(0);
       const canvases = page.locator(
-        `.workspace-tree[data-scene-tab="${name}-tab"] .terminal-canvas-host canvas`,
+        `.workbench-tree[data-scene-tab="${name}-tab"] .terminal-canvas-host canvas`,
       );
       await expect(canvases).toHaveCount(4);
       if (index < 3)

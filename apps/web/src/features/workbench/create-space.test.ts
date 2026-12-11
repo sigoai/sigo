@@ -1,4 +1,4 @@
-import type { LayoutSnapshot } from "@sigo/layout/contract";
+import type { VersionedLayout } from "@sigo/layout/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { HTTPError } from "ky";
 import { describe, expect, test } from "vitest";
@@ -92,7 +92,7 @@ test("工作树入口建新工作树：基准检出写进 worktree，建好后�
 
 describe("firstPaneInSpace", () => {
   const block = (id: string) => ({ id, type: "block", content: { terminal: `t-${id}` } });
-  const snapshot = (spaces: NonNullable<LayoutSnapshot["value"]>): LayoutSnapshot => ({
+  const snapshot = (spaces: NonNullable<VersionedLayout["value"]>): VersionedLayout => ({
     version: 1,
     value: spaces,
   });

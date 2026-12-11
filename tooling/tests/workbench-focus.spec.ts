@@ -427,7 +427,7 @@ test("Workbench focus survives dialogs, terminal creation, and palette split bes
     await spacePlus.click();
     await expect(page).toHaveURL(/space=sp[a-f0-9]{32}/, { timeout: 20_000 });
     const newSpacePane = page.locator(
-      '[data-scene-role="active"] .workspace-tree:not([hidden]) [data-slot="pane-card"]',
+      '[data-scene-role="active"] .workbench-tree:not([hidden]) [data-slot="pane-card"]',
     );
     await expect(newSpacePane).toHaveCount(1, { timeout: 20_000 });
     await expect(newSpacePane.getByRole("region", { name: "Terminal screen" })).toBeVisible({

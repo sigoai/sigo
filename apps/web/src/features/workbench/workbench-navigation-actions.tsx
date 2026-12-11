@@ -4,18 +4,18 @@ import { useLayoutEffect, useState } from "react";
 
 import { pausePaneInput } from "./pane-requests.ts";
 import { useShortcut } from "./shortcuts.ts";
-import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
 import {
   paneNavigationTarget,
   tabNavigationTarget,
   type PaneNavigationAction,
   type VisiblePane,
-} from "./workspace-navigation.ts";
+} from "./workbench-navigation.ts";
+import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
 
 type Tab = { id: string; name: string };
 
 export function visiblePanel(spaceId: string, tabId: string) {
-  const selector = `.workspace-tree[data-scene-space="${CSS.escape(spaceId)}"][data-scene-tab="${CSS.escape(tabId)}"]:not([hidden], [inert])`;
+  const selector = `.workbench-tree[data-scene-space="${CSS.escape(spaceId)}"][data-scene-tab="${CSS.escape(tabId)}"]:not([hidden], [inert])`;
   return (
     Array.from(document.querySelectorAll(selector)).find((panel) => {
       const role = panel.closest("[data-scene-role]")?.getAttribute("data-scene-role");
@@ -66,7 +66,7 @@ function usePaneTargets(
   return targets?.scope === scope ? targets.ids : [];
 }
 
-export function WorkspaceNavigation({
+export function WorkbenchNavigation({
   spaceId,
   tabId,
   tabs,

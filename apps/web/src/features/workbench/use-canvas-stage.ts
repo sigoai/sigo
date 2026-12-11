@@ -1,4 +1,4 @@
-// Single-canvas stage (ADR-0028, SIGO-286): the workbench main area and standalone terminal page (`.workspace-stage`) each create one single canvas and layout engine;
+// Single-canvas stage (ADR-0028, SIGO-286): the workbench main area and standalone terminal page (`.workbench-stage`) each create one single canvas and layout engine;
 // Pane connections locate it from the DOM element (canvasStageFor) and open a renderer on top of it.
 // Rendering commits on the main thread (parsing stays in the worker) so it presents in the same frame as the sidebar and Tab bar (ADR-0028).
 import {
@@ -55,7 +55,7 @@ const STAGE_WAIT_MS = 3000;
 
 /** Single-canvas stage for the Pane's main area (or standalone terminal page); undefined if outside a stage or not ready. */
 export async function canvasStageFor(element: Element): Promise<CanvasStage | undefined> {
-  const host = element.closest(".workspace-stage");
+  const host = element.closest(".workbench-stage");
   if (!host) return undefined;
   const ready = stages.get(host);
   if (ready) return ready;
@@ -71,7 +71,7 @@ export async function canvasStageFor(element: Element): Promise<CanvasStage | un
 /**
  * Creates a single-canvas stage on the main area element and disposes it on close, element change, or unmount.
  * The main area mounts only when a Space appears; passing the element via callback-ref state ensures the effect reruns on mount.
- * Hidden workspace layers pass `active = false` so the surface starts parked on 1x1 without ever allocating a full-size swapchain (SIGO-462).
+ * Hidden workbench layers pass `active = false` so the surface starts parked on 1x1 without ever allocating a full-size swapchain (SIGO-462).
  */
 export function useCanvasStage(
   host: HTMLDivElement | null,

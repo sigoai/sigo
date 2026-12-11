@@ -5,7 +5,7 @@ component: apps/web/src/features/workbench/desk-shell.tsx#DeskShell
 
 # DeskShell
 
-Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab bar, and pane grid. Board [DeskShell](../../../../../docs/design/DeskShell.dc.html), reused by `MainCards`, `MainChat`, `DeskStatePanes`, `DeskPalette`, `DeskNewTerminal`, `DeskAddPhone`, and `DeskStateCoreLost`; design decisions [0010](../../../../../docs/design/decisions/0010-sidebar-inbox-spaces.md), [0021](../../../../../docs/design/decisions/0021-pane-card-shell.md), [0022](../../../../../docs/design/decisions/0022-pane-card-geometry.md), and [0063](../../../../../docs/design/decisions/0063-remove-workbench-status-bar.md). In code, `DeskShell` (`desk-shell.tsx`) owns the outer grid, sidebar collapse, and main-area dimming; `WorkbenchSidebar` renders the sidebar, and `Workspace` or the standalone terminal page supplies the tab bar (with `WorkbenchTabStatus` trailing indicators) and pane area.
+Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab bar, and pane grid. Board [DeskShell](../../../../../docs/design/DeskShell.dc.html), reused by `MainCards`, `MainChat`, `DeskStatePanes`, `DeskPalette`, `DeskNewTerminal`, `DeskAddPhone`, and `DeskStateCoreLost`; design decisions [0010](../../../../../docs/design/decisions/0010-sidebar-inbox-spaces.md), [0021](../../../../../docs/design/decisions/0021-pane-card-shell.md), [0022](../../../../../docs/design/decisions/0022-pane-card-geometry.md), and [0063](../../../../../docs/design/decisions/0063-remove-workbench-status-bar.md). In code, `DeskShell` (`desk-shell.tsx`) owns the outer grid, sidebar collapse, and main-area dimming; `WorkbenchSidebar` renders the sidebar, and `WorkbenchArea` or the standalone terminal page supplies the tab bar (with `WorkbenchTabStatus` trailing indicators) and pane area.
 
 ## Structure
 
@@ -49,7 +49,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 
 | Board              | Code                                 | Notes                                                                                                                     |
 | ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `focus`            | `CoreWorkspace` internal state       | Focused pane is local view state rather than an external prop                                                             |
+| `focus`            | `CoreWorkbenchArea` internal state   | Focused pane is local view state rather than an external prop                                                             |
 | `paneLayout`       | —                                    | Derived from the tab's pane count; not implemented yet (decision 0085)                                                    |
 | `claudeView`       | —                                    | Chat view is not yet implemented in code (SIGO-142)                                                                       |
 | `requestMode`      | —                                    | Same as above                                                                                                             |
@@ -121,6 +121,6 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 
 Recorded under `DeskShell` in the manifest (SIGO-141):
 
-- `DeskShell` only owns the outer grid, `sidebarCollapsed`, and `dimMain`; `focus`, `panes`, `viewer`, `offlineMachine`/`offlineFor`, and `grid` come from data/context, `platform` from `WorkbenchContext`, and `workNotice` via the `Workspace` `notices` slot.
+- `DeskShell` only owns the outer grid, `sidebarCollapsed`, and `dimMain`; `focus`, `panes`, `viewer`, `offlineMachine`/`offlineFor`, and `grid` come from data/context, `platform` from `WorkbenchContext`, and `workNotice` via the `WorkbenchArea` `notices` slot.
 - Bots section, Inbox bot tasks, and plan tag are not yet implemented (SIGO-309).
 - Chat view (`claudeView=chat`, `requestMode`) is not yet implemented.

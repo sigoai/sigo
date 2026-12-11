@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import {
   nodeFiles,
   nodeTerminals,
-  type LayoutDocument,
+  type LayoutSnapshot,
 } from "../../contexts/layout/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
@@ -42,7 +42,7 @@ function createFilePaneRepo(): {
     [
       "import { useState } from 'react';",
       "const GAP = 6;",
-      "export function WorkspaceLayout() {",
+      "export function WorkbenchLayout() {",
       "  const [count] = useState(0);",
       "  return count + GAP;",
       "}",
@@ -66,7 +66,7 @@ function createFilePaneRepo(): {
       "import { PaneFrame } from './pane-frame';",
       "// Grid tracks follow the layout tree; a pane never resizes on focus.",
       "const GAP = 6;",
-      "export function WorkspaceLayout() {",
+      "export function WorkbenchLayout() {",
       "  const [count] = useState(1);",
       "  return { frame: PaneFrame, count, gap: GAP };",
       "}",
@@ -79,10 +79,10 @@ function createFilePaneRepo(): {
 
 async function readLayoutDoc(coreSocketPath: string): Promise<{
   readonly version: number;
-  readonly value: LayoutDocument;
+  readonly value: LayoutSnapshot;
 }> {
   const reply = await layoutRpc(coreSocketPath, "doc.get");
-  return reply.result as { readonly version: number; readonly value: LayoutDocument };
+  return reply.result as { readonly version: number; readonly value: LayoutSnapshot };
 }
 
 async function seedSingleTerminalLayout(
@@ -186,7 +186,7 @@ test.describe("File pane in shared layout (SIGO-432)", () => {
       await expect(readmePane1).toBeVisible({ timeout: 10_000 });
       await expect(readmePane1.getByRole("heading", { name: "Sigo Workspace" })).toBeVisible();
 
-      // Verify LayoutDocument in core contains the exact absolute path.
+      // Verify LayoutSnapshot in core contains the exact absolute path.
       const readmeAbsPath = join(realRepoDir, "README.md");
       await expect
         .poll(async () => {
@@ -220,7 +220,7 @@ test.describe("File pane in shared layout (SIGO-432)", () => {
       expect(docAfterDup.version).toBe(versionBeforeDup);
       expect(nodeFiles(docAfterDup.value.spaces[0]!.tabs[0]!.root)).toEqual([readmeAbsPath]);
 
-      // 5. Reject binary file across triggers (Peek button hidden, Enter/double-click rejected, never enters LayoutDocument).
+      // 5. Reject binary file across triggers (Peek button hidden, Enter/double-click rejected, never enters LayoutSnapshot).
       await rail1.locator('[data-files-path="assets"]').click();
       const binaryRow = rail1.locator('[data-files-path="assets/blob.bin"]');
       await expect(binaryRow).toBeVisible();
@@ -291,7 +291,7 @@ test.describe("File pane in shared layout (SIGO-432)", () => {
         timeout: 10_000,
       });
 
-      // 8. Closing a File pane removes it from LayoutDocument without killing the terminal.
+      // 8. Closing a File pane removes it from LayoutSnapshot without killing the terminal.
       await helperPane1.getByRole("button", { name: "Pane actions" }).click();
       await page1.getByRole("menuitem", { name: "Close pane" }).click();
       await expect(helperPane1).toHaveCount(0);

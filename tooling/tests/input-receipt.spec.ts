@@ -68,7 +68,7 @@ test("代次过期时打的字被拒收，重新接管后按序送达：探针�
     proxy = await startHoldProxy(local.origin, TERMINAL_RECORDS_PATH);
     await local.signIn(page);
     await page.goto(local.href.replace(local.origin, proxy.origin));
-    await expect(page.locator(".workspace-stage")).toBeVisible();
+    await expect(page.locator(".workbench-stage")).toBeVisible();
     await page.getByRole("region", { name: "Terminal screen" }).click();
     await page.keyboard.type("a");
     await expect.poll(async () => (await core!.probe()).keys).toBe(hex("a"));

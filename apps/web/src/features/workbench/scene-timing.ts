@@ -6,7 +6,7 @@ export function sceneTiming(
   ended?: number,
 ) {
   if (import.meta.env.VITE_SIGO_TEST_HOOKS !== "1") return;
-  const panel = node?.closest<HTMLElement>(".workspace-tree");
+  const panel = node?.closest<HTMLElement>(".workbench-tree");
   if (!panel) return;
   const now = ended ?? performance.now();
   document.dispatchEvent(

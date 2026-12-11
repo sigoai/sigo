@@ -220,7 +220,7 @@ exec /bin/sleep 60
         const tab = projects?.[0]?.tabs[index + 1];
         const pane = tab?.root.children[0];
         if (!tab || !pane) throw new Error("Missing new agent tab or pane");
-        await expect(page.locator(`[data-workspace-tab="${tab.id}"]`)).toHaveAttribute(
+        await expect(page.locator(`[data-workbench-tab="${tab.id}"]`)).toHaveAttribute(
           "aria-selected",
           "true",
         );
@@ -360,7 +360,7 @@ test("Create menu keeps keyboard focus during checks and accepts a launch after 
     await expect.poll(async () => (await readProjects(socket))?.[0]?.tabs.length).toBe(2);
     const shellTab = (await readProjects(socket))?.[0]?.tabs[1];
     if (!shellTab) throw new Error("Missing new shell tab");
-    await expect(page.locator(`[data-workspace-tab="${shellTab.id}"]`)).toHaveAttribute(
+    await expect(page.locator(`[data-workbench-tab="${shellTab.id}"]`)).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -489,7 +489,7 @@ test("Desktop Create menu starts an agent through the local Companion @desktop",
     await expect.poll(async () => (await readProjects(socket))?.[0]?.tabs.length).toBe(2);
     const tab = (await readProjects(socket))?.[0]?.tabs[1];
     if (!tab) throw new Error("Desktop agent tab was not placed");
-    await expect(page.locator(`[data-workspace-tab="${tab.id}"]`)).toHaveAttribute(
+    await expect(page.locator(`[data-workbench-tab="${tab.id}"]`)).toHaveAttribute(
       "aria-selected",
       "true",
     );

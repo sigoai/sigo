@@ -81,7 +81,7 @@ export function ComputerSpaces({
   const { environmentId, directory, status } = computer;
   const cores = directory?.cores ?? [];
   const client = useComputerClient(environmentId);
-  const openWorkspace = useOpenScene();
+  const openWorkbench = useOpenScene();
   const layouts = useQueries({
     queries: cores.map((core) =>
       layoutQuery(client, core.coreId, coreLayoutReadable(status, core)),
@@ -417,8 +417,8 @@ export function ComputerSpaces({
             })
           }
           onOpen={() =>
-            openWorkspace({
-              kind: "workspace",
+            openWorkbench({
+              kind: "workbench",
               environmentId,
               coreId: space.coreId,
               spaceId: space.spaceId,

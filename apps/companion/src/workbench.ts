@@ -32,9 +32,9 @@ import {
   layoutWatchTargetSchema,
   spacePlace,
   spacePlaces,
-  type LayoutDocument,
-  type LayoutReleaseFailure,
   type LayoutSnapshot,
+  type LayoutReleaseFailure,
+  type VersionedLayout,
   type WorktreeReceipt,
 } from "@sigo/layout/contract";
 import {
@@ -139,7 +139,7 @@ function ndjson(event: object): Uint8Array {
 
 /** Snapshot event for the layout stream: includes layout, non-Git places, and home directory; repository projection refreshes on the next full read. */
 function layoutEvent(
-  snapshot: LayoutSnapshot,
+  snapshot: VersionedLayout,
   places: Record<string, string> | undefined,
   coreId?: string,
 ): Uint8Array {
@@ -422,7 +422,7 @@ const CLOSE_TIMEOUT_MS = 10_000;
 export async function projectSpaceRepositories(
   source: WorkbenchRepositories,
   target: WorkbenchTarget,
-  document: LayoutDocument | null,
+  document: LayoutSnapshot | null,
   signal?: AbortSignal,
 ): Promise<{
   repositories: Record<string, RepositoryProjection>;
@@ -792,7 +792,7 @@ async function layout(
   }
 }
 
-type Project = LayoutDocument["spaces"][number];
+type Project = LayoutSnapshot["spaces"][number];
 
 const worktreeEntries = new WeakMap<CoreSessions, Map<string, Promise<unknown>>>();
 
@@ -824,18 +824,18 @@ function worktreeProjectLookup(
   spaceId: string,
 ) {
   const place = (project: Project) => spacePlace(project, repositories.cwds(core.coreId));
-  const sourceProject = (snapshot: LayoutSnapshot) =>
+  const sourceProject = (snapshot: VersionedLayout) =>
     snapshot.value?.spaces.find(({ id }) => id === spaceId);
   return {
     documents: core.documents(signal),
     sourceProject,
-    async sourceCheckout(snapshot: LayoutSnapshot) {
+    async sourceCheckout(snapshot: VersionedLayout) {
       const project = sourceProject(snapshot);
       const cwd = project && place(project);
       if (!cwd) throw new Error("Project checkout unavailable.");
       return git.location(cwd);
     },
-    async findProjects(snapshot: LayoutSnapshot, commonDir: string, paths: Set<string>) {
+    async findProjects(snapshot: VersionedLayout, commonDir: string, paths: Set<string>) {
       const projects = new Map<string, Project>();
       for (const project of snapshot.value?.spaces ?? []) {
         signal.throwIfAborted();
@@ -917,7 +917,7 @@ class WorktreeControlDenied extends Error {}
 
 async function recoverWorktreeTerminal(
   { core, signal }: WorktreeTarget,
-  snapshot: LayoutSnapshot,
+  snapshot: VersionedLayout,
   id: string,
   cwd: string,
 ) {
@@ -983,7 +983,7 @@ async function enterWorktreeProject(
   const uncertain = uncertainWorktreeLaunches.get(coreSessions) ?? new Set<string>();
   uncertainWorktreeLaunches.set(coreSessions, uncertain);
   const launcher = coreTerminalLauncher(core, repositories, core.coreId, signal);
-  const receipt = (spaceId: string, snapshot: LayoutSnapshot) => {
+  const receipt = (spaceId: string, snapshot: VersionedLayout) => {
     uncertain.delete(id);
     return send(200, { spaceId, checkout: path, snapshot } satisfies WorktreeReceipt);
   };
@@ -1108,8 +1108,8 @@ async function releaseClosedTerminals(
   core: Pick<CoreSession, "kill" | "label">,
   terminals: readonly string[],
   disposition: "keep" | "end",
-  readLatest: () => Promise<LayoutSnapshot>,
-  committed: LayoutSnapshot,
+  readLatest: () => Promise<VersionedLayout>,
+  committed: VersionedLayout,
 ): Promise<LayoutReleaseFailure[]> {
   // Re-read the shared document before cleanup to protect terminals just restored by another client. `end` may only be sent if the re-read succeeds.
   const latest = await readLatest().catch(() => undefined);
@@ -1183,7 +1183,7 @@ async function watchLayoutStream(
 
   const coreId = target.data.coreId;
   let subscription: LayoutSubscription | undefined;
-  let first: LayoutSnapshot | undefined;
+  let first: VersionedLayout | undefined;
   try {
     const core = await options.coreSessions.find(coreId, signal);
     if (!core) {
@@ -1219,7 +1219,7 @@ async function watchLayoutStream(
     else sink.close();
   }
   /** Look up places from the terminal cwd table only without running Git; repository projections still refresh on full reads. */
-  const event = (snapshot: LayoutSnapshot) =>
+  const event = (snapshot: VersionedLayout) =>
     layoutEvent(
       snapshot,
       options.repositories
@@ -1289,7 +1289,8 @@ async function watchMultiCoreLayoutStream(
     return reject(501, "watch_unavailable");
   }
 
-  const entries: { coreId: string; subscription: LayoutSubscription; first: LayoutSnapshot }[] = [];
+  const entries: { coreId: string; subscription: LayoutSubscription; first: VersionedLayout }[] =
+    [];
   const closeAll = () => {
     for (const entry of entries) entry.subscription.close();
   };
@@ -1321,7 +1322,7 @@ async function watchMultiCoreLayoutStream(
     return reject(503, "layout_unavailable");
   }
 
-  const eventFor = (coreId: string, snapshot: LayoutSnapshot) =>
+  const eventFor = (coreId: string, snapshot: VersionedLayout) =>
     layoutEvent(
       snapshot,
       options.repositories

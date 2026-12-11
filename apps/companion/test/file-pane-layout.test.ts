@@ -6,10 +6,10 @@ import {
   layoutEditSchema,
   layoutIds,
   layoutReceiptSchema,
-  layoutSnapshotSchema,
+  versionedLayoutSchema,
   nodeFiles,
   nodeTerminals,
-  type LayoutDocument,
+  type LayoutSnapshot,
   type LayoutEdit,
   type LayoutIntent,
   type LayoutNode,
@@ -21,7 +21,7 @@ import { describe, expect, test, vi } from "vitest";
 import { handleWorkbenchApi, TerminalReruns } from "../src/workbench.ts";
 import { memoryDocuments } from "./memory-documents.ts";
 
-// File pane in shared LayoutDocument (ADR-0039, SIGO-432):
+// File pane in shared LayoutSnapshot (ADR-0039, SIGO-432):
 // verifies `{ file: { path } }` block content schema, unknown content preservation, `open-file-pane`
 // CAS write / duplicate-path focus / undo via close-pane, and closing without killing terminals.
 
@@ -29,7 +29,7 @@ function parseEdit(version: number, intent: LayoutIntent): LayoutEdit {
   return layoutEditSchema.parse({ coreId: "core-1", version, intent });
 }
 
-function seedLayout(): LayoutDocument {
+function seedLayout(): LayoutSnapshot {
   return {
     spaces: [
       {
@@ -75,7 +75,7 @@ function seedLayout(): LayoutDocument {
   };
 }
 
-describe("LayoutDocument file content schema & helpers (SIGO-432)", () => {
+describe("LayoutSnapshot file content schema & helpers (SIGO-432)", () => {
   test("accepts { file: { path } } blocks and preserves unknown content kinds and fields", () => {
     const raw = {
       version: 4,
@@ -113,7 +113,7 @@ describe("LayoutDocument file content schema & helpers (SIGO-432)", () => {
       },
     };
 
-    const parsed = layoutSnapshotSchema.parse(raw);
+    const parsed = versionedLayoutSchema.parse(raw);
     const children = parsed.value?.spaces[0]?.tabs[0]?.root.children ?? [];
     expect(children).toHaveLength(3);
 
@@ -323,7 +323,7 @@ describe("open-file-pane CAS write, deduplication, conflict, and undo (SIGO-432)
 
   test("closing a File pane through Companion API never calls core.kill or core.label", async () => {
     const filePaneId = "p-file-1";
-    const document: LayoutDocument = {
+    const document: LayoutSnapshot = {
       spaces: [
         {
           id: "sp-a",

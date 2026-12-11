@@ -41,12 +41,12 @@ export function SingleTerminalStage({
   return (
     <div
       ref={setElement}
-      className="workspace-stage terminal-peek-stage"
+      className="workbench-stage terminal-peek-stage"
       data-canvas-stage={stage ? "" : undefined}
     >
       <div
         ref={tree}
-        className="workspace-tree"
+        className="workbench-tree"
         data-scene-space={PEEK_SPACE}
         data-scene-tab={terminal}
         data-engine-layout=""

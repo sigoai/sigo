@@ -66,7 +66,7 @@ export interface TerminalRendererSurface {
   /** Attach the surface canvas into a container (must be positioned). May only be called once. */
   attach(container: HTMLElement): void;
   /**
-   * Synchronously park (`true`) or unpark (`false`) this surface for hidden workspace layers (SIGO-462):
+   * Synchronously park (`true`) or unpark (`false`) this surface for hidden workbench layers (SIGO-462):
    * parking shrinks the backing swapchain to a `1x1` park canvas and ignores layout allocations while preserving
    * `WebSurface`, pane SAB bindings, grid buffers, and Kitty textures; unparking lets the next `layout()` swap back
    * to a full-size `<canvas>` and submit in the same synchronous call stack.

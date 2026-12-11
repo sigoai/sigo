@@ -63,7 +63,7 @@ async function openSpace(local: LocalEnvironment, page: Page) {
       .locator('[data-slot="sidebar-spaces"] [data-slot="space-row"]')
       .filter({ hasText: "接管" }),
   ).toHaveAttribute("data-selected", "true");
-  await expect(page.locator(".workspace-stage")).toBeVisible();
+  await expect(page.locator(".workbench-stage")).toBeVisible();
 }
 
 async function selectTab(page: Page, name: string) {

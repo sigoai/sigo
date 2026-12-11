@@ -221,7 +221,7 @@ async function openWorkbench(
   const input = echoPane(page).getByRole("textbox", { name: "Terminal input" });
   await echoPane(page).locator("canvas").first().waitFor({ timeout: 30_000 });
   await page
-    .locator("[data-scene-handoff], .workspace-tree[data-scene-sizing]")
+    .locator("[data-scene-handoff], .workbench-tree[data-scene-sizing]")
     .first()
     .waitFor({ state: "detached", timeout: 15_000 });
   await input.waitFor({ state: "attached", timeout: 15_000 });

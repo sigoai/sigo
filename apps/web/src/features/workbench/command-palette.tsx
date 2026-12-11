@@ -338,7 +338,7 @@ export function CommandPalette({
   function chooseSpace(row: PaletteSpace) {
     closeForNavigation();
     openScene({
-      kind: "workspace",
+      kind: "workbench",
       environmentId: row.environmentId,
       coreId: row.coreId,
       spaceId: row.spaceId,

@@ -105,22 +105,22 @@ import {
   focusWhenReady,
   WindowSceneRole,
   useWindowScene,
-  type WindowWorkspaceTarget,
+  type WindowWorkbenchTarget,
 } from "./window-scene.ts";
+import { useWorkbenchAdjustment } from "./workbench-adjustment.tsx";
 import { useComputerClient, useWorkbench } from "./workbench-context.ts";
+import { visiblePanel, WorkbenchNavigation } from "./workbench-navigation-actions.tsx";
+import { useWorkbenchPosition, workbenchPosition } from "./workbench-position.ts";
 import type { PresentResult } from "./workbench-selection.ts";
 import { WorkbenchTabStatus } from "./workbench-status.tsx";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
-import { useWorkspaceAdjustment } from "./workspace-adjustment.tsx";
-import { visiblePanel, WorkspaceNavigation } from "./workspace-navigation-actions.tsx";
-import { useWorkspacePosition, workspacePosition } from "./workspace-position.ts";
 import {
   PaneActions,
   paneIds,
-  WorkspaceTabPanel,
+  WorkbenchTabPanel,
   type PaneActionHandlers,
-} from "./workspace-tab-panel.tsx";
-import { WorkspaceTabBar } from "./workspace-tabs.tsx";
+} from "./workbench-tab-panel.tsx";
+import { WorkbenchTabBar } from "./workbench-tabs.tsx";
 
 // Workbench Tab bar and Pane area (MainCards board main region, roadmap track G). The active core is determined by the Space selected in the sidebar;
 // the selected Tab, focused Pane, and expanded Pane are local view state kept in this layer, shared by the Tab bar, Panes, and shortcuts without writing to layout.
@@ -135,7 +135,7 @@ function directCreateKind(intent: LayoutIntent | undefined): "split" | "tab" | u
   return undefined;
 }
 
-export function Workspace({
+export function WorkbenchArea({
   directory,
   selectedSpace,
   sidebarCollapsed = false,
@@ -172,7 +172,7 @@ export function Workspace({
     directory.cores[0];
   if (!shown)
     return (
-      <WorkspaceFrame
+      <WorkbenchAreaFrame
         tabs={null}
         leading={leading}
         trailing={
@@ -194,9 +194,9 @@ export function Workspace({
             onSecondary={() => void navigate(settingsLink("general"))}
           />
         ) : (
-          <p className="workspace-empty">No core on this computer yet.</p>
+          <p className="workbench-empty">No core on this computer yet.</p>
         )}
-      </WorkspaceFrame>
+      </WorkbenchAreaFrame>
     );
   // Keep terminals for all local cores mounted (ADR-0028): one layer per core stacked in the same main grid cell, showing only the selected layer; switching cores presents in place.
   return directory.cores.map((core) => {
@@ -204,10 +204,10 @@ export function Workspace({
     return (
       <WorkbenchLayer key={JSON.stringify([environmentId, core.coreId])} hidden={!front}>
         <WindowSceneRole value={front ? role : "hidden"}>
-          <CoreWorkspace
+          <CoreWorkbenchArea
             directory={directory}
             core={core}
-            workspaceActive={role === "active"}
+            workbenchActive={role === "active"}
             spaceId={selectedSpace?.coreId === core.coreId ? selectedSpace.spaceId : undefined}
             sidebarCollapsed={sidebarCollapsed}
             refreshTerminals={refreshTerminals}
@@ -236,7 +236,7 @@ export function WorkbenchLayer({ hidden, children }: { hidden: boolean; children
 }
 
 /** Two main-area sections -- Tab bar and Pane area -- placed in the workbench shell grid areas. */
-function WorkspaceFrame({
+function WorkbenchAreaFrame({
   panes,
   tabs,
   leading,
@@ -269,10 +269,10 @@ function WorkspaceFrame({
   );
 }
 
-function CoreWorkspace({
+function CoreWorkbenchArea({
   directory,
   core,
-  workspaceActive,
+  workbenchActive,
   spaceId,
   sidebarCollapsed,
   refreshTerminals,
@@ -282,7 +282,7 @@ function CoreWorkspace({
 }: {
   directory: TerminalDirectory;
   core: Core;
-  workspaceActive: boolean;
+  workbenchActive: boolean;
   spaceId: string | undefined;
   sidebarCollapsed: boolean;
   refreshTerminals: () => void;
@@ -295,7 +295,7 @@ function CoreWorkspace({
   // Under a local Environment connection, "This computer" is another Pane (Desktop or local browser).
   const workbench = useWorkbench();
   const onThisComputer = workbench.localEnvironmentId !== undefined;
-  const openWorkspace = useOpenScene();
+  const openWorkbench = useOpenScene();
   const client = useComputerClient(environmentId);
   // All Tabs of all Spaces stay mounted (ADR-0028); switching presents in place (SIGO-290) without going through scene preparation and publish gates.
   const stores = useWorkbenchStores();
@@ -421,7 +421,7 @@ function CoreWorkspace({
     (expanded ??
       (focusedPane && containsPane(tab.root, focusedPane) ? focusedPane : firstPane(tab.root)));
   const focusedNode = tab && focused ? findPane(tab.root, focused) : undefined;
-  useWorkspacePosition(
+  useWorkbenchPosition(
     environmentId,
     core.coreId,
     windowRole === "hidden" ? undefined : space?.id,
@@ -553,7 +553,7 @@ function CoreWorkspace({
   >(undefined);
   const presentTarget = useEffectEvent(
     (
-      target: WindowWorkspaceTarget,
+      target: WindowWorkbenchTarget,
       focus: "output" | undefined,
       signal: AbortSignal,
     ): PresentResult => {
@@ -611,7 +611,7 @@ function CoreWorkspace({
       if (
         !remoteMounts &&
         !waitSettled.current &&
-        workspaceActive &&
+        workbenchActive &&
         waitStage &&
         nextTab &&
         (windowRole !== "active" || nextSpace.id !== space?.id || nextTab.id !== tab?.id) &&
@@ -691,7 +691,7 @@ function CoreWorkspace({
     const tabKeyId = tab.id;
     // Switch timestamps for test builds: new scene commits on this frame (published / live) and becomes interactive after paint (interactive).
     const committed = document.querySelector(
-      `.workspace-tree[data-scene-space="${CSS.escape(spaceKey)}"][data-scene-tab="${CSS.escape(tabKeyId)}"]`,
+      `.workbench-tree[data-scene-space="${CSS.escape(spaceKey)}"][data-scene-tab="${CSS.escape(tabKeyId)}"]`,
     );
     sceneTiming(committed, "published");
     sceneTiming(committed, "live");
@@ -847,7 +847,7 @@ function CoreWorkspace({
       },
       (created) => {
         const paneId = created?.paneId ?? layoutIds({ id }).paneId;
-        const current = workspacePosition(stores);
+        const current = workbenchPosition(stores);
         const active = captureFocus();
         if (
           (active && active !== opener) ||
@@ -936,7 +936,7 @@ function CoreWorkspace({
       : undefined,
     (address, pin) => {
       if (!space || !tab || !focused || !layout.data) return false;
-      if (pin && locateTerminal(layout.data.value, address, workspacePosition(stores))) {
+      if (pin && locateTerminal(layout.data.value, address, workbenchPosition(stores))) {
         pin.onExisting();
         return true;
       }
@@ -984,8 +984,8 @@ function CoreWorkspace({
     setCreating(false);
     creatingOpener.current = null;
     if (computer === environmentId) refreshTerminals();
-    openWorkspace({
-      kind: "workspace",
+    openWorkbench({
+      kind: "workbench",
       environmentId: computer,
       coreId,
       spaceId: target,
@@ -1049,13 +1049,13 @@ function CoreWorkspace({
     );
   }
   function captureCreationOrigin() {
-    const origin = workspacePosition(stores);
+    const origin = workbenchPosition(stores);
     const scene = windowScene.snapshot();
     const opener = captureFocus();
     return () => {
       const active = captureFocus();
       return (
-        workspacePosition(stores) === origin &&
+        workbenchPosition(stores) === origin &&
         windowScene.snapshot() === scene &&
         (!active || active === opener)
       );
@@ -1075,7 +1075,7 @@ function CoreWorkspace({
   }
   function enterWorktreeProject({ spaceId, snapshot }: WorktreeReceipt) {
     refreshTerminals();
-    const position = workspacePosition(stores);
+    const position = workbenchPosition(stores);
     if (
       position?.environmentId === environmentId &&
       position.coreId === core.coreId &&
@@ -1089,9 +1089,9 @@ function CoreWorkspace({
     if (!target) return;
     const remembered = rememberedWorktreeTab({ environmentId, coreId: core.coreId, spaceId });
     const targetTab = target.tabs.find(({ id }) => id === remembered) ?? target.tabs[0];
-    openWorkspace(
+    openWorkbench(
       {
-        kind: "workspace",
+        kind: "workbench",
         environmentId,
         coreId: core.coreId,
         spaceId,
@@ -1126,8 +1126,8 @@ function CoreWorkspace({
         const tabId = created?.tabId ?? ids.tabId;
         const paneId = created?.paneId ?? ids.paneId;
         if (!shouldOpen()) return;
-        openWorkspace({
-          kind: "workspace",
+        openWorkbench({
+          kind: "workbench",
           environmentId,
           coreId: core.coreId,
           spaceId: space.id,
@@ -1204,9 +1204,9 @@ function CoreWorkspace({
   function selectTab(tabId: string, focus?: "output", inSpace = space, current = tab?.id) {
     if (!inSpace) return;
     if (tabId !== current) cancelPaneNavigation(stores);
-    openWorkspace(
+    openWorkbench(
       {
-        kind: "workspace",
+        kind: "workbench",
         environmentId,
         coreId: core.coreId,
         spaceId: inSpace.id,
@@ -1293,7 +1293,7 @@ function CoreWorkspace({
     agent: tabAgent(root, { environmentId, coreId: core.coreId }, inbox?.entries ?? []),
   }));
   const adjustmentBlocked = disabled || zoomBlocked || creating || !!ending;
-  const adjustment = useWorkspaceAdjustment({
+  const adjustment = useWorkbenchAdjustment({
     spaceId: space?.id,
     tab,
     focused,
@@ -1359,7 +1359,7 @@ function CoreWorkspace({
     }),
   });
   const tabBar = space && spaceName && spaceTarget && (
-    <WorkspaceTabBar
+    <WorkbenchTabBar
       key={spaceTarget}
       space={{
         name: spaceName,
@@ -1498,7 +1498,7 @@ function CoreWorkspace({
   });
 
   return (
-    <WorkspaceFrame
+    <WorkbenchAreaFrame
       panes={panes}
       tabs={tabBar}
       leading={leading}
@@ -1512,7 +1512,7 @@ function CoreWorkspace({
     >
       {adjustment.dialog}
       {space && tab && spaceTarget && focused && (
-        <WorkspaceNavigation
+        <WorkbenchNavigation
           spaceId={space.id}
           tabId={tab.id}
           tabs={namedTabs}
@@ -1521,7 +1521,7 @@ function CoreWorkspace({
           focused={focused}
           target={spaceTarget}
           blocked={
-            coreLink.lost || layoutUnavailable ? "Current workspace is unavailable" : undefined
+            coreLink.lost || layoutUnavailable ? "Current workbench is unavailable" : undefined
           }
           selectTab={navigateTab}
           focusPane={({ paneId, element, input, resumeSource }) => {
@@ -1596,7 +1596,7 @@ function CoreWorkspace({
         </Alert>
       )}
       {layout.isPending && (
-        <p role="status" className="workspace-empty">
+        <p role="status" className="workbench-empty">
           Loading layout…
         </p>
       )}
@@ -1666,19 +1666,19 @@ function CoreWorkspace({
             onPrimary={createFirstTerminal}
           />
         ) : (
-          <p className="workspace-empty">No Spaces on this computer yet.</p>
+          <p className="workbench-empty">No Spaces on this computer yet.</p>
         ))}
       {space && (
         <RuntimeScopeContext value={runtimeScope}>
           <PaneInboxContext value={paneInbox}>
             <div
               ref={setStageElement}
-              className="workspace-stage"
+              className="workbench-stage"
               data-canvas-stage={stage ? "" : undefined}
             >
               {!tab &&
                 (core.terminals.length === 0 ? (
-                  <div className="workspace-tree" data-scene-space={space.id} data-scene-tab="">
+                  <div className="workbench-tree" data-scene-space={space.id} data-scene-tab="">
                     <EmptyWorkArea
                       kind="noTerminals"
                       local={!remoteMounts}
@@ -1692,7 +1692,7 @@ function CoreWorkspace({
               {panels.map(({ space: item, tab: entry, visible }) => {
                 const panelExpanded = visible ? expanded : undefined;
                 return (
-                  <WorkspaceTabPanel
+                  <WorkbenchTabPanel
                     key={`${item.id}:${entry.id}`}
                     environmentId={environmentId}
                     coreId={core.coreId}
@@ -1721,7 +1721,7 @@ function CoreWorkspace({
           </PaneInboxContext>
         </RuntimeScopeContext>
       )}
-    </WorkspaceFrame>
+    </WorkbenchAreaFrame>
   );
 }
 
@@ -1729,8 +1729,8 @@ const NO_SPACES: readonly never[] = [];
 
 function EmptySpacePanel({ spaceId }: { spaceId: string }) {
   return (
-    <div className="workspace-tree" data-scene-space={spaceId} data-scene-tab="">
-      <p className="workspace-empty">No tabs in this Space yet.</p>
+    <div className="workbench-tree" data-scene-space={spaceId} data-scene-tab="">
+      <p className="workbench-empty">No tabs in this Space yet.</p>
     </div>
   );
 }

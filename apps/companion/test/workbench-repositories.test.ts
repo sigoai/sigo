@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { RepositoryProjection } from "@sigo/environment/contract";
-import type { LayoutDocument } from "@sigo/layout/contract";
+import type { LayoutSnapshot } from "@sigo/layout/contract";
 import { expect, test } from "vitest";
 
 import { coreTerminalLauncher, projectSpaceRepositories } from "../src/workbench.ts";
@@ -20,7 +20,7 @@ const projection = (path: string): RepositoryProjection => ({
   checkout: { path, branch: "main", head: null, behind: 0, linked: false },
 });
 
-function document(terminals: (string | undefined)[]): LayoutDocument {
+function document(terminals: (string | undefined)[]): LayoutSnapshot {
   return {
     spaces: terminals.map((terminal, index) => ({
       id: `sp-${index}`,

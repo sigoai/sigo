@@ -10,6 +10,6 @@ interface ImportMetaEnv {
   readonly VITE_SIGO_DEV_LOCAL_ENVIRONMENT?: string;
   /** Set to "1" by `pnpm build:test`: exposes acceptance test hooks (such as `window.sigoTerminalScreen.screenText`) only in test builds; unset in production builds. */
   readonly VITE_SIGO_TEST_HOOKS?: string;
-  /** Release gate for pinning File panes into shared `herdr-app` LayoutDocument (ADR-0039, SIGO-432): defaults off in production until upstream `herdr-app` schema lands; set `"1"` to enable or `"0"` to force off. */
+  /** Release gate for pinning File panes into shared `herdr-app` LayoutSnapshot (ADR-0039, SIGO-432): defaults off in production until upstream `herdr-app` schema lands; set `"1"` to enable or `"0"` to force off. */
   readonly VITE_SIGO_ENABLE_FILE_PANES?: string;
 }

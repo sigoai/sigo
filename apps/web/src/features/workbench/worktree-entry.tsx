@@ -81,7 +81,7 @@ export function WorktreeDialog({
   }) {
     onEntered();
     openScene({
-      kind: "workspace",
+      kind: "workbench",
       environmentId,
       coreId: created.coreId,
       spaceId: created.spaceId,

@@ -154,7 +154,7 @@ test("desktop local core disconnect: banner overlays dimmed last frame with reco
   const pane = page.locator('[data-slot="pane-card"]');
   await expect(pane).toHaveCount(1, { timeout: 20_000 });
   await expect.poll(() => screen(pane.locator("canvas")), { timeout: 20_000 }).toContain("FRAME");
-  expect(await opacity(page, ".workspace-tree")).toBe("1");
+  expect(await opacity(page, ".workbench-tree")).toBe("1");
 
   // Core stops responding: banner appears over dimmed last frame.
   core.freeze();
@@ -185,7 +185,7 @@ test("desktop local core disconnect: banner overlays dimmed last frame with reco
   await expect(pane).toHaveCount(1);
   await expect(pane.locator("canvas")).toBeVisible();
   expect(await screen(pane.locator("canvas"))).toContain("FRAME");
-  expect(await opacity(page, ".workspace-tree")).toBe("0.45");
+  expect(await opacity(page, ".workbench-tree")).toBe("0.45");
   // Sidebar and footer stay usable.
   await expect(page.getByLabel("Footer").getByRole("link", { name: "Settings" })).toBeVisible();
   expect(await opacity(page, ".workbench-sidebar")).toBe("1");
@@ -213,7 +213,7 @@ test("desktop local core disconnect: banner overlays dimmed last frame with reco
   // input sent after recovery echoes onto the screen.
   core.thaw();
   await expect(lost).toHaveCount(0, { timeout: 40_000 });
-  expect(await opacity(page, ".workspace-tree")).toBe("1");
+  expect(await opacity(page, ".workbench-tree")).toBe("1");
   await expect.poll(() => screen(pane.locator("canvas")), { timeout: 20_000 }).toContain("FRAME");
   core.run("send", address, "SIGO BACK AGAIN");
   await expect.poll(() => screen(pane.locator("canvas")), { timeout: 20_000 }).toContain("AGAIN");

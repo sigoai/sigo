@@ -308,7 +308,7 @@ async function regions(page: Page) {
     return {
       side: box(document.querySelector('[aria-label="Sidebar"]')),
       tabbar: box(document.querySelector('[aria-label="Tab bar"]')),
-      stage: box(document.querySelector(".workspace-stage")),
+      stage: box(document.querySelector(".workbench-stage")),
     };
   });
 }

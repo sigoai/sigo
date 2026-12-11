@@ -18,7 +18,7 @@ export interface PaneFontSize {
   decrease: () => false | void;
 }
 
-/** Remounted by WorkspacePane when the pane identifier changes, preserving local overrides for the same pane. */
+/** Remounted by WorkbenchPane when the pane identifier changes, preserving local overrides for the same pane. */
 export function usePaneFontSize(fontKey: string, registered: boolean): PaneFontSize {
   const defaultSize = useAppearance().terminalFontSize;
   const [size, setSize] = useState(() => {

@@ -1,7 +1,7 @@
 import {
   layoutReceiptSchema,
-  layoutSnapshotSchema,
-  type LayoutSnapshot,
+  versionedLayoutSchema,
+  type VersionedLayout,
 } from "@sigo/layout/contract";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
@@ -108,7 +108,9 @@ export function useSpaceOrdering(
           return { coreId, receipt: layoutReceiptSchema.parse(reply) };
         } catch (error) {
           if (!(error instanceof HTTPError) || error.response.status !== 409) throw error;
-          const snapshot: LayoutSnapshot = layoutSnapshotSchema.parse(await error.response.json());
+          const snapshot: VersionedLayout = versionedLayoutSchema.parse(
+            await error.response.json(),
+          );
           expected = snapshot.version;
         }
       }

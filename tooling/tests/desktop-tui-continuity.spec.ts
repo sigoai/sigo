@@ -117,7 +117,7 @@ for (const entry of [
       const page = await app.firstWindow();
       if (peekEntry) await page.setViewportSize({ width: 1280, height: 900 });
       const source = page.locator(
-        '.workspace-tree[data-scene-tab="tab-0"]:not([hidden]) .terminal-viewport',
+        '.workbench-tree[data-scene-tab="tab-0"]:not([hidden]) .terminal-viewport',
       );
       await expect(source).toBeVisible();
       const sourceBox = await source.boundingBox({ timeout: 5_000 });

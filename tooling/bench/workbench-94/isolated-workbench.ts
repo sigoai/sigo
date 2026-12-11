@@ -168,7 +168,7 @@ async function coreJsonRpc(
   }
 }
 
-async function seedLayoutDocument(
+async function seedLayoutSnapshot(
   socketPath: string,
   spaces: readonly LayoutSpaceSeed[],
   machineName?: string,
@@ -536,8 +536,8 @@ export async function startIsolatedWorkbench94(): Promise<IsolatedWorkbench94> {
       remoteTerminals,
     });
 
-    await seedLayoutDocument(host.socketPath, topology.localLayout.spaces);
-    await seedLayoutDocument(host.socketPath, topology.remoteLayout.spaces, remoteMachineName);
+    await seedLayoutSnapshot(host.socketPath, topology.localLayout.spaces);
+    await seedLayoutSnapshot(host.socketPath, topology.remoteLayout.spaces, remoteMachineName);
 
     return {
       root,
@@ -590,7 +590,7 @@ export async function startIsolatedWorkbench94(): Promise<IsolatedWorkbench94> {
             },
           });
         }
-        await seedLayoutDocument(host.socketPath, [
+        await seedLayoutSnapshot(host.socketPath, [
           ...topology.localLayout.spaces,
           { id: "marginal", name: "Marginal", folder: "", tabs },
         ]);

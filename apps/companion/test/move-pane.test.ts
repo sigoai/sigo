@@ -2,7 +2,7 @@ import {
   applyMovePane,
   layoutEditSchema,
   layoutIds,
-  layoutSnapshotSchema,
+  versionedLayoutSchema,
   type LayoutNode,
   type MovePaneTarget,
   type MovePaneZone,
@@ -958,7 +958,7 @@ describe("applyMovePane (no-op, obsolete, invariants, and server write skipping)
       expect(stats.singleChildGroups).toEqual([]);
       expect(stats.invalidTypes).toEqual([]);
       expect(
-        layoutSnapshotSchema.safeParse({
+        versionedLayoutSchema.safeParse({
           version: index + 1,
           value: { spaces: [{ id: "sp-1", tabs: [{ id: "tb-1", root }] }] },
         }).success,

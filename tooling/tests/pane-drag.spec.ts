@@ -10,9 +10,9 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
-  layoutSnapshotSchema,
+  versionedLayoutSchema,
   type LayoutNode,
-  type LayoutSnapshot,
+  type VersionedLayout,
 } from "../../contexts/layout/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { installApiProbe } from "./api-probe.ts";
@@ -31,8 +31,8 @@ function singleChildGroups(node: LayoutNode): string[] {
   return [...(children.length < 2 ? [node.id] : []), ...children.flatMap(singleChildGroups)];
 }
 
-async function readDocument(socketPath: string): Promise<LayoutSnapshot> {
-  return layoutSnapshotSchema.parse((await layoutRpc(socketPath, "doc.get")).result);
+async function readDocument(socketPath: string): Promise<VersionedLayout> {
+  return versionedLayoutSchema.parse((await layoutRpc(socketPath, "doc.get")).result);
 }
 
 /** Tag current pane leaf and terminal input elements so any DOM remount is detected. */

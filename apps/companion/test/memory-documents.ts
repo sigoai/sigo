@@ -1,4 +1,4 @@
-import type { LayoutDocument } from "@sigo/layout/contract";
+import type { LayoutSnapshot } from "@sigo/layout/contract";
 import type { CoreDocuments } from "@sigo/layout/server";
 
 /**
@@ -9,18 +9,18 @@ import type { CoreDocuments } from "@sigo/layout/server";
 export interface MemoryDocuments {
   documents: CoreDocuments;
   /** Preemptive changes applied before the next write (concurrent writes), each consumed once in order. */
-  beforeWrite: ((value: LayoutDocument) => LayoutDocument)[];
+  beforeWrite: ((value: LayoutSnapshot) => LayoutSnapshot)[];
   /** Changes applied right after a successful write (simulating another client splitting the terminal back before finalization), each consumed once in order. */
-  afterWrite: ((value: LayoutDocument) => LayoutDocument)[];
+  afterWrite: ((value: LayoutSnapshot) => LayoutSnapshot)[];
   /** Direct write by another device (bypassing server), returning the new version. */
-  replace(value: LayoutDocument): number;
-  current(): { version: number; value: LayoutDocument };
+  replace(value: LayoutSnapshot): number;
+  current(): { version: number; value: LayoutSnapshot };
 }
 
 export function memoryDocuments(initial: object): MemoryDocuments {
-  let current = { version: 1, value: structuredClone(initial) as LayoutDocument };
-  const beforeWrite: ((value: LayoutDocument) => LayoutDocument)[] = [];
-  const afterWrite: ((value: LayoutDocument) => LayoutDocument)[] = [];
+  let current = { version: 1, value: structuredClone(initial) as LayoutSnapshot };
+  const beforeWrite: ((value: LayoutSnapshot) => LayoutSnapshot)[] = [];
+  const afterWrite: ((value: LayoutSnapshot) => LayoutSnapshot)[] = [];
   const documents: CoreDocuments = {
     read: async (name) => {
       if (name !== "herdr-app") throw new Error(`unexpected document ${name}`);
@@ -37,7 +37,7 @@ export function memoryDocuments(initial: object): MemoryDocuments {
       return { kind: "result", value: { version: current.version } };
     },
   };
-  const replace = (value: LayoutDocument) => {
+  const replace = (value: LayoutSnapshot) => {
     current = { version: current.version + 1, value: structuredClone(value) };
     return current.version;
   };

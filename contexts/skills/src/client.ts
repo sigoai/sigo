@@ -1,6 +1,6 @@
 import {
   deleteSkillResponseSchema,
-  discoverWorkspaceSkillsResponseSchema,
+  discoverCheckoutSkillsResponseSchema,
   executeRevocationResponseSchema,
   exportSkillResponseSchema,
   forkOfficialSkillResponseSchema,
@@ -15,8 +15,8 @@ import {
   toggleSkillResponseSchema,
   type DeleteSkillRequest,
   type DeleteSkillResponse,
-  type DiscoverWorkspaceSkillsRequest,
-  type DiscoverWorkspaceSkillsResponse,
+  type DiscoverCheckoutSkillsRequest,
+  type DiscoverCheckoutSkillsResponse,
   type ExecuteRevocationRequest,
   type ExecuteRevocationResponse,
   type ExportSkillRequest,
@@ -147,13 +147,13 @@ export async function listSkillVersions(
   return listSkillVersionsResponseSchema.parse(raw);
 }
 
-export async function discoverWorkspaceSkills(
+export async function discoverCheckoutSkills(
   transport: SkillApiTransport,
-  request: DiscoverWorkspaceSkillsRequest,
+  request: DiscoverCheckoutSkillsRequest,
   signal?: AbortSignal,
-): Promise<DiscoverWorkspaceSkillsResponse> {
-  const raw = await transport.postJson(SKILL_API_PATHS.discoverWorkspace, { ...request }, signal);
-  return discoverWorkspaceSkillsResponseSchema.parse(raw);
+): Promise<DiscoverCheckoutSkillsResponse> {
+  const raw = await transport.postJson(SKILL_API_PATHS.discoverCheckout, { ...request }, signal);
+  return discoverCheckoutSkillsResponseSchema.parse(raw);
 }
 
 export async function getSkillCatalog(

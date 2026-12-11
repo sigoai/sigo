@@ -89,7 +89,7 @@ test("10 Projects / 40 Tabs / 84 terminals: all stay mounted in the runtime whil
       .locator('[data-slot="sidebar-spaces"] [data-slot="space-row"]')
       .filter({ hasText: "Project 0" })
       .click();
-    await expect(page.locator(".workspace-stage")).toHaveAttribute("data-canvas-stage", "");
+    await expect(page.locator(".workbench-stage")).toHaveAttribute("data-canvas-stage", "");
 
     // Every live terminal of every Tab is mounted by the runtime, including the 39 Tabs that were never shown.
     await expect.poll(() => mounted(page), { timeout: 60_000 }).toBe(total);
@@ -102,7 +102,7 @@ test("10 Projects / 40 Tabs / 84 terminals: all stay mounted in the runtime whil
       .toContain("PANE-");
 
     // Only the shown Tab has cards: no hidden Tab trees, cards, or placeholder canvases.
-    await expect(page.locator(".workspace-tree")).toHaveCount(1);
+    await expect(page.locator(".workbench-tree")).toHaveCount(1);
     await expect(page.locator('[data-slot="pane-card"]')).toHaveCount(3);
     await expect(page.locator("canvas[data-surface-pane]")).toHaveCount(3);
     const first = await domNodes(page);
@@ -150,7 +150,7 @@ test("10 Projects / 40 Tabs / 84 terminals: all stay mounted in the runtime whil
       "true",
     );
     await expect(page.locator('[data-slot="pane-card"]')).toHaveCount(2);
-    await expect(page.locator(".workspace-tree")).toHaveCount(1);
+    await expect(page.locator(".workbench-tree")).toHaveCount(1);
     const focusedOnNextFrame = await page.evaluate(
       () => Reflect.get(window, "__focusOnNextFrame") as unknown,
     );

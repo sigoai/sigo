@@ -76,8 +76,8 @@ import { isDraggableHeaderTarget, usePaneDrag, type PaneDragController } from ".
 import { usePaneFontSize } from "./use-pane-font-size.ts";
 import { WindowSceneRole } from "./window-scene.ts";
 import { useComputerClient } from "./workbench-context.ts";
+import type { PanePosition } from "./workbench-position.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
-import type { PanePosition } from "./workspace-position.ts";
 import { worktreeInfoAt } from "./worktree-rows.ts";
 
 // Pane region of a Tab (one layout tree on the single-canvas stage). All Tabs of all Spaces stay mounted (ADR-0028), so switching only re-renders
@@ -179,7 +179,7 @@ export interface TabPanelProps {
   actions: PaneActions;
 }
 
-export const WorkspaceTabPanel = memo(function WorkspaceTabPanel({
+export const WorkbenchTabPanel = memo(function WorkbenchTabPanel({
   environmentId,
   coreId,
   spaceId,
@@ -232,7 +232,7 @@ export const WorkspaceTabPanel = memo(function WorkspaceTabPanel({
   return (
     <div
       ref={host}
-      className="workspace-tree"
+      className="workbench-tree"
       hidden={!visible}
       inert={!visible}
       aria-hidden={!visible || undefined}
@@ -307,7 +307,7 @@ export const WorkspaceTabPanel = memo(function WorkspaceTabPanel({
             const address = node.type === "block" ? (node.content?.terminal ?? "") : "";
             const viewportKey = `sigo:viewport:${JSON.stringify([environmentId, coreId, tab.id, node.id, address || undefined])}`;
             return (
-              <WorkspacePane
+              <WorkbenchPane
                 // Local core or this machine target recovered after disconnect: rotate key to remount and reconnect the Pane to the terminal stream.
                 key={`${viewportKey}:${recoveries}:${machineRecoveries}`}
                 viewportKey={viewportKey}
@@ -344,8 +344,8 @@ export const WorkspaceTabPanel = memo(function WorkspaceTabPanel({
 });
 
 // Wrapped in `memo` with primitive/stable props and `PaneActions` routing (SIGO-461): React Compiler memoizes inside a component only
-// and cannot prevent `LayoutTree.renderPane` from re-entering sibling panes when `WorkspaceTabPanel` re-renders for focus, drag, or zoom updates.
-const WorkspacePane = memo(function WorkspacePane({
+// and cannot prevent `LayoutTree.renderPane` from re-entering sibling panes when `WorkbenchTabPanel` re-renders for focus, drag, or zoom updates.
+const WorkbenchPane = memo(function WorkbenchPane({
   viewportKey,
   root,
   node,

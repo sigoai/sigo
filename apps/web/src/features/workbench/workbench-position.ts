@@ -16,12 +16,12 @@ export interface PanePosition {
   paneId: string;
 }
 
-export interface WorkspacePosition extends SpaceTabTarget {
+export interface WorkbenchPosition extends SpaceTabTarget {
   paneId: string | undefined;
   expanded: string | undefined;
 }
 
-export function subscribeWorkspacePosition(stores: WorkbenchStores, listener: () => void) {
+export function subscribeWorkbenchPosition(stores: WorkbenchStores, listener: () => void) {
   return stores.chromeStore.subscribe((next, previous) => {
     if (next.position !== previous.position) listener();
   });
@@ -34,11 +34,11 @@ export function useDisplayedPosition(needed: boolean) {
 }
 
 /** Returns the displayed Tab and focused Pane at the moment of the user's click. */
-export function workspacePosition(stores: WorkbenchStores): WorkspacePosition | undefined {
+export function workbenchPosition(stores: WorkbenchStores): WorkbenchPosition | undefined {
   return stores.chromeStore.getState().position;
 }
 
-export function useWorkspacePosition(
+export function useWorkbenchPosition(
   environmentId: string,
   coreId: string,
   spaceId: string | undefined,

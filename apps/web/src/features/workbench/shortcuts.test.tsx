@@ -385,7 +385,7 @@ describe("统一键位层（Web）", () => {
   });
 
   test("处理器挂上、卸下时，订阅方看到能不能执行（⌘K 据此列出新建终端）", () => {
-    function Workspace() {
+    function WorkbenchArea() {
       useShortcut("new-terminal", () => undefined);
       return null;
     }
@@ -401,7 +401,7 @@ describe("统一键位层（Web）", () => {
     rerender(
       <>
         <Palette />
-        <Workspace />
+        <WorkbenchArea />
       </>,
     );
     expect(getByText("能新建")).toBeTruthy();
@@ -1164,7 +1164,7 @@ test("动作集合变了但这条提示没变时，读提示的组件不重渲�
     );
     await waitFor(() => expect(renders).toBeGreaterThan(0));
     const before = renders;
-    // Switching Spaces changes a batch of workspace shortcut targets: the action set changes and bindings recompute once.
+    // Switching Spaces changes a batch of workbench shortcut targets: the action set changes and bindings recompute once.
     rerender(
       <>
         {hint}
