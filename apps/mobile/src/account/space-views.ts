@@ -4,7 +4,7 @@ import {
   isTerminalPane,
   nodeTerminals,
   paneTerminals,
-  type LayoutDocument,
+  type LayoutSpace,
   type LayoutNode,
 } from "@sigo/layout/contract";
 import { tabLabel, type TerminalDirectory } from "@sigo/terminals/contract";
@@ -195,7 +195,7 @@ export function spaceTabs(
 export function layoutSpace(
   layout: LayoutView | undefined,
   spaceId: string,
-): LayoutDocument["spaces"][number] | undefined {
+): LayoutSpace | undefined {
   return layout?.value?.spaces.find(({ id }) => id === spaceId);
 }
 

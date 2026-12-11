@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:7408d3d6a1825454`
+- Source hash: `sha256:81cfac70b1d55e64`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -359,7 +359,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “@@ -42,9 +42,23 @@ export function Workspace({ layout }: WorkspaceProps) {”
+- “@@ -42,9 +42,23 @@ export function Workbench({ layout }: WorkbenchProps) {”
 - “return (”
 - “<div className="pane-grid" style={{ gap }}>”
 - “<div className="pane-grid" data-overview={overview} style={{ gap }}>”

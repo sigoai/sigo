@@ -195,14 +195,14 @@ export async function readVerifiedDomTopology(page: Page): Promise<{
   return page.evaluate(() => {
     const g = window as unknown as ProbeGlobal;
     const tabPanels = document.querySelectorAll(
-      '.workspace-tree[data-scene-tab]:not([data-scene-tab=""])',
+      '.workbench-tree[data-scene-tab]:not([data-scene-tab=""])',
     ).length;
     const paneCards = document.querySelectorAll(
-      '.workspace-tree[data-scene-tab]:not([data-scene-tab=""]) [data-layout-pane]',
+      '.workbench-tree[data-scene-tab]:not([data-scene-tab=""]) [data-layout-pane]',
     ).length;
     const surfaceCanvases = document.querySelectorAll("canvas[data-surface-pane]").length;
     const exitBars = document.querySelectorAll(
-      '.workspace-tree[data-scene-tab]:not([data-scene-tab=""]) [data-slot="pane-exit"]',
+      '.workbench-tree[data-scene-tab]:not([data-scene-tab=""]) [data-slot="pane-exit"]',
     ).length;
     return {
       mountedTabPanels: tabPanels,
@@ -255,7 +255,7 @@ async function readEchoFocusState(page: Page, echoPaneId: string) {
 export async function focusEchoPaneInput(page: Page, echoPaneId: string): Promise<void> {
   const echoCanvas = page
     .locator(
-      `.workspace-tree:not([hidden]):not([data-layer-hidden] *) [data-layout-pane="${echoPaneId}"] .terminal-viewport canvas`,
+      `.workbench-tree:not([hidden]):not([data-layer-hidden] *) [data-layout-pane="${echoPaneId}"] .terminal-viewport canvas`,
     )
     .first();
   await echoCanvas.waitFor({ state: "visible", timeout: 15_000 });
@@ -476,7 +476,7 @@ export async function verifyForegroundCjkInteractive(
 
   const echoCanvas = page
     .locator(
-      `.workspace-tree:not([hidden]):not([data-layer-hidden] *) [data-layout-pane="${echoPaneId}"] .terminal-viewport canvas`,
+      `.workbench-tree:not([hidden]):not([data-layer-hidden] *) [data-layout-pane="${echoPaneId}"] .terminal-viewport canvas`,
     )
     .first();
 
@@ -519,7 +519,7 @@ const windowViewportRectSchema = z.object({
 async function computeEchoWindowRoi(page: Page, echoPaneId: string): Promise<string> {
   const raw = await page
     .locator(
-      `.workspace-tree:not([hidden]):not([data-layer-hidden] *) [data-layout-pane="${echoPaneId}"] .terminal-viewport`,
+      `.workbench-tree:not([hidden]):not([data-layer-hidden] *) [data-layout-pane="${echoPaneId}"] .terminal-viewport`,
     )
     .first()
     .evaluate((el) => {

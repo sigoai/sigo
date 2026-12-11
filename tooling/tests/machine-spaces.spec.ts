@@ -293,7 +293,7 @@ test("机器已连接但布局首读失败时，不显示会重复建的空入�
   await expect(rowNamed(page, "已有")).toHaveCount(0);
 });
 
-test("Create menu creates a Project and shell on the active machine target", async ({ page }) => {
+test("Create menu creates a Space and shell on the active machine target", async ({ page }) => {
   test.skip(Boolean(process.env.SIGO_TEST_HC), "Uses the preconfigured machine protocol fixture");
   root = mkdtempSync("/tmp/hbds-machine-create-");
   const core = await startCore(join(root, "core-a"), "probe-a", join(root, "core-a.sock"), {
@@ -325,7 +325,7 @@ test("Create menu creates a Project and shell on the active machine target", asy
     .getByRole("region", { name: "Tab bar" })
     .getByRole("button", { name: "Create", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "New project", exact: true }).click();
+  await page.getByRole("menuitem", { name: "New Space", exact: true }).click();
 
   // Target document gains a Space with folder resolved remotely and Terminal address using target's own t2.
   await expect

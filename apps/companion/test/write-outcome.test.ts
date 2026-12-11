@@ -16,7 +16,7 @@ import {
   type WorkbenchAccess,
   type WorkbenchOptions,
 } from "../src/workbench.ts";
-import { memoryDocuments } from "./memory-documents.ts";
+import { memoryDocStore } from "./memory-doc-store.ts";
 
 const seed = {
   spaces: [
@@ -70,7 +70,7 @@ function ownerAccess(overrides: Partial<WorkbenchAccess> = {}): WorkbenchAccess 
 
 describe("Companion 与领域层写操作结果未知语义（SIGO-260）", () => {
   test("createTerminal：doc.set 回执丢失（outcomeUnknown）时不收回刚开的终端，与明确失败收回严格区分", async () => {
-    const layout = memoryDocuments(seed);
+    const layout = memoryDocStore(seed);
     const runs: number[] = [];
     const kills: string[] = [];
     const launcher: TerminalLauncher = {
@@ -86,7 +86,7 @@ describe("Companion 与领域层写操作结果未知语义（SIGO-260）", () =
     };
 
     const unknownDocs: CoreDocuments = {
-      read: layout.documents.read,
+      read: layout.docStore.read,
       write: async () => {
         throw new CoreSessionError("rpc", "timeout", {
           method: "doc.set",
@@ -104,7 +104,7 @@ describe("Companion 与领域层写操作结果未知语义（SIGO-260）", () =
 
     // Control case: a definite failure before writing the layout (not outcomeUnknown) still tears down the newly started terminal.
     const definiteFailDocs: CoreDocuments = {
-      read: layout.documents.read,
+      read: layout.docStore.read,
       write: async () => {
         throw new CoreSessionError("stream", "closed", {
           method: "doc.set",
@@ -119,7 +119,7 @@ describe("Companion 与领域层写操作结果未知语义（SIGO-260）", () =
   });
 
   test("/api/layout/edit：terminal.run 回执丢失返回 504 outcome_unknown，不重放且不降级为 401/503", async () => {
-    const layout = memoryDocuments(seed);
+    const layout = memoryDocStore(seed);
     let runCalls = 0;
     let active = true;
     const fakeCore: CoreSession = {
@@ -127,7 +127,7 @@ describe("Companion 与领域层写操作结果未知语义（SIGO-260）", () =
       name: "default",
       directory: { terminals: [{ address: "t7", state: "live" }] },
       readDirectory: async () => [],
-      documents: () => layout.documents,
+      documents: () => layout.docStore,
       observe: async function* () {},
       terminal: async () => undefined,
       exec: () => {
@@ -185,7 +185,7 @@ describe("Companion 与领域层写操作结果未知语义（SIGO-260）", () =
       name: "default",
       directory: { terminals: [{ address: "t7", state: "live" }] },
       readDirectory: async () => [],
-      documents: () => memoryDocuments(seed).documents,
+      documents: () => memoryDocStore(seed).docStore,
       observe: async function* () {},
       terminal: async () => ({ address: "t7", state: "live" }),
       exec: () => {
@@ -274,7 +274,7 @@ describe("Companion 与领域层写操作结果未知语义（SIGO-260）", () =
       name: "default",
       directory: { terminals: [blockedTerminal] },
       readDirectory: async () => [],
-      documents: () => memoryDocuments(seed).documents,
+      documents: () => memoryDocStore(seed).docStore,
       observe: async function* () {},
       terminal: async () => blockedTerminal,
       exec: () => {

@@ -71,7 +71,7 @@ function isInsideRootPath(rootPath: string, filePath: string, remote: boolean): 
 
 /**
  * Authorize a file path on `(environmentId, coreId)` by verifying it is either:
- * 1. Pinned in an active `LayoutDocument` `{ file: { path } }` block on that core, or
+ * 1. Pinned in an active `LayoutSnapshot` `{ file: { path } }` block on that core, or
  * 2. Inside a live terminal's resolved Files root on that core.
  */
 export async function authorizeFilePaneTarget(
@@ -88,7 +88,7 @@ export async function authorizeFilePaneTarget(
   const isRemote = Boolean(core.machine);
   const canonicalTarget = isRemote ? target.path : await canonicalLocalPath(target.path);
 
-  // 1. Check active `LayoutDocument` (`herdr-app`) `{ file: { path } }` blocks on this core.
+  // 1. Check active `LayoutSnapshot` (`herdr-app`) `{ file: { path } }` blocks on this core.
   const layout = await readLayout(core.documents(signal)).catch(() => undefined);
   if (layout?.value) {
     for (const space of layout.value.spaces) {
@@ -129,7 +129,7 @@ export async function authorizeFilePaneTarget(
 }
 
 /**
- * Resolve a Space's canonical Project directory on `core` using the same `spacePlace` rule
+ * Resolve a Space's canonical Space folder on `core` using the same `spacePlace` rule
  * used by sidebar Spaces and `coreTerminalLauncher.spaceCwd`: first terminal in the Space with a
  * known cwd, falling back to `space.folder`.
  */

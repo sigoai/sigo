@@ -170,7 +170,7 @@ describe("@sigo/skills Official skills, reference binding, and one-action fork",
   });
 });
 
-describe("@sigo/skills disk sync, import/export, workspace discovery, and Run mounting", () => {
+describe("@sigo/skills disk sync, import/export, checkout discovery, and Run mounting", () => {
   test("syncs active skills to <env>/skills/<name>/SKILL.md, imports/exports directories, and discovers read-only .agents/skills", () => {
     const h = createHarness();
     try {
@@ -231,23 +231,23 @@ describe("@sigo/skills disk sync, import/export, workspace discovery, and Run mo
       // Only whitelisted regular text references were imported (no evil.sh, no symlink leak.md).
       expect(imported.skill.references.map((r) => r.path)).toEqual(["references/guide.md"]);
 
-      // Workspace read-only `.agents/skills` discovery.
-      const workspace = join(h.root, "repo");
-      mkdirSync(join(workspace, ".agents", "skills", "repo-conventions"), { recursive: true });
+      // Checkout read-only `.agents/skills` discovery.
+      const checkout = join(h.root, "repo");
+      mkdirSync(join(checkout, ".agents", "skills", "repo-conventions"), { recursive: true });
       writeFileSync(
-        join(workspace, ".agents", "skills", "repo-conventions", "SKILL.md"),
+        join(checkout, ".agents", "skills", "repo-conventions", "SKILL.md"),
         "---\nname: Repo Conventions\ndescription: Local repo style rules.\n---\n# Conventions\nUse pnpm.\n",
         "utf8",
       );
 
-      const discovered = h.service.discoverWorkspaceSkills(workspace);
+      const discovered = h.service.discoverCheckoutSkills(checkout);
       expect(discovered).toHaveLength(1);
       expect(discovered[0]?.slug).toBe("repo-conventions");
       expect(discovered[0]?.readOnly).toBe(true);
-      expect(discovered[0]?.sourceKind).toBe("workspace");
+      expect(discovered[0]?.sourceKind).toBe("checkout");
 
-      // Catalog includes user + workspace skills, excludes untrusted imported skill without user description.
-      const catalog = h.service.getSkillCatalog({ botId: "bot_2", workspaceRoot: workspace });
+      // Catalog includes user + checkout skills, excludes untrusted imported skill without user description.
+      const catalog = h.service.getSkillCatalog({ botId: "bot_2", checkoutRoot: checkout });
       expect(catalog.entries.map((e) => e.slug)).toEqual(["release-notes", "repo-conventions"]);
       expect(catalog.excludedTaintedCount).toBe(1);
       expect(catalog.promptText).toContain("/release-notes");
@@ -258,7 +258,7 @@ describe("@sigo/skills disk sync, import/export, workspace discovery, and Run mo
       const mount = h.service.mountSkillsForRun({
         botId: "bot_2",
         runId: "run_abc123",
-        workspaceRoot: workspace,
+        checkoutRoot: checkout,
       });
       expect(mount.mountedSkills.map((m) => m.slug)).toEqual(["release-notes", "repo-conventions"]);
       expect(existsSync(join(mount.mountDir, "release-notes", "SKILL.md"))).toBe(true);

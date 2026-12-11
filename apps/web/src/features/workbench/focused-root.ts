@@ -6,7 +6,7 @@ import { useFocusedTerminal, type FocusedTerminal } from "./focused-terminal.ts"
 // Shared focused-root context for the active workbench (SIGO-606):
 // both Files rail and Scratch terminal subscribe to this single source of truth so they always
 // agree on the exact same root across terminal panes, File panes, Peek overlays (which leave
-// the underlying pane untouched), and empty tabs / Spaces (Project repository fallback).
+// the underlying pane untouched), and empty tabs / Spaces (Space repository fallback).
 // Scratch itself never publishes to this store.
 
 export type FocusedRootTarget =
@@ -68,7 +68,7 @@ export function sameFocusedRoot(
   return false;
 }
 
-/** Register or clear the currently focused root target from the active workspace layout. */
+/** Register or clear the currently focused root target from the active workbench layout. */
 export function publishFocusedRoot(next: FocusedRootTarget | undefined): void {
   if (sameFocusedRoot(focusedRootStore.getState().target, next)) return;
   focusedRootStore.setState({ target: next });

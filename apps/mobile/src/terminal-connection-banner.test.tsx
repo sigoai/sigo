@@ -74,7 +74,7 @@ describe("TerminalConnectionBanner", () => {
     );
   });
 
-  it("uses dedicated copy when terminal is unavailable and labels action Back to Projects", () => {
+  it("uses dedicated copy when terminal is unavailable and labels action Back to Spaces", () => {
     const onSpaces = vi.fn();
     const onRetry = vi.fn();
     const renderer = render(
@@ -92,7 +92,7 @@ describe("TerminalConnectionBanner", () => {
       "This terminal is no longer available; showing the last frame from 09:07",
     );
     const action = byTestID(renderer, "terminal-connection-banner-button");
-    expect(action.props.accessibilityLabel).toBe("Back to Projects");
+    expect(action.props.accessibilityLabel).toBe("Back to Spaces");
     act(() => (action.props.onPress as () => void)());
     expect(onSpaces).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
@@ -224,7 +224,7 @@ describe("TerminalConnectionBanner", () => {
       "Remote machine identity changed",
     );
     expect(byTestID(mismatch, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
-      "Back to Projects",
+      "Back to Spaces",
     );
   });
 });

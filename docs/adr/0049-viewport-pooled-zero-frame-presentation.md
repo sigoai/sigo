@@ -10,9 +10,9 @@ This ADR revises the client and Companion execution model of [ADR-0028](./0028-l
 
 ## Context
 
-Under ADR-0028, switching across Projects, Tabs, and Inbox achieved zero intermediate frames at 36 terminals, but production workloads with 80-94 live terminals exposed linear $O(N)$ resource amplification (~1.0-1.27 GB physical footprint and 22%-36% steady visible CPU compared to ~320 MB and 14%-17% in native `herdr-app`):
+Under ADR-0028, switching across Spaces, Tabs, and Inbox achieved zero intermediate frames at 36 terminals, but production workloads with 80-94 live terminals exposed linear $O(N)$ resource amplification (~1.0-1.27 GB physical footprint and 22%-36% steady visible CPU compared to ~320 MB and 14%-17% in native `herdr-app`):
 
-- Coupling local terminal mounts and single-canvas title bar snapshots to live React components forced every Project and Tab (~80-94 `<TerminalObserver>` trees, ~19,000 DOM nodes, and 800 lines of `getComputedStyle` DOM crawling) to stay mounted in the document.
+- Coupling local terminal mounts and single-canvas title bar snapshots to live React components forced every Space and Tab (~80-94 `<TerminalObserver>` trees, ~19,000 DOM nodes, and 800 lines of `getComputedStyle` DOM crawling) to stay mounted in the document.
 - Every mounted pane instantiated a dedicated main-thread Rust `WebRenderer` and WebGPU vertex buffers at `herdr-core`'s unheld `200x120` grid before pre-sizing, permanently growing Wasm linear memory by ~200 MB (which never shrinks) and spiking GPU footprint to ~461 MB, while continuing to run `rustybuzz` shaping and WebGPU uploads on background output.
 - Each terminal kept three full-grid buffers (one `256x152` `SharedArrayBuffer` that never shrank after pre-sizing plus two main-thread `ScreenReader` copies) and two active `Atomics.waitAsync` loops whose background wakeups and 5-second timeouts scheduled main-thread frames and style recalculations.
 - Infinite 60-120 Hz CSS `sigo-status-ping` ripples prevented the browser compositor and GPU process from sleeping even when all terminals were silent, while Companion held duplicate `observe` and `active` `herdr-core` `terminal.attach` channels per pre-sized terminal (~164 channels for 82 terminals) and loaded all Bot/SQLite subsystems eagerly on desktop startup.
@@ -23,7 +23,7 @@ Under ADR-0028, switching across Projects, Tabs, and Inbox achieved zero interme
 
 - **Elastic parser workers ($O(N)$ lightweight VT state)**: All active terminals placed in the layout on a local Environment stay mounted in 1-2 elastic parser workers running Wasm `libghostty-vt` (`10,000` lines / `10 MB` for visible and 8 most recently visited terminals; `2,000` lines / `2 MB` for background terminals). Relayed Environments share the exact same runtime and layer `RemoteMountPolicy` on top. Web and Desktop keep one unified presentation pipeline.
 - **React-free `WorkbenchTerminalRuntime`**: Terminal mount lifecycles, `Presize` scheduling, input queuing, and screen `SharedArrayBuffer` handles move out of React components into an autonomous domain runtime driven directly by layout topology.
-- **Thin $O(1)$ React shell**: React and the DOM mount only the active Workbench scene (the visible Tab's 1-6 Pane interaction frames plus an optional Peek). On Project or Tab switch, the WebGPU stage draws the complete new scene synchronously in the input handler while React commits the active Tab's thin focus and accessibility shell in the same frame (`flushSync`), bounding DOM size at ~1,500 nodes regardless of total terminal count.
+- **Thin $O(1)$ React shell**: React and the DOM mount only the active Workbench scene (the visible Tab's 1-6 Pane interaction frames plus an optional Peek). On Space or Tab switch, the WebGPU stage draws the complete new scene synchronously in the input handler while React commits the active Tab's thin focus and accessibility shell in the same frame (`flushSync`), bounding DOM size at ~1,500 nodes regardless of total terminal count.
 
 ### 2. In-pass Rust/WebGPU pane chrome and divider rendering
 
@@ -64,11 +64,11 @@ Under ADR-0028, switching across Projects, Tabs, and Inbox achieved zero interme
 
 - **Keep ADR-0028's $O(N)$ mounted React trees and per-pane `WebRenderer` instances**: Preserves zero intermediate frames at small terminal counts, but scales at ~8.4 MiB/pane with permanent 200x120 Wasm high-water marks and continuous background preparation CPU.
 - **Evict background local VTs and replay history from `herdr-core` on Tab switch**: Cuts memory, but introduces asynchronous IPC + parse waits on local Tab switches, violating the zero-intermediate-frame invariant.
-- **Rewrite Sigo Desktop as a standalone native GPUI app**: Matches `herdr-app` memory on macOS desktop, but forks the product into two UI codebases across Projects, Inbox, Chat view, Files, Spaces, Tasks, Pages, Designs, and Bots while leaving Web users unimproved.
+- **Rewrite Sigo Desktop as a standalone native GPUI app**: Matches `herdr-app` memory on macOS desktop, but forks the product into two UI codebases across Spaces, Inbox, Chat view, Files, Workspaces, Tasks, Documents, Designs, and Bots while leaving Web users unimproved.
 - **Embed a macOS native Metal `NSView` inside Electron**: Previously prototyped and rejected in [ADR-0019](./0019-macos-native-canvas-prototype.md) after measuring slower 120 Hz key-to-pixel latency than single-canvas WebGPU and severe overlay/focus/accessibility trade-offs.
 
 ## Consequences
 
-- Switching Projects, Tabs, and Inbox retains strict zero intermediate frames (< 2 ms synchronous switch work on the main thread) while changing main-thread renderer Wasm memory, GPU vertex buffers, and DOM node count from $O(N)$ to $O(1)$ in the number of visible panes.
+- Switching Spaces, Tabs, and Inbox retains strict zero intermediate frames (< 2 ms synchronous switch work on the main thread) while changing main-thread renderer Wasm memory, GPU vertex buffers, and DOM node count from $O(N)$ to $O(1)$ in the number of visible panes.
 - Marginal memory per background local terminal drops from ~8.4 MiB to ~2.1 MiB (bounded by the 2 MB background VT scrollback tier and ~105 KB compact SAB), cutting an 80-94 pane desktop footprint roughly in half.
 - With no agent `In progress`, quiet visible workbench CPU drops below ~1% (0 FPS compositor sleep); each visible `In progress` agent adds only the shared 3 FPS spinner ticks (~2.5% app CPU in total, not per spinner). Background-tab terminal output storms trigger zero main-thread `requestAnimationFrame` or terminal GPU submissions.

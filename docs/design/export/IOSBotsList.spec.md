@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:5213c82fc4a55909`
+- Source hash: `sha256:da28622fa91725ad`
 - Page title: iOS · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -117,4 +117,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “PR #10806 verified, all good”
 - “Inbox”
 - “Bots”
-- “Projects”
+- “Spaces”

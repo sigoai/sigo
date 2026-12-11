@@ -4,7 +4,7 @@ status: superseded by ADR-0056
 
 # Space Is the Shared Container, Project Is the Local Workbench
 
-> [ADR-0036](./0036-personal-space-entitlement-and-service-split.md) adds the single-Owner rule and the paid entitlement for operating a Space.
+> [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) adds the single-Owner rule and the paid entitlement for operating a Space.
 
 Date: 2026-12-06. Decided by the owner. This ADR changes names, not structure. It amends [ADR-0033](./0033-personal-accounts-and-boards.md) and [ADR-0034](./0034-board-docs-and-designs.md).
 
@@ -33,7 +33,7 @@ ADR-0034 made the Board hold Tasks, Pages, and Designs. A name that suggests a t
 
 - The rename happens in one pass, in this order: first every current `Space` meaning becomes `Project`, then every `Board` meaning becomes `Space`. No intermediate state uses `Space` for both.
 - ADR-0033 and ADR-0034 keep their text. Each gets a banner at the top that says `Board` reads `Space` and the terminal `Space` reads `Project`, so history stays honest and the diff stays small. [GLOSSARY.md](../../GLOSSARY.md), the design decisions, the design boards, UI strings, and code identifiers are updated.
-- The entry point for Spaces (today a Labs footer entry, [Design Decision 0069](../design/decisions/0069-boards-entry-in-sidebar-footer.md)) is not decided here. It needs its own decision now that a Space carries Pages and Designs.
+- The entry point for Spaces (today a Labs footer entry, [Design Decision 0069](../design/decisions/0069-workspaces-entry-in-sidebar-footer.md)) is not decided here. It needs its own decision now that a Space carries Pages and Designs.
 
 ## Considered Options
 
@@ -46,6 +46,6 @@ ADR-0034 made the Board hold Tasks, Pages, and Designs. A name that suggests a t
 ## Consequences
 
 - GLOSSARY.md replaces the current `Space` terminal entries (`Space`, `Space repository`, and mentions in `Inbox`) with `Project`, and replaces the Board entries with Space. The `Avoid` lists change: `Workspace`, `team`, and `organization` stay forbidden, and `space` is no longer forbidden for the shared container.
-- Design boards that show Board UI (`DeskBoardLabels`, `DeskBoardMembers`, `DeskBoardStatuses`, `DeskTaskList`, `DeskNewTask`, `DeskTaskDetail`) and `DeskShell` need renamed copy. `docs/design/manifest.json` and the exported specs follow.
+- Design boards that show Board UI (`DeskWorkspaceLabels`, `DeskWorkspaceMembers`, `DeskWorkspaceStatuses`, `DeskTaskList`, `DeskNewTask`, `DeskTaskDetail`) and `DeskShell` need renamed copy. `docs/design/manifest.json` and the exported specs follow.
 - Code, wire shapes, and persisted keys that say `space` for the terminal unit or `board` for the shared container need renaming. Check [docs/agents/storage-dictionary.md](../agents/storage-dictionary.md) before touching persisted keys, and add a migration wherever a persisted name changes.
 - Pages that reuse the ordinary word "board" (such as design boards in `.dc.html` files) are unaffected and keep their current names.

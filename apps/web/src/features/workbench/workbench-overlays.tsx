@@ -26,8 +26,8 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
   const { chromeStore, attachments, setOverlayFocus } = useWorkbenchStores();
   const palette = useStore(chromeStore, ({ palette }) => palette);
   const location = useLocation({
-    select: ({ pathname, search: { settings: _settings, ...workspace } }) =>
-      JSON.stringify([pathname, workspace]),
+    select: ({ pathname, search: { settings: _settings, ...workbench } }) =>
+      JSON.stringify([pathname, workbench]),
   });
   const paletteOpen = !!palette?.open && palette.location === location;
   useLayoutEffect(() => {

@@ -15,7 +15,7 @@ import {
 } from "@sigo/bots/client";
 import { createFauxBrainProvider, type FauxBrainProviderHandle } from "@sigo/pi-brain-adapter";
 import {
-  discoverWorkspaceSkills,
+  discoverCheckoutSkills,
   executeSkillRevocation,
   exportSkill,
   forkOfficialSkill,
@@ -135,7 +135,7 @@ async function startTestCompanion(options?: {
 }
 
 describe("Companion Skills API, Official playbooks, slash invocation, and taint DecisionCard guard", () => {
-  test("binds Official skill by reference on preset Bot creation, projects SkillCatalog, supports fork, import/export, and workspace discovery", async () => {
+  test("binds Official skill by reference on preset Bot creation, projects SkillCatalog, supports fork, import/export, and checkout discovery", async () => {
     const provider = createFauxBrainProvider({ tokensPerSecond: 1000 });
     provider.queueResponses([{ kind: "text", text: "Acknowledged /issue-to-pr workflow." }]);
 
@@ -187,7 +187,7 @@ describe("Companion Skills API, Official playbooks, slash invocation, and taint 
     expect(forked.skill.slug).toBe("issue-to-pr-custom");
     expect(existsSync(join(stateDirectory, "skills", "issue-to-pr-custom", "SKILL.md"))).toBe(true);
 
-    // Export and workspace `.agents/skills` discovery.
+    // Export and checkout `.agents/skills` discovery.
     const exportDir = join(root, "exported-skills");
     const exported = await exportSkill(skillTransport, {
       slugOrId: forked.skill.slug,
@@ -196,14 +196,14 @@ describe("Companion Skills API, Official playbooks, slash invocation, and taint 
     expect(existsSync(join(exportDir, "issue-to-pr-custom", "SKILL.md"))).toBe(true);
     expect(exported.bundle.references.length).toBeGreaterThan(0);
 
-    const workspace = join(root, "sample-repo");
-    mkdirSync(join(workspace, ".agents", "skills", "repo-lint"), { recursive: true });
+    const checkout = join(root, "sample-repo");
+    mkdirSync(join(checkout, ".agents", "skills", "repo-lint"), { recursive: true });
     writeFileSync(
-      join(workspace, ".agents", "skills", "repo-lint", "SKILL.md"),
+      join(checkout, ".agents", "skills", "repo-lint", "SKILL.md"),
       "---\nname: Repo Lint\ndescription: Run repo-specific lint checks.\n---\n# Repo Lint\n",
       "utf8",
     );
-    const discovered = await discoverWorkspaceSkills(skillTransport, { workspaceRoot: workspace });
+    const discovered = await discoverCheckoutSkills(skillTransport, { checkoutRoot: checkout });
     expect(discovered.skills.map((s) => s.slug)).toEqual(["repo-lint"]);
   });
 
@@ -404,7 +404,7 @@ describe("Companion Skills API, Official playbooks, slash invocation, and taint 
   });
 
   test.skipIf(!hc)(
-    "mounts enabled Official, custom, and workspace skills into real isolated herdr-core Run via SIGO_SKILLS_DIR",
+    "mounts enabled Official, custom, and checkout skills into real isolated herdr-core Run via SIGO_SKILLS_DIR",
     async () => {
       const socketPath = join(root, "core.sock");
       const coreRoot = join(root, "core-home");
@@ -434,11 +434,11 @@ describe("Companion Skills API, Official playbooks, slash invocation, and taint 
         });
       });
 
-      const workspace = join(root, "workspace");
-      mkdirSync(join(workspace, ".agents", "skills", "ws-helper"), { recursive: true });
+      const checkout = join(root, "checkout");
+      mkdirSync(join(checkout, ".agents", "skills", "ws-helper"), { recursive: true });
       writeFileSync(
-        join(workspace, ".agents", "skills", "ws-helper", "SKILL.md"),
-        "---\nname: WS Helper\ndescription: Workspace helper skill.\n---\n# WS Helper\n",
+        join(checkout, ".agents", "skills", "ws-helper", "SKILL.md"),
+        "---\nname: WS Helper\ndescription: Checkout helper skill.\n---\n# WS Helper\n",
         "utf8",
       );
 
@@ -463,7 +463,7 @@ describe("Companion Skills API, Official playbooks, slash invocation, and taint 
       const taskRes = await createBotTask(botTransport, {
         botId: created.bot.id,
         title: "Verify mounted skills in Run",
-        cwd: workspace,
+        cwd: checkout,
         command: `printf '%s\\n' "$SIGO_SKILLS_DIR" > '${markerPath}'; ls "$SIGO_SKILLS_DIR" >> '${markerPath}'`,
         startSession: true,
       });

@@ -967,7 +967,7 @@ describe.each(CONFIGS)("单画布（$backend）", ({ backend }) => {
     const oldCanvas = container.querySelector<HTMLCanvasElement>("canvas[data-terminal-surface]");
     expect(oldCanvas).not.toBeNull();
 
-    // Park the surface (simulating a workspace layer moving to `hidden`).
+    // Park the surface (simulating a workbench layer moving to `hidden`).
     surface.setParked(true);
     const expectedParkedCanvasSize = chosenBackend === "webgpu" ? 0 : 1;
     expect(container.querySelectorAll("canvas[data-terminal-surface]")).toHaveLength(0);

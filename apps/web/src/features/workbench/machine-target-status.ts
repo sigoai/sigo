@@ -27,7 +27,7 @@ export function isMachineTargetDirectoryStale(core: CoreEntry | undefined): bool
   );
 }
 
-/** Scoped workspace banner text for a remote machine target. */
+/** Scoped workbench banner text for a remote machine target. */
 export function machineTargetBannerText(machine: TerminalMachine): string {
   if (machine.state === "identity_mismatch") {
     return `Remote machine ${machine.name}'s permanent identity changed. Connection stopped to avoid binding to a new core at the same address. This computer and other targets are unaffected.`;

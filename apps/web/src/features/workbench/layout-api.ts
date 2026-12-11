@@ -1,9 +1,9 @@
 import { parseLayoutView, type LayoutView } from "@sigo/layout/client";
 import {
   layoutReceiptSchema,
-  layoutSnapshotSchema,
+  versionedLayoutSchema,
   type LayoutIntent,
-  type LayoutSnapshot,
+  type VersionedLayout,
   type MovePaneIntent,
 } from "@sigo/layout/contract";
 import { useStore } from "@sigo/state/react";
@@ -176,7 +176,7 @@ async function sendLayoutEdit(
   coreId: string,
   version: number,
   intent: LayoutIntent,
-  onConflict?: (snapshot: LayoutSnapshot) => Promise<void> | void,
+  onConflict?: (snapshot: VersionedLayout) => Promise<void> | void,
 ) {
   let expected = version;
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -203,7 +203,7 @@ async function sendLayoutEdit(
     } catch (error) {
       if (error instanceof HTTPError) {
         if (error.response.status === 409) {
-          const snapshot = layoutSnapshotSchema.parse(await error.response.json());
+          const snapshot = versionedLayoutSchema.parse(await error.response.json());
           await onConflict?.(snapshot);
           expected = snapshot.version;
           continue;
@@ -224,7 +224,7 @@ export async function editLayout(
   coreId: string,
   version: number,
   intent: LayoutIntent,
-): Promise<LayoutSnapshot> {
+): Promise<VersionedLayout> {
   return (await sendLayoutEdit(computer, coreId, version, intent)).snapshot;
 }
 
@@ -249,7 +249,7 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
     ({ movePredictions }) => movePredictions.get(key)?.prediction,
   );
 
-  function publish(snapshot: LayoutSnapshot) {
+  function publish(snapshot: VersionedLayout) {
     if (computer?.access?.signal.aborted) return;
     // Write receipt carries layout only; keep repository projections from the previous read until the next refresh.
     client.setQueryData<LayoutView>(queryKey, (current) => mergeLayoutView(current, snapshot));

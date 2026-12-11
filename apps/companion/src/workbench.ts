@@ -33,9 +33,10 @@ import {
   layoutWatchTargetSchema,
   spacePlace,
   spacePlaces,
-  type LayoutDocument,
-  type LayoutReleaseFailure,
   type LayoutSnapshot,
+  type LayoutReleaseFailure,
+  type LayoutSpace,
+  type VersionedLayout,
   type WorktreeReceipt,
 } from "@sigo/layout/contract";
 import {
@@ -154,7 +155,7 @@ function ndjson(event: object): Uint8Array {
 
 /** Snapshot event for the layout stream: includes layout, non-Git places, and home directory; repository projection refreshes on the next full read. */
 function layoutEvent(
-  snapshot: LayoutSnapshot,
+  snapshot: VersionedLayout,
   places: Record<string, string> | undefined,
   coreId?: string,
 ): Uint8Array {
@@ -439,7 +440,7 @@ const CLOSE_TIMEOUT_MS = 10_000;
 export async function projectSpaceRepositories(
   source: WorkbenchRepositories,
   target: WorkbenchTarget,
-  document: LayoutDocument | null,
+  document: LayoutSnapshot | null,
   signal?: AbortSignal,
 ): Promise<{
   repositories: Record<string, RepositoryProjection>;
@@ -825,11 +826,9 @@ async function layout(
   }
 }
 
-type Project = LayoutDocument["spaces"][number];
-
 const worktreeEntries = new WeakMap<CoreSessions, Map<string, Promise<unknown>>>();
 
-/** Keep checkout creation and Project entry together across callers on the same target core. */
+/** Keep checkout creation and Space entry together across callers on the same target core. */
 function enterInOrder(
   sessions: CoreSessions,
   coreId: string,
@@ -852,37 +851,34 @@ type WorktreeTarget = {
   signal: AbortSignal;
 };
 
-function worktreeProjectLookup(
-  { core, git, repositories, signal }: WorktreeTarget,
-  spaceId: string,
-) {
-  const place = (project: Project) => spacePlace(project, repositories.cwds(core.coreId));
-  const sourceProject = (snapshot: LayoutSnapshot) =>
+function worktreeSpaceLookup({ core, git, repositories, signal }: WorktreeTarget, spaceId: string) {
+  const place = (space: LayoutSpace) => spacePlace(space, repositories.cwds(core.coreId));
+  const sourceSpace = (snapshot: VersionedLayout) =>
     snapshot.value?.spaces.find(({ id }) => id === spaceId);
   return {
     documents: core.documents(signal),
-    sourceProject,
-    async sourceCheckout(snapshot: LayoutSnapshot) {
-      const project = sourceProject(snapshot);
-      const cwd = project && place(project);
-      if (!cwd) throw new Error("Project checkout unavailable.");
+    sourceSpace,
+    async sourceCheckout(snapshot: VersionedLayout) {
+      const space = sourceSpace(snapshot);
+      const cwd = space && place(space);
+      if (!cwd) throw new Error("Space checkout unavailable.");
       return git.location(cwd);
     },
-    async findProjects(snapshot: LayoutSnapshot, commonDir: string, paths: Set<string>) {
-      const projects = new Map<string, Project>();
-      for (const project of snapshot.value?.spaces ?? []) {
+    async findSpaces(snapshot: VersionedLayout, commonDir: string, paths: Set<string>) {
+      const spaces = new Map<string, LayoutSpace>();
+      for (const space of snapshot.value?.spaces ?? []) {
         signal.throwIfAborted();
-        const cwd = place(project);
+        const cwd = place(space);
         if (!cwd) continue;
         const location = await git.location(cwd).catch(() => undefined);
         if (
           location?.commonDir === commonDir &&
           paths.has(location.checkout) &&
-          !projects.has(location.checkout)
+          !spaces.has(location.checkout)
         )
-          projects.set(location.checkout, project);
+          spaces.set(location.checkout, space);
       }
-      return projects;
+      return spaces;
     },
   };
 }
@@ -897,9 +893,9 @@ async function readWorktreeCatalog(
   access: WorkbenchAccess,
 ) {
   const { git, signal } = target;
-  const projects = worktreeProjectLookup(target, spaceId);
-  const snapshot = await readLayout(projects.documents);
-  const source = await projects.sourceCheckout(snapshot);
+  const spaces = worktreeSpaceLookup(target, spaceId);
+  const snapshot = await readLayout(spaces.documents);
+  const source = await spaces.sourceCheckout(snapshot);
   if (worktreeAccessEnded(access, signal)) return reject(401, "session_required");
   if (
     expected &&
@@ -913,7 +909,7 @@ async function readWorktreeCatalog(
     // Preview calls only consume the intent.
     branch
       ? undefined
-      : projects.findProjects(
+      : spaces.findSpaces(
           snapshot,
           source.commonDir,
           new Set(catalog.checkouts.map(({ path }) => path)),
@@ -925,12 +921,12 @@ async function readWorktreeCatalog(
     kind: "repository",
     intent,
     checkouts: catalog.checkouts.map(({ branch, head, path }) => {
-      const project = existing?.get(path);
+      const space = existing?.get(path);
       return {
         branch,
         head,
         path,
-        project: project && { id: project.id, name: project.name?.trim() || posix.basename(path) },
+        space: space && { id: space.id, name: space.name?.trim() || posix.basename(path) },
       };
     }),
   });
@@ -950,7 +946,7 @@ class WorktreeControlDenied extends Error {}
 
 async function recoverWorktreeTerminal(
   { core, signal }: WorktreeTarget,
-  snapshot: LayoutSnapshot,
+  snapshot: VersionedLayout,
   id: string,
   cwd: string,
 ) {
@@ -978,21 +974,21 @@ async function recoverWorktreeTerminal(
 // If a launch may still be in flight, an empty directory response cannot justify a second launch.
 const uncertainWorktreeLaunches = new WeakMap<CoreSessions, Set<string>>();
 
-async function enterWorktreeProject(
+async function enterWorktreeSpace(
   target: WorktreeTarget,
   { source, choice, spaceId }: z.infer<typeof worktreeEnterRequestSchema>,
   { coreSessions, layoutWatches }: WorkbenchOptions,
   access: WorkbenchAccess,
 ) {
   const { core, git, repositories, signal } = target;
-  const projects = worktreeProjectLookup(target, spaceId);
-  const { documents } = projects;
+  const spaces = worktreeSpaceLookup(target, spaceId);
+  const { documents } = spaces;
   function admit() {
     signal.throwIfAborted();
     if (!access.active() || !access.mayControl()) throw new WorktreeControlDenied();
   }
   if (worktreeAccessEnded(access, signal)) return reject(401, "session_required");
-  const current = await projects.sourceCheckout(await readLayout(documents));
+  const current = await spaces.sourceCheckout(await readLayout(documents));
   if (current?.commonDir !== source.commonDir || current.checkout !== source.checkout)
     return reject(422, "worktree_source_changed");
   const catalog = await git.catalog(source);
@@ -1016,21 +1012,21 @@ async function enterWorktreeProject(
   const uncertain = uncertainWorktreeLaunches.get(coreSessions) ?? new Set<string>();
   uncertainWorktreeLaunches.set(coreSessions, uncertain);
   const launcher = coreTerminalLauncher(core, repositories, core.coreId, signal);
-  const receipt = (spaceId: string, snapshot: LayoutSnapshot) => {
+  const receipt = (spaceId: string, snapshot: VersionedLayout) => {
     uncertain.delete(id);
     return send(200, { spaceId, checkout: path, snapshot } satisfies WorktreeReceipt);
   };
   for (let attempt = 0; attempt < 5; attempt += 1) {
     if (worktreeAccessEnded(access, signal)) return reject(401, "session_required");
     const snapshot = await readLayout(documents);
-    const existing = (await projects.findProjects(snapshot, source.commonDir, new Set([path]))).get(
+    const existing = (await spaces.findSpaces(snapshot, source.commonDir, new Set([path]))).get(
       path,
     );
     const verified = await git.verify(source, path);
     if (worktreeAccessEnded(access, signal)) return reject(401, "session_required");
     if (!verified) return reject(422, "invalid_worktree");
-    const project = (path === source.checkout && projects.sourceProject(snapshot)) || existing;
-    if (project) return receipt(project.id, snapshot);
+    const space = (path === source.checkout && spaces.sourceSpace(snapshot)) || existing;
+    if (space) return receipt(space.id, snapshot);
     if (!access.mayControl()) return reject(403, "control_denied");
     let adopted = false;
     const result = await createTerminal(
@@ -1108,7 +1104,7 @@ async function worktrees(
     const target = { core, git, repositories, signal };
     if (entry?.success)
       return await enterInOrder(options.coreSessions, core.coreId, () =>
-        enterWorktreeProject(target, entry.data, options, access),
+        enterWorktreeSpace(target, entry.data, options, access),
       );
     return await readWorktreeCatalog(
       target,
@@ -1141,8 +1137,8 @@ async function releaseClosedTerminals(
   core: Pick<CoreSession, "kill" | "label">,
   terminals: readonly string[],
   disposition: "keep" | "end",
-  readLatest: () => Promise<LayoutSnapshot>,
-  committed: LayoutSnapshot,
+  readLatest: () => Promise<VersionedLayout>,
+  committed: VersionedLayout,
 ): Promise<LayoutReleaseFailure[]> {
   // Re-read the shared document before cleanup to protect terminals just restored by another client. `end` may only be sent if the re-read succeeds.
   const latest = await readLatest().catch(() => undefined);
@@ -1216,7 +1212,7 @@ async function watchLayoutStream(
 
   const coreId = target.data.coreId;
   let subscription: LayoutSubscription | undefined;
-  let first: LayoutSnapshot | undefined;
+  let first: VersionedLayout | undefined;
   try {
     const core = await options.coreSessions.find(coreId, signal);
     if (!core) {
@@ -1252,7 +1248,7 @@ async function watchLayoutStream(
     else sink.close();
   }
   /** Look up places from the terminal cwd table only without running Git; repository projections still refresh on full reads. */
-  const event = (snapshot: LayoutSnapshot) =>
+  const event = (snapshot: VersionedLayout) =>
     layoutEvent(
       snapshot,
       options.repositories
@@ -1322,7 +1318,8 @@ async function watchMultiCoreLayoutStream(
     return reject(501, "watch_unavailable");
   }
 
-  const entries: { coreId: string; subscription: LayoutSubscription; first: LayoutSnapshot }[] = [];
+  const entries: { coreId: string; subscription: LayoutSubscription; first: VersionedLayout }[] =
+    [];
   const closeAll = () => {
     for (const entry of entries) entry.subscription.close();
   };
@@ -1354,7 +1351,7 @@ async function watchMultiCoreLayoutStream(
     return reject(503, "layout_unavailable");
   }
 
-  const eventFor = (coreId: string, snapshot: LayoutSnapshot) =>
+  const eventFor = (coreId: string, snapshot: VersionedLayout) =>
     layoutEvent(
       snapshot,
       options.repositories

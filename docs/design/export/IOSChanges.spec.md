@@ -3,7 +3,7 @@
 # iOS · Changes view (IOSChanges)
 
 - Source: [IOSChanges.dc.html](../IOSChanges.dc.html)
-- Source hash: `sha256:940ea16352b75eb3`
+- Source hash: `sha256:0def81387ae6d453`
 - Page title: Sigo iOS changes view
 - Group: iOS
 - Preview size: 390 × 844

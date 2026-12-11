@@ -3,7 +3,7 @@
 # iOS · Jump search (IOSSearch)
 
 - Source: [IOSSearch.dc.html](../IOSSearch.dc.html)
-- Source hash: `sha256:167c71f9569d5332`
+- Source hash: `sha256:3fcd6f425c6b583c`
 - Page title: Sigo iOS Jump search
 - Group: iOS
 - Preview size: 390 × 844
@@ -56,7 +56,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{r.post}}”
         - “{{r.meta}}”
 - svg
-- label “Jump to terminal, Project or action”
+- label “Jump to terminal, Space or action”
 - input type=“search”
 - button aria-label=“Clear” type=“button”
   - svg
@@ -67,7 +67,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Jump to terminal, Project or action”
+- “Jump to terminal, Space or action”
 - “Clear”
 - “Close search”
 
@@ -83,7 +83,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “E”
 - “pnpm dev —”
 - “running · edgex-web / security hardening”
-- “Projects and worktrees”
+- “Spaces and worktrees”
 - “MacBook Pro · 2 worktrees”
 - “Actions”
 - “New terminal in”

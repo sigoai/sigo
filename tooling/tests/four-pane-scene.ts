@@ -66,7 +66,7 @@ export async function fourPaneRegions(
       add("标签", document.querySelector("[role=tab][aria-selected=true] .truncate")!);
     }
     const panels = [
-      ...document.querySelectorAll(".workspace-tree:not([hidden]) [data-slot=pane-card]"),
+      ...document.querySelectorAll(".workbench-tree:not([hidden]) [data-slot=pane-card]"),
     ];
     for (const [i, p] of panels.entries()) {
       add("窗格标题" + i, p.querySelector("[data-slot=pane-title]")!, 55);

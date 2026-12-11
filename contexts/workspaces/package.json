@@ -1,0 +1,55 @@
+{
+  "name": "@sigo/workspaces",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contract": {
+      "@sigo/source": "./src/contract.ts",
+      "types": "./src/contract.ts",
+      "import": "./dist/contract.js"
+    },
+    "./headless": {
+      "@sigo/source": "./src/headless/index.ts",
+      "types": "./src/headless/index.ts",
+      "import": "./dist/headless/index.js"
+    },
+    "./schema": {
+      "@sigo/source": "./src/schema.ts",
+      "types": "./src/schema.ts",
+      "import": "./dist/schema.js"
+    },
+    "./server": {
+      "@sigo/source": "./src/server.ts",
+      "types": "./src/server.ts",
+      "import": "./dist/server.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@orpc/client": "1.17.3",
+    "@orpc/contract": "1.17.3",
+    "@orpc/openapi": "1.17.3",
+    "@orpc/openapi-client": "1.17.3",
+    "@orpc/server": "1.17.3",
+    "@orpc/tanstack-query": "1.17.3",
+    "@orpc/zod": "1.17.3",
+    "@sigo/state": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*",
+    "@tanstack/react-query": "^5.108.3",
+    "@types/react": "^19.3.0",
+    "react": "19.3.0"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.3",
+    "react": "^19.3.0"
+  }
+}

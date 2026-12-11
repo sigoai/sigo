@@ -23,7 +23,7 @@ The PRD's original plan made Bot creation one large form that set up identity, r
   - A "Import from file" link in the corner, which can import `SOUL.md`, `MEMORY.md`, and `AGENTS.md`.
 - **The dialog does not include** repositories, triggers, guardrails, or the delegated-answer level.
 - **After creation, the user enters the session.** The Bot's first message guides configuration:
-  - Items are configured one by one through settings cards. The repository defaults to the repo where the current Project lives; the template decides which connected services to ask about first.
+  - Items are configured one by one through settings cards. The repository defaults to the repo where the current Space lives; the template decides which connected services to ask about first.
   - One line of text states "3 guardrails enabled by default · View". These 3 are: forbidding merges to the main branch without human approval, pausing when login or 2FA is required, and a maximum duration for a single run.
   - Once configuration is complete, the conversation asks whether the user wants to do a trial run first.
 - **Avatar**: borrows the halftone language of the brand mark. Each Bot gets a unique halftone circle with one accent color. This applies only to Bot avatars; the brand mark ([0042](./0042-brand-mark-halftone-s.md)) itself is unchanged. No cartoon characters ([0019](./0019-icons-inline-svg-no-emoji.md)).

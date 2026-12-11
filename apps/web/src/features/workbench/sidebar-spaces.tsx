@@ -12,7 +12,7 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
-  SpaceTile,
+  InitialTile,
   StatusDot,
   toast,
 } from "../../ui/index.ts";
@@ -81,7 +81,7 @@ export function ComputerSpaces({
   const { environmentId, directory, status } = computer;
   const cores = directory?.cores ?? [];
   const client = useComputerClient(environmentId);
-  const openWorkspace = useOpenScene();
+  const openWorkbench = useOpenScene();
   const layouts = useQueries({
     queries: cores.map((core) =>
       layoutQuery(client, core.coreId, coreLayoutReadable(status, core)),
@@ -417,8 +417,8 @@ export function ComputerSpaces({
             })
           }
           onOpen={() =>
-            openWorkspace({
-              kind: "workspace",
+            openWorkbench({
+              kind: "workbench",
               environmentId,
               coreId: space.coreId,
               spaceId: space.spaceId,
@@ -504,7 +504,7 @@ function SpaceRow({
         {space.nested ? (
           <GitBranch aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
         ) : (
-          <SpaceTile name={space.name} />
+          <InitialTile name={space.name} />
         )}
         <input
           aria-label="Space name"
@@ -560,7 +560,7 @@ function SpaceRow({
           {space.nested ? (
             <GitBranch aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
           ) : (
-            <SpaceTile
+            <InitialTile
               name={space.name}
               className={offline ? "bg-fill-regular text-fg-subtle" : undefined}
             />

@@ -549,7 +549,7 @@ async function startWorkbench(flood: boolean): Promise<Workbench> {
 
 const activePanes = (page: Page) =>
   page.locator(".workbench-layer:not([data-layer-hidden]) > .workbench-panes");
-const activeStage = (page: Page) => activePanes(page).locator(".workspace-stage");
+const activeStage = (page: Page) => activePanes(page).locator(".workbench-stage");
 
 /** Workbench terminal runtime hook (ADR-0049): hidden Tabs have no DOM, so their terminals are read from the runtime. */
 interface RuntimeHook {
@@ -571,7 +571,7 @@ async function hiddenLayerSurfaceSizes(page: Page): Promise<[number, number][]> 
   return page.evaluate(() =>
     [
       ...document.querySelectorAll<HTMLCanvasElement>(
-        ".workbench-layer[data-layer-hidden] > .workbench-panes .workspace-stage canvas[data-terminal-surface]",
+        ".workbench-layer[data-layer-hidden] > .workbench-panes .workbench-stage canvas[data-terminal-surface]",
       ),
     ].map((canvas) => [canvas.width, canvas.height]),
   );
@@ -644,7 +644,7 @@ async function openWorkbench(page: Page, workbench: Workbench, backend: "auto" |
       { timeout: 30_000 },
     )
     .toBeGreaterThanOrEqual(9);
-  await expect(page.locator(".workspace-tree")).toHaveCount(1);
+  await expect(page.locator(".workbench-tree")).toHaveCount(1);
   await expect.poll(() => readMachineScreen(page), { timeout: 30_000 }).toContain("REMOTE");
   await expect(activePanes(page).locator('[data-slot="pane-card"]:visible')).toHaveCount(2);
   // Hidden Machine target layer stays parked on 1x1 without keeping a full-size DOM swapchain canvas.

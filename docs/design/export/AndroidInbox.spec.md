@@ -3,7 +3,7 @@
 # Android · Inbox (AndroidInbox)
 
 - Source: [AndroidInbox.dc.html](../AndroidInbox.dc.html)
-- Source hash: `sha256:c7eb85c690ef7738`
+- Source hash: `sha256:bab156424223fcaa`
 - Page title: Sigo Android Inbox
 - Group: iPad / Android
 - Preview size: 412 × 915
@@ -180,7 +180,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20”
 - “Inbox”
 - “M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18zM3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5”
-- “Projects”
+- “Spaces”
 - “M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5”
 - “Computers”
 - “M4 5h16v10H4zM2 19h20”

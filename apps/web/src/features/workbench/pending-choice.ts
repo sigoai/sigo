@@ -6,13 +6,13 @@ import {
   type WindowSceneChoice,
   type WindowSceneHandoff,
   type WindowSceneTarget,
-  type WindowWorkspaceTarget,
+  type WindowWorkbenchTarget,
 } from "./window-scene.ts";
 
 /**
  * Pending selection (ADR-0025 revision): the sidebar entry switches visual highlight on the next
  * frame after click while the main stage keeps the old view until the new scene commits. `choice`
- * is the clicked entry (terminal for Inbox, workspace for Space/Tab); `target` is the resolved
+ * is the clicked entry (terminal for Inbox, workbench for Space/Tab); `target` is the resolved
  * scene target, which may not be resolved yet. Screen-reader semantics (aria-current / aria-pressed /
  * aria-selected) still follow the committed scene.
  */
@@ -41,10 +41,10 @@ function usePendingSelector<T>(select: (pending: PendingChoice | undefined) => T
   return useStore(scene.store, (state) => select(pendingChoice(state.scene)));
 }
 
-/** Pending workspace: prefers the resolved target; undefined while an Inbox entry has not resolved its pane. */
-function pendingWorkspace(pending: PendingChoice): WindowWorkspaceTarget | undefined {
-  if (pending.target?.kind === "workspace") return pending.target;
-  if (pending.choice.kind === "workspace") return pending.choice;
+/** Pending workbench: prefers the resolved target; undefined while an Inbox entry has not resolved its pane. */
+function pendingWorkbench(pending: PendingChoice): WindowWorkbenchTarget | undefined {
+  if (pending.target?.kind === "workbench") return pending.target;
+  if (pending.choice.kind === "workbench") return pending.choice;
   return undefined;
 }
 
@@ -74,14 +74,14 @@ function sameSpace(a: SpaceKey, b: SpaceKey) {
   return a.environmentId === b.environmentId && a.coreId === b.coreId && a.spaceId === b.spaceId;
 }
 
-/** Visual selection for a Space row: follows the target workspace when known, otherwise keeps the current selection. */
+/** Visual selection for a Space row: follows the target workbench when known, otherwise keeps the current selection. */
 export function spaceRowSelected(
   pending: PendingChoice | undefined,
   space: SpaceKey,
   current: boolean,
 ) {
-  const workspace = pending && pendingWorkspace(pending);
-  return workspace ? sameSpace(workspace, space) : current;
+  const workbench = pending && pendingWorkbench(pending);
+  return workbench ? sameSpace(workbench, space) : current;
 }
 
 /** Visual selection for the tab bar: switches early only when changing tabs within the same Space (switching Spaces replaces the bar). */
@@ -90,9 +90,9 @@ export function selectedTabFor(
   space: SpaceKey | undefined,
   selectedTabId: string | undefined,
 ) {
-  const workspace = pending && pendingWorkspace(pending);
-  if (!workspace?.tabId || !space || !sameSpace(workspace, space)) return selectedTabId;
-  return workspace.tabId;
+  const workbench = pending && pendingWorkbench(pending);
+  if (!workbench?.tabId || !space || !sameSpace(workbench, space)) return selectedTabId;
+  return workbench.tabId;
 }
 
 /** Visual selection for an Inbox row; re-renders only when this row's result changes. */

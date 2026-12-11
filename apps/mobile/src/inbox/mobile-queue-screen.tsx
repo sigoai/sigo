@@ -29,8 +29,8 @@ import {
   GlassIconButton,
   Icon,
   RequestCard,
-  SpaceTile,
-  spaceTileTone,
+  InitialTile,
+  initialTileTone,
 } from "../ui/index.ts";
 import { tileLetter, tileName } from "./inbox-view.ts";
 
@@ -373,9 +373,9 @@ export function MobileQueueScreen({
                 className="gap-3 rounded-card border border-line-hair bg-surface-card p-4"
               >
                 <View className="flex-row items-center gap-2.5">
-                  <SpaceTile
+                  <InitialTile
                     letter={tileLetter(current.entry)}
-                    tone={spaceTileTone(tileName(current.entry))}
+                    tone={initialTileTone(tileName(current.entry))}
                   />
                   <View className="min-w-0 flex-1">
                     <Text numberOfLines={1} className="text-title font-semibold text-fg">

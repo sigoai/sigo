@@ -5,7 +5,7 @@ component: apps/web/src/ui/pane-card.tsx#PaneCard
 
 # PaneCard
 
-A single pane in the workbench: one terminal (or agent session) per card with a header, body, and optional bottom status bar. Board [PaneCard](../../../../docs/design/PaneCard.dc.html), tiled by [DeskShell](../../../../docs/design/DeskShell.dc.html); design decisions [0021](../../../../docs/design/decisions/0021-pane-card-shell.md)–[0027](../../../../docs/design/decisions/0027-pane-card-tokens.md). `PaneCard` renders the card frame and left header; right-side `note`, pane menu (`Terminal | Chat` view selector), notices, and footers come from `pane-chrome.tsx` and `pane-menu.tsx`, assembled by `WorkspacePane` (`workspace-layout.tsx`).
+A single pane in the workbench: one terminal (or agent session) per card with a header, body, and optional bottom status bar. Board [PaneCard](../../../../docs/design/PaneCard.dc.html), tiled by [DeskShell](../../../../docs/design/DeskShell.dc.html); design decisions [0021](../../../../docs/design/decisions/0021-pane-card-shell.md)–[0027](../../../../docs/design/decisions/0027-pane-card-tokens.md). `PaneCard` renders the card frame and left header; right-side `note`, pane menu (`Terminal | Chat` view selector), notices, and footers come from `pane-chrome.tsx` and `pane-menu.tsx`, assembled by `WorkbenchPane` (`workbench-tab-panel.tsx`).
 
 ## Structure
 

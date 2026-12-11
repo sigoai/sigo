@@ -175,8 +175,8 @@ vi.mock("./account/service-switch.tsx", () => ({
   ServiceForm: "ServiceForm",
 }));
 
-vi.mock("./spaces/space-join-sheet.tsx", () => ({
-  SpaceJoinSheet: "SpaceJoinSheet",
+vi.mock("./workspaces/workspace-join-sheet.tsx", () => ({
+  WorkspaceJoinSheet: "WorkspaceJoinSheet",
 }));
 
 vi.mock("./environment/relay.ts", () => ({
@@ -344,7 +344,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(accountHome(renderer).props.tab).toBe("inbox");
     expect(terminalObserver(renderer)).toBeUndefined();
 
-    // Open terminal from Projects tab and save a draft in memory.
+    // Open terminal from Spaces tab and save a draft in memory.
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
     const ref = { environmentId: "env-1", coreId: "core-1", address: "t1" };
     const link = terminalLink(SERVICE, "env-1", ref);
@@ -359,10 +359,10 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 
     expect(mocks.observerMounts).toBe(1);
     expect(mocks.observerUnmounts).toBe(0);
-    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Projects");
+    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Spaces");
     terminalDrafts.set(target, "terminal", "git status");
 
-    // Pop back: TerminalScreen unmounts completely, Home returns to Projects without any Back to terminal bar.
+    // Pop back: TerminalScreen unmounts completely, Home returns to Spaces without any Back to terminal bar.
     act(() => (terminalObserver(renderer)?.props.onBack as () => void)());
     expect(terminalObserver(renderer)).toBeUndefined();
     expect(mocks.observerUnmounts).toBe(1);
@@ -425,7 +425,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => renderer.unmount());
   });
 
-  it("supports explicit Inbox jump from Chat RequestCard and Projects jump from connection banner", () => {
+  it("supports explicit Inbox jump from Chat RequestCard and Spaces jump from connection banner", () => {
     mocks.projectionChatAvailable = true;
     const { renderer } = renderShell();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
@@ -450,7 +450,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(botChat(renderer)).toBeUndefined();
     expect(accountHome(renderer).props.tab).toBe("inbox");
 
-    // In terminal view, TerminalConnectionBanner "Back to Projects" calls onSpaces -> clears stack and switches to Projects.
+    // In terminal view, TerminalConnectionBanner "Back to Spaces" calls onSpaces -> clears stack and switches to Spaces.
     mocks.projectionChatAvailable = false;
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(

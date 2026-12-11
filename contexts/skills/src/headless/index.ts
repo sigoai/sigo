@@ -19,21 +19,21 @@ export interface GroupedSkillsView {
   readonly official: readonly SkillSummary[];
   readonly custom: readonly SkillSummary[];
   readonly untrusted: readonly SkillSummary[];
-  readonly workspace: readonly SkillSummary[];
+  readonly checkout: readonly SkillSummary[];
 }
 
-/** Partition skills into display sections (Official, Custom, Untrusted, Workspace). */
+/** Partition skills into display sections (Official, Custom, Untrusted, Checkout). */
 export function groupSkillsForDisplay(skills: readonly SkillSummary[]): GroupedSkillsView {
   const official: SkillSummary[] = [];
   const custom: SkillSummary[] = [];
   const untrusted: SkillSummary[] = [];
-  const workspace: SkillSummary[] = [];
+  const checkout: SkillSummary[] = [];
 
   for (const skill of skills) {
     if (skill.sourceKind === "official") {
       official.push(skill);
-    } else if (skill.sourceKind === "workspace") {
-      workspace.push(skill);
+    } else if (skill.sourceKind === "checkout") {
+      checkout.push(skill);
     } else if (skill.tainted) {
       untrusted.push(skill);
     } else {
@@ -41,7 +41,7 @@ export function groupSkillsForDisplay(skills: readonly SkillSummary[]): GroupedS
     }
   }
 
-  return { official, custom, untrusted, workspace };
+  return { official, custom, untrusted, checkout };
 }
 
 /** Extract the live `/` slash completion query when the composer starts with `/<token>` (before first space). */

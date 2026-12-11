@@ -62,7 +62,7 @@ class Component extends DCLogic {
       // Personal access tokens (decision 0100, ADR-0050): its own section, separate from Account and devices; needs an account, so hidden when signed out
       item('tokens', 'Personal access tokens', 'DeskAccessTokens.dc.html'),
       item('notifications', 'Notifications'),
-      // Labs (decision 0069): experimental features such as Spaces; on by default, each adds an entry to the left of the sidebar footer
+      // Labs (decision 0069): experimental features such as Workspaces; on by default, each adds an entry to the left of the sidebar footer
       item('labs', 'Labs')
     ].filter((n) => (desktop || n.name !== 'General') && (signedIn || n.name !== 'Personal access tokens'));
     const accountOn = page === 'account';

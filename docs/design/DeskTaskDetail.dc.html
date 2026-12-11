@@ -19,17 +19,17 @@ body{margin:0}
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
   <!-- width=narrow draws an 1100-wide window (main area about 836, under the 1100 threshold of decision 0066) on the same canvas -->
   <div style="{{windowStyle}}">
-  <!-- Sidebar reuses DeskShell with the Spaces Labs entry active; the main area swaps in the Task detail page (decisions 0066 / 0069) -->
+  <!-- Sidebar reuses DeskShell with the Workspaces Labs entry active; the main area swaps in the Task detail page (decisions 0066 / 0069) -->
   <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" boards="shared" boards-active="true" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
   </div>
 
-  <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Space card (decision 0070) -->
+  <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Workspace card (decision 0070) -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
 
-  <!-- Top bar from the shared DeskSpaceBar (decision 0076) with Tasks selected; it sits above the window ground and the card -->
+  <!-- Top bar from the shared DeskWorkspaceBar (decision 0076) with Tasks selected; it sits above the window ground and the card -->
   <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-    <dc-import name="DeskSpaceBar" theme="{{theme}}" platform="{{platform}}" tab="tasks" menu="closed" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="tasks" menu="closed" hint-size="100%,900px"></dc-import>
   </div>
 
   <!-- Main area per decisions 0066 / 0070: an inset card on the window ground; header with breadcrumb and one contextual primary button; left timeline column, right properties column -->
@@ -416,7 +416,7 @@ class Component extends DCLogic {
       };
     };
 
-    // Space-scoped labels with their label-* palette colors (decision 0072); same colors as DeskBoardLabels
+    // Workspace-scoped labels with their label-* palette colors (decision 0072); same colors as DeskWorkspaceLabels
     const label = (name, color) => ({ name, dot: 'width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: ' + color + ';' });
     const labels = [label('Bug', 'var(--label-red)'), label('Safari', 'var(--label-teal)')];
 
@@ -545,7 +545,7 @@ class Component extends DCLogic {
     const sep = { isItem: false, isSep: true, label: '', key: '', hasKey: false, isSub: false, sub: 'false', style: '' };
     const menu = [
       item('Copy link', '⌘⇧,'), item('Copy ID', '⌘.'), item('Copy branch name', '⌘⇧.'), sep,
-      item('Mark as', '', { sub: true, active: true }), item('Create related', '', { sub: true }), item('Make a copy…'), item('Move to another Space…', '⌘⇧M'), sep,
+      item('Mark as', '', { sub: true, active: true }), item('Create related', '', { sub: true }), item('Make a copy…'), item('Move to another Workspace…', '⌘⇧M'), sep,
       item('Show description history'), item('Cancel Task'), item('Delete Task', '⌘⌫', { danger: true })
     ];
     const markAs = [

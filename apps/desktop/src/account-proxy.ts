@@ -10,9 +10,9 @@ const PERSONAL_ACCESS_TOKEN_ROUTES: ReadonlySet<string> = new Set(
 );
 
 const PUBLIC_ACCOUNT_PROXY_PATHS: ReadonlySet<string> = new Set([
-  // Public Space invitation & Invite link previews by secret token (ADR-0052): work before Desktop signs in.
-  "/v1/spaces/invitations/preview",
-  "/v1/spaces/invite-link/preview",
+  // Public Workspace invitation & Invite link previews by secret token (ADR-0052): work before Desktop signs in.
+  "/v1/workspaces/invitations/preview",
+  "/v1/workspaces/invite-link/preview",
 ]);
 
 /** Whether `path` may be proxied through the main process even while Desktop is signed out. */
@@ -26,9 +26,9 @@ export function isAccountProxyPath(path: string): boolean {
     path.startsWith("/v1/cloud/") ||
     path.startsWith("/v1/environments/") ||
     path.startsWith("/v1/webhooks/routes/") ||
-    // Space API (ADR-0044): the collection itself and every `/v1/spaces/...` route.
-    path === "/v1/spaces" ||
-    path.startsWith("/v1/spaces/") ||
+    // Workspace API (ADR-0044): the collection itself and every `/v1/workspaces/...` route.
+    path === "/v1/workspaces" ||
+    path.startsWith("/v1/workspaces/") ||
     // Personal access token management (ADR-0050): exactly list, create, and revoke, without a query.
     PERSONAL_ACCESS_TOKEN_ROUTES.has(path)
   );

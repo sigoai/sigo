@@ -6,7 +6,7 @@ status: superseded by ADR-0028
 
 [ADR-0025](./0025-unified-workbench-scene-handoff.md) extended scene handoff to all workbench navigation entries on Desktop and Web and unified cold-switch presentation rules. Both this ADR and that scene-handoff gate were later superseded by [ADR-0028](./0028-local-terminal-presentation.md).
 
-Previously, switching tabs in Sigo unmounted all panes and destroyed both the observe stream and Ghostty view. To eliminate that teardown cost, Web and Desktop separated pane visibility from terminal-view lifecycle, reusing recently used views across tabs and projects within the same computer and core. Views connected lazily on first open, entered and exited a bounded retention pool as whole tabs when hidden, and reappeared together when switched back.
+Previously, switching tabs in Sigo unmounted all panes and destroyed both the observe stream and Ghostty view. To eliminate that teardown cost, Web and Desktop separated pane visibility from terminal-view lifecycle, reusing recently used views across tabs and spaces within the same computer and core. Views connected lazily on first open, entered and exited a bounded retention pool as whole tabs when hidden, and reappeared together when switched back.
 
 ## Switching and recovery
 
@@ -24,9 +24,9 @@ When VT state moved into Terminal Host pushing screen diffs ([ADR-0017](./0017-t
 - **Cold recovery**: evicted tabs open a new subscription whose initial batch is a full-screen snapshot and history, acting as a verifiable boundary without needing last-frame previews.
 - **Budgets**: initial defaults were 12 background panes / 30 s locally and 8 background panes / 10 s over relay (zero relay traffic while paused). Only mobile still received raw core byte streams outside this ADR.
 
-## First-frame preparation for local tabs and Projects
+## First-frame preparation for local tabs and Spaces
 
-After the foreground terminal received its first render ack, the local workbench saved the current screen when idle and incrementally prepared unvisited tabs in the current Project plus entry tabs of other Projects on the same core (capped at 4 s per target, pausing admission during foreground input). Once a tab passed Host snapshot, render ack, and pixel checks, its Host subscriptions paused and canvases were released, keeping a frozen frame only when the grid matched the target pane without taking control or resizing PTYs.
+After the foreground terminal received its first render ack, the local workbench saved the current screen when idle and incrementally prepared unvisited tabs in the current Space plus entry tabs of other Spaces on the same core (capped at 4 s per target, pausing admission during foreground input). Once a tab passed Host snapshot, render ack, and pixel checks, its Host subscriptions paused and canvases were released, keeping a frozen frame only when the grid matched the target pane without taking control or resizing PTYs.
 
 A frozen-frame hit committed selection and panes on one frame, re-aligning layout pixels and DPR before resuming live subscriptions and releasing input. On grid mismatch, incomplete prep, geometry change, or eviction, the old scene stayed visible until the target took control and matched.
 
@@ -42,7 +42,7 @@ Local workbenches multiplexed multiple terminal streams over a single HTTP respo
 
 - Per-window shared LRU budget prioritizing visible tabs: initially 12 panes / 30 s / 128 MiB locally and 8 panes / 10 s / 96 MiB over relay, accounting by whole tab and evicting noisy background panes exceeding output limits.
 - Measured in production builds on 60 Hz hardware: 1–2 frames for 4-pane warm tab switches (click-to-ready p95 ≤ 50 ms), zero new core attaches, zero hidden paints, and zero PTY resizes.
-- Verified across Chromium, WebKit, and Electron covering intra-project, cross-project, multi-pane, 30-tab churn, noisy background output, high relay latency, disconnects, multi-device preemption, notifications, probe bytes/sizes, and CJK IME cancellation on switch.
+- Verified across Chromium, WebKit, and Electron covering intra-space, cross-space, multi-pane, 30-tab churn, noisy background output, high relay latency, disconnects, multi-device preemption, notifications, probe bytes/sizes, and CJK IME cancellation on switch.
 
 ## References
 

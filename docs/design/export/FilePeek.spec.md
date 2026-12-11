@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:16d54951b1d67d4e`
+- Source hash: `sha256:a9cdea57f9097200`
 - Page title: Sigo Workbench · File peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -144,7 +144,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{bars}}` as `b`
     - if `{{hasSend}}`
       - div role=“toolbar” aria-label=“Selection actions”
-        - button type=“button” title=“Inserts workspace-layout.tsx:18-23. Does not press Enter.”
+        - button type=“button” title=“Inserts workbench-layout.tsx:18-23. Does not press Enter.”
           - “Send to SIGO-13 wrap-up”
           - kbd “⌘↵”
         - button type=“button” “Copy”
@@ -154,10 +154,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{h.label}}”
       - “{{file.info}}”
 - if `{{hasFilePane}}`
-  - section aria-label=“workspace-layout.tsx file pane”
+  - section aria-label=“workbench-layout.tsx file pane”
     - header
       - svg
-      - h2 “workspace-layout.tsx”
+      - h2 “workbench-layout.tsx”
       - “sigo-13 · feat/sigo-13”
       - span aria-label=“18 lines added, 4 removed”
         - “+18”
@@ -212,12 +212,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy path”
 - “Reading file from the computer”
 - “Selection actions”
-- “Inserts workspace-layout.tsx:18-23. Does not press Enter.”
+- “Inserts workbench-layout.tsx:18-23. Does not press Enter.”
 - “Send to SIGO-13 wrap-up”
 - “⌘↵”
 - “Copy”
-- “workspace-layout.tsx file pane”
-- “workspace-layout.tsx”
+- “workbench-layout.tsx file pane”
+- “workbench-layout.tsx”
 - “sigo-13 · feat/sigo-13”
 - “18 lines added, 4 removed”
 - “+18”
@@ -229,7 +229,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “// Grid tracks follow the layout tree; a pane never resizes on focus.”
 - “export function WorkspaceLayout({ layout, focusId }: WorkspaceLayoutProps) {”
 - “return (”
-- “<div className="workspace-grid" style={tracks.style}>”
+- “<div className="workbench-grid" style={tracks.style}>”
 - “{layout.panes.map((pane) => (”
 - “<PaneFrame”
 - “key={pane.id}”
@@ -270,7 +270,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Source”
 - “File”
 - “Diff”
-- “Update(apps/web/src/features/workbench/workspace-layout.tsx)”
+- “Update(apps/web/src/features/workbench/workbench-layout.tsx)”
 - “Updated with 18 additions and 4 removals”
 - “Write(apps/web/src/features/workbench/pane-drop.ts)”
 - “Wrote 42 lines”

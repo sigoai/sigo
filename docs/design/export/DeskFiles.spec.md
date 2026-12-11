@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:4d6053b26095320c`
+- Source hash: `sha256:1f9dc213f12c181d`
 - Page title: Sigo Workbench · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900

@@ -150,7 +150,7 @@ async function openWorkbench(page: Page, local: LocalEnvironment) {
     .locator('[data-slot="sidebar-spaces"] [data-slot="space-row"]')
     .filter({ hasText: "Zero wake" })
     .click();
-  await expect(page.locator(".workspace-stage")).toHaveAttribute("data-canvas-stage", "");
+  await expect(page.locator(".workbench-stage")).toHaveAttribute("data-canvas-stage", "");
   await expect(page.locator("canvas[data-surface-pane]")).toHaveCount(2);
 }
 

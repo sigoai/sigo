@@ -11,7 +11,7 @@ import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { AddPhoneFooterButton } from "../devices/desktop-add-phone.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
-import { spacesLink } from "../spaces/spaces-links.ts";
+import { workspacesLink } from "../workspaces/workspaces-links.ts";
 import { rememberSidebarCollapsed } from "./chrome-preferences.ts";
 import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
 import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts";
@@ -153,16 +153,16 @@ function useFooterAccountName(): string | undefined {
   return user ? user.name || user.email || undefined : undefined;
 }
 
-/** Labs entry to the shared Spaces view (decision 0069): a layers glyph that stays highlighted while the view is open. */
-function SpacesFooterButton() {
-  const open = useSearch({ strict: false, select: (search) => Boolean(search.spaces) });
+/** Labs entry to the shared Workspaces view (decision 0069): a layers glyph that stays highlighted while the view is open. */
+function WorkspacesFooterButton() {
+  const open = useSearch({ strict: false, select: (search) => Boolean(search.workspaces) });
   return (
     <Link
-      {...spacesLink()}
-      aria-label="Spaces"
+      {...workspacesLink()}
+      aria-label="Workspaces"
       aria-current={open ? "page" : undefined}
-      title="Spaces"
-      data-slot="spaces-footer-button"
+      title="Workspaces"
+      data-slot="workspaces-footer-button"
       className={cn(HEADER_ICON_BUTTON, "no-underline", open && "bg-fill-selected text-fg!")}
     >
       <Layers aria-hidden="true" className="size-4" />
@@ -203,7 +203,7 @@ export function WorkbenchFooter({
     >
       {accountName ? (
         <>
-          <SpacesFooterButton />
+          <WorkspacesFooterButton />
           <div className="flex min-w-0 flex-1 items-center gap-1">
             <Link
               {...account}

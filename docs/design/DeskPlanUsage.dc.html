@@ -84,7 +84,7 @@ body{margin:0}
               <div style="{{group}}">
                 <div style="{{row}}">
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="6" cy="5.5" r="2.3"></circle><path d="M1.8 13c.7-2 2.2-3 4.2-3s3.5 1 4.2 3"></path><circle cx="11.5" cy="6" r="1.8"></circle><path d="M11.2 9.6c1.6.1 2.6.9 3.1 2.4"></path></svg>
-                  <span style="flex: 1; color: var(--fg-muted)">Spaces you own and join count against your own plan. Inviting people is free; guests never count.</span>
+                  <span style="flex: 1; color: var(--fg-muted)">Workspaces you own and join count against your own plan. Inviting people is free; guests never count.</span>
                 </div>
                 <div style="{{rowSep}}">
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M8 1.8l1.6 3.6 3.6 1.6-3.6 1.6L8 12.2 6.4 8.6 2.8 7l3.6-1.6z"></path><path d="M12.5 11.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"></path></svg>
@@ -118,9 +118,9 @@ class Component extends DCLogic {
 
     // [name, sub, used, limit (null = unlimited, 0 = not on this plan), unit]
     const freeRows = [
-      ['Spaces you own', 'Payments', 1, 1, ''],
-      ['Spaces you joined', 'Platform · as a Member', 1, 1, ''],
-      ['Active Tasks', 'Across Spaces you own', 212, 250, ''],
+      ['Workspaces you own', 'Payments', 1, 1, ''],
+      ['Workspaces you joined', 'Platform · as a Member', 1, 1, ''],
+      ['Active Tasks', 'Across Workspaces you own', 212, 250, ''],
       ['Bots', 'Iris', 1, 1, ''],
       ['Routines', 'Need your own model · connect one in Models', 0, 5, ''],
       ['Custom MCP servers', 'None added', 0, 1, ''],
@@ -128,9 +128,9 @@ class Component extends DCLogic {
       ['Cloud computer', 'Run Bots while this Mac sleeps', 0, 0, '']
     ];
     const proRows = [
-      ['Spaces you own', 'Ops, Payments, Side project and 4 more', 7, null, ''],
-      ['Spaces you joined', 'Platform, Design guild and Infra', 3, null, ''],
-      ['Active Tasks', 'Across Spaces you own', 1284, null, ''],
+      ['Workspaces you own', 'Ops, Payments, Side project and 4 more', 7, null, ''],
+      ['Workspaces you joined', 'Platform, Design guild and Infra', 3, null, ''],
+      ['Active Tasks', 'Across Workspaces you own', 1284, null, ''],
       ['Bots', 'Iris, PR acceptance, Sentry on-call', 3, 5, ''],
       ['Routines', 'Running on your Anthropic key', 18, 50, ''],
       ['Custom MCP servers', 'Linear, Postgres (staging)', 2, 10, ''],
@@ -138,9 +138,9 @@ class Component extends DCLogic {
       ['Cloud computer today', 'Resets at 8:00 · fair use, not sold separately', 0.4, 1, ' h']
     ];
     const maxRows = [
-      ['Spaces you own', 'Ops, Payments, Platform and 9 more', 12, null, ''],
-      ['Spaces you joined', 'Design guild, Infra and 3 more', 5, null, ''],
-      ['Active Tasks', 'Across Spaces you own', 3410, null, ''],
+      ['Workspaces you own', 'Ops, Payments, Platform and 9 more', 12, null, ''],
+      ['Workspaces you joined', 'Design guild, Infra and 3 more', 5, null, ''],
+      ['Active Tasks', 'Across Workspaces you own', 3410, null, ''],
       ['Bots', 'Iris, PR acceptance and 5 more', 7, 20, ''],
       ['Routines', 'Running on your Anthropic key', 164, 200, ''],
       ['Custom MCP servers', 'Linear, Postgres and 4 more', 6, 50, ''],
@@ -167,7 +167,7 @@ class Component extends DCLogic {
 
     const card = 'Visa ending 4242';
     const states = {
-      free: { name: 'Free', tag: '', desc: 'For one person getting started. Own one Space and join one more.', btn: 'Upgrade to Pro', primary: true, note: '' },
+      free: { name: 'Free', tag: '', desc: 'For one person getting started. Own one Workspace and join one more.', btn: 'Upgrade to Pro', primary: true, note: '' },
       pro: { name: 'Pro', tag: '', desc: '$10 per month · renews Jan 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
       proYearly: { name: 'Pro', tag: '', desc: '$96 per year · renews Dec 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
       max: { name: 'Max', tag: '', desc: '$25 per month · renews Jan 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },

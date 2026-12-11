@@ -1,5 +1,5 @@
 import type { LayoutView } from "@sigo/layout/client";
-import { readLayoutEvents, type LayoutSnapshot } from "@sigo/layout/contract";
+import { readLayoutEvents, type VersionedLayout } from "@sigo/layout/contract";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 import { useEffect } from "react";
@@ -40,7 +40,7 @@ interface WatchStreamCallbacks {
   readonly onLive: (targetCoreId: string) => void;
   readonly onSnapshot: (
     targetCoreId: string,
-    snapshot: LayoutSnapshot,
+    snapshot: VersionedLayout,
     places: Record<string, string> | undefined,
     home: string | undefined,
   ) => void;

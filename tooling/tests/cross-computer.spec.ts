@@ -256,7 +256,7 @@ test.describe("经中继读另一台电脑的布局", () => {
   });
 });
 
-type LayoutDocument = {
+type LayoutSnapshot = {
   value: {
     spaces: {
       id: string;
@@ -267,7 +267,7 @@ type LayoutDocument = {
 };
 
 async function readCoreLayout(socket: string) {
-  return (await layoutRpc(socket, "doc.get")).result as LayoutDocument & { version: number };
+  return (await layoutRpc(socket, "doc.get")).result as LayoutSnapshot & { version: number };
 }
 
 /** Short device id in the `sigo devices` list for a device name. */
@@ -713,7 +713,7 @@ test.describe("桌面汇总账号下的电脑", () => {
   /**
    * Hold the remote computer's data channel (relay tunnel material) until the page actually opens it.
    * Once released, frames arrive over the real Relay from the isolated PTY.
-   * A remote computer's workspace mounts on first open (ADR-0028 persistent mount), so the first click always waits for the first screen.
+   * A remote computer's workbench area mounts on first open (ADR-0028 persistent mount), so the first click always waits for the first screen.
    */
   async function holdRemoteLink(gate: ChannelGate) {
     await gate.link.hold();
@@ -1956,7 +1956,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     );
     await expect(
       window.locator(
-        `.window-scene-slot[data-scene-role="active"] .workspace-tree[data-scene-space="${created.id}"]:not([hidden])`,
+        `.window-scene-slot[data-scene-role="active"] .workbench-tree[data-scene-space="${created.id}"]:not([hidden])`,
       ),
     ).toBeVisible();
     await group(spaces, 1)

@@ -62,7 +62,7 @@ export interface StageTab {
   readonly expanded: string | undefined;
   /** Visible in the foreground (not in the preparation slot or kept in background): only its panes draw on the canvas. */
   readonly presented: boolean;
-  /** Tab's tree element (`.workspace-tree`): used to read card gap. Absent for background Tabs laid out from runtime topology alone (ADR-0049). */
+  /** Tab's tree element (`.workbench-tree`): used to read card gap. Absent for background Tabs laid out from runtime topology alone (ADR-0049). */
   readonly element: HTMLElement | undefined;
 }
 

@@ -3,7 +3,7 @@ import { BackHandler } from "react-native";
 
 // Mobile Android hardware back button (SIGO-615):
 // Handled by the navigation shell with priority: pairing > pop detail stack > system (exit on root tabs).
-// Child views (Settings, Project detail, screen-text reader modal) register their own back handlers after mount,
+// Child views (Settings, Space detail, screen-text reader modal) register their own back handlers after mount,
 // so React Native's LIFO BackHandler invokes them first without duplicating checks here.
 
 export type MobileBackTarget = "close-pairing" | "pop" | "system";
@@ -25,7 +25,7 @@ export function mobileBackTarget({ pairing, canPop }: MobileBackState): MobileBa
 /**
  * Register mobile hardware back handling. Skipped when `enabled=false` (iPad two-column layout).
  * Registered once while reading the latest navigation state so stack changes do not re-order it
- * behind later-mounted Settings or Project detail screens, keeping their back handlers higher priority.
+ * behind later-mounted Settings or Space detail screens, keeping their back handlers higher priority.
  */
 export function useMobileBack({
   enabled,

@@ -24,7 +24,7 @@ body{margin:0}
   <div role="dialog" aria-label="Command palette" style="position: absolute; left: 50%; top: 120px; width: min(680px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
     <div style="height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 20px; border-bottom: .5px solid var(--line-hair)">
       <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.5" aria-hidden="true" style="flex: none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
-      <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search terminals, Projects or commands</label>
+      <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search terminals, Spaces or commands</label>
       <input id="cmd" type="text" value="herd" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 20px; line-height: 26px; outline: none">
       <span style="height: 24px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-size: 12px; flex: none">All computers</span>
     </div>
@@ -74,7 +74,7 @@ class Component extends DCLogic {
         row(tile('h', 'H'), 'zsh — ', 'herd', '-13', 'sigo / sigo-13', '', ''),
         row(tile('e', 'E'), 'pnpm dev — ', 'herd', 'beat-web', 'edgex-web / security hardening', 'var(--status-active)', '')
       ]},
-      { label: 'Projects and worktrees', rows: [
+      { label: 'Spaces and worktrees', rows: [
         row(tile('h', 'H'), '', 'herd', 'beat', 'MacBook Pro · 2 worktrees', '', ''),
         row(tile('h', 'H'), '', 'herd', '-13', 'feat/sigo-13-component-library', '', '')
       ]},

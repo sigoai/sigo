@@ -92,10 +92,10 @@ async function installStageProbe(page: Page) {
 }
 
 async function waitForPaneReady(page: Page, paneIndex = 0) {
-  await page.waitForSelector(".workspace-tree:not([hidden]) [data-slot=pane-card]", {
+  await page.waitForSelector(".workbench-tree:not([hidden]) [data-slot=pane-card]", {
     timeout: 15_000,
   });
-  const card = page.locator(".workspace-tree:not([hidden]) [data-slot=pane-card]").nth(paneIndex);
+  const card = page.locator(".workbench-tree:not([hidden]) [data-slot=pane-card]").nth(paneIndex);
   await card.locator(".terminal-viewport").waitFor({ state: "visible", timeout: 15_000 });
   return card;
 }
@@ -461,7 +461,7 @@ async function main() {
     await page.waitForTimeout(500);
 
     const fifthBox = await page
-      .locator(".workspace-tree:not([hidden]) [data-slot=pane-card]")
+      .locator(".workbench-tree:not([hidden]) [data-slot=pane-card]")
       .nth(4)
       .locator(".terminal-viewport")
       .boundingBox();

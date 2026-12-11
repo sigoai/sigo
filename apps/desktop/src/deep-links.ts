@@ -1,21 +1,21 @@
 import { DESKTOP_PROTOCOL } from "@sigo/accounts/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
 
-// Deep links for Space invitations (ADR-0052, SIGO-583): `sh.sigo.desktop:/join/<token>` (or `sh.sigo.desktop://join/<token>`)
+// Deep links for Workspace invitations (ADR-0052, SIGO-583): `sh.sigo.desktop:/join/<token>` (or `sh.sigo.desktop://join/<token>`)
 // opens the same `/join/<token>` page inside the Desktop workbench window.
 
 const JOIN_TOKEN_PATTERN = /^[A-Za-z0-9_-]{1,256}$/;
 
-export interface SpaceJoinDeepLink {
+export interface WorkspaceJoinDeepLink {
   readonly token: string;
   readonly service?: string;
 }
 
 /**
- * Parses a Desktop Space join deep link (`sh.sigo.desktop:/join/<token>[?service=<origin>]`),
+ * Parses a Desktop Workspace join deep link (`sh.sigo.desktop:/join/<token>[?service=<origin>]`),
  * returning undefined for unrelated or malformed URLs.
  */
-export function parseSpaceJoinDeepLink(raw: string): SpaceJoinDeepLink | undefined {
+export function parseWorkspaceJoinDeepLink(raw: string): WorkspaceJoinDeepLink | undefined {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -48,7 +48,10 @@ export function parseSpaceJoinDeepLink(raw: string): SpaceJoinDeepLink | undefin
 }
 
 /** Builds the `sigo-local://workbench/join/<token>` URL for the Desktop window to load. */
-export function spaceJoinWorkbenchUrl(workbenchOrigin: string, link: SpaceJoinDeepLink): string {
+export function workspaceJoinWorkbenchUrl(
+  workbenchOrigin: string,
+  link: WorkspaceJoinDeepLink,
+): string {
   const url = new URL(`/join/${encodeURIComponent(link.token)}`, workbenchOrigin);
   if (link.service) url.searchParams.set("service", link.service);
   return url.href;

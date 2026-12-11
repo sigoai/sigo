@@ -1,12 +1,12 @@
 import { RecordingEmailSender } from "@sigo/notifications/email";
-import { createPlanSpaceEntitlement, type SpacePlanTier } from "@sigo/spaces/server";
+import { createPlanWorkspaceEntitlement, type WorkspacePlanTier } from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import { handleApiRequest, sweepApi, type ApiEnv, type RelayControlPort } from "../../src/api.ts";
 
 export { CloudEnvironmentDO } from "../../src/api.ts";
 
-// Test-only Worker entry: the official API Worker with a plan-based `SpaceEntitlement` (Free by default, switchable
+// Test-only Worker entry: the official API Worker with a plan-based `WorkspaceEntitlement` (Free by default, switchable
 // per account or globally to Pro/Max via `/__test/plan`) plus the recording `EmailSender`, so Seam 1 API tests verify
 // every per-person ownership and join quota rule end to end. Built to `dist/test-plan/` and never deployed.
 
@@ -20,10 +20,10 @@ const setPlanBodySchema = z.object({
 });
 
 const recorder = new RecordingEmailSender();
-const accountPlans = new Map<string, SpacePlanTier>();
-let defaultPlan: SpacePlanTier = "free";
+const accountPlans = new Map<string, WorkspacePlanTier>();
+let defaultPlan: WorkspacePlanTier = "free";
 
-const planEntitlement = createPlanSpaceEntitlement(
+const planEntitlement = createPlanWorkspaceEntitlement(
   (accountId) => accountPlans.get(accountId) ?? defaultPlan,
 );
 
@@ -46,7 +46,7 @@ export default {
       return Response.json({ ok: true });
     }
     return handleApiRequest(request, env, env.RELAY_CONTROL, {
-      spaceEntitlement: planEntitlement,
+      workspaceEntitlement: planEntitlement,
       emailSender: recorder,
       waitUntil: (promise) => context.waitUntil(promise),
     });

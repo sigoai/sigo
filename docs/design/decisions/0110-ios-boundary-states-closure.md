@@ -1,11 +1,11 @@
 ---
 id: 0110
-title: "iOS boundary states closure: welcome sample caption, no-computer download share, inline Unsent with Projects terminology, and offline Inbox metadata cache"
+title: "iOS boundary states closure: welcome sample caption, no-computer download share, inline Unsent with Spaces terminology, and offline Inbox metadata cache"
 group: Mobile (decided 2026-12-10)
 date: 2026-12-10
 ---
 
-# 0110 iOS boundary states closure: welcome sample caption, no-computer download share, inline Unsent with Projects terminology, and offline Inbox metadata cache
+# 0110 iOS boundary states closure: welcome sample caption, no-computer download share, inline Unsent with Spaces terminology, and offline Inbox metadata cache
 
 > 2026-12-10: settles the four remaining `partial` iOS exception and boundary state boards (`IOSStateEmpty`, `IOSStateNoMachine`, `IOSStateReconnect`, `IOSStateOffline`) so each closes to `implemented` with zero `legacyDeviations` and zero long-lived `exceptions`.
 
@@ -15,7 +15,7 @@ Four iOS exception and boundary state boards remained `partial` in `docs/design/
 
 - [`IOSStateEmpty`](../IOSStateEmpty.dc.html): the mobile welcome screen added an explicit caption above the sample card so signed-out users do not mistake preview rows for real pending agents, while the board omitted that caption.
 - [`IOSStateNoMachine`](../IOSStateNoMachine.dc.html): the desktop download-share row was previously deferred until desktop installers shipped, the signed-in 0-computer `Inbox` screen fell back to a static empty state with no actions, and the board lacked the `Enter device code from computer` row while still using the non-canonical phrase `short code`.
-- [`IOSStateReconnect`](../IOSStateReconnect.dc.html): the disconnected `Unsent` label rendered outside the input capsule as a warning tag instead of inline inside the capsule, draft read-only vs. editable rules across terminal failure scopes needed formal closure, and user-facing local terminal list copy across Mobile still mixed legacy `Spaces` with canonical `Projects` ([ADR-0035](../../adr/0035-space-and-project-terminology.md)).
+- [`IOSStateReconnect`](../IOSStateReconnect.dc.html): the disconnected `Unsent` label rendered outside the input capsule as a warning tag instead of inline inside the capsule, draft read-only vs. editable rules across terminal failure scopes needed formal closure, and user-facing local terminal list copy across Mobile still mixed terms for the local unit of tabs ([ADR-0056](../../adr/0056-workspace-space-document-terminology.md)).
 - [`IOSStateOffline`](../IOSStateOffline.dc.html): cold-starting Mobile against an offline Computer showed no `last known state` entries in `Inbox`, offline rows still exposed live prompt text, status tags, and live status dots, and the legacy deviation blurred the ownership boundary between Inbox metadata snapshots and terminal screen bytes.
 
 ## Decision
@@ -39,7 +39,7 @@ Four iOS exception and boundary state boards remained `partial` in `docs/design/
   - Transient disconnects and reconnecting states (`disconnected`, `failed`, `reconnecting`, and recoverable failure scopes) keep the draft editable while Send stays disabled, and never auto-replay unsent drafts after reconnection.
   - Non-recoverable terminal invalidation (`unavailable`) and remote identity mismatch (`identityMismatch`) lock an existing draft read-only for inspection or copy and hide the composer completely when no draft exists.
 - Keep all four failure-scope banners (`transport`, `local_core`, `machine_target` including `identityMismatch`, and `pane`) plus the `reconnecting` state with real 24-hour `HH:MM` last-frame timestamps, aligned to the board's attention-dim banner geometry and copy.
-- Replace remaining user-facing `Spaces` copy for local terminal lists across Mobile (bottom tab bar, reconnect banner action, draft notices, terminal overflow menu, Project detail navigation, and Inbox revocation/approval prompts) with canonical `Projects` terminology per `GLOSSARY.md` and [ADR-0035](../../adr/0035-space-and-project-terminology.md).
+- Use canonical `Spaces` copy for local terminal lists across Mobile (bottom tab bar, reconnect banner action, draft notices, terminal overflow menu, Space detail navigation, and Inbox revocation/approval prompts) per `GLOSSARY.md` and [ADR-0056](../../adr/0056-workspace-space-document-terminology.md).
 
 ### 4. Computer offline ([`IOSStateOffline`](../IOSStateOffline.dc.html))
 
@@ -59,8 +59,8 @@ Four iOS exception and boundary state boards remained `partial` in `docs/design/
 
 ## Superseded old decisions
 
-None. Complements [0018](./0018-platform-visual-style.md), [0060](./0060-mobile-inbox-density-and-terminal-input.md), and [0061](./0061-mobile-space-detail-look-no-demo.md); adheres to [ADR-0029](../../adr/0029-english-only-product-and-terminology.md), [ADR-0035](../../adr/0035-space-and-project-terminology.md), and [ADR-0042](../../adr/0042-client-state-management.md).
+None. Complements [0018](./0018-platform-visual-style.md), [0060](./0060-mobile-inbox-density-and-terminal-input.md), and [0061](./0061-mobile-space-detail-look-no-demo.md); adheres to [ADR-0029](../../adr/0029-english-only-product-and-terminology.md), [ADR-0056](../../adr/0056-workspace-space-document-terminology.md), and [ADR-0042](../../adr/0042-client-state-management.md).
 
 ## Corresponding check rules
 
-Verified by `pnpm design:check`, `pnpm design:render` / `pnpm design:render:twice`, mobile unit tests covering accessibility, share fallback, composer draft states, `Projects` copy, and fail-closed offline cache erasure, plus iOS Simulator light/dark side-by-side visual review against rendered board PNGs for [`IOSStateEmpty`](../IOSStateEmpty.dc.html), [`IOSStateNoMachine`](../IOSStateNoMachine.dc.html), [`IOSStateReconnect`](../IOSStateReconnect.dc.html), and [`IOSStateOffline`](../IOSStateOffline.dc.html).
+Verified by `pnpm design:check`, `pnpm design:render` / `pnpm design:render:twice`, mobile unit tests covering accessibility, share fallback, composer draft states, `Spaces` copy, and fail-closed offline cache erasure, plus iOS Simulator light/dark side-by-side visual review against rendered board PNGs for [`IOSStateEmpty`](../IOSStateEmpty.dc.html), [`IOSStateNoMachine`](../IOSStateNoMachine.dc.html), [`IOSStateReconnect`](../IOSStateReconnect.dc.html), and [`IOSStateOffline`](../IOSStateOffline.dc.html).

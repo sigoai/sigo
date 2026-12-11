@@ -16,38 +16,38 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
-  <!-- Sidebar reuses DeskShell with the footer Spaces entry active (decision 0069); the main area swaps in the Space's Task list (decisions 0065 / 0073, ADR-0033) -->
+  <!-- Sidebar reuses DeskShell with the footer Workspaces entry active (decision 0069); the main area swaps in the Workspace's Task list (decisions 0065 / 0073, ADR-0033) -->
   <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" boards="{{shellBoards}}" boards-active="true" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="{{shellWorkspaces}}" workspaces-active="true" hint-size="100%,900px"></dc-import>
   </div>
 
-  <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Space card (decision 0070) -->
+  <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Workspace card (decision 0070) -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
 
-  <!-- Top bar and its menus (decision 0076) come from the shared DeskSpaceBar; they sit above the window ground and the card -->
-  <sc-if value="{{showSpaceBar}}" hint-placeholder-val="{{ true }}">
+  <!-- Top bar and its menus (decision 0076) come from the shared DeskWorkspaceBar; they sit above the window ground and the card -->
+  <sc-if value="{{showWorkspaceBar}}" hint-placeholder-val="{{ true }}">
   <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-    <dc-import name="DeskSpaceBar" theme="{{theme}}" platform="{{platform}}" tab="{{tab}}" menu="{{barMenu}}" space="{{barSpace}}" primary="{{showPrimary}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="{{tab}}" menu="{{barMenu}}" workspace="{{barWorkspace}}" primary="{{showPrimary}}" hint-size="100%,900px"></dc-import>
   </div>
   </sc-if>
 
-  <!-- No Space open (no Spaces yet, still loading, or the list failed): the top bar drops tabs, members and Invite because they belong to a Space. With no Spaces the title is still the Space switcher (its menu keeps New Space and Recently deleted); while loading or after a failure it is a plain title, since there is nothing to switch to -->
+  <!-- No Workspace open (no Workspaces yet, still loading, or the list failed): the top bar drops tabs, members and Invite because they belong to a Workspace. With no Workspaces the title is still the Workspace switcher (its menu keeps New Workspace and Recently deleted); while loading or after a failure it is a plain title, since there is nothing to switch to -->
   <sc-if value="{{isStatus}}" hint-placeholder-val="{{ false }}">
   <header style="position: absolute; top: 0; right: 8px; left: 276px; z-index: 10; height: 52px; display: flex; align-items: center; gap: 6px">
     <sc-if value="{{statusSwitcher}}" hint-placeholder-val="{{ false }}">
-      <button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Spaces, switch Space" style="height: 34px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-size: 14px; font-weight: 600">
-        <span>Spaces</span>
+      <button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Workspaces, switch Workspace" style="height: 34px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-size: 14px; font-weight: 600">
+        <span>Workspaces</span>
         <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
       </button>
     </sc-if>
     <sc-if value="{{statusPlainTitle}}" hint-placeholder-val="{{ false }}">
-      <h1 style="margin: 0; padding: 0 8px; font-size: 14px; line-height: 20px; font-weight: 600">Spaces</h1>
+      <h1 style="margin: 0; padding: 0 8px; font-size: 14px; line-height: 20px; font-weight: 600">Workspaces</h1>
     </sc-if>
   </header>
   </sc-if>
 
   <!-- Main area per decisions 0065 / 0070 / 0073 / 0076: an inset card below the top bar; header with the view and layout switches (Tasks tab only); filter row with Display options; List or Kanban layout -->
-  <main aria-label="{{boardName}} {{tabName}}" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+  <main aria-label="{{workspaceName}} {{tabName}}" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
     <sc-if value="{{hasTasks}}" hint-placeholder-val="{{ true }}">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px">
     <!-- View switch: a capsule segmented control; the thumb is flat with no shadow (decision 0059) -->
@@ -55,7 +55,7 @@ body{margin:0}
       <button type="button" role="radio" aria-checked="{{mineChecked}}" style="{{mineSeg}}">My tasks</button>
       <button type="button" role="radio" aria-checked="{{allChecked}}" style="{{allSeg}}">All tasks</button>
     </div>
-    <!-- Layout switch (decision 0073): List and Kanban, remembered per person per Space -->
+    <!-- Layout switch (decision 0073): List and Kanban, remembered per person per Workspace -->
     <div role="radiogroup" aria-label="Layout" style="height: 28px; display: flex; gap: 2px; padding: 2px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--fill-regular)">
       <button type="button" role="radio" aria-checked="{{listChecked}}" aria-label="List" title="List" style="{{listSeg}}">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h10"></path></svg>
@@ -297,7 +297,7 @@ body{margin:0}
       </div>
     </sc-if>
 
-    <!-- Pages and Designs tabs: placeholder only (decision 0076) -->
+    <!-- Documents and Designs tabs: placeholder only (decision 0076) -->
     <sc-if value="{{isPlaceholder}}" hint-placeholder-val="{{ false }}">
       <section aria-label="{{placeholderTitle}}" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 40px 48px; text-align: center">
         <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">{{placeholderTitle}}</h2>
@@ -305,13 +305,13 @@ body{margin:0}
       </section>
     </sc-if>
 
-    <!-- Empty Space: no filters, view switch, or New Task in the header (the empty state carries the actions); one sentence on who sees the Space, New Task plus Import GitHub Issue -->
+    <!-- Empty Workspace: no filters, view switch, or New Task in the header (the empty state carries the actions); one sentence on who sees the Workspace, New Task plus Import GitHub Issue -->
     <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
       <section aria-label="No Tasks" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 40px 96px; text-align: center">
         <svg width="40" height="40" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--fg-subtle)" stroke-width=".6" stroke-dasharray="1.4 1.1"></circle></svg>
         <div style="display: flex; flex-direction: column; gap: 6px; max-width: 400px">
-          <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">No Tasks in {{boardName}} yet</h2>
-          <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">Only you can see this Space. Capture the work and delegate it to your Bots. Invite people when you want to share it.</p>
+          <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">No Tasks in {{workspaceName}} yet</h2>
+          <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it.</p>
         </div>
         <div style="display: flex; gap: 8px; padding-top: 4px">
           <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Import GitHub Issue</button>
@@ -320,9 +320,9 @@ body{margin:0}
       </section>
     </sc-if>
 
-    <!-- Loading the Space list: skeleton rows in the shape of the Task list, so the card does not jump when it arrives -->
+    <!-- Loading the Workspace list: skeleton rows in the shape of the Task list, so the card does not jump when it arrives -->
     <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
-      <section aria-label="Loading Spaces" aria-busy="true" style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 20px 16px">
+      <section aria-label="Loading Workspaces" aria-busy="true" style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 20px 16px">
         <sc-for list="{{skeletonRows}}" as="k" hint-placeholder-count="6">
           <div style="display: flex; align-items: center; gap: 10px">
             <span style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-capsule); background: var(--fill-regular)"></span>
@@ -332,7 +332,7 @@ body{margin:0}
       </section>
     </sc-if>
 
-    <!-- No Space open: one icon, a title, one or two sentences and at most two actions. No Spaces is an invitation (accent New Space); Unavailable is expected, not a failure, so it has no retry; Offline (only when the browser reports it is offline; any other failure to reach the Service is a Load error) and Load error say why and offer Try again, and the view also retries on its own when the connection returns or the window regains focus -->
+    <!-- No Workspace open: one icon, a title, one or two sentences and at most two actions. No Workspaces is an invitation (accent New Workspace); Unavailable is expected, not a failure, so it has no retry; Offline (only when the browser reports it is offline; any other failure to reach the Service is a Load error) and Load error say why and offer Try again, and the view also retries on its own when the connection returns or the window regains focus -->
     <sc-if value="{{hasStatusMessage}}" hint-placeholder-val="{{ false }}">
       <section aria-label="{{statusTitle}}" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 40px 96px; text-align: center">
         <span aria-hidden="true" style="width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
@@ -360,18 +360,18 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","pages","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noSpaces","loading","unavailable","offline","loadError"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const tab = this.props.tab ?? 'tasks';
     const onTasks = tab === 'tasks';
-    // No Space open (no Spaces, loading, or the list failed) ignores the tab: tabs belong to a Space
+    // No Workspace open (no Workspaces, loading, or the list failed) ignores the tab: tabs belong to a Workspace
     const STATUS = {
-      noSpaces: { title: 'Create your first Space', hint: 'A Space holds the Tasks, Pages and Designs you share with people and Bots. Only you can see it until you invite someone.', icon: 'layers', action: 'New Space', accent: true },
-      unavailable: { title: 'Spaces are not available on this Service', hint: 'This Service does not offer Spaces yet. Bots, Projects and Inbox work as usual.', icon: 'layers' },
-      offline: { title: 'You are offline', hint: 'Spaces load again when your connection is back.', icon: 'offline', action: 'Try again' },
-      loadError: { title: 'Could not load Spaces', hint: 'Something went wrong on the Service. Try again in a moment.', icon: 'alert', action: 'Try again' },
+      noWorkspaces: { title: 'Create your first Workspace', hint: 'A Workspace holds the Tasks, Documents and Designs you share with people and Bots. Only you can see it until you invite someone.', icon: 'layers', action: 'New Workspace', accent: true },
+      unavailable: { title: 'Workspaces are not available on this Service', hint: 'This Service does not offer Workspaces yet. Bots, Spaces and Inbox work as usual.', icon: 'layers' },
+      offline: { title: 'You are offline', hint: 'Workspaces load again when your connection is back.', icon: 'offline', action: 'Try again' },
+      loadError: { title: 'Could not load Workspaces', hint: 'Something went wrong on the Service. Try again in a moment.', icon: 'alert', action: 'Try again' },
     };
     const rawState = this.props.state ?? 'all';
     const isStatus = rawState in STATUS || rawState === 'loading';
@@ -398,11 +398,11 @@ class Component extends DCLogic {
       }
       return out.join(' ');
     };
-    // Bots on this Space: Ada is Leen's Bot (seed 5); Iris and PR acceptance are yours (same seeds as DeskShell)
+    // Bots on this Workspace: Ada is Leen's Bot (seed 5); Iris and PR acceptance are yours (same seeds as DeskShell)
     const bots = { Iris: 1, 'PR acceptance': 2, Ada: 5 };
 
-    // Payments is a shared Space (key PAY, tile 1); the empty state shows a fresh private Space, Personal (key ZIO, tile 2)
-    const board = isEmpty ? { name: 'Personal', key: 'ZIO', tone: 2, priv: true } : { name: 'Payments', key: 'PAY', tone: 1, priv: false };
+    // Payments is a shared Workspace (key PAY, tile 1); the empty state shows a fresh private Workspace, Personal (key ZIO, tile 2)
+    const workspace = isEmpty ? { name: 'Personal', key: 'ZIO', tone: 2, priv: true } : { name: 'Payments', key: 'PAY', tone: 1, priv: false };
 
     // Pie slice from 12 o'clock, used by Started glyphs and sub-task progress
     const pie = (frac, r) => {
@@ -444,7 +444,7 @@ class Component extends DCLogic {
         b3: bar(3) + (p === 'none' ? ' transform: scaleY(.143); transform-origin: 12.5px 11px;' : '') };
     };
 
-    // Space-scoped labels with their label-* palette colors (decision 0072); same names and colors as DeskBoardLabels
+    // Workspace-scoped labels with their label-* palette colors (decision 0072); same names and colors as DeskWorkspaceLabels
     const LABELS = { Bug: 'var(--label-red)', Safari: 'var(--label-teal)', Checkout: 'var(--label-blue)', Infra: 'var(--label-violet)', Payouts: 'var(--label-green)', Copy: 'var(--label-orange)' };
     const lab = (name) => ({ name, dot: 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: ' + LABELS[name] + ';' });
 
@@ -452,14 +452,14 @@ class Component extends DCLogic {
     const people = { You: 'Z', Mei: 'M', Leen: 'L' };
     const selectedNums = [41, 36, 39];
     const task = (num, status, title, owner, bot, time, o) => { o = o || {};
-      const id = board.key + '-' + num;
+      const id = workspace.key + '-' + num;
       const labels = (o.labels || []).slice(0, 2).map(lab);
       const more = (o.labels || []).length - 2;
       const selected = bulk && selectedNums.includes(num);
       const due = o.due || null;
       return {
         num: id, title, status, s: S[status][1], p: prio(o.prio || 'none'),
-        hasParent: !!o.parent, parent: o.parent ? board.key + '-' + o.parent : '', parentTitle: o.parent ? parents[o.parent] : '',
+        hasParent: !!o.parent, parent: o.parent ? workspace.key + '-' + o.parent : '', parentTitle: o.parent ? parents[o.parent] : '',
         labels, hasMore: more > 0, more: '+' + more,
         isBlocked: !!o.blocked, blocked: String(o.blocked || ''), blockedLabel: 'Blocked by ' + (o.blocked || 0) + ' open Task' + (o.blocked > 1 ? 's' : ''),
         hasSubs: !!o.subs, subs: o.subs ? o.subs.join('/') : '', subPie: o.subs ? pie(o.subs[0] / o.subs[1], 3.5) : '',
@@ -515,8 +515,8 @@ class Component extends DCLogic {
     const chip = 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 11px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; background: var(--fill-regular);';
     const filters = ['Owner', 'Bot', 'Status', 'Priority', 'Labels'].map((label) => ({ label, expanded: 'false', style: chip }));
 
-    // Menus on the shared Space top bar (DeskSpaceBar): the Space switcher and members menu states
-    const barMenu = state === 'switcher' ? 'spaces' : state === 'switcherDeleted' ? 'recentlyDeleted' : state === 'members' ? 'members' : 'closed';
+    // Menus on the shared Workspace top bar (DeskWorkspaceBar): the Workspace switcher and members menu states
+    const barMenu = state === 'switcher' ? 'workspaces' : state === 'switcherDeleted' ? 'recentlyDeleted' : state === 'members' ? 'members' : 'closed';
 
     // Display options popover rows (decision 0073)
     const sw = (label, on) => ({ label, isMenu: false, isSwitch: true, on: String(on), value: '',
@@ -531,21 +531,21 @@ class Component extends DCLogic {
 
     // Bulk bar actions with their shortcuts (decision 0073)
     const bulkBtn = (label, key, danger) => ({ label, key, style: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; font-size: 13px; color: ' + (danger ? 'var(--danger)' : 'inherit') + ';' });
-    const bulkActions = [bulkBtn('Status', 'S'), bulkBtn('Priority', 'P'), bulkBtn('Labels', 'L'), bulkBtn('Owner', 'A'), bulkBtn('Move to another Space', ''), bulkBtn('Delete', 'Meta+Backspace', true)];
+    const bulkActions = [bulkBtn('Status', 'S'), bulkBtn('Priority', 'P'), bulkBtn('Labels', 'L'), bulkBtn('Owner', 'A'), bulkBtn('Move to another Workspace', ''), bulkBtn('Delete', 'Meta+Backspace', true)];
 
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      showSpaceBar: !isStatus, isStatus, statusSwitcher: rawState === 'noSpaces', statusPlainTitle: isStatus && rawState !== 'noSpaces',
+      showWorkspaceBar: !isStatus, isStatus, statusSwitcher: rawState === 'noWorkspaces', statusPlainTitle: isStatus && rawState !== 'noWorkspaces',
       isLoading: rawState === 'loading', skeletonRows: [62, 48, 70, 40, 56, 44].map((w) => ({ bar: 'height: 10px; width: ' + w + '%; border-radius: var(--radius-capsule); background: var(--fill-regular);' })),
       hasStatusMessage: Boolean(status), statusTitle: status ? status.title : '', statusHint: status ? status.hint : '',
       iconLayers: Boolean(status && status.icon === 'layers'), iconOffline: Boolean(status && status.icon === 'offline'), iconAlert: Boolean(status && status.icon === 'alert'),
       hasStatusAction: Boolean(status && status.action), statusAction: status && status.action ? status.action : '',
       statusActionStyle: 'height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); font: inherit; ' + (status && status.accent ? 'background: var(--accent); color: var(--fg-on-accent); font-weight: 600;' : 'background: var(--fill-regular); color: var(--fg); font-weight: 500;'),
-      shellBoards: isEmpty ? 'solo' : 'shared', boardKey: board.key, boardName: board.name, tab, barMenu, barSpace: isEmpty ? 'personal' : 'payments',
+      shellWorkspaces: isEmpty ? 'solo' : 'shared', workspaceKey: workspace.key, workspaceName: workspace.name, tab, barMenu, barWorkspace: isEmpty ? 'personal' : 'payments',
       showPrimary: !isEmpty,
-      tabName: tab === 'tasks' ? 'Tasks' : tab === 'pages' ? 'Pages' : 'Designs',
-      isPlaceholder: !onTasks && !isStatus, placeholderTitle: tab === 'pages' ? 'No Pages yet' : 'No Designs yet',
-      placeholderHint: tab === 'pages' ? 'Pages are shared notes your Bots can read.' : 'Designs are generated by Bots and refined by members.',
+      tabName: tab === 'tasks' ? 'Tasks' : tab === 'documents' ? 'Documents' : 'Designs',
+      isPlaceholder: !onTasks && !isStatus, placeholderTitle: tab === 'documents' ? 'No Documents yet' : 'No Designs yet',
+      placeholderHint: tab === 'documents' ? 'Documents are shared notes your Bots can read.' : 'Designs are generated by Bots and refined by members.',
       hasTasks: onTasks && !isEmpty && !isStatus, isEmpty, isList: onTasks && !isEmpty && !isStatus && !isBoard, isBoard, bulk, groups, folded, columns, filters,
       openCount: (isBoard ? tasks.length : open) + ' open',
       mineChecked: String(mine), allChecked: String(!mine), mineSeg: seg(mine), allSeg: seg(!mine),

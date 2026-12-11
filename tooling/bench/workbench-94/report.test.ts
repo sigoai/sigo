@@ -328,8 +328,8 @@ describe("workbench94ReportSchema & renderWorkbench94MarkdownReport", () => {
     expect(markdown).toContain("1440x900 pt (2x Retina)");
     expect(markdown).toContain("44 mounted Tabs / 94 mounted Panes");
     expect(markdown).toContain("88 surface canvases + 6 finished exit bars");
-    expect(markdown).toContain("9 Projects");
-    expect(markdown).not.toContain("Spaces");
+    expect(markdown).toContain("9 Spaces");
+    expect(markdown).not.toContain("Project");
     expect(markdown).toContain("`window` (CDP key)");
     expect(markdown).toContain("agent-title-churn");
     expect(markdown).toContain("146.4%");

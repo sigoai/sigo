@@ -8,7 +8,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  SpaceTile,
+  InitialTile,
 } from "../../ui/index.ts";
 import type { TerminalTarget } from "./new-terminal.ts";
 
@@ -41,7 +41,7 @@ export function TargetPicker({
         {target && (
           <>
             <span className="text-fg-subtle">/</span>
-            <SpaceTile name={target.spaceName} size="sm" className="size-4.5" />
+            <InitialTile name={target.spaceName} size="sm" className="size-4.5" />
             <span data-slot="target-space" className="min-w-0 truncate font-medium">
               {target.spaceName}
             </span>
@@ -92,7 +92,7 @@ function SpaceGroups({ items }: { items: readonly TerminalTarget[] }) {
     return (
       <div key={space}>
         <DropdownMenuLabel className="flex items-center gap-2">
-          <SpaceTile name={first.spaceName} />
+          <InitialTile name={first.spaceName} />
           {first.spaceName}
         </DropdownMenuLabel>
         {own.map((item) => (

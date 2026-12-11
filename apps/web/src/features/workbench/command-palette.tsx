@@ -21,7 +21,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  SpaceTile,
+  InitialTile,
   StatusDot,
 } from "../../ui/index.ts";
 import { botLink } from "../bots/bot-links.ts";
@@ -339,7 +339,7 @@ export function CommandPalette({
   function chooseSpace(row: PaletteSpace) {
     closeForNavigation();
     openScene({
-      kind: "workspace",
+      kind: "workbench",
       environmentId: row.environmentId,
       coreId: row.coreId,
       spaceId: row.spaceId,
@@ -512,7 +512,7 @@ export function CommandPalette({
                       onSelect={() => chooseTerminal(row)}
                       className="gap-3 px-3 py-0"
                     >
-                      <SpaceTile name={row.tile} />
+                      <InitialTile name={row.tile} />
                       <span className="flex min-w-0 flex-1 items-baseline gap-2">
                         <span className="truncate font-medium">
                           <Highlighted text={row.title} query={query} />
@@ -536,7 +536,7 @@ export function CommandPalette({
                       onSelect={() => chooseSpace(row)}
                       className="gap-3 px-3 py-0"
                     >
-                      <SpaceTile name={row.name} />
+                      <InitialTile name={row.name} />
                       <span className="flex min-w-0 flex-1 items-baseline gap-2">
                         <span className="truncate font-medium">
                           <Highlighted text={row.name} query={query} />

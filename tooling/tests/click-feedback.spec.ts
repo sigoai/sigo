@@ -90,7 +90,7 @@ function afterTwoFrames(target: Locator, read: string) {
                 const nodes = [...document.querySelectorAll<HTMLElement>(selector)];
                 const key = (node: HTMLElement) =>
                   node.dataset.spaceId ??
-                  node.dataset.workspaceTab ??
+                  node.dataset.workbenchTab ??
                   node.dataset.inboxEntry ??
                   "";
                 resolve({
@@ -114,8 +114,8 @@ function afterTwoFrames(target: Locator, read: string) {
 }
 
 test("Tab 点击后第二帧切换底色，读屏选中态随后跟上", async ({ page, scene: _scene }) => {
-  const two = page.locator('[data-workspace-tab="tb-two"]');
-  const frame = afterTwoFrames(two, "[data-workspace-tab]");
+  const two = page.locator('[data-workbench-tab="tb-two"]');
+  const frame = afterTwoFrames(two, "[data-workbench-tab]");
   await two.click();
   expect((await frame).selected).toEqual(["tb-two"]);
   await expect(two).toHaveAttribute("aria-selected", "true");

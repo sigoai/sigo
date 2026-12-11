@@ -93,7 +93,7 @@ export type ResolveFileTarget = (
 
 /**
  * Authorization provenance for `root.open_file`:
- * - `"layout"`: path is explicitly pinned in an active `LayoutDocument` `{ file: { path } }` block on that core.
+ * - `"layout"`: path is explicitly pinned in an active `LayoutSnapshot` `{ file: { path } }` block on that core.
  * - `"terminal_root"`: path lies inside an authorized live terminal's Files root on that core.
  */
 export type FilePanePathAuthorization = "layout" | "terminal_root";
@@ -112,9 +112,9 @@ export interface FilesReaderOptions {
   readonly resolveTerminal: ResolveTerminalLocation;
   /** Optional resolver mapping `(environmentId, coreId)` to local vs remote machine target for File panes (SIGO-432). */
   readonly resolveFileTarget?: ResolveFileTarget | undefined;
-  /** Server-side authorization check for `root.open_file` (must verify active LayoutDocument file block or live terminal root). */
+  /** Server-side authorization check for `root.open_file` (must verify active LayoutSnapshot file block or live terminal root). */
   readonly authorizeFilePanePath?: AuthorizeFilePanePath | undefined;
-  /** Optional resolver mapping a Space (Project repository) to a directory on the target core for empty tabs (SIGO-606). */
+  /** Optional resolver mapping a Space (its Space repository) to a directory on the target core for empty tabs (SIGO-606). */
   readonly resolveSpace?: ResolveSpaceLocation | undefined;
   readonly maxDirEntries?: number | undefined;
   readonly maxChainDepth?: number | undefined;
@@ -141,7 +141,7 @@ export interface ManagedFilesRoot {
   readonly info: FilesRootInfo;
   readonly resolved: ResolvedWorktreeRoot;
   /**
-   * When set, this handle is scoped strictly to a single pinned non-repo LayoutDocument file:
+   * When set, this handle is scoped strictly to a single pinned non-repo LayoutSnapshot file:
    * `dir.list`, `search`, and reads of any sibling path are refused with `outside_root`.
    */
   readonly scopedFilePath?: string | undefined;
@@ -455,7 +455,7 @@ export function createFilesReader(options: FilesReaderOptions): FilesReader {
           if (existing) return existing;
         }
 
-        // Fail closed unless the server explicitly authorizes this path as an active LayoutDocument file pane
+        // Fail closed unless the server explicitly authorizes this path as an active LayoutSnapshot file pane
         // or inside an authorized terminal root on the target core.
         const authorization = options.authorizeFilePanePath
           ? await options.authorizeFilePanePath(target, opSignal)
@@ -479,7 +479,7 @@ export function createFilesReader(options: FilesReaderOptions): FilesReader {
           throw new FilesServiceError("outside_root", "File path is outside the resolved root.");
         }
 
-        // For a non-repo file authorized only via a LayoutDocument file block, scope the handle strictly to that
+        // For a non-repo file authorized only via a LayoutSnapshot file block, scope the handle strictly to that
         // single file so `dirname(path)` is never exposed as a browsable directory root.
         const root =
           resolved.kind === "directory" && authorization === "layout"
@@ -495,7 +495,7 @@ export function createFilesReader(options: FilesReaderOptions): FilesReader {
           ? await options.resolveSpace(target, opSignal)
           : undefined;
         if (!location) {
-          throw new FilesServiceError("root_not_found", "Project folder could not be found.");
+          throw new FilesServiceError("root_not_found", "Space folder could not be found.");
         }
         const targetSource = selectSourceForLocation(location);
         const resolved = await targetSource.resolveRoot(location.cwd, opSignal);

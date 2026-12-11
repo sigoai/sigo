@@ -62,13 +62,13 @@ export function buildSkillCatalog(
     eligible.push(skill);
   }
 
-  // Deterministic ordering: official skills first, then user/tainted skills, then workspace read-only skills.
+  // Deterministic ordering: official skills first, then user/tainted skills, then checkout read-only skills.
   const sourceOrder: Readonly<Record<SkillSummary["sourceKind"], number>> = {
     official: 0,
     user: 1,
     tainted_turn: 2,
     imported: 3,
-    workspace: 4,
+    checkout: 4,
   };
   eligible.sort(
     (a, b) => sourceOrder[a.sourceKind] - sourceOrder[b.sourceKind] || a.slug.localeCompare(b.slug),

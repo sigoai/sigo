@@ -54,7 +54,7 @@ export interface ApiOptions extends WorkbenchOptions {
   bots: BotService;
   /** Authenticated Live Preview grant & proxy broker for Delivery evidence previews (SIGO-373). */
   livePreview: LivePreviewBroker;
-  /** Authoritative Skills domain service (`SKILL.md`, Official skills, workspace discovery, taint lineage). */
+  /** Authoritative Skills domain service (`SKILL.md`, Official skills, checkout discovery, taint lineage). */
   skills: SkillService;
   /** External Connectors service (`conn_*` tables, envelope-encrypted credentials, per-Bot grants, frozen MCP manifests). */
   connectors: ConnectorService;

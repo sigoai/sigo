@@ -1,27 +1,27 @@
 import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
 
 import { parseInboxLink } from "./inbox/inbox-link.ts";
-import { parseSpaceJoinLink } from "./spaces/space-join-link.ts";
 import { openTerminalLink, type TerminalLink } from "./terminal-link.ts";
+import { parseWorkspaceJoinLink } from "./workspaces/workspace-join-link.ts";
 
 export type MobileDestination =
   | { kind: "inbox" }
   | { kind: "pair"; code: AddDeviceCode }
   | { kind: "terminal"; link: TerminalLink }
-  | { kind: "space_join"; token: string; source: "invitation" | "link"; service?: URL };
+  | { kind: "workspace_join"; token: string; source: "invitation" | "link"; service?: URL };
 
 export function readMobileLink(
   input: string,
   service: URL | undefined,
 ): MobileDestination | undefined {
   if (parseInboxLink(input) !== null) return { kind: "inbox" };
-  const spaceJoin = parseSpaceJoinLink(input);
-  if (spaceJoin) {
+  const workspaceJoin = parseWorkspaceJoinLink(input);
+  if (workspaceJoin) {
     return {
-      kind: "space_join",
-      token: spaceJoin.token,
-      source: spaceJoin.source,
-      ...(spaceJoin.service !== undefined && { service: spaceJoin.service }),
+      kind: "workspace_join",
+      token: workspaceJoin.token,
+      source: workspaceJoin.source,
+      ...(workspaceJoin.service !== undefined && { service: workspaceJoin.service }),
     };
   }
   const code = readAddDeviceLink(input);

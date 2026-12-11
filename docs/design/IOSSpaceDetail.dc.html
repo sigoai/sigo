@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo iOS Project detail</title>
+<title>Sigo iOS Space detail</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
@@ -21,7 +21,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
 
   <div style="height: 54px"></div>
   <div style="height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px">
-    <a href="IOSSpaces.dc.html" aria-label="Back to Projects" style="{{glassRound}}">
+    <a href="IOSSpaces.dc.html" aria-label="Back to Spaces" style="{{glassRound}}">
       <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
     </a>
     <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center">
@@ -33,7 +33,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
     </button>
   </div>
 
-  <!-- Tab chips: one per tab in this Project, status dot = most urgent pane in the tab; scrolls horizontally when long -->
+  <!-- Tab chips: one per tab in this Space, status dot = most urgent pane in the tab; scrolls horizontally when long -->
   <div role="tablist" aria-label="Tabs in sigo-13" style="display: flex; gap: 8px; padding: 12px 16px 14px; overflow: hidden">
     <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2">
       <button type="button" role="tab" aria-selected="{{t.selected}}" onClick="{{t.pick}}" style="{{t.style}}">
@@ -79,7 +79,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
       </a>
       <a href="IOSSpaces.dc.html" aria-current="page" style="width: 104px; height: 54px; border-radius: 999px; background: var(--fill-selected); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--accent); font-size: 10px; font-weight: 600">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M12 4.5v15M12 12h8.5"></path></svg>
-        Projects
+        Spaces
       </a>
     </div>
     <button type="button" aria-label="Go to terminal" style="{{searchBtn}}">

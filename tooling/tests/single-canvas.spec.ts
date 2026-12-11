@@ -550,7 +550,7 @@ for (const backend of BACKENDS)
           .locator('[data-slot="sidebar-spaces"] [data-slot="space-row"]')
           .filter({ hasText: "单画布" })
           .click();
-        const stage = page.locator(".workspace-stage");
+        const stage = page.locator(".workbench-stage");
         await expect(stage).toHaveAttribute("data-canvas-stage", "");
         if (backend === "webgl2")
           await expect(stage).toHaveAttribute("data-canvas-backend", "webgl2");
@@ -561,7 +561,7 @@ for (const backend of BACKENDS)
           .poll(async () => (await screenTexts(page)).filter((text) => text?.includes("KEYS[]")))
           .toHaveLength(3);
         await expect(page.locator('[data-slot="pane-card"]')).toHaveCount(3);
-        await expect(page.locator(".workspace-tree")).toHaveCount(1);
+        await expect(page.locator(".workbench-tree")).toHaveCount(1);
 
         // Rendering commits on the main thread: page has only parse/channel workers and no render Worker (SIGO-282 A8).
         for (const worker of page.workers())
@@ -711,7 +711,7 @@ for (const backend of BACKENDS)
         );
         const showDomLine = (dom: boolean) =>
           page.evaluate((dom) => {
-            const host = document.querySelector<HTMLElement>(".workspace-stage")!;
+            const host = document.querySelector<HTMLElement>(".workbench-stage")!;
             const surface = host.querySelector<HTMLElement>("canvas[data-terminal-surface]")!;
             surface.style.visibility = dom ? "hidden" : "";
             if (dom) delete host.dataset.canvasChrome;

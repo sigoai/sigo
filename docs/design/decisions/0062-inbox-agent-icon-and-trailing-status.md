@@ -36,7 +36,7 @@ date: 2026-12-04
 
 ### Scope boundary
 
-- Applies to Desktop and Web (`DeskShell`, `PaneCard`, and `apps/web/src/ui/agent-mark.tsx`). Phone and iPad Inbox rows keep `SpaceTile` per [0060](./0060-mobile-inbox-density-and-terminal-input.md), and the `⌘K` command palette keeps `SpaceTile` per `DeskPalette`.
+- Applies to Desktop and Web (`DeskShell`, `PaneCard`, and `apps/web/src/ui/agent-mark.tsx`). Phone and iPad Inbox rows keep `InitialTile` per [0060](./0060-mobile-inbox-density-and-terminal-input.md), and the `⌘K` command palette keeps `InitialTile` per `DeskPalette`.
 
 ## Rationale
 

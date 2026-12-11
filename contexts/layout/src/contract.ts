@@ -72,7 +72,7 @@ const space = z.looseObject({
   folder: z.string().nullish(),
   tabs: z.array(tab),
 });
-const documentShape: z.ZodObject<
+const snapshotShape: z.ZodObject<
   {
     spaces: z.ZodArray<
       z.ZodObject<
@@ -97,16 +97,18 @@ const documentShape: z.ZodObject<
   },
   z.core.$loose
 > = z.looseObject({ spaces: z.array(space) });
-export type LayoutDocument = z.infer<typeof documentShape>;
-const layoutDocumentSchema = z.custom<LayoutDocument>(
+export type LayoutSnapshot = z.infer<typeof snapshotShape>;
+/** One herdr-core Space in a layout snapshot. */
+export type LayoutSpace = LayoutSnapshot["spaces"][number];
+const layoutSnapshotSchema = z.custom<LayoutSnapshot>(
   // Validate recognizable structure while preserving any extra JSON properties from core on write-back.
-  (value) => documentShape.safeParse(value).success,
+  (value) => snapshotShape.safeParse(value).success,
 );
 
 export const layoutVersionSchema: z.ZodObject<{
   version: z.ZodNumber;
 }> = z.object({ version });
-export const layoutSnapshotSchema: z.ZodObject<{
+export const versionedLayoutSchema: z.ZodObject<{
   version: z.ZodNumber;
   value: z.ZodNullable<
     z.ZodCustom<
@@ -141,18 +143,18 @@ export const layoutSnapshotSchema: z.ZodObject<{
     >
   >;
 }> = layoutVersionSchema.extend({
-  value: layoutDocumentSchema.nullable(),
+  value: layoutSnapshotSchema.nullable(),
 });
-export type LayoutSnapshot = z.infer<typeof layoutSnapshotSchema>;
+export type VersionedLayout = z.infer<typeof versionedLayoutSchema>;
 
 export const worktreeReceiptSchema: z.ZodObject<{
   spaceId: z.ZodString;
   checkout: z.ZodString;
-  snapshot: typeof layoutSnapshotSchema;
+  snapshot: typeof versionedLayoutSchema;
 }> = z.object({
   spaceId: z.string().min(1).max(256),
   checkout: z.string().min(1).max(4096),
-  snapshot: layoutSnapshotSchema,
+  snapshot: versionedLayoutSchema,
 });
 export type WorktreeReceipt = z.infer<typeof worktreeReceiptSchema>;
 
@@ -552,7 +554,7 @@ export const layoutReceiptSchema: z.ZodObject<{
   focusedPaneId: z.ZodOptional<z.ZodString>;
   releaseFailures: z.ZodOptional<z.ZodArray<typeof layoutReleaseFailureSchema>>;
 }> = z.object({
-  snapshot: layoutSnapshotSchema,
+  snapshot: versionedLayoutSchema,
   obsolete: z.boolean(),
   createdTabId: id.optional(),
   createdPaneId: id.optional(),
@@ -568,14 +570,14 @@ export const layoutReceiptSchema: z.ZodObject<{
 type LayoutStreamEventSchema = z.ZodObject<{
   kind: z.ZodLiteral<"snapshot">;
   coreId: z.ZodOptional<z.ZodString>;
-  snapshot: typeof layoutSnapshotSchema;
+  snapshot: typeof versionedLayoutSchema;
   places: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
   home: z.ZodOptional<z.ZodString>;
 }>;
 export const layoutStreamEventSchema: LayoutStreamEventSchema = z.object({
   kind: z.literal("snapshot"),
   coreId: id.optional(),
-  snapshot: layoutSnapshotSchema,
+  snapshot: versionedLayoutSchema,
   places: z.record(z.string(), z.string().max(4096)).optional(),
   home: z.string().max(4096).optional(),
 });
@@ -651,7 +653,7 @@ export function spaceDisplayName(
  * Shared by repository projection and display naming so name and branch never come from different directories (ADR-0019).
  */
 export function spacePlace(
-  space: LayoutDocument["spaces"][number],
+  space: LayoutSpace,
   cwds: ReadonlyMap<string, string>,
 ): string | undefined {
   for (const terminal of paneTerminals(space)) {
@@ -664,7 +666,7 @@ export function spacePlace(
 
 /** Places of all Spaces in a layout, indexed by Space ID; Spaces with no resolvable place are omitted. */
 export function spacePlaces(
-  document: LayoutDocument | null | undefined,
+  document: LayoutSnapshot | null | undefined,
   cwds: ReadonlyMap<string, string>,
 ): Record<string, string> {
   const places: Record<string, string> = {};
@@ -682,14 +684,14 @@ function containsTerminal(node: LayoutNode, terminal: string): boolean {
 }
 
 /** Compute a display name from a Space and its layout index; callers pass the same `spaceName()` used by the sidebar. */
-export type SpaceNameOf = (space: LayoutDocument["spaces"][number], index: number) => string;
+export type SpaceNameOf = (space: LayoutSpace, index: number) => string;
 
 /**
  * Space owning a Terminal: first occurrence in layout document order.
  * Returns undefined when the Terminal is not in any Pane (or layout hasn't loaded), letting callers fall back to another subtitle.
  */
 export function spaceOfTerminal(
-  document: LayoutDocument | null | undefined,
+  document: LayoutSnapshot | null | undefined,
   terminal: string,
   nameOf: SpaceNameOf = spaceDisplayName,
 ): TerminalSpace | undefined {
@@ -751,7 +753,7 @@ export function nodeTerminals(node: LayoutNode): string[] {
 }
 
 /** Terminals across all Panes in all Tabs of a Space in layout order, one entry per Pane (a Terminal in two Panes appears twice). */
-export function paneTerminals(space: LayoutDocument["spaces"][number]): string[] {
+export function paneTerminals(space: LayoutSpace): string[] {
   const terminals: string[] = [];
   for (const { root } of space.tabs) {
     for (const terminal of nodeTerminals(root)) terminals.push(terminal);

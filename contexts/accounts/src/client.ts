@@ -22,10 +22,10 @@ import {
   desktopAuthorizeResponseSchema,
   DEVICE_USER_CODE_PARAM,
   deviceReviewSchema,
-  ownedSpacesRequireActionErrorSchema,
+  ownedWorkspacesRequireActionErrorSchema,
   SERVICE_METADATA_PATH,
   STALE_SESSION_CODE,
-  type AccountDeletionBlockingSpace,
+  type AccountDeletionBlockingWorkspace,
   type AccountSession,
   type AddDeviceLogin,
   type DeviceReview,
@@ -69,28 +69,28 @@ export class AppleRevokeError extends Error {
 }
 
 /**
- * Account still owns live multi-member Spaces (ADR-0052): each Space must be transferred (and accepted) or deleted
+ * Account still owns live multi-member Workspaces (ADR-0052): each Workspace must be transferred (and accepted) or deleted
  * before the Account can be deleted.
  */
-export class OwnedSpacesRequireActionError extends Error {
-  override name = "OwnedSpacesRequireActionError";
-  readonly spaces: readonly AccountDeletionBlockingSpace[];
+export class OwnedWorkspacesRequireActionError extends Error {
+  override name = "OwnedWorkspacesRequireActionError";
+  readonly workspaces: readonly AccountDeletionBlockingWorkspace[];
 
-  constructor(spaces: readonly AccountDeletionBlockingSpace[]) {
-    super("Transfer or delete multi-member Spaces you own before deleting your account.");
-    this.spaces = spaces;
+  constructor(workspaces: readonly AccountDeletionBlockingWorkspace[]) {
+    super("Transfer or delete multi-member Workspaces you own before deleting your account.");
+    this.workspaces = workspaces;
   }
 }
 
 /**
- * Maps an account deletion failure response to a typed error: unresolved multi-member Spaces, stale session requiring
+ * Maps an account deletion failure response to a typed error: unresolved multi-member Workspaces, stale session requiring
  * re-auth, temporary Apple revocation failure, or a generic failure.
  * Mobile deletes accounts via the better-auth client and also uses this to interpret errors.
  */
 export function accountDeletionError(status: number, body: unknown): Error {
   if (status === 409) {
-    const blocked = ownedSpacesRequireActionErrorSchema.safeParse(body);
-    if (blocked.success) return new OwnedSpacesRequireActionError(blocked.data.spaces);
+    const blocked = ownedWorkspacesRequireActionErrorSchema.safeParse(body);
+    if (blocked.success) return new OwnedWorkspacesRequireActionError(blocked.data.workspaces);
   }
   const error = authErrorSchema.safeParse(body);
   if (status === 400 && error.success && error.data.code === STALE_SESSION_CODE)

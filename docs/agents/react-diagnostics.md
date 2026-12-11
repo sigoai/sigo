@@ -50,7 +50,7 @@ Both classes of real errors are already caught by `pnpm check`.
 - Type-aware `oxlint` (`--deny-warnings`): `correctness`, `suspicious`, `perf`, React hooks rules, React Compiler rules via `eslint-plugin-react-hooks`, and custom `sigo/boundaries` / design rules.
 - `tooling/tests/boundaries.test.mjs`: cross-package `exports`, React-free layering, and blocking client imports of `/server`.
 - `tsc --noEmit` across the root and all workspaces (`pnpm types:check`).
-- Workspace builds and unit test suites.
+- Package builds and unit test suites.
 
 What `react-doctor` covers beyond `pnpm check`:
 

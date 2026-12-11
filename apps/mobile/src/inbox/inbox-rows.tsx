@@ -13,8 +13,8 @@ import {
   Callout,
   Icon,
   ListSectionHeader,
-  SpaceTile,
-  spaceTileTone,
+  InitialTile,
+  initialTileTone,
   STATUS_LABEL,
   StatusDot,
   SummaryCard,
@@ -135,7 +135,7 @@ function ReplyNotice({
     );
   }
   if (reply.state.kind === "refused") {
-    const next = action("Back to Projects", () => context.onShowInSpaces(entry));
+    const next = action("Back to Spaces", () => context.onShowInSpaces(entry));
     return (
       <Callout
         tone="destructive"
@@ -143,7 +143,7 @@ function ReplyNotice({
         testID={`${entryTestId(entry)}-refused`}
         {...(next && { action: next })}
       >
-        Not sent: access revoked. Return to Projects and reopen this computer.
+        Not sent: access revoked. Return to Spaces and reopen this computer.
       </Callout>
     );
   }
@@ -200,7 +200,7 @@ function EntryRow({
         attention={!offline && entry.group === "attention"}
         leading={
           <View style={offline && styles.dimmed}>
-            <SpaceTile letter={tileLetter(entry)} tone={spaceTileTone(tileName(entry))} />
+            <InitialTile letter={tileLetter(entry)} tone={initialTileTone(tileName(entry))} />
           </View>
         }
         title={

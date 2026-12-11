@@ -70,10 +70,10 @@ export interface ServiceOptions extends ServiceFaults {
   /** Persist D1, R2, and DO state here; required to support `restart()` with data preserved. */
   persistRoot?: string;
   /**
-   * `deny` runs `test/workers/space-entitlement-denied.ts` (refuses every write);
+   * `deny` runs `test/workers/workspace-entitlement-denied.ts` (refuses every write);
    * `plan` runs `test/workers/plan-entitlement.ts` (Free/Pro/Max quota rules + recording email sender).
    */
-  spaceEntitlement?: "deny" | "plan";
+  workspaceEntitlement?: "deny" | "plan";
   /** `recording` runs the test-only API build (`test/workers/recording-email.ts`) whose emails `sentEmails()` reads. */
   email?: "recording";
 }
@@ -111,11 +111,11 @@ export interface TestService {
   restart(whileDown?: () => Promise<void>): Promise<void>;
   /** Switch outage faults on or off. Persisted services cold-start the replacement after the old one stops. */
   reconfigure(faults: ServiceFaults): Promise<void>;
-  /** Emails the recording build sent so far, oldest first; needs `email: "recording"` or `spaceEntitlement: "plan"`. */
+  /** Emails the recording build sent so far, oldest first; needs `email: "recording"` or `workspaceEntitlement: "plan"`. */
   sentEmails(): Promise<RecordedEmail[]>;
   /** Switches the recording email sender delivery outcome; needs `email: "recording"`. */
   setEmailDelivery(mode: "sent" | "failed" | "rate_limited"): Promise<void>;
-  /** Sets an account's plan tier (or the default tier when `accountId` is omitted); needs `spaceEntitlement: "plan"`. */
+  /** Sets an account's plan tier (or the default tier when `accountId` is omitted); needs `workspaceEntitlement: "plan"`. */
   setAccountPlan(plan: "free" | "pro" | "max", accountId?: string): Promise<void>;
   dispose(): Promise<void>;
 }
@@ -176,10 +176,10 @@ const recordedEmailsSchema = z.array(
 export type RecordedEmail = z.infer<typeof recordedEmailsSchema>[number];
 
 function serverBundle(options: ServiceOptions) {
-  if (options.spaceEntitlement === "deny" && options.email === "recording")
-    throw new Error("Pick one test-only API build: spaceEntitlement or email.");
-  if (options.spaceEntitlement === "deny") return "test/space-entitlement-denied.js";
-  if (options.spaceEntitlement === "plan") return "test-plan/plan-entitlement.js";
+  if (options.workspaceEntitlement === "deny" && options.email === "recording")
+    throw new Error("Pick one test-only API build: workspaceEntitlement or email.");
+  if (options.workspaceEntitlement === "deny") return "test/workspace-entitlement-denied.js";
+  if (options.workspaceEntitlement === "plan") return "test-plan/plan-entitlement.js";
   if (options.email === "recording") return "test-email/recording-email.js";
   return undefined;
 }
@@ -339,8 +339,8 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       return currentWorker().dispatchFetch(new URL(path, relayOrigin).href, init);
     },
     async sentEmails() {
-      if (options.email !== "recording" && options.spaceEntitlement !== "plan")
-        throw new Error('sentEmails() needs email: "recording" or spaceEntitlement: "plan".');
+      if (options.email !== "recording" && options.workspaceEntitlement !== "plan")
+        throw new Error('sentEmails() needs email: "recording" or workspaceEntitlement: "plan".');
       const response = await send(new URL(SENT_EMAILS_PATH, origin), {});
       return recordedEmailsSchema.parse(await response.json());
     },
@@ -356,8 +356,8 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         throw new Error(`Failed to set test email mode: ${String(response.status)}`);
     },
     async setAccountPlan(plan, accountId) {
-      if (options.spaceEntitlement !== "plan")
-        throw new Error('setAccountPlan() needs spaceEntitlement: "plan".');
+      if (options.workspaceEntitlement !== "plan")
+        throw new Error('setAccountPlan() needs workspaceEntitlement: "plan".');
       const response = await send(new URL(SET_PLAN_PATH, origin), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

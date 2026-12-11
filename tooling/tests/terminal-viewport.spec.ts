@@ -304,14 +304,14 @@ test("查看者增大窗格字号后可恢复跟随外观，操作者和共享�
     const layout = async () => (await layoutRpc(socketPath, "doc.get")).result;
     const environment = await startLocalEnvironment({ root, coreSocket: socketPath });
     local = environment;
-    const openWorkspace = async (viewer: Page) => {
+    const openWorkbench = async (viewer: Page) => {
       await environment.signIn(viewer);
       await viewer.goto(environment.href);
       await expect(viewer.getByRole("button", { name: "Pane menu" })).toBeVisible();
     };
-    await openWorkspace(page);
+    await openWorkbench(page);
     other = await browser.newPage({ viewport: { width: 1480, height: 950 } });
-    await openWorkspace(other);
+    await openWorkbench(other);
     const output = (viewer: Page) => viewer.getByRole("region", { name: "Terminal screen" });
     const writerViewport = output(other);
     const writerLatest = other.getByRole("button", { name: "Jump to latest" });

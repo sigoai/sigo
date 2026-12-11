@@ -89,7 +89,7 @@ export const GALLERY_ENTRIES = [
   { id: "sidebar", title: "Sidebar" },
   { id: "skeleton", title: "Skeleton" },
   { id: "slider", title: "Slider" },
-  { id: "space-tile", title: "SpaceTile" },
+  { id: "initial-tile", title: "InitialTile" },
   { id: "spinner", title: "Spinner" },
   { id: "split-sidebar", title: "SplitSidebar" },
   { id: "status-badge", title: "StatusDot / StatusLabel" },
@@ -113,7 +113,7 @@ export const GALLERY_ENTRIES = [
   { id: "access-token-create-limit", title: "Create Personal access token: No expiry at limit" },
   { id: "access-token-created", title: "Copy your new token" },
   { id: "access-token-revoke", title: "Revoke Personal access token" },
-  { id: "space-share", title: "SpaceSharePopover" },
+  { id: "workspace-share", title: "WorkspaceSharePopover" },
 ] as const satisfies readonly GalleryEntryMeta[];
 
 export type GalleryId = (typeof GALLERY_ENTRIES)[number]["id"];

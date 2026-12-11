@@ -127,7 +127,7 @@ export const WEB_LAYOUT = {
 
 export const WEB_LAYOUT_USAGE: Readonly<Record<keyof typeof WEB_LAYOUT, string>> = {
   "shell-gap": "Gap between the shell inset panel and the window / sidebar.",
-  "pane-gap": "Gap between workspace pane cards and around them (decision 0022).",
+  "pane-gap": "Gap between workbench pane cards and around them (decision 0022).",
   "pane-gap-dense":
     "Pane card gap when a tab has more than 4 panes, to keep terminal columns (decision 0022).",
   "page-x": "Page content inline padding.",
@@ -692,7 +692,7 @@ export const ELEVATION_USAGE: Readonly<Record<keyof typeof ELEVATION, string>> =
   overlay: "Popover, dropdown, tooltip, toast.",
   modal: "Dialog, sheet. One step above overlay.",
   "card-hover": "Card hover. Web dark relies on the card-hover surface lift instead.",
-  lift: "Floating surface lifted above the workspace, such as a work notice, toast or popover (dark adds a top inner highlight).",
+  lift: "Floating surface lifted above the workbench, such as a work notice, toast or popover (dark adds a top inner highlight).",
   rest: "Unfocused pane card and grouped settings cards: a neutral 1px ring, no drop shadow.",
   sidebar:
     "Floating panel inside the window (desktop sidebar, home panel): a line-hair 0.5px edge plus the lift shadow (decision 0055).",

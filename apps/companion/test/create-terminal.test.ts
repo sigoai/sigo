@@ -10,7 +10,7 @@ import { createTerminal, type CoreDocuments, type TerminalLauncher } from "@sigo
 import { describe, expect, test } from "vitest";
 
 import { coreTerminalLauncher } from "../src/workbench.ts";
-import { memoryDocuments } from "./memory-documents.ts";
+import { memoryDocStore } from "./memory-doc-store.ts";
 
 // Layout server for terminal creation (ADR-0008, SIGO-111): create-terminal starts the terminal first and writes the layout afterward, killing the terminal if layout write fails;
 // worktree identifiers only match worktrees in the Space's repository projection. Documents use an in-memory doc.set stub; cwd, process, labels,
@@ -79,7 +79,7 @@ type Loose = any;
 
 describe("create-terminal 接布局文档", () => {
   const setup = () => {
-    const layout = memoryDocuments(seed);
+    const layout = memoryDocStore(seed);
     return { ...layout, document: (): Loose => layout.current() };
   };
 
@@ -104,7 +104,7 @@ describe("create-terminal 接布局文档", () => {
         AbortSignal.timeout(10_000),
         root,
       );
-      const { documents } = setup();
+      const { docStore } = setup();
       const placement = {
         kind: "split-current-directory",
         spaceId: "sp-a",
@@ -114,7 +114,7 @@ describe("create-terminal 接布局文档", () => {
         terminal: "t7",
       } as const;
       await createTerminal(
-        documents,
+        docStore,
         launcher,
         SHELL,
         create(1, {
@@ -125,7 +125,7 @@ describe("create-terminal 接布局文档", () => {
       );
       rmSync(subdirectory, { recursive: true });
       await createTerminal(
-        documents,
+        docStore,
         launcher,
         SHELL,
         create(2, {
@@ -179,9 +179,9 @@ describe("create-terminal 接布局文档", () => {
       AbortSignal.timeout(10_000),
       "/local/home",
     );
-    const { documents } = setup();
+    const { docStore } = setup();
     await createTerminal(
-      documents,
+      docStore,
       launcher,
       SHELL,
       create(1, {
@@ -238,7 +238,7 @@ describe("create-terminal 接布局文档", () => {
         home,
       );
 
-      const layout = memoryDocuments({
+      const layout = memoryDocStore({
         spaces: [
           {
             id: "sp-a",
@@ -263,13 +263,13 @@ describe("create-terminal 接布局文档", () => {
         run: { kind: "shell" },
         worktree: null,
       });
-      const firstResult = await createTerminal(layout.documents, launcher, SHELL, first);
+      const firstResult = await createTerminal(layout.docStore, launcher, SHELL, first);
       expect(firstResult).toMatchObject({ kind: "settled", obsolete: false });
 
       // Focused terminal cwd unavailable -> falls back to the Space's repository checkout.
       terminalReply = undefined;
       await createTerminal(
-        layout.documents,
+        layout.docStore,
         launcher,
         SHELL,
         create(2, {
@@ -280,7 +280,7 @@ describe("create-terminal 接布局文档", () => {
       );
 
       // Non-repo Space with missing folder and no focused terminal -> falls back to home.
-      const nonRepo = memoryDocuments({
+      const nonRepo = memoryDocStore({
         spaces: [
           {
             id: "sp-b",
@@ -300,7 +300,7 @@ describe("create-terminal 接布局文档", () => {
         ],
       });
       await createTerminal(
-        nonRepo.documents,
+        nonRepo.docStore,
         launcher,
         SHELL,
         create(1, {
@@ -364,9 +364,9 @@ describe("create-terminal 接布局文档", () => {
       AbortSignal.timeout(10_000),
       "/local/home",
     );
-    const { documents } = setup();
+    const { docStore } = setup();
     const rejected = await createTerminal(
-      documents,
+      docStore,
       launcher,
       SHELL,
       create(1, {
@@ -378,7 +378,7 @@ describe("create-terminal 接布局文档", () => {
     expect(rejected).toEqual({ kind: "rejected", reason: "worktree" });
 
     await createTerminal(
-      documents,
+      docStore,
       launcher,
       SHELL,
       create(1, {
@@ -391,7 +391,7 @@ describe("create-terminal 接布局文档", () => {
   });
 
   test("direct new tab returns adopted tab and pane ids when external client mounts first", async () => {
-    const layout = memoryDocuments(seed);
+    const layout = memoryDocStore(seed);
     layout.beforeWrite.push((value) => ({
       ...value,
       spaces: value.spaces.map((space) =>
@@ -415,7 +415,7 @@ describe("create-terminal 接布局文档", () => {
     }));
     const { launcher, kills } = fakeLauncher(() => "/home");
     const result = await createTerminal(
-      layout.documents,
+      layout.docStore,
       launcher,
       SHELL,
       create(1, {
@@ -438,13 +438,13 @@ describe("create-terminal 接布局文档", () => {
     const args = ["-c", `hooks.SessionStart=[{hooks=[{command="cat > '/r x.json'"}]}]`];
     launcher.agentLaunch = async (preset) =>
       preset === "codex" ? { args, labels: { "sigo.codex-chat": "token" } } : undefined;
-    const { documents } = setup();
+    const { docStore } = setup();
     const edit = create(1, {
       placement: { kind: "tab", spaceId: "sp-a" },
       run: { kind: "agent-preset", preset: "codex" },
       worktree: "/repo",
     });
-    await createTerminal(documents, launcher, SHELL, edit);
+    await createTerminal(docStore, launcher, SHELL, edit);
     expect(runs[0]?.labels).toMatchObject({ "herdr.space": "sp-a", "sigo.codex-chat": "token" });
     // The login shell reads the command; a shell parsing it back must get the args exactly.
     const command = runs[0]?.argv.at(-1) ?? "";
@@ -468,13 +468,13 @@ describe("create-terminal 接布局文档", () => {
       preset === "antigravity"
         ? { program: [...program, "agy"], args: [], labels: { "sigo.chat-bridge": "agy" } }
         : undefined;
-    const { documents } = setup();
+    const { docStore } = setup();
     const edit = create(1, {
       placement: { kind: "tab", spaceId: "sp-a" },
       run: { kind: "agent-preset", preset: "antigravity" },
       worktree: "/repo",
     });
-    await createTerminal(documents, launcher, SHELL, edit);
+    await createTerminal(docStore, launcher, SHELL, edit);
     expect(runs[0]?.labels).toMatchObject({ "sigo.chat-bridge": "agy" });
     const command = runs[0]?.argv.at(-1) ?? "";
     expect(command).not.toMatch(/^agy/);
@@ -487,14 +487,14 @@ describe("create-terminal 接布局文档", () => {
 
   test("新标签：登录 shell 包住命令，labels 带 Space 和任务名，标签名和窗格标题是任务名", async () => {
     const { launcher, runs, kills } = fakeLauncher();
-    const { documents, document } = setup();
+    const { docStore, document } = setup();
     const edit = create(1, {
       placement: { kind: "tab", spaceId: "sp-a" },
       run: { kind: "command", command: "claude --model opus" },
       worktree: "/repo",
       name: "SIGO-23 实现",
     });
-    const result = await createTerminal(documents, launcher, SHELL, edit);
+    const result = await createTerminal(docStore, launcher, SHELL, edit);
     expect(result).toMatchObject({ kind: "settled", obsolete: false, snapshot: { version: 2 } });
     expect(runs).toEqual([
       {
@@ -525,7 +525,7 @@ describe("create-terminal 接布局文档", () => {
 
   test("拆分：向右放进 row、向下放进 column；只开 shell 时不带 -c", async () => {
     const { launcher, runs } = fakeLauncher();
-    const { documents, document } = setup();
+    const { docStore, document } = setup();
     const right = create(1, {
       placement: {
         kind: "split",
@@ -537,7 +537,7 @@ describe("create-terminal 接布局文档", () => {
       run: { kind: "shell" },
       worktree: null,
     });
-    await createTerminal(documents, launcher, SHELL, right);
+    await createTerminal(docStore, launcher, SHELL, right);
     const down = create(2, {
       placement: {
         kind: "split",
@@ -549,7 +549,7 @@ describe("create-terminal 接布局文档", () => {
       run: { kind: "command", command: "codex" },
       worktree: null,
     });
-    await createTerminal(documents, launcher, SHELL, down);
+    await createTerminal(docStore, launcher, SHELL, down);
     expect(runs.map(({ argv }) => argv)).toEqual([
       ["/bin/zsh", "-l"],
       ["/bin/zsh", "-l", "-c", "codex"],
@@ -577,13 +577,13 @@ describe("create-terminal 接布局文档", () => {
     const { launcher, runs } = fakeLauncher((worktree) =>
       worktree === null ? "/home" : undefined,
     );
-    const { documents, document } = setup();
+    const { docStore, document } = setup();
     const edit = create(1, {
       placement: { kind: "space", name: "排查" },
       run: { kind: "shell" },
       worktree: null,
     });
-    await createTerminal(documents, launcher, SHELL, edit);
+    await createTerminal(docStore, launcher, SHELL, edit);
     const { spaceId, paneId } = layoutIds(edit.intent);
     expect(runs).toEqual([
       {
@@ -618,13 +618,13 @@ describe("create-terminal 接布局文档", () => {
       },
       kill: async () => {},
     };
-    const { documents, document } = setup();
+    const { docStore, document } = setup();
     const edit = create(1, {
       placement: { kind: "space", folder: "/repo/feature" },
       run: { kind: "shell" },
       worktree: null,
     });
-    await createTerminal(documents, launcher, SHELL, edit);
+    await createTerminal(docStore, launcher, SHELL, edit);
     expect(runs).toEqual([{ cwd: "/repo/feature" }]);
     const { spaceId } = layoutIds(edit.intent);
     const space = document().value.spaces.find(({ id }: { id: string }) => id === spaceId);
@@ -644,13 +644,13 @@ describe("create-terminal 接布局文档", () => {
       },
       kill: async () => {},
     };
-    const { documents, document } = setup();
+    const { docStore, document } = setup();
     const edit = create(1, {
       placement: { kind: "space", folder: "/gone" },
       run: { kind: "shell" },
       worktree: null,
     });
-    await createTerminal(documents, launcher, SHELL, edit);
+    await createTerminal(docStore, launcher, SHELL, edit);
     expect(runs).toEqual([{ cwd: "/home" }]);
     const { spaceId } = layoutIds(edit.intent);
     expect(document().value.spaces.find(({ id }: { id: string }) => id === spaceId)).toMatchObject({
@@ -670,10 +670,10 @@ describe("create-terminal 接布局文档", () => {
         killed.push(address);
       },
     };
-    const { documents, current } = setup();
+    const { docStore, current } = setup();
     await expect(
       createTerminal(
-        documents,
+        docStore,
         launcher,
         SHELL,
         create(1, {
@@ -689,9 +689,9 @@ describe("create-terminal 接布局文档", () => {
 
   test("core 写文档直接出错：收回刚开的终端，错误照常抛给调用方，布局不变", async () => {
     const { launcher, kills } = fakeLauncher();
-    const { documents, current } = setup();
+    const { docStore, current } = setup();
     const broken: CoreDocuments = {
-      read: documents.read,
+      read: docStore.read,
       write: async () => {
         throw new Error("core went away");
       },
@@ -716,18 +716,18 @@ describe("create-terminal 接布局文档", () => {
     const { launcher, runs } = fakeLauncher((worktree) =>
       worktree === "/repo" ? "/repo" : undefined,
     );
-    const { documents, document } = setup();
+    const { docStore, document } = setup();
     const tab = { placement: { kind: "tab", spaceId: "sp-a" }, run: { kind: "shell" } } as const;
 
     expect(
-      await createTerminal(documents, launcher, SHELL, create(0, { ...tab, worktree: "/repo" })),
+      await createTerminal(docStore, launcher, SHELL, create(0, { ...tab, worktree: "/repo" })),
     ).toMatchObject({
       kind: "conflict",
       snapshot: { version: 1 },
     });
     expect(
       await createTerminal(
-        documents,
+        docStore,
         launcher,
         SHELL,
         create(1, { ...tab, placement: { kind: "tab", spaceId: "gone" }, worktree: "/repo" }),
@@ -735,7 +735,7 @@ describe("create-terminal 接布局文档", () => {
     ).toMatchObject({ kind: "settled", obsolete: true });
     expect(
       await createTerminal(
-        documents,
+        docStore,
         launcher,
         SHELL,
         create(1, {
@@ -753,7 +753,7 @@ describe("create-terminal 接布局文档", () => {
     ).toMatchObject({ kind: "settled", obsolete: true });
     expect(
       await createTerminal(
-        documents,
+        docStore,
         launcher,
         SHELL,
         create(1, { ...tab, worktree: "/elsewhere" }),
@@ -766,14 +766,12 @@ describe("create-terminal 接布局文档", () => {
     expect(document()).toMatchObject({ version: 1 });
 
     const once = create(1, { ...tab, worktree: "/repo" });
-    await createTerminal(documents, launcher, SHELL, once);
-    expect(await createTerminal(documents, launcher, SHELL, { ...once, version: 2 })).toMatchObject(
-      {
-        kind: "settled",
-        obsolete: false,
-        snapshot: { version: 2 },
-      },
-    );
+    await createTerminal(docStore, launcher, SHELL, once);
+    expect(await createTerminal(docStore, launcher, SHELL, { ...once, version: 2 })).toMatchObject({
+      kind: "settled",
+      obsolete: false,
+      snapshot: { version: 2 },
+    });
     expect(runs).toHaveLength(1);
   });
 });
@@ -850,7 +848,7 @@ test("工作树标识只认 Space 所在仓库的工作树；没有仓库的 Spa
     expect(await launcher.cwd(undefined, null)).toBe("/home/u");
 
     // Via createTerminal: when the identifier is rejected, the whole request is rejected without launching a terminal.
-    const documents: CoreDocuments = {
+    const docStore: CoreDocuments = {
       read: async () => ({ version: 1, value: { spaces: [inRepo] } }),
       write: async () => {
         throw new Error("must not write");
@@ -861,7 +859,7 @@ test("工作树标识只认 Space 所在仓库的工作树；没有仓库的 Spa
       run: { kind: "shell" },
       worktree: other,
     });
-    expect(await createTerminal(documents, launcher, SHELL, edit)).toEqual({
+    expect(await createTerminal(docStore, launcher, SHELL, edit)).toEqual({
       kind: "rejected",
       reason: "worktree",
     });

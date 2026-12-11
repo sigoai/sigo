@@ -1,14 +1,17 @@
-import type { Space } from "@sigo/spaces/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
+import type { Workspace } from "@sigo/workspaces/contract";
 import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { HomeTabs, type HomeTab } from "../home-tabs.tsx";
 import type { InboxVerification, InlineQuickReply } from "../inbox/inbox-screen.tsx";
-import type { MobileJoinViewerSummary, MobileSpaceJoinTarget } from "../spaces/space-join-state.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Button, Callout, FormScrollView, LoadingPanel } from "../ui/index.ts";
+import type {
+  MobileJoinViewerSummary,
+  MobileWorkspaceJoinTarget,
+} from "../workspaces/workspace-join-state.ts";
 import { ComputersScreen } from "./account-screens.tsx";
 import { ComputerScreen } from "./computer-screen.tsx";
 import { DeviceConfirmScreen } from "./device-confirm.tsx";
@@ -46,10 +49,10 @@ export function AccountHome({
   onScan,
   onSignedIn,
   onViewerChange,
-  activeSpace,
-  onSpaceJoined,
-  onOpenSpaceJoin,
-  onActiveSpaceRemoved,
+  activeWorkspace,
+  onWorkspaceJoined,
+  onOpenWorkspaceJoin,
+  onActiveWorkspaceRemoved,
 }: {
   service: URL;
   /** Wide window (iPad split view): Home is a sidebar instead of bottom tabs. */
@@ -93,14 +96,14 @@ export function AccountHome({
   onScan: () => void;
   /** Notifies the shell when sign-in state changes: while not signed in (welcome, loading, unreachable), iPad renders full-screen instead of split view. */
   onSignedIn: (signedIn: boolean) => void;
-  /** Publishes the signed-in Account identity and signOut handler for IOSSpaceJoin. */
+  /** Publishes the signed-in Account identity and signOut handler for IOSWorkspaceJoin. */
   onViewerChange?:
     | ((info: { viewer?: MobileJoinViewerSummary; signOut: () => Promise<void> }) => void)
     | undefined;
-  activeSpace?: { readonly id: string; readonly name: string } | undefined;
-  onSpaceJoined?: ((space: Space) => void) | undefined;
-  onOpenSpaceJoin?: ((target: MobileSpaceJoinTarget) => void) | undefined;
-  onActiveSpaceRemoved?: ((spaceName: string) => void) | undefined;
+  activeWorkspace?: { readonly id: string; readonly name: string } | undefined;
+  onWorkspaceJoined?: ((space: Workspace) => void) | undefined;
+  onOpenWorkspaceJoin?: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
+  onActiveWorkspaceRemoved?: ((workspaceName: string) => void) | undefined;
 }) {
   const account = useAccount(service);
   const [computer, setComputer] = useState<OpenedComputer | undefined>(initialComputer);
@@ -191,10 +194,10 @@ export function AccountHome({
         else onTab("spaces");
       }}
       onExpired={account.reload}
-      activeSpace={activeSpace}
-      onSpaceJoined={onSpaceJoined}
-      onOpenSpaceJoin={onOpenSpaceJoin}
-      onActiveSpaceRemoved={onActiveSpaceRemoved}
+      activeWorkspace={activeWorkspace}
+      onWorkspaceJoined={onWorkspaceJoined}
+      onOpenWorkspaceJoin={onOpenWorkspaceJoin}
+      onActiveWorkspaceRemoved={onActiveWorkspaceRemoved}
       spaces={
         confirmingDevice ? (
           <View style={split ? styles.sidebarScreen : styles.screen}>

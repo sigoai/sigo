@@ -90,12 +90,12 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
     expect(onNewBot).toHaveBeenCalledTimes(1);
   });
 
-  test("signed-out WorkbenchFooter routes Add phone and Account and devices to Settings -> Account with no Spaces entry", async () => {
+  test("signed-out WorkbenchFooter routes Add phone and Account and devices to Settings -> Account with no Workspaces entry", async () => {
     const { router } = renderInWorkbench(<WorkbenchFooter noticeCount={0} addPhone />);
 
     const addPhone = await screen.findByRole("link", { name: "Add phone" });
     expect(addPhone).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Spaces" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Workspaces" })).toBeNull();
     fireEvent.click(addPhone);
     expect(router.state.location.search).toEqual({ settings: "account" });
 

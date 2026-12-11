@@ -31,7 +31,7 @@ function markClick() {
 
 async function measureTarget(page: Page, afterClick?: () => Promise<void>) {
   const button = page.getByRole("tab", { name: "目标" });
-  const viewport = page.locator(".workspace-tree:not([hidden]) .terminal-viewport").first();
+  const viewport = page.locator(".workbench-tree:not([hidden]) .terminal-viewport").first();
   const box = await viewport.boundingBox();
   if (!box) throw new Error("缺少源终端视口");
   // Sample the left side of the color marker to avoid the trailing cursor; both tabs have one pane sharing the same viewport rect.
@@ -154,7 +154,7 @@ for (const [platform, deviceScaleFactor] of [
         if (local) await page.goto(local.href);
         else await page.reload();
         await expect(
-          page.locator(".workspace-tree:not([hidden]) .terminal-viewport canvas"),
+          page.locator(".workbench-tree:not([hidden]) .terminal-viewport canvas"),
         ).toHaveCount(1);
         expect((await probe()).grid).toEqual([200, 120]);
         const historyBefore = await page.evaluate(() => history.length);

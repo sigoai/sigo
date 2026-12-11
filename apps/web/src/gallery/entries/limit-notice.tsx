@@ -9,8 +9,8 @@ const noop = () => undefined;
 function LimitNoticeGallery() {
   return (
     <div className="flex w-164 max-w-full flex-col gap-5">
-      <GalleryState title="Spaces limit (Free)" code="kind=spaces">
-        <LimitNotice kind="spaces" onComparePlans={noop} onUpgrade={noop} />
+      <GalleryState title="Workspaces limit (Free)" code="kind=workspaces">
+        <LimitNotice kind="workspaces" onComparePlans={noop} onUpgrade={noop} />
       </GalleryState>
 
       <GalleryState title="Join as Member limit (Free)" code="kind=join">
@@ -37,7 +37,7 @@ function LimitNoticeGallery() {
         <LimitNotice kind="history" onComparePlans={noop} onUpgrade={noop} />
       </GalleryState>
 
-      <GalleryState title="Member of someone else's Space" code="kind=tasksMember">
+      <GalleryState title="Member of someone else's Workspace" code="kind=tasksMember">
         <LimitNotice kind="tasksMember" onAsk={noop} />
       </GalleryState>
     </div>

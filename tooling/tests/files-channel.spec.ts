@@ -165,7 +165,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
         await assertFixtureTreeContract(opened.channel, repoRef, nonRepoRef, fixture);
 
         // Security boundary (SIGO-417 review): root.open_file rejects arbitrary absolute paths
-        // outside authorized terminal roots and active LayoutDocument file panes.
+        // outside authorized terminal roots and active LayoutSnapshot file panes.
         const outsideDir = mkdtempSync("/tmp/sf-outside-");
         const pinnedOutsideFile = join(outsideDir, "pinned.md");
         const siblingOutsideFile = join(outsideDir, "sibling.txt");
@@ -187,7 +187,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
             }),
           ).rejects.toMatchObject({ code: "outside_root" });
 
-          // Once pinned in herdr-app LayoutDocument, reading that file succeeds while dirname listing stays blocked.
+          // Once pinned in herdr-app LayoutSnapshot, reading that file succeeds while dirname listing stays blocked.
           const currentDoc = (await layoutRpc(core.socketPath, "doc.get")).result as {
             version: number;
           };

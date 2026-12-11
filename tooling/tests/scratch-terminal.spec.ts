@@ -536,7 +536,7 @@ test.describe("Scratch root following and Files rail alignment (SIGO-606)", () =
     );
   });
 
-  test("aligns Scratch and Files rail root across File Peek, File pane, and empty tab Project repository", async ({
+  test("aligns Scratch and Files rail root across File Peek, File pane, and empty tab Space repository", async ({
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-scratch-606-align-");
@@ -562,7 +562,7 @@ test.describe("Scratch root following and Files rail alignment (SIGO-606)", () =
               spaces: [
                 {
                   id: "sp-main",
-                  name: "Main Project",
+                  name: "Main Space",
                   folder: files.repoDir,
                   tabs: [
                     {
@@ -655,7 +655,7 @@ test.describe("Scratch root following and Files rail alignment (SIGO-606)", () =
         await page.keyboard.press("Control+Backquote");
         await expect(scratchSheet).toBeHidden();
 
-        // C. Empty tab / Space: both Files rail and Scratch resolve Project repository (`repo-feature`).
+        // C. Empty tab / Space: both Files rail and Scratch resolve Space repository (`repo-feature`).
         await page.getByRole("button", { name: /Feature Empty/ }).click();
         await expect(page.getByText("No tabs in this Space yet.")).toBeVisible();
         await expect(railRootName).toHaveText("repo-feature");

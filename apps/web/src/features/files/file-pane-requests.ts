@@ -8,7 +8,7 @@ import { joinRootAndRelativePath } from "./files-send-to-terminal.ts";
 import type { SyntaxHighlightClient } from "./syntax-highlight-client.ts";
 
 // Cross-panel coordination for File panes (ADR-0039, SIGO-432):
-// - Lets the Files rail and Peek overlay submit `open-file-pane` against the active CoreWorkspace without prop drilling.
+// - Lets the Files rail and Peek overlay submit `open-file-pane` against the active CoreWorkbenchArea without prop drilling.
 // - Lets Markdown links inside a File pane open in the workbench Peek overlay without mutating the File pane.
 // - Holds the File pane release gate ahead of upstream `herdr-app` schema coordination.
 
@@ -19,7 +19,7 @@ export interface FilePaneGateEnv {
 }
 
 /**
- * Release gate for pinning File panes into shared `herdr-app` LayoutDocument (ADR-0039, SIGO-432):
+ * Release gate for pinning File panes into shared `herdr-app` LayoutSnapshot (ADR-0039, SIGO-432):
  * - Production builds default to `false` until upstream `herdr-app` confirms `{ file: { path } }` preservation
  *   (or `VITE_SIGO_ENABLE_FILE_PANES=1` is set).
  * - Local dev (`DEV`) and test builds (`VITE_SIGO_TEST_HOOKS=1`) default to `true` unless `VITE_SIGO_ENABLE_FILE_PANES=0`.
@@ -53,7 +53,7 @@ export interface FilePaneDiffViewerProps {
 
 export type FilePaneDiffRenderer = (props: FilePaneDiffViewerProps) => ReactNode;
 
-/** Registered by the active CoreWorkspace so FilesRail / FilePeekOverlay can pin files into the shared layout. */
+/** Registered by the active CoreWorkbenchArea so FilesRail / FilePeekOverlay can pin files into the shared layout. */
 export function useProvideOpenFilePane(
   place: { readonly environmentId: string; readonly coreId: string } | undefined,
   openFilePane: (absolutePath: string, options?: OpenFilePaneOptions) => Promise<boolean>,

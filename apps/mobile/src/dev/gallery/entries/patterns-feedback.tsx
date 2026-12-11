@@ -19,7 +19,7 @@ import {
   SettingsGroup,
   SettingsRow,
   SkeletonList,
-  SpaceTile,
+  InitialTile,
   StatePanel,
   StatusDot,
   SummaryCard,
@@ -276,13 +276,13 @@ export const patternFeedbackEntries: readonly GalleryEntry[] = [
         label: "Default / selected / dimmed",
         render: () => (
           <View>
-            <ListItem leading={<SpaceTile letter="H" tone={1} />} onPress={noop}>
+            <ListItem leading={<InitialTile letter="H" tone={1} />} onPress={noop}>
               <Text className="text-body text-fg">{SPACE_NAMES[0]}</Text>
             </ListItem>
-            <ListItem leading={<SpaceTile letter="S" tone={2} />} selected onPress={noop}>
+            <ListItem leading={<InitialTile letter="S" tone={2} />} selected onPress={noop}>
               <Text className="text-body text-fg">{SPACE_NAMES[1]}</Text>
             </ListItem>
-            <ListItem leading={<SpaceTile letter="R" tone={3} />} dimmed onPress={noop}>
+            <ListItem leading={<InitialTile letter="R" tone={3} />} dimmed onPress={noop}>
               <Text className="text-body text-fg">{SPACE_NAMES[2]}</Text>
             </ListItem>
           </View>
@@ -303,7 +303,7 @@ export const patternFeedbackEntries: readonly GalleryEntry[] = [
         label: "Needs you · long title, multi-line prompt, and inline reply keys",
         render: () => (
           <SummaryCard
-            leading={<SpaceTile letter="H" tone={1} />}
+            leading={<InitialTile letter="H" tone={1} />}
             attention
             title={
               <UnreadTitle unread numberOfLines={1} className="min-w-0 flex-1 text-title">
@@ -330,7 +330,7 @@ export const patternFeedbackEntries: readonly GalleryEntry[] = [
         label: "In progress",
         render: () => (
           <SummaryCard
-            leading={<SpaceTile letter="E" tone={2} />}
+            leading={<InitialTile letter="E" tone={2} />}
             title={
               <UnreadTitle unread={false} numberOfLines={1} className="min-w-0 flex-1 text-title">
                 {SPACE_NAMES[1]}
@@ -352,7 +352,7 @@ export const patternFeedbackEntries: readonly GalleryEntry[] = [
             <SummaryCard
               variant="sidebar"
               selected
-              leading={<SpaceTile letter="S" tone={3} />}
+              leading={<InitialTile letter="S" tone={3} />}
               title={
                 <UnreadTitle unread={false} numberOfLines={1} className="min-w-0 flex-1 text-title">
                   {SPACE_NAMES[2]}
@@ -369,7 +369,7 @@ export const patternFeedbackEntries: readonly GalleryEntry[] = [
               variant="sidebar"
               dimmed
               disabled
-              leading={<SpaceTile letter="R" tone={4} />}
+              leading={<InitialTile letter="R" tone={4} />}
               title={
                 <UnreadTitle unread={false} numberOfLines={1} className="min-w-0 flex-1 text-title">
                   {SPACE_NAMES[3]}

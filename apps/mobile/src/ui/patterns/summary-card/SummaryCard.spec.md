@@ -37,7 +37,7 @@ No board state attributes; code entry points are listed below.
 
 | Slot                    | Code                                                                 | Notes                                                                                                                  |
 | ----------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Leading tile            | `leading`                                                            | `SpaceTile`                                                                                                            |
+| Leading tile            | `leading`                                                            | `InitialTile`                                                                                                          |
 | Title                   | `title`                                                              | `UnreadTitle`, fills remaining title row width                                                                         |
 | Status dot              | `status`                                                             | `StatusDot` (In progress: 3 ping pulses on entry, then static per ADR-0049); placement differs between iOS and Android |
 | Elapsed time            | `time`                                                               | Formatted duration; hidden when empty                                                                                  |

@@ -3,7 +3,7 @@
 # Desktop · Plan (DeskPlanUsage)
 
 - Source: [DeskPlanUsage.dc.html](../DeskPlanUsage.dc.html)
-- Source hash: `sha256:0640d2c35a06dfa7`
+- Source hash: `sha256:5fd2bd996af9f88d`
 - Page title: Desktop · Plan
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -102,7 +102,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section
       - h2 “Good to know”
       - svg
-      - “Spaces you own and join count against your own plan. Inviting people is free; guests never count.”
+      - “Workspaces you own and join count against your own plan. Inviting people is free; guests never count.”
       - svg
       - “AI models aren’t part of a plan. You’re on {{modelSource}}.”
       - button type=“button” “Models”
@@ -118,18 +118,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Compare plans”
 - “What you’re using”
 - “Good to know”
-- “Spaces you own and join count against your own plan. Inviting people is free; guests never count.”
+- “Workspaces you own and join count against your own plan. Inviting people is free; guests never count.”
 - “AI models aren’t part of a plan. You’re on {{modelSource}}.”
 - “Models”
 
 ### Script (default data and state-switched copy)
 
-- “Spaces you own”
+- “Workspaces you own”
 - “Payments”
-- “Spaces you joined”
+- “Workspaces you joined”
 - “Platform · as a Member”
 - “Active Tasks”
-- “Across Spaces you own”
+- “Across Workspaces you own”
 - “Bots”
 - “Iris”
 - “Routines”
@@ -157,7 +157,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “· Unlimited”
 - “Visa ending 4242”
 - “Free”
-- “For one person getting started. Own one Space and join one more.”
+- “For one person getting started. Own one Workspace and join one more.”
 - “Upgrade to Pro”
 - “Pro”
 - “$10 per month · renews Jan 9, 2027 ·”

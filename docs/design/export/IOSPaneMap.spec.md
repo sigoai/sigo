@@ -3,7 +3,7 @@
 # iOS · Pane map (IOSPaneMap)
 
 - Source: [IOSPaneMap.dc.html](../IOSPaneMap.dc.html)
-- Source hash: `sha256:e969e8d1bead5614`
+- Source hash: `sha256:bfa5c364d4ff07b3`
 - Page title: Sigo iOS pane map
 - Group: iOS
 - Preview size: 390 × 844
@@ -60,7 +60,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “dev:web”
     - “VITE v7.1.3 ready in 412 ms ➜ Local: http://127.0.0.1:5173/ 10:42:30 hmr update /src/terminal-reply”
   - p “Thumbnails update live. Swipe left or right on the title of the terminal page to switch panes too.”
-  - “Other tabs in the same Project”
+  - “Other tabs in the same Space”
   - each `{{tabs}}` as `t`
     - a
       - each `{{t.cells}}` as `c`
@@ -90,7 +90,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “dev:web”
 - “VITE v7.1.3 ready in 412 ms ➜ Local: http://127.0.0.1:5173/ 10:42:30 hmr update /src/terminal-reply”
 - “Thumbnails update live. Swipe left or right on the title of the terminal page to switch panes too.”
-- “Other tabs in the same Project”
+- “Other tabs in the same Space”
 - “New terminal in this tab”
 
 ### Script (default data and state-switched copy)

@@ -16,7 +16,7 @@ import {
 } from "../../../contexts/environment/src/contract.ts";
 import {
   layoutEditSchema,
-  layoutSnapshotSchema,
+  versionedLayoutSchema,
   layoutStreamEventSchema,
   type LayoutStreamEvent,
 } from "../../../contexts/layout/src/contract.ts";
@@ -78,7 +78,7 @@ export interface ContractCase {
 async function readLayout(client: WorkbenchClient, coreId: string) {
   const reply = await client.request("/api/layout", { coreId });
   expect(reply.status, JSON.stringify(reply.body)).toBe(200);
-  return layoutSnapshotSchema.parse(reply.body);
+  return versionedLayoutSchema.parse(reply.body);
 }
 
 function editLayout(client: WorkbenchClient, coreId: string, version: number, intent: object) {
@@ -99,7 +99,7 @@ async function createTerminal(client: WorkbenchClient, coreId: string, name: str
   });
   expect(reply.status, JSON.stringify(reply.body)).toBe(200);
   const { snapshot } = reply.body as { snapshot: unknown };
-  const after = layoutSnapshotSchema.parse(snapshot);
+  const after = versionedLayoutSchema.parse(snapshot);
   const tab = after.value?.spaces
     .find(({ id }) => id === SPACE)
     ?.tabs.find((each) => each.name === name);
@@ -274,7 +274,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       });
       expect(written.status, JSON.stringify(written.body)).toBe(200);
       const { snapshot } = written.body as { snapshot: unknown };
-      const current = layoutSnapshotSchema.parse(snapshot);
+      const current = versionedLayoutSchema.parse(snapshot);
       expect(current.version).toBeGreaterThan(before.version);
 
       const stale = await editLayout(client, coreId, before.version, {
@@ -283,7 +283,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
         name: "过期的名字",
       });
       expect(stale.status).toBe(409);
-      const conflict = layoutSnapshotSchema.parse(stale.body);
+      const conflict = versionedLayoutSchema.parse(stale.body);
       expect(conflict.version).toBe(current.version);
       expect(conflict.value?.spaces.find(({ id }) => id === SPACE)?.name).toBe(name);
     },

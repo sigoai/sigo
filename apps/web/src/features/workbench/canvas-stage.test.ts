@@ -1132,7 +1132,7 @@ describe("CanvasStage hidden-layer parking and synchronous unpark (SIGO-462)", (
     const renderer = createMockRenderer();
     const { surface, frames, parkedHistory, isParked } = createMockSurface(renderer);
 
-    // Mount initially in a hidden workspace layer (`windowRole === "hidden"`).
+    // Mount initially in a hidden workbench layer (`windowRole === "hidden"`).
     const stage = new CanvasStage(host, surface, { active: false });
     expect(isParked()).toBe(true);
     expect(parkedHistory).toEqual([true]);

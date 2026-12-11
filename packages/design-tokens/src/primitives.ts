@@ -406,11 +406,11 @@ export interface Tile {
   readonly foreground: string;
 }
 
-/** Four colors for Project initial squares. */
+/** Four colors for Space and Workspace initial squares. */
 export type TileSet = readonly [green: Tile, cyan: Tile, pink: Tile, amber: Tile];
 
 /**
- * Project initial squares: green / cyan / pink / amber.
+ * Space and Workspace initial squares: green / cyan / pink / amber.
  * The board's second `--tile-e` used blue, but blue is reserved for In progress, so per ADR it was replaced with cyan (new value, passes contrast gate).
  * Android board lacks pink, so M3 tonal container / on-container colors are filled in.
  */

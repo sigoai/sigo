@@ -108,7 +108,7 @@ class Component extends DCLogic {
     // Pro is the highlighted column; each plan head sits in a tinted cell so the column reads as one unit
     const plans = [
       { key: 'free', name: 'Free', month: 0, year: 0, pitch: 'For one person getting started.' },
-      { key: 'pro', name: 'Pro', month: 10, year: 8, pitch: 'For working across many Spaces, with Bots that run in the background.' },
+      { key: 'pro', name: 'Pro', month: 10, year: 8, pitch: 'For working across many Workspaces, with Bots that run in the background.' },
       { key: 'max', name: 'Max', month: 25, year: 20, pitch: 'For heavy automation and more cloud computer time.' }
     ].map((p) => {
       const isCurrent = p.key === current, lower = rank[p.key] < rank[current];
@@ -137,9 +137,9 @@ class Component extends DCLogic {
     });
     const rows = (list) => list.map(([name, ...v]) => ({ name, cells: v.map(cell) }));
     const groups = [
-      { name: 'Spaces and collaboration', rows: rows([
-        ['Spaces you own', '1', 'Unlimited', 'Unlimited'],
-        ['Spaces you join as a Member', '1', 'Unlimited', 'Unlimited'],
+      { name: 'Workspaces and collaboration', rows: rows([
+        ['Workspaces you own', '1', 'Unlimited', 'Unlimited'],
+        ['Workspaces you join as a Member', '1', 'Unlimited', 'Unlimited'],
         ['Active Tasks', '250', 'Unlimited', 'Unlimited'],
         ['Version history', '7 days', '90 days', 'Unlimited'],
         ['Storage', '1 GB', '50 GB', '250 GB']
@@ -155,7 +155,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: this.props.platform ?? 'desktop',
-      headNote: 'Prices in USD. Every Space has unlimited members. Guests are free on every plan.',
+      headNote: 'Prices in USD. Every Workspace has unlimited members. Guests are free on every plan.',
       monthlyOn: String(!yearly), yearlyOn: String(yearly),
       monthlyStyle: seg(!yearly), yearlyStyle: seg(yearly),
       plans, groups,

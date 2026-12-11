@@ -155,7 +155,7 @@ test("四窗格实验路径的窗口呈现和输入时点 @desktop", async () =>
         };
         const canvases = [
           ...document.querySelectorAll(
-            '.workspace-tree[data-scene-space="AAAA"]:not([hidden]) .terminal-viewport canvas',
+            '.workbench-tree[data-scene-space="AAAA"]:not([hidden]) .terminal-viewport canvas',
           ),
         ];
         return (
@@ -245,7 +245,7 @@ test("四窗格实验路径的窗口呈现和输入时点 @desktop", async () =>
         expect(
           await page.evaluate(
             () =>
-              document.activeElement?.closest<HTMLElement>(".workspace-tree")?.dataset.sceneSpace,
+              document.activeElement?.closest<HTMLElement>(".workbench-tree")?.dataset.sceneSpace,
           ),
         ).toBe(target);
       }

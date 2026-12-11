@@ -28,7 +28,7 @@ function collectLeafTerminals(node: LayoutNodeSeed): { paneId: string; terminal:
 }
 
 describe("buildWorkbench94Topology", () => {
-  it("constructs 9 local Projects / 40 Tabs / 90 panes (84 live + 6 finished) + 1 remote Project / 4 Tabs / 4 panes = 44 Tabs and 94 mounted panes", () => {
+  it("constructs 9 local Spaces / 40 Tabs / 90 panes (84 live + 6 finished) + 1 remote Space / 4 Tabs / 4 panes = 44 Tabs and 94 mounted panes", () => {
     const input = makeFixtureTerminals();
     const topology = buildWorkbench94Topology(input);
 
@@ -84,7 +84,7 @@ describe("buildWorkbench94Topology", () => {
       });
     }
 
-    // 84 mounted local panes mount live terminals while 6 background panes in Projects 7..9 mount finished terminals (exit bars, 0 presize).
+    // 84 mounted local panes mount live terminals while 6 background panes in Spaces 7..9 mount finished terminals (exit bars, 0 presize).
     const finishedSet = new Set(input.finishedTerminals);
     const mountedFinished = localLeaves.filter((leaf) => finishedSet.has(leaf.terminal));
     expect(mountedFinished).toHaveLength(6);

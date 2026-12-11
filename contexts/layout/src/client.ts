@@ -7,10 +7,10 @@ import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { z } from "zod";
 
 import {
-  layoutSnapshotSchema,
+  versionedLayoutSchema,
   spaceDisplayName,
-  type LayoutDocument,
-  type LayoutSnapshot,
+  type LayoutSpace,
+  type VersionedLayout,
 } from "./contract.ts";
 
 // Shared client layout projection: tolerant reply parsing, sidebar Space grouping by computer and checkout,
@@ -24,7 +24,7 @@ import {
  * `pendingRepositories` lists Spaces whose place could not be resolved this tick (Terminal exited and folder unavailable),
  * telling the sidebar to defer writing back order.
  */
-const layoutViewSchema = layoutSnapshotSchema.extend({
+const layoutViewSchema = versionedLayoutSchema.extend({
   repositories: z.record(z.string(), z.unknown()).optional(),
   places: z.record(z.string(), z.unknown()).optional(),
   home: z.string().max(4096).optional(),
@@ -40,7 +40,7 @@ function parsePlaces(raw: Record<string, unknown> | undefined): Record<string, s
   return places;
 }
 
-export interface LayoutView extends LayoutSnapshot {
+export interface LayoutView extends VersionedLayout {
   repositories?: Record<string, RepositoryProjection>;
   /** First Terminal place per Space, computed alongside repositories for naming unnamed Spaces. */
   places?: Record<string, string>;
@@ -80,7 +80,7 @@ export function parseLayoutView(reply: unknown): LayoutView {
  * directory names come from the checkout root while the Terminal may be in a subdirectory. Falls back to folder on older Companion.
  */
 export function spaceName(
-  space: LayoutDocument["spaces"][number],
+  space: LayoutSpace,
   index: number,
   view: Pick<LayoutView, "repositories" | "places" | "home">,
 ): string {

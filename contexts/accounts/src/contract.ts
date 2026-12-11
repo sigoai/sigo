@@ -285,10 +285,10 @@ export const APPLE_REVOKE_FAILED_CODE = "APPLE_REVOKE_FAILED";
 
 /**
  * Account deletion (`POST ${ACCOUNT_AUTH_PATH}/delete-user`) is rejected with HTTP 409 and this code when the Account
- * still owns live Spaces with other active members (ADR-0052). Each listed Space must be transferred (and accepted) or
+ * still owns live Workspaces with other active members (ADR-0052). Each listed Workspace must be transferred (and accepted) or
  * deleted before the Account can be deleted.
  */
-export const OWNED_SPACES_REQUIRE_ACTION_CODE = "OWNED_SPACES_REQUIRE_ACTION";
+export const OWNED_WORKSPACES_REQUIRE_ACTION_CODE = "OWNED_WORKSPACES_REQUIRE_ACTION";
 
 export const accountDeletionPendingTransferSchema: z.ZodObject<{
   id: z.ZodString;
@@ -303,7 +303,7 @@ export const accountDeletionPendingTransferSchema: z.ZodObject<{
 });
 export type AccountDeletionPendingTransfer = z.infer<typeof accountDeletionPendingTransferSchema>;
 
-export const accountDeletionBlockingSpaceSchema: z.ZodObject<{
+export const accountDeletionBlockingWorkspaceSchema: z.ZodObject<{
   id: z.ZodString;
   name: z.ZodString;
   key: z.ZodString;
@@ -320,16 +320,20 @@ export const accountDeletionBlockingSpaceSchema: z.ZodObject<{
   memberCount: z.number().int().min(2),
   pendingTransfer: accountDeletionPendingTransferSchema.nullable(),
 });
-export type AccountDeletionBlockingSpace = z.infer<typeof accountDeletionBlockingSpaceSchema>;
+export type AccountDeletionBlockingWorkspace = z.infer<
+  typeof accountDeletionBlockingWorkspaceSchema
+>;
 
-export const ownedSpacesRequireActionErrorSchema: z.ZodObject<{
-  code: z.ZodLiteral<typeof OWNED_SPACES_REQUIRE_ACTION_CODE>;
-  spaces: z.ZodArray<typeof accountDeletionBlockingSpaceSchema>;
+export const ownedWorkspacesRequireActionErrorSchema: z.ZodObject<{
+  code: z.ZodLiteral<typeof OWNED_WORKSPACES_REQUIRE_ACTION_CODE>;
+  workspaces: z.ZodArray<typeof accountDeletionBlockingWorkspaceSchema>;
 }> = z.object({
-  code: z.literal(OWNED_SPACES_REQUIRE_ACTION_CODE),
-  spaces: z.array(accountDeletionBlockingSpaceSchema).min(1),
+  code: z.literal(OWNED_WORKSPACES_REQUIRE_ACTION_CODE),
+  workspaces: z.array(accountDeletionBlockingWorkspaceSchema).min(1),
 });
-export type OwnedSpacesRequireActionErrorBody = z.infer<typeof ownedSpacesRequireActionErrorSchema>;
+export type OwnedWorkspacesRequireActionErrorBody = z.infer<
+  typeof ownedWorkspacesRequireActionErrorSchema
+>;
 
 /** `GET /api/auth/token` (Bearer session): signs an account JWT (15 min) that Relay checks to admit browser tunnels. */
 export const accountTokenSchema: z.ZodObject<{ token: z.ZodString }> = z.object({

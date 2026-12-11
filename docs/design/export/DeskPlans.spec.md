@@ -3,7 +3,7 @@
 # Desktop · Compare plans (DeskPlans)
 
 - Source: [DeskPlans.dc.html](../DeskPlans.dc.html)
-- Source hash: `sha256:85bf61d5ef944953`
+- Source hash: `sha256:3798b87ab202227b`
 - Page title: Desktop · Compare plans
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -161,7 +161,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Free”
 - “For one person getting started.”
 - “Pro”
-- “For working across many Spaces, with Bots that run in the background.”
+- “For working across many Workspaces, with Bots that run in the background.”
 - “Max”
 - “For heavy automation and more cloud computer time.”
 - “per month”
@@ -174,10 +174,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Current plan”
 - “Switch to”
 - “Upgrade to”
-- “Spaces and collaboration”
-- “Spaces you own”
+- “Workspaces and collaboration”
+- “Workspaces you own”
 - “Unlimited”
-- “Spaces you join as a Member”
+- “Workspaces you join as a Member”
 - “Active Tasks”
 - “Version history”
 - “Storage”
@@ -185,4 +185,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Routines”
 - “Custom MCP servers”
 - “Cloud computer”
-- “Prices in USD. Every Space has unlimited members. Guests are free on every plan.”
+- “Prices in USD. Every Workspace has unlimited members. Guests are free on every plan.”

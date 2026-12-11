@@ -24,15 +24,15 @@ import {
   type SkillReferenceFile,
 } from "../contract.ts";
 
-/** Discovered read-only workspace skill loaded from `<workspaceRoot>/.agents/skills/<slug>/SKILL.md`. */
-export interface WorkspaceSkillRecord {
+/** Discovered read-only checkout skill loaded from `<checkoutRoot>/.agents/skills/<slug>/SKILL.md`. */
+export interface CheckoutSkillRecord {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
   readonly description: string;
   readonly skillMarkdown: string;
   readonly references: readonly SkillReferenceFile[];
-  readonly workspacePath: string;
+  readonly checkoutPath: string;
   readonly updatedAt: number;
 }
 
@@ -65,7 +65,7 @@ export interface SkillFileStore {
   removeSyncedSkill(slug: string): void;
   importDirectory(dirPath: string): SkillBundle;
   exportDirectory(bundle: SkillBundle, targetDir: string): string;
-  discoverWorkspaceSkills(workspaceRoot: string): WorkspaceSkillRecord[];
+  discoverCheckoutSkills(checkoutRoot: string): CheckoutSkillRecord[];
   mountSkillsForRun(input: {
     readonly runId: string;
     readonly skills: readonly {
@@ -253,8 +253,8 @@ function exportSkillDirectory(bundle: SkillBundle, targetDir: string): string {
   return destDir;
 }
 
-function discoverWorkspaceSkillRecords(workspaceRoot: string): WorkspaceSkillRecord[] {
-  const resolvedRoot = resolve(workspaceRoot);
+function discoverCheckoutSkillRecords(checkoutRoot: string): CheckoutSkillRecord[] {
+  const resolvedRoot = resolve(checkoutRoot);
   const agentsSkillsDir = join(resolvedRoot, ".agents", "skills");
   if (!existsSync(agentsSkillsDir)) return [];
   let dirStat: ReturnType<typeof statSync>;
@@ -265,7 +265,7 @@ function discoverWorkspaceSkillRecords(workspaceRoot: string): WorkspaceSkillRec
   }
   if (!dirStat.isDirectory()) return [];
 
-  const results: WorkspaceSkillRecord[] = [];
+  const results: CheckoutSkillRecord[] = [];
   const entries = readdirSync(agentsSkillsDir, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.name.startsWith(".")) continue;
@@ -275,17 +275,17 @@ function discoverWorkspaceSkillRecords(workspaceRoot: string): WorkspaceSkillRec
     try {
       const loaded = readSkillDirectory(candidateDir);
       results.push({
-        id: `workspace:${loaded.slug}`,
+        id: `checkout:${loaded.slug}`,
         slug: loaded.slug,
         name: loaded.name,
         description: loaded.description,
         skillMarkdown: loaded.skillMarkdown,
         references: loaded.references,
-        workspacePath: candidateDir,
+        checkoutPath: candidateDir,
         updatedAt: loaded.updatedAt,
       });
     } catch {
-      // Skip malformed workspace skills rather than failing discovery for valid siblings.
+      // Skip malformed checkout skills rather than failing discovery for valid siblings.
     }
   }
   results.sort((a, b) => a.slug.localeCompare(b.slug));
@@ -294,7 +294,7 @@ function discoverWorkspaceSkillRecords(workspaceRoot: string): WorkspaceSkillRec
 
 /**
  * On-disk storage for standard `<env>/skills/<name>/SKILL.md` directories,
- * read-only workspace `.agents/skills` discovery, standard directory import/export,
+ * read-only checkout `.agents/skills` discovery, standard directory import/export,
  * and `herdr-core` `Run` skill mounts.
  */
 export function createSkillFileStore(skillsRoot: string, runMountsRoot?: string): SkillFileStore {
@@ -397,7 +397,7 @@ export function createSkillFileStore(skillsRoot: string, runMountsRoot?: string)
     removeSyncedSkill,
     importDirectory: importSkillDirectory,
     exportDirectory: exportSkillDirectory,
-    discoverWorkspaceSkills: discoverWorkspaceSkillRecords,
+    discoverCheckoutSkills: discoverCheckoutSkillRecords,
     mountSkillsForRun,
     cleanupRunMount,
   };

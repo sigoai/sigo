@@ -3,7 +3,7 @@
 // when in-place presentation succeeds, update this store and switch the canvas scene in the same handler, followed by the URL update. Each sidebar row and tab subscribes only to whether it is selected.
 import type { StoreApi } from "@sigo/state";
 
-import type { WindowWorkspaceTarget } from "./window-scene.ts";
+import type { WindowWorkbenchTarget } from "./window-scene.ts";
 import type { WorkbenchNavigationState } from "./workbench-stores.tsx";
 
 /** Selection after in-place presentation: computer, core, Space, and Tab (undefined when the Space has no tabs). */
@@ -14,7 +14,7 @@ export interface WorkbenchChoice {
   readonly tabId: string | undefined;
   /**
    * Terminal that will take focus in the new scene (address on the same computer and core): Inbox rows highlight it on the click frame.
-   * Cleared once the workspace registers the focused terminal (`settleFocus`), after which Inbox follows focused terminal state.
+   * Cleared once the workbench registers the focused terminal (`settleFocus`), after which Inbox follows focused terminal state.
    */
   readonly terminal?: string | undefined;
 }
@@ -22,25 +22,25 @@ export interface WorkbenchChoice {
 /**
  * Result of in-place presentation (ADR-0028):
  * - Target: view and selection switched in this call stack, returning the target with its resolved tab;
- * - `"holding"`: local terminal is redrawing at the new size (<= 150 ms, SIGO-299); view and selection stay put and the workspace reopens once done;
+ * - `"holding"`: local terminal is redrawing at the new size (<= 150 ms, SIGO-299); view and selection stay put and the workbench reopens once done;
  * - `"waiting"`: remote terminal's first screen has not arrived (the only wait in the system); keep the previous main view and reopen when ready;
- * - `"pending"`: target workspace is not mounted or layout is not loaded yet; retry via `offer` once mounted/loaded;
+ * - `"pending"`: target workbench is not mounted or layout is not loaded yet; retry via `offer` once mounted/loaded;
  * - `{ failure }`: target was deleted or workbench connection dropped; handoff fails with this message.
  */
 export type PresentResult =
-  | WindowWorkspaceTarget
+  | WindowWorkbenchTarget
   | "holding"
   | "waiting"
   | "pending"
   | { readonly failure: string };
 
 /**
- * In-place presentation entry point for one workspace (one core on one computer). `signal` belongs to
- * this open intent: it aborts when the user opens somewhere else (or cancels), allowing a workspace that
+ * In-place presentation entry point for one workbench (one core on one computer). `signal` belongs to
+ * this open intent: it aborts when the user opens somewhere else (or cancels), allowing a workbench that
  * returned `"waiting"` to drop its wait so a late first screen does not hijack the view.
  */
 export type WorkbenchPresenter = (
-  target: WindowWorkspaceTarget,
+  target: WindowWorkbenchTarget,
   focus: "output" | undefined,
   signal: AbortSignal,
 ) => PresentResult;
@@ -74,7 +74,7 @@ export class WorkbenchSelection {
     this.store.setState({ choice });
   }
 
-  /** Workspace registered the new scene's focused terminal: let Inbox follow focused terminal and clear the click hint. */
+  /** Workbench registered the new scene's focused terminal: let Inbox follow focused terminal and clear the click hint. */
   settleFocus(): void {
     const current = this.choice();
     if (!current?.terminal) return;
@@ -88,8 +88,8 @@ export class WorkbenchSelection {
   }
 
   /**
-   * Register in-place presentation for each mounted workspace (all local cores stay mounted, ADR-0028); returns an unregister callback.
-   * Clearing the currently selected workspace resets selection back to URL-driven state.
+   * Register in-place presentation for each mounted workbench (all local cores stay mounted, ADR-0028); returns an unregister callback.
+   * Clearing the currently selected workbench resets selection back to URL-driven state.
    */
   register(environmentId: string, coreId: string, presenter: WorkbenchPresenter): () => void {
     const key = presenterKey(environmentId, coreId);
@@ -102,9 +102,9 @@ export class WorkbenchSelection {
     };
   }
 
-  /** Hand off to the target workspace for in-place presentation; returns `"pending"` if not mounted yet. */
+  /** Hand off to the target workbench for in-place presentation; returns `"pending"` if not mounted yet. */
   present(
-    target: WindowWorkspaceTarget,
+    target: WindowWorkbenchTarget,
     focus: "output" | undefined,
     signal: AbortSignal,
   ): PresentResult {

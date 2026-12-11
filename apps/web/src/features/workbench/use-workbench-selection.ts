@@ -35,7 +35,7 @@ export function useTabChosen(
   );
 }
 
-/** Whether this terminal is highlighted in Inbox: uses the store right after in-place selection, then follows the caller's fallback once the workspace settles focus. */
+/** Whether this terminal is highlighted in Inbox: uses the store right after in-place selection, then follows the caller's fallback once the workbench settles focus. */
 export function useTerminalChosen(
   terminal: { readonly environmentId: string; readonly coreId: string; readonly address: string },
   fallback: boolean,

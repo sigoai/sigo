@@ -15,7 +15,7 @@ Dragging files or folders from Finder into a terminal or an agent TUI (Claude Co
 
 ## Decision
 
-- **Same computer, desktop app:** when the pane's terminal runs on the computer the desktop app runs on (any Space on `This computer`), insert the original absolute paths. Nothing is copied. Files and folders of any size work.
+- **Same computer, desktop app:** when the pane's terminal runs on the computer the desktop app runs on (any Workspace on `This computer`), insert the original absolute paths. Nothing is copied. Files and folders of any size work.
 - **Across computers:** when the terminal runs on another computer or a Remote machine, upload each file to the terminal's computer and insert the path where it landed (0045's transfer path, ADR-0027). Folders are refused one by one with "Folders can only be inserted into terminals on this computer"; the other items still upload. The current 8 MiB per-file limit stays for now.
 - **Web:** browsers cannot read local paths or tell whether the core is local, so Web always uses the cross-computer rule (files only, upload).
 - **Several items at once:** allowed. Paths are joined by one space, followed by one trailing space. Enter is never pressed.

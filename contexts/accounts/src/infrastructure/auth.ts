@@ -17,8 +17,8 @@ import {
   DESKTOP_CLIENT_ID,
   DEVICE_CLIENT_ID,
   MOBILE_APP_ORIGIN,
-  OWNED_SPACES_REQUIRE_ACTION_CODE,
-  type AccountDeletionBlockingSpace,
+  OWNED_WORKSPACES_REQUIRE_ACTION_CODE,
+  type AccountDeletionBlockingWorkspace,
   type AccountProvider,
 } from "../contract.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
@@ -79,10 +79,12 @@ function deviceVerificationUri(webOrigin: string, serviceOrigin: string) {
 /** Data outside the account service that changes with account lifecycle; wired by the composition root (Worker) to other contexts. */
 export interface AccountLifecycle {
   /**
-   * Checked before Apple revocation and before setting `accounts.deleting`: returns live multi-member Spaces owned by
+   * Checked before Apple revocation and before setting `accounts.deleting`: returns live multi-member Workspaces owned by
    * the account that must be transferred or deleted first (ADR-0052). Non-empty results reject deletion with HTTP 409.
    */
-  blockingSpacesBeforeDelete?(accountId: string): Promise<readonly AccountDeletionBlockingSpace[]>;
+  blockingWorkspacesBeforeDelete?(
+    accountId: string,
+  ): Promise<readonly AccountDeletionBlockingWorkspace[]>;
   /**
    * Called before deleting an account: tears down cross-context data owned by the account (e.g. EnvironmentLink).
    * Throwing aborts deletion so the account and sessions remain intact for retry.
@@ -211,17 +213,17 @@ function createAuth(
       // while device_id/account_id foreign-key rows such as device codes cascade. Removes EnvironmentLinks first so the cloud stops issuing credentials for this account.
       deleteUser: {
         enabled: true,
-        // Check unresolved multi-member Spaces first (ADR-0052) before revoking Apple tokens or marking the account deleting,
-        // so the Owner stays able to transfer or delete those Spaces without breaking sign-in.
+        // Check unresolved multi-member Workspaces first (ADR-0052) before revoking Apple tokens or marking the account deleting,
+        // so the Owner stays able to transfer or delete those Workspaces without breaking sign-in.
         beforeDelete: async (account) => {
-          if (lifecycle.blockingSpacesBeforeDelete) {
-            const blockingSpaces = await lifecycle.blockingSpacesBeforeDelete(account.id);
-            if (blockingSpaces.length > 0) {
+          if (lifecycle.blockingWorkspacesBeforeDelete) {
+            const blockingWorkspaces = await lifecycle.blockingWorkspacesBeforeDelete(account.id);
+            if (blockingWorkspaces.length > 0) {
               throw new APIError("CONFLICT", {
-                code: OWNED_SPACES_REQUIRE_ACTION_CODE,
+                code: OWNED_WORKSPACES_REQUIRE_ACTION_CODE,
                 message:
-                  "Transfer or delete multi-member Spaces you own before deleting your account.",
-                spaces: blockingSpaces,
+                  "Transfer or delete multi-member Workspaces you own before deleting your account.",
+                workspaces: blockingWorkspaces,
               });
             }
           }

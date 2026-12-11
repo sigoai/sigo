@@ -289,7 +289,7 @@ class Component extends DCLogic {
       { name: 'row', value: '10', usage: 'panel − 6: sidebar and list rows, selected light-gray fill.', tile: tile(10, 88, 34) },
       { name: 'inner', value: '6', usage: 'card − 6: menu rows, code blocks inside cards, thumbnails, keycaps, inline code.', tile: tile(6, 88, 34) },
       { name: 'bubble', value: '24', usage: 'Message bubbles and message input: a single line is a capsule; stays 24 when wrapping.', tile: tile(24, 88, 64) },
-      { name: 'tile', value: '22.5%', usage: 'Square marks: Project tiles, icon backgrounds, checkboxes; proportional to side length.', tile: tile('22.5%', 40, 40) },
+      { name: 'tile', value: '22.5%', usage: 'Square marks: Space tiles, icon backgrounds, checkboxes; proportional to side length.', tile: tile('22.5%', 40, 40) },
       { name: 'capsule', value: 'h/2', usage: 'Buttons, segmented controls, inputs, dropdowns, badges, avatars, status dots.', tile: tile(17, 88, 34) }
     ];
     const iosRadius = [
@@ -332,7 +332,7 @@ class Component extends DCLogic {
     const lay = (name, value, usage, status) => ({ name, value, usage, status: status || 'Existing', chip: CHIP[status || 'Existing'] });
     const webLayout = [
       lay('pane-gap', '6 / 4', 'Gap between cards; drops to 4 when there are more than 4 panes.', 'New'),
-      lay('shell-gap', '8', 'Gap between the workspace and the window edge, and the sidebar (this used to also govern pane gap).', 'Changed'),
+      lay('shell-gap', '8', 'Gap between the workbench and the window edge, and the sidebar (this used to also govern pane gap).', 'Changed'),
       lay('page-x', '24', 'Left and right padding of page content.'),
       lay('panel-p', '16', 'Padding of grouped cards.'),
       lay('row', '36', 'Minimum height of list and menu rows.'),

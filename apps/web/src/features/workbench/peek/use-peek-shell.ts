@@ -47,7 +47,7 @@ function resolvePaneDropTarget(
   }
 
   const panes = document.querySelectorAll<HTMLElement>(
-    '.window-scene-slot[data-scene-role="active"] .workbench-layer:not([data-layer-hidden]) .workspace-tree:not([hidden]) [data-layout-pane]:not([hidden])',
+    '.window-scene-slot[data-scene-role="active"] .workbench-layer:not([data-layer-hidden]) .workbench-tree:not([hidden]) [data-layout-pane]:not([hidden])',
   );
   for (const paneEl of panes) {
     const targetPaneId = paneEl.dataset.layoutPane;

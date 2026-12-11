@@ -66,7 +66,7 @@ function defaultAvoid(name: string): string {
   if (name === "line" || name.startsWith("line-")) return "Not for text or area fills.";
   if (name.startsWith("fill-")) return "Not for text or borders.";
   if (name.startsWith("status-")) return "Not for links, focus, selection or decoration.";
-  if (name.startsWith("tile-")) return "Not outside Project initial squares.";
+  if (name.startsWith("tile-")) return "Not outside Space and Workspace initial squares.";
   if (name.startsWith("accent")) return "Not for agent status.";
   if (name === "danger") return "Not for emphasis that is not destructive or an error.";
   if (name.startsWith("syntax-"))

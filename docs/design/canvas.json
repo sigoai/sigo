@@ -110,7 +110,7 @@
     },
     "IOSSpaces.dc.html": {
       "h": 844,
-      "title": "iOS · Projects",
+      "title": "iOS · Spaces",
       "w": 390,
       "x": 1880,
       "y": 1260
@@ -553,7 +553,7 @@
     },
     "IOSSpaceDetail.dc.html": {
       "h": 844,
-      "title": "iOS · Project detail",
+      "title": "iOS · Space detail",
       "w": 390,
       "x": 7050,
       "y": 1260
@@ -567,12 +567,12 @@
       "expand": "fill",
       "is_interactive": true
     },
-    "DeskSpaceBar.dc.html": {
+    "DeskWorkspaceBar.dc.html": {
       "x": 9360,
       "y": -3600,
       "w": 1440,
       "h": 120,
-      "title": "Component · DeskSpaceBar Space top bar",
+      "title": "Component · DeskWorkspaceBar Workspace top bar",
       "expand": "fill"
     },
     "DeskTaskList.dc.html": {
@@ -593,66 +593,66 @@
       "expand": "fill",
       "is_interactive": true
     },
-    "DeskNewSpace.dc.html": {
+    "DeskNewWorkspace.dc.html": {
       "x": 27400,
       "y": 1000,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · New Space",
+      "title": "Desktop · New Workspace",
       "expand": "fill",
       "is_interactive": true
     },
-    "DeskBoardStatuses.dc.html": {
+    "DeskWorkspaceStatuses.dc.html": {
       "x": 28920,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Space settings · Statuses",
+      "title": "Desktop · Workspace settings · Statuses",
       "expand": "fill",
       "is_interactive": true
     },
-    "DeskBoardLabels.dc.html": {
+    "DeskWorkspaceLabels.dc.html": {
       "x": 30440,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Space settings · Labels",
+      "title": "Desktop · Workspace settings · Labels",
       "expand": "fill",
       "is_interactive": true
     },
-    "DeskBoardGeneral.dc.html": {
+    "DeskWorkspaceGeneral.dc.html": {
       "x": 31960,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Space settings · General",
+      "title": "Desktop · Workspace settings · General",
       "expand": "fill",
       "is_interactive": true
     },
-    "DeskBoardMembers.dc.html": {
+    "DeskWorkspaceMembers.dc.html": {
       "x": 33480,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Space settings · Members",
+      "title": "Desktop · Workspace settings · Members",
       "expand": "fill",
       "is_interactive": true
     },
-    "DeskSpacePages.dc.html": {
+    "DeskWorkspaceDocuments.dc.html": {
       "x": 35000,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Space · Pages",
+      "title": "Desktop · Workspace · Documents",
       "expand": "fill",
       "is_interactive": true
     },
-    "DeskSpaceDesigns.dc.html": {
+    "DeskWorkspaceDesigns.dc.html": {
       "x": 36600,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Space · Designs",
+      "title": "Desktop · Workspace · Designs",
       "expand": "fill",
       "is_interactive": true
     },
@@ -760,26 +760,26 @@
       "h": 844,
       "title": "iOS · Upgrade (In-App Purchase)"
     },
-    "DeskSpaceShare.dc.html": {
+    "DeskWorkspaceShare.dc.html": {
       "x": 55400,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Space · Share popover"
+      "title": "Desktop · Workspace · Share popover"
     },
-    "DeskSpaceNoAccess.dc.html": {
+    "DeskWorkspaceNoAccess.dc.html": {
       "x": 56920,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Space · No access"
+      "title": "Desktop · Workspace · No access"
     },
-    "DeskSpaceTransfer.dc.html": {
+    "DeskWorkspaceTransfer.dc.html": {
       "x": 50760,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Transfer a Space",
+      "title": "Desktop · Transfer a Workspace",
       "expand": "fill"
     },
     "WebDesktopConnected.dc.html": {
@@ -790,28 +790,28 @@
       "title": "Web · Connected to Sigo",
       "expand": "fill"
     },
-    "WebSpaceJoin.dc.html": {
+    "WebWorkspaceJoin.dc.html": {
       "x": 58440,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Web · Join a Space",
+      "title": "Web · Join a Workspace",
       "expand": "fill"
     },
-    "DeskInboxSpaceItems.dc.html": {
+    "DeskInboxWorkspaceItems.dc.html": {
       "x": 59960,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Inbox · Space items",
+      "title": "Desktop · Inbox · Workspace items",
       "expand": "fill"
     },
-    "IOSSpaceJoin.dc.html": {
+    "IOSWorkspaceJoin.dc.html": {
       "x": 61480,
       "y": 0,
       "w": 390,
       "h": 844,
-      "title": "iOS · Join a Space"
+      "title": "iOS · Join a Workspace"
     },
     "ScratchTerminal.dc.html": {
       "x": 62000,
@@ -991,22 +991,33 @@
     "DeskTaskDetail.dc.html",
     "DeskTaskList.dc.html",
     "DeskNewTask.dc.html",
-    "DeskBoardStatuses.dc.html",
-    "DeskBoardLabels.dc.html",
-    "DeskBoardGeneral.dc.html",
-    "DeskBoardMembers.dc.html",
-    "DeskNewSpace.dc.html",
-    "DeskSpaceBar.dc.html",
-    "DeskSpacePages.dc.html",
-    "DeskSpaceDesigns.dc.html",
-    "DeskSpaceShare.dc.html",
-    "DeskSpaceNoAccess.dc.html",
+    "DeskWorkspaceStatuses.dc.html",
+    "DeskWorkspaceLabels.dc.html",
+    "DeskWorkspaceGeneral.dc.html",
+    "DeskWorkspaceMembers.dc.html",
+    "DeskNewWorkspace.dc.html",
+    "DeskWorkspaceBar.dc.html",
+    "DeskWorkspaceDocuments.dc.html",
+    "DeskWorkspaceDesigns.dc.html",
+    "DeskWorkspaceShare.dc.html",
+    "DeskWorkspaceNoAccess.dc.html",
     "DeskFiles.dc.html",
     "FilePeek.dc.html",
     "FilePeekWide.dc.html",
     "TerminalPeek.dc.html",
-    "DeskInboxSpaceItems.dc.html",
-    "IOSSpaceJoin.dc.html",
+    "DeskPlans.dc.html",
+    "LimitNotice.dc.html",
+    "DeskCheckout.dc.html",
+    "DeskModels.dc.html",
+    "ModelNeededCard.dc.html",
+    "DeskDowngrade.dc.html",
+    "PlanBanner.dc.html",
+    "DeskWorkspaceTransfer.dc.html",
+    "IOSPaywall.dc.html",
+    "DeskAccessTokens.dc.html",
+    "WebWorkspaceJoin.dc.html",
+    "DeskInboxWorkspaceItems.dc.html",
+    "IOSWorkspaceJoin.dc.html",
     "ScratchTerminal.dc.html"
   ],
   "pages": [],

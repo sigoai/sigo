@@ -3,7 +3,7 @@
 # iOS · Inbox (IOSInbox)
 
 - Source: [IOSInbox.dc.html](../IOSInbox.dc.html)
-- Source hash: `sha256:e401f8227e347778`
+- Source hash: `sha256:ccca87a5ccee3b91`
 - Page title: Sigo iOS Inbox
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,36 +18,36 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `handoff` | boolean | true / false | true |
 | `pins` | enum | none / pinned / menu | "none" |
-| `spaceItems` | boolean | true / false | false |
+| `workspaceItems` | boolean | true / false | false |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| handoff=true / false, pins=none, spaceItems=false | ios | partial | 0 |
-| handoff=true / false, pins=pinned / menu, spaceItems=false | ios | not-started | 0 |
-| handoff=true / false, pins=none, spaceItems=true | ios | implemented | 0 |
+| handoff=true / false, pins=none, workspaceItems=false | ios | partial | 0 |
+| handoff=true / false, pins=pinned / menu, workspaceItems=false | ios | not-started | 0 |
+| handoff=true / false, pins=none, workspaceItems=true | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IOSInbox/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| handoff=true, pins=none, spaceItems=false | dark | `IOSInbox/handoff-true__pins-none__spaceItems-false.dark.png` |
-| handoff=true, pins=none, spaceItems=false | light | `IOSInbox/handoff-true__pins-none__spaceItems-false.light.png` |
-| handoff=false, pins=none, spaceItems=false | dark | `IOSInbox/handoff-false__pins-none__spaceItems-false.dark.png` |
-| handoff=false, pins=none, spaceItems=false | light | `IOSInbox/handoff-false__pins-none__spaceItems-false.light.png` |
-| handoff=true, pins=pinned, spaceItems=false | dark | `IOSInbox/handoff-true__pins-pinned__spaceItems-false.dark.png` |
-| handoff=true, pins=pinned, spaceItems=false | light | `IOSInbox/handoff-true__pins-pinned__spaceItems-false.light.png` |
-| handoff=true, pins=menu, spaceItems=false | dark | `IOSInbox/handoff-true__pins-menu__spaceItems-false.dark.png` |
-| handoff=true, pins=menu, spaceItems=false | light | `IOSInbox/handoff-true__pins-menu__spaceItems-false.light.png` |
-| handoff=false, pins=pinned, spaceItems=false | dark | `IOSInbox/handoff-false__pins-pinned__spaceItems-false.dark.png` |
-| handoff=false, pins=pinned, spaceItems=false | light | `IOSInbox/handoff-false__pins-pinned__spaceItems-false.light.png` |
-| handoff=false, pins=menu, spaceItems=false | dark | `IOSInbox/handoff-false__pins-menu__spaceItems-false.dark.png` |
-| handoff=false, pins=menu, spaceItems=false | light | `IOSInbox/handoff-false__pins-menu__spaceItems-false.light.png` |
-| handoff=true, pins=none, spaceItems=true | dark | `IOSInbox/handoff-true__pins-none__spaceItems-true.dark.png` |
-| handoff=true, pins=none, spaceItems=true | light | `IOSInbox/handoff-true__pins-none__spaceItems-true.light.png` |
-| handoff=false, pins=none, spaceItems=true | dark | `IOSInbox/handoff-false__pins-none__spaceItems-true.dark.png` |
-| handoff=false, pins=none, spaceItems=true | light | `IOSInbox/handoff-false__pins-none__spaceItems-true.light.png` |
+| handoff=true, pins=none, workspaceItems=false | dark | `IOSInbox/handoff-true__pins-none__workspaceItems-false.dark.png` |
+| handoff=true, pins=none, workspaceItems=false | light | `IOSInbox/handoff-true__pins-none__workspaceItems-false.light.png` |
+| handoff=false, pins=none, workspaceItems=false | dark | `IOSInbox/handoff-false__pins-none__workspaceItems-false.dark.png` |
+| handoff=false, pins=none, workspaceItems=false | light | `IOSInbox/handoff-false__pins-none__workspaceItems-false.light.png` |
+| handoff=true, pins=pinned, workspaceItems=false | dark | `IOSInbox/handoff-true__pins-pinned__workspaceItems-false.dark.png` |
+| handoff=true, pins=pinned, workspaceItems=false | light | `IOSInbox/handoff-true__pins-pinned__workspaceItems-false.light.png` |
+| handoff=true, pins=menu, workspaceItems=false | dark | `IOSInbox/handoff-true__pins-menu__workspaceItems-false.dark.png` |
+| handoff=true, pins=menu, workspaceItems=false | light | `IOSInbox/handoff-true__pins-menu__workspaceItems-false.light.png` |
+| handoff=false, pins=pinned, workspaceItems=false | dark | `IOSInbox/handoff-false__pins-pinned__workspaceItems-false.dark.png` |
+| handoff=false, pins=pinned, workspaceItems=false | light | `IOSInbox/handoff-false__pins-pinned__workspaceItems-false.light.png` |
+| handoff=false, pins=menu, workspaceItems=false | dark | `IOSInbox/handoff-false__pins-menu__workspaceItems-false.dark.png` |
+| handoff=false, pins=menu, workspaceItems=false | light | `IOSInbox/handoff-false__pins-menu__workspaceItems-false.light.png` |
+| handoff=true, pins=none, workspaceItems=true | dark | `IOSInbox/handoff-true__pins-none__workspaceItems-true.dark.png` |
+| handoff=true, pins=none, workspaceItems=true | light | `IOSInbox/handoff-true__pins-none__workspaceItems-true.light.png` |
+| handoff=false, pins=none, workspaceItems=true | dark | `IOSInbox/handoff-false__pins-none__workspaceItems-true.dark.png` |
+| handoff=false, pins=none, workspaceItems=true | light | `IOSInbox/handoff-false__pins-none__workspaceItems-true.light.png` |
 
 ## Shared components
 
@@ -82,7 +82,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{g.count}}”
       - svg
     - if `{{g.full}}`
-      - each `{{g.spaceItems}}` as `s`
+      - each `{{g.workspaceItems}}` as `s`
         - article aria-label=“{{s.title}}”
           - “{{s.letter}}”
           - “{{s.title}}”
@@ -134,7 +134,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - span aria-label=“2 items need you” “2”
   - a → IOSSpaces
     - svg
-    - “Projects”
+    - “Spaces”
   - button aria-label=“Go to terminal” type=“button”
     - svg
 - if `{{showMenu}}`
@@ -174,7 +174,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Main navigation”
 - “2 items need you”
 - “2”
-- “Projects”
+- “Spaces”
 - “Go to terminal”
 
 ### Script (default data and state-switched copy)
@@ -199,7 +199,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Actions for”
 - “P”
 - “Leen invited you to Payments”
-- “Space invitation · Member”
+- “Workspace invitation · Member”
 - “Join”
 - “Decline”
 - “D”

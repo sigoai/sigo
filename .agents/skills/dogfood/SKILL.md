@@ -28,7 +28,7 @@ This skill is **read-only by default**: do not edit product code, file issues, o
 Draft `## Scope` first:
 
 - **Platform & entrypoint**: one platform per pass (Web / iOS simulator / Android emulator / physical device).
-- **Surface area**: 3–8 concrete flows (e.g., sign-in & `My computers`, terminal catalog, viewing, takeover & input, Projects/split panes, Devices page, stale terminal links).
+- **Surface area**: 3–8 concrete flows (e.g., sign-in & `My computers`, terminal catalog, viewing, takeover & input, Spaces/split panes, Devices page, stale terminal links).
 - **Exclusions**: explicitly out-of-scope paths for this pass.
 - **Budget**: max actions or time cap; remaining items move to `Unverified`.
 - **Observable criteria**: concrete UI states, catalog rows, PTY probe fields, or logs—never "looks fine."
@@ -93,7 +93,7 @@ Verdict: Pass
 ## Scope
 
 - Platform: Web / Chromium
-- Surfaces: Sign-in & My computers, terminal catalog, viewing, takeover & input, Projects, stale links
+- Surfaces: Sign-in & My computers, terminal catalog, viewing, takeover & input, Spaces, stale links
 - Exclusions: Live cloud relay, multi-device revocation
 - Budget: 20 actions
 

@@ -4,7 +4,7 @@ status: accepted
 
 # Separate API and Relay Origins
 
-Date: 2026-12-07. This replaces the "one public origin" rule in [ADR-0036](./0036-personal-space-entitlement-and-service-split.md) and the single-Worker deployment in [ADR-0002](./0002-accounts-and-relay-replace-invites.md) item 1. The ownership split between `apps/server` and `apps/relay` in ADR-0036 stays; this ADR moves the public entry and redraws the line by traffic type.
+Date: 2026-12-07. This replaces the "one public origin" rule in [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) and the single-Worker deployment in [ADR-0002](./0002-accounts-and-relay-replace-invites.md) item 1. The ownership split between `apps/server` and `apps/relay` in ADR-0036 stays; this ADR moves the public entry and redraws the line by traffic type.
 
 ## Context
 

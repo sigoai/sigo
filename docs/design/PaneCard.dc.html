@@ -292,15 +292,15 @@ class Component extends DCLogic {
     const isChat = !isSummary && !isChanges && chatAvailable && view === 'chat';
     const diffStat = this.props.diffStat ?? null;
     const ch = this.props.changes ?? {
-      path: 'apps/web/src/features/workbench/workspace-layout.tsx',
+      path: 'apps/web/src/features/workbench/workbench-layout.tsx',
       files: [
-        ['apps/web/src/features/workbench/workspace-layout.tsx', 18, 4, true],
+        ['apps/web/src/features/workbench/workbench-layout.tsx', 18, 4, true],
         ['apps/web/src/ui/pane-frame.tsx', 21, 6],
         ['apps/web/src/ui/pane-frame.spec.md', 5, 2],
         ['docs/design/manifest.json', 2, 0]
       ],
       lines: [
-        ['@@', '', '', '@@ -42,9 +42,23 @@ export function Workspace({ layout }: WorkspaceProps) {'],
+        ['@@', '', '', '@@ -42,9 +42,23 @@ export function Workbench({ layout }: WorkbenchProps) {'],
         [' ', 42, 42, '  const panes = useLayoutPanes(layout);'],
         [' ', 43, 43, '  const focused = useFocusedPane();'],
         ['-', 44, '', '  const gap = panes.length > 4 ? 4 : 6;'],

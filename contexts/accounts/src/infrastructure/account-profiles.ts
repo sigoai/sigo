@@ -3,7 +3,7 @@ import { inArray, sql } from "drizzle-orm";
 import type { AccountsDatabase } from "./auth.ts";
 import { accounts } from "./schema.ts";
 
-// Public profile of Accounts for other contexts that show people (Space member lists): name and email only.
+// Public profile of Accounts for other contexts that show people (Workspace member lists): name and email only.
 
 export interface AccountProfile {
   readonly id: string;

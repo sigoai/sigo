@@ -1,13 +1,13 @@
 ---
 id: 0073
 title: "Task list has List and Kanban layouts, display options, and bulk edit"
-group: Spaces (decided 2026-12-06)
+group: Workspaces (decided 2026-12-06)
 date: 2026-12-06
 ---
 
 # 0073 Task list has List and Kanban layouts, display options, and bulk edit
 
-> 2026-12-06, decided by the owner: Space Tasks align with Linear issues, including the Kanban layout.
+> 2026-12-06, decided by the owner: Workspace Tasks align with Linear issues, including the Kanban layout.
 
 ## Background
 
@@ -15,13 +15,13 @@ The Task list ([0065](./0065-task-first-class.md)) was a single grouped list wit
 
 ## Decision
 
-- **Layout switch** in the header, next to `My tasks` / `All tasks`: `List` and `Kanban` icon buttons. The choice is remembered per person per Space.
-- **Kanban layout**: one column per status in category order ([0071](./0071-board-statuses-linear-categories.md)). Completed and Canceled columns are hidden by default and listed at the end as "Hidden columns". Column header: status glyph, name, count, `+` (new Task in that status). Cards show the number with the parent prefix, priority glyph, title (up to two lines), then one meta row: labels, blocked glyph with count, sub-task progress, due date, links count; owner avatar and Bot avatar at the top right. Dragging a card to another column changes its status under the rules of 0071.
+- **Layout switch** in the header, next to `My tasks` / `All tasks`: `List` and `Kanban` icon buttons. The choice is remembered per person per Workspace.
+- **Kanban layout**: one column per status in category order ([0071](./0071-workspace-statuses-linear-categories.md)). Completed and Canceled columns are hidden by default and listed at the end as "Hidden columns". Column header: status glyph, name, count, `+` (new Task in that status). Cards show the number with the parent prefix, priority glyph, title (up to two lines), then one meta row: labels, blocked glyph with count, sub-task progress, due date, links count; owner avatar and Bot avatar at the top right. Dragging a card to another column changes its status under the rules of 0071.
 - **Display options** popover (the sliders button): `Grouping` (Status, Priority, Owner, Label, No grouping), `Ordering` (Priority, Last updated, Created, Due date), `Show sub-tasks`, `Completed Tasks` (All, Past week, None), and toggles for the properties shown on rows and cards: Priority, Labels, Due date, Sub-task progress, Links, Owner, Bot, Updated.
 - **Filters** add Priority, Labels, Relations (Blocked, Blocking, Has sub-tasks, Is sub-task), Due date, and Creator to Owner, Bot, and Status.
 - **List rows** (left to right): priority glyph, number, status glyph, parent prefix (`PAY-40 ›`, muted), title, up to two labels then `+N`, blocked glyph with count, sub-task progress, due date, owner avatar, Bot avatar, updated time.
 - **Group order** in List follows the categories: Started (In review, Changes requested, In progress), Unstarted (Planned), Backlog, then folded Completed and Canceled lines.
-- **Bulk edit**: a checkbox appears on row hover; selecting rows (also `X`, `Shift`-click) shows a floating bar at the bottom: "3 selected", `Status`, `Priority`, `Labels`, `Owner`, `Move to another Space`, `Delete`, and a close button.
+- **Bulk edit**: a checkbox appears on row hover; selecting rows (also `X`, `Shift`-click) shows a floating bar at the bottom: "3 selected", `Status`, `Priority`, `Labels`, `Owner`, `Move to another Workspace`, `Delete`, and a close button.
 - **Keyboard**: `C` new Task, `S` status, `P` priority, `L` labels, `A` owner, `Shift D` due date, `X` select, `⌘⇧P` set parent. Menus show these keys.
 
 ## Rationale

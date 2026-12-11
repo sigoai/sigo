@@ -7,7 +7,7 @@ import { waitingEntries } from "./pane-status.ts";
 
 // Per-terminal Inbox entry subscription for panes (SIGO-298 deviation 3): all tabs stay mounted
 // (ADR-0028), so passing the whole Inbox array as props would re-render every tab panel on any entry
-// change. Keeping entries in a workspace store lets each pane subscribe only to its own terminal;
+// change. Keeping entries in a workbench store lets each pane subscribe only to its own terminal;
 // unchanged panes receive the identical object reference and skip re-rendering.
 
 export interface PaneInboxState {
@@ -31,7 +31,7 @@ function sameState(a: PaneInboxState, b: PaneInboxState) {
   );
 }
 
-/** Workspace Inbox entries keyed per terminal for panes (React-free). */
+/** Workbench Inbox entries keyed per terminal for panes (React-free). */
 export class PaneInbox {
   #entries: readonly InboxEntry[] = [];
   readonly store = createKeyedStore<string, PaneInboxState>({

@@ -17,7 +17,7 @@ function sourceFor(raw: string) {
 describe("implementation screenshot source registry", () => {
   test("picks the Gallery, e2e and workbench sources by fixture kind", () => {
     const gallery = sourceFor("gallery:chat-tool-row");
-    const e2e = sourceFor("e2e:tooling/tests/spaces.spec.ts#creates a Space");
+    const e2e = sourceFor("e2e:tooling/tests/workspaces.spec.ts#creates a Workspace");
     const web = sourceFor("manual:verify-web");
     const desktop = sourceFor("manual:verify-desktop");
     expect(new Set([gallery, e2e, web]).size).toBe(3);

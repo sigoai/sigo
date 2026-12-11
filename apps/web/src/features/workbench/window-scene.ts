@@ -8,8 +8,8 @@ import { spaceLink, workbenchLink } from "./workbench-links.ts";
 import { WorkbenchSelection, type PresentResult } from "./workbench-selection.ts";
 import type { WorkbenchNavigationState } from "./workbench-stores.tsx";
 
-export interface WindowWorkspaceTarget {
-  kind: "workspace";
+export interface WindowWorkbenchTarget {
+  kind: "workbench";
   environmentId: string;
   coreId: string;
   spaceId: string;
@@ -23,7 +23,7 @@ export interface WindowEmptyTarget {
   coreId: string;
 }
 
-export type WindowSceneTarget = WindowWorkspaceTarget | WindowEmptyTarget;
+export type WindowSceneTarget = WindowWorkbenchTarget | WindowEmptyTarget;
 export type WindowSceneChoice =
   | WindowSceneTarget
   | { kind: "terminal"; reference: TerminalReference };
@@ -40,8 +40,8 @@ export function sameTarget(a: WindowSceneTarget, b: WindowSceneTarget) {
   if (a.kind === "empty")
     return b.kind === "empty" && a.environmentId === b.environmentId && a.coreId === b.coreId;
   return (
-    a.kind === "workspace" &&
-    b.kind === "workspace" &&
+    a.kind === "workbench" &&
+    b.kind === "workbench" &&
     a.environmentId === b.environmentId &&
     a.coreId === b.coreId &&
     a.spaceId === b.spaceId &&
@@ -68,7 +68,7 @@ export interface WindowSceneRequest {
   intent: WindowSceneIntent;
   signal: AbortSignal;
   target?: WindowSceneTarget;
-  /** A workspace awaits its remote first screen and resumes the request when ready. */
+  /** A workbench awaits its remote first screen and resumes the request when ready. */
   waiting?: boolean;
 }
 
@@ -84,10 +84,10 @@ const TERMINAL_FOCUS_FRAMES = 120;
 
 /**
  * Window-level open-scene handoff (ADR-0028). All terminals stay mounted locally, so opening takes one of three paths:
- * - Workspace target: present in place via the target workspace (selection store + canvas), then update the URL after paint;
- * - Workspace not mounted yet (another computer or new core) or layout unloaded: stay in "opening" and retry via `offer` once ready;
+ * - Workbench target: present in place via the target workbench (selection store + canvas), then update the URL after paint;
+ * - Workbench not mounted yet (another computer or new core) or layout unloaded: stay in "opening" and retry via `offer` once ready;
  * - Empty workbench: navigate directly and let the router render.
- * When a remote terminal's first screen has not arrived, the workspace returns `"waiting"`: keep the previous main view and reopen when ready (the only wait in the system).
+ * When a remote terminal's first screen has not arrived, the workbench returns `"waiting"`: keep the previous main view and reopen when ready (the only wait in the system).
  */
 export class WindowSceneHandoff {
   #controller: AbortController | undefined;
@@ -223,7 +223,7 @@ export class WindowSceneHandoff {
     requestAnimationFrame(check);
   }
 
-  /** Advance once for the target: present in place, wait for workspace mount, or navigate directly. */
+  /** Advance once for the target: present in place, wait for workbench mount, or navigate directly. */
   #advance(request: WindowSceneRequest & { target: WindowSceneTarget }) {
     const { target } = request;
     if (request.intent.openInPlace?.(target)) {
@@ -233,7 +233,7 @@ export class WindowSceneHandoff {
       if (this.#state.phase !== "idle") this.#set({ phase: "idle" });
       return;
     }
-    if (target.kind !== "workspace") {
+    if (target.kind !== "workbench") {
       this.#commitAddress({ ...request, target });
       return;
     }
@@ -249,7 +249,7 @@ export class WindowSceneHandoff {
     }
     if (result === "holding") {
       // Local redraw hold (<= 150 ms): keep view, selection, URL, and entry highlights unchanged without blocking input (sidebar and main area switch in one frame);
-      // the workspace reopens itself once the redraw finishes.
+      // the workbench reopens itself once the redraw finishes.
       this.#accepted?.(false);
       this.#accepted = undefined;
       this.#set({ phase: "holding", request });
@@ -265,8 +265,8 @@ export class WindowSceneHandoff {
     this.#presented(result, request.intent);
   }
 
-  /** Workspace has already switched view and selection: clear opening state and update the URL after this frame paints. */
-  #presented(shown: WindowWorkspaceTarget, intent: WindowSceneIntent) {
+  /** Workbench has already switched view and selection: clear opening state and update the URL after this frame paints. */
+  #presented(shown: WindowWorkbenchTarget, intent: WindowSceneIntent) {
     this.#accepted?.(true);
     this.#accepted = undefined;
     this.#controller = undefined;
@@ -290,7 +290,7 @@ export class WindowSceneHandoff {
       .then(
         () => {
           if (!this.isCurrent(request)) return;
-          // URL now matches the empty workbench: yield workspace in-place selection to the URL.
+          // URL now matches the empty workbench: yield workbench in-place selection to the URL.
           this.selection.clear();
           this.#displayed = target;
           this.#accepted?.(true);
@@ -302,7 +302,7 @@ export class WindowSceneHandoff {
       );
   }
 
-  /** Called when a workspace finishes a remote first-screen wait (`waiting`) or local redraw hold (`holding`): re-present the original intent so its `navigate` / `onOpen` callbacks run. */
+  /** Called when a workbench finishes a remote first-screen wait (`waiting`) or local redraw hold (`holding`): re-present the original intent so its `navigate` / `onOpen` callbacks run. */
   resume(environmentId: string, coreId: string) {
     const { phase, request } = this.#state;
     const target = request?.target;
@@ -310,7 +310,7 @@ export class WindowSceneHandoff {
       (phase !== "opening" && phase !== "holding") ||
       !request ||
       request.signal.aborted ||
-      target?.kind !== "workspace" ||
+      target?.kind !== "workbench" ||
       target.environmentId !== environmentId ||
       target.coreId !== coreId
     )
@@ -318,7 +318,7 @@ export class WindowSceneHandoff {
     this.#revalidateAndAdvance({ ...request, target });
   }
 
-  /** Called when a workspace mounts, loads layout, or recovers: retry any open intent still waiting on this workspace. */
+  /** Called when a workbench mounts, loads layout, or recovers: retry any open intent still waiting on this workbench. */
   offer(environmentId: string, coreId: string) {
     const { phase, request } = this.#state;
     const target = request?.target;
@@ -327,7 +327,7 @@ export class WindowSceneHandoff {
       !request ||
       request.waiting ||
       request.signal.aborted ||
-      target?.kind !== "workspace" ||
+      target?.kind !== "workbench" ||
       target.environmentId !== environmentId ||
       target.coreId !== coreId
     )
@@ -447,7 +447,7 @@ export function focusScene(
 export const WindowSceneContext = createContext<WindowSceneHandoff | undefined>(undefined);
 /**
  * Role of a main-area layer in the window: `active` is currently visible; `source` is the prior view retained while
- * opening elsewhere (no input); `hidden` stays mounted in the background (another computer, another core, or the workspace under a terminal page) without displaying or taking control.
+ * opening elsewhere (no input); `hidden` stays mounted in the background (another computer, another core, or the workbench under a terminal page) without displaying or taking control.
  */
 export const WindowSceneRole = createContext<"active" | "source" | "hidden">("active");
 export function useWindowScene() {

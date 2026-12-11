@@ -103,7 +103,7 @@ describe("FilePeekOverlay fromTerminal state (FilePeek `fromTerminal`, SIGO-429)
       readFile: vi.fn(async () => ({
         meta: {
           root: "r-1",
-          path: "apps/web/src/features/workbench/workspace-layout.tsx",
+          path: "apps/web/src/features/workbench/workbench-layout.tsx",
           size: bytes.byteLength,
           kind: "text" as const,
           mime: "text/plain",
@@ -135,7 +135,7 @@ describe("FilePeekOverlay fromTerminal state (FilePeek `fromTerminal`, SIGO-429)
       rootHandle: "r-1",
       rootName: "sigo",
       rootPath: "/repo/sigo",
-      path: "apps/web/src/features/workbench/workspace-layout.tsx",
+      path: "apps/web/src/features/workbench/workbench-layout.tsx",
       revision: 1,
       isRemoteComputer: false,
       origin: "terminal",
