@@ -10,11 +10,13 @@ import {
   type DirectoryBackupPort,
   type RuntimeMeterPort,
 } from "./application/cloud-environment-controller.ts";
+import { currentDayKey, nextDayResetIso } from "./infrastructure/cloud-runtime-ledger.ts";
 
 function createTestHarness(initialLimitSeconds = 1_000, initialNow = 1_765_000_000_000) {
   let now = initialNow;
-  let usedSeconds = 0;
+  const usedByDay = new Map<string, number>();
   const settledIds = new Set<string>();
+  const getUsedForDay = (ms: number) => usedByDay.get(currentDayKey(ms)) ?? 0;
   const backups = new Map<string, Uint8Array>();
   let startCount = 0;
   let stopCount = 0;
@@ -71,26 +73,29 @@ function createTestHarness(initialLimitSeconds = 1_000, initialNow = 1_765_000_0
   };
 
   const ledger: RuntimeMeterPort = {
-    async checkQuota() {
-      const exhausted = usedSeconds >= initialLimitSeconds;
+    async checkQuota(_accountId, nowMs) {
+      const used = getUsedForDay(nowMs);
+      const exhausted = initialLimitSeconds <= 0 || used >= initialLimitSeconds;
       return {
         exhausted,
-        warning80: initialLimitSeconds > 0 && usedSeconds / initialLimitSeconds >= 0.8,
-        remainingSeconds: Math.max(0, initialLimitSeconds - usedSeconds),
+        warning80: initialLimitSeconds > 0 && used / initialLimitSeconds >= 0.8,
+        remainingSeconds: Math.max(0, initialLimitSeconds - used),
       };
     },
     async recordUsage(input) {
+      const dayKey = currentDayKey(input.nowMs);
       const applied = !settledIds.has(input.settlementId);
       if (applied) {
         settledIds.add(input.settlementId);
-        usedSeconds += input.seconds;
+        usedByDay.set(dayKey, (usedByDay.get(dayKey) ?? 0) + input.seconds);
       }
-      const exhausted = usedSeconds >= initialLimitSeconds;
+      const used = getUsedForDay(input.nowMs);
+      const exhausted = initialLimitSeconds <= 0 || used >= initialLimitSeconds;
       return {
         applied,
         exhausted,
-        warning80: initialLimitSeconds > 0 && usedSeconds / initialLimitSeconds >= 0.8,
-        remainingSeconds: Math.max(0, initialLimitSeconds - usedSeconds),
+        warning80: initialLimitSeconds > 0 && used / initialLimitSeconds >= 0.8,
+        remainingSeconds: Math.max(0, initialLimitSeconds - used),
       };
     },
   };
@@ -151,7 +156,7 @@ function createTestHarness(initialLimitSeconds = 1_000, initialNow = 1_765_000_0
         stopCount,
         restoreCount,
         backupCount,
-        usedSeconds,
+        usedSeconds: getUsedForDay(now),
         scheduledAlarmAt,
         backupsSize: backups.size,
         runningInstances: [...runningInstances],
@@ -296,6 +301,34 @@ describe("CloudEnvironmentController lifecycle", () => {
       assert.equal(blocked.ok, false);
       assert.equal(blocked.reason, "quota_exhausted");
       assert.equal(harness.getStats().startCount, 1);
+
+      // Crossing UTC midnight resets the daily bucket so the environment unlocks and wakes again.
+      const nextDayMs = Date.parse(nextDayResetIso(1_765_000_000_000)) + 1_000;
+      harness.setNow(nextDayMs);
+      const wokenNextDay = await controller.wake({ reason: "daily_reset" });
+      assert.equal(wokenNextDay.ok, true);
+      assert.equal(wokenNextDay.status.state, "running");
+      assert.equal(wokenNextDay.status.quotaExhausted, false);
+      assert.equal(harness.getStats().startCount, 2);
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test("blocks wake immediately for Free accounts (0s daily limit) and formats UTC day keys and reset boundaries", async () => {
+    assert.equal(currentDayKey(Date.UTC(2026, 11, 11, 23, 59, 59)), "2026-12-11");
+    assert.equal(nextDayResetIso(Date.UTC(2026, 11, 11, 23, 59, 59)), "2026-12-12T00:00:00.000Z");
+    assert.equal(currentDayKey(Date.UTC(2026, 11, 31, 12, 0, 0)), "2026-12-31");
+    assert.equal(nextDayResetIso(Date.UTC(2026, 11, 31, 12, 0, 0)), "2027-01-01T00:00:00.000Z");
+
+    const harness = createTestHarness(0);
+    try {
+      const controller = harness.createController();
+      const result = await controller.wake({ reason: "browser" });
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, "quota_exhausted");
+      assert.equal(result.status.quotaExhausted, true);
+      assert.equal(harness.getStats().startCount, 0);
     } finally {
       harness.dispose();
     }

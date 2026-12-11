@@ -848,6 +848,15 @@
       "title": "Desktop · Workbench · Scratch terminal",
       "expand": "fill",
       "is_interactive": true
+    },
+    "DeskTaskSearch.dc.html": {
+      "x": 30440,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Task search",
+      "expand": "fill",
+      "is_interactive": true
     }
   },
   "createdOnFiles": {
@@ -1018,6 +1027,7 @@
     "DeskTaskDetail.dc.html",
     "DeskTaskList.dc.html",
     "DeskNewTask.dc.html",
+    "DeskTaskSearch.dc.html",
     "DeskProjectList.dc.html",
     "DeskProjectDetail.dc.html",
     "DeskNewProject.dc.html",

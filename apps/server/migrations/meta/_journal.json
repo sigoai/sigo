@@ -155,6 +155,13 @@
       "when": 1796915227635,
       "tag": "0021_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1796980341121,
+      "tag": "0022_cloud_daily_quota",
+      "breakpoints": true
     }
   ]
 }

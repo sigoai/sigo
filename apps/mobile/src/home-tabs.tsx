@@ -483,15 +483,15 @@ export function HomeTabs({
         cloudUsage={accountBots.cloudUsage}
         existingCount={accountBots.entries.length}
         onClose={() => setNewBotOpen(false)}
+        onUpgrade={() => {
+          setNewBotOpen(false);
+          setSettings(true);
+        }}
         onProvisionCloud={() => accountBots.provisionCloudEnvironment()}
         onCreate={async (environmentId, request) => {
           const created = await accountBots.createBotOnEnvironment(environmentId, request);
           const computer = computers?.environments.find((item) => item.id === environmentId);
-          openBot(
-            { environmentId, botId: created.id },
-            computer?.name ?? "Cloud environment",
-            true,
-          );
+          openBot({ environmentId, botId: created.id }, computer?.name ?? "Cloud computer", true);
         }}
       />
       {inspectingCard?.pendingCard && (

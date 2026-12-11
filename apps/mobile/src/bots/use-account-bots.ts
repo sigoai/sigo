@@ -125,7 +125,7 @@ export function useAccountBots(
       (usage.isPending || (catalogs.length > 0 && catalogs.every((query) => query.isPending))),
     refresh,
     async provisionCloudEnvironment() {
-      const created = await provision.mutateAsync({});
+      const created = await provision.mutateAsync({ name: "Cloud computer" });
       return created.environmentId;
     },
     async createBotOnEnvironment(environmentId, request) {

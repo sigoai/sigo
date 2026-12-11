@@ -9,12 +9,14 @@ import type {
 import { botDetailQueryOptions, useBotConversationSubscription } from "@sigo/bots/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render as renderView, screen } from "@testing-library/react";
-import type { ReactElement } from "react";
-import { describe, expect, test, vi } from "vitest";
+import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
+import { useState, type ReactElement } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { toast, Toaster } from "../../ui/index.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
+import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotProofDiffDialog } from "./bot-proof-viewers.tsx";
 
 function render(ui: ReactElement) {
@@ -344,4 +346,220 @@ test("renders a warm conversation on its first render while both live transports
     unmount();
     queryClient.clear();
   }
+});
+
+describe("BotHomePanel Materials import (SIGO-644)", () => {
+  afterEach(() => {
+    act(() => {
+      toast.dismiss();
+    });
+  });
+
+  function createMarkdownFile(name: string, content: string): File {
+    const file = new File([content], name, { type: "text/markdown" });
+    if (typeof file.text !== "function") {
+      Object.defineProperty(file, "text", {
+        value: async () => content,
+      });
+    }
+    return file;
+  }
+
+  test("imports SOUL.md and MEMORY.md via Materials, toasts count, and immediately updates editable content", async () => {
+    const savedCalls: Array<{
+      readonly kind: "soul" | "memory";
+      readonly content: string;
+      readonly silent?: boolean | undefined;
+    }> = [];
+
+    function Harness() {
+      const [docs, setDocs] = useState<readonly BotDocument[]>(sampleDocs);
+      return (
+        <>
+          <Toaster />
+          <BotHomePanel
+            environmentId="env_test"
+            bot={sampleBot}
+            tasks={[]}
+            documents={docs}
+            savingDocument={false}
+            updatingBot={false}
+            updatingPolicy={false}
+            deletingBot={false}
+            onClose={() => undefined}
+            onSelectTask={() => undefined}
+            onSaveDocument={async (kind, content, options) => {
+              savedCalls.push({ kind, content, silent: options?.silent });
+              setDocs((prev) => [
+                ...prev.filter((doc) => doc.kind !== kind),
+                {
+                  kind,
+                  fileName: kind === "soul" ? "SOUL.md" : "MEMORY.md",
+                  content,
+                  updatedAt: 5_000,
+                  updatedBy: "user",
+                },
+              ]);
+            }}
+            onTogglePause={() => undefined}
+            onUpdateAutonomy={() => undefined}
+            onDelete={() => undefined}
+          />
+        </>
+      );
+    }
+
+    render(<Harness />);
+
+    const importButton = screen.getByRole("button", { name: /Import SOUL\.md or MEMORY\.md/i });
+    expect(importButton).toBeVisible();
+
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-slot="bot-materials-import-input"]',
+    );
+    expect(input).not.toBeNull();
+    expect(input?.multiple).toBe(true);
+
+    const soulFile = createMarkdownFile(
+      "soul.md",
+      "# Imported Soul\nAlways verify before shipping.\n",
+    );
+    const memoryFile = createMarkdownFile("MEMORY.MD", "# Imported Memory\n- Use pnpm.\n");
+
+    fireEvent.change(input!, { target: { files: [soulFile, memoryFile] } });
+
+    await waitFor(() => {
+      expect(savedCalls).toHaveLength(2);
+    });
+    expect(savedCalls).toEqual([
+      {
+        kind: "soul",
+        content: "# Imported Soul\nAlways verify before shipping.\n",
+        silent: true,
+      },
+      {
+        kind: "memory",
+        content: "# Imported Memory\n- Use pnpm.\n",
+        silent: true,
+      },
+    ]);
+    expect(await screen.findByText("Imported 2 files")).toBeVisible();
+
+    // Verify imported SOUL.md is immediately visible and editable in Materials.
+    const soulRow = document.querySelector<HTMLButtonElement>(
+      '[data-slot="bot-material-row"][data-doc-kind="soul"]',
+    );
+    expect(soulRow).not.toBeNull();
+    fireEvent.click(soulRow!);
+    expect(
+      document.querySelector<HTMLTextAreaElement>('[data-slot="bot-document-editor"]')?.value,
+    ).toBe("# Imported Soul\nAlways verify before shipping.\n");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Materials" }));
+
+    const memoryRow = document.querySelector<HTMLButtonElement>(
+      '[data-slot="bot-material-row"][data-doc-kind="memory"]',
+    );
+    expect(memoryRow).not.toBeNull();
+    fireEvent.click(memoryRow!);
+    expect(
+      document.querySelector<HTMLTextAreaElement>('[data-slot="bot-document-editor"]')?.value,
+    ).toBe("# Imported Memory\n- Use pnpm.\n");
+  });
+
+  test("rejects AGENTS.md without calling onSaveDocument and surfaces a rejection toast", async () => {
+    const onSaveDocument = vi.fn(async () => undefined);
+    render(
+      <>
+        <Toaster />
+        <BotHomePanel
+          environmentId="env_test"
+          bot={sampleBot}
+          tasks={[]}
+          documents={sampleDocs}
+          savingDocument={false}
+          updatingBot={false}
+          updatingPolicy={false}
+          deletingBot={false}
+          onClose={() => undefined}
+          onSelectTask={() => undefined}
+          onSaveDocument={onSaveDocument}
+          onTogglePause={() => undefined}
+          onUpdateAutonomy={() => undefined}
+          onDelete={() => undefined}
+        />
+      </>,
+    );
+
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-slot="bot-materials-import-input"]',
+    );
+    expect(input).not.toBeNull();
+
+    fireEvent.change(input!, {
+      target: { files: [createMarkdownFile("AGENTS.md", "# Repo instructions\n")] },
+    });
+
+    expect(
+      await screen.findByText("Rejected AGENTS.md. Only SOUL.md and MEMORY.md can be imported."),
+    ).toBeVisible();
+    expect(onSaveDocument).not.toHaveBeenCalled();
+  });
+
+  test("handles mixed valid + rejected selection and surfaces save failures cleanly", async () => {
+    const onSaveDocument = vi
+      .fn<SaveBotDocumentFn>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("offline"));
+
+    render(
+      <>
+        <Toaster />
+        <BotHomePanel
+          environmentId="env_test"
+          bot={sampleBot}
+          tasks={[]}
+          documents={sampleDocs}
+          savingDocument={false}
+          updatingBot={false}
+          updatingPolicy={false}
+          deletingBot={false}
+          onClose={() => undefined}
+          onSelectTask={() => undefined}
+          onSaveDocument={onSaveDocument}
+          onTogglePause={() => undefined}
+          onUpdateAutonomy={() => undefined}
+          onDelete={() => undefined}
+        />
+      </>,
+    );
+
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-slot="bot-materials-import-input"]',
+    );
+    expect(input).not.toBeNull();
+
+    fireEvent.change(input!, {
+      target: {
+        files: [
+          createMarkdownFile("SOUL.md", "# Updated Soul\n"),
+          createMarkdownFile("AGENTS.md", "# Disallowed\n"),
+        ],
+      },
+    });
+
+    expect(await screen.findByText("Imported 1 file")).toBeVisible();
+    expect(
+      await screen.findByText("Rejected AGENTS.md. Only SOUL.md and MEMORY.md can be imported."),
+    ).toBeVisible();
+    expect(onSaveDocument).toHaveBeenCalledTimes(1);
+
+    // Second import triggers a save rejection -> error toast, no success toast.
+    fireEvent.change(input!, {
+      target: {
+        files: [createMarkdownFile("MEMORY.md", "- Fails to save\n")],
+      },
+    });
+    expect(await screen.findByText("Could not save MEMORY.md. Please try again.")).toBeVisible();
+  });
 });

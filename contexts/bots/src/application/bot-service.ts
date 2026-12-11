@@ -22,6 +22,7 @@ import {
   buildInitialSoulMarkdown,
   buildOpeningAssistantMessage,
   countMemoryNotes,
+  formatBotCreatedNotice,
   formatWorkedDuration,
   truncatePreview,
   type ActiveBotTurn,
@@ -676,13 +677,8 @@ export function createBotService(options: BotServiceOptions): BotService {
     options.files.writeDocument(botId, "memory", memoryContent);
 
     const openingTurnId = `turn_${randomUUID().slice(0, 12)}`;
-    const runtimeLabel =
-      runtime === "cloud" ? "cloud environment" : options.environmentName || "this computer";
-    const openingText = buildOpeningAssistantMessage({
-      name: input.name,
-      preset: input.preset,
-      responsibility,
-    });
+    const createdNoticeText = formatBotCreatedNotice(runtime, options.environmentName);
+    const openingText = buildOpeningAssistantMessage(input.name);
 
     const { bot, items } = options.store.sqlite.transaction((tx) => {
       options.store.insertBot(
@@ -708,7 +704,7 @@ export function createBotService(options: BotServiceOptions): BotService {
           kind: "system_notice",
           id: `item_${randomUUID().slice(0, 12)}`,
           code: "created",
-          text: `Just created · running on ${runtimeLabel}`,
+          text: createdNoticeText,
           createdAt: timestamp,
         },
         { markRead: true, activityAt: timestamp },

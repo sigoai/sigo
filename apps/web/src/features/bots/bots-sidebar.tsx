@@ -39,7 +39,7 @@ function BotRow({
   const computerName = presence?.computerName || "Computer";
   const queuedCount = presence?.queuedCount ?? 0;
   const tooltip = isQuotaExhausted
-    ? "Paused · cloud time used up"
+    ? "Paused · cloud time used up today"
     : isLocalOffline
       ? queuedCount > 0
         ? `${computerName} offline · ${queuedCount} queued`
@@ -55,7 +55,7 @@ function BotRow({
       data-status={isQuotaExhausted ? "quota_exhausted" : isLocalOffline ? "offline" : bot.status}
       data-unread={unread ? "true" : "false"}
       aria-current={selected ? "page" : undefined}
-      aria-label={`${bot.name}${isQuotaExhausted ? ", paused, cloud time used up" : isLocalOffline ? `, ${computerName} offline` : isPaused ? ", paused" : ""}${unread ? ", unread" : ""}`}
+      aria-label={`${bot.name}${isQuotaExhausted ? ", paused, cloud time used up today" : isLocalOffline ? `, ${computerName} offline` : isPaused ? ", paused" : ""}${unread ? ", unread" : ""}`}
       aria-description={tooltip}
       title={tooltip}
       className={cn(

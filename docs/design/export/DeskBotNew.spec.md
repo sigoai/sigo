@@ -25,9 +25,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | partial | 0 |
-| platform=desktop, step=firstMessage, env=local / cloudTrial | desktop | partial | 0 |
-| platform=web, step=dialog, env=local | web | partial | 0 |
+| platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | implemented | 0 |
+| platform=desktop, step=firstMessage, env=local / cloudTrial | desktop | implemented | 0 |
+| platform=web, step=dialog, env=local | web | implemented | 0 |
 | platform=desktop, step=dialog, env=local, model=autoPicked / noModel | desktop | implemented | 1 |
 | platform=desktop, step=firstMessage, env=local, model=noModel | desktop | implemented | 0 |
 

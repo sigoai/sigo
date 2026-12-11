@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:cf756176e85082b1`
+- Source hash: `sha256:6823ad4e4f65f7c9`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu / deleted / co-editing / owner-cleared / guest | "reviewer" |
+| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu / deleted / co-editing / owner-cleared / guest / history / slash / uploading | "reviewer" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | not-started | 0 |
-| state=deleted / co-editing / owner-cleared / guest, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=deleted / co-editing / owner-cleared / guest, platform=web, width=wide | web | not-started | 0 |
+| state=deleted / co-editing / owner-cleared / guest / history / slash / uploading, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=deleted / co-editing / owner-cleared / guest / history / slash / uploading, platform=web, width=wide | web | not-started | 0 |
 | state=reviewer / running / planned, platform=desktop, width=narrow | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
@@ -86,6 +86,12 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=owner-cleared, width=wide | light | `DeskTaskDetail/platform-desktop__state-owner-cleared__width-wide.light.png` |
 | platform=desktop, state=guest, width=wide | dark | `DeskTaskDetail/platform-desktop__state-guest__width-wide.dark.png` |
 | platform=desktop, state=guest, width=wide | light | `DeskTaskDetail/platform-desktop__state-guest__width-wide.light.png` |
+| platform=desktop, state=history, width=wide | dark | `DeskTaskDetail/platform-desktop__state-history__width-wide.dark.png` |
+| platform=desktop, state=history, width=wide | light | `DeskTaskDetail/platform-desktop__state-history__width-wide.light.png` |
+| platform=desktop, state=slash, width=wide | dark | `DeskTaskDetail/platform-desktop__state-slash__width-wide.dark.png` |
+| platform=desktop, state=slash, width=wide | light | `DeskTaskDetail/platform-desktop__state-slash__width-wide.light.png` |
+| platform=desktop, state=uploading, width=wide | dark | `DeskTaskDetail/platform-desktop__state-uploading__width-wide.dark.png` |
+| platform=desktop, state=uploading, width=wide | light | `DeskTaskDetail/platform-desktop__state-uploading__width-wide.light.png` |
 | platform=web, state=deleted, width=wide | dark | `DeskTaskDetail/platform-web__state-deleted__width-wide.dark.png` |
 | platform=web, state=deleted, width=wide | light | `DeskTaskDetail/platform-web__state-deleted__width-wide.light.png` |
 | platform=web, state=co-editing, width=wide | dark | `DeskTaskDetail/platform-web__state-co-editing__width-wide.dark.png` |
@@ -94,6 +100,12 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=owner-cleared, width=wide | light | `DeskTaskDetail/platform-web__state-owner-cleared__width-wide.light.png` |
 | platform=web, state=guest, width=wide | dark | `DeskTaskDetail/platform-web__state-guest__width-wide.dark.png` |
 | platform=web, state=guest, width=wide | light | `DeskTaskDetail/platform-web__state-guest__width-wide.light.png` |
+| platform=web, state=history, width=wide | dark | `DeskTaskDetail/platform-web__state-history__width-wide.dark.png` |
+| platform=web, state=history, width=wide | light | `DeskTaskDetail/platform-web__state-history__width-wide.light.png` |
+| platform=web, state=slash, width=wide | dark | `DeskTaskDetail/platform-web__state-slash__width-wide.dark.png` |
+| platform=web, state=slash, width=wide | light | `DeskTaskDetail/platform-web__state-slash__width-wide.light.png` |
+| platform=web, state=uploading, width=wide | dark | `DeskTaskDetail/platform-web__state-uploading__width-wide.dark.png` |
+| platform=web, state=uploading, width=wide | light | `DeskTaskDetail/platform-web__state-uploading__width-wide.light.png` |
 | platform=desktop, state=reviewer, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-reviewer__width-narrow.dark.png` |
 | platform=desktop, state=reviewer, width=narrow | light | `DeskTaskDetail/platform-desktop__state-reviewer__width-narrow.light.png` |
 | platform=desktop, state=running, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-running__width-narrow.dark.png` |
@@ -109,7 +121,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -166,12 +178,18 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - if `{{p.hasChipNote}}` “{{p.chipNote}}”
               - if `{{readOnly}}` “{{p.aria}}”
       - section aria-label=“Description”
-        - p
-          - “The pay button on the checkout page does not respond to clicks in”
-          - “Safari 17”
-          - if `{{coEditing}}`
-            - span role=“img” aria-label=“Mei is editing here” “Mei”
-          - “. Customers on Safari cannot complete payment.”
+        - if `{{history}}`
+          - div role=“status”
+            - “Viewing revision 3 by Leen, Dec 9”
+            - button type=“button” “Restore this version”
+          - p “The pay button does not respond to clicks in Safari. Customers on Safari cannot pay.”
+        - if `{{currentText}}`
+          - p
+            - “The pay button on the checkout page does not respond to clicks in”
+            - “Safari 17”
+            - if `{{coEditing}}`
+              - span role=“img” aria-label=“Mei is editing here” “Mei”
+            - “. Customers on Safari cannot complete payment.”
         - ul
           - each `{{criteria}}` as `c`
             - li
@@ -179,6 +197,20 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{c.done}}`
                   - svg
               - “{{c.text}}”
+        - if `{{uploading}}`
+          - figure aria-label=“safari-17-trace.png, uploading, 64 percent”
+            - “safari-17-trace.png”
+            - “Uploading 64%”
+        - if `{{slashOpen}}`
+          - “/”
+          - “Type to filter blocks”
+          - div role=“menu” aria-label=“Insert block”
+            - “Blocks”
+            - each `{{slashItems}}` as `i`
+              - div role=“menuitem”
+                - svg
+                - “{{i.name}}”
+                - “{{i.hint}}”
       - if `{{hasSubtasks}}`
         - section aria-label=“Sub-tasks”
           - h2 “Sub-tasks”
@@ -257,7 +289,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
         - button aria-label=“Comment” type=“button”
           - svg
-    - if `{{wide}}`
+    - if `{{showProps}}`
       - aside aria-label=“Properties”
         - each `{{props}}` as `p`
           - “{{p.label}}”
@@ -289,6 +321,19 @@ Only semantic elements, control flow (if / each) and component references are ke
               - svg
             - “{{u.text}}”
             - if `{{u.hasNote}}` “{{u.note}}”
+    - if `{{historyPanel}}`
+      - aside aria-label=“Description history”
+        - h2 “Description history”
+        - button aria-label=“Close description history” type=“button”
+          - svg
+        - div role=“listbox” aria-label=“Description revisions”
+          - each `{{revisions}}` as `v`
+            - div role=“option” aria-selected=“{{v.selected}}”
+              - “{{v.letter}}”
+              - “{{v.summary}}”
+              - “{{v.meta}}”
+              - if `{{v.current}}` “Current”
+        - “Restoring creates a new revision. History is never rewritten.”
 - if `{{menuOpen}}`
   - div role=“menu” aria-label=“More actions”
     - each `{{menu}}` as `m`
@@ -330,11 +375,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “2/4”
 - “Properties”
 - “Description”
+- “Viewing revision 3 by Leen, Dec 9”
+- “Restore this version”
+- “The pay button does not respond to clicks in Safari. Customers on Safari cannot pay.”
 - “The pay button on the checkout page does not respond to clicks in”
 - “Safari 17”
 - “Mei is editing here”
 - “Mei”
 - “. Customers on Safari cannot complete payment.”
+- “safari-17-trace.png, uploading, 64 percent”
+- “safari-17-trace.png”
+- “Uploading 64%”
+- “Type to filter blocks”
+- “Insert block”
+- “Blocks”
 - “Sub-tasks”
 - “1/3”
 - “Add sub-task”
@@ -355,6 +409,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Attach files”
 - “Comment”
 - “Add label”
+- “Description history”
+- “Close description history”
+- “Description revisions”
+- “Current”
+- “Restoring creates a new revision. History is never rewritten.”
 - “Mark as”
 
 ### Script (default data and state-switched copy)
@@ -477,3 +536,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Duplicate of…”
 - “M M”
 - “L”
+- “Edited the checklist”
+- “Today, 10:42”
+- “Added a checklist item”
+- “Yesterday”
+- “Edited the first paragraph”
+- “Dec 9”
+- “Imported from GitHub Issue #88”
+- “Dec 4”
+- “Heading”
+- “A section title”
+- “M3 3v10M13 3v10M3 8h10”
+- “To-do”
+- “Track a checklist”
+- “M2.5 2.5h11v11h-11zM5.5 8.2l1.8 1.8 3.2-3.8”
+- “List”
+- “Bulleted or numbered”
+- “M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01”
+- “Code”
+- “Monospaced snippet”
+- “M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5”
+- “Quote”
+- “Call out a line”
+- “M3 3v10M6.5 5h6.5M6.5 8h6.5M6.5 11h4”
+- “Image”
+- “Upload or paste”
+- “M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 3M10 6.25h.01”

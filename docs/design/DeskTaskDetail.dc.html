@@ -131,9 +131,19 @@ body{margin:0}
           </sc-if>
 
           <!-- Description (decision 0075): markdown body, no heading. A `- [ ]` list is the acceptance checklist; the Bot ticks an item when it verifies it, and the delivery card shows the evidence -->
-          <section aria-label="Description" style="display: flex; flex-direction: column; gap: 10px">
+          <section aria-label="Description" style="position: relative; display: flex; flex-direction: column; gap: 10px">
+            <!-- Description history (decision 0124): the selected revision previews in place of the description; restoring makes a new revision -->
+            <sc-if value="{{history}}" hint-placeholder-val="{{ false }}">
+              <div role="status" style="display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: var(--radius-inner); background: var(--fill-regular); font-size: 13px; line-height: 20px">
+                <span style="flex: 1; min-width: 0; color: var(--fg-muted)">Viewing revision 3 by Leen, Dec 9</span>
+                <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 12px; font-weight: 600">Restore this version</button>
+              </div>
+              <p style="margin: 0; font-size: 14px; line-height: 22px; color: var(--fg)">The pay button does not respond to clicks in Safari. Customers on Safari cannot pay.</p>
+            </sc-if>
             <!-- Edited live together (decision 0124, ADR-0060): other people's carets and selections show with their names; there are no save or conflict states -->
+            <sc-if value="{{currentText}}" hint-placeholder-val="{{ true }}">
             <p style="margin: 0; font-size: 14px; line-height: 22px; color: var(--fg)">The pay button on the checkout page does not respond to clicks in <span style="{{selectionStyle}}">Safari 17</span><sc-if value="{{coEditing}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Mei is editing here" style="position: relative; display: inline-block; width: 2px; height: 18px; margin: 0 -1px; vertical-align: -3px; background: var(--label-violet)"><span aria-hidden="true" style="position: absolute; bottom: 100%; left: 0; padding: 0 5px; border-radius: var(--radius-inner); background: var(--label-violet); color: var(--fg-on-accent); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap">Mei</span></span></sc-if>. Customers on Safari cannot complete payment.</p>
+            </sc-if>
             <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px">
               <sc-for list="{{criteria}}" as="c" hint-placeholder-count="3">
                 <li style="display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 22px">
@@ -146,6 +156,43 @@ body{margin:0}
                 </li>
               </sc-for>
             </ul>
+
+            <!-- Pasted image (decision 0124): uploads as Workspace data in place; the text around it stays editable and the block never blocks typing -->
+            <sc-if value="{{uploading}}" hint-placeholder-val="{{ false }}">
+              <figure aria-label="safari-17-trace.png, uploading, 64 percent" aria-busy="true" style="margin: 4px 0 0; width: 360px; max-width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair)">
+                <span aria-hidden="true" style="display: block; height: 150px; border-radius: var(--radius-inner); background: var(--fill-regular); opacity: .7"></span>
+                <figcaption style="display: flex; flex-direction: column; gap: 6px">
+                  <span style="display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px">
+                    <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg)">safari-17-trace.png</span>
+                    <span style="flex: none; color: var(--fg-subtle); font-variant-numeric: tabular-nums">Uploading 64%</span>
+                  </span>
+                  <span aria-hidden="true" style="display: block; height: 3px; border-radius: var(--radius-capsule); background: var(--fill-regular); overflow: hidden"><span style="display: block; width: 64%; height: 100%; border-radius: var(--radius-capsule); background: var(--accent)"></span></span>
+                </figcaption>
+              </figure>
+            </sc-if>
+
+            <!-- Slash menu (decision 0124): `/` on an empty line inserts a block; filters as you type. Same menu as Documents (decision 0077), plus Image -->
+            <sc-if value="{{slashOpen}}" hint-placeholder-val="{{ false }}">
+              <div style="position: relative; display: flex; align-items: center; font-size: 14px; line-height: 22px">
+                <span style="color: var(--fg)">/</span>
+                <span aria-hidden="true" style="width: 1.5px; height: 20px; margin-left: 1px; background: var(--accent)"></span>
+                <span style="margin-left: 6px; color: var(--fg-subtle)">Type to filter blocks</span>
+                <div role="menu" aria-label="Insert block" style="position: absolute; z-index: 6; top: 28px; left: 0; width: 300px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 20px">
+                  <div style="padding: 4px 8px 6px; font-size: 11px; font-weight: 600; color: var(--fg-subtle)">Blocks</div>
+                  <sc-for list="{{slashItems}}" as="i" hint-placeholder-count="6">
+                    <div role="menuitem" style="{{i.style}}">
+                      <span aria-hidden="true" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--fg-muted)">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="{{i.d}}"></path></svg>
+                      </span>
+                      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                        <span style="font-weight: 500">{{i.name}}</span>
+                        <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{i.hint}}</span>
+                      </span>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-if>
           </section>
 
           <!-- Sub-tasks (decision 0072): progress counts Completed sub-tasks; the parent's status never rolls up. Without sub-tasks only the add button shows -->
@@ -295,7 +342,7 @@ body{margin:0}
       </section>
 
       <!-- Right column: properties, editable inline when the role allows it (decisions 0066 / 0072); folded into the chip row when narrow -->
-      <sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+      <sc-if value="{{showProps}}" hint-placeholder-val="{{ true }}">
       <aside aria-label="Properties" style="width: 296px; flex: none; box-sizing: border-box; padding: 12px 24px 0 8px; display: flex; flex-direction: column">
         <sc-for list="{{props}}" as="p" hint-placeholder-count="12">
           <div style="{{p.rowStyle}}">
@@ -364,6 +411,33 @@ body{margin:0}
         </sc-for>
       </aside>
       </sc-if>
+
+      <!-- Description history (decision 0124): consecutive edits by one person within five minutes form one revision; replaces the property column while open, like Document History (decision 0077) -->
+      <sc-if value="{{historyPanel}}" hint-placeholder-val="{{ false }}">
+      <aside aria-label="Description history" style="width: 296px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; border-left: .5px solid var(--line-hair)">
+        <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px">
+          <h2 style="margin: 0; flex: 1; font-size: 14px; line-height: 20px; font-weight: 600">Description history</h2>
+          <button type="button" aria-label="Close description history" style="width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg>
+          </button>
+        </div>
+        <div role="listbox" aria-label="Description revisions" style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 0 8px">
+          <sc-for list="{{revisions}}" as="v" hint-placeholder-count="5">
+            <div role="option" aria-selected="{{v.selected}}" style="{{v.style}}">
+              <span aria-hidden="true" style="{{avatar}}">{{v.letter}}</span>
+              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{v.summary}}</span>
+                <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{v.meta}}</span>
+              </span>
+              <sc-if value="{{v.current}}" hint-placeholder-val="{{ false }}">
+                <span style="flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-size: 11px; font-weight: 600">Current</span>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+        <div style="flex: none; padding: 10px 16px 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Restoring creates a new revision. History is never rewritten.</div>
+      </aside>
+      </sc-if>
     </div>
     </sc-if>
   </main>
@@ -402,17 +476,21 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["planned","blocked","running","parent","failed","reviewer","teammate","changes","accepted","offline","menu","deleted","co-editing","owner-cleared","guest"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["planned","blocked","running","parent","failed","reviewer","teammate","changes","accepted","offline","menu","deleted","co-editing","owner-cleared","guest","history","slash","uploading"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const state = this.props.state ?? 'reviewer';
     const narrow = (this.props.width ?? 'wide') === 'narrow';
+    // Description editor states (decision 0124): the history panel with a revision previewed, the `/` block menu, and a pasted image uploading
+    const history = state === 'history';
+    const slashOpen = state === 'slash';
+    const uploading = state === 'uploading';
     const menuOpen = state === 'menu';
     const running = state === 'running' || state === 'parent' || menuOpen;
     const blocked = state === 'blocked';
     const delegated = state !== 'planned';
-    const inReview = state === 'reviewer' || state === 'teammate' || state === 'offline' || state === 'deleted' || state === 'co-editing' || state === 'owner-cleared' || state === 'guest';
+    const inReview = state === 'reviewer' || state === 'teammate' || state === 'offline' || state === 'deleted' || state === 'co-editing' || state === 'owner-cleared' || state === 'guest' || history || slashOpen || uploading;
     const delivered = inReview || state === 'changes' || state === 'accepted';
     const reviewLike = delivered;
     const scrolledToCard = state === 'reviewer' || state === 'teammate' || state === 'offline';
@@ -468,7 +546,7 @@ class Component extends DCLogic {
       crit('Safari 17: the pay window opens within 300 ms of a click', delivered),
       crit('Chrome and Firefox behavior unchanged', delivered),
       crit('VoiceOver reads the button label and price', state === 'accepted')
-    ];
+    ].slice(0, history ? 2 : 3);
 
     // Sub-tasks the Bot created while splitting the work (decision 0072)
     const task = (num, title, status, o) => ({ num, title, g: glyphOf(status), isBot: !!o.bot, isPerson: !o.bot, owner: o.owner || '', letter: (o.owner || '').charAt(0),
@@ -603,6 +681,18 @@ class Component extends DCLogic {
       criteria, before, botDots, props, chips, narrow, wide: !narrow, subtasks, subscribers,
       hasSubtasks: state === 'parent', noSubtasks: state !== 'parent' && !guest, guest,
       menuOpen, menu, markAs,
+      history, currentText: !history, slashOpen, uploading, showProps: !narrow && !history, historyPanel: history && !narrow,
+      revisions: [['Mei', 'Edited the checklist', 'Today, 10:42', true], ['You', 'Added a checklist item', 'Yesterday'], ['Leen', 'Edited the first paragraph', 'Dec 9'], ['Mei', 'Imported from GitHub Issue #88', 'Dec 4']]
+        .map(([who, summary, when, cur], i) => ({ letter: who === 'You' ? 'Z' : who.charAt(0), summary, meta: who + ' · ' + when, current: !!cur, selected: String(i === 2),
+          style: 'min-height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-inner); font-size: 13px; ' + (i === 2 ? 'background: var(--fill-selected);' : '') })),
+      slashItems: [
+        ['Heading', 'A section title', 'M3 3v10M13 3v10M3 8h10'],
+        ['To-do', 'Track a checklist', 'M2.5 2.5h11v11h-11zM5.5 8.2l1.8 1.8 3.2-3.8'],
+        ['List', 'Bulleted or numbered', 'M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01'],
+        ['Code', 'Monospaced snippet', 'M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5'],
+        ['Quote', 'Call out a line', 'M3 3v10M6.5 5h6.5M6.5 8h6.5M6.5 11h4'],
+        ['Image', 'Upload or paste', 'M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 3M10 6.25h.01']
+      ].map(([name, hint, d], i) => ({ name, hint, d, style: 'height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-inner); ' + (i === 0 ? 'background: var(--fill-selected);' : '') })),
       isDeleted, showTask: !isDeleted, coEditing, editable: !guest, readOnly: guest,
       // Mei's selection uses her caret color; there is no presence token yet, so co-editing borrows the label palette
       selectionStyle: coEditing ? 'border-radius: var(--radius-inner); background: color-mix(in srgb, var(--label-violet) 24%, transparent);' : '',

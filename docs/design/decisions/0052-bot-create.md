@@ -13,24 +13,28 @@ The PRD's original plan made Bot creation one large form that set up identity, r
 
 ## Decision
 
-- **Entry points**: the `+` in the Bots section header, `⌘K` "New Bot", and the `+` in the top-right of the phone's Bots page.
-- **A single-screen dialog with no steps**, containing:
-  - Template buttons: Issue → PR, Sentry hotfix, PR acceptance, blank. One tap auto-fills the name and responsibilities. No separate template library.
-  - Name and avatar: the avatar is generated automatically and can be swapped with ↻.
-  - "What it is responsible for": optional.
-  - Runs on: local machine / cloud environment (details in [0054](./0054-cloud-environment-quota.md)).
-  - Agent: defaults to the agent detected on the local machine, collapsed into one line, and expands only when "Change" is clicked.
-  - A "Import from file" link in the corner, which can import `SOUL.md`, `MEMORY.md`, and `AGENTS.md`.
-- **The dialog does not include** repositories, triggers, guardrails, or the delegated-answer level.
-- **After creation, the user enters the session.** The Bot's first message guides configuration:
-  - Items are configured one by one through settings cards. The repository defaults to the repo where the current Space lives; the template decides which connected services to ask about first.
-  - One line of text states "3 guardrails enabled by default · View". These 3 are: forbidding merges to the main branch without human approval, pausing when login or 2FA is required, and a maximum duration for a single run.
-  - Once configuration is complete, the conversation asks whether the user wants to do a trial run first.
+- **Entry points**: the `+` in the Bots section header, `Cmd+K` "New Bot", and the `+` in the top-right of the phone's Bots page.
+- **A single-screen dialog with no steps**, containing only:
+  - **Name and avatar**: the halftone avatar is generated automatically and can be swapped with the `"Change avatar"` (`↻`) button; the `Name` field starts pre-filled with a default name (e.g. `Nova`) and auto-focused.
+  - **Runs on**: a two-card radiogroup choosing between `Local` and `Cloud computer` (daily quota and default rules in [0054](./0054-cloud-environment-quota.md)):
+    - `Local` shows the computer name, online/offline status, and the recommended local coding agent in its note (for example, `"MacBook Pro online · Claude Code"`, or `"<agent> not installed"` when no local CLI is detected). Creating a local Bot remains allowed even when no agent CLI is installed yet.
+    - `Cloud computer` shows the plan's daily allowance and remaining time on Pro/Max (`"Pro · 48 min left today"`), or `"Not on Free"` with an inline `"Upgrade to Pro"` link on Free, or locks with an upgrade link when today's quota is used up.
+  - **Footer and dismissal**: the footer holds only the primary `Create` button (`Cmd+Enter` on Apple, `Ctrl+Enter` elsewhere; ignored during IME composition). There is no `Cancel` button; the header `×` button and `Esc` close the dialog.
+- **What is kept out of the dialog**:
+  - **Templates and responsibilities**: removed from the dialog; replaced by first-message starter prompts inside the new Bot conversation.
+  - **Agent selector row**: removed from the dialog; the coding agent is shown only in the `Local` card note, using the recommended locally detected agent (falling back to `claude-code`).
+  - **File imports**: removed from the dialog; importing `SOUL.md` and `MEMORY.md` lives in the Bot's `Materials` tab (rejecting `AGENTS.md` and other filenames).
+  - **Repositories, triggers, guardrails, and delegated-answer level**: configured in conversation or Bot settings.
+- **After creation, the user enters the session.** The Bot's first message guides what to take on:
+  - A `"New"` separator (`"Just created · running on <computer>"` or `"Just created · running on the cloud computer"`) introduces the opening greeting: `"I am <name>. What should I take on? Pick a starter, or just tell me in your own words."`
+  - Three fixed starter buttons (`role="group"`, `aria-label="Starters"`) replace the old template chips: clicking a starter sends it as the first user message and permanently hides the starters; users can also ignore starters and describe the job in their own words.
+  - One guardrails summary line states: `"Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours."` with a `"View"` action that opens Bot settings to Guardrails.
 - **Avatar**: borrows the halftone language of the brand mark. Each Bot gets a unique halftone circle with one accent color. This applies only to Bot avatars; the brand mark ([0042](./0042-brand-mark-halftone-s.md)) itself is unchanged. No cartoon characters ([0019](./0019-icons-inline-svg-no-emoji.md)).
 
 ## Rationale
 
-- The creation barrier is low, and the configuration itself has context: the Bot knows its own responsibilities and asks for what is missing. This is easier than users guessing what to fill in on a form.
+- The creation barrier is low, and the configuration itself has context: the Bot starts immediately with a name and runtime location, then lets the user pick a starter or state responsibilities in conversation.
+- Moving `SOUL.md` / `MEMORY.md` import to Bot `Materials` and folding the detected agent into the `Local` card note keeps the creation dialog focused and uncluttered.
 - Halftone avatars share lineage with the brand, while still distinguishing different Bots, and avoid drifting into a flashy AI aesthetic.
 
 ## Superseded old decisions
@@ -40,3 +44,7 @@ None. The single-screen large form `DeskBotEditor` and the "list of 24 templates
 ## Corresponding check rules
 
 Pending check: none yet; relies on design review. Board: [`DeskBotNew`](../DeskBotNew.dc.html).
+
+## Revision
+
+- 2026-12-11 (SIGO-641 / SIGO-645): Aligned with the current [`DeskBotNew`](../DeskBotNew.dc.html) board — removed template chips, `"What it is responsible for"`, the standalone Agent row, the dialog file-import link, and the `Cancel` button from the creation dialog. First-message starter prompts replace templates, `SOUL.md` / `MEMORY.md` import moved to Bot `Materials`, and the detected coding agent is displayed only in the `Local` card note.

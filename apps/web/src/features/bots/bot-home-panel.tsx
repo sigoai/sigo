@@ -22,7 +22,6 @@ import {
   ChevronRight,
   Circle,
   Cloud,
-  FileText,
   GitPullRequest,
   Image,
   Laptop,
@@ -52,6 +51,7 @@ import {
 } from "../../ui/index.ts";
 import { BotSkillsSection } from "../skills/bot-skills-section.tsx";
 import { useNow } from "../workbench/use-now.ts";
+import { BotMaterialsSection, type SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotModelSettingsSection } from "./bot-model-settings.tsx";
 
 type HomeTab = "tasks" | "materials";
@@ -166,6 +166,8 @@ export function BotHomePanel({
   onOpenMigration,
   cloudUsage,
   offlineInfo,
+  settingsOpen: settingsOpenProp,
+  onSettingsOpenChange,
   triggersAndAutomationsSlot,
   connectedServicesSlot,
   initialSettingsOpen = false,
@@ -188,13 +190,15 @@ export function BotHomePanel({
   onOpenProofDiff?: (proof: BotDeliveryProof) => void;
   onOpenProofMedia?: (proof: BotDeliveryProof) => void;
   onOpenProofPreview?: (proof: BotDeliveryProof) => void;
-  onSaveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
+  onSaveDocument: SaveBotDocumentFn;
   onTogglePause: () => void;
   onUpdateAutonomy: (level: BotAutonomyLevel) => void;
   onDelete: () => void;
   onOpenMigration?: ((direction: "to_cloud" | "to_local") => void) | undefined;
   cloudUsage?: CloudUsageSummary | undefined;
   offlineInfo?: { readonly computerName: string; readonly queuedCount: number } | undefined;
+  settingsOpen?: boolean | undefined;
+  onSettingsOpenChange?: ((open: boolean) => void) | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;
   /** Open straight into Bot settings (for example from `Open model settings` on an `Error` card). */
@@ -202,7 +206,16 @@ export function BotHomePanel({
 }) {
   const [tab, setTab] = useState<HomeTab>(() => (tasks.length > 0 ? "tasks" : "materials"));
   const [doneExpanded, setDoneExpanded] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
+  const [internalSettingsOpen, setInternalSettingsOpen] = useState(initialSettingsOpen);
+  const settingsOpen = settingsOpenProp ?? internalSettingsOpen;
+  function setSettingsOpen(next: boolean | ((open: boolean) => boolean)) {
+    const resolved = typeof next === "function" ? next(settingsOpen) : next;
+    if (onSettingsOpenChange) {
+      onSettingsOpenChange(resolved);
+    } else {
+      setInternalSettingsOpen(resolved);
+    }
+  }
   const [editingKind, setEditingKind] = useState<BotDocumentKind | null>(null);
   const [draft, setDraft] = useState("");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -213,7 +226,7 @@ export function BotHomePanel({
   const isPaused = bot.status === "paused" || isQuotaExhausted;
   const envLabel = bot.runtime === "cloud" ? "cloud environment" : "this computer";
   const statusLine = isQuotaExhausted
-    ? "Paused · cloud time used up"
+    ? "Paused · cloud time used up today"
     : offlineInfo
       ? offlineInfo.queuedCount > 0
         ? `${offlineInfo.computerName} offline · ${offlineInfo.queuedCount} ${offlineInfo.queuedCount === 1 ? "event" : "events"} queued`
@@ -297,16 +310,6 @@ export function BotHomePanel({
     setEditingKind(null);
   }
 
-  function docMeta(doc: BotDocument): string {
-    const ago = formatBotRelativeTime(doc.updatedAt, now);
-    if (doc.kind === "soul") {
-      return `Role and rules · ${doc.updatedBy === "user" ? "you edited" : `${bot.name} updated`} ${ago}`;
-    }
-    const notesLabel =
-      bot.memoryNoteCount === 1 ? "1 note saved" : `${bot.memoryNoteCount} notes saved`;
-    return `Memory · ${notesLabel} · ${ago}`;
-  }
-
   return (
     <aside
       id="bot-home"
@@ -356,7 +359,7 @@ export function BotHomePanel({
         </span>
         {showWarning80 && (
           <span data-slot="bot-home-quota-notice" className="text-label text-fg-subtle">
-            {remainingPct}% cloud time left this month
+            {remainingPct}% cloud time left today
           </span>
         )}
 
@@ -681,34 +684,15 @@ export function BotHomePanel({
               </section>
             )}
 
-            <section aria-label="Rules and memory" className="flex flex-col gap-1.5">
-              <h3 className="m-0 px-1 text-body font-bold text-fg">Rules and memory</h3>
-              <div className="overflow-hidden rounded-card bg-fill-regular">
-                {documents.map((doc, index) => (
-                  <button
-                    key={doc.kind}
-                    type="button"
-                    data-slot="bot-material-row"
-                    data-doc-kind={doc.kind}
-                    onClick={() => openEditor(doc)}
-                    className={cn(
-                      "flex h-12 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 text-left text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
-                      index > 0 && "border-t border-line-hair",
-                    )}
-                  >
-                    <span className="grid size-7 flex-none place-items-center rounded-tile bg-surface-card text-fg-muted">
-                      <FileText aria-hidden="true" className="size-3.5" />
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-mono text-label font-medium text-fg">
-                        {doc.fileName}
-                      </span>
-                      <span className="truncate text-caption text-fg-subtle">{docMeta(doc)}</span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
+            <BotMaterialsSection
+              botName={bot.name}
+              memoryNoteCount={bot.memoryNoteCount}
+              documents={documents}
+              now={now}
+              savingDocument={savingDocument}
+              onOpenDocument={openEditor}
+              onSaveDocument={onSaveDocument}
+            />
             <BotSkillsSection environmentId={bot.environmentId} botId={bot.id} />
           </div>
         )}
