@@ -108,7 +108,7 @@ export function useBotConversationSubscription(
           queryClient.removeQueries({
             queryKey: botQueryKeys.detail(client.environmentKey, botId),
           });
-        } else if (event.kind !== "turn_delta" && after.online && after.live !== before.live) {
+        } else if (!event.kind.startsWith("part_") && after.online && after.live !== before.live) {
           const response = asBotResponse(after.live);
           if (response) {
             queryClient.setQueryData<BotConversationRead>(detailKey, {

@@ -325,7 +325,11 @@ describe("BotChatScreen (IOSBotChat)", () => {
         decisionCards: [],
         delegatedAnswers: [],
         proofs: [],
-        activeTurn: { turnId: "t1", startedAt: 2000, partialText: "Streaming reply…" },
+        activeTurn: {
+          turnId: "t1",
+          startedAt: 2000,
+          parts: [{ id: "reply", kind: "text", text: "Streaming reply…" }],
+        },
         deleted: false,
       },
       loading: false,
@@ -453,7 +457,13 @@ describe("BotChatScreen (IOSBotChat)", () => {
             turnId: "turn-1",
             seq: 1,
             kind: "assistant_message",
-            text: "Historical reply remains viewable while quota-locked.",
+            parts: [
+              {
+                id: "reply",
+                kind: "text",
+                text: "Historical reply remains viewable while quota-locked.",
+              },
+            ],
             createdAt: 1_000,
           },
         ],
@@ -702,7 +712,13 @@ describe("BotChatScreen (IOSBotChat)", () => {
             botId: "nova-cloud",
             turnId: "t-open",
             seq: 2,
-            text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+            parts: [
+              {
+                id: "reply",
+                kind: "text",
+                text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+              },
+            ],
             createdAt: 1000,
           },
         ],
@@ -1027,7 +1043,13 @@ describe("BotChatScreen (IOSBotChat)", () => {
         botId: "nova",
         turnId: "t-open",
         seq: 2,
-        text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+        parts: [
+          {
+            id: "reply",
+            kind: "text",
+            text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+          },
+        ],
         createdAt: 1000,
       },
     ];

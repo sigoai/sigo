@@ -8,6 +8,7 @@ import {
   type BotDocumentKind,
   type BotProofMedia,
   type BotTerminalRef,
+  botReplyText,
 } from "@sigo/bots/contract";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import {
@@ -490,7 +491,8 @@ export function BotChatView({
   }, [bot?.id, botUnread, latestSeq, readOnlySource, avoidWake]);
 
   // Keep latest message / streaming reply in view.
-  const scrollSignal = `${items.at(-1)?.seq ?? 0}:${activeTurn?.partialText.length ?? 0}`;
+  const liveText = activeTurn ? botReplyText(activeTurn.parts) : "";
+  const scrollSignal = `${items.at(-1)?.seq ?? 0}:${liveText.length}`;
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -989,7 +991,7 @@ export function BotChatView({
                   data-slot="bot-assistant-message"
                   className="m-0 text-body-lg whitespace-pre-wrap text-fg"
                 >
-                  {item.text}
+                  {botReplyText(item.parts)}
                 </p>
               );
             })}
@@ -1015,10 +1017,8 @@ export function BotChatView({
                 aria-live="polite"
                 className="flex flex-col gap-1 text-body-lg whitespace-pre-wrap text-fg"
               >
-                {activeTurn.partialText ? (
-                  <p className="m-0 text-body-lg whitespace-pre-wrap text-fg">
-                    {activeTurn.partialText}
-                  </p>
+                {liveText ? (
+                  <p className="m-0 text-body-lg whitespace-pre-wrap text-fg">{liveText}</p>
                 ) : (
                   <span className="text-body text-fg-subtle">{bot.name} is thinking…</span>
                 )}

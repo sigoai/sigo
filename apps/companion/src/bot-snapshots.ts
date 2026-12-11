@@ -150,6 +150,7 @@ export function createBotSnapshotPublisher(
   const uploadedArchiveHashes = new Map<string, string>();
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let inFlight: Promise<PublishBotSnapshotsResponse> | undefined;
+  let publishAgain = false;
 
   async function signedPut(path: string, body: string): Promise<boolean> {
     const origin = options.serviceOrigin();
@@ -208,7 +209,7 @@ export function createBotSnapshotPublisher(
     const origin = options.serviceOrigin();
     if (!origin) return false;
     const detail = options.bots.getBot(botId);
-    if (!detail) return false;
+    if (!detail || detail.activeTurn) return false;
 
     const updatedAt = clock();
     const { hotItems, archiveChunks } = splitConversationArchivePages(
@@ -361,7 +362,11 @@ export function createBotSnapshotPublisher(
     try {
       return await run;
     } finally {
-      if (inFlight === run) inFlight = undefined;
+      inFlight = undefined;
+      if (publishAgain) {
+        publishAgain = false;
+        schedulePublish();
+      }
     }
   }
 
@@ -370,7 +375,8 @@ export function createBotSnapshotPublisher(
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       debounceTimer = undefined;
-      void publishAllNow();
+      if (inFlight) publishAgain = true;
+      else void publishAllNow();
     }, debounceMs);
     debounceTimer.unref();
   }
@@ -391,6 +397,7 @@ export function createBotSnapshotPublisher(
     });
     return () => {
       unsubscribe();
+      publishAgain = false;
       if (debounceTimer) {
         clearTimeout(debounceTimer);
         debounceTimer = undefined;

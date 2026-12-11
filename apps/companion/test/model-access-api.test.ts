@@ -4,11 +4,14 @@ import { join } from "node:path";
 
 import {
   createBot,
+  createBotConversationStore,
+  streamBots,
   createBotTask,
   getBot,
   sendBotMessage,
   type BotApiTransport,
 } from "@sigo/bots/client";
+import { botReplyText } from "@sigo/bots/contract";
 import {
   clearQuotaWindow,
   deleteModelCredential,
@@ -128,6 +131,10 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
   test("detects local CLIs, enforces SSRF/HTTPS/redirect/tool-probe on custom endpoints, and routes Bot turns to custom endpoint", async () => {
     const publicLookup = async () => [{ address: "93.184.216.34", family: 4 }];
     let stubMode: "redirect" | "no_tools" | "ok" = "redirect";
+    let finishReply!: () => void;
+    const replyGate = new Promise<void>((resolve) => {
+      finishReply = resolve;
+    });
 
     const stubFetch: typeof globalThis.fetch = async (_input, init) => {
       if (stubMode === "redirect") {
@@ -171,7 +178,7 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
           choices: [
             {
               index: 0,
-              delta: { role: "assistant", content: "Reply from custom HTTPS model!" },
+              delta: { role: "assistant", content: "Reply from custom" },
               finish_reason: null,
             },
           ],
@@ -181,11 +188,22 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
           object: "chat.completion.chunk",
           created: 1700000000,
           model: "custom-tool-v1",
-          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+          choices: [{ index: 0, delta: { content: " HTTPS model!" }, finish_reason: "stop" }],
         })}\n\n`,
         "data: [DONE]\n\n",
-      ].join("");
-      return new Response(sse, {
+      ];
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(sse[0]));
+        },
+        async pull(controller) {
+          await replyGate;
+          controller.enqueue(encoder.encode(sse.slice(1).join("")));
+          controller.close();
+        },
+      });
+      return new Response(body, {
         status: 200,
         headers: { "Content-Type": "text/event-stream" },
       });
@@ -280,22 +298,49 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
         credentialId: saved.credential.id,
       },
     });
-    await sendBotMessage(botTransport, {
-      botId: createdBot.bot.id,
-      text: "Check custom endpoint",
-      operationId: "op-custom-1",
-    });
+    const botId = createdBot.bot.id;
+    const early = createBotConversationStore(botId);
+    const late = createBotConversationStore(botId);
+    const controller = new AbortController();
+    function connect(client: typeof early) {
+      return streamBots(botTransport, {
+        botId,
+        signal: controller.signal,
+        onEvent: (event) => client.apply(event),
+      }).catch((error: unknown) => {
+        if (!controller.signal.aborted) throw error;
+      });
+    }
+    const streams = [connect(early)];
+    try {
+      await expect.poll(() => early.getState().online).toBe(true);
+      await sendBotMessage(botTransport, {
+        botId,
+        text: "Check custom endpoint",
+        operationId: "op-custom-1",
+      });
+      const liveText = (client: typeof early) =>
+        botReplyText(client.getState().view.activeTurn?.parts ?? []);
+      await expect.poll(() => liveText(early)).toBe("Reply from custom");
+      streams.push(connect(late));
+      await expect.poll(() => liveText(late)).toBe("Reply from custom");
 
-    await expect
-      .poll(async () => {
-        const detail = await getBot(botTransport, createdBot.bot.id);
-        return detail.items.some(
-          (item) =>
-            item.kind === "assistant_message" &&
-            item.text.includes("Reply from custom HTTPS model!"),
-        );
-      })
-      .toBe(true);
+      finishReply();
+      for (const client of [early, late]) {
+        await expect
+          .poll(() => {
+            const reply = client.getState().view.items.at(-1);
+            return reply?.kind === "assistant_message" && botReplyText(reply.parts);
+          })
+          .toBe("Reply from custom HTTPS model!");
+        await expect.poll(() => client.getState().view.activeTurn).toBeNull();
+      }
+      expect(late.getState().view.items).toEqual((await getBot(botTransport, botId)).items);
+    } finally {
+      finishReply();
+      controller.abort();
+      await Promise.all(streams);
+    }
 
     // Deleting the credential must NOT silently fall back to faux/hosted!
     await deleteModelCredential(modelTransport, saved.credential.id);
@@ -379,7 +424,9 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     await expect
       .poll(async () => {
         const d = await getBot(botTransport, botA.bot.id);
-        return d.items.some((i) => i.kind === "assistant_message" && i.text.includes("CLI(seed)"));
+        return d.items.some(
+          (i) => i.kind === "assistant_message" && botReplyText(i.parts).includes("CLI(seed)"),
+        );
       })
       .toBe(true);
 
@@ -391,7 +438,9 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     await expect
       .poll(async () => {
         const d = await getBot(botTransport, botA.bot.id);
-        return d.items.some((i) => i.kind === "assistant_message" && i.text.includes("CLI(delta)"));
+        return d.items.some(
+          (i) => i.kind === "assistant_message" && botReplyText(i.parts).includes("CLI(delta)"),
+        );
       })
       .toBe(true);
 
@@ -589,7 +638,8 @@ describe("Bot model resolution through the Companion daemon (ADR-0057)", () => {
     await expect
       .poll(async () =>
         (await getBot(botTransport, created.bot.id)).items.some(
-          (item) => item.kind === "assistant_message" && item.text === "Codex says hello.",
+          (item) =>
+            item.kind === "assistant_message" && botReplyText(item.parts) === "Codex says hello.",
         ),
       )
       .toBe(true);

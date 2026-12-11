@@ -159,7 +159,10 @@ function streamBotEvents(
           if (botId !== undefined) {
             if (
               (event.kind === "conversation_item" ||
-                event.kind === "turn_delta" ||
+                event.kind === "part_started" ||
+                event.kind === "part_delta" ||
+                event.kind === "part_reset" ||
+                event.kind === "part_completed" ||
                 event.kind === "turn_finished" ||
                 event.kind === "documents_updated" ||
                 event.kind === "task_updated" ||

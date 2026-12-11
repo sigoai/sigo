@@ -40,7 +40,7 @@ import { listSkills, saveSkill, type SkillApiTransport } from "@sigo/skills/clie
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion } from "../src/daemon.ts";
-import { createFakeCodingPlan } from "./fake-coding-plan.ts";
+import { createFakeCodingPlan, type FakeCodingPlan } from "./fake-coding-plan.ts";
 
 let root: string;
 let assets: string;
@@ -76,9 +76,11 @@ async function startCompanionWithOwner(options: {
   readonly serviceOrigin?: URL;
   readonly hotWindowSize?: number;
   readonly archivePageSize?: number;
+  readonly codingPlan?: FakeCodingPlan;
 }) {
   const stateDirectory = join(root, `state-${options.name}`);
-  const codingPlan = createFakeCodingPlan({ defaultResponder: createDefaultBotResponder() });
+  const codingPlan =
+    options.codingPlan ?? createFakeCodingPlan({ defaultResponder: createDefaultBotResponder() });
   const started = await startCompanion({
     host: "cli",
     stateDirectory,
@@ -168,8 +170,23 @@ describe("Companion E2E zero-wake snapshots & Local <-> Cloud Bot migration", ()
     if (!addr || typeof addr === "string") throw new Error("Expected TCP address.");
     const serviceOrigin = new URL(`http://127.0.0.1:${addr.port}`);
 
+    const codingPlan = createFakeCodingPlan({ defaultResponder: createDefaultBotResponder() });
+    let resumeReply!: () => void;
+    const replyGate = new Promise<void>((resolve) => {
+      resumeReply = resolve;
+    });
+    codingPlan.queueResponses([
+      {
+        kind: "fn",
+        async respond() {
+          await replyGate;
+          return { kind: "text", text: "First settled reply." };
+        },
+      },
+    ]);
     const local = await startCompanionWithOwner({
       name: "snap",
+      codingPlan,
       serviceOrigin,
       hotWindowSize: 3,
       archivePageSize: 2,
@@ -182,8 +199,28 @@ describe("Companion E2E zero-wake snapshots & Local <-> Cloud Bot migration", ()
       runtime: "local",
     });
 
+    const readPath = `PUT /v1/environments/${local.companion.environmentId}/bots/${created.bot.id}/read-snapshot`;
+    expect((await publishBotSnapshots(local.botTransport)).botsPublished).toBe(1);
+    const settledRead = received.get(readPath);
+    expect(settledRead).toBeDefined();
+    try {
+      await sendBotMessage(local.botTransport, {
+        botId: created.bot.id,
+        text: "CONFIDENTIAL_TURN_1_PAYLOAD",
+        operationId: "op-snap-1",
+      });
+      expect((await getBot(local.botTransport, created.bot.id)).activeTurn).not.toBeNull();
+      expect((await publishBotSnapshots(local.botTransport)).botsPublished).toBe(0);
+      expect(received.get(readPath)).toBe(settledRead);
+    } finally {
+      resumeReply();
+    }
+    await expect
+      .poll(async () => (await getBot(local.botTransport, created.bot.id)).activeTurn)
+      .toBeNull();
+
     // Generate enough conversation turns to spill older items into generational cold-archive pages.
-    for (let i = 1; i <= 4; i += 1) {
+    for (let i = 2; i <= 4; i += 1) {
       await sendBotMessage(local.botTransport, {
         botId: created.bot.id,
         text: `CONFIDENTIAL_TURN_${i}_PAYLOAD`,
@@ -198,7 +235,6 @@ describe("Companion E2E zero-wake snapshots & Local <-> Cloud Bot migration", ()
 
     const snapshotKey = await getBotSnapshotKey(local.botTransport);
     const presencePath = `PUT /v1/environments/${local.companion.environmentId}/bot-presence`;
-    const readPath = `PUT /v1/environments/${local.companion.environmentId}/bots/${created.bot.id}/read-snapshot`;
 
     const rawPresence = received.get(presencePath);
     const rawRead = received.get(readPath);

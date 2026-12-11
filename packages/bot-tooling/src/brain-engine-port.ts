@@ -150,7 +150,13 @@ export interface BrainBotInspection {
 
 /** Live streaming update emitted while a Bot brain turn is running. */
 export type BrainStreamEvent =
-  | { readonly kind: "partial"; readonly botId: string; readonly text: string }
+  | {
+      readonly kind: "partial";
+      readonly botId: string;
+      readonly partId: string;
+      readonly attempt: number;
+      readonly text: string;
+    }
   | {
       readonly kind: "tool";
       readonly botId: string;
