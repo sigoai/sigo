@@ -2,6 +2,9 @@ import { z } from "zod";
 
 import { readRuntimeSha, type ReleaseEnvironment, TARGETS, type TargetName } from "./plan.ts";
 
+const DEPLOYMENT_POLL_MS = 2_000;
+const DEPLOYMENT_POLL_ATTEMPTS = 16;
+
 export function accountId() {
   return z
     .string()
@@ -56,12 +59,8 @@ const scriptsResponse = z.object({
   result: z.array(z.object({ id: z.string().min(1) })),
 });
 
-export async function readDeployments(
-  env: ReleaseEnvironment,
-  token?: string,
-): Promise<Deployments | null> {
-  const names = new Set(TARGETS.map(({ name }) => workerName(name, env)));
-  const results = await Promise.all(
+function readDeploymentEntries(env: ReleaseEnvironment, token?: string) {
+  return Promise.all(
     TARGETS.map(async ({ name }) => {
       const response = await accountRequest(
         `workers/scripts/${workerName(name, env)}/deployments`,
@@ -82,6 +81,13 @@ export async function readDeployments(
       return [name, { id: current.id, version: active.version_id }] as const;
     }),
   );
+}
+
+export async function readDeployments(
+  env: ReleaseEnvironment,
+  token?: string,
+): Promise<Deployments | null> {
+  const results = await readDeploymentEntries(env, token);
   const complete = deploymentsSchema.safeParse(Object.fromEntries(results));
   if (complete.success) return complete.data;
   if (results.some(([, active]) => active)) {
@@ -93,10 +99,33 @@ export async function readDeployments(
   if (!inventory.ok)
     throw new Error(`Reading the Worker inventory failed (HTTP ${inventory.status})`);
   const { result } = scriptsResponse.parse(await inventory.json());
+  const names = new Set(TARGETS.map(({ name }) => workerName(name, env)));
   if (result.some(({ id }) => names.has(id))) {
     throw new Error(`Could not identify active deployments for existing ${env} Workers`);
   }
   return null;
+}
+
+export async function waitForDeployments(
+  env: ReleaseEnvironment,
+  versions: Readonly<Record<TargetName, string>>,
+  token?: string,
+): Promise<Deployments> {
+  for (let attempt = 1; ; attempt++) {
+    const entries = await readDeploymentEntries(env, token);
+    const mismatches = entries.filter(([name, active]) => active?.version !== versions[name]);
+    if (mismatches.length === 0) return deploymentsSchema.parse(Object.fromEntries(entries));
+    if (attempt === DEPLOYMENT_POLL_ATTEMPTS) {
+      const details = mismatches.map(
+        ([name, active]) =>
+          `${name}: expected version ${versions[name]}, observed ${active?.version ?? "no active deployment"}`,
+      );
+      throw new Error(
+        `The requested Worker version set is not active in ${env}: ${details.join("; ")}`,
+      );
+    }
+    await new Promise((done) => setTimeout(done, DEPLOYMENT_POLL_MS));
+  }
 }
 
 const versionResponse = z.object({ success: z.literal(true), result: z.unknown() });

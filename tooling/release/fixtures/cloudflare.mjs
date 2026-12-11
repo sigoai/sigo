@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,13 +36,28 @@ function wrangler() {
       throw new Error("Expected pre-built deployment inputs from the verified archive");
     }
     record(`deploy ${environment} ${target}`);
+    const version = `new-${target}`;
     state[target] = {
       sha: "2222222222222222222222222222222222222222",
-      version: `new-${target}`,
+      version: existsSync(join(directory, `replace-on-deploy-${environment}-${target}`))
+        ? `unexpected-${target}`
+        : version,
       deployment: (current?.deployment ?? 0) + 1,
       previous: current,
     };
     writeFileSync(statePath(environment), JSON.stringify(state));
+    const output = process.env.WRANGLER_OUTPUT_FILE_PATH;
+    if (output && !existsSync(join(directory, `omit-deploy-output-${environment}-${target}`))) {
+      const worker = options[options.indexOf("--name") + 1];
+      const deployed = {
+        type: "deploy",
+        version: 1,
+        worker_name: worker,
+        version_id: version,
+        wrangler_environment: environment,
+      };
+      appendFileSync(output, `${JSON.stringify(deployed)}\n`);
+    }
     return;
   }
   if (command === "rollback") {
@@ -71,6 +86,11 @@ function wrangler() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   wrangler();
 } else {
+  // Run bounded retries at fixture speed while keeping asynchronous scheduling.
+  const schedule = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, delay, ...args) =>
+    schedule(callback, Math.min(delay, 5), ...args);
+
   globalThis.fetch = async (value, options) => {
     const url = new URL(value);
     if (
@@ -178,8 +198,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         ) {
           return new Response(null, { status: 403 });
         }
-        const current = readEnvironment(environment)[target];
+        let current = readEnvironment(environment)[target];
         if (!current) return new Response(null, { status: 404 });
+        const stale = join(directory, `stale-${environment}-${current.version}`);
+        if (current.previous && existsSync(stale)) {
+          rmSync(stale);
+          current = current.previous;
+        }
         return Response.json({
           success: true,
           result: {
@@ -239,7 +264,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       return new Response(null, { status: 426 });
     if (target === "web" && url.pathname === "/") {
       record(`smoke ${environment} web`);
-      const deployed = readEnvironment(environment).web?.version;
+      const state = readEnvironment(environment);
+      const deployed = state.web?.version;
+      if (existsSync(join(directory, `redeploy-during-smoke-${environment}-${deployed}`))) {
+        state.web.deployment++;
+        writeFileSync(statePath(environment), JSON.stringify(state));
+      }
       const failed = existsSync(join(directory, `unhealthy-${environment}-${deployed}`));
       return new Response(null, { status: failed ? 503 : 200 });
     }
