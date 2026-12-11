@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=ios, bots=empty / populated / localOffline / quotaExhausted, scroll=top | ios | implemented | 0 |
 | platform=android, bots=empty / populated, scroll=top | android | implemented | 0 |
-| platform=ios, scroll=scrolled | ios | partial | 0 |
-| platform=android, scroll=scrolled | android | partial | 0 |
+| platform=ios, scroll=scrolled | ios | partial | 1 |
+| platform=android, scroll=scrolled | android | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export/IOSBotsList/`, 2×, not committed):
 

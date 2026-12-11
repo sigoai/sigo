@@ -29,8 +29,8 @@ Manifest records (`docs/design/manifest.json`):
 | handoff=true / false, pins=none, workspaceItems=false, scroll=top, computerFilter=closed | ios | partial | 0 |
 | handoff=true / false, pins=pinned / menu, workspaceItems=false, scroll=top, computerFilter=closed | ios | not-started | 0 |
 | handoff=true / false, pins=none, workspaceItems=true, scroll=top, computerFilter=closed | ios | implemented | 0 |
-| scroll=scrolled | ios | partial | 0 |
-| computerFilter=menu / single | ios | partial | 0 |
+| scroll=scrolled | ios | partial | 1 |
+| computerFilter=menu / single | ios | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IOSInbox/`, 2×, not committed):
 

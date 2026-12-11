@@ -3074,11 +3074,14 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "Native form sheet with a large Settings title that collapses on scroll and a native Done is implemented (SIGO-662) and covered by Settings and back-priority tests; simulator open/scrolled/dismissed screenshots and the design-review side-by-side are not captured yet",
-          "reason": "Device verification on iOS 27 / Android simulators is batched into the SIGO-657 cleanup and full design review",
-          "ticket": "SIGO-664"
+          "state": {
+            "scroll": "scrolled"
+          },
+          "what": "SIGO-664 iOS 26.5 simulator: the sheet opens with a pinned Settings bar, large title and native Done, and swipes down to dismiss; it is full height with no visible top inset, Done is the system tint rather than the board's glass capsule, and on a short page (about 24 pt of overflow) the large title stays expanded while the first group scrolls under it. iOS 27 and iOS < 26 were not captured",
+          "reason": "Needs a follow-up on sheet detents and large-title tracking inside the RN Modal formSheet; No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
         }
       ]
     },
@@ -3093,11 +3096,14 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "Full-screen modal with the pinned M3 top app bar (elevated on scroll) and Done is implemented (SIGO-662) and covered by Settings and back-priority tests; simulator open/scrolled/dismissed screenshots and the design-review side-by-side are not captured yet",
-          "reason": "Device verification on iOS 27 / Android simulators is batched into the SIGO-657 cleanup and full design review",
-          "ticket": "SIGO-664"
+          "state": {
+            "scroll": "scrolled"
+          },
+          "what": "Android full-screen Settings with the pinned M3 top app bar, elevation on scroll and hardware back closing it first are covered by tests only; no emulator screenshots",
+          "reason": "The Android emulator only has a stale dev APK without the ExpoSQLite module (the app stops at a red box), and a new APK cannot be built on this macOS 27 host without a macOS 15 SDK for the Ghostty host tools",
+          "ticket": "SIGO-657"
         }
       ]
     },
@@ -3257,11 +3263,14 @@
           "what": "The Bots section scrolls inside the sidebar Inbox list, and the docked Spaces section header carries the 'My computers' back while a computer or device confirmation is open, instead of an in-content back row",
           "reason": "The column bar tracks the column's first scroll view to collapse its large title, so Bots moved into the Inbox scroll; the docked Spaces section shares the column bar and keeps its in-section back in its own header (SIGO-663)",
           "ticket": "SIGO-663"
-        },
+        }
+      ],
+      "exceptions": [
         {
-          "what": "Pinned sidebar and detail bars (top / scrolled), rotation and narrow <-> split size changes are implemented and covered by shell, sidebar, Inbox, Bot chat and terminal tests; iPad simulator screenshots and the design-review side-by-side are not captured yet",
-          "reason": "Device verification on iPad simulators is batched into the SIGO-657 cleanup and full design review",
-          "ticket": "SIGO-664"
+          "state": {},
+          "what": "SIGO-664 iPad Pro 13-inch (iOS 26.5) split: the sidebar column shows the pinned large Inbox bar with the Settings gear and the system search field (Jump to terminal or Space) that reveals on pull, and the empty detail column shows Select a terminal; a terminal in the detail column, scrolled states, rotation and size changes were not captured because the new simulator could not reach the isolated core (Could not reach this computer)",
+          "reason": "The simulator has no Simulator.app GUI for rotation, and a freshly created iPad device was not trusted by the isolated core in this run",
+          "ticket": "SIGO-657"
         }
       ]
     },
@@ -4067,14 +4076,19 @@
       "fixture": "manual:verify-mobile",
       "legacyDeviations": [
         {
-          "what": "Native pinned bar is implemented (SIGO-658) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
-          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; react-native-screens UIMenu and iOS 27 bar minimization still need on-device confirmation",
-          "ticket": "SIGO-664"
-        },
-        {
           "what": "The board's top app bar Search action is not implemented; the bar carries the Settings action only",
           "reason": "Inbox has no search feature on phones today; adding one is outside the native bar migration (SIGO-657 Out of Scope)",
           "ticket": "SIGO-658"
+        }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "scroll": "scrolled"
+          },
+          "what": "AndroidInbox top / scrolled with the pinned M3 top app bar and chips in content are covered by tests only; no emulator screenshots",
+          "reason": "The Android emulator only has a stale dev APK without the ExpoSQLite module (the app stops at a red box), and a new APK cannot be built on this macOS 27 host without a macOS 15 SDK for the Ghostty host tools",
+          "ticket": "SIGO-657"
         }
       ]
     },
@@ -4755,11 +4769,15 @@
       },
       "status": "partial",
       "fixture": "manual:verify-mobile",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "Native pinned bar is implemented (SIGO-659) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
-          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; large-title collapse, scroll edge effect, and Android elevation on scroll need on-device confirmation",
-          "ticket": "SIGO-664"
+          "state": {
+            "platform": "ios",
+            "scroll": "scrolled"
+          },
+          "what": "IOSBotsList on the iOS 26.5 simulator shows the pinned large Bots bar with the New Bot item (empty state, top only); with no Bots on the isolated account there is no scrolled list, and iOS 27 / iOS < 26 were not captured",
+          "reason": "The local account site has no Bot runtime to create Bots; No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
         }
       ]
     },
@@ -4775,11 +4793,15 @@
       },
       "status": "partial",
       "fixture": "manual:verify-mobile",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "Native pinned bar is implemented (SIGO-659) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
-          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; large-title collapse, scroll edge effect, and Android elevation on scroll need on-device confirmation",
-          "ticket": "SIGO-664"
+          "state": {
+            "platform": "android",
+            "scroll": "scrolled"
+          },
+          "what": "Android Bots list top / scrolled is covered by tests only; no emulator screenshots",
+          "reason": "The Android emulator only has a stale dev APK without the ExpoSQLite module (the app stops at a red box), and a new APK cannot be built on this macOS 27 host without a macOS 15 SDK for the Ghostty host tools",
+          "ticket": "SIGO-657"
         }
       ]
     },
@@ -4899,11 +4921,15 @@
       },
       "status": "partial",
       "fixture": "manual:verify-mobile",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "Native pinned bar is implemented (SIGO-659) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
-          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; large-title collapse, scroll edge effect, and Android elevation on scroll need on-device confirmation",
-          "ticket": "SIGO-664"
+          "state": {
+            "page": "chat|card",
+            "scroll": "scrolled"
+          },
+          "what": "Bot chat and Bot decision pinned bars are covered by tests only; no device screenshots",
+          "reason": "The local account site has no Bot runtime to create a Bot conversation; No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
         }
       ]
     },
@@ -6698,11 +6724,14 @@
       },
       "status": "partial",
       "fixture": "manual:verify-mobile",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "Native pinned bar is implemented (SIGO-658) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
-          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; react-native-screens UIMenu and iOS 27 bar minimization still need on-device confirmation",
-          "ticket": "SIGO-664"
+          "state": {
+            "scroll": "scrolled"
+          },
+          "what": "SIGO-664 simulators: on iOS 26.5 the large Inbox title collapses into the pinned bar with the system scroll edge effect over translucent content and restores at the top; on iOS 18.6 the bar turns opaque on scroll. iOS 27 bar minimization was not captured",
+          "reason": "No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
         }
       ]
     },
@@ -6717,11 +6746,14 @@
       },
       "status": "partial",
       "fixture": "manual:verify-mobile",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "Native pinned bar is implemented (SIGO-658) and covered by shell/page tests; simulator top/scrolled screenshots and the design-review side-by-side are not captured yet",
-          "reason": "Device verification on iOS 27 / iOS < 26 / Android simulators is batched into the SIGO-657 cleanup and full design review; react-native-screens UIMenu and iOS 27 bar minimization still need on-device confirmation",
-          "ticket": "SIGO-664"
+          "state": {
+            "computerFilter": "menu|single"
+          },
+          "what": "The native Computer filter UIMenu needs two or more computers; the isolated account has one computer, so the menu is hidden (single) and the menu state was not captured on a device",
+          "reason": "The local account site pairs only the one isolated core; No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
         }
       ]
     },
