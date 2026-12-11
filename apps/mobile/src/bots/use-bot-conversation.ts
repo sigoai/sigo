@@ -23,6 +23,7 @@ export interface BotConversationActions {
   readonly loading: boolean;
   readonly error: string | null;
   readonly sending: boolean;
+  readonly stopping: boolean;
   readonly answeringCardId: string | null;
   readonly previewBusy: boolean;
   readonly readOnlySource?: "live" | "snapshot" | undefined;
@@ -32,6 +33,7 @@ export interface BotConversationActions {
   readonly loadingEarlier?: boolean | undefined;
   readonly loadEarlierMessages?: (() => Promise<void>) | undefined;
   readonly sendMessage: (text: string) => Promise<void>;
+  readonly stopTurn: (turnId: string) => Promise<void>;
   readonly answerCard: (
     cardId: string,
     expectedVersion: number,
@@ -86,6 +88,7 @@ export function useBotConversation({
         : "Connection paused. Reconnecting..."
       : null,
     sending: mutations.sendMessage.isPending,
+    stopping: mutations.stopTurn.isPending,
     answeringCardId: mutations.answerDecision.isPending
       ? mutations.answerDecision.variables.cardId
       : null,
@@ -100,6 +103,9 @@ export function useBotConversation({
     async sendMessage(text) {
       const trimmed = text.trim();
       if (trimmed) await mutations.sendMessage.mutateAsync(trimmed);
+    },
+    async stopTurn(turnId) {
+      await mutations.stopTurn.mutateAsync(turnId);
     },
     answerCard: (cardId, expectedVersion, answer) =>
       mutations.answerDecision.mutateAsync({

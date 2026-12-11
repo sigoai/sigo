@@ -41,6 +41,7 @@ export const BOT_API_PATHS: {
   readonly create: "/api/bots/create";
   readonly get: "/api/bots/get";
   readonly message: "/api/bots/message";
+  readonly stop: "/api/bots/stop";
   readonly stream: "/api/bots/stream";
   readonly markRead: "/api/bots/mark-read";
   readonly update: "/api/bots/update";
@@ -69,6 +70,7 @@ export const BOT_API_PATHS: {
   create: "/api/bots/create",
   get: "/api/bots/get",
   message: "/api/bots/message",
+  stop: "/api/bots/stop",
   stream: "/api/bots/stream",
   markRead: "/api/bots/mark-read",
   update: "/api/bots/update",
@@ -391,7 +393,7 @@ export type BotConversationItem =
       readonly id: string;
       readonly botId: string;
       readonly seq: number;
-      readonly code: "created" | "paused" | "resumed" | "migrated";
+      readonly code: "created" | "paused" | "resumed" | "migrated" | "stopped";
       readonly text: string;
       readonly createdAt: number;
     }
@@ -448,7 +450,7 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       id: z.string().min(1).max(128),
       botId: botIdSchema,
       seq: z.number().int().positive(),
-      code: z.enum(["created", "paused", "resumed", "migrated"]),
+      code: z.enum(["created", "paused", "resumed", "migrated", "stopped"]),
       text: z.string().min(1).max(400),
       createdAt: z.number().int(),
     }),
@@ -768,6 +770,36 @@ export const sendBotMessageResponseSchema: z.ZodType<SendBotMessageResponse> = z
   userItem: botConversationItemSchema,
   steered: z.boolean(),
 });
+
+export interface StopBotTurnRequest {
+  readonly botId: string;
+  readonly turnId: string;
+}
+
+export const stopBotTurnRequestSchema: z.ZodType<StopBotTurnRequest> = z.object({
+  botId: botIdSchema,
+  turnId: z.string().min(1).max(128),
+});
+
+export type StopBotTurnResponse =
+  | { readonly status: "stopped" }
+  | { readonly status: "noop" }
+  | {
+      readonly status: "failed";
+      readonly reason: "starting" | "finished" | "unavailable" | "still_working";
+    };
+
+export const stopBotTurnResponseSchema: z.ZodType<StopBotTurnResponse> = z.discriminatedUnion(
+  "status",
+  [
+    z.object({ status: z.literal("stopped") }),
+    z.object({ status: z.literal("noop") }),
+    z.object({
+      status: z.literal("failed"),
+      reason: z.enum(["starting", "finished", "unavailable", "still_working"]),
+    }),
+  ],
+);
 
 export interface MarkBotReadRequest {
   readonly botId: string;

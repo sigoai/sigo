@@ -7,6 +7,7 @@ import {
   createBot,
   getBot,
   sendBotMessage,
+  stopBotTurn,
   type BotApiTransport,
 } from "@sigo/bots/client";
 import {
@@ -326,6 +327,45 @@ async function createTestBot(transport: BotApiTransport) {
 }
 
 describe("Bot turn lifecycle (ADR-0057)", () => {
+  test("Stop cancels an API key request after the stream subscriber disconnects", async () => {
+    const endpoint = hangingEndpoint("stall_after_text");
+    const env = await startTestCompanion({
+      codingPlan: createScriptedCodingPlan(),
+      fetchFn: endpoint.fetchFn,
+    });
+    const botId = await createTestBot(env.transport);
+    await selectCustomEndpoint(env.transport, botId);
+    const { turnId } = await sendBotMessage(env.transport, {
+      botId,
+      text: "Start",
+      operationId: "stop-api-key",
+    });
+    const subscriber = new AbortController();
+    const stream = await env.transport.openStream(
+      BOT_API_PATHS.stream,
+      { botId },
+      subscriber.signal,
+    );
+    expect(stream.ok).toBe(true);
+    await stream.body?.getReader().read();
+    subscriber.abort();
+    await expect
+      .poll(async () => botReplyText((await getBot(env.transport, botId)).activeTurn?.parts ?? []))
+      .toBe("Thinking");
+    expect(endpoint.aborted).toEqual([]);
+
+    const stop = { botId, turnId };
+    await expect(stopBotTurn(env.transport, stop)).resolves.toEqual({ status: "stopped" });
+    expect(endpoint.aborted).toEqual(["stall_after_text"]);
+    await expect(stopBotTurn(env.transport, stop)).resolves.toEqual({ status: "noop" });
+    const detail = await getBot(env.transport, botId);
+    expect(detail.activeTurn).toBeNull();
+    expect(detail.items.slice(-2)).toMatchObject([
+      { kind: "assistant_message", turnId, parts: [{ kind: "text", text: "Thinking" }] },
+      { kind: "system_notice", code: "stopped", text: "Stopped" },
+    ]);
+  });
+
   test("a coding plan that exits with an error ends the turn with an Error card, not an assistant message", async () => {
     const codingPlan = createScriptedCodingPlan();
     codingPlan.queue({

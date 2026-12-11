@@ -82,7 +82,12 @@ function createDeferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-function createStubBrainEngine() {
+function createStubBrainEngine(
+  abortOutcome: (request: BrainSubmissionRequest) => BrainSubmissionOutcome = () => ({
+    status: "unanswered",
+    reason: "aborted",
+  }),
+) {
   const ensuredConfigs = new Map<string, BrainBotConfig>();
   const deletedBotIds: string[] = [];
   const submissions: Array<{
@@ -115,7 +120,7 @@ function createStubBrainEngine() {
         wait: () => deferred.promise,
         async abort() {
           entry.aborted = true;
-          deferred.resolve({ status: "unanswered", reason: "aborted" });
+          deferred.resolve(abortOutcome(request));
           return "aborted";
         },
       };
@@ -248,6 +253,97 @@ describe("@sigo/bots contract helpers", () => {
 });
 
 describe("@sigo/bots server vertical slice", () => {
+  test("disconnect leaves a steered turn active and Stop preserves the latest partial on reconnect", async () => {
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const stub = createStubBrainEngine((request) =>
+      request.operationId === "raced-final"
+        ? { status: "done", answerText: "The full reply arrived first." }
+        : { status: "unanswered", reason: "aborted" },
+    );
+    const service = createBotService({
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      store: createBotStore(sqlite, files),
+      files,
+      engine: stub.engine,
+    });
+
+    try {
+      const { bot } = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      const events: BotStreamEvent[] = [];
+      const unsubscribe = service.subscribe(() => undefined);
+      const { turnId } = await service.sendMessage({
+        botId: bot.id,
+        operationId: "initial",
+        text: "Start",
+      });
+      unsubscribe();
+      expect(service.getBot(bot.id)?.activeTurn?.turnId).toBe(turnId);
+      expect(stub.submissions[0]?.aborted).toBe(false);
+
+      service.subscribe((event) => events.push(event));
+      const steer = await service.sendMessage({
+        botId: bot.id,
+        operationId: "steer",
+        text: "Keep it brief",
+      });
+      expect(steer.steered).toBe(true);
+      expect(stub.submissions[1]?.request.content).toBe("Keep it brief");
+      const partial = (attempt: number, text: string) =>
+        stub.emitStream({ kind: "partial", botId: bot.id, partId: "reply", attempt, text });
+      partial(1, "Old draft");
+      partial(2, "Keep this");
+      partial(1, "Late output from the old attempt");
+
+      const stop = { botId: bot.id, turnId };
+      expect(await Promise.all([service.stopTurn(stop), service.stopTurn(stop)])).toEqual([
+        { status: "stopped" },
+        { status: "stopped" },
+      ]);
+      expect(await service.stopTurn(stop)).toEqual({ status: "noop" });
+      partial(2, "Late output after Stop");
+      expect(events.filter((event) => event.kind === "turn_finished")).toMatchObject([
+        { turnId, status: "stopped" },
+      ]);
+      const snapshot = service.getBot(bot.id);
+      expect(snapshot?.activeTurn).toBeNull();
+      expect(snapshot?.items.slice(-2)).toMatchObject([
+        { kind: "assistant_message", turnId, parts: [{ kind: "text", text: "Keep this" }] },
+        { kind: "system_notice", code: "stopped", text: "Stopped" },
+      ]);
+
+      const next = await service.sendMessage({
+        botId: bot.id,
+        operationId: "raced-final",
+        text: "Start another turn",
+      });
+      await expect(service.stopTurn(stop)).resolves.toEqual({ status: "noop" });
+      expect(service.getBot(bot.id)?.activeTurn?.turnId).toBe(next.turnId);
+      await expect(service.stopTurn({ botId: bot.id, turnId: next.turnId })).resolves.toEqual({
+        status: "failed",
+        reason: "finished",
+      });
+      expect(service.getBot(bot.id)?.items.at(-1)).toMatchObject({
+        kind: "assistant_message",
+        parts: [{ kind: "text", text: "The full reply arrived first." }],
+      });
+      expect(events.filter((event) => event.kind === "turn_finished")).toMatchObject([
+        { turnId, status: "stopped" },
+        { turnId: next.turnId, status: "done" },
+      ]);
+    } finally {
+      await service.close();
+      sqlite.close();
+    }
+  });
+
   test("streams append-only UTF-16 deltas and replaces a retried reply for both subscribers", async () => {
     const dir = createTempDir();
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));

@@ -6,6 +6,7 @@ import {
   markBotRead,
   saveBotDocument,
   sendBotMessage,
+  stopBotTurn,
   updateBot,
   updateBotPolicy,
   type BotConversationStore,
@@ -46,6 +47,7 @@ type ActionMutation<
 
 export interface BotMutations {
   readonly sendMessage: ActionMutation<typeof sendBotMessage, string>;
+  readonly stopTurn: ActionMutation<typeof stopBotTurn, string>;
   readonly markRead: ActionMutation<typeof markBotRead, number>;
   readonly updateBot: ActionMutation<typeof updateBot, Omit<UpdateBotRequest, "botId">>;
   readonly saveDocument: ActionMutation<typeof saveBotDocument, SaveDocumentInput>;
@@ -107,6 +109,28 @@ export function useBotMutations(
         );
       },
       onSuccess: (response) => write(response.bot, (view) => addBotMessage(view, response)),
+    }),
+    stopTurn: useMutation({
+      ...policy,
+      async mutationFn(turnId: string): ReturnType<typeof stopBotTurn> {
+        let result: Awaited<ReturnType<typeof stopBotTurn>>;
+        try {
+          requireLive();
+          result = await stopBotTurn(transport, { botId, turnId }, mutationSignal?.(25_000));
+        } catch {
+          throw new Error("Stop didn't take effect: could not reach the Bot.");
+        }
+        if (result.status === "failed") {
+          const reasons = {
+            starting: "the Bot is still starting. Try again.",
+            finished: "the turn ended before it could be stopped.",
+            still_working: "the Bot is still working. Try again.",
+            unavailable: "the Bot could not stop this turn. Try again.",
+          };
+          throw new Error(`Stop didn't take effect: ${reasons[result.reason]}`);
+        }
+        return result;
+      },
     }),
     markRead: useMutation({
       ...policy,

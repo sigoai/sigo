@@ -21,6 +21,7 @@ import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useRef, useState, type ComponentRef } from "react";
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -319,6 +320,16 @@ export function BotChatScreen({
     state.decisionCards.map((card) => [card.id, card]),
   );
 
+  async function handleStop() {
+    if (!state.activeTurn || conv.stopping || readOnly) return;
+    setNotice(null);
+    try {
+      await conv.stopTurn(state.activeTurn.turnId);
+    } catch (error) {
+      if (error instanceof Error) setNotice(error.message);
+    }
+  }
+
   async function handleSend() {
     const trimmed = draft.trim();
     if (!trimmed || conv.sending || !online) return;
@@ -480,6 +491,7 @@ export function BotChatScreen({
   const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
   const canSend =
     !readOnly && !isQuotaExhausted && !modelNotReady && !conv.sending && draft.trim().length > 0;
+  const showStop = !readOnly && !draft.trim() && (state.activeTurn !== null || conv.stopping);
   const startersDisabled = readOnly || isQuotaExhausted || modelNotReady || conv.sending;
   const isFirstMessage = isBotFirstMessageState({
     items: state.items,
@@ -668,6 +680,17 @@ export function BotChatScreen({
                       })}
                   />
                 </View>
+              );
+            }
+            if (item.code === "stopped") {
+              return (
+                <Text
+                  key={item.id}
+                  testID="bot-turn-stopped"
+                  className="text-caption text-fg-subtle"
+                >
+                  {item.text}
+                </Text>
               );
             }
             return (
@@ -872,27 +895,46 @@ export function BotChatScreen({
                   </View>
                 )}
 
-                {voice.phase !== "recording" && draft.trim().length > 0 && (
-                  <Pressable
-                    testID="bot-chat-send"
-                    accessibilityRole="button"
-                    accessibilityLabel="Send"
-                    accessibilityState={{ disabled: !canSend }}
-                    disabled={!canSend}
-                    onPress={() => void handleSend()}
-                    style={[
-                      styles.roundButton,
-                      { backgroundColor: canSend ? colors.accent : colors.fillStrong },
-                    ]}
-                  >
-                    <Icon
-                      accessible={false}
-                      name="arrow-up"
-                      size={18}
-                      color={canSend ? colors.fgOnAccent : colors.fgDisabled}
-                    />
-                  </Pressable>
-                )}
+                {voice.phase !== "recording" &&
+                  (showStop ? (
+                    <Pressable
+                      testID="bot-chat-stop"
+                      accessibilityRole="button"
+                      accessibilityLabel={conv.stopping ? "Stopping" : "Stop"}
+                      accessibilityState={{ disabled: conv.stopping, busy: conv.stopping }}
+                      disabled={conv.stopping}
+                      onPress={() => void handleStop()}
+                      className="size-12 shrink-0 items-center justify-center rounded-full bg-accent"
+                    >
+                      {conv.stopping ? (
+                        <ActivityIndicator color={colors.fgOnAccent} />
+                      ) : (
+                        <Icon accessible={false} name="stop" size={16} color={colors.fgOnAccent} />
+                      )}
+                    </Pressable>
+                  ) : (
+                    draft.trim().length > 0 && (
+                      <Pressable
+                        testID="bot-chat-send"
+                        accessibilityRole="button"
+                        accessibilityLabel="Send"
+                        accessibilityState={{ disabled: !canSend }}
+                        disabled={!canSend}
+                        onPress={() => void handleSend()}
+                        style={[
+                          styles.roundButton,
+                          { backgroundColor: canSend ? colors.accent : colors.fillStrong },
+                        ]}
+                      >
+                        <Icon
+                          accessible={false}
+                          name="arrow-up"
+                          size={18}
+                          color={canSend ? colors.fgOnAccent : colors.fgDisabled}
+                        />
+                      </Pressable>
+                    )
+                  ))}
 
                 <Pressable
                   testID="bot-chat-mic"

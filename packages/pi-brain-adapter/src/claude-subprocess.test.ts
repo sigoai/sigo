@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
@@ -105,3 +107,66 @@ it("settles from the CLI result even when the message or block end events are mi
   expect(events.at(-1)).toMatchObject({ kind: "done", stopReason: "stop" });
   expect(events.filter((event) => event.kind === "error")).toEqual([]);
 });
+
+it.each(["claude-agent-sdk", "codex-app-server"] as const)(
+  "sends SIGINT to the isolated %s subprocess",
+  async (adapter) => {
+    const controller = new AbortController();
+    const marker = "fixture ready";
+    const wire =
+      adapter === "claude-agent-sdk"
+        ? capture.slice(0, capture.indexOf("\n", capture.indexOf('"type":"text_delta"')))
+        : JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: marker } });
+    const dir = mkdtempSync(join(tmpdir(), "sigo-cli-stop-"));
+    const signalPath = join(dir, "signal");
+    const port = createNodeCliSubprocessPort({
+      launch: () => ({
+        executable: "fixture",
+        file: process.execPath,
+        args: [
+          "-e",
+          `
+          const save = (signal) => {
+            require("node:fs").writeFileSync(process.argv[2], signal);
+            process.stdout.write(process.argv[1], () => process.exit(0));
+          };
+          process.on("SIGINT", () => save("SIGINT"));
+          process.on("SIGTERM", () => save("SIGTERM"));
+          process.stdin.resume();
+          console.log(process.argv[1]);
+          setInterval(() => {}, 100);
+        `,
+          wire,
+          signalPath,
+        ],
+        env: process.env,
+      }),
+    });
+    const timer = setTimeout(() => controller.abort(), 2_000);
+    try {
+      const events = [];
+      for await (const event of port.invoke({
+        adapter,
+        mode: "seed",
+        botId: "bot",
+        compactionEpoch: 0,
+        modelId: "fixture",
+        messages: [{ entryId: "entry", role: "user", text: "Start" }],
+        tools: [],
+        disabledNativeTools: DISABLED_NATIVE_BRAIN_TOOLS,
+        signal: controller.signal,
+      })) {
+        events.push(event);
+        if (event.kind === "text_delta") controller.abort();
+      }
+      expect(events).toContainEqual(expect.objectContaining({ kind: "text_delta" }));
+      expect(readFileSync(signalPath, "utf8")).toBe("SIGINT");
+      expect(events.filter((event) => event.kind === "text_delta")).toHaveLength(1);
+      expect(events.at(-1)).toMatchObject({ kind: "error", code: "aborted" });
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

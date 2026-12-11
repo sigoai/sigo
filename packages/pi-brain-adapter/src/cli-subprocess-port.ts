@@ -382,7 +382,11 @@ export function createNodeCliSubprocessPort(
         child.once("close", (code) => resolve(code));
       });
       const onAbort = () => {
-        child.kill("SIGTERM");
+        const signal =
+          request.adapter === "claude-agent-sdk" || request.adapter === "codex-app-server"
+            ? "SIGINT"
+            : "SIGTERM";
+        child.kill(signal);
       };
       if (request.signal?.aborted) onAbort();
       else request.signal?.addEventListener("abort", onAbort, { once: true });
@@ -414,6 +418,7 @@ export function createNodeCliSubprocessPort(
         yield { kind: "spawned", executable: launch.executable };
         const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
         for await (const line of lines) {
+          if (request.signal?.aborted) continue;
           if (claude && Buffer.byteLength(line) > MAX_CLAUDE_EVENT_BYTES) {
             invalidClaudeOutput = true;
             continue;
