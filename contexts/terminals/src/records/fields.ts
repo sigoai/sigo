@@ -1,3 +1,4 @@
+import { terminalUploadNameSchema } from "../file-upload-contract.ts";
 // Shared internals for record encoding/decoding: type codes, field limits, and bounds checks. Not exported via `/contract`.
 import { MAX_TERMINAL_IMAGE_BYTES, TERMINAL_IMAGE_CHUNK_BYTES } from "../image-paste-contract.ts";
 import { TerminalRecordError, type TerminalRecord, type UpstreamRecord } from "./format.ts";
@@ -18,6 +19,7 @@ export const TYPE_CODES: Readonly<Record<TerminalRecord["kind"], number>> = {
   budget: 0x09,
   cell: 0x0a,
   reply: 0x0b,
+  file_upload: 0x0d,
   hello: 0x41,
   mounted: 0x42,
   unmounted: 0x43,
@@ -27,9 +29,12 @@ export const TYPE_CODES: Readonly<Record<TerminalRecord["kind"], number>> = {
   paste: 0x47,
   end: 0x48,
   input_receipt: 0x49,
+  file_uploaded: 0x4b,
 };
 
-export const UPSTREAM_CODES: ReadonlySet<number> = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+export const UPSTREAM_CODES: ReadonlySet<number> = new Set([
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+]);
 
 export function outOfRange(detail: string): never {
   throw new TerminalRecordError("out_of_range", detail);
@@ -71,4 +76,15 @@ export function checkImage(record: Extract<UpstreamRecord, { kind: "image" }>): 
   const end = record.offset + record.data.length;
   if (record.total > MAX_TERMINAL_IMAGE_BYTES || end > record.total) outOfRange("image range");
   if (record.last !== (end === record.total)) outOfRange("image last");
+}
+
+export function checkFileUpload(record: Extract<UpstreamRecord, { kind: "file_upload" }>): void {
+  checkId(record.pasteId, "pasteId");
+  checkId(record.epoch, "epoch");
+  checkId(record.total, "upload total", 0);
+  checkId(record.offset, "upload offset", 0);
+  if (!terminalUploadNameSchema.safeParse(record.name).success) outOfRange("upload name");
+  if (record.total > MAX_TERMINAL_IMAGE_BYTES || record.offset + record.data.length > record.total)
+    outOfRange("upload range");
+  if (record.total > 0) checkBytes(record.data, TERMINAL_IMAGE_CHUNK_BYTES, "upload chunk");
 }

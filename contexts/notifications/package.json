@@ -9,6 +9,11 @@
       "types": "./src/contract.ts",
       "import": "./dist/contract.js"
     },
+    "./email": {
+      "@sigo/source": "./src/email.ts",
+      "types": "./src/email.ts",
+      "import": "./dist/email.js"
+    },
     "./gateway": {
       "@sigo/source": "./src/gateway.ts",
       "types": "./src/gateway.ts",

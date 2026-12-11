@@ -4,6 +4,7 @@ import {
   hostAccountEnvironmentsQueryOptions,
   hostAccountQueryOptions,
 } from "@sigo/accounts/headless";
+import { clearSessionInviteLinkSecrets } from "@sigo/spaces/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { RemovableComputer, RemoveComputerOutcome } from "../computers/remove-computer.tsx";
@@ -31,7 +32,10 @@ export function useDesktopSignOut() {
       if (service) await clearWebService(service.origin);
     },
     onSuccess: async () => {
-      if (service) await clearServiceAccountQueries(queryClient, service.origin);
+      if (service) {
+        clearSessionInviteLinkSecrets(queryClient, service.origin);
+        await clearServiceAccountQueries(queryClient, service.origin);
+      }
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: accountQueryKeys.host() }),
   });

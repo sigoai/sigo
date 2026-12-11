@@ -240,21 +240,38 @@ export function terminalPlace(
   return { folder, ...(computerName ? { computer: computerName } : {}) };
 }
 
+function entryMetaParts(
+  entry: InboxEntry,
+  helpers: number,
+  computerName: string | undefined,
+): string[] {
+  return [
+    folderName(entry.cwd),
+    helpers > 0 ? (helpers === 1 ? "1 helper" : `${helpers} helpers`) : "",
+    entry.progress === null ? "" : `${entry.progress}%`,
+    computerName ?? "",
+  ];
+}
+
 /** Metadata line for an entry: folder · helper count · computer name (with Offline suffix when applicable). */
 export function entryMeta(
   entry: InboxEntry,
   helpers: number,
   computer: { name: string; offline: boolean } | undefined,
 ): string {
-  return [
-    folderName(entry.cwd),
-    helpers > 0 ? (helpers === 1 ? "1 helper" : `${helpers} helpers`) : "",
-    entry.progress === null ? "" : `${entry.progress}%`,
-    computer ? computer.name : "",
-    computer?.offline ? "Offline" : "",
-  ]
+  return [...entryMetaParts(entry, helpers, computer?.name), computer?.offline ? "Offline" : ""]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** Metadata line for an offline snapshot row inside a computer's offline section: status · folder · helper count · computer name. */
+export function offlineEntryMeta(
+  entry: InboxEntry,
+  helpers: number,
+  computerName: string | undefined,
+  statusLabel: string,
+): string {
+  return [statusLabel, ...entryMetaParts(entry, helpers, computerName)].filter(Boolean).join(" · ");
 }
 
 /** Space represented by the tile: cwd folder name, or title when unavailable; determines both letter and color. */

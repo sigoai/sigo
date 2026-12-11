@@ -1,5 +1,17 @@
 import { getProofDiff, openLivePreview, wakeLivePreview } from "@sigo/bots/client";
 import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
+import type { AccountNotification, Space, SpaceInboxItem } from "@sigo/spaces/contract";
+import {
+  useAcceptInvitation,
+  useAcceptSpaceTransfer,
+  useApproveAccessRequest,
+  useDeclineAccessRequest,
+  useDeclineInvitation,
+  useDeclineSpaceTransfer,
+  useMarkNotificationRead,
+  useSpaceInbox,
+  useSpaces,
+} from "@sigo/spaces/headless";
 import { viewedTurnKey, type TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -24,13 +36,17 @@ import {
   type InboxVerification,
   type InlineQuickReply,
 } from "./inbox/inbox-screen.tsx";
+import type { SpaceInboxHandlers } from "./inbox/inbox-space-rows.tsx";
 import { accountInboxView, inboxEntryForReference } from "./inbox/inbox-view.ts";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
 import { useLiveActivitySync } from "./live-activity.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
+import { useAccountPushSync } from "./push-notifications.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
+import type { MobileSpaceJoinTarget } from "./spaces/space-join-state.ts";
+import { mobileSpacesApi } from "./spaces/spaces-api.ts";
 import { SidebarSearchResults } from "./split/sidebar-search-results.tsx";
 import { searchSidebar } from "./split/sidebar-search.ts";
 import type { TerminalPlace } from "./terminal-link.ts";
@@ -40,6 +56,9 @@ import { HomeTabBar, Icon, SearchField, type TabBarItem } from "./ui/index.ts";
 // Wide windows (iPad split view, IPadSplit) mirror desktop: search at top, collapsible Bots section, Inbox, and docked Spaces at bottom.
 
 export type HomeTab = "inbox" | "bots" | "spaces";
+
+const EMPTY_SPACE_ITEMS: readonly SpaceInboxItem[] = [];
+const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 function tabItems(attention: number): TabBarItem<HomeTab>[] {
   return [
@@ -55,7 +74,7 @@ function tabItems(attention: number): TabBarItem<HomeTab>[] {
       label: "Bots",
       icon: { sf: "circle.hexagongrid.fill", md: "hub" },
     },
-    { key: "spaces", label: "Spaces", icon: { sf: "square.stack.fill", md: "view_agenda" } },
+    { key: "spaces", label: "Projects", icon: { sf: "square.stack.fill", md: "view_agenda" } },
   ];
 }
 
@@ -78,7 +97,12 @@ export function HomeTabs({
   showInSpaces,
   account,
   onOpenAccount,
+  onConfirmDevice,
   onExpired,
+  activeSpace,
+  onSpaceJoined,
+  onOpenSpaceJoin,
+  onActiveSpaceRemoved,
 }: {
   service: URL;
   /** Sidebar layout for wide windows (iPad split); otherwise bottom tabs on phones. */
@@ -110,12 +134,60 @@ export function HomeTabs({
   account: { name: string; email: string };
   /** Settings account row: switch to "My computers" in Spaces (account screen). */
   onOpenAccount: () => void;
+  /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
+  onConfirmDevice: () => void;
   onExpired: () => void;
+  /** Currently active Space in this mobile session; triggers removed state when access is revoked. */
+  activeSpace?: { readonly id: string; readonly name: string } | undefined;
+  onSpaceJoined?: ((space: Space) => void) | undefined;
+  onOpenSpaceJoin?: ((target: MobileSpaceJoinTarget) => void) | undefined;
+  onActiveSpaceRemoved?: ((spaceName: string) => void) | undefined;
 }) {
-  const { computers, readAt, retry: refreshComputers } = useComputers(service, onExpired);
+  const {
+    computers,
+    readAt,
+    failed: computersFailed,
+    retry: refreshComputers,
+  } = useComputers(service, onExpired);
   useLiveActivitySync(service);
+  useAccountPushSync(service);
   const { feed, inboxes, retry } = useAccountInbox(service, computers?.environments, active);
   const accountBots = useAccountBots(service, computers?.environments, active);
+  const spacesApi = mobileSpacesApi(service);
+  const spaceInbox = useSpaceInbox(spacesApi, { enabled: active });
+  const spacesQuery = useSpaces(spacesApi);
+  const acceptInvitation = useAcceptInvitation(spacesApi);
+  const declineInvitation = useDeclineInvitation(spacesApi);
+  const approveAccessRequest = useApproveAccessRequest(spacesApi);
+  const declineAccessRequest = useDeclineAccessRequest(spacesApi);
+  const acceptTransfer = useAcceptSpaceTransfer(spacesApi);
+  const declineTransfer = useDeclineSpaceTransfer(spacesApi);
+  const markNotificationRead = useMarkNotificationRead(spacesApi);
+  const spaceItems = spaceInbox.data?.items ?? EMPTY_SPACE_ITEMS;
+  const spaceNotifications = spaceInbox.data?.notifications ?? EMPTY_SPACE_NOTIFICATIONS;
+
+  // Detect removal while a Space is active on iOS: switch immediately to IOSSpaceJoin `removed` state.
+  const reportSpaceRemoved = useEffectEvent((spaceName: string) => {
+    onActiveSpaceRemoved?.(spaceName);
+  });
+  useEffect(() => {
+    if (!activeSpace) return;
+    const removedNotification = spaceNotifications.find(
+      (item) => item.kind === "removed_from_space" && item.space.id === activeSpace.id,
+    );
+    if (removedNotification) {
+      reportSpaceRemoved(removedNotification.space.name);
+      return;
+    }
+    if (
+      spacesQuery.data &&
+      !spacesQuery.isFetching &&
+      !spacesQuery.data.some((space) => space.id === activeSpace.id)
+    ) {
+      reportSpaceRemoved(activeSpace.name);
+    }
+  }, [activeSpace, spaceNotifications, spacesQuery.data, spacesQuery.isFetching]);
+
   const {
     prefs: botPrefs,
     toggleMute: toggleBotMute,
@@ -130,7 +202,8 @@ export function HomeTabs({
       item.pendingCard !== undefined &&
       !mutedBotKeys.has(`${item.environmentId}:${item.botId}`),
   ).length;
-  const attention = accountInboxView(inboxes, { kind: "all" }).attention + botAttention;
+  const attention =
+    accountInboxView(inboxes, { kind: "all" }).attention + botAttention + spaceItems.length;
   /** Settings overlays all tabs while keeping them mounted so filters and expansion state are preserved on close. */
   const [settings, setSettings] = useState(false);
   const [newBotOpen, setNewBotOpen] = useState(false);
@@ -198,16 +271,75 @@ export function HomeTabs({
     };
   }
 
+  const spaceHandlers: SpaceInboxHandlers = {
+    now,
+    onOpenInvitation: (item) =>
+      onOpenSpaceJoin?.({
+        kind: "invitationId",
+        invitationId: item.id,
+        spaceId: item.space.id,
+        spaceName: item.space.name,
+        fallback: item,
+      }),
+    onAcceptInvitation: async (item) => {
+      const result = await acceptInvitation.mutateAsync({ invitationId: item.id });
+      onSpaceJoined?.(result.space);
+    },
+    onDeclineInvitation: async (item) => {
+      await declineInvitation.mutateAsync({ invitationId: item.id });
+    },
+    onApproveAccessRequest: async (item, role) => {
+      await approveAccessRequest.mutateAsync({
+        id: item.space.id,
+        requestId: item.id,
+        role,
+      });
+    },
+    onDeclineAccessRequest: async (item) => {
+      await declineAccessRequest.mutateAsync({
+        id: item.space.id,
+        requestId: item.id,
+      });
+    },
+    onAcceptTransfer: async (item) => {
+      const result = await acceptTransfer.mutateAsync({
+        id: item.space.id,
+        transferId: item.id,
+      });
+      onSpaceJoined?.(result.space);
+    },
+    onDeclineTransfer: async (item) => {
+      await declineTransfer.mutateAsync({
+        id: item.space.id,
+        transferId: item.id,
+      });
+    },
+    onMarkNotificationRead: (notification) => {
+      markNotificationRead.mutate({ notificationId: notification.id });
+    },
+    onOpenRemoved: (spaceName) => {
+      onOpenSpaceJoin?.({ kind: "removed", spaceName });
+    },
+  };
+
   const inbox = (
     <InboxScreen
       key={JSON.stringify(verification ?? null)}
       service={service}
       inboxes={inboxes}
       feed={feed}
+      computersState={{
+        loaded: computers !== undefined,
+        failed: computersFailed,
+        onRetry: refreshComputers,
+        accountName: account.name,
+        onConfirmDevice,
+      }}
       onRetry={(id) => {
         refreshComputers();
         retry(id);
         accountBots.refresh();
+        void spaceInbox.refetch();
       }}
       initialVerification={verification}
       selected={selected}
@@ -223,6 +355,9 @@ export function HomeTabs({
       onAnswerBotQuestion={answerBotTaskCard}
       onToggleMuteBot={toggleBotMute}
       onOpenQueue={() => setQueueOpen(true)}
+      spaceItems={spaceItems}
+      spaceNotifications={spaceNotifications}
+      spaceHandlers={spaceHandlers}
     />
   );
 
@@ -278,7 +413,7 @@ export function HomeTabs({
         ) : (
           <View style={styles.search}>
             <SearchField
-              placeholder="Jump to terminal or Space"
+              placeholder="Jump to terminal or Project"
               value={query}
               onChangeText={setQuery}
               testID="sidebar-search"
@@ -315,13 +450,13 @@ export function HomeTabs({
               <View testID="sidebar-spaces" style={styles.docked}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Spaces"
+                  accessibilityLabel="Projects"
                   accessibilityState={{ expanded: spacesOpen }}
                   testID="sidebar-spaces-toggle"
                   onPress={() => onSpacesOpen(!spacesOpen)}
                   style={[styles.spacesHeader, { borderTopColor: colors.line }]}
                 >
-                  <Text className="flex-1 text-title-lg font-semibold text-fg">Spaces</Text>
+                  <Text className="flex-1 text-title-lg font-semibold text-fg">Projects</Text>
                   <Icon
                     accessible={false}
                     name={spacesOpen ? "chevron-down" : "chevron-up"}

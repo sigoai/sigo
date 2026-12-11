@@ -23,8 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=owner / member / pending / remove / roleChange / bots / history, platform=desktop | desktop | not-started | 0 |
-| state=owner / member / pending / remove / roleChange / bots / history, platform=web | web | not-started | 0 |
+| state=owner / member / pending / remove / roleChange / history, platform=desktop | desktop | partial | 0 |
+| state=bots, platform=desktop | desktop | not-started | 0 |
+| state=owner / member / pending / remove / roleChange / history, platform=web | web | partial | 0 |
+| state=bots, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBoardMembers` into `docs/design/export/DeskBoardMembers/`, 2×, not committed):
 
@@ -40,10 +42,10 @@ State screenshots (run `pnpm design:render DeskBoardMembers` into `docs/design/e
 | platform=desktop, state=remove | light | `DeskBoardMembers/platform-desktop__state-remove.light.png` |
 | platform=desktop, state=roleChange | dark | `DeskBoardMembers/platform-desktop__state-roleChange.dark.png` |
 | platform=desktop, state=roleChange | light | `DeskBoardMembers/platform-desktop__state-roleChange.light.png` |
-| platform=desktop, state=bots | dark | `DeskBoardMembers/platform-desktop__state-bots.dark.png` |
-| platform=desktop, state=bots | light | `DeskBoardMembers/platform-desktop__state-bots.light.png` |
 | platform=desktop, state=history | dark | `DeskBoardMembers/platform-desktop__state-history.dark.png` |
 | platform=desktop, state=history | light | `DeskBoardMembers/platform-desktop__state-history.light.png` |
+| platform=desktop, state=bots | dark | `DeskBoardMembers/platform-desktop__state-bots.dark.png` |
+| platform=desktop, state=bots | light | `DeskBoardMembers/platform-desktop__state-bots.light.png` |
 | platform=web, state=owner | dark | `DeskBoardMembers/platform-web__state-owner.dark.png` |
 | platform=web, state=owner | light | `DeskBoardMembers/platform-web__state-owner.light.png` |
 | platform=web, state=member | dark | `DeskBoardMembers/platform-web__state-member.dark.png` |
@@ -54,10 +56,10 @@ State screenshots (run `pnpm design:render DeskBoardMembers` into `docs/design/e
 | platform=web, state=remove | light | `DeskBoardMembers/platform-web__state-remove.light.png` |
 | platform=web, state=roleChange | dark | `DeskBoardMembers/platform-web__state-roleChange.dark.png` |
 | platform=web, state=roleChange | light | `DeskBoardMembers/platform-web__state-roleChange.light.png` |
-| platform=web, state=bots | dark | `DeskBoardMembers/platform-web__state-bots.dark.png` |
-| platform=web, state=bots | light | `DeskBoardMembers/platform-web__state-bots.light.png` |
 | platform=web, state=history | dark | `DeskBoardMembers/platform-web__state-history.dark.png` |
 | platform=web, state=history | light | `DeskBoardMembers/platform-web__state-history.light.png` |
+| platform=web, state=bots | dark | `DeskBoardMembers/platform-web__state-bots.dark.png` |
+| platform=web, state=bots | light | `DeskBoardMembers/platform-web__state-bots.light.png` |
 
 ## Shared components
 

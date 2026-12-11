@@ -364,7 +364,13 @@ async function withNativeClipboardProbe(
     await verify(app, page, core.probe, core, root);
   } finally {
     await cleanUp(
-      () => app?.close(),
+      async () => {
+        const desktop = app;
+        if (!desktop) return;
+        await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+        await expect.poll(() => desktop.windows().length).toBe(0);
+        await desktop.close();
+      },
       () => core?.stop(),
       () => rmSync(root, { recursive: true, force: true }),
     );
@@ -509,7 +515,9 @@ test("Desktop clipboard stub delivers once via native menu and returns rejection
       let reads = 0;
       Object.defineProperty(clipboard, "readText", {
         value: async () => {
-          if (++reads === 1) return "桌面测试";
+          reads += 1;
+          if (reads === 1) return "";
+          if (reads === 2) return "桌面测试";
           throw new Error("剪贴板读取拒绝测试");
         },
       });
@@ -520,7 +528,13 @@ test("Desktop clipboard stub delivers once via native menu and returns rejection
 
     const before = await probe();
     await chooseNativePaste(app);
-    const pasted = before.keys + Buffer.from("\x1b[200~桌面测试\x1b[201~").toString("hex");
+    await nativeKey(app, "X");
+    const typed = before.keys + "78";
+    await expect.poll(probe).toMatchObject({ pid: before.pid, keys: typed });
+    await expect(page.getByText("Clipboard has no plain text to paste.")).toHaveCount(0);
+
+    await chooseNativePaste(app);
+    const pasted = typed + Buffer.from("\x1b[200~桌面测试\x1b[201~").toString("hex");
     await expect.poll(probe).toMatchObject({ pid: before.pid, keys: pasted });
     await nativeKey(app, "X");
     const expected = pasted + "78";
@@ -762,7 +776,7 @@ for (const action of ["后续输入", "切换窗格", "终端实例替换"]) {
   });
 }
 
-test("Desktop native menu and system shortcut read bitmap and copied image file @desktop @image-paste-desktop", async () => {
+test("Desktop native paste uploads bitmap content and inserts the original path of a copied image file @desktop @image-paste-desktop", async () => {
   test.skip(!hc || process.env.SIGO_TEST_DESKTOP !== "1", "需要 Electron 图形会话和隔离 hc");
   await withNativeClipboardProbe(async (app, page, probe, core, root) => {
     const src = join(root, "复制的 图片.png");
@@ -824,9 +838,8 @@ test("Desktop native menu and system shortcut read bitmap and copied image file 
       await nativeKey(app, "V", ["meta"]);
     } else await chooseNativePaste(app);
     const file = await waitForPaste(bitmap);
-    const second = pastedPath(bitmap.keys, file.keys);
-    expect(second).not.toBe(first);
-    expect(readFileSync(second)).toEqual(samplePng);
+    const second = Buffer.from(file.keys.slice(bitmap.keys.length), "hex").toString();
+    expect(second).toBe(`\x1b[200~'${src}' \x1b[201~`);
     await focusNativeClipboardWindow(app);
     await nativeKey(app, "X");
     await expect
@@ -848,6 +861,7 @@ test("Desktop native menu and system shortcut read bitmap and copied image file 
           file,
           calls,
           landedBytes: samplePng.length,
+          originalFilePath: src,
         },
         null,
         2,

@@ -26,6 +26,15 @@
   "services": [
     { "binding": "RELAY_CONTROL", "service": "sigo-relay", "entrypoint": "RelayControl" },
   ],
+  // Outgoing email abuse limit (ADR-0052): at most 10 emails a minute per recipient and per initiating account. Local
+  // and test runs keep the limit; without a `send_email` binding and SIGO_EMAIL_FROM the no-op sender drops emails.
+  "ratelimits": [
+    {
+      "name": "EMAIL_RATE_LIMITER",
+      "namespace_id": "5820",
+      "simple": { "limit": 10, "period": 60 },
+    },
+  ],
   "env": {
     "production": {
       "name": "sigo-server",
@@ -34,7 +43,17 @@
         "SIGO_WEB_ORIGIN": "https://sigo.sh",
         "SIGO_SERVICE_ORIGIN": "https://api.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.sigo.sh",
+        "SIGO_EMAIL_FROM": "noreply@sigo.sh",
       },
+      // Cloudflare Email Service; the from domain must be onboarded to Email Sending.
+      "send_email": [{ "name": "EMAIL" }],
+      "ratelimits": [
+        {
+          "name": "EMAIL_RATE_LIMITER",
+          "namespace_id": "5821",
+          "simple": { "limit": 10, "period": 60 },
+        },
+      ],
       "d1_databases": [
         { "binding": "DB", "database_name": "sigo", "migrations_dir": "migrations" },
       ],
@@ -53,7 +72,16 @@
         "SIGO_WEB_ORIGIN": "https://staging.sigo.sh",
         "SIGO_SERVICE_ORIGIN": "https://api.staging.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.staging.sigo.sh",
+        "SIGO_EMAIL_FROM": "noreply@sigo.sh",
       },
+      "send_email": [{ "name": "EMAIL" }],
+      "ratelimits": [
+        {
+          "name": "EMAIL_RATE_LIMITER",
+          "namespace_id": "5822",
+          "simple": { "limit": 10, "period": 60 },
+        },
+      ],
       "d1_databases": [
         { "binding": "DB", "database_name": "sigo-staging", "migrations_dir": "migrations" },
       ],

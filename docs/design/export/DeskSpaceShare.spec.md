@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=owner / typing / chips / requests / linkOn / member / sent | desktop | not-started | 0 |
-| platform=web, state=owner / typing / chips / requests / linkOn / member / sent | web | not-started | 0 |
+| platform=desktop, state=owner / typing / chips / requests / linkOn / member / sent | desktop | implemented | 0 |
+| platform=web, state=owner / typing / chips / requests / linkOn / member / sent | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskSpaceShare` into `docs/design/export/DeskSpaceShare/`, 2×, not committed):
 

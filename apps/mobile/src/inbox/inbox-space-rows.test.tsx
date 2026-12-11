@@ -1,0 +1,187 @@
+import type { AccountNotification, SpaceInboxItem } from "@sigo/spaces/contract";
+import { act } from "react";
+import { createRoot } from "test-renderer";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("react-native", async () => {
+  const { createElement } = await import("react");
+  const host = (name: string) => (props: Record<string, unknown>) =>
+    createElement(name, props, props.children as never);
+  return {
+    Platform: { OS: "ios", Version: 18 },
+    View: host("View"),
+    Text: host("Text"),
+    Pressable: host("Pressable"),
+    StyleSheet: {
+      hairlineWidth: 0.5,
+      create: <T,>(styles: T) => styles,
+    },
+  };
+});
+vi.mock("../platform/theme/useThemeColors.ts", () => ({
+  useThemeColors: () => ({
+    surfaceCard: "#1C1C1E",
+    statusAttentionRing: "#FF453A60",
+    accent: "#8B93FF",
+    fillRegular: "#2C2C2E",
+    fg: "#FFFFFF",
+    fgSubtle: "#777777",
+    line: "#545458",
+    lineHair: "#333333",
+  }),
+}));
+vi.mock("../ui/index.ts", async () => {
+  const { createElement } = await import("react");
+  const host = (name: string) => (props: Record<string, unknown>) =>
+    createElement(name, props, props.children as never);
+  return {
+    Callout: host("Callout"),
+    Icon: host("Icon"),
+    SpaceTile: host("SpaceTile"),
+    Menu: (props: Record<string, unknown>) => createElement("Menu", props, props.children as never),
+  };
+});
+
+import {
+  SpaceInboxDoneRows,
+  SpaceInboxNeedsYouCards,
+  type SpaceInboxHandlers,
+} from "./inbox-space-rows.tsx";
+
+function allText(root: ReturnType<typeof createRoot>): string {
+  return root.container
+    .queryAll((node) => node.type === "Text")
+    .map((node) => node.children.map((child) => (typeof child === "string" ? child : "")).join(""))
+    .join(" ");
+}
+
+function byTestId(root: ReturnType<typeof createRoot>, id: string) {
+  const node = root.container.queryAll((candidate) => candidate.props.testID === id)[0];
+  if (!node) throw new Error(`Missing testID=${id}`);
+  return node;
+}
+
+function makeHandlers(): SpaceInboxHandlers {
+  return {
+    now: 10 * 60_000,
+    onOpenInvitation: vi.fn(),
+    onAcceptInvitation: vi.fn().mockResolvedValue(undefined),
+    onDeclineInvitation: vi.fn().mockResolvedValue(undefined),
+    onApproveAccessRequest: vi.fn().mockResolvedValue(undefined),
+    onDeclineAccessRequest: vi.fn().mockResolvedValue(undefined),
+    onAcceptTransfer: vi.fn().mockResolvedValue(undefined),
+    onDeclineTransfer: vi.fn().mockResolvedValue(undefined),
+    onMarkNotificationRead: vi.fn(),
+    onOpenRemoved: vi.fn(),
+  };
+}
+
+describe("IOSInbox Space items (spaceItems=true)", () => {
+  it("renders invitation (Join/Decline) and access request (role + Approve/Decline) cards", async () => {
+    const handlers = makeHandlers();
+    const items: SpaceInboxItem[] = [
+      {
+        kind: "invitation",
+        id: "inv-1",
+        space: { id: "sp-1", name: "Payments", color: "tile-1" },
+        inviterName: "Leen",
+        role: "member",
+        canJoin: true,
+        createdAt: 8 * 60_000,
+        expiresAt: 100 * 60_000,
+      },
+      {
+        kind: "access_request",
+        id: "req-1",
+        space: { id: "sp-2", name: "Design Crit", color: "tile-3" },
+        requester: { accountId: "acc-ken", name: "Ken", email: "ken@example.com" },
+        message: null,
+        createdAt: 1 * 60_000,
+      },
+    ];
+
+    const root = createRoot();
+    act(() => {
+      root.render(<SpaceInboxNeedsYouCards items={items} handlers={handlers} />);
+    });
+
+    const text = allText(root);
+    expect(text).toContain("Leen invited you to Payments");
+    expect(text).toContain("Space invitation · Member");
+    expect(text).toContain("Join");
+    expect(text).toContain("Ken asked to join Design Crit");
+    expect(text).toContain("Access request");
+    expect(text).toContain("Member");
+    expect(text).toContain("Approve");
+    expect(text).toContain("Decline");
+
+    // Select Guest on the access request role menu and tap Approve.
+    await act(async () => {
+      (byTestId(root, "inbox-space-role-req-1").props.onSelect as (role: string) => void)("guest");
+    });
+    expect(allText(root)).toContain("Guest");
+
+    await act(async () => {
+      (byTestId(root, "inbox-space-approve-req-1").props.onPress as () => void)();
+    });
+    expect(handlers.onApproveAccessRequest).toHaveBeenCalledWith(items[1], "guest");
+
+    // Tap Join on invitation.
+    await act(async () => {
+      (byTestId(root, "inbox-space-join-inv-1").props.onPress as () => void)();
+    });
+    expect(handlers.onAcceptInvitation).toHaveBeenCalledWith(items[0]);
+    act(() => root.unmount());
+  });
+
+  it("shows Upgrade to join for over-quota invitations and opens IOSSpaceJoin sheet", async () => {
+    const handlers = makeHandlers();
+    const item: SpaceInboxItem = {
+      kind: "invitation",
+      id: "inv-quota",
+      space: { id: "sp-1", name: "Payments", color: "tile-1" },
+      inviterName: "Leen",
+      role: "member",
+      canJoin: false,
+      createdAt: 8 * 60_000,
+      expiresAt: 100 * 60_000,
+    };
+
+    const root = createRoot();
+    act(() => {
+      root.render(<SpaceInboxNeedsYouCards items={[item]} handlers={handlers} />);
+    });
+    expect(allText(root)).toContain("Upgrade to join");
+
+    await act(async () => {
+      (byTestId(root, "inbox-space-join-inv-quota").props.onPress as () => void)();
+    });
+    expect(handlers.onOpenInvitation).toHaveBeenCalledWith(item);
+    expect(handlers.onAcceptInvitation).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
+  it("renders removed_from_space in Done, marks read and opens removed state on tap", () => {
+    const handlers = makeHandlers();
+    const notifications: AccountNotification[] = [
+      {
+        id: "notif-1",
+        kind: "removed_from_space",
+        space: { id: "sp-1", name: "Payments", color: "tile-1" },
+        createdAt: 9 * 60_000,
+      },
+    ];
+    const root = createRoot();
+    act(() => {
+      root.render(<SpaceInboxDoneRows notifications={notifications} handlers={handlers} />);
+    });
+    expect(allText(root)).toContain("You were removed from Payments");
+
+    act(() => {
+      (byTestId(root, "inbox-space-notification-notif-1").props.onPress as () => void)();
+    });
+    expect(handlers.onMarkNotificationRead).toHaveBeenCalledWith(notifications[0]);
+    expect(handlers.onOpenRemoved).toHaveBeenCalledWith("Payments");
+    act(() => root.unmount());
+  });
+});

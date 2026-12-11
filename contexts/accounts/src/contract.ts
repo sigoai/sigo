@@ -283,6 +283,54 @@ export type AppleNativeSignIn = z.infer<typeof appleNativeSignInSchema>;
  */
 export const APPLE_REVOKE_FAILED_CODE = "APPLE_REVOKE_FAILED";
 
+/**
+ * Account deletion (`POST ${ACCOUNT_AUTH_PATH}/delete-user`) is rejected with HTTP 409 and this code when the Account
+ * still owns live Spaces with other active members (ADR-0052). Each listed Space must be transferred (and accepted) or
+ * deleted before the Account can be deleted.
+ */
+export const OWNED_SPACES_REQUIRE_ACTION_CODE = "OWNED_SPACES_REQUIRE_ACTION";
+
+export const accountDeletionPendingTransferSchema: z.ZodObject<{
+  id: z.ZodString;
+  toAccountId: z.ZodString;
+  toName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: z.string(),
+  toAccountId: z.string(),
+  toName: z.string(),
+  createdAt: z.number().int(),
+});
+export type AccountDeletionPendingTransfer = z.infer<typeof accountDeletionPendingTransferSchema>;
+
+export const accountDeletionBlockingSpaceSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  key: z.ZodString;
+  color: z.ZodString;
+  version: z.ZodNumber;
+  memberCount: z.ZodNumber;
+  pendingTransfer: z.ZodNullable<typeof accountDeletionPendingTransferSchema>;
+}> = z.object({
+  id: z.string(),
+  name: z.string(),
+  key: z.string(),
+  color: z.string(),
+  version: z.number().int().positive(),
+  memberCount: z.number().int().min(2),
+  pendingTransfer: accountDeletionPendingTransferSchema.nullable(),
+});
+export type AccountDeletionBlockingSpace = z.infer<typeof accountDeletionBlockingSpaceSchema>;
+
+export const ownedSpacesRequireActionErrorSchema: z.ZodObject<{
+  code: z.ZodLiteral<typeof OWNED_SPACES_REQUIRE_ACTION_CODE>;
+  spaces: z.ZodArray<typeof accountDeletionBlockingSpaceSchema>;
+}> = z.object({
+  code: z.literal(OWNED_SPACES_REQUIRE_ACTION_CODE),
+  spaces: z.array(accountDeletionBlockingSpaceSchema).min(1),
+});
+export type OwnedSpacesRequireActionErrorBody = z.infer<typeof ownedSpacesRequireActionErrorSchema>;
+
 /** `GET /api/auth/token` (Bearer session): signs an account JWT (15 min) that Relay checks to admit browser tunnels. */
 export const accountTokenSchema: z.ZodObject<{ token: z.ZodString }> = z.object({
   token: z.string().max(4096),
@@ -298,6 +346,8 @@ export const DESKTOP_PROTOCOL = "sh.sigo.desktop";
 export const DESKTOP_CALLBACK_URL: string = `${DESKTOP_PROTOCOL}:/auth/callback`;
 /** Deep link triggered by `Try again` on `/desktop/connected` (`oauthFailed` state) to ask Desktop to start a fresh PKCE sign-in. */
 export const DESKTOP_RETRY_URL: string = `${DESKTOP_PROTOCOL}:/auth/retry`;
+/** Latest Sigo Desktop installer download page (shared by Web and Mobile across official and self-hosted Services). */
+export const DESKTOP_DOWNLOAD_URL = "https://github.com/sigoai/sigo/releases/latest";
 /** Desktop workbench protocol: renderer pages are served under `sigo-local://workbench/` (standard secure scheme registered by Electron). */
 export const DESKTOP_WORKBENCH_SCHEME = "sigo-local";
 export const DESKTOP_WORKBENCH_HOST = "workbench";

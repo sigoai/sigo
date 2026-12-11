@@ -6,8 +6,8 @@
 /** A single halftone dot: center and radius in 24 x 24 canvas units. */
 export type MarkDot = { x: number; y: number; r: number };
 
-/** Extra field on main-mark dots: `k` in 0..1 indicates proximity to the S (or spiral arms), used for coloring. */
-export type MainMarkDot = MarkDot & { k: number };
+/** Main-mark dots carry color weight and distance to the S for the loading wave. */
+export type MainMarkDot = MarkDot & { k: number; distanceToS: number };
 
 /** Canvas center, also the outer circle center. */
 export const MARK_CENTER = 12;
@@ -86,7 +86,8 @@ export function mainMarkDots(): MainMarkDot[] {
       const y = c - GRID_HALF + j * step;
       const dc = Math.hypot(x - c, y - c);
       if (dc > MARK_OUTER_RADIUS - 0.05) continue;
-      let k = Math.pow(clamp(1 - nearest(S_LINE, x, y) / fall), gamma);
+      const distanceToS = nearest(S_LINE, x, y);
+      let k = Math.pow(clamp(1 - distanceToS / fall), gamma);
       k = Math.max(k, ARMS * Math.pow(clamp(1 - nearest(ARM_LINE, x, y) / 2.4), gamma));
       let r = step * (lo + (hi - lo) * k);
       r *= 0.9 + 0.1 * (1 - Math.min(dc, GRID_HALF) / GRID_HALF);
@@ -94,7 +95,7 @@ export function mainMarkDots(): MainMarkDot[] {
       const edge = smoothstep((MARK_OUTER_RADIUS - dc) / 3.2);
       r *= edge + (1 - edge) * k * 0.6;
       r = Math.min(r, MARK_OUTER_RADIUS - dc);
-      if (r > 0.05) dots.push({ x, y, r, k });
+      if (r > 0.05) dots.push({ x, y, r, k, distanceToS });
     }
   }
   return dots;

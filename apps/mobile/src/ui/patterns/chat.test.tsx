@@ -453,6 +453,61 @@ describe("ChatComposer", () => {
     expect(byTestID(renderer, "composer-send").props.disabled).toBe(true);
   });
 
+  it("renders inline statusLabel inside the pill between input and send button when provided", () => {
+    const withStatus = render(
+      <ChatComposer
+        testID="composer"
+        value="1"
+        onChangeText={vi.fn()}
+        placeholder="Available once reconnected"
+        onSend={vi.fn()}
+        onStop={vi.fn()}
+        busy={false}
+        ready={false}
+        statusLabel="Unsent"
+        sendLabel="Send, unavailable until connection is restored"
+        stopLabel="Stop"
+      />,
+    );
+    const pill = byTestID(withStatus, "composer-pill");
+    const status = byTestID(withStatus, "composer-status");
+    expect(textOf(status)).toBe("Unsent");
+
+    // Verify order inside the pill: input -> statusLabel -> send button.
+    const orderedIds = pill.children
+      .flatMap((child) => {
+        if (typeof child === "string") return [];
+        const id = child.props.testID as string | undefined;
+        if (id) return [id];
+        return child
+          .queryAll((node) => typeof node.props.testID === "string")
+          .map((node) => node.props.testID as string);
+      })
+      .filter(
+        (id) => id === "composer-input" || id === "composer-status" || id === "composer-send",
+      );
+    expect(orderedIds).toEqual(["composer-input", "composer-status", "composer-send"]);
+    expect(byTestID(withStatus, "composer-send").props.disabled).toBe(true);
+
+    const withoutStatus = render(
+      <ChatComposer
+        testID="composer"
+        value="1"
+        onChangeText={vi.fn()}
+        placeholder="Reply"
+        onSend={vi.fn()}
+        onStop={vi.fn()}
+        busy={false}
+        ready
+        sendLabel="Send"
+        stopLabel="Stop"
+      />,
+    );
+    expect(
+      withoutStatus.container.queryAll((element) => element.props.testID === "composer-status"),
+    ).toHaveLength(0);
+  });
+
   it("busy 时发送键让位给停止键；附件 chip 可移除", () => {
     const onStop = vi.fn();
     const onRemove = vi.fn();

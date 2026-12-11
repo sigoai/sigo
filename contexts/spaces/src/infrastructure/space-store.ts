@@ -1,13 +1,18 @@
 import { and, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 
 import {
+  alwaysAllowSpaceEntitlement,
+  type SpaceEntitlement,
+} from "../application/space-entitlement.ts";
+import {
   MAX_SPACES_PER_OWNER,
   type CreateSpaceInput,
   type Space,
   type UpdateSpaceInput,
 } from "../contract.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
-import { spaceKeyAliases, spaceMemberships, spaces } from "./schema.ts";
+import { checkCanOwnSpace } from "./member-admission.ts";
+import { spaceKeyAliases, spaceMemberEvents, spaceMemberships, spaces } from "./schema.ts";
 import {
   findSpace,
   liveOwnedCount,
@@ -29,7 +34,12 @@ export type UpdateSpaceResult =
   | { readonly ok: true; readonly space: Space }
   | {
       readonly ok: false;
-      readonly reason: "not_found" | "owner_only" | "key_taken" | "account_deleting";
+      readonly reason:
+        | "not_found"
+        | "owner_only"
+        | "guest_read_only"
+        | "key_taken"
+        | "account_deleting";
     }
   | { readonly ok: false; readonly reason: "version_conflict"; readonly latest: Space };
 
@@ -39,7 +49,7 @@ const NEVER = sql<boolean>`0`;
 // between (nothing of the batch applied); such a write is retried once, and a second failure is rethrown.
 
 /**
- * Creates a Space and its Owner membership in one batch. The live-Space limit, per-Owner key uniqueness (live, deleted,
+ * Creates a Space, its Owner membership (`via` created), and the Owner's `joined` event in one batch. The live-Space limit, per-Owner key uniqueness (live, deleted,
  * and former keys), and the Account eligibility predicate are evaluated inside the guarded insert, so concurrent
  * creates cannot exceed the limit or share a key; the unique index on `(owner_account_id, key)` is the backstop.
  */
@@ -47,17 +57,27 @@ export function createSpace(
   db: SpacesDatabase,
   write: WriteContext,
   space: CreateSpaceInput,
+  entitlement: SpaceEntitlement = alwaysAllowSpaceEntitlement,
 ): Promise<CreateSpaceResult> {
-  return createSpaceOnce(db, write, space, false);
+  return createSpaceOnce(db, write, space, entitlement, false);
 }
 
 async function createSpaceOnce(
   db: SpacesDatabase,
   context: WriteContext,
   space: CreateSpaceInput,
+  entitlement: SpaceEntitlement,
   retried: boolean,
 ): Promise<CreateSpaceResult> {
   const { accountId, now, accountNotDeleting } = context;
+  if (!(await checkCanOwnSpace(db, entitlement, accountId))) {
+    const [eligibility] = await db
+      .select({ allowed: sql<number>`${accountNotDeleting}` })
+      .from(sql`(select 1)`);
+    return eligibility?.allowed
+      ? { ok: false, reason: "limit_reached" }
+      : { ok: false, reason: "account_deleting" };
+  }
   const id = uuidv7(now);
   const taken = ownerKeyTaken(db, accountId, space.key);
   const live = liveOwnedCount(db, accountId);
@@ -73,6 +93,7 @@ async function createSpaceOnce(
         createdAt: sql`${now}`.as("created_at"),
         updatedAt: sql`${now}`.as("updated_at"),
         deletedAt: sql`null`.as("deleted_at"),
+        membersCanInvite: sql`1`.as("members_can_invite"),
       })
       .from(sql`(select 1)`)
       .where(and(sql`${live} < ${MAX_SPACES_PER_OWNER}`, sql`not ${taken}`, accountNotDeleting)),
@@ -84,6 +105,24 @@ async function createSpaceOnce(
         accountId: sql`${accountId}`.as("account_id"),
         role: sql`'owner'`.as("role"),
         joinedAt: sql`${now}`.as("joined_at"),
+        invitedBy: sql`null`.as("invited_by"),
+        via: sql`'created'`.as("via"),
+      })
+      .from(spaces)
+      .where(eq(spaces.id, id)),
+  );
+  const insertJoined = db.insert(spaceMemberEvents).select(
+    db
+      .select({
+        id: sql`${uuidv7(now)}`.as("id"),
+        spaceId: spaces.id,
+        kind: sql`'joined'`.as("kind"),
+        actorAccountId: sql`${accountId}`.as("actor_account_id"),
+        subjectAccountId: sql`${accountId}`.as("subject_account_id"),
+        subjectEmail: sql`null`.as("subject_email"),
+        role: sql`'owner'`.as("role"),
+        via: sql`'created'`.as("via"),
+        createdAt: sql`${now}`.as("created_at"),
       })
       .from(spaces)
       .where(eq(spaces.id, id)),
@@ -97,13 +136,13 @@ async function createSpaceOnce(
     .from(sql`(select 1)`);
   let created;
   try {
-    [, , created] = await db.batch([insertSpace, insertOwner, diagnose]);
+    [, , , created] = await db.batch([insertSpace, insertOwner, insertJoined, diagnose]);
   } catch (error) {
     // Only a concurrent create racing past the guard can trip the unique index; report it as the key conflict it is.
     const [state] = await diagnose;
     if (state?.taken) return { ok: false, reason: "key_taken" };
     if (retried) throw error;
-    return createSpaceOnce(db, context, space, true);
+    return createSpaceOnce(db, context, space, entitlement, true);
   }
   const row = await findSpace(db, accountId, id);
   if (row) return { ok: true, space: row };
@@ -153,6 +192,9 @@ async function updateSpaceOnce(
       ...(update.name !== undefined && { name: update.name }),
       ...(key !== undefined && { key }),
       ...(update.color !== undefined && { color: update.color }),
+      ...(update.membersCanInvite !== undefined && {
+        membersCanInvite: update.membersCanInvite,
+      }),
       version: sql`${spaces.version} + 1`,
       updatedAt: now,
     })

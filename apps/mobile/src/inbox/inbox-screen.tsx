@@ -1,4 +1,5 @@
 import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
+import type { AccountNotification, SpaceInboxItem } from "@sigo/spaces/contract";
 import type {
   InboxEntry,
   InboxMarkAction,
@@ -8,6 +9,7 @@ import type {
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
+import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { markInboxEntry } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
@@ -28,6 +30,7 @@ import { InboxHeader } from "./inbox-header.tsx";
 import { InboxPushRegistration } from "./inbox-push-registration.tsx";
 import type { RowContext } from "./inbox-rows.tsx";
 import { InboxSections } from "./inbox-sections.tsx";
+import type { SpaceInboxHandlers } from "./inbox-space-rows.tsx";
 import {
   accountInboxView,
   connectionMessage,
@@ -75,11 +78,28 @@ export function useNow(): number {
 }
 
 const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
+const EMPTY_SPACE_ITEMS: readonly SpaceInboxItem[] = [];
+const EMPTY_SPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
+
+/** Account computer list loading and onboarding state for InboxScreen. */
+export interface InboxComputersState {
+  /** False while the account computer list is still loading so the zero-computer guide does not flash. */
+  loaded: boolean;
+  /** True when `/v1/account/environments` failed to load (excluding session expiry). */
+  failed: boolean;
+  /** Refetch the account computer list. */
+  onRetry: () => void;
+  /** Signed-in account name shown in the zero-computer guide. */
+  accountName?: string | undefined;
+  /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
+  onConfirmDevice?: (() => void) | undefined;
+}
 
 export function InboxScreen({
   service,
   inboxes,
   feed,
+  computersState,
   onRetry,
   initialVerification,
   selected,
@@ -95,10 +115,14 @@ export function InboxScreen({
   onAnswerBotQuestion,
   onToggleMuteBot,
   onOpenQueue,
+  spaceItems = EMPTY_SPACE_ITEMS,
+  spaceNotifications = EMPTY_SPACE_NOTIFICATIONS,
+  spaceHandlers,
 }: {
   service: URL;
   inboxes: readonly ComputerInbox[];
   feed: AccountInboxFeed;
+  computersState?: InboxComputersState | undefined;
   onRetry: (environmentId: string) => void;
   initialVerification?: InboxVerification | undefined;
   /** Highlighted entry in the wide-window sidebar (terminal currently viewed in the right pane). */
@@ -123,6 +147,10 @@ export function InboxScreen({
   ) => Promise<{ ok: boolean; reason?: string; answeredBy?: string }>;
   onToggleMuteBot?: ((environmentId: string, botId: string) => void) | undefined;
   onOpenQueue?: (() => void) | undefined;
+  /** Account-level Space invitations, Access requests, and ownership transfers (ADR-0052, IOSInbox spaceItems=true). */
+  spaceItems?: readonly SpaceInboxItem[] | undefined;
+  spaceNotifications?: readonly AccountNotification[] | undefined;
+  spaceHandlers?: SpaceInboxHandlers | undefined;
 }) {
   const tabInset = useHomeTabBottomInset();
   const [chosen, setFilter] = useState<ComputerFilter>({ kind: "all" });
@@ -162,11 +190,16 @@ export function InboxScreen({
   const botAttentionCount = filteredBotTasks.filter(
     (entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined,
   ).length;
+  const visibleSpaceItems = filter.kind === "all" ? spaceItems : EMPTY_SPACE_ITEMS;
+  const visibleSpaceNotifications =
+    filter.kind === "all" ? spaceNotifications : EMPTY_SPACE_NOTIFICATIONS;
   const totalAttentionCount = view.attention + botAttentionCount;
   const entries =
     view.sections.reduce((count, { rows }) => count + rows.length, 0) +
     view.snoozed.length +
-    filteredBotTasks.length;
+    filteredBotTasks.length +
+    visibleSpaceItems.length +
+    visibleSpaceNotifications.length;
   const hasEntries = entries > 0 || view.offline.length > 0;
   function isConnected(reference: TerminalReference): boolean {
     return !!feed.connectionToken(reference.environmentId);
@@ -267,10 +300,30 @@ export function InboxScreen({
     onShowInSpaces: showEntryInSpaces,
   };
   const replyComputer = replying && view.computers.get(replying.entry.reference.environmentId);
-  const waiting = !hasEntries && view.degraded.length === 0 && view.loading > 0;
+  const computersLoaded = computersState?.loaded ?? true;
+  const computersFailed =
+    Boolean(computersState?.failed) && !computersLoaded && inboxes.length === 0;
+  const loadingComputers = !computersLoaded && !computersFailed && inboxes.length === 0;
+  const waiting =
+    loadingComputers || (!hasEntries && view.degraded.length === 0 && view.loading > 0);
+  const showEmpty =
+    !waiting &&
+    !computersFailed &&
+    !hasEntries &&
+    view.degraded.length === 0 &&
+    view.refused.length === 0 &&
+    view.unreachable.length === 0;
+  const accountName = computersState?.accountName;
+  const onConfirmDevice = computersState?.onConfirmDevice;
+  const showNoComputerGuide =
+    showEmpty && inboxes.length === 0 && accountName !== undefined && onConfirmDevice !== undefined;
   return (
     <>
-      <ScrollView contentContainerStyle={{ paddingBottom: tabInset + 24 }} testID="inbox-screen">
+      <ScrollView
+        {...(showNoComputerGuide && { className: "bg-surface-grouped" })}
+        contentContainerStyle={{ paddingBottom: tabInset + 24 }}
+        testID="inbox-screen"
+      >
         <InboxHeader
           inboxes={inboxes}
           filter={filter}
@@ -336,6 +389,18 @@ export function InboxScreen({
               testID={`inbox-refused-${computer.id}`}
             />
           ))}
+          {computersFailed && (
+            <Callout
+              tone="destructive"
+              alert
+              testID="inbox-computers-failed"
+              {...(computersState?.onRetry && {
+                action: { label: "Retry", onPress: computersState.onRetry },
+              })}
+            >
+              Could not reach the server. Check your connection and try again.
+            </Callout>
+          )}
           {waiting && (
             <SkeletonList
               count={3}
@@ -355,22 +420,21 @@ export function InboxScreen({
               }}
             />
           ))}
-          {!waiting &&
-            !hasEntries &&
-            view.degraded.length === 0 &&
-            view.refused.length === 0 &&
-            view.unreachable.length === 0 && (
-              <EmptyState
-                icon="file-tray-outline"
-                title={inboxes.length === 0 ? "No computers yet" : "Inbox is clear"}
-                text={
-                  inboxes.length === 0
-                    ? "Install Sigo on a computer and sign in with the same account to see its agents here."
-                    : "Agents reporting status on your computers will appear here."
-                }
-                testID="inbox-none"
-              />
-            )}
+          {showNoComputerGuide && (
+            <NoComputerGuide name={accountName} onConfirmDevice={onConfirmDevice} />
+          )}
+          {showEmpty && !showNoComputerGuide && (
+            <EmptyState
+              icon="file-tray-outline"
+              title={inboxes.length === 0 ? "No computers yet" : "Inbox is clear"}
+              text={
+                inboxes.length === 0
+                  ? "Install Sigo on a computer and sign in with the same account to see its agents here."
+                  : "Agents reporting status on your computers will appear here."
+              }
+              testID="inbox-none"
+            />
+          )}
         </Inset>
         {filteredBotTasks.length > 0 && onOpenBot && onViewBotCard && onAnswerBotQuestion && (
           <BotInboxSections
@@ -385,7 +449,13 @@ export function InboxScreen({
             }}
           />
         )}
-        <InboxSections view={view} context={context} />
+        <InboxSections
+          view={view}
+          context={context}
+          spaceItems={visibleSpaceItems}
+          spaceNotifications={visibleSpaceNotifications}
+          spaceHandlers={spaceHandlers}
+        />
         <InboxPushRegistration service={service} inboxes={inboxes} />
       </ScrollView>
       {/* Rendered outside ScrollView: a Modal inside the React tree still counts as a ScrollView child,

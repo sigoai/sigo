@@ -13,7 +13,7 @@ import { environmentKey, type EnvironmentClient } from "../../environment/enviro
 import { requestOpenFilePeek } from "../../files/file-pane-requests.ts";
 import { createTerminalFileLinkAction } from "../../files/terminal-file-links.ts";
 import type { CanvasStage } from "../canvas-stage.ts";
-import { registerTerminalPaneTarget } from "../terminal-pane-targets.ts";
+import { captureTerminalAttachment, registerTerminalPaneTarget } from "../terminal-pane-targets.ts";
 import type {
   GuardedPasteOptions,
   GuardedPasteResult,
@@ -130,7 +130,10 @@ export class WorkbenchTerminalSession implements RuntimeSession {
       paneId: spec.position.pane,
       title: spec.title,
       getControlSnapshot: () => this.controlSnapshot(),
+      captureAttachment: () => captureTerminalAttachment(this.connection),
       guardedPaste: (text, options) => this.guardedPaste(text, options),
+      bindFileUpload: (expected, signal) =>
+        this.connection.current?.localVt?.bindFileUpload(expected, signal),
       focus: () => this.#shell?.focus(),
     });
     this.#start();

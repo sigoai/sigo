@@ -311,6 +311,8 @@ export class LocalVtStream {
         return this.#parts.ports.setError("Input outcome unknown. Check the terminal first.");
       case "guardedInput":
         return this.#input.guardedSettled(event.guardedId, event.result);
+      case "fileUploaded":
+        return this.#input.fileUploaded(event.pasteId, event.status);
       case "paste":
         return this.#input.pasted(event.pasteId, event.result);
       case "clipboard":

@@ -1,5 +1,14 @@
 // Cloud-side push gateway (runs inside Worker; React-free and free of Node built-in modules).
 export {
+  forgetAccountPushTokens,
+  handleAccountPushDevice,
+  sendAccountPush,
+  type AccountPushInput,
+  type AccountPushOptions,
+  type AccountPushRegistrationActor,
+  type AccountPushResult,
+} from "./gateway/account-push.ts";
+export {
   handlePushGateway,
   MAX_PUSH_GATEWAY_BODY,
   PUSH_FORWARD_RETENTION_MS,

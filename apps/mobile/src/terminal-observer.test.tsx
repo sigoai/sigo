@@ -20,6 +20,11 @@ import { TerminalObserver } from "./terminal-observer.tsx";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
 
+vi.mock("react-native-reanimated", async () => {
+  const { createReanimatedMock } = await import("./test/reanimated.ts");
+  return createReanimatedMock();
+});
+
 vi.mock("react-native-quick-base64", () => ({
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
   fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
@@ -45,7 +50,11 @@ vi.mock("expo", async () => {
 });
 
 vi.mock("react-native", () => ({
-  AccessibilityInfo: { announceForAccessibility: vi.fn() },
+  AccessibilityInfo: {
+    addEventListener: () => ({ remove: () => undefined }),
+    announceForAccessibility: vi.fn(),
+    isReduceMotionEnabled: async () => true,
+  },
   ActivityIndicator: "ActivityIndicator",
   AppState: {
     currentState: "active",
@@ -79,10 +88,11 @@ vi.mock("./ui/index.ts", async () => {
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
     ChatComposer: ({
+      header,
       leadingAction,
       ...props
-    }: { leadingAction?: ReactNode } & Record<string, unknown>) =>
-      createElement("ChatComposer", props, leadingAction),
+    }: { header?: ReactNode; leadingAction?: ReactNode } & Record<string, unknown>) =>
+      createElement("ChatComposer", props, header, leadingAction),
     createTerminalModeTracker: () => ({
       consume: () => false,
       reset: () => undefined,
@@ -400,13 +410,122 @@ describe("TerminalObserver 断线保帧", () => {
     expect(textOf(byTestID(renderer, "terminal-connection-detail"))).toContain(
       "Showing the last frame from",
     );
+    const notice = textOf(byTestID(renderer, "terminal-draft-notice"));
+    expect(notice).toBe(
+      "Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically.",
+    );
+    expect(notice).not.toContain("Unsent");
     const composer = byTestID(renderer, "terminal-composer");
     expect(composer.props.value).toBe("kept draft");
+    expect(composer.props.readOnly).toBe(false);
     expect(composer.props.ready).toBe(false);
+    expect(composer.props.statusLabel).toBe("Unsent");
     expect(composer.props.sendLabel).toBe("Send, unavailable until connection is restored");
+    // Draft stays editable during transient disconnect while Send stays blocked.
+    act(() => (composer.props.onChangeText as (value: string) => void)("edited while offline"));
+    expect(byTestID(renderer, "terminal-composer").props.value).toBe("edited while offline");
     act(() => (composer.props.onSend as () => void)());
     expect(channel.input).not.toHaveBeenCalled();
     expect(onAccessRequired).not.toHaveBeenCalled();
+  });
+
+  it("shows the centered opening status until the first terminal frame arrives", async () => {
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
+    const opening = byTestID(renderer, "terminal-loading");
+    expect(textOf(opening)).toBe("Opening terminal...");
+    expect(opening.props).toMatchObject({
+      accessible: true,
+      accessibilityLabel: "Opening terminal...",
+      accessibilityRole: "progressbar",
+      accessibilityState: { busy: true },
+    });
+    await openTerminal(renderer);
+    act(() => stream.push(resizeEvent));
+    await flush();
+    expect(textOf(byTestID(renderer, "terminal-loading"))).toBe("Opening terminal...");
+    act(() => stream.push({ kind: "data", data: new Uint8Array() }));
+    await flush();
+    expect(byTestID(renderer, "terminal-loading")).toBeDefined();
+
+    act(() => stream.push(dataEvent));
+    await flush();
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-loading"),
+    ).toHaveLength(0);
+    expect(mounts.count).toBe(1);
+    act(() => renderer.unmount());
+  });
+
+  it("shows honest empty state without prior frame when initial connection fails", async () => {
+    vi.mocked(openTerminalChannel).mockImplementation(
+      openWith(async function* () {
+        yield* [];
+        throw new Error("network down");
+      }),
+    );
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() =>
+      renderer.render(
+        <Harness environment={environment()} onAccessRequired={vi.fn()} initialDraft="" />,
+      ),
+    );
+    await openTerminal(renderer);
+
+    expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
+      "Could not open terminal",
+    );
+    const emptyFrame = byTestID(renderer, "terminal-no-frame");
+    expect(emptyFrame.props.title).toBe("No terminal frame yet");
+    expect(emptyFrame.props.message).toContain(
+      "Initial connection failed and there is no previous frame to show.",
+    );
+    const composer = byTestID(renderer, "terminal-composer");
+    expect(composer.props.readOnly).toBe(false);
+    expect(composer.props.ready).toBe(false);
+    expect(composer.props.statusLabel).toBeUndefined();
+    expect(
+      renderer.container.queryAll((element) => element.props.testID === "terminal-draft-notice"),
+    ).toHaveLength(0);
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-loading"),
+    ).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it("shows centered reconnecting status when retrying before any frame arrived", async () => {
+    const initial = new TerminalStream();
+    const retry = new TerminalStream();
+    vi.mocked(openTerminalChannel)
+      .mockImplementationOnce(openWith(() => initial.events()))
+      .mockImplementation(openWith(() => retry.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const env = environment();
+    env.join.mockImplementation(() => new Promise(() => undefined));
+    const onAccessRequired = vi.fn();
+    act(() => renderer.render(<Harness environment={env} onAccessRequired={onAccessRequired} />));
+    await openTerminal(renderer);
+    act(() => initial.end());
+    await flush();
+    expect(env.join).toHaveBeenCalledOnce();
+    expect(byTestID(renderer, "terminal-no-frame")).toBeDefined();
+
+    act(() =>
+      renderer.render(
+        <Harness environment={env} onAccessRequired={onAccessRequired} reconnectToken={1} />,
+      ),
+    );
+    await flush();
+    expect(textOf(byTestID(renderer, "terminal-loading"))).toBe("Reconnecting...");
+    expect(byTestID(renderer, "terminal-composer").props.statusLabel).toBe("Unsent");
+    expect(byTestID(renderer, "terminal-draft-notice")).toBeDefined();
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-connection-banner"),
+    ).toHaveLength(0);
+    expect(mounts.count).toBe(1);
+    act(() => renderer.unmount());
   });
 
   it("重连换 token 后仍复用同一个原生终端，且不会自动发送草稿", async () => {
@@ -449,6 +568,7 @@ describe("TerminalObserver 断线保帧", () => {
       ),
     ).toHaveLength(0);
     expect(byTestID(renderer, "terminal-composer").props.sendLabel).toBe("Send");
+    expect(byTestID(renderer, "terminal-composer").props.statusLabel).toBeUndefined();
     expect(channel.input).not.toHaveBeenCalled();
   });
 
@@ -498,6 +618,9 @@ describe("TerminalObserver 断线保帧", () => {
     expect(
       renderer.container.queryAll((element) => element.props.testID === "terminal-composer"),
     ).toHaveLength(0);
+    expect(byTestID(renderer, "terminal-no-frame").props.message).toContain(
+      "Return to Projects to reopen it.",
+    );
   });
 
   it("终端失效时提示条用独立文案，不说「重连后」", async () => {
@@ -513,7 +636,9 @@ describe("TerminalObserver 断线保帧", () => {
 
     const notice = textOf(byTestID(renderer, "terminal-draft-notice"));
     expect(notice).toContain("This terminal is no longer available");
+    expect(notice).toContain("return to Projects");
     expect(notice).not.toContain("After reconnecting");
+    expect(notice).not.toContain("Unsent");
   });
 
   it("keeps a non-editable draft when terminal is unavailable and states it will not be replayed", async () => {
@@ -530,6 +655,7 @@ describe("TerminalObserver 断线保帧", () => {
     const composer = byTestID(renderer, "terminal-composer");
     expect(composer.props.value).toBe("kept draft");
     expect(composer.props.readOnly).toBe(true);
+    expect(composer.props.statusLabel).toBe("Unsent");
     expect(composer.props.placeholder).toContain("Terminal unavailable");
     expect(composer.props.sendLabel).toBe("Send, terminal unavailable");
     expect(textOf(byTestID(renderer, "terminal-draft-notice"))).toContain(
@@ -831,6 +957,12 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
 
     // First frame not ready: still blocks sending, native terminal not remounted, replyUnconfirmed preserved without auto-replay
     expect(mounts.count).toBe(1);
+    const banner = byTestID(renderer, "terminal-connection-banner");
+    expect(textOf(banner)).toContain("Reconnecting...");
+    expect(banner.props.accessibilityState).toMatchObject({ busy: true });
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-loading"),
+    ).toHaveLength(0);
     const composerBeforeFrame = byTestID(renderer, "terminal-composer");
     expect(composerBeforeFrame.props.ready).toBe(false);
     act(() => (composerBeforeFrame.props.onSend as () => void)());
@@ -970,7 +1102,10 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
       "Remote machine disconnected, reconnecting",
     );
-    expect(byTestID(renderer, "terminal-composer").props.ready).toBe(false);
+    const machineOutageComposer = byTestID(renderer, "terminal-composer");
+    expect(machineOutageComposer.props.ready).toBe(false);
+    expect(machineOutageComposer.props.readOnly).toBe(false);
+    expect(machineOutageComposer.props.statusLabel).toBe("Unsent");
 
     // machine-a back online: auto-reconnect and wait for fresh first frame
     act(() =>
@@ -996,6 +1131,8 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(
       renderer.container.queryAll((el) => el.props.testID === "terminal-connection-banner"),
     ).toHaveLength(0);
+    expect(byTestID(renderer, "terminal-composer").props.statusLabel).toBeUndefined();
+    expect(channel.input).not.toHaveBeenCalled();
     act(() => renderer.unmount());
   });
 
@@ -1157,8 +1294,67 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
       "Remote machine identity changed",
     );
-    expect(byTestID(renderer, "terminal-composer").props.readOnly).toBe(true);
+    expect(byTestID(renderer, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
+      "Back to Projects",
+    );
+    const mismatchNotice = textOf(byTestID(renderer, "terminal-draft-notice"));
+    expect(mismatchNotice).toContain("return to Projects");
+    expect(mismatchNotice).not.toContain("Unsent");
+    const mismatchComposer = byTestID(renderer, "terminal-composer");
+    expect(mismatchComposer.props.readOnly).toBe(true);
+    expect(mismatchComposer.props.statusLabel).toBe("Unsent");
     expect(openTerminalChannel).toHaveBeenCalledTimes(1);
+    act(() => renderer.unmount());
+  });
+
+  it("hides the composer when remote machine identity mismatches and draft is empty", async () => {
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const env = environment();
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+
+    act(() =>
+      renderer.render(
+        <Harness
+          environment={env}
+          coreId="machine-a"
+          initialDraft=""
+          environmentState={makeEnvState(
+            {},
+            {
+              machines: [
+                {
+                  id: "machine-a",
+                  name: "alpha",
+                  sourceCoreId: "core",
+                  state: "identity_mismatch",
+                  freshness: "stale",
+                  since: 5_000,
+                  why: "identity changed",
+                  host: "alpha",
+                  version: "0.1.22",
+                  expectedId: "machine-a",
+                  actualId: "machine-a-new",
+                },
+              ],
+            },
+          )}
+          onAccessRequired={vi.fn()}
+          onSpaces={vi.fn()}
+        />,
+      ),
+    );
+    await openTerminal(renderer);
+
+    expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
+      "Remote machine identity changed",
+    );
+    expect(
+      renderer.container.queryAll((element) => element.props.testID === "terminal-composer"),
+    ).toHaveLength(0);
+    expect(
+      renderer.container.queryAll((element) => element.props.testID === "terminal-draft-notice"),
+    ).toHaveLength(0);
     act(() => renderer.unmount());
   });
 
@@ -1202,7 +1398,10 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
       "Local core lost, reconnecting",
     );
-    expect(byTestID(renderer, "terminal-composer").props.ready).toBe(false);
+    const localCoreComposer = byTestID(renderer, "terminal-composer");
+    expect(localCoreComposer.props.ready).toBe(false);
+    expect(localCoreComposer.props.readOnly).toBe(false);
+    expect(localCoreComposer.props.statusLabel).toBe("Unsent");
 
     // Local core recovered
     act(() =>

@@ -1,22 +1,30 @@
 import type { Space } from "@sigo/spaces/contract";
 import type { SpacesApi } from "@sigo/spaces/headless";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { SPACE_SWATCH } from "./space-color-radios.tsx";
 import { SpaceGeneralSettings } from "./space-general-settings.tsx";
-import { closeSpaceSettingsLink, spacesLink, type SpaceSettingsPage } from "./spaces-links.ts";
+import { SpaceMembersSettings } from "./space-members-settings.tsx";
+import {
+  closeSpaceSettingsLink,
+  spaceSettingsLink,
+  spacesLink,
+  type SpaceSettingsPage,
+} from "./spaces-links.ts";
 
 // Space settings (board DeskBoardGeneral, decision 0074): the same modal frame as account Settings, over the Spaces
-// view, for one Space. The nav column is headed by the Space's tile and name. Only General exists so far; Members,
-// Statuses, and Labels are listed but unavailable until their tickets land.
+// view, for one Space. The nav column is headed by the Space's tile and name. General and Members exist so far;
+// Statuses and Labels are listed but unavailable until their tickets land.
 
 const PAGES = [
   { page: "general", label: "General" },
-  { page: undefined, label: "Members" },
+  { page: "members", label: "Members" },
   { page: undefined, label: "Statuses" },
   { page: undefined, label: "Labels" },
 ] as const satisfies readonly { page: SpaceSettingsPage | undefined; label: string }[];
+
+const PAGE_TITLE: Record<SpaceSettingsPage, string> = { general: "General", members: "Members" };
 
 function CloseIcon() {
   return (
@@ -40,12 +48,15 @@ export function SpaceSettingsDialog({
   space,
   spaces,
   page,
+  onSpaceExit,
 }: {
   api: SpacesApi;
   space: Space;
   /** Every Space the Account belongs to, for the local key conflict check. */
   spaces: readonly Space[];
   page: SpaceSettingsPage;
+  /** Runs after the user voluntarily deleted or left this Space. */
+  onSpaceExit: () => void;
 }) {
   const navigate = useNavigate();
   return (
@@ -92,6 +103,14 @@ export function SpaceSettingsDialog({
                 >
                   {item.label}
                 </span>
+              ) : item.page ? (
+                <Link
+                  key={item.label}
+                  {...spaceSettingsLink(item.page)}
+                  className="flex h-7.5 flex-none items-center rounded-row px-2.5 text-body text-fg no-underline hover:bg-fill-regular"
+                >
+                  {item.label}
+                </Link>
               ) : (
                 <span
                   key={item.label}
@@ -109,7 +128,7 @@ export function SpaceSettingsDialog({
             data-slot="space-settings-header"
             className="flex flex-none items-center gap-3 pt-3 pr-3 pb-1 pl-8 max-sm:pl-4"
           >
-            <h3 className="m-0 flex-1 text-body-lg font-bold">General</h3>
+            <h3 className="m-0 flex-1 text-body-lg font-bold">{PAGE_TITLE[page]}</h3>
             <DialogClose asChild>
               <Button
                 type="button"
@@ -125,12 +144,23 @@ export function SpaceSettingsDialog({
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-180 flex-col gap-4.5 px-8 pt-1 pb-6 max-sm:px-4">
-              <SpaceGeneralSettings
-                api={api}
-                space={space}
-                spaces={spaces}
-                onDeleted={() => void navigate(spacesLink())}
-              />
+              {page === "members" ? (
+                <SpaceMembersSettings key={space.id} api={api} space={space} />
+              ) : (
+                <SpaceGeneralSettings
+                  api={api}
+                  space={space}
+                  spaces={spaces}
+                  onDeleted={() => {
+                    onSpaceExit();
+                    void navigate(spacesLink());
+                  }}
+                  onLeft={() => {
+                    onSpaceExit();
+                    void navigate(spacesLink());
+                  }}
+                />
+              )}
             </div>
           </div>
         </div>

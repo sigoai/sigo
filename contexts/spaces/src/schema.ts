@@ -1,1 +1,11 @@
-export { spaceKeyAliases, spaceMemberships, spaces } from "./infrastructure/schema.ts";
+export {
+  accountNotifications,
+  spaceAccessRequests,
+  spaceInvitations,
+  spaceInviteLinks,
+  spaceKeyAliases,
+  spaceMemberEvents,
+  spaceMemberships,
+  spaceOwnershipTransfers,
+  spaces,
+} from "./infrastructure/schema.ts";

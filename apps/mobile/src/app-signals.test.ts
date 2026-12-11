@@ -48,7 +48,11 @@ vi.mock("./notification-actions.ts", () => ({
   OPEN_QUICK_REPLY: "reply",
 }));
 vi.mock("./push-actions.ts", () => ({ isBotQuestionAction: vi.fn(), pushActionIntent: vi.fn() }));
-vi.mock("./push-notifications.ts", () => ({ CONFIRM_ACTIONS_IN_APP: true, decodePush: vi.fn() }));
+vi.mock("./push-notifications.ts", () => ({
+  CONFIRM_ACTIONS_IN_APP: true,
+  decodePush: vi.fn(),
+  decodeSpacePush: vi.fn(),
+}));
 
 const offline = { isConnected: false, isInternetReachable: false };
 const online = { isConnected: true, isInternetReachable: true };

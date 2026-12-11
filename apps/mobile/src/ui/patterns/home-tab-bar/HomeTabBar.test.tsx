@@ -52,7 +52,7 @@ function props(selected: "inbox" | "bots" | "spaces" = "inbox"): HomeTabBarProps
         label: "Bots",
         icon: { sf: "circle.hexagongrid.fill", md: "hub" },
       },
-      { key: "spaces", label: "Spaces", icon: { sf: "square.stack.fill", md: "view_agenda" } },
+      { key: "spaces", label: "Projects", icon: { sf: "square.stack.fill", md: "view_agenda" } },
     ],
     selected,
     onSelect: vi.fn(),
@@ -69,7 +69,7 @@ beforeEach(() => {
 });
 
 describe("HomeTabBar native tab navigation", () => {
-  it("delegates glass and selection to iOS, forwards Bots and Spaces tab presses, and caps badge at 99+", () => {
+  it("delegates glass and selection to iOS, forwards Bots and Projects tab presses, and caps badge at 99+", () => {
     const input = props();
     const root = createRoot();
     act(() =>
@@ -98,7 +98,7 @@ describe("HomeTabBar native tab navigation", () => {
     act(() => root.unmount());
   });
 
-  it("syncs Bots and Spaces routes when shell switches tabs and hides bar without unmounting triggers", () => {
+  it("syncs Bots and Projects routes when shell switches tabs and hides bar without unmounting triggers", () => {
     const root = createRoot();
     act(() =>
       root.render(

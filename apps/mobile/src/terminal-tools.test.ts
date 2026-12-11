@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { terminalToolInfo, terminalToolOptions } from "./terminal-tools.ts";
 
 describe("Terminal More menu (IOSTerminal)", () => {
-  test("keeps only Copy and Back to Spaces while connecting", () => {
+  test("keeps only Copy and Back to Projects while connecting", () => {
     expect(
       terminalToolOptions({
         canRead: false,
@@ -13,7 +13,7 @@ describe("Terminal More menu (IOSTerminal)", () => {
       }),
     ).toEqual([
       { value: "copy", label: "Copy terminal link" },
-      { value: "spaces", label: "Back to Spaces" },
+      { value: "spaces", label: "Back to Projects" },
     ]);
   });
 

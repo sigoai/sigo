@@ -7,7 +7,7 @@
     "./api": "./src/api.ts"
   },
   "scripts": {
-    "build": "wrangler deploy --env '' --dry-run --outdir dist && wrangler deploy --env '' --dry-run --outdir dist/test test/workers/space-entitlement-denied.ts",
+    "build": "wrangler deploy --env '' --dry-run --outdir dist && wrangler deploy --env '' --dry-run --outdir dist/test test/workers/space-entitlement-denied.ts && wrangler deploy --env '' --dry-run --outdir dist/test-email test/workers/recording-email.ts && wrangler deploy --env '' --dry-run --outdir dist/test-plan test/workers/plan-entitlement.ts",
     "types:check": "tsc --noEmit && tsc -p tsconfig.test.json",
     "db:generate": "drizzle-kit generate",
     "db:check": "node scripts/check-migrations.mjs",

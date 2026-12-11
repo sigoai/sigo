@@ -4,7 +4,16 @@ import { describe, expect, it, vi } from "vitest";
 
 import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
 
+vi.mock("react-native-reanimated", async () => {
+  const { createReanimatedMock } = await import("./test/reanimated.ts");
+  return createReanimatedMock();
+});
+
 vi.mock("react-native", () => ({
+  AccessibilityInfo: {
+    addEventListener: () => ({ remove: () => undefined }),
+    isReduceMotionEnabled: async () => true,
+  },
   ActivityIndicator: "ActivityIndicator",
   Pressable: "Pressable",
   Text: "Text",
@@ -65,7 +74,7 @@ describe("TerminalConnectionBanner", () => {
     );
   });
 
-  it("uses dedicated copy when terminal is unavailable and labels action Back to Spaces", () => {
+  it("uses dedicated copy when terminal is unavailable and labels action Back to Projects", () => {
     const onSpaces = vi.fn();
     const onRetry = vi.fn();
     const renderer = render(
@@ -83,10 +92,25 @@ describe("TerminalConnectionBanner", () => {
       "This terminal is no longer available; showing the last frame from 09:07",
     );
     const action = byTestID(renderer, "terminal-connection-banner-button");
-    expect(action.props.accessibilityLabel).toBe("Back to Spaces");
+    expect(action.props.accessibilityLabel).toBe("Back to Projects");
     act(() => (action.props.onPress as () => void)());
     expect(onSpaces).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it("explains initial connection failure honestly when no prior frame exists", () => {
+    const renderer = render(
+      <TerminalConnectionBanner issue={{ kind: "failed" }} onRetry={vi.fn()} />,
+    );
+    expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
+      "Could not open terminal",
+    );
+    expect(textOf(byTestID(renderer, "terminal-connection-detail"))).toBe(
+      "Initial connection failed; no previous frame to show.",
+    );
+    expect(byTestID(renderer, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
+      "Reconnect",
+    );
   });
 
   it("allows only one recheck on iPad when unavailable, then hides the button", () => {
@@ -107,7 +131,7 @@ describe("TerminalConnectionBanner", () => {
     ).toHaveLength(0);
   });
 
-  it("disables the button and shows busy state while reconnecting", () => {
+  it("shows a busy status with no retry action while reconnecting", () => {
     const onRetry = vi.fn();
     const renderer = render(
       <TerminalConnectionBanner
@@ -118,10 +142,13 @@ describe("TerminalConnectionBanner", () => {
       />,
     );
     const banner = byTestID(renderer, "terminal-connection-banner");
-    expect(textOf(banner)).toContain("Reconnecting…");
-    const action = byTestID(renderer, "terminal-connection-banner-button");
-    expect(action.props.disabled).toBe(true);
-    expect(action.props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+    expect(textOf(banner)).toContain("Reconnecting...");
+    expect(banner.props.accessibilityState).toMatchObject({ busy: true });
+    expect(
+      renderer.container.queryAll(
+        ({ props }) => props.testID === "terminal-connection-banner-button",
+      ),
+    ).toHaveLength(0);
     expect(onRetry).not.toHaveBeenCalled();
   });
 
@@ -152,6 +179,17 @@ describe("TerminalConnectionBanner", () => {
     );
     expect(textOf(byTestID(localCore, "terminal-connection-detail"))).toContain(
       "Companion is reconnecting to the local core",
+    );
+
+    const localCoreUnreachable = render(
+      <TerminalConnectionBanner
+        issue={{ kind: "disconnected", scope: "local_core", coreUnreachable: true }}
+        lastFrameAt={LAST_FRAME}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(textOf(byTestID(localCoreUnreachable, "terminal-connection-banner"))).toContain(
+      "Local core unreachable",
     );
 
     const machineDown = render(
@@ -186,7 +224,7 @@ describe("TerminalConnectionBanner", () => {
       "Remote machine identity changed",
     );
     expect(byTestID(mismatch, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
-      "Back to Spaces",
+      "Back to Projects",
     );
   });
 });

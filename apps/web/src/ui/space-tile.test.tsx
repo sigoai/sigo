@@ -21,6 +21,11 @@ describe("SpaceTile", () => {
     expect(tile()).toHaveClass("size-5", "text-caption");
   });
 
+  test("supports 16px xs size for Inbox Space rows", () => {
+    render(<SpaceTile name="Payments" size="xs" tone={1} />);
+    expect(tile()).toHaveClass("size-4", "text-caption");
+  });
+
   test("falls back to shared spaceTileTone when tone is omitted", () => {
     render(<SpaceTile name="sigo" />);
     expect(tile()).toHaveClass(`bg-tile-${spaceTileTone("sigo")}`);

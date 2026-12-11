@@ -6,6 +6,7 @@ import { notificationStatusText } from "./notification-status.ts";
 // Enum values follow expo-notifications type declarations (iOS UNAuthorizationStatus / UNShowPreviewsSetting).
 vi.mock("expo-notifications", () => ({
   getPermissionsAsync: vi.fn(),
+  requestPermissionsAsync: vi.fn(),
   IosAuthorizationStatus: { NOT_DETERMINED: 0, DENIED: 1, AUTHORIZED: 2, PROVISIONAL: 3 },
   IosAllowsPreviews: { NEVER: 0, ALWAYS: 1, WHEN_AUTHENTICATED: 2 },
 }));

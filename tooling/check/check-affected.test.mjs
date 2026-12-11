@@ -756,3 +756,21 @@ test("check:affected dry-run lists the boards conformance would check", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).conformance, { boards: ["DeskThing"] });
 });
+
+test("check:affected schedules test:docs when markdown docs change", async () => {
+  const { buildAffectedSteps, planAffected } = await import("./check-affected.mjs");
+  const repo = createWorkspaceRepo();
+  writeFiles(repo, { "tooling/tests/docs.test.mjs": "export {};\n" });
+  git(repo, ["add", "tooling/tests/docs.test.mjs"]);
+  git(repo, ["commit", "-q", "-m", "add docs test fixture"]);
+
+  git(repo, ["checkout", "-q", "-b", "feat/docs-only"]);
+  writeFiles(repo, { "docs/adr/0054-example.md": "# ADR-0054\n" });
+
+  const plan = planAffected({ cwd: repo });
+  assert.equal(plan.docsCheck, true);
+  const steps = buildAffectedSteps(repo, plan);
+  const docsStep = steps.find((step) => step.name === "test:docs");
+  assert.ok(docsStep, `expected test:docs step, got: ${steps.map((step) => step.name).join(", ")}`);
+  assert.deepEqual(docsStep.args, ["run", "--project", "tooling", "tooling/tests/docs.test.mjs"]);
+});

@@ -25,6 +25,11 @@
       "types": "./src/layout.ts",
       "import": "./dist/layout.js"
     },
+    "./flow": {
+      "@sigo/source": "./src/flow.ts",
+      "types": "./src/flow.ts",
+      "import": "./dist/flow.js"
+    },
     "./modes": {
       "@sigo/source": "./src/modes.ts",
       "types": "./src/modes.ts",

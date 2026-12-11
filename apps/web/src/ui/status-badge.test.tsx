@@ -103,4 +103,25 @@ describe("StatusBadge", () => {
     rerender(<StatusDot status="active" pingKey={pingKey} />);
     expect(container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
   });
+
+  test("a spinning In progress glyph shows the braille spinner instead of the ripple and keeps the pane pulse armed", () => {
+    const pingKey = "spinning-terminal";
+    const inbox = render(<StatusDot status="active" pingKey={pingKey} spin />);
+    const spinner = inbox.container.querySelector('[data-slot="status-spinner"]');
+    expect(spinner).toHaveAttribute("data-frame", "0");
+    expect(spinner).toHaveClass("motion-reduce:hidden");
+    expect(spinner?.querySelectorAll("circle")).toHaveLength(6);
+    expect(inbox.container.querySelector('[data-slot="status-ping"]')).toBeNull();
+    inbox.unmount();
+
+    // The spinner does not mark In progress as seen, so the pane header still plays its pulses.
+    const pane = render(<StatusDot status="active" pingKey={pingKey} />);
+    expect(pane.container.querySelector('[data-slot="status-ping"]')).not.toBeNull();
+    pane.unmount();
+  });
+
+  test("spin only changes In progress glyphs", () => {
+    const { container } = render(<StatusDot status="done" spin />);
+    expect(container.querySelector('[data-slot="status-spinner"]')).toBeNull();
+  });
 });

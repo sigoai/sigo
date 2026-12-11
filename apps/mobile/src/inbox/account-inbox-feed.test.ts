@@ -2,6 +2,21 @@ import { AccountInboxStore } from "@sigo/environment/client";
 import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
 import { describe, expect, test, vi } from "vitest";
 
+vi.mock("expo-sqlite/kv-store", () => ({
+  default: {
+    getAllKeysSync: () => [],
+    getItemSync: () => null,
+    setItemSync: () => undefined,
+    removeItemSync: () => undefined,
+  },
+}));
+
+import {
+  loadInboxSnapshot,
+  removeInboxSnapshot,
+  saveInboxSnapshot,
+  type InboxSnapshotKvStorage,
+} from "../storage/inbox-snapshot-cache.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
 import { accountInboxView, connectionMessage } from "./inbox-view.ts";
 
@@ -220,5 +235,108 @@ describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
     feed.suspend();
     feed.retry("mac");
     expect(streams.opened).toEqual(["mac"]);
+  });
+
+  test("cold-start offline computer hydrates sanitized metadata cache and reconnect overwrites it", async () => {
+    const kv = new Map<string, string>();
+    const storage: InboxSnapshotKvStorage = {
+      getAllKeys: () => [...kv.keys()],
+      getItem: (key) => kv.get(key) ?? null,
+      setItem: (key, value) => {
+        kv.set(key, value);
+      },
+      removeItem: (key) => {
+        kv.delete(key);
+      },
+    };
+    const origin = "https://api.sigo.sh";
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    const cache = {
+      load: (environmentId: string) =>
+        loadInboxSnapshot({ origin, environmentId }, { storage, now: () => now }),
+      save: (environmentId: string, inbox: TerminalInbox) =>
+        saveInboxSnapshot({ origin, environmentId }, inbox, { storage, now: () => now }),
+      remove: (environmentId: string) => removeInboxSnapshot({ origin, environmentId }, storage),
+    };
+
+    const firstStreams = new FakeStreams();
+    const firstFeed = new AccountInboxStore<TerminalInbox>(
+      firstStreams.follow,
+      () => undefined,
+      10,
+      cache,
+    );
+    firstFeed.resume();
+    firstFeed.sync([{ id: "vps", name: "vps-tokyo", online: true }]);
+    firstStreams.push("vps", {
+      entries: [
+        entry("vps", "t1", {
+          title: "Metrics API",
+          message: "SECRET_PROMPT_NEVER_PERSISTED",
+          cwd: "/Users/alice/private/service-api",
+        }),
+      ],
+      fallback: null,
+    });
+    await tick();
+
+    // Unmounting / terminating the first app session must keep the offline cache intact.
+    firstFeed.dispose();
+    expect(kv.size).toBe(1);
+    expect([...kv.values()][0]).not.toContain("SECRET_PROMPT_NEVER_PERSISTED");
+    expect([...kv.values()][0]).not.toContain("/Users/alice/private");
+
+    // Cold start against the now-offline computer hydrates sanitized last known state.
+    const coldStreams = new FakeStreams();
+    const coldFeed = new AccountInboxStore<TerminalInbox>(
+      coldStreams.follow,
+      () => undefined,
+      10,
+      cache,
+    );
+    coldFeed.resume();
+    coldFeed.sync([
+      {
+        id: "vps",
+        name: "vps-tokyo",
+        online: false,
+        lastSeenAt: new Date(now - 3 * 60_000),
+      },
+    ]);
+
+    const offlineView = accountInboxView(coldFeed.snapshot(), { kind: "all" });
+    expect(offlineView.unreachable).toHaveLength(1);
+    expect(offlineView.offline).toHaveLength(1);
+    expect(offlineView.offline[0]?.rows[0]?.entry.title).toBe("Metrics API");
+    expect(offlineView.offline[0]?.rows[0]?.entry.cwd).toBe("service-api");
+    expect(offlineView.offline[0]?.rows[0]?.entry.message).toBeNull();
+    expect(offlineView.offline[0]?.rows[0]?.entry.request).toBeNull();
+
+    // Reconnecting and receiving a live snapshot overwrites the cache.
+    coldFeed.sync([{ id: "vps", name: "vps-tokyo", online: true }]);
+    coldStreams.push("vps", {
+      entries: [
+        entry("vps", "t2", {
+          group: "active",
+          state: "working",
+          title: "Fresh live task",
+          cwd: "/srv/live-repo",
+        }),
+      ],
+      fallback: null,
+    });
+    await tick();
+
+    const liveView = accountInboxView(coldFeed.snapshot(), { kind: "all" });
+    expect(liveView.offline).toEqual([]);
+    expect(liveView.sections.find(({ group }) => group === "active")?.rows[0]?.entry.title).toBe(
+      "Fresh live task",
+    );
+    expect(cache.load("vps")?.entries.map((item) => item.title)).toEqual(["Fresh live task"]);
+
+    // Removing the computer from the account clears its cached snapshot.
+    coldFeed.sync([]);
+    expect(kv.size).toBe(0);
+    coldFeed.dispose();
   });
 });

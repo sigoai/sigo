@@ -8,8 +8,6 @@ export const terminalObserverStyles = StyleSheet.create({
   terminalPane: { flex: 1 },
   /** Preserve last frame on disconnect: dim the last screen while keeping real terminal content. */
   frameScrim: { opacity: 0.55 },
-  /** Disconnected: draft stays visible, composer is dimmed and sending is disabled. */
-  dimmedComposer: { opacity: 0.6 },
   emptyFrame: { justifyContent: "center" },
   /** Landscape + keyboard: show only "More" so the title area takes no vertical space. */
   compactHeader: {

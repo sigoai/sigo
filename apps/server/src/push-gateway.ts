@@ -1,10 +1,15 @@
-import type { AccountService, RateLimitRule } from "@sigo/accounts/server";
+import {
+  accountAcceptsRegistration,
+  type AccountService,
+  type RateLimitRule,
+} from "@sigo/accounts/server";
 import type {
   PushCredentialAction,
   PushGatewayRoute,
   PushInstallationRoute,
 } from "@sigo/notifications/contract";
 import {
+  handleAccountPushDevice,
   handleLiveActivityReport,
   handlePushCredential,
   handlePushGateway,
@@ -113,4 +118,31 @@ export async function handlePushCredentialRequest(
   const body = await readBody(request);
   if (body === undefined) return reject("invalid_request", 413);
   return handlePushCredential(request, action, body, options);
+}
+
+/**
+ * Account-authenticated mobile push token registration (`PUT` / `DELETE /v1/push/account-devices/{device}`):
+ * lets mobile-only accounts without linked computers receive Space invitation and ownership transfer pushes.
+ */
+export async function handleAccountPushDeviceRequest(
+  request: Request,
+  device: string,
+  accounts: AccountService,
+  db: Database,
+): Promise<Response> {
+  const headers = { "Cache-Control": "no-store" };
+  if (request.method !== "PUT" && request.method !== "DELETE") {
+    return new Response(null, { status: 405, headers });
+  }
+  const accountId = await accounts.authenticate(request);
+  if (!accountId) return Response.json({ error: "session_required" }, { status: 401, headers });
+  const body = await readBody(request);
+  if (body === undefined) return reject("invalid_request", 413);
+  return handleAccountPushDevice(
+    request,
+    { id: accountId, canRegister: accountAcceptsRegistration(db, accountId) },
+    device,
+    body,
+    { db },
+  );
 }

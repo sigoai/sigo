@@ -35,6 +35,7 @@ import { EnvironmentError } from "./environment-api.ts";
 import {
   findMachineForCore,
   resolveTerminalConnectionIssue,
+  type TerminalPaneStatus,
 } from "./environment/connection-scope.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
@@ -80,6 +81,7 @@ import {
   TerminalKeyBar,
   type TerminalModes,
 } from "./ui/index.ts";
+import { BrandLoadingMark } from "./ui/primitives/brand-loading-mark/BrandLoadingMark.tsx";
 
 interface GridMetrics extends TerminalGrid {
   cellWidth: number;
@@ -149,13 +151,6 @@ const NativeTerminal = requireNativeView<{
 }>("ExpoLibghostty");
 
 const initialViewport = { width: 160, height: 96 };
-const statusLabels = {
-  connecting: "Opening terminal…",
-  observing: "",
-  disconnected: "Connection lost.",
-  unavailable: "Terminal link unavailable.",
-  failed: "Could not open terminal. Check your connection and try again.",
-};
 
 function fitsGrid(current: TerminalGrid | undefined, grid: TerminalGrid) {
   return current?.cols === grid.cols && current.rows === grid.rows;
@@ -217,7 +212,7 @@ export function TerminalObserver({
   reconnectToken?: number | undefined;
   /** Phone header "Back to Inbox": covers the terminal with Home while keeping the terminal mounted. */
   onInbox?: (() => void) | undefined;
-  /** Phone "More" menu action "Back to Spaces"; omitted on iPad where the sidebar stays visible. */
+  /** Phone "More" menu action "Back to Projects"; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
   /** iPad right pane: left-aligned header with no back button. */
   tablet?: boolean;
@@ -250,7 +245,7 @@ export function TerminalObserver({
   const [ready, setReady] = useState(false);
   const [viewport, setViewport] = useState(initialViewport);
   const [observedGrid, setObservedGrid] = useState<GridMetrics>();
-  const [status, setStatus] = useState<keyof typeof statusLabels>("connecting");
+  const [status, setStatus] = useState<TerminalPaneStatus>("connecting");
   const [autoReconnect, setAutoReconnect] = useState(0);
   const [control, setControl] = useState<{
     owner: ChannelControl["owner"];
@@ -278,8 +273,9 @@ export function TerminalObserver({
   /** Allow one manual re-check after a terminal becomes unavailable; hide the futile Retry button if it fails a second time. */
   const unavailableTries = useRef(0);
   const [retryExhausted, setRetryExhausted] = useState(false);
-  const failed = status !== "connecting" && status !== "observing";
-  const reconnecting = status === "connecting" && lastFrameAt !== undefined;
+  const attaching = status === "connecting" || status === "reconnecting";
+  const failed = !attaching && status !== "observing";
+  const reconnectingWithFrame = status === "reconnecting" && lastFrameAt !== undefined;
   const machineStatus = findMachineForCore(environmentState?.projection, link.reference.coreId);
   const connectionIssue = resolveTerminalConnectionIssue({
     transport: environmentState?.transport,
@@ -290,6 +286,7 @@ export function TerminalObserver({
   const upstreamBlocked =
     connectionIssue !== undefined &&
     (connectionIssue.scope === "machine_target" || connectionIssue.scope === "local_core");
+  const showInlineReconnect = reconnectingWithFrame && !upstreamBlocked && !connectionProbe;
   const identityMismatch = Boolean(connectionIssue?.identityMismatch);
   const inputBlocked =
     status !== "observing" || connectionProbe || Boolean(connectionIssue?.blocking);
@@ -775,9 +772,8 @@ export function TerminalObserver({
     async function connect() {
       modeTracker.current.reset();
       setTerminalModes(DEFAULT_TERMINAL_MODES);
-      // On user reconnect, preserve the previous frame in the native view while resetting status to connecting and disabling control/send.
-      setStatus("connecting");
-      setObservedGrid(undefined);
+      setStatus(attemptId === 1 ? "connecting" : "reconnecting");
+      setConnectionProbe(false);
       setControl(undefined);
       setOperation(undefined);
       const meter = meterTerminal(TERMINAL_RECORDS_PATH);
@@ -801,6 +797,7 @@ export function TerminalObserver({
             sized = true;
           } else if (event.kind === "data") {
             if (!sized) throw new Error("Environment has not sent terminal size yet.");
+            if (event.data.length === 0) continue;
             // Native view receives terminal bytes as base64 (bridge passes strings only).
             const data = fromByteArray(event.data);
             if (modeTracker.current.consume(atob(data)))
@@ -980,47 +977,52 @@ export function TerminalObserver({
   }
 
   const sendDisabled = inputBlocked;
-  // Editable composer shows only while observing or reconnecting with a draft; never show an editable input
-  // when the terminal is unavailable (SIGO-202 A7). Keep any existing draft read-only and note it will not replay.
+  // Editable composer shows only while observing or during recoverable disconnects/reconnection; never show an
+  // editable input when the terminal is unavailable or remote identity mismatches. Keep any existing draft
+  // read-only and note it will not replay; hide the composer completely when no draft exists in those states.
   const unavailable = status === "unavailable";
   const bannerVisible =
-    !connectionProbe && (failed || reconnecting || Boolean(connectionIssue?.blocking));
+    !connectionProbe && (failed || reconnectingWithFrame || Boolean(connectionIssue?.blocking));
+  const showCenteredLoading =
+    attaching && lastFrameAt === undefined && !connectionProbe && !bannerVisible;
+  const loadingLabel = status === "reconnecting" ? "Reconnecting..." : "Opening terminal...";
   const composerVisible =
     (!unavailable &&
-      (status === "observing" || reconnecting || Boolean(connectionIssue?.blocking))) ||
+      !identityMismatch &&
+      (status === "observing" || reconnectingWithFrame || Boolean(connectionIssue?.blocking))) ||
     draft !== "";
   const composerReadOnly = (unavailable || identityMismatch) && draft !== "";
-  const draftNotice = !connectionProbe &&
-    (failed || reconnecting || Boolean(connectionIssue?.blocking)) &&
-    draft !== "" && (
-      <View testID="terminal-draft-notice" className="gap-1 px-4 pb-1">
-        <Tag tone="warning">Unsent</Tag>
-        <Text className="text-label text-fg-muted">
-          {status === "unavailable"
-            ? "Draft kept here. This terminal is no longer available—return to Spaces to reopen it and check the screen. The draft will not be replayed automatically."
-            : identityMismatch
-              ? "Draft kept here. This remote machine's identity changed—return to Spaces to check the target before continuing. The draft will not be replayed automatically."
-              : "Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically."}
-        </Text>
-      </View>
-    );
-  // Reply rejected (SIGO-300): guaranteed not written to terminal; keep draft and allow Retry.
-  const rejectedNotice = !draftNotice && draftRejected && draft !== "" && (
-    <View testID="terminal-draft-rejected" className="gap-1 px-4 pb-1">
-      <View className="flex-row items-center justify-between gap-2">
-        <Tag tone="warning">Unsent</Tag>
-        {status === "observing" && (
-          <Button size="regular" variant="secondary" onPress={sendDraft}>
-            Retry
-          </Button>
-        )}
-      </View>
+  const showUnsentDraftNotice =
+    (bannerVisible || (showCenteredLoading && status === "reconnecting")) && draft !== "";
+  const draftNotice = showUnsentDraftNotice ? (
+    <View testID="terminal-draft-notice" className="px-1">
       <Text className="text-label text-fg-muted">
-        Control moved to another device while sending, so the reply was not written to the terminal.
-        Draft kept—check the screen and tap Retry.
+        {status === "unavailable"
+          ? "Draft kept here. This terminal is no longer available—return to Projects to reopen it and check the screen. The draft will not be replayed automatically."
+          : identityMismatch
+            ? "Draft kept here. This remote machine's identity changed—return to Projects to check the target before continuing. The draft will not be replayed automatically."
+            : "Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically."}
       </Text>
     </View>
-  );
+  ) : undefined;
+  // Reply rejected (SIGO-300): guaranteed not written to terminal; keep draft and allow Retry.
+  const rejectedNotice =
+    !draftNotice && draftRejected && draft !== "" ? (
+      <View testID="terminal-draft-rejected" className="gap-1 px-1">
+        <View className="flex-row items-center justify-between gap-2">
+          <Tag tone="warning">Unsent</Tag>
+          {status === "observing" && (
+            <Button size="regular" variant="secondary" onPress={sendDraft}>
+              Retry
+            </Button>
+          )}
+        </View>
+        <Text className="text-label text-fg-muted">
+          Control moved to another device while sending, so the reply was not written to the
+          terminal. Draft kept—check the screen and tap Retry.
+        </Text>
+      </View>
+    ) : undefined;
   const keyBar =
     !tablet && status === "observing" && !sendDisabled && keysExpanded ? (
       <TerminalKeyBar
@@ -1029,6 +1031,16 @@ export function TerminalObserver({
         onKeys={sendPanelKeys}
       />
     ) : undefined;
+  const composerNotice = draftNotice ?? rejectedNotice;
+  const composerHeader =
+    composerNotice && keyBar ? (
+      <>
+        {composerNotice}
+        {keyBar}
+      </>
+    ) : (
+      (composerNotice ?? keyBar)
+    );
 
   const toolsMenu = (
     <TerminalToolsMenu
@@ -1094,12 +1106,6 @@ export function TerminalObserver({
             <Text className="text-label text-fg-muted">{hint}</Text>
           </View>
         )}
-        {status === "connecting" && lastFrameAt === undefined && !connectionProbe && (
-          <View style={styles.statusRow}>
-            <Spinner tone="neutral" accessibilityLabel="Opening terminal" />
-            <Text style={{ color: colors.fgMuted }}>{statusLabels.connecting}</Text>
-          </View>
-        )}
         {connectionProbe && (
           <View style={styles.statusRow}>
             <Spinner tone="neutral" accessibilityLabel="Checking access" />
@@ -1119,7 +1125,8 @@ export function TerminalObserver({
               }
             }
             lastFrameAt={lastFrameAt}
-            reconnecting={reconnecting && !upstreamBlocked}
+            reconnecting={showInlineReconnect}
+            animate={active && visible}
             retryExhausted={retryExhausted}
             onRetry={onRetry}
             onSpaces={tablet ? undefined : onSpaces}
@@ -1150,7 +1157,11 @@ export function TerminalObserver({
         <View key="terminal-frame" style={styles.terminalFrame}>
           <View style={[styles.terminalPane, { backgroundColor: colors.surfaceTerminal }]}>
             <TerminalViewportScroll
-              grid={status === "observing" && !controlling ? observedGrid : undefined}
+              grid={
+                (status === "observing" && !controlling) || reconnectingWithFrame
+                  ? observedGrid
+                  : undefined
+              }
               onLayout={({ nativeEvent }) => {
                 bounds.current = nativeEvent.layout;
                 measureGrid();
@@ -1187,7 +1198,7 @@ export function TerminalObserver({
                 />
               </ScrollView>
             </TerminalViewportScroll>
-            {lastFrameAt !== undefined && sendDisabled && (
+            {lastFrameAt !== undefined && sendDisabled && !showInlineReconnect && (
               // Native terminal is a Metal surface: do not apply opacity to its container (prevents rendering); dim with a matching translucent scrim.
               <View
                 pointerEvents="none"
@@ -1196,6 +1207,21 @@ export function TerminalObserver({
               />
             )}
           </View>
+          {showCenteredLoading && (
+            <View
+              testID="terminal-loading"
+              accessible
+              accessibilityLabel={loadingLabel}
+              accessibilityRole="progressbar"
+              accessibilityLiveRegion="polite"
+              accessibilityState={{ busy: true }}
+              style={StyleSheet.absoluteFill}
+              className="items-center justify-center gap-4 bg-surface-terminal"
+            >
+              <BrandLoadingMark size="centered" active={active && visible} />
+              <Text className="text-body text-fg-muted">{loadingLabel}</Text>
+            </View>
+          )}
           {failed && lastFrameAt === undefined && (
             <View
               style={[
@@ -1210,7 +1236,7 @@ export function TerminalObserver({
                 title="No terminal frame yet"
                 message={
                   status === "unavailable"
-                    ? "This terminal link is no longer available and there is no previous frame to show. Return to Spaces to reopen it."
+                    ? "This terminal link is no longer available and there is no previous frame to show. Return to Projects to reopen it."
                     : "Initial connection failed and there is no previous frame to show. Check the computer and network, then reconnect."
                 }
               />
@@ -1218,64 +1244,66 @@ export function TerminalObserver({
           )}
         </View>
         {lost && <TerminalOtherInput holder={lost.holder} />}
-        {composerVisible && (draftNotice || rejectedNotice)}
         {composerVisible && (
-          <View style={sendDisabled ? styles.dimmedComposer : undefined}>
-            <ChatComposer
-              testID="terminal-composer"
-              value={draft}
-              onChangeText={(text) => {
-                draftRevision.current += 1;
-                setPasteSelection(undefined);
-                setDraft(text);
-              }}
-              selection={pasteSelection}
-              onSelectionChange={({ nativeEvent }) => {
-                draftSelection.current = nativeEvent.selection;
-                setPasteSelection(undefined);
-              }}
-              readOnly={composerReadOnly}
-              placeholder={
-                unavailable
-                  ? "Terminal unavailable; draft will not be sent"
+          <ChatComposer
+            testID="terminal-composer"
+            value={draft}
+            onChangeText={(text) => {
+              draftRevision.current += 1;
+              setPasteSelection(undefined);
+              setDraft(text);
+            }}
+            selection={pasteSelection}
+            onSelectionChange={({ nativeEvent }) => {
+              draftSelection.current = nativeEvent.selection;
+              setPasteSelection(undefined);
+            }}
+            readOnly={composerReadOnly}
+            {...(showUnsentDraftNotice && { statusLabel: "Unsent" })}
+            placeholder={
+              unavailable
+                ? "Terminal unavailable; draft will not be sent"
+                : identityMismatch
+                  ? "Remote machine identity changed; draft will not be sent"
                   : sendDisabled
                     ? "Available once reconnected"
                     : "Reply"
-              }
-              onSend={sendDraft}
-              onStop={() => undefined}
-              busy={false}
-              ready={
-                !sendDisabled &&
-                operation === undefined &&
-                (controlling || (preferredGrid !== undefined && control !== undefined))
-              }
-              sending={!sendDisabled && (operation === "send" || operation === "take")}
-              sendingLabel={operation === "take" ? "Taking control" : "Sending"}
-              sendLabel={
-                unavailable
-                  ? "Send, terminal unavailable"
+            }
+            onSend={sendDraft}
+            onStop={() => undefined}
+            busy={false}
+            ready={
+              !sendDisabled &&
+              operation === undefined &&
+              (controlling || (preferredGrid !== undefined && control !== undefined))
+            }
+            sending={!sendDisabled && (operation === "send" || operation === "take")}
+            sendingLabel={operation === "take" ? "Taking control" : "Sending"}
+            sendLabel={
+              unavailable
+                ? "Send, terminal unavailable"
+                : identityMismatch
+                  ? "Send, remote machine identity changed"
                   : sendDisabled
                     ? "Send, unavailable until connection is restored"
                     : "Send"
-              }
-              stopLabel="Stop"
-              autoCapitalize="none"
-              autoCorrect={false}
-              fadeColor={colors.surfaceTerminal}
-              keysExpanded={keysExpanded}
-              {...(!sendDisabled &&
-                visible &&
-                !readingText && {
-                  leadingAction: <TerminalSystemPaste onStart={startPaste} />,
-                })}
-              {...(keyBar !== undefined && { header: keyBar })}
-              {...(!tablet &&
-                !sendDisabled && {
-                  onToggleKeys: () => setKeysExpanded((current) => !current),
-                })}
-            />
-          </View>
+            }
+            stopLabel="Stop"
+            autoCapitalize="none"
+            autoCorrect={false}
+            fadeColor={colors.surfaceTerminal}
+            keysExpanded={keysExpanded}
+            {...(!sendDisabled &&
+              visible &&
+              !readingText && {
+                leadingAction: <TerminalSystemPaste onStart={startPaste} />,
+              })}
+            {...(composerHeader !== undefined && { header: composerHeader })}
+            {...(!tablet &&
+              !sendDisabled && {
+                onToggleKeys: () => setKeysExpanded((current) => !current),
+              })}
+          />
         )}
       </View>
       {readingText && (

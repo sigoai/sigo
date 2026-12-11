@@ -4,11 +4,11 @@ component: apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.tsx#HomeTabBar
 
 # HomeTabBar
 
-Home screen container and native bottom tab bar for `Inbox`, `Bots`, and `Spaces`, built on native `NativeTabs` per [design decision 0018](../../../../../../docs/design/decisions/0018-platform-visual-style.md) and [design decision 0053](../../../../../../docs/design/decisions/0053-mobile-bots.md).
+Home screen container and native bottom tab bar for `Inbox`, `Bots`, and `Projects`, built on native `NativeTabs` per [design decision 0018](../../../../../../docs/design/decisions/0018-platform-visual-style.md) and [design decision 0053](../../../../../../docs/design/decisions/0053-mobile-bots.md).
 
 ## Structure
 
-A local `ExpoRoot` hosts the `index` (`Inbox`), `bots` (`Bots`), and `spaces` (`Spaces`) routes with caller-supplied screen contents. `NativeTabs` provides system materials, layout, typography, hit targets, active pill, and transitions. On iOS, tab safe areas include the bottom bar height and scroll content consumes the live inset; on Android, `NativeTabs` handles system bar avoidance without a hardcoded height.
+A local `ExpoRoot` hosts the `index` (`Inbox`), `bots` (`Bots`), and `spaces` (`Projects`) routes with caller-supplied screen contents. `NativeTabs` provides system materials, layout, typography, hit targets, active pill, and transitions. On iOS, tab safe areas include the bottom bar height and scroll content consumes the live inset; on Android, `NativeTabs` handles system bar avoidance without a hardcoded height.
 
 ## Variants
 
@@ -33,7 +33,7 @@ No standalone component board; implemented per design decisions 0018 and 0053 (`
 
 - `fg`: native active tint color
 - `surface-canvas`: Android bottom bar and Inbox background
-- `surface-grouped`: Spaces background
+- `surface-grouped`: Projects background
 - `fill-regular`: Android neutral active indicator
 
 ## Accessibility

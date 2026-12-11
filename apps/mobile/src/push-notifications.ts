@@ -1,4 +1,6 @@
 import {
+  accountPushDevicePath,
+  findSpacePushPayload,
   PUSH_BOT_QUESTION_CATEGORY,
   PUSH_REQUEST_CATEGORY,
   PUSH_UNREADABLE,
@@ -6,6 +8,7 @@ import {
   pushAssociatedData,
   pushContentSchema,
   pushEnvelopeSchema,
+  type SpacePushPayload,
 } from "@sigo/notifications/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
@@ -36,9 +39,11 @@ import {
   setItemAsync,
 } from "expo-secure-store";
 import { defineTask } from "expo-task-manager";
-import { Platform } from "react-native";
+import { useEffect } from "react";
+import { AppState, Platform } from "react-native";
 import { z } from "zod";
 
+import { readBearer } from "./account/account-client.ts";
 import { registerPush } from "./environment-api.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
 import type { ComputerInbox } from "./inbox/account-inbox-feed.ts";
@@ -62,6 +67,7 @@ const keySlot = (id: string) => `sigo.push-key.${id}`;
 /** Background task name for decrypting and displaying Android data messages upon arrival. */
 const PUSH_TASK = "sigo.push-decrypt";
 const computerSlot = (id: string) => `sigo.push-computer.${id}`;
+const ACCOUNT_PUSH_DEVICE_SLOT = "sigo.account-push-device";
 
 /** Computer associated with a push registration (JSON in SecureStore): used to reconnect via Relay when tapping a reminder. */
 const pushComputerSchema = z.object({ service: z.string(), environmentId: z.string().min(1) });
@@ -158,7 +164,89 @@ export async function enablePush(service: URL, environmentId: string, signal: Ab
     },
     signal,
   );
+  // Best-effort sync of the direct account push token so Space pushes work even if computers are later unlinked.
+  void registerAccountPush(service, { signal }).catch(() => undefined);
   return "enabled";
+}
+
+async function getOrCreateAccountPushDevice(): Promise<string> {
+  const existing = await getItemAsync(ACCOUNT_PUSH_DEVICE_SLOT);
+  if (existing && z.uuid().safeParse(existing).success) return existing;
+  const created = randomUUID();
+  await setItemAsync(ACCOUNT_PUSH_DEVICE_SLOT, created, privateStorage);
+  return created;
+}
+
+/**
+ * Registers this phone's Expo push token directly under the signed-in Account (ADR-0052) so mobile-only accounts
+ * without linked computers still receive Space invitation and ownership transfer pushes.
+ */
+export async function registerAccountPush(
+  service: URL,
+  options?: { readonly prompt?: boolean; readonly signal?: AbortSignal },
+): Promise<"enabled" | "denied"> {
+  const permissions = await getPermissionsAsync();
+  if (!permissions.granted) {
+    if (!options?.prompt || !(await requestPermissionsAsync()).granted) return "denied";
+  }
+  const bearer = await readBearer(service);
+  if (!bearer || options?.signal?.aborted) return "denied";
+  const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+  const { data: token } = await getExpoPushTokenAsync(projectId ? { projectId } : {});
+  if (options?.signal?.aborted) return "denied";
+  const device = await getOrCreateAccountPushDevice();
+  const platform = Platform.OS === "ios" ? "ios" : "android";
+  const response = await fetch(new URL(accountPushDevicePath(device), service), {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ token, platform }),
+    ...(options?.signal && { signal: options.signal }),
+  });
+  await response.body?.cancel();
+  return response.ok ? "enabled" : "denied";
+}
+
+/** Best-effort removal of this phone's direct Account push registration on sign-out. */
+export async function unregisterAccountPush(service: URL): Promise<void> {
+  try {
+    const [device, bearer] = await Promise.all([
+      getItemAsync(ACCOUNT_PUSH_DEVICE_SLOT),
+      readBearer(service),
+    ]);
+    if (!device || !bearer || !z.uuid().safeParse(device).success) return;
+    const response = await fetch(new URL(accountPushDevicePath(device), service), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${bearer}` },
+    });
+    await response.body?.cancel();
+  } catch {
+    // Sign-out proceeds even if the device is offline; stale tokens are pruned on delivery or account switch.
+  }
+}
+
+/**
+ * Keeps this phone's direct Account push token synced to the active Service whenever OS notification permission
+ * is already granted, without prompting for permission on launch.
+ */
+export function useAccountPushSync(service: URL | undefined): void {
+  useEffect(() => {
+    if (!service) return;
+    let active = true;
+    const controller = new AbortController();
+    const sync = () => {
+      if (!active) return;
+      void registerAccountPush(service, { signal: controller.signal }).catch(() => undefined);
+    };
+    sync();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") sync();
+    });
+    return () => {
+      active = false;
+      controller.abort();
+      sub.remove();
+    };
+  }, [service]);
 }
 
 /** Register each computer in sequence; stop and return false if system notifications are not permitted. */
@@ -204,6 +292,16 @@ export async function decryptPush(data: unknown) {
   );
   const content = pushContentSchema.parse(JSON.parse(new TextDecoder().decode(plaintext)));
   return { computer, content };
+}
+
+export function decodeSpacePush(
+  data: unknown,
+): { readonly service: URL; readonly payload: SpacePushPayload } | undefined {
+  const payload = findSpacePushPayload(data);
+  if (!payload) return undefined;
+  const service = readRelayOrigin(payload.service);
+  if (!service) return undefined;
+  return { service, payload };
 }
 
 export async function decodePush(data: unknown) {

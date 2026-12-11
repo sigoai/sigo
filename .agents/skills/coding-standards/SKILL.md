@@ -106,7 +106,7 @@ Follow [ADR-0010](../../../docs/adr/0010-motion-system.md):
 - Keep components and hooks compiler-friendly (pure render, no prop/state mutation, move `try/finally` and `for await` async orchestration out of component bodies into module helpers where practical without dropping necessary cleanup).
 - Use `useEffect` strictly for synchronizing external systems; compute derived values during render and run user actions in event handlers.
 - Clean up every effect (`AbortController`, `clearTimeout`, `removeEventListener`, `observer.disconnect()`, terminal `dispose()`) and check `signal.aborted` after `await` before setting state.
-- Use React Query (`useQuery`/`useMutation`) for server state with environment/core/view keys; keep `useState` for local UI drafts and toggles.
+- Use React Query (`useQuery`/`useMutation`) for server state with environment/core/view keys; keep `useState` for local UI drafts and toggles. When forwarding a query's loading gate to a child view, pass its error and retry state alongside loading so fetch failures never trap the screen in an infinite skeleton.
 - Never auto-replay ambiguous-outcome writes (terminal input, layout edits); surface unconfirmed state so the user can inspect and decide.
 - Ensure keyboard and screen-reader accessibility: explicit labels, `aria-*`, `type="button"` on non-submit buttons, focus management, and preserving CJK IME composition state without triggering unintended takeover.
 

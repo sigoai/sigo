@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { forgetGatewayInstallation } from "../push-credential.ts";
+import { unregisterAccountPush } from "../push-notifications.ts";
 import { authorizeMobileService, clearMobileService } from "../security/access-scopes.ts";
 import { accountApi, type ServiceProbe } from "./account-api.ts";
 import { deleteAccount, readBearer, signIn, signInWithApple, signOut } from "./account-client.ts";
@@ -71,6 +72,7 @@ export function useAccount(service: URL) {
 
   const endSession = useEndAccountSession(service.origin, async () => {
     // A self-hosted sign-out also revokes the push credential on the official gateway (SIGO-83).
+    await unregisterAccountPush(service);
     await forgetGatewayInstallation(service);
     await signOut(service);
     await clearMobileService(service.origin);

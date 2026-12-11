@@ -596,6 +596,19 @@ export function readLiveActivityInstallationPath(pathname: string): string | und
   return z.uuid().safeParse(installation).success ? installation : undefined;
 }
 
+/** Account-level mobile push token registration route (ADR-0052): lets mobile-only accounts without linked computers receive Space pushes. */
+export const ACCOUNT_PUSH_DEVICES_PREFIX = "/v1/push/account-devices/";
+
+export function accountPushDevicePath(device: string): string {
+  return ACCOUNT_PUSH_DEVICES_PREFIX + encodeURIComponent(device);
+}
+
+export function readAccountPushDevicePath(pathname: string): string | undefined {
+  if (!pathname.startsWith(ACCOUNT_PUSH_DEVICES_PREFIX)) return;
+  const device = pathname.slice(ACCOUNT_PUSH_DEVICES_PREFIX.length);
+  return z.uuid().safeParse(device).success ? device : undefined;
+}
+
 // ---- Self-hosted services via the official gateway (ADR-0007, SIGO-83) ----
 // The official app registers an installation with the official gateway (installation ID + installation secret known only to the phone)
 // and issues one push credential per computer (per push registration). The credential is sent to the computer end-to-end encrypted inside the push registration;
@@ -712,3 +725,90 @@ export const pushCredentialSendSchema: z.ZodObject<{
   id: z.ZodUUID;
   message: typeof sealedPushMessageSchema;
 }> = z.object({ id: z.uuid(), message: sealedPushMessageSchema }).strict();
+
+/**
+ * `POST /v1/notifications/email-test`: an operator sends one test email through the configured `EmailSender` to prove
+ * delivery end to end (development and staging). Requires an Account session plus the Cloud admin secret header.
+ */
+export const EMAIL_TEST_PATH = "/v1/notifications/email-test";
+
+export const emailTestRequestSchema: z.ZodObject<{ to: z.ZodEmail }> = z.object({
+  to: z.email(),
+});
+export type EmailTestRequest = z.infer<typeof emailTestRequestSchema>;
+
+export const emailTestResponseSchema: z.ZodObject<{
+  status: z.ZodEnum<{
+    sent: "sent";
+    skipped: "skipped";
+    rate_limited: "rate_limited";
+    failed: "failed";
+  }>;
+  messageId: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  status: z.enum(["sent", "skipped", "rate_limited", "failed"]),
+  messageId: z.string().optional(),
+});
+export type EmailTestResponse = z.infer<typeof emailTestResponseSchema>;
+
+// ---- Account-level Space push notifications (ADR-0052, SIGO-593) ----
+// Sent by the API Worker through the existing Expo Push channel for verified-email Space invitations and
+// ownership transfer requests. Never carries secret join tokens; tapping opens IOSSpaceJoin or Inbox.
+
+export const spaceInvitationPushPayloadSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"space_invitation">;
+  service: z.ZodString;
+  spaceId: z.ZodString;
+  spaceName: z.ZodString;
+  invitationId: z.ZodString;
+}> = z.object({
+  kind: z.literal("space_invitation"),
+  service: z.string().min(1),
+  spaceId: z.string().min(1),
+  spaceName: z.string().min(1),
+  invitationId: z.string().min(1),
+});
+
+export const spaceTransferPushPayloadSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"space_transfer">;
+  service: z.ZodString;
+  spaceId: z.ZodString;
+  spaceName: z.ZodString;
+  transferId: z.ZodString;
+}> = z.object({
+  kind: z.literal("space_transfer"),
+  service: z.string().min(1),
+  spaceId: z.string().min(1),
+  spaceName: z.string().min(1),
+  transferId: z.string().min(1),
+});
+
+export const spacePushPayloadSchema: z.ZodDiscriminatedUnion<
+  [typeof spaceInvitationPushPayloadSchema, typeof spaceTransferPushPayloadSchema]
+> = z.discriminatedUnion("kind", [
+  spaceInvitationPushPayloadSchema,
+  spaceTransferPushPayloadSchema,
+]);
+export type SpacePushPayload = z.infer<typeof spacePushPayloadSchema>;
+
+/** Locate a Space push payload in an OS notification payload (`data`, `body`, `dataString`, or JSON string). */
+export function findSpacePushPayload(payload: unknown, depth = 0): SpacePushPayload | undefined {
+  let value = payload;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  const parsed = spacePushPayloadSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  if (depth > 2 || typeof value !== "object" || value === null) return undefined;
+  for (const field of ["data", "body", "dataString"]) {
+    if (field in value) {
+      const found = findSpacePushPayload(Reflect.get(value, field), depth + 1);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}

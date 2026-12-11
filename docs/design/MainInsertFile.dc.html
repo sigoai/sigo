@@ -19,21 +19,24 @@ body{margin:0}
   <dc-import name="DeskShell" theme="{{theme}}" focus="zsh" claude-view="terminal" pane-props="{{paneProps}}" hint-size="100%,900px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"step":{"editor":"enum","options":["menu","drop","uploading","done","failed","unknown"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"step":{"editor":"enum","options":["menu","drop","localDrop","observingDrop","uploading","done","batch","failed","unknown"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Insert file (SIGO-281): pick a regular file and send it to the machine where the terminal actually runs; after it is fully written to disk, the path is inserted once, and the user keeps editing and committing.
+    // Decision 0111: insert local paths on this computer, or upload regular files across computers and paste the landed paths together.
     // Entry points: pane menu "Insert file…" ⌘⇧O, same-named command in the command palette, drag a file into the pane. Reuses image-paste target binding, authorization, cancel and receipt (ADR-0027)
     // Feedback shows in the strip at the top of the pane; the terminal stays usable during upload, and the user's later input takes priority
     const step = this.props.step ?? 'menu';
     const zsh = {};
     if (step === 'menu') zsh.menu = 'insertFile';
-    if (step === 'drop') zsh.drop = { title: 'Release to send crash report.log to vps-tokyo', detail: 'Saved to the directory next to the terminal; the path is inserted when done, without auto-Enter' };
+    if (step === 'drop') zsh.drop = { title: 'Upload to target and insert path', detail: "Won't press Enter" };
+    if (step === 'localDrop') zsh.drop = { title: 'Insert path into zsh', detail: "Won't press Enter" };
+    if (step === 'observingDrop') zsh.drop = { title: 'Take control to insert' };
     const t = {
-      uploading: { state: 'uploading', title: 'Sending crash report.log', meta: '1.8 / 4.2 MB · vps-tokyo', progress: 43 },
-      done: { state: 'done', title: 'Path inserted', meta: 'crash report.log · 4.2 MB', detail: "~/.local/state/herdr/files/t7/'crash report.log' written to the command line; you can keep editing before pressing Enter" },
-      failed: { state: 'failed', title: 'Could not send crash report.log', meta: '4.2 MB', detail: 'Connection to vps-tokyo dropped; the file was not saved and no path was written. If it exceeds the target machine’s size limit, the limit is explained here too' },
-      unknown: { state: 'unknown', title: 'Path may have been inserted', meta: 'crash report.log', detail: 'Connection dropped before confirmation. Check the terminal command line first, then decide whether to insert again' }
+      uploading: { state: 'uploading', title: 'Sending crash report.log', meta: '1.8 MiB / 4.2 MiB · target', progress: 43 },
+      done: { state: 'done', title: 'Path inserted' },
+      batch: { state: 'partial', title: '2 paths inserted', detail: 'logs: Folders can only be inserted into terminals on this computer' },
+      failed: { state: 'failed', title: 'Could not insert paths', detail: 'large.log exceeds the 8 MiB limit.' },
+      unknown: { state: 'unknown', title: 'Path may have been inserted', detail: 'Check the terminal command line before trying again.' }
     }[step];
     if (t) zsh.transfer = t;
     if (step === 'done') zsh.lines = [

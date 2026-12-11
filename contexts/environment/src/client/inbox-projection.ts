@@ -22,9 +22,26 @@ export interface InboxProjectionOptions<T> {
   snapshotOnly?(): boolean;
   subscribeMode?(refresh: () => void): () => void;
   refusalOf?(error: unknown): string | undefined;
+  onSnapshot?(inbox: T): void;
+  onRefused?(): void;
   retryMs?: number;
   graceMs?: number;
   preserveSnapshot?: boolean;
+}
+
+export interface InboxSnapshotCache<T> {
+  load(environmentId: string): T | undefined | Promise<T | undefined>;
+  save(environmentId: string, inbox: T): void | Promise<void>;
+  remove(environmentId: string): void | Promise<void>;
+}
+
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "then" in value &&
+    typeof value.then === "function"
+  );
 }
 
 /** A single Environment's Inbox stream, shared by all consumers of that Environment. */
@@ -78,6 +95,14 @@ export class InboxProjectionStore<T> {
   unblock(): void {
     this.#blocked = false;
     if (this.#consumers > 0) this.#start();
+  }
+
+  /** Populate an offline cold-start snapshot only when no live snapshot or refusal exists yet. */
+  hydrate(inbox: T): void {
+    if (this.#blocked) return;
+    const current = this.getState();
+    if (current.inbox !== undefined || current.connected || current.refused) return;
+    this.#state.setState({ inbox });
   }
 
   dispose(): void {
@@ -134,6 +159,7 @@ export class InboxProjectionStore<T> {
               refused: undefined,
               failure: undefined,
             });
+            this.#options.onSnapshot?.(inbox);
             updated = true;
           }
         } catch (error) {
@@ -153,6 +179,7 @@ export class InboxProjectionStore<T> {
             refused,
             ...(refused && { inbox: undefined }),
           });
+          if (refused) this.#options.onRefused?.();
         }
         if (refused) return;
         await pauseWithWake(this.#options.retryMs ?? RESUBSCRIBE_MS, signal, cycle.signal);
@@ -181,6 +208,7 @@ interface ComputerProjection<T> {
   computer: AccountComputer;
   store: InboxProjectionStore<T>;
   release: (() => void) | undefined;
+  hydrated: boolean;
 }
 
 /** Account-owned projection of all connected computers, retaining offline snapshots until the account drops a computer. */
@@ -193,15 +221,22 @@ export class AccountInboxStore<T> {
   readonly #follow: FollowInbox<T>;
   readonly #refusalOf: RefusalOf;
   readonly #retryMs: number;
+  readonly #cache: InboxSnapshotCache<T> | undefined;
 
   readonly subscribe: (listener: () => void) => () => void = this.#state.subscribe;
   readonly snapshot: () => readonly ComputerInbox<T>[] = this.#state.getState;
   readonly initialSnapshot: () => readonly ComputerInbox<T>[] = this.#state.getInitialState;
 
-  constructor(follow: FollowInbox<T>, refusalOf: RefusalOf, retryMs: number = RESUBSCRIBE_MS) {
+  constructor(
+    follow: FollowInbox<T>,
+    refusalOf: RefusalOf,
+    retryMs: number = RESUBSCRIBE_MS,
+    cache?: InboxSnapshotCache<T>,
+  ) {
     this.#follow = follow;
     this.#refusalOf = refusalOf;
     this.#retryMs = retryMs;
+    this.#cache = cache;
   }
 
   sync(computers: readonly AccountComputer[]): void {
@@ -219,10 +254,14 @@ export class AccountInboxStore<T> {
           entry.release = undefined;
         }
         next.set(computer.id, entry);
+        if (!computer.online) this.#hydrate(entry);
       }
       this.#computers = next;
       for (const [id, entry] of previous) {
-        if (!next.has(id)) entry.store.dispose();
+        if (!next.has(id)) {
+          entry.store.dispose();
+          this.#removeCached(id);
+        }
       }
     } finally {
       this.#syncing = false;
@@ -251,8 +290,14 @@ export class AccountInboxStore<T> {
   }
 
   dispose(): void {
-    this.sync([]);
+    if (this.#disposed) return;
     this.#disposed = true;
+    const previous = this.#computers;
+    this.#computers = new Map();
+    for (const entry of previous.values()) {
+      entry.release?.();
+      entry.store.dispose();
+    }
     this.#state.dispose();
   }
 
@@ -264,11 +309,71 @@ export class AccountInboxStore<T> {
     const store = new InboxProjectionStore({
       follow: (signal) => this.#follow(computer.id, signal),
       refusalOf: this.#refusalOf,
+      onSnapshot: (inbox) => this.#saveCached(computer.id, inbox),
+      onRefused: () => this.#removeCached(computer.id),
       retryMs: this.#retryMs,
       preserveSnapshot: true,
     });
-    store.subscribe(() => this.#publish());
-    return { computer, store, release: undefined };
+    const entry: ComputerProjection<T> = { computer, store, release: undefined, hydrated: false };
+    store.subscribe(() => {
+      const state = store.getState();
+      if (state.failure && !state.refused && state.inbox === undefined) {
+        const before = store.getState();
+        this.#hydrate(entry);
+        // Synchronous hydration already updated store state and published via its nested notification.
+        if (store.getState() !== before) return;
+      }
+      this.#publish();
+    });
+    return entry;
+  }
+
+  #hydrate(entry: ComputerProjection<T>): void {
+    if (!this.#cache || entry.hydrated) return;
+    const state = entry.store.getState();
+    if (state.inbox !== undefined || state.refused) return;
+    entry.hydrated = true;
+    try {
+      const loaded = this.#cache.load(entry.computer.id);
+      if (isPromiseLike(loaded)) {
+        void Promise.resolve(loaded).then(
+          (cached) => {
+            if (
+              !this.#disposed &&
+              this.#computers.get(entry.computer.id) === entry &&
+              cached !== undefined
+            ) {
+              entry.store.hydrate(cached);
+            }
+          },
+          () => undefined,
+        );
+      } else if (loaded !== undefined) {
+        entry.store.hydrate(loaded);
+      }
+    } catch {
+      // Cache read errors are non-fatal; the offline computer falls back to empty state.
+    }
+  }
+
+  #saveCached(environmentId: string, inbox: T): void {
+    if (!this.#cache) return;
+    try {
+      const result = this.#cache.save(environmentId, inbox);
+      if (isPromiseLike(result)) void Promise.resolve(result).catch(() => undefined);
+    } catch {
+      // Cache write errors must not interrupt the live Inbox stream.
+    }
+  }
+
+  #removeCached(environmentId: string): void {
+    if (!this.#cache) return;
+    try {
+      const result = this.#cache.remove(environmentId);
+      if (isPromiseLike(result)) void Promise.resolve(result).catch(() => undefined);
+    } catch {
+      // Cache cleanup errors are non-fatal here; access-scope erasure handles fail-closed wipes.
+    }
   }
 
   #publish(): void {

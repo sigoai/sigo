@@ -4,7 +4,7 @@ Invoked from [verify-mobile](../SKILL.md). Shared setup, account service, probe 
 
 ## Prerequisites & Builds
 
-Requires macOS, Xcode, CocoaPods, and an installed iOS simulator runtime (`xcodebuild -version`, `xcrun simctl list runtimes`, `pod --version`). Physical iPhones additionally require Apple signing, device trust, and Developer Mode.
+Requires macOS, Xcode, CocoaPods, and an installed iOS simulator runtime (`xcodebuild -version`, `xcrun simctl list runtimes`, `pod --version`). If `xcode-select -p` points to `CommandLineTools` while Xcode is installed under `/Applications/Xcode*.app`, export `DEVELOPER_DIR=/Applications/<Xcode>.app/Contents/Developer` (or run `sudo xcode-select -s ...`). Physical iPhones additionally require Apple signing, device trust, and Developer Mode.
 
 Boot and build for a simulator (prefer UDID when multiple simulators exist):
 

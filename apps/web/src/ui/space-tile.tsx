@@ -14,12 +14,13 @@ const TONE = {
 const SIZE = {
   default: "size-5.5 text-label",
   sm: "size-5 text-caption",
+  xs: "size-4 text-caption",
 } as const;
 
 interface SpaceTileProps extends Omit<React.ComponentProps<"span">, "children"> {
   name: string;
   tone?: SpaceTileTone;
-  /** `default` (22px) for sidebar Space rows; `sm` (20px) for the collapsed-sidebar top bar. */
+  /** `default` (22px) for sidebar Space rows; `sm` (20px) for compact headers; `xs` (16px) for Inbox Space rows. */
   size?: keyof typeof SIZE;
 }
 

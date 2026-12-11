@@ -92,6 +92,7 @@ export class LocalVtAttention {
   /** Control state has been received at least once on this mount. */
   #controlled = false;
   #inputOwnership = false;
+  readonly #controlListeners = new Set<(event?: ControlEvent) => void>();
 
   constructor(ports: AttentionPorts) {
     this.#ports = ports;
@@ -118,6 +119,32 @@ export class LocalVtAttention {
       epoch: this.#epoch,
       ...(this.#holder && { holder: this.#holder }),
     };
+  }
+
+  watchControl(listener: (event?: ControlEvent) => void, signal: AbortSignal): void {
+    if (signal.aborted) return;
+    this.#controlListeners.add(listener);
+    signal.addEventListener("abort", () => this.#controlListeners.delete(listener), { once: true });
+  }
+
+  /** A takeover can publish owner none before the new lease is granted. */
+  waitForOtherControl(timeoutMs: number): Promise<TerminalControlSnapshot | undefined> {
+    if (this.#owner === "other") return Promise.resolve(this.controlSnapshot());
+    const stop = new AbortController();
+    const signal = AbortSignal.any([
+      this.#ports.signal,
+      stop.signal,
+      AbortSignal.timeout(timeoutMs),
+    ]);
+    if (signal.aborted) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      this.watchControl((event) => {
+        if (event?.owner === "none") return;
+        resolve(event?.owner === "other" ? this.controlSnapshot() : undefined);
+        stop.abort();
+      }, signal);
+      signal.addEventListener("abort", () => resolve(undefined), { once: true });
+    });
   }
 
   /** This client holds input ownership with no takeover in flight. */
@@ -173,6 +200,7 @@ export class LocalVtAttention {
     this.#epoch = 0;
     this.#holder = undefined;
     this.#controlled = false;
+    for (const listener of this.#controlListeners) listener();
     this.#preparing = false;
     this.#presizeId = undefined;
     this.#programRedraws = undefined;
@@ -227,6 +255,7 @@ export class LocalVtAttention {
     if (event.takeId !== 0 && event.takeId === this.#presizeId) this.#presizeAnswered(event);
     if (event.takeId !== 0 && event.takeId === this.#takingId) this.#takeAnswered(event);
     if (event.owner !== "self") this.#inputOwnership = false;
+    for (const listener of this.#controlListeners) listener(event);
     this.#ports.onOwnership?.(this.ownsInput());
     const { setNotice, viewer, reportViewers } = this.#ports;
     if (this.#owner === "self") {
@@ -482,13 +511,15 @@ export class LocalVtAttention {
     return this.#target();
   }
 
-  takeForInput(): void {
+  takeForInput(): number | undefined {
     const mount = this.#ports.mount();
-    if (this.ownsInput() || this.#takingId !== undefined || !mount) return;
+    if (this.ownsInput() || !mount) return undefined;
+    if (this.#takingId !== undefined) return this.#takingId;
     const target = this.#target();
     if (!target) return;
     if (this.#shown()) mount.setVisible(true);
     this.#take(mount, target);
+    return this.#takingId;
   }
 
   /**

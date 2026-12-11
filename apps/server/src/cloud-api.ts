@@ -162,7 +162,7 @@ export async function handleCloudUsage(
   return jsonResponse(summary, 200, headers);
 }
 
-async function timingSafeSecretMatch(provided: string, expected: string): Promise<boolean> {
+export async function timingSafeSecretMatch(provided: string, expected: string): Promise<boolean> {
   const encoder = new TextEncoder();
   const [hashA, hashB] = await Promise.all([
     crypto.subtle.digest("SHA-256", encoder.encode(provided)),

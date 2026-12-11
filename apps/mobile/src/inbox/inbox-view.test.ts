@@ -10,6 +10,7 @@ import {
   inboxEntryForReference,
   inboxFallbackForReference,
   kindLabel,
+  offlineEntryMeta,
   terminalPlace,
   tileLetter,
 } from "./inbox-view.ts";
@@ -64,6 +65,15 @@ describe("Mobile Inbox row text (IOSInbox / AndroidInbox)", () => {
     );
     expect(entryMeta(entry({ cwd: null, progress: 40 }), 0, { name: "vps", offline: true })).toBe(
       "40% · vps · Offline",
+    );
+  });
+
+  test("offlineEntryMeta prefixes status label without appending a duplicate Offline suffix or trailing dot", () => {
+    expect(offlineEntryMeta(entry(), 1, "vps-tokyo", "Needs you")).toBe(
+      "Needs you · sigo · 1 helper · vps-tokyo",
+    );
+    expect(offlineEntryMeta(entry({ cwd: null, progress: null }), 0, undefined, "Idle")).toBe(
+      "Idle",
     );
   });
 

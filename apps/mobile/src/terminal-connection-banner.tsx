@@ -5,6 +5,7 @@ import type {
   TerminalFailureScope,
 } from "./environment/connection-scope.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
+import { BrandLoadingMark } from "./ui/primitives/brand-loading-mark/BrandLoadingMark.tsx";
 import { Button } from "./ui/primitives/button/Button.tsx";
 import { Icon } from "./ui/primitives/icon/Icon.tsx";
 
@@ -122,6 +123,7 @@ export function TerminalConnectionBanner({
   issue,
   lastFrameAt,
   reconnecting = false,
+  animate = true,
   retryExhausted = false,
   onRetry,
   onSpaces,
@@ -129,53 +131,49 @@ export function TerminalConnectionBanner({
   /** Four-scope failure classification, target name, identity mismatch, and core reachability info. */
   issue: TerminalBannerIssue;
   lastFrameAt?: number | undefined;
-  /** Reconnect was tapped and connection is being re-established. Button spins while the old frame remains with its last update time. */
+  /** A connection attempt is in progress while the previous frame remains visible. */
   reconnecting?: boolean | undefined;
+  animate?: boolean;
   /** Terminal unavailability was already re-checked once: do not offer another retry to avoid futile actions. */
   retryExhausted?: boolean | undefined;
   onRetry: () => void;
-  /** Prefer returning to Spaces when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
+  /** Prefer returning to Projects when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
 }) {
   const colors = useThemeColors();
   const { kind, identityMismatch = false } = issue;
   const copy = resolveScopedCopy(issue);
+  const busy = reconnecting && !identityMismatch;
   const returnToSpaces = (kind === "unavailable" || identityMismatch) && onSpaces !== undefined;
   const action = returnToSpaces
-    ? { label: "Back to Spaces", onPress: onSpaces }
+    ? { label: "Back to Projects", onPress: onSpaces }
     : identityMismatch || (kind === "unavailable" && retryExhausted)
       ? undefined
       : { label: copy.retry, onPress: onRetry };
   return (
     <View
       accessibilityRole="alert"
+      accessibilityState={{ busy }}
       testID="terminal-connection-banner"
-      className="mx-4 my-1 flex-row items-center gap-3 rounded-banner bg-status-attention-dim px-banner-pad py-3"
+      className="mx-4 mb-2.5 mt-1.5 flex-row items-center gap-3 rounded-banner bg-status-attention-dim px-banner-pad py-3"
     >
-      <Icon name={copy.icon} size={20} color={colors.statusAttention} />
+      {busy ? (
+        <BrandLoadingMark size="inline" active={animate} />
+      ) : (
+        <Icon name={copy.icon} size={22} color={colors.statusAttention} />
+      )}
       <View className="flex-1">
         <Text className="text-body font-semibold text-fg">
-          {reconnecting && !identityMismatch ? "Reconnecting…" : copy.title}
+          {busy ? "Reconnecting..." : copy.title}
         </Text>
         <Text testID="terminal-connection-detail" className="text-label text-fg-muted">
           {copy.detail(lastFrameAt)}
         </Text>
       </View>
-      {reconnecting && !identityMismatch ? (
+      {busy || action === undefined ? null : (
         <Button
           testID="terminal-connection-banner-button"
-          size="small"
-          variant="secondary"
-          loading
-          disabled
-          accessibilityLabel="Reconnecting"
-        >
-          Reconnecting
-        </Button>
-      ) : action === undefined ? null : (
-        <Button
-          testID="terminal-connection-banner-button"
-          size="small"
+          size="regular"
           variant="secondary"
           accessibilityLabel={action.label}
           onPress={action.onPress}

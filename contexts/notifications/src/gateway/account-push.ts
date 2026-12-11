@@ -1,0 +1,231 @@
+import { environmentLinks } from "@sigo/relay/schema";
+import { and, eq, ne, sql, type SQL } from "drizzle-orm";
+
+import { pushGatewayRegistrationSchema, type SpacePushPayload } from "../contract.ts";
+import { expo, failure, json, parse, sendResponseSchema } from "./expo.ts";
+import type { PushGatewayDatabase } from "./handler.ts";
+import { accountPushTokens, pushRegistrations } from "./schema.ts";
+
+// Account-level push delivery through the existing push gateway channel (ADR-0052, SIGO-593).
+// Looks up registered Expo push tokens from both direct account device registrations (`account_push_tokens`,
+// supporting mobile-only accounts without linked computers) and linked environments (`push_registrations`),
+// deduplicates by token, sends via Expo Push, and prunes invalidated DeviceNotRegistered tokens from both tables.
+
+const ACCOUNT_PUSH_TTL_SECONDS = 24 * 60 * 60;
+
+export interface AccountPushOptions {
+  readonly db: PushGatewayDatabase;
+  readonly expoAccessToken?: string | undefined;
+  readonly now?: () => number;
+}
+
+export interface AccountPushInput {
+  readonly accountId: string;
+  readonly title: string;
+  readonly body: string;
+  readonly data: SpacePushPayload;
+  readonly collapseId?: string | undefined;
+}
+
+export interface AccountPushResult {
+  readonly sent: number;
+  readonly failed: number;
+}
+
+export interface AccountPushRegistrationActor {
+  readonly id: string;
+  /** SQL boolean: true while the Account exists and is not being deleted. */
+  readonly canRegister: SQL<boolean>;
+}
+
+/**
+ * Registers (`PUT`) or removes (`DELETE`) a mobile device's Expo push token directly under an Account so
+ * mobile-only accounts without linked computers receive Space pushes. Reassigning the same push token to another
+ * Account on the same phone clears the previous Account's binding atomically.
+ */
+export async function handleAccountPushDevice(
+  request: Request,
+  account: AccountPushRegistrationActor,
+  device: string,
+  body: string,
+  options: Pick<AccountPushOptions, "db" | "now">,
+): Promise<Response> {
+  const { db } = options;
+  const now = options.now?.() ?? Date.now();
+  const owned = and(
+    eq(accountPushTokens.accountId, account.id),
+    eq(accountPushTokens.device, device),
+  );
+
+  if (request.method === "DELETE") {
+    await db.delete(accountPushTokens).where(owned);
+    return json({ revoked: true });
+  }
+  if (request.method !== "PUT") return new Response(null, { status: 405 });
+
+  const registration = parse(pushGatewayRegistrationSchema, body);
+  if (!registration) return failure("invalid_request", 400);
+
+  const [, , inserted] = await db.batch([
+    db.delete(accountPushTokens).where(and(owned, account.canRegister)),
+    db
+      .delete(accountPushTokens)
+      .where(
+        and(
+          eq(accountPushTokens.token, registration.token),
+          ne(accountPushTokens.accountId, account.id),
+          account.canRegister,
+        ),
+      ),
+    db
+      .insert(accountPushTokens)
+      .select(
+        db
+          .select({
+            accountId: sql`${account.id}`.as("account_id"),
+            device: sql`${device}`.as("device"),
+            token: sql`${registration.token}`.as("token"),
+            platform: sql`${registration.platform}`.as("platform"),
+            registeredAt: sql`${now}`.as("registered_at"),
+          })
+          .from(sql`(select 1)`)
+          .where(account.canRegister),
+      )
+      .returning({ device: accountPushTokens.device }),
+  ]);
+
+  if (inserted.length === 0) return json({ error: "session_required" }, 401);
+  return json({ registered: true });
+}
+
+/** Removes all direct account push registrations when an Account is deleted. */
+export async function forgetAccountPushTokens(
+  db: PushGatewayDatabase,
+  accountId: string,
+): Promise<void> {
+  await db.delete(accountPushTokens).where(eq(accountPushTokens.accountId, accountId));
+}
+
+interface TokenTarget {
+  readonly token: string;
+  readonly platform: string;
+  readonly envRegistrations: { readonly environmentId: string; readonly device: string }[];
+  readonly accountDevices: string[];
+}
+
+export async function sendAccountPush(
+  options: AccountPushOptions,
+  input: AccountPushInput,
+): Promise<AccountPushResult> {
+  const [accountRows, envRows] = await Promise.all([
+    options.db
+      .select({
+        device: accountPushTokens.device,
+        token: accountPushTokens.token,
+        platform: accountPushTokens.platform,
+      })
+      .from(accountPushTokens)
+      .where(eq(accountPushTokens.accountId, input.accountId)),
+    options.db
+      .select({
+        environmentId: pushRegistrations.environmentId,
+        device: pushRegistrations.device,
+        token: pushRegistrations.token,
+        platform: pushRegistrations.platform,
+      })
+      .from(pushRegistrations)
+      .innerJoin(
+        environmentLinks,
+        eq(environmentLinks.environmentId, pushRegistrations.environmentId),
+      )
+      .where(eq(environmentLinks.accountId, input.accountId)),
+  ]);
+
+  if (accountRows.length === 0 && envRows.length === 0) return { sent: 0, failed: 0 };
+
+  const byToken = new Map<string, TokenTarget>();
+  for (const row of accountRows) {
+    const existing = byToken.get(row.token);
+    if (existing) {
+      existing.accountDevices.push(row.device);
+    } else {
+      byToken.set(row.token, {
+        token: row.token,
+        platform: row.platform,
+        envRegistrations: [],
+        accountDevices: [row.device],
+      });
+    }
+  }
+  for (const row of envRows) {
+    const existing = byToken.get(row.token);
+    if (existing) {
+      existing.envRegistrations.push({ environmentId: row.environmentId, device: row.device });
+    } else {
+      byToken.set(row.token, {
+        token: row.token,
+        platform: row.platform,
+        envRegistrations: [{ environmentId: row.environmentId, device: row.device }],
+        accountDevices: [],
+      });
+    }
+  }
+
+  let sent = 0;
+  let failed = 0;
+
+  for (const target of byToken.values()) {
+    const message = {
+      to: target.token,
+      title: input.title,
+      body: input.body,
+      data: input.data,
+      ttl: ACCOUNT_PUSH_TTL_SECONDS,
+      priority: "high" as const,
+      ...(target.platform === "ios" && {
+        interruptionLevel: "active" as const,
+        ...(input.collapseId !== undefined && { collapseId: input.collapseId }),
+      }),
+    };
+
+    try {
+      const { data: ticket } = sendResponseSchema.parse(
+        await expo("send", message, options.expoAccessToken),
+      );
+      if (ticket.details?.error === "DeviceNotRegistered") {
+        for (const device of target.accountDevices) {
+          await options.db
+            .delete(accountPushTokens)
+            .where(
+              and(
+                eq(accountPushTokens.accountId, input.accountId),
+                eq(accountPushTokens.device, device),
+                eq(accountPushTokens.token, target.token),
+              ),
+            );
+        }
+        for (const reg of target.envRegistrations) {
+          await options.db
+            .delete(pushRegistrations)
+            .where(
+              and(
+                eq(pushRegistrations.environmentId, reg.environmentId),
+                eq(pushRegistrations.device, reg.device),
+                eq(pushRegistrations.token, target.token),
+              ),
+            );
+        }
+        failed += 1;
+      } else if (ticket.status === "ok") {
+        sent += 1;
+      } else {
+        failed += 1;
+      }
+    } catch {
+      // Best-effort account push: provider outages must not fail Space mutations.
+      failed += 1;
+    }
+  }
+
+  return { sent, failed };
+}

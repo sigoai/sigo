@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=ready / otherAccount / upgrade / expired / removed | ios | not-started | 0 |
+| state=ready / otherAccount / upgrade / expired / removed | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSSpaceJoin` into `docs/design/export/IOSSpaceJoin/`, 2×, not committed):
 

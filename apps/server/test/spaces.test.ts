@@ -4,9 +4,11 @@ import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { startService, type ServiceOptions, type TestService } from "./service.ts";
+import { addSpaceMember, seedSpaces } from "./spaces.ts";
 
 // Space API (ADR-0045, ADR-0044) through the built API Worker on miniflare D1 with committed migrations.
-// Members and rows the API cannot create yet are seeded directly in D1.
+// Members join through the shared Space test factory; rows the API cannot create (deleted Spaces, former keys) are
+// seeded directly in D1.
 
 const WEB = "https://web.test";
 
@@ -88,6 +90,8 @@ describe("Space API: create, list, get", () => {
         version: 1,
         role: "owner",
         memberCount: 1,
+        membersCanInvite: true,
+        canInvite: true,
         createdAt: undefined,
         updatedAt: undefined,
       },
@@ -176,12 +180,7 @@ describe("Space API: create, list, get", () => {
     const gone = await json(
       await createSpace(svc, owner, { name: "Gone", key: "GON", color: "tile-2" }),
     );
-    await d1
-      .prepare(
-        "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-      )
-      .bind(shared.id, member.accountId, Date.now())
-      .run();
+    await addSpaceMember(d1, shared.id, member);
     await d1
       .prepare("UPDATE spaces SET deleted_at = ? WHERE id = ?")
       .bind(Date.now(), gone.id)
@@ -308,12 +307,45 @@ describe("Space API: OpenAPI document", () => {
       .toSorted();
     assert.deepEqual(routes, [
       "DELETE /spaces/{id}",
+      "DELETE /spaces/{id}/members/{accountId}",
       "GET /spaces",
+      "GET /spaces/collaborators",
       "GET /spaces/deleted",
+      "GET /spaces/inbox",
       "GET /spaces/{id}",
+      "GET /spaces/{id}/access-requests",
+      "GET /spaces/{id}/invitations",
+      "GET /spaces/{id}/invite-link",
+      "GET /spaces/{id}/members",
+      "GET /spaces/{id}/members/events",
+      "GET /spaces/{id}/members/{accountId}/impact",
+      "GET /spaces/{id}/transfer",
       "POST /spaces",
+      "POST /spaces/access-requests",
+      "POST /spaces/access-requests/status",
+      "POST /spaces/access-requests/{requestId}/withdraw",
+      "POST /spaces/inbox/notifications/{notificationId}/read",
+      "POST /spaces/invitations/accept",
+      "POST /spaces/invitations/decline",
+      "POST /spaces/invitations/preview",
+      "POST /spaces/invite-link/join",
+      "POST /spaces/invite-link/preview",
+      "POST /spaces/{id}/access-requests/{requestId}/approve",
+      "POST /spaces/{id}/access-requests/{requestId}/decline",
+      "POST /spaces/{id}/invitations",
+      "POST /spaces/{id}/invitations/check",
+      "POST /spaces/{id}/invitations/{invitationId}/resend",
+      "POST /spaces/{id}/invitations/{invitationId}/revoke",
+      "POST /spaces/{id}/invite-link/reset",
+      "POST /spaces/{id}/leave",
       "POST /spaces/{id}/restore",
+      "POST /spaces/{id}/transfer",
+      "POST /spaces/{id}/transfer/accept",
+      "POST /spaces/{id}/transfer/cancel",
+      "POST /spaces/{id}/transfer/decline",
       "PUT /spaces/{id}",
+      "PUT /spaces/{id}/invite-link",
+      "PUT /spaces/{id}/members/{accountId}/role",
     ]);
   });
 });
@@ -342,17 +374,6 @@ describe("Space API: update", () => {
     return json(
       await svc.fetch(`/v1/spaces/${String(id)}`, { headers: headers(account.sessionToken) }),
     );
-  }
-
-  async function addMember(svc: TestService, spaceId: unknown, account: TestAccount) {
-    await (
-      await svc.d1()
-    )
-      .prepare(
-        "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-      )
-      .bind(spaceId, account.accountId, Date.now())
-      .run();
   }
 
   test("the Owner changes name, key, and color with the expected version", async () => {
@@ -427,7 +448,7 @@ describe("Space API: update", () => {
     const gone = await json(
       await createSpace(svc, owner, { name: "Gone", key: "GON", color: "tile-1" }),
     );
-    await addMember(svc, space.id, member);
+    await addSpaceMember(d1, space.id, member);
     await d1
       .prepare("UPDATE spaces SET deleted_at = ? WHERE id = ?")
       .bind(Date.now(), gone.id)
@@ -586,19 +607,7 @@ describe("Space API: update", () => {
     try {
       const d1 = await denied.d1();
       const deniedOwner = await createTestAccount(d1);
-      const now = Date.now();
-      await d1.batch([
-        d1
-          .prepare(
-            "INSERT INTO spaces (id, owner_account_id, name, key, color, version, created_at, updated_at) VALUES ('seeded', ?, 'Seeded', 'SEE', 'tile-1', 1, ?, ?)",
-          )
-          .bind(deniedOwner.accountId, now, now),
-        d1
-          .prepare(
-            "INSERT INTO space_memberships (space_id, account_id, role, joined_at) VALUES ('seeded', ?, 'owner', ?)",
-          )
-          .bind(deniedOwner.accountId, now),
-      ]);
+      await seedSpaces(d1, deniedOwner, [{ id: "seeded", name: "Seeded", key: "SEE" }]);
       const response = await update(denied, deniedOwner, "seeded", { ...valid, key: "SEE" });
       assert.equal(response.status, 402);
       assert.equal(await errorCode(response), "ENTITLEMENT_REQUIRED");

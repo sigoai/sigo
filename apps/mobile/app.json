@@ -15,6 +15,7 @@
     "ios": {
       "bundleIdentifier": "sh.sigo.app",
       "supportsTablet": true,
+      "associatedDomains": ["applinks:sigo.sh", "applinks:app.sigo.sh"],
       "config": {
         "usesNonExemptEncryption": false
       },

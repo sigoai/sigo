@@ -58,6 +58,35 @@ export const pushRegistrations: Table<
 );
 
 /**
+ * Account-scoped mobile push tokens (ADR-0052): registered directly by signed-in mobile devices so accounts
+ * without any linked computers still receive Space invitation and ownership transfer pushes.
+ * Cleaned up by the accounts delete hook (`forgetAccountPushTokens`) on account deletion.
+ */
+export const accountPushTokens: Table<
+  "account_push_tokens",
+  {
+    accountId: NotNull<Text<"account_id">>;
+    device: NotNull<Text<"device">>;
+    token: NotNull<Text<"token">>;
+    platform: NotNull<Text<"platform">>;
+    registeredAt: NotNull<Timestamp<"registered_at">>;
+  }
+> = sqliteTable(
+  "account_push_tokens",
+  {
+    accountId: text("account_id").notNull(),
+    device: text("device").notNull(),
+    token: text("token").notNull(),
+    platform: text("platform").notNull(),
+    registeredAt: timestamp("registered_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.device] }),
+    index("account_push_tokens_token_idx").on(table.token),
+  ],
+);
+
+/**
  * Forward records: which forward (environment-supplied ID) went to which device/token and its Expo ticket. Replaying the same ID is rejected;
  * receipt queries only return tickets forwarded by this environment, and invalid-token receipts delete the registration only if it still holds that token.
  * Cleaned up after PUSH_FORWARD_RETENTION_MS.

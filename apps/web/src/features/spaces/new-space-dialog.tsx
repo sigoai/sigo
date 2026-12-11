@@ -6,6 +6,7 @@ import {
   type SpaceColor,
 } from "@sigo/spaces/contract";
 import { spaceErrorCode, useCreateSpace, type SpacesApi } from "@sigo/spaces/headless";
+import { useNavigate } from "@tanstack/react-router";
 import { Lock, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 
@@ -18,8 +19,10 @@ import {
   DialogDescription,
   DialogTitle,
   Input,
+  LimitNotice,
   Spinner,
 } from "../../ui/index.ts";
+import { settingsLink } from "../settings/settings-links.ts";
 import { SpaceColorRadios } from "./space-color-radios.tsx";
 import {
   ownedSpaceKeys,
@@ -71,6 +74,7 @@ function NewSpaceForm({
   onCancel: () => void;
   onCreated: (space: Space) => void;
 }) {
+  const navigate = useNavigate();
   const create = useCreateSpace(api);
   const nameInput = useRef<HTMLInputElement>(null);
   const ownedKeys = ownedSpaceKeys(spaces);
@@ -79,6 +83,7 @@ function NewSpaceForm({
   const [typedKey, setTypedKey] = useState<string | undefined>(undefined);
   const [color, setColor] = useState<SpaceColor>(() => defaultSpaceColor(usedColors));
   const [serverTaken, setServerTaken] = useState<string | undefined>(undefined);
+  const [limitReached, setLimitReached] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const key = typedKey ?? suggestSpaceKey(name, ownedKeys);
   const submitting = create.isPending;
@@ -95,12 +100,20 @@ function NewSpaceForm({
     event.preventDefault();
     if (!canCreate) return;
     setFailure(undefined);
+    setLimitReached(false);
     try {
       onCreated(await create.mutateAsync({ name, key, color }));
     } catch (error) {
-      if (spaceErrorCode(error) === SPACE_ERROR_CODES.keyTaken) setServerTaken(key);
+      const code = spaceErrorCode(error);
+      if (code === SPACE_ERROR_CODES.keyTaken) setServerTaken(key);
+      else if (code === SPACE_ERROR_CODES.limitReached) setLimitReached(true);
       else setFailure(spaceFailureMessage(error, "create"));
     }
+  }
+
+  function openPlan() {
+    onCancel();
+    void navigate(settingsLink("plan"));
   }
 
   return (
@@ -201,6 +214,9 @@ function NewSpaceForm({
           </div>
 
           <ColorField value={color} used={usedColors} disabled={submitting} onChange={setColor} />
+          {limitReached && (
+            <LimitNotice kind="spaces" onComparePlans={openPlan} onUpgrade={openPlan} />
+          )}
           {failure && (
             <p role="alert" className="text-label text-danger">
               {failure}

@@ -11,7 +11,7 @@ import {
   DESKTOP_WORKBENCH_SCHEME,
 } from "@sigo/accounts/contract";
 import { CORE_POWER_PATH, type CorePowerEventKind } from "@sigo/environment/contract";
-import type { HandoffPresence } from "@sigo/terminals/contract";
+import { terminalReferenceSchema, type HandoffPresence } from "@sigo/terminals/contract";
 import {
   app,
   BrowserWindow,
@@ -37,10 +37,15 @@ import {
   type AgentAccount,
   type AgentLaunch,
 } from "./agent-session.ts";
-import { readTerminalClipboard } from "./clipboard-image.ts";
+import {
+  clipboardFileId,
+  createTerminalClipboard,
+  terminalClipboardMode,
+} from "./clipboard-files.ts";
 import { CompanionClient, findServingCompanion, type OwnerSession } from "./companion-client.ts";
 import { CompanionEnvironment } from "./companion-environment.ts";
 import { CompanionHost } from "./companion-host.ts";
+import { parseSpaceJoinDeepLink, spaceJoinWorkbenchUrl } from "./deep-links.ts";
 import { watchPresence } from "./desktop-presence.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
 import { externalLinkTarget } from "./external-links.ts";
@@ -50,6 +55,7 @@ import { officialService } from "./official-service.ts";
 import { DesktopProcessLog } from "./process-log.ts";
 import { QuitGuard } from "./quit-guard.ts";
 import { forgetLegacyDeviceKeys, issueRelayGrant, readRelayCredential } from "./relay-account.ts";
+import { stageScreenshotDrop } from "./screenshot-drop.ts";
 import { createDesktopShortcutMenu, shortcutChannels } from "./shortcuts.ts";
 import {
   conversationsChannels,
@@ -229,7 +235,13 @@ async function start() {
 
   // Current workbench window; declared early because host state callbacks may fire synchronously before a window opens.
   let window:
-    | { view: BrowserWindow; lifetime: AbortController; companion: OwnerSession }
+    | {
+        view: BrowserWindow;
+        lifetime: AbortController;
+        companion: OwnerSession;
+        terminalClipboard: ReturnType<typeof createTerminalClipboard>;
+        screenshotRequests: Map<string, AbortController>;
+      }
     | undefined;
   // Tray is created once Account is ready; earlier state changes are picked up by its initial refresh.
   let tray: SigoTray | undefined;
@@ -348,7 +360,18 @@ async function start() {
   // Other Environments under the Account are opened by the renderer via Web's Relay client (SIGO-167): the main process holds no device keys, so delete any pre-upgrade file.
   forgetLegacyDeviceKeys(app.getPath("userData"));
   if (!agent) loginItem.followAccount(account.signedIn);
-  deliverDeepLink = (url) => void account.handleDeepLink(url);
+  let pendingJoinUrl: string | undefined;
+  let openJoinWindow: ((url: string) => void) | undefined;
+  deliverDeepLink = (url) => {
+    const join = parseSpaceJoinDeepLink(url);
+    if (join) {
+      const target = spaceJoinWorkbenchUrl(workbenchUrl, join);
+      if (openJoinWindow) openJoinWindow(target);
+      else pendingJoinUrl = target;
+      return;
+    }
+    void account.handleDeepLink(url);
+  };
   for (const url of deepLinks.splice(0)) deliverDeepLink(url);
   // The SPA shell includes the local environment marker (same format as Companion's hosted local page): the local Environment id is provided via the page, not a Host API.
   // The id is fetched from Companion when first serving a page (waiting until Companion is serving), then remains constant.
@@ -442,20 +465,64 @@ async function start() {
     )
       throw new Error("Invalid local workbench sender.");
   }
-  ipcMain.handle("workbench-clipboard-read", (event) => {
+  function focusedWorkbench(event: IpcMainInvokeEvent) {
     assertWorkbench(event);
-    if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
-    return readTerminalClipboard();
-  });
+    const current = window;
+    if (!current?.view.isFocused()) throw new Error("Workbench window is not focused.");
+    return current;
+  }
+  ipcMain.handle("workbench-clipboard-read", (event, mode: unknown) =>
+    focusedWorkbench(event).terminalClipboard.read(terminalClipboardMode.parse(mode)),
+  );
+  ipcMain.handle("workbench-clipboard-read-file", (event, selection: unknown, item: unknown) =>
+    focusedWorkbench(event).terminalClipboard.readFile(
+      clipboardFileId.parse(selection),
+      clipboardFileId.parse(item),
+    ),
+  );
   ipcMain.handle("workbench-clipboard-read-text", (event) => {
-    assertWorkbench(event);
-    if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
+    focusedWorkbench(event);
     return clipboard.readText();
   });
   ipcMain.handle("workbench-clipboard-write-text", (event, value: unknown) => {
-    assertWorkbench(event);
-    if (!window?.view.isFocused()) throw new Error("Workbench window is not focused.");
-    return clipboard.writeText(z.string().parse(value));
+    const current = focusedWorkbench(event);
+    const text = z.string().parse(value);
+    current.terminalClipboard.invalidate();
+    return clipboard.writeText(text);
+  });
+  const screenshotRequestId = z.uuid();
+  ipcMain.handle(
+    "workbench-stage-screenshot",
+    async (event, target: unknown, path: unknown, request: unknown) => {
+      assertWorkbench(event);
+      const current = window;
+      if (!current || current.lifetime.signal.aborted)
+        throw new Error("Workbench window is closed.");
+      const id = screenshotRequestId.parse(request);
+      if (current.screenshotRequests.has(id)) throw new Error("Screenshot request already exists.");
+      const controller = new AbortController();
+      current.screenshotRequests.set(id, controller);
+      try {
+        return await stageScreenshotDrop(
+          environment,
+          terminalReferenceSchema.parse(target),
+          z.string().min(1).max(4096).parse(path),
+          AbortSignal.any([current.lifetime.signal, controller.signal, AbortSignal.timeout(15000)]),
+        );
+      } finally {
+        current.screenshotRequests.delete(id);
+      }
+    },
+  );
+  ipcMain.on("workbench-cancel-screenshot", (event, request: unknown) => {
+    try {
+      assertWorkbench(event);
+    } catch {
+      // Renderer cancellation may arrive after the Workbench has navigated or closed.
+      return;
+    }
+    const id = screenshotRequestId.safeParse(request);
+    if (id.success) window?.screenshotRequests.get(id.data)?.abort();
   });
   ipcMain.on(terminalRecordsChannels.connect, (event) => {
     try {
@@ -794,7 +861,7 @@ async function start() {
     shortcutMenu.zoom(raw);
   });
 
-  function openWindow() {
+  function openWindow(initialUrl = workbenchUrl) {
     const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const width = Math.min(1280, workArea.width);
     const height = Math.min(900, workArea.height);
@@ -823,7 +890,20 @@ async function start() {
     quitGuard.watch(view);
     const lifetime = new AbortController();
     // One Local owner session per window: independent takeover scope; its observation streams close with `lifetime` on window close.
-    window = { view, lifetime, companion: companionClient.session() };
+    const terminalClipboard = createTerminalClipboard();
+    window = {
+      view,
+      lifetime,
+      companion: companionClient.session(),
+      terminalClipboard,
+      screenshotRequests: new Map(),
+    };
+    view.on("blur", terminalClipboard.invalidate);
+    view.webContents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) terminalClipboard.invalidate();
+    });
+    view.webContents.on("render-process-gone", terminalClipboard.invalidate);
+    view.once("closed", terminalClipboard.invalidate);
     // Never open new windows; web and mailto links clicked in a Terminal are handed to the system browser.
     view.webContents.setWindowOpenHandler(({ url }) => {
       const target = externalLinkTarget(url);
@@ -842,7 +922,7 @@ async function start() {
         (error: unknown) => console.error(error),
       );
     });
-    void view.loadURL(workbenchUrl).catch((error: unknown) => {
+    void view.loadURL(initialUrl).catch((error: unknown) => {
       if (!lifetime.signal.aborted) console.error(error);
     });
   }
@@ -855,6 +935,17 @@ async function start() {
     if (window.view.isMinimized()) window.view.restore();
     window.view.focus();
   }
+  openJoinWindow = (targetUrl: string) => {
+    if (!window) {
+      openWindow(targetUrl);
+      return;
+    }
+    if (window.view.isMinimized()) window.view.restore();
+    window.view.focus();
+    void window.view.loadURL(targetUrl).catch((error: unknown) => {
+      if (window && !window.lifetime.signal.aborted) console.error(error);
+    });
+  };
   app.on("activate", showWindow);
   app.on("second-instance", (_event, argv) => {
     showWindow();
@@ -880,7 +971,12 @@ async function start() {
     quitGuard.dispose();
   });
   // Do not open a window on login launch: only Companion runs in the background; open the workbench later from the Dock or tray.
-  if (!launchedAtLogin(process.argv)) openWindow();
+  if (pendingJoinUrl) {
+    openWindow(pendingJoinUrl);
+    pendingJoinUrl = undefined;
+  } else if (!launchedAtLogin(process.argv)) {
+    openWindow();
+  }
   if (agent && agentAccount) await announceAgent(account, agent.service, agentAccount);
 }
 

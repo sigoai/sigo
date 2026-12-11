@@ -23,25 +23,27 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=request / pending / removed | desktop | not-started | 0 |
-| platform=web, state=request / pending / removed | web | not-started | 0 |
+| platform=desktop, state=removed | desktop | implemented | 0 |
+| platform=desktop, state=request / pending | desktop | implemented | 0 |
+| platform=web, state=removed | web | implemented | 0 |
+| platform=web, state=request / pending | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskSpaceNoAccess` into `docs/design/export/DeskSpaceNoAccess/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
+| platform=desktop, state=removed | dark | `DeskSpaceNoAccess/platform-desktop__state-removed.dark.png` |
+| platform=desktop, state=removed | light | `DeskSpaceNoAccess/platform-desktop__state-removed.light.png` |
 | platform=desktop, state=request | dark | `DeskSpaceNoAccess/platform-desktop__state-request.dark.png` |
 | platform=desktop, state=request | light | `DeskSpaceNoAccess/platform-desktop__state-request.light.png` |
 | platform=desktop, state=pending | dark | `DeskSpaceNoAccess/platform-desktop__state-pending.dark.png` |
 | platform=desktop, state=pending | light | `DeskSpaceNoAccess/platform-desktop__state-pending.light.png` |
-| platform=desktop, state=removed | dark | `DeskSpaceNoAccess/platform-desktop__state-removed.dark.png` |
-| platform=desktop, state=removed | light | `DeskSpaceNoAccess/platform-desktop__state-removed.light.png` |
+| platform=web, state=removed | dark | `DeskSpaceNoAccess/platform-web__state-removed.dark.png` |
+| platform=web, state=removed | light | `DeskSpaceNoAccess/platform-web__state-removed.light.png` |
 | platform=web, state=request | dark | `DeskSpaceNoAccess/platform-web__state-request.dark.png` |
 | platform=web, state=request | light | `DeskSpaceNoAccess/platform-web__state-request.light.png` |
 | platform=web, state=pending | dark | `DeskSpaceNoAccess/platform-web__state-pending.dark.png` |
 | platform=web, state=pending | light | `DeskSpaceNoAccess/platform-web__state-pending.light.png` |
-| platform=web, state=removed | dark | `DeskSpaceNoAccess/platform-web__state-removed.dark.png` |
-| platform=web, state=removed | light | `DeskSpaceNoAccess/platform-web__state-removed.light.png` |
 
 ## Shared components
 

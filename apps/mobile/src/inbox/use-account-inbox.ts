@@ -7,6 +7,7 @@ import { subscribeInbox } from "../environment-api.ts";
 import { AccessRefused, ApprovalPending } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { clearStalePresented } from "../push-notifications.ts";
+import { createMobileInboxSnapshotCache } from "../security/access-scopes.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
 
 /** Inputs for notification reconciliation: which computers are connected and which Needs you requests each still holds. */
@@ -24,7 +25,7 @@ function pendingRequestsKey(inboxes: readonly ComputerInbox[]) {
 function refusalOf(error: unknown): string | undefined {
   if (error instanceof AccessRefused) return refusalMessages[error.reason];
   if (error instanceof ApprovalPending)
-    return "This computer requires new-device approval. Open it in Spaces and follow the instructions to approve on the computer.";
+    return "This computer requires new-device approval. Open it in Projects and follow the instructions to approve on the computer.";
   return undefined;
 }
 
@@ -44,6 +45,8 @@ export function useAccountInbox(
         (environmentId, signal) =>
           subscribeInbox(relayConnectionFor(service, environmentId), signal),
         refusalOf,
+        undefined,
+        createMobileInboxSnapshotCache(service.origin),
       ),
   );
   useEffect(() => {

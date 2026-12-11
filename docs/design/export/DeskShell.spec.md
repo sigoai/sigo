@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:01eb87db6a6aebd0`
+- Source hash: `sha256:e1bdb7f2e2e0dcc6`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -262,6 +262,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - if `{{a.hasStatus}}`
                     - if `{{a.isNeeds}}`
                     - if `{{a.isWork}}`
+                      - svg
                     - if `{{a.isDone}}`
                 - if `{{a.hasMenu}}`
                   - div role=“menu” aria-label=“{{a.title}} actions”
@@ -278,6 +279,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - if `{{h.hasStatus}}`
                       - if `{{h.isNeeds}}`
                       - if `{{h.isWork}}`
+                        - svg
                       - if `{{h.isDone}}`
     - if `{{hasAccount}}`
       - div role=“group” aria-label=“Labs”

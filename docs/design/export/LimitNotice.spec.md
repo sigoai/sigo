@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | desktop | not-started | 0 |
-| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | web | not-started | 0 |
+| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | desktop | implemented | 0 |
+| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render LimitNotice` into `docs/design/export/LimitNotice/`, 2×, not committed):
 

@@ -1,3 +1,4 @@
+import type { Space } from "@sigo/spaces/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -5,6 +6,7 @@ import { StyleSheet, View } from "react-native";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { HomeTabs, type HomeTab } from "../home-tabs.tsx";
 import type { InboxVerification, InlineQuickReply } from "../inbox/inbox-screen.tsx";
+import type { MobileJoinViewerSummary, MobileSpaceJoinTarget } from "../spaces/space-join-state.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Button, Callout, FormScrollView, LoadingPanel } from "../ui/index.ts";
 import { ComputersScreen } from "./account-screens.tsx";
@@ -43,6 +45,11 @@ export function AccountHome({
   onChangeService,
   onScan,
   onSignedIn,
+  onViewerChange,
+  activeSpace,
+  onSpaceJoined,
+  onOpenSpaceJoin,
+  onActiveSpaceRemoved,
 }: {
   service: URL;
   /** Wide window (iPad split view): Home is a sidebar instead of bottom tabs. */
@@ -86,6 +93,14 @@ export function AccountHome({
   onScan: () => void;
   /** Notifies the shell when sign-in state changes: while not signed in (welcome, loading, unreachable), iPad renders full-screen instead of split view. */
   onSignedIn: (signedIn: boolean) => void;
+  /** Publishes the signed-in Account identity and signOut handler for IOSSpaceJoin. */
+  onViewerChange?:
+    | ((info: { viewer?: MobileJoinViewerSummary; signOut: () => Promise<void> }) => void)
+    | undefined;
+  activeSpace?: { readonly id: string; readonly name: string } | undefined;
+  onSpaceJoined?: ((space: Space) => void) | undefined;
+  onOpenSpaceJoin?: ((target: MobileSpaceJoinTarget) => void) | undefined;
+  onActiveSpaceRemoved?: ((spaceName: string) => void) | undefined;
 }) {
   const account = useAccount(service);
   const [computer, setComputer] = useState<OpenedComputer | undefined>(initialComputer);
@@ -93,11 +108,27 @@ export function AccountHome({
 
   const { state } = account;
   const signedIn = state.kind === "signed_in";
+  const viewerEmail = state.kind === "signed_in" ? state.email : undefined;
+  const viewerName = state.kind === "signed_in" ? state.name : undefined;
   const reportSignedIn = useEffectEvent(onSignedIn);
+  const reportViewer = useEffectEvent((viewer: MobileJoinViewerSummary | undefined) => {
+    onViewerChange?.({
+      ...(viewer !== undefined && { viewer }),
+      signOut: account.signOut,
+    });
+  });
   useEffect(() => {
     reportSignedIn(signedIn);
-    return () => reportSignedIn(false);
-  }, [signedIn]);
+    reportViewer(
+      viewerEmail !== undefined && viewerName !== undefined
+        ? { email: viewerEmail, name: viewerName }
+        : undefined,
+    );
+    return () => {
+      reportSignedIn(false);
+      reportViewer(undefined);
+    };
+  }, [signedIn, viewerEmail, viewerName]);
   if (state.kind === "loading") return <LoadingPanel label="Loading account" />;
   if (state.kind === "unavailable")
     return (
@@ -153,7 +184,17 @@ export function AccountHome({
         setComputer(undefined);
         onTab("spaces");
       }}
+      onConfirmDevice={() => {
+        setComputer(undefined);
+        setConfirmingDevice(true);
+        if (split) onSpacesOpen(true);
+        else onTab("spaces");
+      }}
       onExpired={account.reload}
+      activeSpace={activeSpace}
+      onSpaceJoined={onSpaceJoined}
+      onOpenSpaceJoin={onOpenSpaceJoin}
+      onActiveSpaceRemoved={onActiveSpaceRemoved}
       spaces={
         confirmingDevice ? (
           <View style={split ? styles.sidebarScreen : styles.screen}>

@@ -1,6 +1,7 @@
 import { accountSessionCleanup } from "@sigo/accounts/headless";
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
+import { spacesCleanup } from "@sigo/spaces/headless";
 import {
   createAccessLifecycle,
   createAccessScopeCoordinator,
@@ -303,7 +304,12 @@ export function disconnectWebEnvironment(lease: WebAccessLease): Promise<void> {
 }
 
 export function bindWebAccessQueries(client: QueryClient): () => void {
-  return webLifecycle.bindQueries(client, [accountSessionCleanup, cloudStatusCleanup, botCleanup]);
+  return webLifecycle.bindQueries(client, [
+    accountSessionCleanup,
+    cloudStatusCleanup,
+    botCleanup,
+    spacesCleanup,
+  ]);
 }
 
 export function restoreWebAccessFences(): () => void {

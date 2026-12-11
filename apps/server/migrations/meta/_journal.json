@@ -99,6 +99,55 @@
       "when": 1796828750394,
       "tag": "0013_personal_access_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796897359526,
+      "tag": "0014_space_membership_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796901533887,
+      "tag": "0015_space_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796905030743,
+      "tag": "0016_account_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796907275446,
+      "tag": "0017_space_ownership_transfers",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796908893444,
+      "tag": "0018_space_access_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796909854793,
+      "tag": "0019_space_invite_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796915167635,
+      "tag": "0020_account_push_tokens",
+      "breakpoints": true
     }
   ]
 }
