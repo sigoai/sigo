@@ -246,14 +246,13 @@ function statusWidth(status: PaneChromeStatus, tokens: ChromeTokens): number {
 }
 
 function statusPrimitives(
-  status: PaneChromeStatus,
+  status: Exclude<PaneChromeStatus, "active">,
   x: number,
   middle: number,
   tokens: ChromeTokens,
 ): ChromePrimitive[] {
   const { metrics, colors } = tokens;
-  // In progress keeps its glyph box, but the DOM title bar draws the animated braille spinner there above the canvas (decision 0008).
-  if (status === "idle" || status === "active") return [];
+  if (status === "idle") return [];
   if (status === "exited") {
     const size = metrics.exitedIcon;
     return [
@@ -298,15 +297,20 @@ function statusPrimitives(
   ];
 }
 
+export interface PaneChromeLayout {
+  readonly primitives: readonly ChromePrimitive[];
+  readonly activeStatusX?: number;
+}
+
 /** Lay out one pane title bar of card width `width` (CSS px, relative to the card's top-left). */
 export function layoutPaneChrome(
   chrome: PaneChrome,
   tokens: ChromeTokens,
   width: number,
   measure: ChromeTextMeasure,
-): ChromePrimitive[] {
+): PaneChromeLayout {
   const { metrics, colors, fonts } = tokens;
-  if (width <= 0) return [];
+  if (width <= 0) return { primitives: [] };
   const height = metrics.headerHeight;
   const middle = (height - metrics.rule) / 2;
   const radius = Math.min(metrics.radius, width / 2, height);
@@ -395,7 +399,9 @@ export function layoutPaneChrome(
       x + titleWidth + metrics.gap,
       subtitleWidth,
     );
-  if (status)
-    primitives.push(...statusPrimitives(chrome.status, x + button + metrics.gap, middle, tokens));
-  return primitives;
+  const statusX = x + button + metrics.gap;
+  // The DOM spinner uses the same reserved glyph box without repainting the canvas on each tick.
+  if (chrome.status === "active") return { primitives, activeStatusX: statusX };
+  if (status) primitives.push(...statusPrimitives(chrome.status, statusX, middle, tokens));
+  return { primitives };
 }
