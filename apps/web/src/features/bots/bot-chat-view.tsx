@@ -732,9 +732,15 @@ export function BotChatView({
     );
   }
 
-  async function handleSaveDocument(kind: BotDocumentKind, content: string) {
+  async function handleSaveDocument(
+    kind: BotDocumentKind,
+    content: string,
+    options?: { readonly silent?: boolean | undefined },
+  ) {
     await saveDocument.mutateAsync({ kind, content });
-    toast.success(`Saved ${kind === "soul" ? "SOUL.md" : "MEMORY.md"}`);
+    if (!options?.silent) {
+      toast.success(`Saved ${kind === "soul" ? "SOUL.md" : "MEMORY.md"}`);
+    }
   }
 
   function handleTogglePause() {

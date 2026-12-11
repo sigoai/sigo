@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
+import { z } from "zod";
 
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
@@ -320,6 +321,125 @@ test.describe("Bots (SIGO-370)", () => {
     } finally {
       await contextA.close();
       await contextB.close();
+      await localEnv?.dispose();
+      try {
+        core.stop();
+      } catch {
+        // Core may already have exited during cleanup.
+      }
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+test.describe("Bot Materials import (SIGO-644)", () => {
+  test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
+  test.setTimeout(90_000);
+
+  test("imports SOUL.md and MEMORY.md in Bot Materials and rejects AGENTS.md", async ({ page }) => {
+    const root = mkdtempSync("/tmp/sigo-bot-materials-import-");
+    const socket = join(root, "core.sock");
+    const core = isolatedCore(root, socket);
+    let localEnv: LocalEnvironment | undefined;
+
+    try {
+      const terminals = core.start();
+      await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
+
+      localEnv = await startLocalEnvironment({ root, coreSocket: socket });
+      await localEnv.signIn(page);
+      await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
+
+      const owner = await localEnv.owner();
+      const createRes = await owner("/api/bots/create", {
+        name: "Materials Bot",
+        preset: "blank",
+        avatar: { seed: 3, tone: 2 },
+      });
+      expect(createRes.status).toBe(200);
+      const { bot } = z.object({ bot: z.object({ id: z.string() }) }).parse(await createRes.json());
+      const botDir = join(root, "state", "bots", bot.id);
+
+      const sidebar = sidebarOf(page);
+      const botRow = sidebar.locator(`[data-slot="bot-row"][data-bot-id="${bot.id}"]`);
+      await expect(botRow).toBeVisible({ timeout: 20_000 });
+      await botRow.click();
+
+      // Open Bot home panel (Materials tab is selected by default when there are no tasks).
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      const homePanel = page.locator('[data-slot="bot-home-panel"]');
+      await expect(homePanel).toBeVisible();
+      await expect(homePanel.getByRole("tab", { name: "Materials" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+
+      // Prepare local markdown files for import.
+      const importDir = join(root, "imports");
+      mkdirSync(importDir, { recursive: true });
+      const soulFile = join(importDir, "soul.md");
+      const memoryFile = join(importDir, "MEMORY.md");
+      const agentsFile = join(importDir, "AGENTS.md");
+      const soulContent = "# Imported Soul\nAlways keep pull requests focused and tested.\n";
+      const memoryContent = "# Imported Memory\n- Prefer pnpm over npm.\n";
+      writeFileSync(soulFile, soulContent, "utf8");
+      writeFileSync(memoryFile, memoryContent, "utf8");
+      writeFileSync(agentsFile, "# Repo Agents\nDo not import into Bot Materials.\n", "utf8");
+
+      // Import SOUL.md (lowercase) and MEMORY.md together via Materials.
+      await expect(homePanel.locator('[data-slot="bot-materials-import-button"]')).toBeVisible();
+      await homePanel
+        .locator('[data-slot="bot-materials-import-input"]')
+        .setInputFiles([soulFile, memoryFile]);
+
+      await expect(page.getByText("Imported 2 files")).toBeVisible({ timeout: 10_000 });
+
+      // Both files are persisted on disk through the existing save path.
+      await expect
+        .poll(() => readFileSync(join(botDir, "SOUL.md"), "utf8"))
+        .toContain("Always keep pull requests focused and tested.");
+      await expect
+        .poll(() => readFileSync(join(botDir, "MEMORY.md"), "utf8"))
+        .toContain("Prefer pnpm over npm.");
+
+      // Imported content is immediately visible and editable in Materials.
+      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]').click();
+      const editor = homePanel.locator('[data-slot="bot-document-editor"]');
+      await expect(editor).toHaveValue(soulContent);
+      const editedSoul = `${soulContent}- Verified editable after import.\n`;
+      await editor.fill(editedSoul);
+      await homePanel.getByRole("button", { name: "Save" }).click();
+      await expect(
+        homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]'),
+      ).toBeVisible();
+      await expect
+        .poll(() => readFileSync(join(botDir, "SOUL.md"), "utf8"))
+        .toContain("Verified editable after import.");
+
+      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="memory"]').click();
+      await expect(homePanel.locator('[data-slot="bot-document-editor"]')).toHaveValue(
+        memoryContent,
+      );
+      await homePanel.getByRole("button", { name: "Back to Materials" }).click();
+
+      // Importing AGENTS.md is rejected with a user-visible toast and leaves disk files untouched.
+      await homePanel.locator('[data-slot="bot-materials-import-input"]').setInputFiles(agentsFile);
+      await expect(
+        page.getByText("Rejected AGENTS.md. Only SOUL.md and MEMORY.md can be imported."),
+      ).toBeVisible({ timeout: 10_000 });
+      expect(existsSync(join(botDir, "AGENTS.md"))).toBe(false);
+      expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toBe(editedSoul);
+      expect(readFileSync(join(botDir, "MEMORY.md"), "utf8")).toBe(memoryContent);
+
+      // Reload confirms imported Materials persist cleanly.
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await expect(homePanel).toBeVisible();
+      await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="memory"]').click();
+      await expect(homePanel.locator('[data-slot="bot-document-editor"]')).toHaveValue(
+        memoryContent,
+      );
+    } finally {
       await localEnv?.dispose();
       try {
         core.stop();
