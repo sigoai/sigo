@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:9a53681152740c94`
+- Source hash: `sha256:cf756176e85082b1`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu | "reviewer" |
+| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu / deleted / co-editing / owner-cleared / guest | "reviewer" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -26,6 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | not-started | 0 |
+| state=deleted / co-editing / owner-cleared / guest, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=deleted / co-editing / owner-cleared / guest, platform=web, width=wide | web | not-started | 0 |
 | state=reviewer / running / planned, platform=desktop, width=narrow | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
@@ -76,6 +78,22 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=offline, width=wide | light | `DeskTaskDetail/platform-web__state-offline__width-wide.light.png` |
 | platform=web, state=menu, width=wide | dark | `DeskTaskDetail/platform-web__state-menu__width-wide.dark.png` |
 | platform=web, state=menu, width=wide | light | `DeskTaskDetail/platform-web__state-menu__width-wide.light.png` |
+| platform=desktop, state=deleted, width=wide | dark | `DeskTaskDetail/platform-desktop__state-deleted__width-wide.dark.png` |
+| platform=desktop, state=deleted, width=wide | light | `DeskTaskDetail/platform-desktop__state-deleted__width-wide.light.png` |
+| platform=desktop, state=co-editing, width=wide | dark | `DeskTaskDetail/platform-desktop__state-co-editing__width-wide.dark.png` |
+| platform=desktop, state=co-editing, width=wide | light | `DeskTaskDetail/platform-desktop__state-co-editing__width-wide.light.png` |
+| platform=desktop, state=owner-cleared, width=wide | dark | `DeskTaskDetail/platform-desktop__state-owner-cleared__width-wide.dark.png` |
+| platform=desktop, state=owner-cleared, width=wide | light | `DeskTaskDetail/platform-desktop__state-owner-cleared__width-wide.light.png` |
+| platform=desktop, state=guest, width=wide | dark | `DeskTaskDetail/platform-desktop__state-guest__width-wide.dark.png` |
+| platform=desktop, state=guest, width=wide | light | `DeskTaskDetail/platform-desktop__state-guest__width-wide.light.png` |
+| platform=web, state=deleted, width=wide | dark | `DeskTaskDetail/platform-web__state-deleted__width-wide.dark.png` |
+| platform=web, state=deleted, width=wide | light | `DeskTaskDetail/platform-web__state-deleted__width-wide.light.png` |
+| platform=web, state=co-editing, width=wide | dark | `DeskTaskDetail/platform-web__state-co-editing__width-wide.dark.png` |
+| platform=web, state=co-editing, width=wide | light | `DeskTaskDetail/platform-web__state-co-editing__width-wide.light.png` |
+| platform=web, state=owner-cleared, width=wide | dark | `DeskTaskDetail/platform-web__state-owner-cleared__width-wide.dark.png` |
+| platform=web, state=owner-cleared, width=wide | light | `DeskTaskDetail/platform-web__state-owner-cleared__width-wide.light.png` |
+| platform=web, state=guest, width=wide | dark | `DeskTaskDetail/platform-web__state-guest__width-wide.dark.png` |
+| platform=web, state=guest, width=wide | light | `DeskTaskDetail/platform-web__state-guest__width-wide.light.png` |
 | platform=desktop, state=reviewer, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-reviewer__width-narrow.dark.png` |
 | platform=desktop, state=reviewer, width=narrow | light | `DeskTaskDetail/platform-desktop__state-reviewer__width-narrow.light.png` |
 | platform=desktop, state=running, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-running__width-narrow.dark.png` |
@@ -86,12 +104,12 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
-- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=tasks, menu=closed)
+- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=tasks, menu=closed, guest={{guest}})
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=delivery, state={{cardState}}, preview=ready, viewer={{cardViewer}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -107,150 +125,170 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “PAY-41”
     - if `{{hasPrimary}}`
       - button type=“button” “{{primaryLabel}}”
-    - button aria-label=“More actions” aria-expanded=“{{menuOpen}}” type=“button”
-      - svg
-  - section aria-label=“Task”
-    - h1 “Fix Safari pay click”
-    - a aria-label=“Sub-task of PAY-40 Safari checkout fixes, 2 of 4 sub-tasks done”
-      - “Sub-task of”
-      - svg
-      - “PAY-40”
-      - “Safari checkout fixes”
-      - svg
-      - “2/4”
-    - if `{{narrow}}`
-      - ul aria-label=“Properties”
-        - each `{{chips}}` as `p`
-          - li
-            - button aria-label=“{{p.aria}}” type=“button”
-              - if `{{p.isGlyph}}`
-                - svg
-              - if `{{p.isPriority}}`
-                - svg
-              - if `{{p.isPerson}}` “{{p.letter}}”
-              - if `{{p.isBot}}`
-                - svg
-              - if `{{p.isLabels}}`
-                - each `{{p.labels}}` as `l`
-              - if `{{p.isLink}}`
-                - svg
-              - “{{p.chipText}}”
-              - if `{{p.hasChipNote}}` “{{p.chipNote}}”
-    - section aria-label=“Description”
-      - p “The pay button on the checkout page does not respond to clicks in Safari 17. Customers on Safari cannot complete payment.”
-      - ul
-        - each `{{criteria}}` as `c`
-          - li
-            - span role=“img” aria-label=“{{c.label}}”
-              - if `{{c.done}}`
-                - svg
-            - “{{c.text}}”
-    - if `{{hasSubtasks}}`
-      - section aria-label=“Sub-tasks”
-        - h2 “Sub-tasks”
+    - if `{{showTask}}`
+      - button aria-label=“More actions” aria-expanded=“{{menuOpen}}” type=“button”
         - svg
-        - “1/3”
-        - button aria-label=“Add sub-task” type=“button”
-          - svg
-        - ul
-          - each `{{subtasks}}` as `t`
+  - if `{{isDeleted}}`
+    - section aria-label=“PAY-41 was deleted”
+      - svg
+      - h1 “PAY-41 was deleted”
+      - p “Mei deleted Fix Safari pay click on Dec 10. You can restore it until Jan 9.”
+      - button type=“button” “Restore”
+  - if `{{showTask}}`
+    - section aria-label=“Task”
+      - h1 “Fix Safari pay click”
+      - a aria-label=“Sub-task of PAY-40 Safari checkout fixes, 2 of 4 sub-tasks done”
+        - “Sub-task of”
+        - svg
+        - “PAY-40”
+        - “Safari checkout fixes”
+        - svg
+        - “2/4”
+      - if `{{narrow}}`
+        - ul aria-label=“Properties”
+          - each `{{chips}}` as `p`
             - li
-              - svg
-              - “{{t.num}}”
-              - “{{t.title}}”
-              - svg role=“img” aria-label=“{{t.priorityLabel}}”
-              - if `{{t.isBot}}`
-                - svg role=“img” aria-label=“Delegated to Ada”
-              - if `{{t.isPerson}}`
-                - span role=“img” aria-label=“Owner {{t.owner}}” “{{t.letter}}”
-    - if `{{noSubtasks}}`
-      - button type=“button”
-        - svg
-        - “Add sub-tasks”
-    - section aria-label=“Activity”
-      - h2 “Activity”
-      - button type=“button” “Unsubscribe”
-      - span role=“img” aria-label=“Subscribers: Mei, Leen, you”
-        - each `{{subscribers}}` as `m` “{{m.letter}}”
-      - ol
-        - each `{{before}}` as `e`
-          - li
-            - if `{{e.isComment}}`
-              - article aria-label=“Comment by {{e.actor}}”
-                - “{{e.letter}}”
-                - “{{e.actor}}”
-                - “{{e.time}}”
-                - p “{{e.body}}”
-                - each `{{e.reactions}}` as `r`
-                  - button aria-label=“{{r.aria}}” aria-pressed=“{{r.mine}}” type=“button”
-                    - “{{r.emoji}}”
-                    - “{{r.count}}”
-                - button aria-label=“Add reaction” type=“button”
+              - if `{{editable}}`
+                - button aria-label=“{{p.aria}}” type=“button”
+                  - if `{{p.isGlyph}}`
+                    - svg
+                  - if `{{p.isPriority}}`
+                    - svg
+                  - if `{{p.isPerson}}` “{{p.letter}}”
+                  - if `{{p.isNobody}}`
+                  - if `{{p.isBot}}`
+                    - svg
+                  - if `{{p.isLabels}}`
+                    - each `{{p.labels}}` as `l`
+                  - if `{{p.isLink}}`
+                    - svg
+                  - “{{p.chipText}}”
+                  - if `{{p.hasChipNote}}` “{{p.chipNote}}”
+              - if `{{readOnly}}` “{{p.aria}}”
+      - section aria-label=“Description”
+        - p
+          - “The pay button on the checkout page does not respond to clicks in”
+          - “Safari 17”
+          - if `{{coEditing}}`
+            - span role=“img” aria-label=“Mei is editing here” “Mei”
+          - “. Customers on Safari cannot complete payment.”
+        - ul
+          - each `{{criteria}}` as `c`
+            - li
+              - span role=“img” aria-label=“{{c.label}}”
+                - if `{{c.done}}`
                   - svg
-                - each `{{e.replies}}` as `y`
-                  - “{{y.letter}}”
-                  - “{{y.actor}}”
-                  - “{{y.time}}”
-                  - p “{{y.body}}”
-                - div role=“textbox” aria-label=“Leave a reply”
-                  - “Z”
-                  - “Leave a reply…”
-            - if `{{e.isLine}}`
-              - if `{{e.isBot}}`
-                - svg
-              - if `{{e.isPerson}}` “{{e.letter}}”
-              - if `{{e.isCollapsed}}`
-                - svg
-              - if `{{e.isFold}}`
-                - svg
-              - if `{{e.isBlocked}}`
-                - svg
-              - “{{e.actor}}”
-              - “{{e.text}}”
-              - if `{{e.isRunning}}` “Running”
-              - if `{{e.hasAction}}`
-                - a “{{e.action}}”
-              - “{{e.time}}”
-            - if `{{e.hasBody}}`
-              - p “{{e.body}}”
-            - if `{{e.hasNote}}` “{{e.note}}”
-      - if `{{hasCard}}`
-        - component **BotDecisionCard**
-      - div role=“textbox” aria-label=“Leave a comment” “Leave a comment…”
-      - button aria-label=“Attach files” type=“button”
-        - svg
-      - button aria-label=“Comment” type=“button”
-        - svg
-  - if `{{wide}}`
-    - aside aria-label=“Properties”
-      - each `{{props}}` as `p`
-        - “{{p.label}}”
-        - if `{{p.hasMain}}`
-          - if `{{p.isGlyph}}`
+              - “{{c.text}}”
+      - if `{{hasSubtasks}}`
+        - section aria-label=“Sub-tasks”
+          - h2 “Sub-tasks”
+          - svg
+          - “1/3”
+          - button aria-label=“Add sub-task” type=“button”
             - svg
-          - if `{{p.isPriority}}`
-            - svg
-          - if `{{p.isPerson}}` “{{p.letter}}”
-          - if `{{p.isBot}}`
-            - svg
-          - if `{{p.isCalendar}}`
-            - svg
-          - if `{{p.isLabels}}`
-            - each `{{p.labels}}` as `l` “{{l.name}}”
-            - button aria-label=“Add label” type=“button”
+          - ul
+            - each `{{subtasks}}` as `t`
+              - li
+                - svg
+                - “{{t.num}}”
+                - “{{t.title}}”
+                - svg role=“img” aria-label=“{{t.priorityLabel}}”
+                - if `{{t.isBot}}`
+                  - svg role=“img” aria-label=“Delegated to Ada”
+                - if `{{t.isPerson}}`
+                  - span role=“img” aria-label=“Owner {{t.owner}}” “{{t.letter}}”
+      - if `{{noSubtasks}}`
+        - button type=“button”
+          - svg
+          - “Add sub-tasks”
+      - section aria-label=“Activity”
+        - h2 “Activity”
+        - button type=“button” “Unsubscribe”
+        - span role=“img” aria-label=“Subscribers: Mei, Leen, you”
+          - each `{{subscribers}}` as `m` “{{m.letter}}”
+        - ol
+          - each `{{before}}` as `e`
+            - li
+              - if `{{e.isComment}}`
+                - article aria-label=“Comment by {{e.actor}}”
+                  - “{{e.letter}}”
+                  - “{{e.actor}}”
+                  - “{{e.time}}”
+                  - p “{{e.body}}”
+                  - each `{{e.reactions}}` as `r`
+                    - button aria-label=“{{r.aria}}” aria-pressed=“{{r.mine}}” type=“button”
+                      - “{{r.emoji}}”
+                      - “{{r.count}}”
+                  - button aria-label=“Add reaction” type=“button”
+                    - svg
+                  - each `{{e.replies}}` as `y`
+                    - “{{y.letter}}”
+                    - “{{y.actor}}”
+                    - “{{y.time}}”
+                    - p “{{y.body}}”
+                  - div role=“textbox” aria-label=“Leave a reply”
+                    - “Z”
+                    - “Leave a reply…”
+              - if `{{e.isLine}}`
+                - if `{{e.isBot}}`
+                  - svg
+                - if `{{e.isPerson}}` “{{e.letter}}”
+                - if `{{e.isCollapsed}}`
+                  - svg
+                - if `{{e.isFold}}`
+                  - svg
+                - if `{{e.isBlocked}}`
+                  - svg
+                - if `{{e.isOwnerCleared}}`
+                  - svg
+                - “{{e.actor}}”
+                - “{{e.text}}”
+                - if `{{e.isRunning}}` “Running”
+                - if `{{e.hasAction}}`
+                  - a “{{e.action}}”
+                - “{{e.time}}”
+              - if `{{e.hasBody}}`
+                - p “{{e.body}}”
+              - if `{{e.hasNote}}` “{{e.note}}”
+        - if `{{hasCard}}`
+          - component **BotDecisionCard**
+        - div role=“textbox” aria-label=“Leave a comment” “Leave a comment…”
+        - button aria-label=“Attach files” type=“button”
+          - svg
+        - button aria-label=“Comment” type=“button”
+          - svg
+    - if `{{wide}}`
+      - aside aria-label=“Properties”
+        - each `{{props}}` as `p`
+          - “{{p.label}}”
+          - if `{{p.hasMain}}`
+            - if `{{p.isGlyph}}`
               - svg
-          - if `{{p.hasValue}}` “{{p.value}}”
-          - if `{{p.hasNote}}` “{{p.note}}”
-        - each `{{p.subs}}` as `u`
-          - if `{{u.isDot}}`
-          - if `{{u.isLock}}`
-            - svg
-          - if `{{u.isLink}}`
-            - svg
-          - if `{{u.isTask}}`
-            - svg
-          - “{{u.text}}”
-          - if `{{u.hasNote}}` “{{u.note}}”
+            - if `{{p.isPriority}}`
+              - svg
+            - if `{{p.isPerson}}` “{{p.letter}}”
+            - if `{{p.isNobody}}`
+            - if `{{p.isBot}}`
+              - svg
+            - if `{{p.isCalendar}}`
+              - svg
+            - if `{{p.isLabels}}`
+              - each `{{p.labels}}` as `l` “{{l.name}}”
+              - if `{{editable}}`
+                - button aria-label=“Add label” type=“button”
+                  - svg
+            - if `{{p.hasValue}}` “{{p.value}}”
+            - if `{{p.hasNote}}` “{{p.note}}”
+          - each `{{p.subs}}` as `u`
+            - if `{{u.isDot}}`
+            - if `{{u.isLock}}`
+              - svg
+            - if `{{u.isLink}}`
+              - svg
+            - if `{{u.isTask}}`
+              - svg
+            - “{{u.text}}”
+            - if `{{u.hasNote}}` “{{u.note}}”
 - if `{{menuOpen}}`
   - div role=“menu” aria-label=“More actions”
     - each `{{menu}}` as `m`
@@ -280,6 +318,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “/”
 - “PAY-41”
 - “More actions”
+- “PAY-41 was deleted”
+- “Mei deleted Fix Safari pay click on Dec 10. You can restore it until Jan 9.”
+- “Restore”
 - “Task”
 - “Fix Safari pay click”
 - “Sub-task of PAY-40 Safari checkout fixes, 2 of 4 sub-tasks done”
@@ -289,7 +330,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “2/4”
 - “Properties”
 - “Description”
-- “The pay button on the checkout page does not respond to clicks in Safari 17. Customers on Safari cannot complete payment.”
+- “The pay button on the checkout page does not respond to clicks in”
+- “Safari 17”
+- “Mei is editing here”
+- “Mei”
+- “. Customers on Safari cannot complete payment.”
 - “Sub-tasks”
 - “1/3”
 - “Add sub-task”
@@ -360,20 +405,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “finished on Leen's MacBook”
 - “requested review from Mei”
 - “requested review from you”
+- “Mei left the Workspace”
 - “Revision r2”
 - “changes requested”
 - “requested changes on r2”
 - “VoiceOver still reads the button as 'button'. Add an accessible label with the price.”
 - “Ada will pick this up”
+- “Running · 12m”
 - “Not started”
 - “Waiting on PAY-38”
 - “Failed”
 - “Finished”
-- “Running · 12m”
 - “Status”
 - “Priority”
 - “High”
 - “Owner”
+- “Unassigned”
 - “Bot”
 - “Leen's Bot”
 - “Ada · MacBook offline”

@@ -82,4 +82,4 @@ Decisions 0065-0075 describe the full Task surface. This decision fixes what shi
 
 ## Corresponding check rules
 
-Pending check: none yet; relies on design review. Boards: `DeskTaskList` (states `pending-number`, `offline`, `undo-toast`, `guest`), `DeskTaskDetail` (states `deleted`, `co-editing`, `owner-cleared`, `guest`), `DeskNewTask` (states `create-more`, `draft-restored`).
+Pending check: none yet; relies on design review. Boards: `DeskTaskList` (states `pending-number`, `offline-pending`, `undo-toast`, `guest`; `offline` already names the state with no Workspace open), `DeskWorkspaceBar` (`offline`, `guest`), `DeskTaskDetail` (states `deleted`, `co-editing`, `owner-cleared`, `guest`), `DeskNewTask` (states `create-more`, `draft-restored`).
