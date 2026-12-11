@@ -161,5 +161,15 @@ export const MODEL_ACCESS_MIGRATIONS: NamespaceMigrationSet = {
           WHERE json_extract(routine_cheap_json, '$.mode') = 'hosted';
       `,
     },
+    {
+      version: 6,
+      name: "routines_follow_bot_model",
+      // ADR-0057: there was never a Routine model UI, so every Routine model stored so far is the
+      // silent default (often Claude Code), never the owner's choice. Clear them all so every
+      // Routine follows its Bot model; only a Routine model set after this runs is the owner's.
+      sql: `
+        UPDATE model_bot_models SET routine_cheap_json = NULL;
+      `,
+    },
   ],
 };

@@ -269,7 +269,7 @@ describe("model-access migrations, envelope encryption, and store", () => {
       sqlite.close();
     }
   });
-  it("lets Routines follow the Bot model: a stored copy of the Bot model becomes a follower, a Routine model set on its own stays", () => {
+  it("lets every Bot's Routines follow its Bot model: any Routine model stored before the change is cleared", () => {
     const dir = mkdtempSync(join(tmpdir(), "sigo-model-store-"));
     dirs.push(dir);
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
@@ -281,22 +281,54 @@ describe("model-access migrations, envelope encryption, and store", () => {
       runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, beforeFollowing]);
       const codex = JSON.stringify(codingPlanTarget("codex"));
       const claude = JSON.stringify(codingPlanTarget("claude-code"));
+      // There was never a Routine model UI, so a stored Routine model that differs from the Bot
+      // model is the silent default (for example Claude Code), not the owner's choice.
       sqlite.run(
         `INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
-         VALUES ('bot_copy', ?, ?, 10), ('bot_own', ?, ?, 20)`,
+         VALUES ('bot_copy', ?, ?, 10), ('bot_silent_default', ?, ?, 20)`,
+        codex,
         codex,
         codex,
         claude,
-        codex,
       );
 
       runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
 
       const store = createModelAccessStore(sqlite, "env-local-1", loadOrCreateMasterKey(dir));
       expect(store.getRoutineModelOverride("bot_copy")).toBeUndefined();
-      expect(store.getRoutineModelOverride("bot_own")?.cliKind).toBe("codex");
+      expect(store.getRoutineModelOverride("bot_silent_default")).toBeUndefined();
+      expect(store.getBotModel("bot_silent_default")?.routineCheap.cliKind).toBe("codex");
       store.upsertBotModel({ botId: "bot_copy", brain: codingPlanTarget("claude-code"), now: 30 });
       expect(store.getBotModel("bot_copy")?.routineCheap.cliKind).toBe("claude-code");
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("clears Routine models stored by a build that already ran the Routine-follows migration", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-model-store-"));
+    dirs.push(dir);
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
+    try {
+      const afterHostedRemoval = {
+        ...MODEL_ACCESS_MIGRATIONS,
+        migrations: MODEL_ACCESS_MIGRATIONS.migrations.filter((m) => m.version <= 5),
+      };
+      runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, afterHostedRemoval]);
+      const codex = JSON.stringify(codingPlanTarget("codex"));
+      const claude = JSON.stringify(codingPlanTarget("claude-code"));
+      sqlite.run(
+        `INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
+         VALUES ('bot_kept_by_v4', ?, ?, 10)`,
+        codex,
+        claude,
+      );
+
+      runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
+
+      const store = createModelAccessStore(sqlite, "env-local-1", loadOrCreateMasterKey(dir));
+      expect(store.getRoutineModelOverride("bot_kept_by_v4")).toBeUndefined();
+      expect(store.getBotModel("bot_kept_by_v4")?.routineCheap.cliKind).toBe("codex");
     } finally {
       sqlite.close();
     }
