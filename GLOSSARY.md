@@ -333,8 +333,12 @@ The single, continuous conversation between a bot and its owner where requests, 
 _Avoid_: Thread, bot session, chat room
 
 **Bot turn**:
-One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, run event, or card resolution inside its bot conversation.
+One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, run event, or card resolution inside its bot conversation. It ends done, stopped by its owner (`Stopped`), or failed with an `Error` decision card.
 _Avoid_: Run (reserved for a Task's coding session), fiber, thread run
+
+**Live reply**:
+The reply of a Bot turn that is still working, shown as it grows on every device that has the Bot conversation open. It becomes the Bot's message when the turn ends, and a stopped turn keeps it ([ADR-0061](./docs/adr/0061-bot-turn-streaming.md)).
+_Avoid_: Partial, draft, typing, streaming message
 
 **Soul**:
 A bot's role, responsibilities, and communication rules stored in `SOUL.md` and carried with the bot across environment migrations.
