@@ -17,7 +17,11 @@ const capture = readFileSync(
   "utf8",
 );
 
-async function replayClaude(output: string): Promise<CliSubprocessEvent[]> {
+async function replayClaude(
+  output: string,
+  script = "process.stdout.write(process.argv[1])",
+  signal?: AbortSignal,
+): Promise<CliSubprocessEvent[]> {
   const port = createNodeCliSubprocessPort({
     launch: ({ args }) => {
       expect(args).toEqual([
@@ -37,7 +41,7 @@ async function replayClaude(output: string): Promise<CliSubprocessEvent[]> {
       ]);
       return {
         file: process.execPath,
-        args: ["-e", "process.stdout.write(process.argv[1])", output],
+        args: ["-e", script, output],
         env: process.env,
         executable: "claude",
       };
@@ -55,6 +59,7 @@ async function replayClaude(output: string): Promise<CliSubprocessEvent[]> {
       messages: [{ entryId: "entry", role: "user", text: "Read the note." }],
       tools: [],
       disabledNativeTools: DISABLED_NATIVE_BRAIN_TOOLS,
+      ...(signal && { signal }),
     }),
   );
 }
@@ -79,6 +84,52 @@ it("streams captured Claude text tokens and tool activity in order without repla
     { kind: "text_delta", delta: 'ber."' },
     { kind: "done", stopReason: "stop" },
   ]);
+});
+
+it("emits the unseen suffix of a complete Claude text block", async () => {
+  const events = await replayClaude(
+    [
+      { type: "stream_event", event: { type: "message_start", message: { id: "a" } } },
+      {
+        type: "stream_event",
+        event: {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: "Hello" },
+        },
+      },
+      { type: "assistant", message: { id: "a", content: [{ type: "text", text: "Hello world" }] } },
+      { type: "result", result: "Hello world", is_error: false },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n"),
+  );
+  expect(events.filter(({ kind }) => kind === "text_delta")).toEqual([
+    { kind: "text_delta", delta: "Hello" },
+    { kind: "text_delta", delta: " world" },
+  ]);
+});
+
+it("fails a malformed known Claude event even when the CLI reports success", async () => {
+  const events = await replayClaude(
+    capture.replace('"type":"text_delta","text":', '"type":"text_delta","misspelled":'),
+  );
+  expect(events.at(-1)).toMatchObject({ kind: "error", code: "process_error" });
+});
+
+it("rejects a byte limit violation before an unterminated line or child process ends", async () => {
+  const events = await replayClaude(
+    "",
+    `process.stdin.resume();
+     for (let i = 0; i < 17; i++) process.stdout.write("界".repeat(90_000));
+     setInterval(() => {}, 100);`,
+    AbortSignal.timeout(2_000),
+  );
+  expect(events.at(-1)).toMatchObject({
+    kind: "error",
+    code: "process_error",
+    message: "Claude CLI produced an invalid or oversized stream event.",
+  });
 });
 
 it("settles a truncated stream and closes the open tool activity without leaking wire JSON", async () => {

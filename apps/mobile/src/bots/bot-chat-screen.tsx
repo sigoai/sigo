@@ -356,20 +356,16 @@ export function BotChatScreen({
   const { state } = conv;
   const bot = state.bot;
   const liveTurnId = state.activeTurn?.turnId;
-  const previousTurnId = useRef<string | undefined>(undefined);
+  const { liveConversation } = conv;
   useEffect(() => {
-    const previous = previousTurnId.current;
-    if (previous && previous !== liveTurnId) {
-      const settled = state.items.find(
-        (item) => item.kind === "assistant_message" && item.turnId === previous,
-      );
-      if (settled?.kind === "assistant_message") {
-        const text = botReplyText(settled.parts);
-        if (text && active) AccessibilityInfo.announceForAccessibility(text);
-      }
-    }
-    previousTurnId.current = liveTurnId;
-  }, [active, liveTurnId, state.items]);
+    if (!active) return;
+    return liveConversation.store.subscribe((next, previous) => {
+      const reply = next.completedReply;
+      if (!reply || reply.id === previous.completedReply?.id) return;
+      const text = botReplyText(reply.parts);
+      if (text) AccessibilityInfo.announceForAccessibility(text);
+    });
+  }, [active, liveConversation]);
   // Model readiness stays current on its own: returning to the app refreshes discovery (ADR-0057).
   useDiscoveryRefreshOnForeground(service, environmentId);
   const codingPlanSignIn = useCodingPlanSignIn(

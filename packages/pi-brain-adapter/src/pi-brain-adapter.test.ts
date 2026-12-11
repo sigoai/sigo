@@ -7,6 +7,7 @@ import {
   type BotRecoverySeed,
   type BotRecoverySeedPort,
   type BotToolResult,
+  type BrainStreamEvent,
   type CompactionMirrorPort,
   type CompactionMirrorRecord,
   createBotToolPackRegistry,
@@ -857,6 +858,65 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
     expect(faux.recordedRequests[1]?.toolNames).toContain("deploy_preview");
 
     await engine.close();
+  });
+
+  test("identifies which placed input owns each streamed reply across an actual Pi queue", async () => {
+    const faux = createFauxBrainProvider({
+      tokensPerSecond: 100,
+      defaultResponder(request) {
+        const user = request.messages.findLast(({ role }) => role === "user");
+        return { kind: "text", text: `${user?.text ?? "Reply"} `.repeat(28).trim() };
+      },
+    });
+    const botId = "bot-follow-up";
+    const engine = await createPiBrainAdapter({
+      engineDbPath: join(createTempDir(), "pi-engine.sqlite"),
+      providerRegistry: createFauxProviderRegistry(faux),
+    });
+    try {
+      await engine.ensureBotSession(botId, { model: faux.modelRef });
+      const events: BrainStreamEvent[] = [];
+      const unsubscribe = await engine.subscribeBotStream?.(botId, (event) => events.push(event));
+      try {
+        const first = await engine.submitEvent({
+          botId,
+          operationId: "first",
+          content: "First",
+        });
+        await expect
+          .poll(() =>
+            events.find((event) => event.kind === "partial" && event.text.startsWith("First")),
+          )
+          .toMatchObject({ ownerSubmissionId: first.submissionId });
+        const second = await engine.submitEvent({
+          botId,
+          operationId: "second",
+          content: "Follow-up",
+          whenBusy: "followUp",
+        });
+        await expect(first.wait()).resolves.toMatchObject({
+          status: "done",
+          answerText: expect.stringMatching(/^First /),
+        });
+        await expect
+          .poll(() =>
+            events.find((event) => event.kind === "partial" && event.text.startsWith("Follow-up")),
+          )
+          .toMatchObject({ ownerSubmissionId: second.submissionId });
+        expect(events.filter(({ kind }) => kind === "generation_inputs")).toMatchObject([
+          { ownerSubmissionId: first.submissionId, submissionIds: [first.submissionId] },
+          { ownerSubmissionId: second.submissionId, submissionIds: [second.submissionId] },
+        ]);
+        await expect(second.wait()).resolves.toMatchObject({
+          status: "done",
+          answerText: expect.stringMatching(/^Follow-up /),
+        });
+      } finally {
+        await unsubscribe?.();
+      }
+    } finally {
+      await engine.close();
+    }
   });
 
   test("aborts a placed provider request and returns its committed partial reply", async () => {

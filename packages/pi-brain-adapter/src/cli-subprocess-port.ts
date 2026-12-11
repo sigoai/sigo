@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 
-import { createClaudeStreamDecoder } from "./claude-stream.ts";
+import { z, ZodError } from "zod";
+
+import { createClaudeStreamDecoder, InvalidClaudeOutput } from "./claude-stream.ts";
 import {
   startCliMcpBridge,
   type CliMcpBridgeHandle,
@@ -137,6 +140,33 @@ export interface CliLaunchRequest {
 
 const STDERR_TAIL_LINES = 20;
 const MAX_CLAUDE_EVENT_BYTES = 4 * 1024 * 1024;
+
+async function* readClaudeLines(stdout: Readable): AsyncIterable<string> {
+  let parts: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of stdout.iterator({ destroyOnReturn: false })) {
+    if (!Buffer.isBuffer(chunk)) throw new InvalidClaudeOutput();
+    let start = 0;
+    while (start < chunk.length) {
+      const newline = chunk.indexOf(0x0a, start);
+      const end = newline < 0 ? chunk.length : newline;
+      bytes += end - start;
+      if (bytes > MAX_CLAUDE_EVENT_BYTES) throw new InvalidClaudeOutput();
+      parts.push(chunk.subarray(start, end));
+      if (newline < 0) break;
+      yield Buffer.concat(parts, bytes).toString("utf8");
+      parts = [];
+      bytes = 0;
+      start = newline + 1;
+    }
+  }
+  if (bytes > 0) yield Buffer.concat(parts, bytes).toString("utf8");
+}
+
+const claudeResultSchema = z.union([
+  z.object({ result: z.string(), is_error: z.boolean().optional() }),
+  z.object({ is_error: z.literal(true), errors: z.array(z.string()).min(1) }),
+]);
 
 /** How to start a coding plan process: program, argv, and the complete environment it gets. */
 export interface CliLaunch {
@@ -412,26 +442,21 @@ export function createNodeCliSubprocessPort(
       let emittedText = false;
       const claude =
         request.adapter === "claude-agent-sdk" ? createClaudeStreamDecoder() : undefined;
-      let invalidClaudeOutput = false;
       let sawClaudePartial = false;
 
       try {
         yield { kind: "spawned", executable: launch.executable };
-        const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+        const lines = claude
+          ? readClaudeLines(child.stdout)
+          : createInterface({ input: child.stdout, crlfDelay: Infinity });
         for await (const line of lines) {
           if (request.signal?.aborted) continue;
-          if (claude && Buffer.byteLength(line) > MAX_CLAUDE_EVENT_BYTES) {
-            invalidClaudeOutput = true;
-            continue;
-          }
           const obj = parseJsonLine(line);
           if (!obj) {
             if (line.trim().length === 0) continue;
-            if (claude) invalidClaudeOutput = true;
-            else {
-              emittedText = true;
-              yield { kind: "text_delta", delta: line };
-            }
+            if (claude) throw new InvalidClaudeOutput();
+            emittedText = true;
+            yield { kind: "text_delta", delta: line };
             continue;
           }
 
@@ -522,6 +547,10 @@ export function createNodeCliSubprocessPort(
             continue;
           }
           if (claude && typeof obj["parent_tool_use_id"] === "string") continue;
+          if (claude && eventType === "result") {
+            const result = claudeResultSchema.parse(obj);
+            if ("errors" in result) obj["result"] = result.errors.join("\n");
+          }
 
           if (claude && eventType === "stream_event") {
             sawClaudePartial = true;
@@ -649,7 +678,7 @@ export function createNodeCliSubprocessPort(
           return;
         }
 
-        if (terminalEvent && (terminalEvent.kind === "error" || !invalidClaudeOutput)) {
+        if (terminalEvent) {
           yield terminalEvent;
           return;
         }
@@ -675,13 +704,11 @@ export function createNodeCliSubprocessPort(
           };
           return;
         }
-        if (invalidClaudeOutput || sawClaudePartial) {
+        if (sawClaudePartial) {
           yield {
             kind: "error",
             code: "process_error",
-            message: invalidClaudeOutput
-              ? "Claude CLI produced an invalid or oversized stream event."
-              : "Claude CLI stream ended before its result.",
+            message: "Claude CLI stream ended before its result.",
           };
           return;
         }
@@ -690,6 +717,22 @@ export function createNodeCliSubprocessPort(
           ...(capturedSessionId !== undefined && { cliSessionId: capturedSessionId }),
           stopReason: "stop",
         };
+      } catch (error: unknown) {
+        if (!claude || (!(error instanceof ZodError) && !(error instanceof InvalidClaudeOutput))) {
+          throw error;
+        }
+        child.kill("SIGKILL");
+        child.stdout.destroy();
+        child.stderr.destroy();
+        await exited;
+        yield* claude.finishTools();
+        yield request.signal?.aborted
+          ? { kind: "error", code: "aborted", message: "CLI brain turn aborted." }
+          : {
+              kind: "error",
+              code: "process_error",
+              message: "Claude CLI produced an invalid or oversized stream event.",
+            };
       } finally {
         request.signal?.removeEventListener("abort", onAbort);
         await mcpBridge?.close();

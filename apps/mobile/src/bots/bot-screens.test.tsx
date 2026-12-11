@@ -7,6 +7,7 @@ import {
   type CreateBotRequest,
 } from "@sigo/bots/contract";
 import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
+import { AccessibilityInfo } from "react-native";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -668,6 +669,41 @@ describe("BotChatScreen (IOSBotChat)", () => {
     };
     render();
     expect(byTestId(root, "bot-turn-stopped").props.children).toBe("Stopped");
+
+    const announce = vi.mocked(AccessibilityInfo.announceForAccessibility);
+    expect(announce).not.toHaveBeenCalled();
+    const reconnect = {
+      kind: "snapshot",
+      revision: 5,
+      environmentId: bot.environmentId,
+      bots: [bot],
+      conversation: {
+        bot,
+        items: [
+          {
+            kind: "assistant_message",
+            id: "assistant-t1",
+            botId: "iris",
+            turnId: "t1",
+            seq: 3,
+            parts: [{ id: "reply", kind: "text", text: "Finished while disconnected" }],
+            createdAt: 3000,
+          },
+        ],
+        activeTurn: null,
+        documents: [],
+        tasks: [],
+        decisionCards: [],
+        proofs: [],
+        delegatedAnswers: [],
+      },
+    } as const;
+    act(() => {
+      mockLiveConversation.disconnect();
+      mockLiveConversation.apply(reconnect);
+      mockLiveConversation.apply(reconnect);
+    });
+    expect(announce).toHaveBeenCalledExactlyOnceWith("Finished while disconnected");
 
     // On iPad, tapping top Bot name capsule toggles collapsible right-hand Bot home column.
     expect(root.container.queryAll((n) => n.props.testID === "ipad-bot-home-column")).toHaveLength(

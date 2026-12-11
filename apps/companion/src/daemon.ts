@@ -779,6 +779,8 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     },
     onTurnStarted: (record) => botTurnLog.recordTurnStarted(record),
     onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
+    onRecoveryFailure: (botId, phase, error) =>
+      backgroundFailed(`Bot ${botId} turn recovery (${phase})`, error),
     modelReadiness: (botId) => modelAccess.botModelReadiness(botId),
     refreshModelReadiness: async () => {
       await modelAccess.refreshHostRuntimes();

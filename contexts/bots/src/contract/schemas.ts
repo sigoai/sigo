@@ -315,38 +315,46 @@ export const botActivityEntrySchema: z.ZodType<BotActivityEntry> = z.discriminat
 
 const botReplyPartIdSchema = z.string().min(1).max(128);
 
-export type BotReplyPart =
-  | { readonly kind: "text"; readonly id: string; readonly text: string }
-  | {
-      readonly kind: "activity";
-      readonly id: string;
-      readonly entries: readonly BotActivityEntry[];
-    }
-  | {
-      readonly kind: "status";
-      readonly id: string;
-      readonly status: "thinking" | "writing" | "tool";
-      readonly toolName?: string | undefined;
-    };
+export const botReplyPartSchema: z.ZodReadonly<
+  z.ZodDiscriminatedUnion<
+    [
+      z.ZodObject<{ kind: z.ZodLiteral<"text">; id: z.ZodString; text: z.ZodString }>,
+      z.ZodObject<{
+        kind: z.ZodLiteral<"activity">;
+        id: z.ZodString;
+        entries: z.ZodReadonly<z.ZodArray<typeof botActivityEntrySchema>>;
+      }>,
+      z.ZodObject<{
+        kind: z.ZodLiteral<"status">;
+        id: z.ZodString;
+        status: z.ZodEnum<{ thinking: "thinking"; writing: "writing"; tool: "tool" }>;
+        toolName: z.ZodOptional<z.ZodString>;
+      }>,
+    ],
+    "kind"
+  >
+> = z
+  .discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("text"),
+      id: botReplyPartIdSchema,
+      text: z.string(),
+    }),
+    z.object({
+      kind: z.literal("activity"),
+      id: botReplyPartIdSchema,
+      entries: z.array(botActivityEntrySchema).readonly(),
+    }),
+    z.object({
+      kind: z.literal("status"),
+      id: botReplyPartIdSchema,
+      status: z.enum(["thinking", "writing", "tool"]),
+      toolName: z.string().min(1).max(128).optional(),
+    }),
+  ])
+  .readonly();
 
-export const botReplyPartSchema: z.ZodType<BotReplyPart> = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("text"),
-    id: botReplyPartIdSchema,
-    text: z.string(),
-  }),
-  z.object({
-    kind: z.literal("activity"),
-    id: botReplyPartIdSchema,
-    entries: z.array(botActivityEntrySchema).readonly(),
-  }),
-  z.object({
-    kind: z.literal("status"),
-    id: botReplyPartIdSchema,
-    status: z.enum(["thinking", "writing", "tool"]),
-    toolName: z.string().min(1).max(128).optional(),
-  }),
-]);
+export type BotReplyPart = z.infer<typeof botReplyPartSchema>;
 
 export function botReplyText(parts: readonly BotReplyPart[]): string {
   return parts.flatMap((part) => (part.kind === "text" ? [part.text] : [])).join("\n");

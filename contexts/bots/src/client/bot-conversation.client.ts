@@ -90,6 +90,23 @@ export function createBotConversationStore(
     completedReply: undefined,
   }));
 
+  const announcedReplies = new Set<string>();
+
+  function completedReply(
+    state: ConversationUpdates,
+    live: BotConversationViewState,
+  ): AssistantMessage | undefined {
+    const turnId = state.live.activeTurn?.turnId;
+    if (!turnId || turnId === live.activeTurn?.turnId) return state.completedReply;
+    const reply = live.items.findLast(
+      (item): item is AssistantMessage =>
+        item.kind === "assistant_message" && item.turnId === turnId,
+    );
+    if (!reply || announcedReplies.has(reply.id)) return state.completedReply;
+    announcedReplies.add(reply.id);
+    return reply;
+  }
+
   return {
     store,
     getState: () => project(store.getState(), readQuery()),
@@ -126,6 +143,7 @@ export function createBotConversationStore(
             : live;
         store.setState({
           live: reconciled,
+          completedReply: completedReply(state, reconciled),
           online: true,
           pages: new Map(),
           loadingPage: undefined,
@@ -153,17 +171,11 @@ export function createBotConversationStore(
                 completed: event.kind === "part_completed",
               })
             : replyBaselines;
-        const matchingReply =
-          event.kind === "turn_finished" && state.live.activeTurn?.turnId === event.turnId
-            ? live.items.findLast(
-                (item): item is AssistantMessage =>
-                  item.kind === "assistant_message" && item.turnId === event.turnId,
-              )
-            : undefined;
         store.setState({
           live,
           replyBaselines: nextBaselines,
-          completedReply: matchingReply ?? state.completedReply,
+          completedReply:
+            event.kind === "turn_finished" ? completedReply(state, live) : state.completedReply,
         });
       }
     },
@@ -175,6 +187,7 @@ export function createBotConversationStore(
       if (store.getState().online) store.setState({ online: false });
     },
     reset() {
+      announcedReplies.clear();
       store.setState(store.getInitialState(), true);
     },
     async loadEarlier(reader, environmentId) {

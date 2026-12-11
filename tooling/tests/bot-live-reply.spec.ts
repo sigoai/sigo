@@ -4,9 +4,26 @@ import { join } from "node:path";
 import { expect, test as base, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import { createBotConversationStore } from "../../contexts/bots/src/client.ts";
+import {
+  BOT_API_PATHS,
+  botReplyText,
+  botStreamEventSchema,
+  createBotResponseSchema,
+  getBotResponseSchema,
+  sendBotMessageResponseSchema,
+  type BotStreamEvent,
+} from "../../contexts/bots/src/contract.ts";
 import { startScriptedClaude } from "./bot-streaming-fixture.ts";
 import { startCore } from "./core-fixture.ts";
-import { startLocalEnvironment } from "./local-environment.ts";
+import {
+  createDevice,
+  environmentRequest,
+  environmentStream,
+  proveDevice,
+} from "./environment-client.ts";
+import { startLinkedEnvironment } from "./linked-environment.ts";
+import { localOwnerFetch, startLocalEnvironment } from "./local-environment.ts";
 
 const botName = "Iris";
 const live = (page: Page) => page.locator('[data-slot="bot-streaming-reply"]');
@@ -229,4 +246,136 @@ test.describe("Bot Live reply through Companion (SIGO-675)", () => {
       });
     }
   });
+});
+
+test("reconnects and settles a Bot reply through the encrypted Relay", async ({ browser }) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core binary");
+  test.setTimeout(90_000);
+  const root = mkdtempSync("/tmp/sigo-bot-relay-");
+  const cleanup: Array<() => void | Promise<void>> = [
+    () => rmSync(root, { recursive: true, force: true }),
+  ];
+  try {
+    const core = await startCore(join(root, "core"), "bot-relay");
+    cleanup.unshift(() => core.stop());
+    const model = await startScriptedClaude(root);
+    cleanup.unshift(() => model.dispose());
+    const linked = await startLinkedEnvironment({
+      browser,
+      root,
+      coreSocket: core.socketPath,
+      env: { SHELL: "/bin/bash" },
+    });
+    cleanup.unshift(() => linked.dispose());
+    const owner = await localOwnerFetch(join(root, "state"), await linked.companion.origin);
+    const created = await owner(BOT_API_PATHS.create, {
+      name: botName,
+      preset: "blank",
+      avatar: { seed: 1, tone: 1 },
+    });
+    expect(created.status).toBe(200);
+    const { bot } = createBotResponseSchema.parse(await created.json());
+    const botId = bot.id;
+    expect((await owner("/api/models/cli/detect")).status).toBe(200);
+    expect(
+      (
+        await owner("/api/models/slots/update", {
+          botId,
+          brain: {
+            mode: "subscription_cli",
+            provider: "claude-agent-sdk",
+            modelId: "claude-haiku-4-5",
+            cliKind: "claude-code",
+          },
+        })
+      ).status,
+    ).toBe(200);
+    const device = await createDevice();
+    const session = await linked.trust(device);
+    const unauthorized = await environmentRequest(linked.target, BOT_API_PATHS.get, { botId });
+    expect(unauthorized.status).toBe(401);
+
+    const client = createBotConversationStore(botId);
+    const connect = async () => {
+      const proof = await proveDevice(linked.target, device, "bots", session);
+      const stream = await environmentStream(
+        linked.target,
+        BOT_API_PATHS.stream,
+        { ...proof, botId },
+        session,
+      );
+      cleanup.unshift(stream.close);
+      expect(stream.status).toBe(200);
+      return {
+        close: stream.close,
+        async takeUntil(predicate: (event: BotStreamEvent) => boolean) {
+          while (true) {
+            const line = await stream.lines.next();
+            if (line.done) throw new Error("Relay stream closed before the expected Bot event");
+            const event = botStreamEventSchema.parse(line.value);
+            client.apply(event);
+            if (predicate(event)) return;
+          }
+        },
+      };
+    };
+
+    const sent = await owner(BOT_API_PATHS.message, {
+      botId,
+      operationId: "relay-live-reply",
+      text: "Test the encrypted reply",
+    });
+    expect(sent.status).toBe(200);
+    const { turnId } = sendBotMessageResponseSchema.parse(await sent.json());
+    await expect.poll(model.connected).toBe(true);
+    model.send("Through Relay");
+    const first = await connect();
+    await first.takeUntil(
+      () =>
+        client
+          .getState()
+          .view.activeTurn?.parts.some(
+            (part) => part.kind === "text" && part.text === "Through Relay",
+          ) === true,
+    );
+    first.close();
+    client.disconnect();
+
+    const resumed = await connect();
+    await resumed.takeUntil((event) => event.kind === "snapshot");
+    expect(client.getState().view.activeTurn?.parts).toContainEqual({
+      kind: "text",
+      id: "reply",
+      text: "Through Relay",
+    });
+    model.send(" and back.");
+    await resumed.takeUntil((event) => event.kind === "part_delta" && event.delta === " and back.");
+    resumed.close();
+    client.disconnect();
+    model.finish();
+
+    const getProof = () => proveDevice(linked.target, device, "bots", session);
+    await expect
+      .poll(async () => {
+        const reply = await environmentRequest(
+          linked.target,
+          BOT_API_PATHS.get,
+          { ...(await getProof()), botId },
+          session,
+        );
+        const conversation = getBotResponseSchema.parse(reply.body);
+        return conversation.items.findLast(
+          (item) => item.kind === "assistant_message" && item.turnId === turnId,
+        )?.kind;
+      })
+      .toBe("assistant_message");
+    const finished = await connect();
+    await finished.takeUntil((event) => event.kind === "snapshot");
+    const reply = client.store.getState().completedReply;
+    expect(reply?.turnId).toBe(turnId);
+    expect(reply && botReplyText(reply.parts)).toBe("Through Relay and back.");
+    expect(client.getState().view.activeTurn).toBeNull();
+  } finally {
+    await disposeRuntime(cleanup);
+  }
 });

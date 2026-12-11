@@ -156,7 +156,10 @@ export interface BrainBotInspection {
 }
 
 /** Live streaming update emitted while a Bot brain turn is running. */
-export type BrainStreamEvent =
+export type BrainStreamEvent = {
+  /** The first placed input owns the current run, including subsequent steers. */
+  readonly ownerSubmissionId?: string;
+} & (
   | {
       readonly kind: "partial";
       readonly botId: string;
@@ -171,7 +174,14 @@ export type BrainStreamEvent =
       readonly callId: string;
       readonly name: string;
       readonly status: "pending" | "running" | "sleeping" | "waiting" | "done";
-    };
+    }
+  | {
+      readonly kind: "generation_inputs";
+      readonly botId: string;
+      readonly ownerSubmissionId: string;
+      readonly submissionIds: readonly string[];
+    }
+);
 
 /**
  * Pi-free brain engine port (ADR-0031).
@@ -185,7 +195,8 @@ export interface BrainEnginePort {
   configureBotSession(botId: string, config: BrainBotConfig): Promise<void>;
   deleteBotSession(botId: string): Promise<void>;
   /**
-   * Cancel unfinished work for the interrupted Bots before resuming engine scheduling after restart.
+   * Mark unfinished work for cancellation without resuming engine scheduling.
+   * After every interrupted Bot has been marked, wait for each Bot to become idle.
    */
   abortBotTurns?(botIds: readonly string[]): Promise<void>;
   /** Read the durable partial reply for the operation that owns the current generation. */

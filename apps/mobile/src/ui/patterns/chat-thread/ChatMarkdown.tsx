@@ -4,12 +4,8 @@ import { completeStreamingMarkdown } from "@sigo/streaming-render";
 import { memo, useState } from "react";
 import { Linking, ScrollView, Text, View } from "react-native";
 
-import {
-  parseBotMarkdownBlocks,
-  parseChatMarkdown,
-  type ChatBlock,
-  type ChatInline,
-} from "./chatMarkdown.ts";
+import { parseBotMarkdownBlocks } from "./botMarkdown.ts";
+import { parseChatMarkdown, type ChatBlock, type ChatInline } from "./chatMarkdown.ts";
 
 const INLINE_CLASS: Record<Exclude<ChatInline["kind"], "text">, string> = {
   code: "rounded-sm bg-fill-key font-mono text-keycap text-accent",
@@ -26,7 +22,13 @@ function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
       <Text
         // oxlint-disable-next-line react/no-array-index-key -- inlines of one block are parsed in source order
         key={index}
-        className={INLINE_CLASS[inline.kind]}
+        className={[
+          INLINE_CLASS[inline.kind],
+          inline.bold && "font-semibold",
+          inline.italic && "italic",
+        ]
+          .filter(Boolean)
+          .join(" ")}
         {...(inline.href && {
           accessibilityRole: "link",
           onPress: () => void Linking.openURL(inline.href ?? "").catch(() => undefined),
@@ -185,8 +187,10 @@ function updateBotMarkdown(
   previous?: ReturnType<typeof parseBotMarkdownBlocks>,
 ) {
   // Leave room for lookahead, such as a table header followed by an arriving divider.
-  const stable = previous?.slice(0, -2) ?? [];
-  const offset = previous?.at(-2)?.start ?? 0;
+  // A definition can resolve references in any earlier block, even inside a list or quote.
+  const hasDefinitions = source.includes("]:");
+  const stable = hasDefinitions ? [] : (previous?.slice(0, -2) ?? []);
+  const offset = hasDefinitions ? 0 : (previous?.at(-2)?.start ?? 0);
   const tail = source.slice(offset);
   const blocks = parseBotMarkdownBlocks(streaming ? completeStreamingMarkdown(tail) : tail);
   return [
@@ -194,7 +198,10 @@ function updateBotMarkdown(
     ...blocks.map((block, index) => {
       const start = offset + block.start;
       const old = previous?.[stable.length + index];
-      return old && old.start === start && old.source === block.source
+      return old &&
+        old.start === start &&
+        old.source === block.source &&
+        (!hasDefinitions || JSON.stringify(old.block) === JSON.stringify(block.block))
         ? old
         : { block: block.block, source: block.source, start };
     }),

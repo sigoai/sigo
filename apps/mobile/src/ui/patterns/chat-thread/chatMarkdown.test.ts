@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 
+import { parseBotMarkdownBlocks } from "./botMarkdown.ts";
 import { parseChatMarkdown } from "./chatMarkdown.ts";
 
 test("reads the Markdown an agent answer is made of", () => {
@@ -82,5 +83,28 @@ test("keeps an unclosed code fence and nested list items readable", () => {
       ],
     },
     { kind: "code", text: "open" },
+  ]);
+});
+
+test("resolves Bot reference links and preserves nested emphasis and link safety", () => {
+  const blocks = parseBotMarkdownBlocks(
+    "**important *both*** [docs][ref] [bad][unsafe] ![cover][image] <img src=x>\n\n" +
+      "[ref]: https://example.test/docs\n[unsafe]: javascript:alert(1)\n[image]: https://example.test/img",
+  );
+  expect(blocks.map(({ block }) => block)).toEqual([
+    {
+      kind: "paragraph",
+      inlines: [
+        { kind: "bold", text: "important " },
+        { kind: "bold", italic: true, text: "both" },
+        { kind: "text", text: " " },
+        { kind: "link", text: "docs", href: "https://example.test/docs" },
+        { kind: "text", text: " " },
+        { kind: "text", text: "bad" },
+        { kind: "text", text: " " },
+        { kind: "text", text: "cover" },
+        { kind: "text", text: " " },
+      ],
+    },
   ]);
 });

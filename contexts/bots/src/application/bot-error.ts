@@ -4,6 +4,8 @@ export type BotServiceErrorCode =
   | "bot_not_found"
   | "task_not_found"
   | "bot_paused"
+  | "bot_recovery_unavailable"
+  | "bot_stop_pending"
   | "invalid_request"
   | "model_not_ready";
 

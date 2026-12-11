@@ -226,6 +226,14 @@ function extractAssistantText(message: Message | undefined): string {
   return message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 }
 
+function extractLiveInputs(run: JsonValue | undefined): string[] {
+  if (!run || typeof run !== "object" || Array.isArray(run)) return [];
+  const inputs = run["inputs"];
+  return Array.isArray(inputs)
+    ? inputs.flatMap((id) => (typeof id === "number" ? [String(id)] : []))
+    : [];
+}
+
 function extractPartialLiveText(
   generation: JsonValue | undefined,
 ): { attempt: number; text: string; thinking: boolean } | undefined {
@@ -802,6 +810,8 @@ export async function createPiBrainAdapter(
       const conversation = await requireConversation(botId);
       const watch = await conversation.watch(BACKGROUND_CONTEXT);
       let lastPartial = extractPartialLiveText(watch.value.docs["pi.live"]?.["generation"]);
+      let inputs = extractLiveInputs(watch.value.docs["pi.live"]?.["run"]);
+      let ownerSubmissionId = inputs[0];
       let replyAttempt = 0;
       const lastToolStatus = new Map<string, string>();
       for (const tool of extractLiveTools(watch.value.docs)) {
@@ -810,7 +820,23 @@ export async function createPiBrainAdapter(
 
       watch.start(async (call) => {
         if (call.kind !== "value") return;
-        const partial = extractPartialLiveText(call.value.docs["pi.live"]?.["generation"]);
+        const live = call.value.docs["pi.live"];
+        const submissionIds = extractLiveInputs(live?.["run"]);
+        const owner = submissionIds[0];
+        if (owner !== ownerSubmissionId) {
+          ownerSubmissionId = owner;
+          lastPartial = undefined;
+          lastToolStatus.clear();
+        }
+        const inputsChanged =
+          inputs.length !== submissionIds.length ||
+          inputs.some((id, index) => id !== submissionIds[index]);
+        inputs = submissionIds;
+        if (!owner) return;
+        if (inputsChanged) {
+          listener({ kind: "generation_inputs", botId, ownerSubmissionId: owner, submissionIds });
+        }
+        const partial = extractPartialLiveText(live?.["generation"]);
         if (
           partial &&
           (partial.attempt !== lastPartial?.attempt || partial.text !== lastPartial.text)
@@ -819,6 +845,7 @@ export async function createPiBrainAdapter(
           listener({
             kind: "partial",
             botId,
+            ownerSubmissionId: owner,
             partId: "reply",
             text: partial.text,
             attempt: replyAttempt,
@@ -828,7 +855,7 @@ export async function createPiBrainAdapter(
           partial?.thinking &&
           (!lastPartial?.thinking || partial.attempt !== lastPartial.attempt)
         ) {
-          listener({ kind: "thinking", botId });
+          listener({ kind: "thinking", botId, ownerSubmissionId: owner });
         }
         lastPartial = partial;
         const tools = extractLiveTools(call.value.docs);
@@ -838,6 +865,7 @@ export async function createPiBrainAdapter(
             listener({
               kind: "tool",
               botId,
+              ownerSubmissionId: owner,
               callId: tool.callId,
               name: tool.name,
               status: tool.status,
@@ -847,7 +875,7 @@ export async function createPiBrainAdapter(
       });
 
       const stopCliActivity = registryBinding.subscribeCliActivity(botId, (activity) => {
-        listener({ botId, ...activity });
+        listener({ botId, ...activity, ...(ownerSubmissionId && { ownerSubmissionId }) });
       });
       return async () => {
         stopCliActivity();
@@ -875,8 +903,8 @@ export async function createPiBrainAdapter(
       );
       if (conversationIds.size === 0) return;
 
-      // Conversation.abort resumes the whole scheduler. Mark every interrupted Bot's tasks and
-      // withdraw its queued inputs while scheduling is still paused.
+      // Mark interrupted work while scheduling is paused. Conversation.abort would
+      // resume the whole scheduler before the other Bots have been reconciled.
       const { submissions, tasks } = await harness.inspect(BACKGROUND_CONTEXT);
       for (const submission of submissions) {
         if (submission.status === "queued" && conversationIds.has(submission.conversationId)) {
@@ -888,15 +916,6 @@ export async function createPiBrainAdapter(
           await harness.abortTask(record.id, BACKGROUND_CONTEXT);
         }
       }
-
-      await Promise.all(
-        botIds
-          .filter((botId) => botToConversationId.has(botId))
-          .map(async (botId) => {
-            const conversation = await requireConversation(botId);
-            await conversation.abort(BACKGROUND_CONTEXT);
-          }),
-      );
     },
 
     async submitEvent(request: BrainSubmissionRequest): Promise<BrainSubmissionHandle> {
@@ -1118,6 +1137,7 @@ export async function createPiBrainAdapter(
 
     async waitForIdle(botId?: string): Promise<void> {
       if (botId !== undefined) {
+        if (!botToConversationId.has(botId)) return;
         const conversation = await requireConversation(botId);
         await conversation.waitForIdle(BACKGROUND_CONTEXT);
         return;

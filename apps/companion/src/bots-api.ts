@@ -66,7 +66,10 @@ function handleBotError(response: ServerResponse, options: ApiOptions, error: un
     if (error.code === "bot_not_found" || error.code === "task_not_found") {
       return reject(response, 404, error.code);
     }
-    if (error.code === "bot_paused") return reject(response, 409, error.code);
+    if (error.code === "bot_recovery_unavailable") return reject(response, 503, error.code);
+    if (error.code === "bot_paused" || error.code === "bot_stop_pending") {
+      return reject(response, 409, error.code);
+    }
     return reject(response, 400, error.code);
   }
   if (error instanceof ModelAccessError) {
