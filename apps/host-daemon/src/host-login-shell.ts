@@ -1,5 +1,10 @@
-import { execFile } from "node:child_process";
+import {
+  execFile,
+  execFileSync,
+  type ExecFileSyncOptionsWithStringEncoding,
+} from "node:child_process";
 import { userInfo } from "node:os";
+import { isAbsolute } from "node:path";
 
 import { targetLoginArgv } from "@sigo/layout/server";
 import {
@@ -27,6 +32,34 @@ const PASSED_VARIABLES = [
 /** System directories the login shell starts with before its profiles extend `PATH`. */
 const BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
+// Bun can report an unknown shell when the OS manager launches the executable without SHELL.
+// Resolve the account's actual login shell through the system directory in that case.
+let systemShell: string | undefined;
+function accountLoginShell(uid: number): string {
+  if (systemShell !== undefined) return systemShell;
+  try {
+    const options: ExecFileSyncOptionsWithStringEncoding = {
+      encoding: "utf8",
+      timeout: 1_000,
+      stdio: ["ignore", "pipe", "ignore"],
+    };
+    const found =
+      process.platform === "darwin"
+        ? /^shell:\s+(.+)$/m.exec(
+            execFileSync("/usr/bin/dscacheutil", ["-q", "user", "-a", "uid", String(uid)], options),
+          )?.[1]
+        : process.platform === "linux"
+          ? execFileSync("/usr/bin/getent", ["passwd", String(uid)], options)
+              .trim()
+              .split(":")[6]
+          : undefined;
+    systemShell = found && isAbsolute(found) ? found : "";
+  } catch {
+    systemShell = "";
+  }
+  return systemShell;
+}
+
 function account(): {
   readonly shell: string;
   readonly homedir: string;
@@ -34,7 +67,11 @@ function account(): {
 } {
   try {
     const info = userInfo();
-    return { shell: info.shell ?? "", homedir: info.homedir, username: info.username };
+    return {
+      shell: info.shell && isAbsolute(info.shell) ? info.shell : accountLoginShell(info.uid),
+      homedir: info.homedir,
+      username: info.username,
+    };
   } catch {
     // Some system accounts have no passwd entry; fall back to environment variables.
     return { shell: "", homedir: "", username: "" };

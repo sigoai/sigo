@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,6 +12,7 @@ import {
   DESKTOP_WORKBENCH_SCHEME,
 } from "@sigo/accounts/contract";
 import { CORE_POWER_PATH, type CorePowerEventKind } from "@sigo/environment/contract";
+import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import { terminalReferenceSchema, type HandoffPresence } from "@sigo/terminals/contract";
 import {
   app,
@@ -53,8 +55,10 @@ import {
 } from "./host-daemon-client.ts";
 import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
 import { HostDaemonManager } from "./host-daemon-manager.ts";
+import { installHostDaemon } from "./install-host-daemon.ts";
 import { openLocalFileInEditor, revealLocalFileInFolder } from "./local-file-actions.ts";
 import { launchedAtLogin, LoginItem } from "./login-item.ts";
+import { ManagedHostDaemon } from "./managed-host-daemon.ts";
 import { officialService } from "./official-service.ts";
 import { DesktopProcessLog } from "./process-log.ts";
 import { QuitGuard } from "./quit-guard.ts";
@@ -264,23 +268,47 @@ async function start() {
   // Structured diagnostic log for the desktop main process: records Host daemon exits and restart recoveries, merged with Host daemon logs via IPC.
   const processLog = new DesktopProcessLog();
 
-  // Host daemon stays resident in a utility process: remains online after closing the window, and is gracefully stopped when quitting the app.
-  const hostDaemon = new HostDaemonManager(
-    fileURLToPath(new URL("./host-daemon-process.js", import.meta.url)),
-    {
-      appVersion: app.getVersion(),
-      onStateChange: () => {
-        window?.view.webContents.send(hostDaemonChangedChannel, hostDaemon.serving);
-        void refreshTray();
-        // After Host daemon restarts or changes host, it forgets Desktop's away state: re-report the latest one (the window re-reports focus itself).
-        if (hostDaemon.serving && presence) reportPresence(presence);
-      },
-      onDiagnostic: (event) => processLog.recordHostDaemon(event),
-      // CLI Host daemon already running: verify via local credentials in the state directory and connect directly without spawning a competing child process.
-      probe: (signal) => findServingHostDaemon(stateDirectory, signal, app.getVersion()),
-      ...(hostDaemonRestartDelayMs !== undefined && { restartDelayMs: hostDaemonRestartDelayMs }),
-    },
-  );
+  const bundledRuntime = join(process.resourcesPath, "host-daemon", "sigo");
+  // Windows and unpackaged builds retain their existing foreground lifecycle. Unsigned macOS
+  // preview packages omit the runtime and exercise the same baseline.
+  const hasBundledRuntime =
+    app.isPackaged && process.platform !== "win32" && existsSync(bundledRuntime);
+  const attachToForeground =
+    !dev && !app.isPackaged && process.env.SIGO_DESKTOP_DAEMON_MODE === "external";
+  const managed = hasBundledRuntime || attachToForeground;
+  const probe = (signal: AbortSignal) =>
+    findServingHostDaemon(stateDirectory, signal, app.getVersion());
+  function onHostDaemonChange() {
+    window?.view.webContents.send(hostDaemonChangedChannel, hostDaemon.serving);
+    void refreshTray();
+    if (hostDaemon.serving && presence) reportPresence(presence);
+  }
+  const legacy = managed
+    ? undefined
+    : new HostDaemonManager(fileURLToPath(new URL("./host-daemon-process.js", import.meta.url)), {
+        appVersion: app.getVersion(),
+        onStateChange: onHostDaemonChange,
+        onDiagnostic: (event) => processLog.recordHostDaemon(event),
+        probe,
+        ...(hostDaemonRestartDelayMs !== undefined && { restartDelayMs: hostDaemonRestartDelayMs }),
+      });
+  const managedHost = managed
+    ? new ManagedHostDaemon({
+        probe,
+        readHolder: () => readInstanceHolder(stateDirectory),
+        install: (signal) =>
+          hasBundledRuntime
+            ? installHostDaemon({
+                executable: bundledRuntime,
+                stateDirectory,
+                service: officialService(),
+                signal,
+              })
+            : Promise.resolve(),
+        onChange: onHostDaemonChange,
+      })
+    : undefined;
+  const hostDaemon = managedHost ?? legacy!;
   // One Environment service per computer (ADR-0014): the workbench window and main process are both Local owner clients of Host daemon, and the main process holds no Environment state.
   // When a CLI Host daemon is already serving the same state directory, Desktop still connects to it via local credentials (external).
   const hostDaemonClient = new HostDaemonClient({
@@ -293,13 +321,13 @@ async function start() {
   const hostSession = hostDaemonClient.session();
   // Query Host daemon for Environment id and Account linking: the main process never reads or writes the Environment state directory directly (ADR-0014).
   const environment = new HostDaemonEnvironment(hostSession);
-  async function hostRequest(path: string, json: unknown) {
+  async function hostRequest(path: string, json: unknown, signal = AbortSignal.timeout(20_000)) {
     const response = await hostSession.fetch({
       method: "POST",
       path,
       contentType: "application/json",
       body: new TextEncoder().encode(JSON.stringify(json)),
-      signal: AbortSignal.timeout(20_000),
+      signal,
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -322,11 +350,18 @@ async function start() {
   if (!dev) void hostDaemon.launch();
   // Declared early so QuitGuard can apply a verified downloaded update silently on normal exit.
   let updates: DesktopUpdates | undefined;
-  // Unified quit paths (tray, app menu, Dock, Cmd+Q): confirm while online, stop Host daemon, and
-  // silently apply a downloaded update on normal (non-shutdown) exit.
+  // Only a Desktop-owned utility process needs to stop before the UI exits.
   const quitGuard = new QuitGuard({
-    needsConfirmation: () => tray?.status.kind === "online",
-    beforeExit: () => hostDaemon.stop(),
+    needsConfirmation: () => !!legacy && tray?.status.kind === "online",
+    beforeExit: async () => {
+      if (legacy) await legacy.stop();
+      else if (managedHost?.serving)
+        await hostRequest(
+          "/api/handoff/presence",
+          { away: true, at: Date.now() },
+          AbortSignal.timeout(750),
+        ).catch(() => undefined);
+    },
     beforeNormalQuit: () => updates?.applyDownloadedUpdateOnQuit() ?? false,
   });
 
@@ -426,9 +461,9 @@ async function start() {
   // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
   // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
   const records = new TerminalRecords({
-    openHosted: (port, cookie) => hostDaemon.openRecords(port, cookie),
-    openHostedFiles: (port, cookie) => hostDaemon.openFiles(port, cookie),
-    openHostedConversations: (port, cookie) => hostDaemon.openConversations(port, cookie),
+    openHosted: (port, cookie) => legacy?.openRecords(port, cookie) ?? false,
+    openHostedFiles: (port, cookie) => legacy?.openFiles(port, cookie) ?? false,
+    openHostedConversations: (port, cookie) => legacy?.openConversations(port, cookie) ?? false,
     window: () =>
       window && {
         contents: window.view.webContents,
@@ -797,7 +832,7 @@ async function start() {
       try {
         return await quitGuard.quitForUpdate(install);
       } catch (error: unknown) {
-        if (!dev) void hostDaemon.resume().catch((error: unknown) => console.error(error));
+        if (!dev) void legacy?.resume().catch((error: unknown) => console.error(error));
         if (!window) showWindow();
         throw error;
       }
@@ -936,9 +971,13 @@ async function start() {
         (error: unknown) => console.error(error),
       );
     });
-    void view.loadURL(initialUrl).catch((error: unknown) => {
-      if (!lifetime.signal.aborted) console.error(error);
-    });
+    // The first managed startup may wait for an old Desktop or for signature checks before there
+    // is a Local owner endpoint. Load the workbench once that endpoint can actually serve it.
+    void (managedHost?.whenServing(lifetime.signal) ?? Promise.resolve())
+      .then(() => view.loadURL(initialUrl))
+      .catch((error: unknown) => {
+        if (!lifetime.signal.aborted) console.error(error);
+      });
   }
 
   function showWindow() {
@@ -981,6 +1020,7 @@ async function start() {
   syncTrayUpdate();
   void refreshTray();
   app.once("will-quit", () => {
+    managedHost?.detach();
     stopPresence();
     stopUpdateScheduler();
     powerMonitor.off("resume", onPowerResume);

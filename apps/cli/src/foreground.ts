@@ -75,6 +75,7 @@ export async function foreground(context: CliContext): Promise<void> {
     if (shutdown.signal.aborted) return;
     const result = await startHostDaemon({
       host: "cli",
+      adoptDesktopState: process.env.SIGO_DAEMON_MANAGED === "1",
       appVersion: cli.version,
       stateDirectory,
       chatBridgeCommand: runtime.chatCommand,

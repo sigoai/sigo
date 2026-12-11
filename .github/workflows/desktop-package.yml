@@ -188,10 +188,10 @@ jobs:
           if-no-files-found: error
 
   package:
-    needs: [plan, release-tag, desktop-e2e, preview-wasm]
+    needs: [plan, release-tag, desktop-e2e, preview-wasm, cli-macos]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' &&
-          ((github.event_name == 'push' && needs.release-tag.result == 'success' && needs.desktop-e2e.result == 'success') ||
+          ((github.event_name == 'push' && needs.release-tag.result == 'success' && needs.desktop-e2e.result == 'success' && needs.cli-macos.result == 'success') ||
            (github.event_name == 'workflow_dispatch' && needs.preview-wasm.result == 'success')) }}
     environment: ${{ github.event_name == 'push' && matrix.environment || null }}
     permissions:
@@ -224,6 +224,20 @@ jobs:
         run: pnpm exec turbo run build --filter=@sigo/desktop...
         env:
           VITE_SIGO_OFFICIAL_SERVICE: https://api.sigo.sh
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: matrix.platform == 'mac' && github.event_name == 'push'
+        with:
+          name: cli-darwin-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sigo-host-daemon
+      - name: Stage the verified macOS Host daemon runtime
+        if: matrix.platform == 'mac' && github.event_name == 'push'
+        run: ditto -x -k "$RUNNER_TEMP/sigo-host-daemon/sigo-darwin-$ARCH.zip" apps/desktop/dist/host-daemon-release
+      - uses: ./.github/actions/setup-sigo-bun
+        if: matrix.platform == 'linux'
+      - name: Compile the Linux Host daemon runtime
+        if: matrix.platform == 'linux'
+        run: pnpm --filter @sigo/cli build:binary "$PWD/apps/desktop/dist/host-daemon-release/sigo"
 
       - name: Sign, notarize and verify macOS DMG
         if: matrix.platform == 'mac' && github.event_name == 'push'
@@ -302,6 +316,7 @@ jobs:
           chmod +x "$installer"
           (cd "$RUNNER_TEMP" && "$installer" --appimage-extract >/dev/null)
           SIGO_TEST_DESKTOP_EXECUTABLE="$RUNNER_TEMP/squashfs-root/AppRun" \
+            SIGO_TEST_DESKTOP_RUNTIME="$RUNNER_TEMP/squashfs-root/resources/host-daemon/sigo" \
             xvfb-run -a pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop tooling/tests/desktop-package.spec.ts
 
       - name: Upload verified macOS package set
