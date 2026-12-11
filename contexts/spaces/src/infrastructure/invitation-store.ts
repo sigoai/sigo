@@ -1150,7 +1150,7 @@ export async function previewInvitation(
 }
 
 /**
- * Authenticated invitation preview by ID (used when opening IOSSpaceJoin from Inbox or push notification).
+ * Authenticated invitation preview by ID (used when opening IOSWorkspaceJoin from Inbox or push notification).
  * Succeeds only when the caller's verified email matches the invited address; returns undefined otherwise.
  */
 export async function previewInvitationById(

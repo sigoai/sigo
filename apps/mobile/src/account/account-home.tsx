@@ -93,7 +93,7 @@ export function AccountHome({
   onScan: () => void;
   /** Notifies the shell when sign-in state changes: while not signed in (welcome, loading, unreachable), iPad renders full-screen instead of split view. */
   onSignedIn: (signedIn: boolean) => void;
-  /** Publishes the signed-in Account identity and signOut handler for IOSSpaceJoin. */
+  /** Publishes the signed-in Account identity and signOut handler for IOSWorkspaceJoin. */
   onViewerChange?:
     | ((info: { viewer?: MobileJoinViewerSummary; signOut: () => Promise<void> }) => void)
     | undefined;

@@ -7,7 +7,7 @@ import type {
 
 import { ROLE_LABEL } from "./space-members.ts";
 
-// Pure view-state derivation for `/join/$token` (board WebSpaceJoin, decision 0105, SIGO-583 & SIGO-588).
+// Pure view-state derivation for `/join/$token` (board WebWorkspaceJoin, decision 0105, SIGO-583 & SIGO-588).
 
 export interface JoinSpaceSummary {
   readonly id: string;
@@ -289,7 +289,7 @@ export function inviteLinkHeading(spaceName: string): string {
   return `You're invited to join ${spaceName}`;
 }
 
-/** Formats the avatar stack (up to 4 slots, with `+N` overflow) for `WebSpaceJoin`. */
+/** Formats the avatar stack (up to 4 slots, with `+N` overflow) for `WebWorkspaceJoin`. */
 export function memberAvatarSlots(
   members: readonly { readonly name: string }[],
   memberCount: number,
@@ -313,7 +313,7 @@ export function memberAvatarSlots(
   }));
 }
 
-/** Formats `Leen, Ken, and 3 others are here` for `WebSpaceJoin`. */
+/** Formats `Leen, Ken, and 3 others are here` for `WebWorkspaceJoin`. */
 export function memberPresenceSummary(
   members: readonly { readonly name: string }[],
   memberCount: number,

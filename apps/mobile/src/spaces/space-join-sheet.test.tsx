@@ -107,7 +107,7 @@ function renderView(state: MobileSpaceJoinState, overrides: Record<string, unkno
   return { root, handlers };
 }
 
-describe("IOSSpaceJoin state derivation and 5-state sheet view", () => {
+describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
   const basePending = {
     status: "pending" as const,
     invitationId: "inv-1",
@@ -119,7 +119,7 @@ describe("IOSSpaceJoin state derivation and 5-state sheet view", () => {
     expiresAt: Date.now() + 86_400_000,
   };
 
-  it("renders ready state matching IOSSpaceJoin board and triggers Join / Decline", () => {
+  it("renders ready state matching IOSWorkspaceJoin board and triggers Join / Decline", () => {
     const state = deriveMobileInvitationState({
       ...basePending,
       viewer: {

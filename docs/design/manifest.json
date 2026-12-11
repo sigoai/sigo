@@ -249,18 +249,18 @@
           "ticket": "SIGO-141"
         },
         {
-          "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
-          "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
+          "what": "Sidebar Space rows no longer show 'N worktrees', and the current Space no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Spaces linked to a worktree are indented under the first main-checkout Space of that repo",
+          "reason": "The sidebar only lists real, openable Spaces; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
+          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Space actually uses; existing Spaces open directly without touching the terminal, and a checkout without a Space creates a Space at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
-          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
+          "what": "Sidebar Space rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Space yet get an in-group entry and a new button; the main area shows a connection-lost bar",
+          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Space deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         },
         {
@@ -269,7 +269,7 @@
           "ticket": "SIGO-230"
         },
         {
-          "what": "The desktop terminal menu provides one-step Project creation with its current effective platform key; explicit rejection and unknown result each show a notice",
+          "what": "The desktop terminal menu provides one-step Space creation with its current effective platform key; explicit rejection and unknown result each show a notice",
           "reason": "Boards do not cover the native menu or the one-step creation failure state; reuses existing actions and notice components",
           "ticket": "SIGO-235"
         },
@@ -324,18 +324,18 @@
           "ticket": "SIGO-141"
         },
         {
-          "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
-          "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
+          "what": "Sidebar Space rows no longer show 'N worktrees', and the current Space no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Spaces linked to a worktree are indented under the first main-checkout Space of that repo",
+          "reason": "The sidebar only lists real, openable Spaces; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
+          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Space actually uses; existing Spaces open directly without touching the terminal, and a checkout without a Space creates a Space at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
-          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
+          "what": "Sidebar Space rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Space yet get an in-group entry and a new button; the main area shows a connection-lost bar",
+          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Space deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         },
         {
@@ -344,7 +344,7 @@
           "ticket": "SIGO-230"
         },
         {
-          "what": "One-step Project creation shows a notice on explicit rejection or unknown result respectively; for unknown result, the notice first asks the user to check the sidebar",
+          "what": "One-step Space creation shows a notice on explicit rejection or unknown result respectively; for unknown result, the notice first asks the user to check the sidebar",
           "reason": "Boards do not cover the failure and unknown-result states of one-step creation; reuses existing notice components",
           "ticket": "SIGO-235"
         },
@@ -1375,18 +1375,18 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
-          "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
+          "what": "Sidebar Space rows no longer show 'N worktrees', and the current Space no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Spaces linked to a worktree are indented under the first main-checkout Space of that repo",
+          "reason": "The sidebar only lists real, openable Spaces; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
+          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Space actually uses; existing Spaces open directly without touching the terminal, and a checkout without a Space creates a Space at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
-          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
+          "what": "Sidebar Space rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Space yet get an in-group entry and a new button; the main area shows a connection-lost bar",
+          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Space deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         },
         {
@@ -1416,18 +1416,18 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
-          "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
+          "what": "Sidebar Space rows no longer show 'N worktrees', and the current Space no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Spaces linked to a worktree are indented under the first main-checkout Space of that repo",
+          "reason": "The sidebar only lists real, openable Spaces; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
+          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Space actually uses; existing Spaces open directly without touching the terminal, and a checkout without a Space creates a Space at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
-          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
+          "what": "Sidebar Space rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Space yet get an in-group entry and a new button; the main area shows a connection-lost bar",
+          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Space deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         },
         {
@@ -1471,18 +1471,18 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
-          "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
+          "what": "Sidebar Space rows no longer show 'N worktrees', and the current Space no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Spaces linked to a worktree are indented under the first main-checkout Space of that repo",
+          "reason": "The sidebar only lists real, openable Spaces; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
+          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Space actually uses; existing Spaces open directly without touching the terminal, and a checkout without a Space creates a Space at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
-          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
+          "what": "Sidebar Space rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Space yet get an in-group entry and a new button; the main area shows a connection-lost bar",
+          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Space deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         }
       ]
@@ -1498,18 +1498,18 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "Sidebar Project rows no longer show 'N worktrees', and the current Project no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Projects linked to a worktree are indented under the first main-checkout Project of that repo",
-          "reason": "The sidebar only lists real, openable Projects; worktrees are opened or created from the worktree entry (ADR-0022)",
+          "what": "Sidebar Space rows no longer show 'N worktrees', and the current Space no longer expands on-disk worktree sub-rows; instead rows are grouped by checkout, and Spaces linked to a worktree are indented under the first main-checkout Space of that repo",
+          "reason": "The sidebar only lists real, openable Spaces; worktrees are opened or created from the worktree entry (ADR-0022)",
           "ticket": "SIGO-198"
         },
         {
-          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Project actually uses; existing Projects open directly without touching the terminal, and a checkout without a Project creates a Project at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
+          "what": "The sidebar computer group header gets a worktree entry: the popup lists the checkouts of the repo the current Space actually uses; existing Spaces open directly without touching the terminal, and a checkout without a Space creates a Space at that checkout directory; you can also create a worktree from the current checkout and enter it directly",
           "reason": "The sidebar no longer draws on-disk worktree sub-rows (ADR-0022); the entry reuses existing button, popup, Badge and Alert components; the board did not pre-draw this entry (ADR-0023, design decision 0041)",
           "ticket": "SIGO-199"
         },
         {
-          "what": "Sidebar Project rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Project yet get an in-group entry and a new button; the main area shows a connection-lost bar",
-          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Project deletion, and the latest layout must be re-read after recovery (SIGO-200)",
+          "what": "Sidebar Space rows show the owning hc machine target name; when a target disconnects, the machine and connection status are listed under the computer group, and machines that are online but have no Space yet get an in-group entry and a new button; the main area shows a connection-lost bar",
+          "reason": "hc machine is another machine reached through the local core; users need to tell target disconnection apart from Space deletion, and the latest layout must be re-read after recovery (SIGO-200)",
           "ticket": "SIGO-200"
         }
       ]
@@ -1879,7 +1879,7 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "New tab (Cmd+T or Terminal in the tab bar Create menu) and splits (toolbar and shortcut) directly open a login shell in the source terminal's directory (direct tabs fall back to the Project checkout/folder, then home); on success focus moves to the new pane. Sidebar +, Command Palette, and Desktop menu open the New terminal dialog; on creation failure the reason shows in the dialog and input is kept",
+          "what": "New tab (Cmd+T or Terminal in the tab bar Create menu) and splits (toolbar and shortcut) directly open a login shell in the source terminal's directory (direct tabs fall back to the Space checkout/folder, then home); on success focus moves to the new pane. Sidebar +, Command Palette, and Desktop menu open the New terminal dialog; on creation failure the reason shows in the dialog and input is kept",
           "reason": "The board only describes the default state and does not draw the shortcut entry or failure state",
           "ticket": "SIGO-235"
         },
@@ -1901,7 +1901,7 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "Terminal in the tab bar Create menu and split shortcuts or toolbar buttons open a login shell in the source terminal's directory (direct tabs fall back to the Project checkout/folder, then home); on success focus moves to the new pane. When choosing command and worktree in the New terminal dialog (opened from sidebar + or Command Palette), creation failure shows the reason in the dialog and keeps input",
+          "what": "Terminal in the tab bar Create menu and split shortcuts or toolbar buttons open a login shell in the source terminal's directory (direct tabs fall back to the Space checkout/folder, then home); on success focus moves to the new pane. When choosing command and worktree in the New terminal dialog (opened from sidebar + or Command Palette), creation failure shows the reason in the dialog and keeps input",
           "reason": "The board only describes the default state and does not draw the shortcut entry or failure state",
           "ticket": "SIGO-235"
         },
@@ -2162,7 +2162,7 @@
       "state": {
         "handoff": "true|false",
         "pins": "none",
-        "spaceItems": "false"
+        "workspaceItems": "false"
       },
       "platform": "ios",
       "target": {
@@ -2172,12 +2172,12 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The summary card has landed; still no real Project / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",
-          "reason": "SIGO-204 completes the summary card and in-card reply; core has no terminal-to-Project mapping, so it honestly degrades to the cwd directory name, without inferring agent state or the last summary; the simulator screenshot serves as evidence for this ticket and is not registered as a board PNG.",
+          "what": "The summary card has landed; still no real Space / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",
+          "reason": "SIGO-204 completes the summary card and in-card reply; core has no terminal-to-Space mapping, so it honestly degrades to the cwd directory name, without inferring agent state or the last summary; the simulator screenshot serves as evidence for this ticket and is not registered as a board PNG.",
           "ticket": "SIGO-204"
         },
         {
-          "what": "In-card reply hitting 401 / revoked permission reports 'Not sent: access expired' and offers 'Back to Projects', no longer prompting 'may have been delivered'",
+          "what": "In-card reply hitting 401 / revoked permission reports 'Not sent: access expired' and offers 'Back to Spaces', no longer prompting 'may have been delivered'",
           "reason": "SIGO-202 A4 makes in-card reply distinguish 'definitely not sent' from 'result unknown': the access-denied and revoked-while-disconnected branches use the same judgment, so users don't go check the terminal and duplicate keys that were never sent.",
           "ticket": "SIGO-202"
         },
@@ -2295,7 +2295,7 @@
       "legacyDeviations": [
         {
           "what": "The page header has been restored to the structure shared by phone and iPad: back to Inbox, real terminal title, working directory · computer subtitle and a 'More' menu; address, core, copy link, read screen text and scroll history moved into the menu, and the other-device-typed notice moved to the header. Still missing the pane indicator / in-tab switch and the 'Terminal | Chat' view switch",
-          "reason": "SIGO-205 rearranges the header in sigo.tsx and split/terminal-detail-header.tsx; terminal-observer.tsx keeps only the terminal body and menu; the pane indicator and 'Terminal | Chat' switch come in later batches (layout projection merged with SIGO-201), so this batch adds no non-functional entry. The subtitle uses only the real cwd directory name and does not pass the directory off as a Project.",
+          "reason": "SIGO-205 rearranges the header in sigo.tsx and split/terminal-detail-header.tsx; terminal-observer.tsx keeps only the terminal body and menu; the pane indicator and 'Terminal | Chat' switch come in later batches (layout projection merged with SIGO-201), so this batch adds no non-functional entry. The subtitle uses only the real cwd directory name and does not pass the directory off as a Space.",
           "ticket": "SIGO-205"
         },
         {
@@ -2541,28 +2541,28 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "Phone Projects first lists authorized computers; after entering a computer, it lists real Projects on each core and hc machine target of that computer; this is not the board's single-page multi-computer list",
+          "what": "Phone Spaces first lists authorized computers; after entering a computer, it lists real Spaces on each core and hc machine target of that computer; this is not the board's single-page multi-computer list",
           "reason": "Phones still connect grouped by 'My computers'; approval and offline state belong to each single computer (SIGO-201)",
           "ticket": "SIGO-201"
         },
         {
-          "what": "The inline pane mini-map draws only neutral cells, not colored by agent state; after tapping a Project, the detail page lists tabs and pane terminals",
+          "what": "The inline pane mini-map draws only neutral cells, not colored by agent state; after tapping a Space, the detail page lists tabs and pane terminals",
           "reason": "On phone this time we only do browsing and resuming; the list does not subscribe to each computer's Inbox state (SIGO-201)",
           "ticket": "SIGO-201"
         },
         {
-          "what": "The Projects list adds a connection-status row for hc machine targets: when a target is disconnected, needs re-login, or its layout is temporarily unreadable, the machine name and status are written above the Project list",
-          "reason": "Machine targets are reached through the local core; disconnection must be shown separately from a Project being closed, and it re-reads automatically after recovery (SIGO-200/SIGO-201; the board does not draw machine status)",
+          "what": "The Spaces list adds a connection-status row for hc machine targets: when a target is disconnected, needs re-login, or its layout is temporarily unreadable, the machine name and status are written above the Space list",
+          "reason": "Machine targets are reached through the local core; disconnection must be shown separately from a Space being closed, and it re-reads automatically after recovery (SIGO-200/SIGO-201; the board does not draw machine status)",
           "ticket": "SIGO-200"
         },
         {
-          "what": "A machine target that is online but has no Project yet gets an extra row 'Online · no Project yet'; targets whose layout read failed do not show this row, to avoid duplicating the status row",
-          "reason": "Machine targets need a visible entry, and the same machine must not show both 'Layout temporarily unreadable' and 'No Project yet' (SIGO-200 review)",
+          "what": "A machine target that is online but has no Space yet gets an extra row 'Online · no Space yet'; targets whose layout read failed do not show this row, to avoid duplicating the status row",
+          "reason": "Machine targets need a visible entry, and the same machine must not show both 'Layout temporarily unreadable' and 'No Space yet' (SIGO-200 review)",
           "ticket": "SIGO-200"
         },
         {
-          "what": "The end of the Projects list adds a 'Terminals not in a Project' group, listing terminals that are still running in the directory but not referenced by any Project pane",
-          "reason": "Phones must be able to reach temporary terminals started by `hc run`; the board only draws the Project list (SIGO-201 review)",
+          "what": "The end of the Spaces list adds a 'Terminals not in a Space' group, listing terminals that are still running in the directory but not referenced by any Space pane",
+          "reason": "Phones must be able to reach temporary terminals started by `hc run`; the board only draws the Space list (SIGO-201 review)",
           "ticket": "SIGO-201"
         }
       ]
@@ -2775,23 +2775,23 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "Switches by window width, breakpoint 960pt (sidebar minimum 320 + 80 columns × 8pt cells); narrower than the breakpoint falls back to Inbox / Projects bottom tabs",
+          "what": "Switches by window width, breakpoint 960pt (sidebar minimum 320 + 80 columns × 8pt cells); narrower than the breakpoint falls back to Inbox / Spaces bottom tabs",
           "reason": "The basis is written in the SIGO-95 ticket comments",
           "ticket": "SIGO-95"
         },
         {
-          "what": "In 'Jump to terminal or Project', Project still only matches computers and does not index each computer's Project rows; terminals only search reported terminals in each computer's Inbox and degraded live terminals, not all terminals per machine",
-          "reason": "Phones browse real Projects by computer first; search does not index the layout of all computers in this ticket (SIGO-201)",
+          "what": "In 'Jump to terminal or Space', Space still only matches computers and does not index each computer's Space rows; terminals only search reported terminals in each computer's Inbox and degraded live terminals, not all terminals per machine",
+          "reason": "Phones browse real Spaces by computer first; search does not index the layout of all computers in this ticket (SIGO-201)",
           "ticket": "SIGO-201"
         },
         {
-          "what": "Projects content lists computers first, and only after entering a computer shows the Project · worktree list; Projects can collapse, the Inbox section cannot be collapsed separately",
-          "reason": "Follows SIGO-201's computer and Project navigation and account access path.",
+          "what": "Spaces content lists computers first, and only after entering a computer shows the Space · worktree list; Spaces can collapse, the Inbox section cannot be collapsed separately",
+          "reason": "Follows SIGO-201's computer and Space navigation and account access path.",
           "ticket": "SIGO-201"
         },
         {
-          "what": "The right column header left-aligns the real terminal title and 'Working directory · computer', with no 'Project · worktree · computer' or pane label; the subtitle falls back to 'terminal address · core' when cwd is missing; other-device typing notice and reply box follow the phone terminal page",
-          "reason": "The phone terminal page only gets the cwd directory name and computer name; Project and pane projection is chosen in the left-column Projects detail (SIGO-201 merged)",
+          "what": "The right column header left-aligns the real terminal title and 'Working directory · computer', with no 'Space · worktree · computer' or pane label; the subtitle falls back to 'terminal address · core' when cwd is missing; other-device typing notice and reply box follow the phone terminal page",
+          "reason": "The phone terminal page only gets the cwd directory name and computer name; Space and pane projection is chosen in the left-column Spaces detail (SIGO-201 merged)",
           "ticket": "SIGO-95"
         },
         {
@@ -2815,12 +2815,12 @@
           "ticket": "SIGO-222"
         },
         {
-          "what": "iPad sidebar still has Inbox on top with Projects docked at the bottom (max 45%); the board has changed to Projects on top (max 45%) with Inbox below filling the remaining height",
+          "what": "iPad sidebar still has Inbox on top with Spaces docked at the bottom (max 45%); the board has changed to Spaces on top (max 45%) with Inbox below filling the remaining height",
           "reason": "Design decision 0010 reorders this; implementation pending SIGO-302",
           "ticket": "SIGO-302"
         },
         {
-          "what": "The left-column top is still a full-row 'Jump to terminal or Project' search box; the board has changed to a 44pt magnifier button at the right of the Projects section header, with ⌘K going directly when a keyboard is attached",
+          "what": "The left-column top is still a full-row 'Jump to terminal or Space' search box; the board has changed to a 44pt magnifier button at the right of the Spaces section header, with ⌘K going directly when a keyboard is attached",
           "reason": "Design decision 0010 'jump entry': touch screens have no shortcuts, so the icon entry is kept but does not take a full row; implementation happens with the SIGO-302 iPad sidebar reorder",
           "ticket": "SIGO-302"
         },
@@ -2844,12 +2844,12 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The summary card has landed; still no real Project / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",
-          "reason": "SIGO-204 completes the summary card and in-card reply; core has no terminal-to-Project mapping, so it honestly degrades to the cwd directory name, without inferring agent state or the last summary; the simulator screenshot serves as evidence for this ticket and is not registered as a board PNG.",
+          "what": "The summary card has landed; still no real Space / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",
+          "reason": "SIGO-204 completes the summary card and in-card reply; core has no terminal-to-Space mapping, so it honestly degrades to the cwd directory name, without inferring agent state or the last summary; the simulator screenshot serves as evidence for this ticket and is not registered as a board PNG.",
           "ticket": "SIGO-204"
         },
         {
-          "what": "In-card reply hitting 401 / revoked permission reports 'Not sent: access expired' and offers 'Back to Projects', no longer prompting 'may have been delivered'",
+          "what": "In-card reply hitting 401 / revoked permission reports 'Not sent: access expired' and offers 'Back to Spaces', no longer prompting 'may have been delivered'",
           "reason": "SIGO-202 A4 makes in-card reply distinguish 'definitely not sent' from 'result unknown': the access-denied and revoked-while-disconnected branches use the same judgment, so users don't go check the terminal and duplicate keys that were never sent.",
           "ticket": "SIGO-202"
         },
@@ -3601,7 +3601,7 @@
       "state": {
         "handoff": "true|false",
         "pins": "pinned|menu",
-        "spaceItems": "false"
+        "workspaceItems": "false"
       },
       "platform": "ios",
       "target": {},
@@ -3702,7 +3702,7 @@
       "legacyDeviations": [
         {
           "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Space collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
+          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
           "ticket": "SIGO-391"
         }
       ]
@@ -3725,7 +3725,7 @@
       "legacyDeviations": [
         {
           "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Space collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
+          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
           "ticket": "SIGO-391"
         }
       ]
@@ -3781,7 +3781,7 @@
       "legacyDeviations": [
         {
           "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Space collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
+          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
           "ticket": "SIGO-391"
         }
       ]
@@ -3804,7 +3804,7 @@
       "legacyDeviations": [
         {
           "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Space collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
+          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
           "ticket": "SIGO-391"
         }
       ]
@@ -3827,7 +3827,7 @@
       "state": {
         "bots": "empty|populated|localOffline|quotaExhausted",
         "platform": "desktop",
-        "boards": "off"
+        "workspaces": "off"
       },
       "platform": "desktop",
       "target": {
@@ -3848,7 +3848,7 @@
       "state": {
         "bots": "empty|populated|localOffline|quotaExhausted",
         "platform": "web",
-        "boards": "off"
+        "workspaces": "off"
       },
       "platform": "web",
       "target": {
@@ -3867,7 +3867,7 @@
     {
       "board": "DeskShell",
       "state": {
-        "boards": "solo|shared",
+        "workspaces": "solo|shared",
         "bots": "populated",
         "platform": "desktop"
       },
@@ -3876,8 +3876,8 @@
       "status": "not-started",
       "legacyDeviations": [
         {
-          "what": "Footer Spaces entry (decision 0069) and Space Task rows (including delegation requests) in Inbox (decision 0067, ADR-0033) are not implemented",
-          "reason": "Space collaboration (ADR-0033) is in design; the SIGO-391 child tickets are being rescoped from Workspaces to Spaces",
+          "what": "Footer Workspaces entry (decision 0069) and Workspace Task rows (including delegation requests) in Inbox (decision 0067, ADR-0033) are not implemented",
+          "reason": "Workspace collaboration (ADR-0033) is in design; the SIGO-391 child tickets are being rescoped",
           "ticket": "SIGO-391"
         }
       ]
@@ -3885,7 +3885,7 @@
     {
       "board": "DeskShell",
       "state": {
-        "boards": "solo|shared",
+        "workspaces": "solo|shared",
         "bots": "populated",
         "platform": "web"
       },
@@ -3894,8 +3894,8 @@
       "status": "not-started",
       "legacyDeviations": [
         {
-          "what": "Footer Spaces entry (decision 0069) and Space Task rows (including delegation requests) in Inbox (decision 0067, ADR-0033) are not implemented",
-          "reason": "Space collaboration (ADR-0033) is in design; the SIGO-391 child tickets are being rescoped from Workspaces to Spaces",
+          "what": "Footer Workspaces entry (decision 0069) and Workspace Task rows (including delegation requests) in Inbox (decision 0067, ADR-0033) are not implemented",
+          "reason": "Workspace collaboration (ADR-0033) is in design; the SIGO-391 child tickets are being rescoped",
           "ticket": "SIGO-391"
         }
       ]
@@ -4163,7 +4163,7 @@
     {
       "board": "DeskTaskList",
       "state": {
-        "tab": "tasks|pages|designs",
+        "tab": "tasks|documents|designs",
         "state": "mine|all|empty|members|switcher|switcherDeleted|board|display|bulk",
         "platform": "desktop"
       },
@@ -4174,7 +4174,7 @@
     {
       "board": "DeskTaskList",
       "state": {
-        "tab": "tasks|pages|designs",
+        "tab": "tasks|documents|designs",
         "state": "mine|all|empty|members|switcher|switcherDeleted|board|display|bulk",
         "platform": "web"
       },
@@ -4186,7 +4186,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "noSpaces|loading|unavailable|offline|loadError",
+        "state": "noWorkspaces|loading|unavailable|offline|loadError",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -4200,7 +4200,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "noSpaces|loading|unavailable|offline|loadError",
+        "state": "noWorkspaces|loading|unavailable|offline|loadError",
         "platform": "web"
       },
       "platform": "web",
@@ -4231,7 +4231,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskNewSpace",
+      "board": "DeskNewWorkspace",
       "state": {
         "state": "blank|suggested|keyTaken|keyInvalid|submitting",
         "platform": "desktop"
@@ -4243,7 +4243,7 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "Cancel and Create Space use the shared Button (secondary / accent) at 30px height, and the Space key field uses the shared Input well with a mono label-size value.",
+          "what": "Cancel and Create Workspace use the shared Button (secondary / accent) at 30px height, and the Workspace key field uses the shared Input well with a mono label-size value.",
           "reason": "Visual values go through the UI component library instead of board-local inline styles.",
           "ticket": "SIGO-476"
         }
@@ -4251,7 +4251,7 @@
       "fixture": "e2e:tooling/tests/spaces.spec.ts#creates a Space from the switcher and shows it there"
     },
     {
-      "board": "DeskNewSpace",
+      "board": "DeskNewWorkspace",
       "state": {
         "state": "blank|suggested|keyTaken|keyInvalid|submitting",
         "platform": "web"
@@ -4263,7 +4263,7 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "Cancel and Create Space use the shared Button (secondary / accent) at 30px height, and the Space key field uses the shared Input well with a mono label-size value.",
+          "what": "Cancel and Create Workspace use the shared Button (secondary / accent) at 30px height, and the Workspace key field uses the shared Input well with a mono label-size value.",
           "reason": "Visual values go through the UI component library instead of board-local inline styles.",
           "ticket": "SIGO-476"
         }
@@ -4271,7 +4271,7 @@
       "fixture": "e2e:tooling/tests/spaces.spec.ts#creates a Space from the switcher and shows it there"
     },
     {
-      "board": "DeskBoardStatuses",
+      "board": "DeskWorkspaceStatuses",
       "state": {
         "state": "owner|adding|menu|delete|member",
         "platform": "desktop"
@@ -4281,7 +4281,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskBoardStatuses",
+      "board": "DeskWorkspaceStatuses",
       "state": {
         "state": "owner|adding|menu|delete|member",
         "platform": "web"
@@ -4291,7 +4291,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskBoardLabels",
+      "board": "DeskWorkspaceLabels",
       "state": {
         "state": "owner|create|menu|merge|delete|empty|member",
         "platform": "desktop"
@@ -4301,7 +4301,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskBoardLabels",
+      "board": "DeskWorkspaceLabels",
       "state": {
         "state": "owner|create|menu|merge|delete|empty|member",
         "platform": "web"
@@ -4311,7 +4311,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskBoardGeneral",
+      "board": "DeskWorkspaceGeneral",
       "state": {
         "state": "owner|member|keyTaken|delete",
         "platform": "desktop"
@@ -4328,25 +4328,25 @@
           "ticket": "SIGO-477"
         },
         {
-          "what": "Name and Space key save in place on Enter or blur and color on click; a version conflict shows an inline alert above the Space group and reloads the latest values.",
+          "what": "Name and Workspace key save in place on Enter or blur and color on click; a version conflict shows an inline alert above the Workspace group and reloads the latest values.",
           "reason": "The board has no save affordance or conflict state; this follows the account Settings rule that changes apply immediately (ADR-0045 version CAS).",
           "ticket": "SIGO-477"
         },
         {
-          "what": "A Member sees the Space color as a single swatch image (`Color N`) instead of a disabled one-item radio group, and a one-member Space reads `Only you` in Visibility.",
+          "what": "A Member sees the Workspace color as a single swatch image (`Color N`) instead of a disabled one-item radio group, and a one-member Workspace reads `Only you` in Visibility.",
           "reason": "A read-only value is not a control; the board only draws the shared state.",
           "ticket": "SIGO-477"
         },
         {
-          "what": "The delete confirmation drops `and its 49 Tasks` and the Bots sentence (it reads `Payments disappears for all 3 members right away.`, or `Payments disappears right away.` for a Space with one member), and the restore deadline is computed when the dialog opens.",
-          "reason": "Spaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
+          "what": "The delete confirmation drops `and its 49 Tasks` and the Bots sentence (it reads `Payments disappears for all 3 members right away.`, or `Payments disappears right away.` for a Workspace with one member), and the restore deadline is computed when the dialog opens.",
+          "reason": "Workspaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
           "ticket": "SIGO-478"
         }
       ],
       "fixture": "e2e:tooling/tests/spaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
     },
     {
-      "board": "DeskBoardGeneral",
+      "board": "DeskWorkspaceGeneral",
       "state": {
         "state": "owner|member|keyTaken|delete",
         "platform": "web"
@@ -4363,25 +4363,25 @@
           "ticket": "SIGO-477"
         },
         {
-          "what": "Name and Space key save in place on Enter or blur and color on click; a version conflict shows an inline alert above the Space group and reloads the latest values.",
+          "what": "Name and Workspace key save in place on Enter or blur and color on click; a version conflict shows an inline alert above the Workspace group and reloads the latest values.",
           "reason": "The board has no save affordance or conflict state; this follows the account Settings rule that changes apply immediately (ADR-0045 version CAS).",
           "ticket": "SIGO-477"
         },
         {
-          "what": "A Member sees the Space color as a single swatch image (`Color N`) instead of a disabled one-item radio group, and a one-member Space reads `Only you` in Visibility.",
+          "what": "A Member sees the Workspace color as a single swatch image (`Color N`) instead of a disabled one-item radio group, and a one-member Workspace reads `Only you` in Visibility.",
           "reason": "A read-only value is not a control; the board only draws the shared state.",
           "ticket": "SIGO-477"
         },
         {
-          "what": "The delete confirmation drops `and its 49 Tasks` and the Bots sentence (it reads `Payments disappears for all 3 members right away.`, or `Payments disappears right away.` for a Space with one member), and the restore deadline is computed when the dialog opens.",
-          "reason": "Spaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
+          "what": "The delete confirmation drops `and its 49 Tasks` and the Bots sentence (it reads `Payments disappears for all 3 members right away.`, or `Payments disappears right away.` for a Workspace with one member), and the restore deadline is computed when the dialog opens.",
+          "reason": "Workspaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
           "ticket": "SIGO-478"
         }
       ],
       "fixture": "e2e:tooling/tests/spaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
     },
     {
-      "board": "DeskBoardMembers",
+      "board": "DeskWorkspaceMembers",
       "state": {
         "state": "owner|member|pending|remove|roleChange|history",
         "platform": "desktop"
@@ -4396,17 +4396,17 @@
         {
           "what": "Member rows show no `N Bots here`: Owners see the email, Guests read `Guest`, and other rows have no second line.",
           "ticket": "SIGO-580",
-          "reason": "No Cloud store records which Bots are on a Space yet, so there is no count to show; it lands with Space Bots."
+          "reason": "No Cloud store records which Bots are on a Workspace yet, so there is no count to show; it lands with Workspace Bots."
         },
         {
           "what": "The Remove dialog and Member-to-Guest popover omit Bot, review request, and open Task rows when those counts are zero.",
           "ticket": "SIGO-584",
-          "reason": "Cloud Space Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown."
+          "reason": "Cloud Workspace Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown."
         },
         {
-          "what": "The page omits `Your Bots on this Space`.",
+          "what": "The page omits `Your Bots on this Workspace`.",
           "ticket": "SIGO-580",
-          "reason": "Space Bots have no Cloud model yet."
+          "reason": "Workspace Bots have no Cloud model yet."
         },
         {
           "what": "The search is a real text field (192 wide instead of 172 so `Filter by name or email` fits) and a filter with no matches reads `No one matches this filter.`; the filter segments use radio semantics with `<Name>, <count>` labels.",
@@ -4416,7 +4416,7 @@
       ]
     },
     {
-      "board": "DeskBoardMembers",
+      "board": "DeskWorkspaceMembers",
       "state": {
         "state": "bots",
         "platform": "desktop"
@@ -4426,7 +4426,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskBoardMembers",
+      "board": "DeskWorkspaceMembers",
       "state": {
         "state": "owner|member|pending|remove|roleChange|history",
         "platform": "web"
@@ -4441,17 +4441,17 @@
         {
           "what": "Member rows show no `N Bots here`: Owners see the email, Guests read `Guest`, and other rows have no second line.",
           "ticket": "SIGO-580",
-          "reason": "No Cloud store records which Bots are on a Space yet, so there is no count to show; it lands with Space Bots."
+          "reason": "No Cloud store records which Bots are on a Workspace yet, so there is no count to show; it lands with Workspace Bots."
         },
         {
           "what": "The Remove dialog and Member-to-Guest popover omit Bot, review request, and open Task rows when those counts are zero.",
           "ticket": "SIGO-584",
-          "reason": "Cloud Space Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown."
+          "reason": "Cloud Workspace Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown."
         },
         {
-          "what": "The page omits `Your Bots on this Space`.",
+          "what": "The page omits `Your Bots on this Workspace`.",
           "ticket": "SIGO-580",
-          "reason": "Space Bots have no Cloud model yet."
+          "reason": "Workspace Bots have no Cloud model yet."
         },
         {
           "what": "The search is a real text field (192 wide instead of 172 so `Filter by name or email` fits) and a filter with no matches reads `No one matches this filter.`; the filter segments use radio semantics with `<Name>, <count>` labels.",
@@ -4461,7 +4461,7 @@
       ]
     },
     {
-      "board": "DeskBoardMembers",
+      "board": "DeskWorkspaceMembers",
       "state": {
         "state": "bots",
         "platform": "web"
@@ -4471,11 +4471,11 @@
       "status": "not-started"
     },
     {
-      "board": "DeskSpaceBar",
+      "board": "DeskWorkspaceBar",
       "state": {
-        "tab": "tasks|pages|designs",
-        "menu": "closed|spaces|recentlyDeleted|members",
-        "space": "payments|personal",
+        "tab": "tasks|documents|designs",
+        "menu": "closed|workspaces|recentlyDeleted|members",
+        "workspace": "payments|personal",
         "primary": "true|false",
         "platform": "desktop"
       },
@@ -4487,23 +4487,23 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "Only the Space switcher (Space list with keys, Recently deleted with time left and Restore, New Space…, Space settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Spaces are not.",
-          "reason": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Pages, and members are later milestones.",
+          "what": "Only the Workspace switcher (Workspace list with keys, Recently deleted with time left and Restore, New Workspace…, Workspace settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Workspaces are not.",
+          "reason": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Documents, and members are later milestones.",
           "ticket": "SIGO-478"
         },
         {
-          "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Space is seen moving back into the list.",
+          "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Workspace is seen moving back into the list.",
           "reason": "Radix menus move focus only between menu items; a bare button would be unreachable with the arrow keys.",
           "ticket": "SIGO-478"
         }
       ]
     },
     {
-      "board": "DeskSpaceBar",
+      "board": "DeskWorkspaceBar",
       "state": {
-        "tab": "tasks|pages|designs",
-        "menu": "closed|spaces|recentlyDeleted|members",
-        "space": "payments|personal",
+        "tab": "tasks|documents|designs",
+        "menu": "closed|workspaces|recentlyDeleted|members",
+        "workspace": "payments|personal",
         "primary": "true|false",
         "platform": "web"
       },
@@ -4515,19 +4515,19 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "Only the Space switcher (Space list with keys, Recently deleted with time left and Restore, New Space…, Space settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Spaces are not.",
-          "reason": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Pages, and members are later milestones.",
+          "what": "Only the Workspace switcher (Workspace list with keys, Recently deleted with time left and Restore, New Workspace…, Workspace settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Workspaces are not.",
+          "reason": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Documents, and members are later milestones.",
           "ticket": "SIGO-478"
         },
         {
-          "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Space is seen moving back into the list.",
+          "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Workspace is seen moving back into the list.",
           "reason": "Radix menus move focus only between menu items; a bare button would be unreachable with the arrow keys.",
           "ticket": "SIGO-478"
         }
       ]
     },
     {
-      "board": "DeskSpacePages",
+      "board": "DeskWorkspaceDocuments",
       "state": {
         "state": "empty|editing|slash|comments|history|conflict|suggestion|info",
         "platform": "desktop"
@@ -4537,7 +4537,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskSpacePages",
+      "board": "DeskWorkspaceDocuments",
       "state": {
         "state": "empty|editing|slash|comments|history|conflict|suggestion|info",
         "platform": "web"
@@ -4547,7 +4547,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskSpaceDesigns",
+      "board": "DeskWorkspaceDesigns",
       "state": {
         "state": "empty|list|canvas|comments|history|suggestion|info|menu",
         "platform": "desktop"
@@ -4557,7 +4557,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskSpaceDesigns",
+      "board": "DeskWorkspaceDesigns",
       "state": {
         "state": "empty|list|canvas|comments|history|suggestion|info|menu",
         "platform": "web"
@@ -5318,7 +5318,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskSpaceShare",
+      "board": "DeskWorkspaceShare",
       "state": {
         "platform": "desktop",
         "state": "owner|typing|chips|requests|linkOn|member|sent"
@@ -5331,7 +5331,7 @@
       "status": "implemented"
     },
     {
-      "board": "DeskSpaceShare",
+      "board": "DeskWorkspaceShare",
       "state": {
         "platform": "web",
         "state": "owner|typing|chips|requests|linkOn|member|sent"
@@ -5344,7 +5344,7 @@
       "status": "implemented"
     },
     {
-      "board": "DeskSpaceNoAccess",
+      "board": "DeskWorkspaceNoAccess",
       "state": {
         "platform": "desktop",
         "state": "removed"
@@ -5357,7 +5357,7 @@
       "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
     },
     {
-      "board": "DeskSpaceNoAccess",
+      "board": "DeskWorkspaceNoAccess",
       "state": {
         "platform": "desktop",
         "state": "request|pending"
@@ -5370,7 +5370,7 @@
       "fixture": "e2e:tooling/tests/spaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Space"
     },
     {
-      "board": "DeskSpaceNoAccess",
+      "board": "DeskWorkspaceNoAccess",
       "state": {
         "platform": "web",
         "state": "removed"
@@ -5383,7 +5383,7 @@
       "fixture": "e2e:tooling/tests/spaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
     },
     {
-      "board": "DeskSpaceNoAccess",
+      "board": "DeskWorkspaceNoAccess",
       "state": {
         "platform": "web",
         "state": "request|pending"
@@ -5396,7 +5396,7 @@
       "fixture": "e2e:tooling/tests/spaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Space"
     },
     {
-      "board": "DeskSpaceTransfer",
+      "board": "DeskWorkspaceTransfer",
       "state": {
         "platform": "desktop",
         "state": "all|send|receive|followUps"
@@ -5409,14 +5409,14 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The receive dialog impact list shows `Spaces you own` (`N → N+1`) without `Active Tasks` and `Storage` rows, and uses generic Free/Pro copy instead of naming the viewer's active subscription tier.",
-          "reason": "Cloud Space Tasks, Storage, and live subscription tier billing have no store yet; plan fit is still enforced via `SpaceEntitlement.canOwnSpace` and switches to `Upgrade to accept` when over quota.",
+          "what": "The receive dialog impact list shows `Workspaces you own` (`N → N+1`) without `Active Tasks` and `Storage` rows, and uses generic Free/Pro copy instead of naming the viewer's active subscription tier.",
+          "reason": "Cloud Workspace Tasks, Storage, and live subscription tier billing have no store yet; plan fit is still enforced via `SpaceEntitlement.canOwnSpace` and switches to `Upgrade to accept` when over quota.",
           "ticket": "SIGO-591"
         }
       ]
     },
     {
-      "board": "DeskSpaceTransfer",
+      "board": "DeskWorkspaceTransfer",
       "state": {
         "platform": "web",
         "state": "all|send|receive|followUps"
@@ -5429,8 +5429,8 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The receive dialog impact list shows `Spaces you own` (`N → N+1`) without `Active Tasks` and `Storage` rows, and uses generic Free/Pro copy instead of naming the viewer's active subscription tier.",
-          "reason": "Cloud Space Tasks, Storage, and live subscription tier billing have no store yet; plan fit is still enforced via `SpaceEntitlement.canOwnSpace` and switches to `Upgrade to accept` when over quota.",
+          "what": "The receive dialog impact list shows `Workspaces you own` (`N → N+1`) without `Active Tasks` and `Storage` rows, and uses generic Free/Pro copy instead of naming the viewer's active subscription tier.",
+          "reason": "Cloud Workspace Tasks, Storage, and live subscription tier billing have no store yet; plan fit is still enforced via `SpaceEntitlement.canOwnSpace` and switches to `Upgrade to accept` when over quota.",
           "ticket": "SIGO-591"
         }
       ]
@@ -5438,7 +5438,7 @@
     {
       "board": "LimitNotice",
       "state": {
-        "kind": "all|spaces|join|bots|needsMax|guests|storage|history|tasksMember"
+        "kind": "all|workspaces|join|bots|needsMax|guests|storage|history|tasksMember"
       },
       "platform": "desktop",
       "target": {
@@ -5457,7 +5457,7 @@
     {
       "board": "LimitNotice",
       "state": {
-        "kind": "all|spaces|join|bots|needsMax|guests|storage|history|tasksMember"
+        "kind": "all|workspaces|join|bots|needsMax|guests|storage|history|tasksMember"
       },
       "platform": "web",
       "target": {
@@ -5611,7 +5611,7 @@
       "status": "implemented"
     },
     {
-      "board": "WebSpaceJoin",
+      "board": "WebWorkspaceJoin",
       "state": {
         "state": "signedOut|ready|otherAccount|upgrade|expired|revoked|alreadyMember|joined",
         "source": "invitation"
@@ -5624,7 +5624,7 @@
       "status": "implemented"
     },
     {
-      "board": "WebSpaceJoin",
+      "board": "WebWorkspaceJoin",
       "state": {
         "state": "linkOff",
         "source": "invitation"
@@ -5634,7 +5634,7 @@
       "status": "not-started"
     },
     {
-      "board": "WebSpaceJoin",
+      "board": "WebWorkspaceJoin",
       "state": {
         "state": "signedOut|ready|upgrade|linkOff|alreadyMember|joined",
         "source": "link"
@@ -5647,7 +5647,7 @@
       "status": "implemented"
     },
     {
-      "board": "WebSpaceJoin",
+      "board": "WebWorkspaceJoin",
       "state": {
         "state": "otherAccount|expired|revoked",
         "source": "link"
@@ -5657,7 +5657,7 @@
       "status": "not-started"
     },
     {
-      "board": "WebSpaceJoin",
+      "board": "WebWorkspaceJoin",
       "state": {
         "state": "signedOut|ready|otherAccount|upgrade|expired|revoked|alreadyMember|joined",
         "source": "invitation"
@@ -5670,7 +5670,7 @@
       "status": "implemented"
     },
     {
-      "board": "WebSpaceJoin",
+      "board": "WebWorkspaceJoin",
       "state": {
         "state": "linkOff",
         "source": "invitation"
@@ -5680,7 +5680,7 @@
       "status": "not-started"
     },
     {
-      "board": "WebSpaceJoin",
+      "board": "WebWorkspaceJoin",
       "state": {
         "state": "signedOut|ready|upgrade|linkOff|alreadyMember|joined",
         "source": "link"
@@ -5693,7 +5693,7 @@
       "status": "implemented"
     },
     {
-      "board": "WebSpaceJoin",
+      "board": "WebWorkspaceJoin",
       "state": {
         "state": "otherAccount|expired|revoked",
         "source": "link"
@@ -5703,7 +5703,7 @@
       "status": "not-started"
     },
     {
-      "board": "DeskInboxSpaceItems",
+      "board": "DeskInboxWorkspaceItems",
       "state": {
         "state": "needsYou|overQuota|done"
       },
@@ -5715,7 +5715,7 @@
       "status": "implemented"
     },
     {
-      "board": "DeskInboxSpaceItems",
+      "board": "DeskInboxWorkspaceItems",
       "state": {
         "state": "needsYou|overQuota|done"
       },
@@ -5727,7 +5727,7 @@
       "status": "implemented"
     },
     {
-      "board": "IOSSpaceJoin",
+      "board": "IOSWorkspaceJoin",
       "state": {
         "state": "ready|otherAccount|upgrade|expired|removed"
       },
@@ -5743,7 +5743,7 @@
       "state": {
         "handoff": "true|false",
         "pins": "none",
-        "spaceItems": "true"
+        "workspaceItems": "true"
       },
       "platform": "ios",
       "target": {

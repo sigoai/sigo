@@ -7,7 +7,7 @@ import {
   type SpaceRole,
 } from "@sigo/spaces/contract";
 
-// Members page logic (board DeskBoardMembers, decision 0105): row order, the All / Members / Guests filter with its
+// Members page logic (board DeskWorkspaceMembers, decision 0105): row order, the All / Members / Guests filter with its
 // counts, the name (and, for the Owner, email) search, removal/leave consequences, role-change copy, and history copy.
 
 export type MemberFilter = "all" | "members" | "guests";
@@ -180,7 +180,7 @@ function formatJoinedEvent(event: SpaceMemberEvent, subject: string, actor: stri
     : `${subject} joined via invitation`;
 }
 
-/** Formats one membership history row to match board DeskBoardMembers. */
+/** Formats one membership history row to match board DeskWorkspaceMembers. */
 export function formatMemberEvent(event: SpaceMemberEvent, now: number): FormattedMemberEvent {
   const subject = event.subjectName ?? event.subjectEmail ?? FORMER_MEMBER_LABEL;
   const actor = event.actorName;

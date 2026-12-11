@@ -29,7 +29,7 @@ Desktop / Web keeps only the following 7 tiers. Code and boards both use the tok
 | `row`     | 10    | Rows inside a panel (panel − 6): sidebar rows, list rows, selected light-gray background                                                          |
 | `inner`   | 6     | Blocks inside a card (card − 6): menu rows, code blocks, thumbnails, keycaps, inline code                                                         |
 | `bubble`  | 24    | Message bubbles and the message input box. For a single line, the browser caps the radius at h/2, making it a capsule; it stays 24 after wrapping |
-| `tile`    | 22.5% | Tile markers: Project tiles, icon backgrounds, checkboxes, verification code cells; a ratio of the side length                                    |
+| `tile`    | 22.5% | Tile markers: Space tiles, icon backgrounds, checkboxes, verification code cells; a ratio of the side length                                      |
 | `capsule` | h/2   | Fixed-height controls and round markers: buttons, segmented controls, input boxes, dropdowns, badges, avatars, status dots                        |
 
 Rules:

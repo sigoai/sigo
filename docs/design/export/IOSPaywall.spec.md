@@ -3,7 +3,7 @@
 # iOS · Upgrade (In-App Purchase) (IOSPaywall)
 
 - Source: [IOSPaywall.dc.html](../IOSPaywall.dc.html)
-- Source hash: `sha256:f52d1c77b98cab78`
+- Source hash: `sha256:dc3d9a6791a299f0`
 - Page title: iOS · Upgrade
 - Group: iOS
 - Preview size: 390 × 844
@@ -113,7 +113,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “Own and join unlimited Spaces”
+- “Own and join unlimited Workspaces”
 - “Up to 20 Bots and 200 Routines”
 - “Cloud computer, 4 hours a day”
 - “Inviting people and guests is free”

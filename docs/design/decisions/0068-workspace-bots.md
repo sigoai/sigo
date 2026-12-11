@@ -7,7 +7,7 @@ date: 2026-12-06
 
 # 0068 Workspace Bots: shared identity, one computer binding, private conversation
 
-> **Superseded 2026-12-06 by [ADR-0033](../../adr/0033-personal-accounts-and-boards.md).** Bots belong to one account and never change owner; cross-person binding and rebinding are removed. Owners add Bots to Spaces, and delegation by others needs the owner's acceptance unless they turn on automatic acceptance per Space. Usage stays on the Bot owner's account. Kept: the conversation, memory, runs, and credentials are private to the owner, and teammates see only the Task timeline and published evidence.
+> **Superseded 2026-12-06 by [ADR-0033](../../adr/0033-personal-accounts-and-boards.md).** Bots belong to one account and never change owner; cross-person binding and rebinding are removed. Owners add Bots to Workspaces, and delegation by others needs the owner's acceptance unless they turn on automatic acceptance per Workspace. Usage stays on the Bot owner's account. Kept: the conversation, memory, runs, and credentials are private to the owner, and teammates see only the Task timeline and published evidence.
 
 > 2026-12-06, decided by the owner for SIGO-391: the Bot conversation stays private to the owner of the bound computer. Teammates work with the Bot through Tasks.
 

@@ -17,7 +17,7 @@ import {
 } from "../../ui/index.ts";
 import { spaceFailureMessage } from "./space-copy.ts";
 
-// Delete Space confirmation (board DeskBoardGeneral state `delete`, decision 0074, ADR-0045). Deleting is reversible for
+// Delete Space confirmation (board DeskWorkspaceGeneral state `delete`, decision 0074, ADR-0045). Deleting is reversible for
 // 7 days, so there is no type-the-name step; the dialog names the restore deadline instead.
 
 /** Restore deadline as the board writes it, for example `Dec 16`. */
@@ -76,7 +76,7 @@ export function DeleteSpaceDialog({
             <AlertDescription>{failure}</AlertDescription>
           </Alert>
         )}
-        {/* Board DeskBoardGeneral: compact capsule buttons at the end of the row, not the default full-width pair. */}
+        {/* Board DeskWorkspaceGeneral: compact capsule buttons at the end of the row, not the default full-width pair. */}
         <AlertDialogFooter className="mt-1 [&>button]:h-7 [&>button]:flex-none [&>button]:px-3 [&>button]:text-label [&>button]:leading-none">
           <AlertDialogCancel disabled={remove.isPending} className="bg-fill-strong font-medium">
             Cancel

@@ -15,8 +15,8 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Plan limit notice (pricing decision 2026-12-09, ADR-0052): one line where the blocked action is (new Space, join, new Bot, new Task, upload).
-     Sigo charges people, never Spaces: Spaces have no member limit and guests are free on every plan. A person's own quota (owning,
+<!-- Plan limit notice (pricing decision 2026-12-09, ADR-0052): one line where the blocked action is (new Workspace, join, new Bot, new Task, upload).
+     Sigo charges people, never Workspaces: Workspaces have no member limit and guests are free on every plan. A person's own quota (owning,
      joining as a Member) shows Upgrade plus a quiet Compare plans link. Member-facing variants never show the Owner's plan and get
      "Ask Mei" only. Routines and custom MCP limits use the same pattern as Bots.
      kind="all" shows every variant. -->
@@ -47,19 +47,19 @@ body{margin:0}
   </sc-for>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["all","spaces","join","bots","needsMax","guests","storage","history","tasksMember"],"default":"all"},"$preview":{"width":720,"height":1060}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["all","workspaces","join","bots","needsMax","guests","storage","history","tasksMember"],"default":"all"},"$preview":{"width":720,"height":1060}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const kind = this.props.kind ?? 'all';
     const capsule = 'height: 28px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; text-decoration: none;';
 
-    // who: owner = your account or a Space you own; member = a Space someone else owns
+    // who: owner = your account or a Workspace you own; member = a Workspace someone else owns
     const all = {
-      spaces: { caption: 'New Space · on Free', who: 'owner', title: 'You own 1 of 1 Spaces',
-        body: 'Free includes one Space you own. Delete one you’re done with, or upgrade for unlimited Spaces.', cta: 'Upgrade to Pro' },
-      join: { caption: 'Join a Space as a Member · your account on Free', who: 'owner', title: 'You’ve joined 1 of 1 Spaces',
-        body: 'On Free, you can join one other Space as a Member. Upgrade to join more. Joining as a Guest is always free.', cta: 'Upgrade to Pro' },
+      workspaces: { caption: 'New Workspace · on Free', who: 'owner', title: 'You own 1 of 1 Workspaces',
+        body: 'Free includes one Workspace you own. Delete one you’re done with, or upgrade for unlimited Workspaces.', cta: 'Upgrade to Pro' },
+      join: { caption: 'Join a Workspace as a Member · your account on Free', who: 'owner', title: 'You’ve joined 1 of 1 Workspaces',
+        body: 'On Free, you can join one other Workspace as a Member. Upgrade to join more. Joining as a Guest is always free.', cta: 'Upgrade to Pro' },
       bots: { caption: 'New Bot · on Free', who: 'owner', title: 'Free includes 1 Bot',
         body: 'Iris is your Bot on Free. Pro adds up to 5 Bots and a cloud computer for when this Mac sleeps.', cta: 'Upgrade to Pro' },
       needsMax: { caption: 'New Bot · on Pro (Routines and MCP servers read the same)', who: 'owner', title: 'You have 5 of 5 Bots',
@@ -70,8 +70,8 @@ class Component extends DCLogic {
         body: 'Remove large attachments to make room, or upgrade for 50 GB. Nothing you saved is removed.', cta: 'Upgrade to Pro' },
       history: { caption: 'Version history · on Free', who: 'owner', title: 'Free shows the last 7 days',
         body: 'Older versions are kept, not deleted. Pro shows 90 days, Max shows everything.', cta: 'Upgrade to Pro' },
-      tasksMember: { caption: 'New Task · member of someone else’s Space', who: 'member', title: 'Payments has 250 of 250 active Tasks',
-        body: 'Archive finished Tasks to make room, or ask Mei, who owns this Space.' }
+      tasksMember: { caption: 'New Task · member of someone else’s Workspace', who: 'member', title: 'Payments has 250 of 250 active Tasks',
+        body: 'Archive finished Tasks to make room, or ask Mei, who owns this Workspace.' }
     };
     const keys = kind === 'all' ? Object.keys(all) : [kind];
     const items = keys.map((k) => {

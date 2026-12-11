@@ -1,10 +1,10 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# iOS · Projects (IOSSpaces)
+# iOS · Spaces (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:2c32ad552f3dd1bd`
-- Page title: Sigo iOS Projects
+- Source hash: `sha256:90639d7f3755e7aa`
+- Page title: Sigo iOS Spaces
 - Group: iOS
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -46,7 +46,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - button aria-label=“Settings” type=“button”
   - svg
-- h1 “Projects”
+- h1 “Spaces”
 - each `{{machines}}` as `m`
   - section
     - svg
@@ -73,7 +73,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - span aria-label=“2 needs you” “2”
   - a aria-current=“page”
     - svg
-    - “Projects”
+    - “Spaces”
   - button aria-label=“Jump to terminal” type=“button”
     - svg
 
@@ -82,7 +82,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Settings”
-- “Projects”
+- “Spaces”
 - “Main navigation”
 - “Inbox”
 - “2 needs you”

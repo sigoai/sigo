@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Workspace · Designs</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
+  <!-- Sidebar reuses DeskShell with the footer Workspaces entry active (decision 0069); the main area swaps in the Workspace's Designs tab (decision 0078, ADR-0034) -->
+  <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="{{shellWorkspaces}}" workspaces-active="true" hint-size="100%,900px"></dc-import>
+  </div>
+
+  <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Workspace card (decision 0070) -->
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+
+  <!-- Shared Workspace top bar (decision 0076) with Designs selected -->
+  <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
+    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="designs" menu="closed" workspace="{{barWorkspace}}" hint-size="100%,900px"></dc-import>
+  </div>
+
+  <!-- Workspace card (decisions 0070 / 0078) -->
+  <main aria-label="{{workspaceName}} Designs" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+
+    <!-- Empty Workspace: what Designs are and who can read them (decision 0078) -->
+    <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+      <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 40px 96px; text-align: center">
+        <svg width="40" height="40" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width=".6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="9" rx="1.2" stroke-dasharray="1.4 1.1"></rect><path d="M5.5 14h5M8 12v2" stroke-dasharray="1.4 1.1"></path></svg>
+        <div style="display: flex; flex-direction: column; gap: 6px; max-width: 420px">
+          <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">No Designs in {{workspaceName}} yet</h2>
+          <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">Designs are screens you sketch here, drawn as Frames on a canvas. Only you can see them, and so can the Bots you add to {{workspaceName}}. Ask a Bot to generate the first one.</p>
+        </div>
+        <button type="button" style="height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+          New Design
+        </button>
+      </div>
+    </sc-if>
+
+    <!-- Design list: a grid of cards with a thumbnail, title, Frame count, and last editor (decision 0078) -->
+    <sc-if value="{{isList}}" hint-placeholder-val="{{ false }}">
+      <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 20px">
+        <h1 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Designs</h1>
+        <span style="color: var(--fg-subtle)">5</span>
+        <span style="flex: 1"></span>
+        <button type="button" aria-haspopup="menu" style="height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px">
+          Last edited
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6L8 10.5 12.5 6"></path></svg>
+        </button>
+      </header>
+      <ul aria-label="Designs" style="flex: 1; min-height: 0; margin: 0; padding: 8px 20px 20px; list-style: none; overflow: hidden; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 16px">
+        <sc-for list="{{cards}}" as="c" hint-placeholder-count="5">
+          <li style="display: flex; flex-direction: column; gap: 8px">
+            <div aria-hidden="true" style="position: relative; height: 168px; box-sizing: border-box; padding: 14px; display: flex; gap: 8px; align-items: center; overflow: hidden; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(--line-hair)">
+              <sc-for list="{{c.thumbs}}" as="t" hint-placeholder-count="3">
+                <div style="{{t.style}}"></div>
+              </sc-for>
+              <sc-if value="{{c.suggestion}}" hint-placeholder-val="{{ false }}">
+                <span style="position: absolute; right: 8px; bottom: 8px; height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font-size: 11px; font-weight: 600">Suggestion</span>
+              </sc-if>
+            </div>
+            <div style="display: flex; flex-direction: column; padding: 0 2px">
+              <span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.title}}</span>
+              <span style="font-size: 12px; color: var(--fg-subtle)">{{c.meta}}</span>
+            </div>
+          </li>
+        </sc-for>
+      </ul>
+    </sc-if>
+
+    <!-- One Design: header, canvas, optional right panel (decision 0078) -->
+    <sc-if value="{{isDesign}}" hint-placeholder-val="{{ true }}">
+      <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 20px">
+        <nav aria-label="Breadcrumb" style="min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg-muted)">
+          <span>Designs</span>
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M6 3.5l4.5 4.5L6 12.5"></path></svg>
+          <span aria-current="page" style="color: var(--fg); font-weight: 500">Checkout redesign</span>
+        </nav>
+        <span style="flex: 1"></span>
+        <button type="button" aria-haspopup="dialog" aria-expanded="{{infoExpanded}}" aria-label="Design info, edited by Mei 5 minutes ago" style="{{editedBtn}}">
+          Edited by
+          <span aria-hidden="true" style="{{avM}}">M</span>
+          <span>5m ago</span>
+        </button>
+        <button type="button" aria-pressed="{{historyPressed}}" style="{{historyBtn}}">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.8-4.1M2.5 2.5v3h3M8 5v3.2l2 1.3"></path></svg>
+          History
+        </button>
+        <button type="button" aria-pressed="{{commentsPressed}}" aria-label="Comments, 2 open threads" style="{{commentsBtn}}">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H8l-3 2.5V11H2.5z"></path></svg>
+          2
+        </button>
+      </header>
+
+      <div style="flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line-hair)">
+        <!-- Canvas: dot grid, Frames with a label above each, pins on Frames that have open threads -->
+        <section aria-label="Canvas" style="position: relative; flex: 1; min-width: 0; overflow: hidden; background-color: var(--fill-faint); background-image: radial-gradient(var(--line-hair) 1px, transparent 1px); background-size: 20px 20px">
+
+          <!-- Opening a Design fits all Frames in the visible canvas (decision 0078); the panel narrows the view, so the fit scale changes -->
+          <div style="{{canvasStyle}}">
+          <sc-for list="{{frames}}" as="f" hint-placeholder-count="4">
+            <figure style="{{f.wrapStyle}}">
+              <figcaption style="{{f.labelStyle}}">
+                <span style="font-weight: 500; color: var(--fg)">{{f.name}}</span>
+                <span style="font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle)">{{f.size}}</span>
+                <sc-if value="{{f.badge}}" hint-placeholder-val="{{ false }}">
+                  <span style="{{f.badgeStyle}}">{{f.badge}}</span>
+                </sc-if>
+                <sc-if value="{{f.hasMenuBtn}}" hint-placeholder-val="{{ false }}">
+                  <button type="button" aria-haspopup="menu" aria-expanded="{{f.menuOpen}}" aria-label="Frame menu for {{f.name}}" style="{{f.menuBtnStyle}}">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="12.5" cy="8" r="1.3"></circle></svg>
+                  </button>
+                </sc-if>
+              </figcaption>
+              <sc-if value="{{f.menuOpen}}" hint-placeholder-val="{{ false }}">
+                <div role="menu" aria-label="Frame menu" style="position: absolute; z-index: 3; top: 24px; right: 0; width: 150px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 20px">
+                  <sc-for list="{{menuItems}}" as="m" hint-placeholder-count="4">
+                    <button type="button" role="menuitem" style="{{m.style}}">{{m.name}}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <div role="img" aria-label="{{f.alt}}" style="{{f.bodyStyle}}">
+                <sc-for list="{{f.parts}}" as="p" hint-placeholder-count="5">
+                  <div style="{{p.style}}"></div>
+                </sc-for>
+              </div>
+              <sc-if value="{{f.pin}}" hint-placeholder-val="{{ false }}">
+                <span aria-label="{{f.pinLabel}}" style="{{pinStyle}}">{{f.pin}}</span>
+              </sc-if>
+            </figure>
+          </sc-for>
+          </div>
+
+          <!-- Bot Suggestion banner (ADR-0034): Apply or Dismiss; Bots never edit directly -->
+          <sc-if value="{{showSuggestion}}" hint-placeholder-val="{{ false }}">
+            <div role="region" aria-label="Suggestion from Iris" style="position: absolute; z-index: 2; top: 14px; left: 50%; transform: translateX(-50%); width: 640px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: 0 0 0 1px var(--line-hair), var(--elevation-overlay)">
+              <svg role="img" aria-label="Bot: Iris" width="28" height="28" viewBox="0 0 24 24" style="flex: none; fill: var(--fg-bot-1)"><title>Bot: Iris</title><path d="{{irisDots}}"></path></svg>
+              <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                <span style="font-weight: 600">Iris suggested 2 changes</span>
+                <span style="font-size: 12px; color: var(--fg-subtle)">Iris, zio-314's Bot · based on #14 · 4m ago</span>
+              </div>
+              <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Dismiss</button>
+              <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">Apply</button>
+            </div>
+          </sc-if>
+
+          <!-- Viewing an older revision from History: read-only, with Restore -->
+          <sc-if value="{{showViewing}}" hint-placeholder-val="{{ false }}">
+            <div role="status" style="position: absolute; z-index: 2; top: 14px; left: 50%; transform: translateX(-50%); width: 640px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: 0 0 0 1px var(--line-hair), var(--elevation-overlay)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--status-attention)"><path d="M2.5 8a5.5 5.5 0 1 0 1.8-4.1M2.5 2.5v3h3M8 5v3.2l2 1.3"></path></svg>
+              <span style="flex: 1; min-width: 0"><strong style="font-weight: 600">Viewing #12</strong> by Mei, 2h ago. Read-only.</span>
+              <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Back to current</button>
+              <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">Restore this revision</button>
+            </div>
+          </sc-if>
+
+          <!-- Canvas toolbar (decision 0078): zoom, Fit, Add Frame, Ask a Bot -->
+          <div role="toolbar" aria-label="Canvas tools" style="position: absolute; z-index: 2; left: 50%; bottom: 16px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: 0 0 0 1px var(--line-hair), var(--elevation-overlay)">
+            <button type="button" aria-label="Zoom out" style="{{toolBtn}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"></path></svg></button>
+            <span style="min-width: 44px; text-align: center; font-size: 12px; font-family: var(--font-mono); color: var(--fg-muted)">{{zoomLabel}}</span>
+            <button type="button" aria-label="Zoom in" style="{{toolBtn}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"></path></svg></button>
+            <span aria-hidden="true" style="width: 1px; height: 18px; margin: 0 4px; background: var(--line-hair)"></span>
+            <button type="button" style="{{toolTextBtn}}">Fit</button>
+            <button type="button" style="{{toolTextBtn}}">Add Frame</button>
+            <button type="button" style="{{toolTextBtn}}">Ask a Bot</button>
+          </div>
+        </section>
+
+        <!-- Comments panel: threads grouped by Frame (decision 0078) -->
+        <sc-if value="{{showComments}}" hint-placeholder-val="{{ false }}">
+          <aside aria-label="Comments" style="width: 300px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; border-left: 1px solid var(--line-hair)">
+            <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px">
+              <h2 style="margin: 0; flex: 1; font-size: 14px; line-height: 20px; font-weight: 600">Comments</h2>
+              <button type="button" aria-label="Close Comments" style="width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg>
+              </button>
+            </div>
+            <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px">
+              <sc-for list="{{threads}}" as="t" hint-placeholder-count="2">
+                <section aria-label="{{t.frame}} thread" style="display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 10px 12px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(--line-hair)">
+                  <div style="display: flex; align-items: center; gap: 6px">
+                    <span aria-hidden="true" style="{{t.pinStyle}}">{{t.num}}</span>
+                    <span style="font-weight: 600">{{t.frame}}</span>
+                    <sc-if value="{{t.stale}}" hint-placeholder-val="{{ false }}">
+                      <span style="margin-left: auto; font-size: 11px; color: var(--status-attention)">Edited since #12</span>
+                    </sc-if>
+                  </div>
+                  <sc-for list="{{t.msgs}}" as="m" hint-placeholder-count="2">
+                    <div style="display: flex; gap: 8px; align-items: flex-start">
+                      <span aria-hidden="true" style="{{m.avatar}}">{{m.letter}}</span>
+                      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                        <span><strong style="font-weight: 600">{{m.name}}</strong> <span style="font-size: 12px; color: var(--fg-subtle)">{{m.time}}</span></span>
+                        <span style="color: var(--fg)">{{m.text}}</span>
+                      </div>
+                    </div>
+                  </sc-for>
+                  <div style="height: 28px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 1px var(--line-input); color: var(--fg-subtle)">Reply</div>
+                </section>
+              </sc-for>
+            </div>
+          </aside>
+        </sc-if>
+
+        <!-- History panel: numbered, author-attributed Design revisions with restore; replaces Comments while open -->
+        <sc-if value="{{showHistory}}" hint-placeholder-val="{{ false }}">
+          <aside aria-label="History" style="width: 300px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; border-left: 1px solid var(--line-hair)">
+            <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px">
+              <h2 style="margin: 0; flex: 1; font-size: 14px; line-height: 20px; font-weight: 600">History</h2>
+              <button type="button" aria-label="Close History" style="width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg>
+              </button>
+            </div>
+            <div role="listbox" aria-label="Design revisions" style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 0 8px">
+              <sc-for list="{{revisions}}" as="v" hint-placeholder-count="7">
+                <div role="option" aria-selected="{{v.selected}}" style="{{v.style}}">
+                  <span aria-hidden="true" style="{{v.avatar}}">{{v.letter}}</span>
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                    <span style="display: flex; align-items: center; gap: 6px"><span style="font-family: var(--font-mono); font-size: 12px; font-weight: 500">{{v.num}}</span><span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{v.summary}}</span></span>
+                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{v.meta}}</span>
+                  </span>
+                  <sc-if value="{{v.current}}" hint-placeholder-val="{{ false }}">
+                    <span style="flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-size: 11px; font-weight: 600">Current</span>
+                  </sc-if>
+                </div>
+              </sc-for>
+            </div>
+            <div style="flex: none; padding: 10px 16px 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Restoring creates a new revision. History is never rewritten.</div>
+          </aside>
+        </sc-if>
+      </div>
+    </sc-if>
+  </main>
+
+  <!-- Design info (decision 0078): who edited, and which Bots read which revision (Read receipts), small and secondary -->
+  <sc-if value="{{showInfo}}" hint-placeholder-val="{{ false }}">
+    <div role="dialog" aria-label="Design info" style="position: absolute; z-index: 12; top: 100px; right: 130px; width: 300px; box-sizing: border-box; padding: 12px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 20px">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between"><span style="color: var(--fg-subtle)">Created by</span><span>zio-314 · Dec 3</span></div>
+        <div style="display: flex; justify-content: space-between"><span style="color: var(--fg-subtle)">Last edited by</span><span>Mei · #14, 5m ago</span></div>
+        <div style="display: flex; justify-content: space-between"><span style="color: var(--fg-subtle)">Revisions</span><span>14</span></div>
+      </div>
+      <div role="separator" style="height: 1px; margin: 10px 0; background: var(--line-overlay)"></div>
+      <div style="padding-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--fg-subtle)">Read by Bots</div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <sc-for list="{{receipts}}" as="c" hint-placeholder-count="2">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <svg role="img" aria-label="{{c.label}}" width="18" height="18" viewBox="0 0 24 24" style="{{c.fill}}"><title>{{c.label}}</title><path d="{{c.dots}}"></path></svg>
+            <span style="flex: 1; min-width: 0">{{c.name}}</span>
+            <span style="font-size: 12px; color: var(--fg-subtle)">{{c.read}}</span>
+          </div>
+        </sc-for>
+      </div>
+      <p style="margin: 10px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Bots read Designs as context. They never edit them; they suggest changes.</p>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["empty","list","canvas","comments","history","suggestion","info","menu"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'list';
+    const isEmpty = state === 'empty';
+    const isList = state === 'list';
+    const isDesign = !isEmpty && !isList;
+    const comments = state === 'comments';
+    const history = state === 'history';
+    const suggestion = state === 'suggestion';
+    const info = state === 'info';
+    const menu = state === 'menu';
+
+    // Halftone Bot avatar (decision 0052), same generator as DeskWorkspaceDocuments; Iris is zio-314's Bot (seed 1)
+    const botDots = (seed) => {
+      const R = 10, N = 9, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
+      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
+      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
+        if (dc > 10.6) continue;
+        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
+        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
+        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
+        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
+      }
+      return out.join(' ');
+    };
+
+    const avatar = (size) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: ' + (size > 20 ? 11 : 10) + 'px; font-weight: 600; background: var(--fill-strong); color: var(--fg);';
+    const pinStyle = 'position: absolute; top: 18px; right: -11px; width: 22px; height: 22px; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font-size: 11px; font-weight: 600; box-shadow: 0 0 0 2px var(--surface-card);';
+    const threadPin = 'width: 18px; height: 18px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font-size: 11px; font-weight: 600;';
+
+    // Wireframe parts for a Frame body: bars drawn with tokens, since Frame HTML is sandboxed and never interactive
+    const bar = (w, h, tone, mt) => 'width: ' + w + '; height: ' + h + 'px; margin-top: ' + (mt ?? 8) + 'px; border-radius: var(--radius-inner); background: ' + (tone === 'accent' ? 'var(--accent)' : tone === 'strong' ? 'var(--fill-strong)' : 'var(--fill-regular)') + ';';
+    const wireDesktop = (title, cta) => [
+      { style: bar('100%', 18, 'strong', 0) },
+      { style: bar(title, 14, 'strong', 12) },
+      { style: bar('92%', 8, 'regular', 12) },
+      { style: bar('78%', 8, 'regular', 6) },
+      { style: bar('100%', 26, 'regular', 10) },
+      { style: bar(cta, 16, 'accent', 10) }
+    ];
+    const wirePayment = [
+      { style: bar('100%', 18, 'strong', 0) },
+      { style: bar('40%', 14, 'strong', 12) },
+      { style: bar('100%', 20, 'regular', 12) },
+      { style: bar('100%', 20, 'regular', 8) },
+      { style: bar('48%', 20, 'regular', 8) },
+      { style: bar('36%', 16, 'accent', 12) }
+    ];
+    const wireConfirm = [
+      { style: bar('100%', 18, 'strong', 0) },
+      { style: 'width: 34px; height: 34px; margin: 12px auto 0; border-radius: var(--radius-capsule); background: var(--accent);' },
+      { style: bar('50%', 14, 'strong', 10) + ' margin-left: auto; margin-right: auto;' },
+      { style: bar('70%', 8, 'regular', 8) + ' margin-left: auto; margin-right: auto;' },
+      { style: bar('30%', 16, 'accent', 12) + ' margin-left: auto; margin-right: auto;' }
+    ];
+    const wireMobile = [
+      { style: bar('100%', 14, 'strong', 0) },
+      { style: bar('60%', 12, 'strong', 14) },
+      { style: bar('100%', 8, 'regular', 10) },
+      { style: bar('100%', 30, 'regular', 10) },
+      { style: bar('100%', 16, 'accent', 14) }
+    ];
+
+    const z = 0.7;
+    const frameDefs = [
+      { name: 'Cart', w: 1280, h: 800, x: 36, y: 90, parts: wireDesktop('46%', '30%'), pin: comments ? '1' : '', sel: state === 'canvas' || comments || info || menu, menuOpen: menu },
+      { name: 'Payment', w: 1280, h: 800, x: 380, y: 90, parts: wirePayment, pin: comments ? '2' : '' },
+      { name: 'Confirmation', w: 1280, h: 800, x: 724, y: 90, parts: wireConfirm, badge: suggestion ? 'Changed' : '', kind: suggestion ? 'changed' : '' },
+      { name: 'Cart (mobile)', w: 390, h: 844, x: 36, y: 360, parts: wireMobile },
+      ...(suggestion ? [{ name: 'Receipt', w: 1280, h: 800, x: 380, y: 360, parts: wireDesktop('34%', '28%'), badge: 'New', kind: 'new' }] : [])
+    ];
+    const frames = frameDefs.map((f) => {
+      const ring = f.kind === 'changed' ? 'box-shadow: 0 0 0 2px var(--fg-diff-added);' : f.kind === 'new' ? 'outline: 2px dashed var(--fg-diff-added); outline-offset: 0;' : f.sel ? 'box-shadow: 0 0 0 2px var(--accent);' : 'box-shadow: 0 0 0 1px var(--line-control);';
+      const wide = f.w === 1280;
+      const width = wide ? 300 : 120, height = wide ? 190 : 232;
+      return {
+        hasMenuBtn: !!f.sel, menuOpen: !!f.menuOpen, menuBtnStyle: 'margin-left: auto; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: ' + (f.menuOpen ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg-muted);',
+        name: f.name, size: f.w + ' x ' + f.h, alt: f.name + ' Frame', badge: f.badge || '', pin: f.pin, pinLabel: 'Open threads on ' + f.name,
+        wrapStyle: 'position: absolute; margin: 0; left: ' + f.x + 'px; top: ' + f.y + 'px; width: ' + width + 'px;',
+        labelStyle: 'height: 22px; display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap;',
+        badgeStyle: 'height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--fill-diff-added); color: var(--fg-diff-added); font-size: 11px; font-weight: 600;',
+        bodyStyle: 'box-sizing: border-box; width: ' + width + 'px; height: ' + height + 'px; padding: 14px; border-radius: var(--radius-inner); background: var(--surface-card); overflow: hidden; ' + ring,
+        parts: f.parts
+      };
+    });
+
+    const cardTones = ['var(--fill-regular)', 'var(--fill-strong)', 'var(--fill-regular)'];
+    const thumb = (n, w, h) => Array.from({ length: n }, (_, i) => ({ style: 'flex: none; width: ' + (w ?? 96) + 'px; height: ' + (h ?? 68) + 'px; border-radius: var(--radius-inner); background: var(--surface-card); box-shadow: 0 0 0 1px var(--line-control), inset 0 -14px 0 ' + cardTones[i % 3] + ';' }));
+    const cards = [
+      { title: 'Checkout redesign', meta: '5 Frames · Edited by Mei 5m ago', thumbs: thumb(3), suggestion: true },
+      { title: 'Onboarding flow', meta: '8 Frames · Edited by zio-314 2h ago', thumbs: thumb(3) },
+      { title: 'Refund dialog', meta: '2 Frames · Edited by Leen Yesterday', thumbs: thumb(2) },
+      { title: 'Status page', meta: '4 Frames · Edited by Mei Dec 4', thumbs: thumb(3) },
+      { title: 'Empty states', meta: '6 Frames · Edited by zio-314 Dec 3', thumbs: thumb(3) }
+    ];
+
+    const threads = comments ? [
+      { frame: 'Cart', num: '1', pinStyle: threadPin, stale: false, msgs: [
+        { avatar: avatar(22), letter: 'L', name: 'Leen', time: '2d ago', text: 'Can the total move above the pay button?' },
+        { avatar: avatar(22), letter: 'M', name: 'Mei', time: '1d ago', text: 'Yes, done in #13.' } ] },
+      { frame: 'Payment', num: '2', pinStyle: threadPin, stale: true, msgs: [
+        { avatar: avatar(22), letter: 'M', name: 'Mei', time: '5m ago', text: 'Do we still need the saved-card row?' } ] }
+    ] : [];
+
+    const revSrc = [
+      ['#14', 'Edited Payment', 'M', 'Mei', '5m ago', true], ['#13', 'Moved the total in Cart', 'M', 'Mei', '1h ago'], ['#12', 'Added Cart (mobile)', 'M', 'Mei', '2h ago'],
+      ['#11', 'Applied a Suggestion from Iris', 'Z', 'zio-314', 'Yesterday'], ['#10', 'Renamed 2 Frames', 'L', 'Leen', 'Yesterday'], ['#9', 'Added Confirmation', 'Z', 'zio-314', 'Dec 4'], ['#8', 'Added Payment', 'Z', 'zio-314', 'Dec 3']
+    ];
+    const revisions = revSrc.map(([num, summary, letter, name, when, cur], i) => ({ num, summary, letter, avatar: avatar(24), current: !!cur, selected: String(i === 2), meta: name + ' · ' + when,
+      style: 'min-height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-inner); font-size: 13px; ' + (i === 2 ? 'background: var(--fill-selected);' : '') }));
+
+    const panelOpen = comments || history;
+    const fitW = panelOpen ? 856 : 1156, fitH = 796, bboxW = 988, bboxH = 546, minX = 36, minY = 68;
+    const scale = Math.min(1, (fitW - 80) / bboxW, (fitH - 160) / bboxH);
+    const tx = (fitW - bboxW * scale) / 2 - minX * scale, ty = (fitH - bboxH * scale) / 2 - minY * scale;
+    const canvasStyle = 'position: absolute; inset: 0; transform-origin: 0 0; transform: translate(' + tx.toFixed(1) + 'px, ' + ty.toFixed(1) + 'px) scale(' + scale.toFixed(3) + ');';
+    const menuItems = ['Rename', 'Duplicate', 'Comment', 'Delete'].map((name, i) => ({ name, style: 'width: 100%; height: 28px; display: flex; align-items: center; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: ' + (i === 0 ? 'var(--fill-selected)' : 'transparent') + '; color: ' + (name === 'Delete' ? 'var(--fg-diff-removed)' : 'inherit') + '; font: inherit; text-align: left;' }));
+    const receipts = [
+      { name: 'Iris', seed: 1, read: 'read #14' },
+      { name: 'Ada', seed: 5, read: 'read #11, 3 revisions ago' }
+    ].map((c) => ({ name: c.name, label: 'Bot: ' + c.name, dots: botDots(c.seed), fill: 'flex: none; fill: var(--fg-bot-' + c.seed + ')', read: c.read }));
+    const btn = (on) => 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; ' + (on ? 'background: var(--fill-selected); color: var(--fg); font-weight: 500;' : 'background: transparent; color: var(--fg-muted);');
+    const toolBase = 'height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px;';
+
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      shellWorkspaces: isEmpty ? 'solo' : 'shared', barWorkspace: isEmpty ? 'personal' : 'payments', workspaceName: isEmpty ? 'Personal' : 'Payments',
+      canvasStyle, menuItems, receipts, showInfo: info, infoExpanded: String(info),
+      editedBtn: 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; background: ' + (info ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg-muted);',
+      zoomLabel: Math.round(scale * 23.4) + '%',
+      isEmpty, isList, isDesign, cards, frames, threads, revisions, irisDots: botDots(1), pinStyle,
+      showSuggestion: suggestion, showViewing: history, showHistory: history, showComments: comments,
+      historyPressed: String(history), commentsPressed: String(comments),
+      avM: avatar(20), historyBtn: btn(history), commentsBtn: btn(comments),
+      toolBtn: toolBase + ' width: 28px;', toolTextBtn: toolBase + ' padding: 0 10px;'
+    };
+  }
+}
+</script>
+</body>
+</html>

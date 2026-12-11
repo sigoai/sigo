@@ -36,7 +36,7 @@ import {
 import { mobileSpacesApi } from "./spaces-api.ts";
 import { purchaseSpaceJoinUpgrade, type PurchaseUpgrade } from "./storekit-upgrade.ts";
 
-// iOS Join a Space sheet (board IOSSpaceJoin, decision 0105, ADR-0052):
+// iOS Join a Space sheet (board IOSWorkspaceJoin, decision 0105, ADR-0052):
 // opened from push notification, universal/deep link (`/join/<token>` or invite link), or Inbox.
 // Implements ready, otherAccount, upgrade (StoreKit seam), expired (plus revoked/linkOff), and removed states.
 
@@ -216,9 +216,9 @@ export function SpaceJoinSheetView({
     }
   })();
 
-  // oxlint-disable-next-line sigo/blue-in-progress-only -- IOSSpaceJoin board uses status-active-dim for the otherAccount notice (decision 0105)
+  // oxlint-disable-next-line sigo/blue-in-progress-only -- IOSWorkspaceJoin board uses status-active-dim for the otherAccount notice (decision 0105)
   const otherAccountBg = colors.statusActiveDim;
-  // oxlint-disable-next-line sigo/blue-in-progress-only -- IOSSpaceJoin board uses status-active for the otherAccount notice icon (decision 0105)
+  // oxlint-disable-next-line sigo/blue-in-progress-only -- IOSWorkspaceJoin board uses status-active for the otherAccount notice icon (decision 0105)
   const otherAccountIcon = colors.statusActive;
 
   return (

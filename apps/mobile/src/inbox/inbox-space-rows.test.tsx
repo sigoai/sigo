@@ -134,7 +134,7 @@ describe("IOSInbox Space items (spaceItems=true)", () => {
     act(() => root.unmount());
   });
 
-  it("shows Upgrade to join for over-quota invitations and opens IOSSpaceJoin sheet", async () => {
+  it("shows Upgrade to join for over-quota invitations and opens IOSWorkspaceJoin sheet", async () => {
     const handlers = makeHandlers();
     const item: SpaceInboxItem = {
       kind: "invitation",

@@ -156,7 +156,7 @@ class Component extends DCLogic {
         : 'position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 0 24px; background: var(--surface-card);',
       tabBar: ios ? 'height: 62px; display: flex; align-items: center; padding: 4px; border-radius: 999px; box-sizing: border-box; ' + glass + ', var(--elevation-floating);' : 'display: flex;',
       searchBtn: 'width: 62px; height: 62px; flex: none; border-radius: 999px; ' + glass + ', var(--elevation-floating); color: var(--fg); display: grid; place-items: center;',
-      tabs: [tab('inbox', 'Inbox', 'IOSInbox.dc.html', mode === 'empty' ? '' : '3'), tab('bots', 'Bots', '#'), tab('spaces', 'Projects', 'IOSSpaces.dc.html')]
+      tabs: [tab('inbox', 'Inbox', 'IOSInbox.dc.html', mode === 'empty' ? '' : '3'), tab('bots', 'Bots', '#'), tab('spaces', 'Spaces', 'IOSSpaces.dc.html')]
     };
   }
 }

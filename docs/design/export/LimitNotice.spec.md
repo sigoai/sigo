@@ -3,7 +3,7 @@
 # Component · LimitNotice plan limit notice (LimitNotice)
 
 - Source: [LimitNotice.dc.html](../LimitNotice.dc.html)
-- Source hash: `sha256:527dba0281b32f75`
+- Source hash: `sha256:c7363664c2146ba2`
 - Page title: Component · LimitNotice
 - Group: Shared components
 - Preview size: 720 × 1060
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | "all" |
+| `kind` | enum | all / workspaces / join / bots / needsMax / guests / storage / history / tasksMember | "all" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | desktop | implemented | 0 |
-| kind=all / spaces / join / bots / needsMax / guests / storage / history / tasksMember | web | implemented | 0 |
+| kind=all / workspaces / join / bots / needsMax / guests / storage / history / tasksMember | desktop | implemented | 0 |
+| kind=all / workspaces / join / bots / needsMax / guests / storage / history / tasksMember | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render LimitNotice` into `docs/design/export/LimitNotice/`, 2×, not committed):
 
@@ -31,8 +31,8 @@ State screenshots (run `pnpm design:render LimitNotice` into `docs/design/export
 | --- | --- | --- |
 | kind=all | dark | `LimitNotice/kind-all.dark.png` |
 | kind=all | light | `LimitNotice/kind-all.light.png` |
-| kind=spaces | dark | `LimitNotice/kind-spaces.dark.png` |
-| kind=spaces | light | `LimitNotice/kind-spaces.light.png` |
+| kind=workspaces | dark | `LimitNotice/kind-workspaces.dark.png` |
+| kind=workspaces | light | `LimitNotice/kind-workspaces.light.png` |
 | kind=join | dark | `LimitNotice/kind-join.dark.png` |
 | kind=join | light | `LimitNotice/kind-join.light.png` |
 | kind=bots | dark | `LimitNotice/kind-bots.dark.png` |
@@ -83,13 +83,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “New Space · on Free”
-- “You own 1 of 1 Spaces”
-- “Free includes one Space you own. Delete one you’re done with, or upgrade for unlimited Spaces.”
+- “New Workspace · on Free”
+- “You own 1 of 1 Workspaces”
+- “Free includes one Workspace you own. Delete one you’re done with, or upgrade for unlimited Workspaces.”
 - “Upgrade to Pro”
-- “Join a Space as a Member · your account on Free”
-- “You’ve joined 1 of 1 Spaces”
-- “On Free, you can join one other Space as a Member. Upgrade to join more. Joining as a Guest is always free.”
+- “Join a Workspace as a Member · your account on Free”
+- “You’ve joined 1 of 1 Workspaces”
+- “On Free, you can join one other Workspace as a Member. Upgrade to join more. Joining as a Guest is always free.”
 - “New Bot · on Free”
 - “Free includes 1 Bot”
 - “Iris is your Bot on Free. Pro adds up to 5 Bots and a cloud computer for when this Mac sleeps.”
@@ -106,7 +106,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Version history · on Free”
 - “Free shows the last 7 days”
 - “Older versions are kept, not deleted. Pro shows 90 days, Max shows everything.”
-- “New Task · member of someone else’s Space”
+- “New Task · member of someone else’s Workspace”
 - “Payments has 250 of 250 active Tasks”
-- “Archive finished Tasks to make room, or ask Mei, who owns this Space.”
+- “Archive finished Tasks to make room, or ask Mei, who owns this Workspace.”
 - “Ask Mei”

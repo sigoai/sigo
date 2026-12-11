@@ -217,7 +217,7 @@ test.describe("Spaces: create and list", () => {
   });
 });
 
-// Space settings > General (SIGO-477, board DeskBoardGeneral): the Owner edits name, key, and color in place; a change
+// Space settings > General (SIGO-477, board DeskWorkspaceGeneral): the Owner edits name, key, and color in place; a change
 // made elsewhere surfaces as a conflict that shows the latest values; Members read the page without edit controls.
 test.describe("Spaces: settings General", () => {
   test.setTimeout(90_000);
@@ -692,7 +692,7 @@ test.describe("Spaces: settings General", () => {
         });
       }
 
-      // Mei's next request receives NOT_FOUND (triggered by window focus) and switches to DeskSpaceNoAccess removed state.
+      // Mei's next request receives NOT_FOUND (triggered by window focus) and switches to DeskWorkspaceNoAccess removed state.
       await memberPage.bringToFront();
       await memberPage.evaluate(() => window.dispatchEvent(new Event("focus")));
       const noAccess = memberPage.getByRole("main", { name: "No access to Payments" });
@@ -987,7 +987,7 @@ test.describe("Spaces: settings General", () => {
   });
 });
 
-// Space topbar Share popover and `Members can invite` toggle (SIGO-587, board DeskSpaceShare & DeskBoardMembers):
+// Space topbar Share popover and `Members can invite` toggle (SIGO-587, board DeskWorkspaceShare & DeskWorkspaceMembers):
 // topbar avatar stack (up to 4 + +N) and Invite button visibility by role & toggle, collaborator suggestions from
 // another shared Space, pasting multiple emails -> optimistic pending rows + toast + collapse, and Members toggle.
 test.describe("Spaces: topbar Share popover and Members can invite", () => {
@@ -1166,7 +1166,7 @@ test.describe("Spaces: topbar Share popover and Members can invite", () => {
   });
 });
 
-// Account-level Space Inbox items and informational notifications (ADR-0052, SIGO-586, board DeskInboxSpaceItems):
+// Account-level Space Inbox items and informational notifications (ADR-0052, SIGO-586, board DeskInboxWorkspaceItems):
 // Invitee sees verified-email invitations in Inbox `Needs you`, clicks Join to enter the Space and appear in Members,
 // inviter sees `<name> joined <Space>` in `Done` (clears on read), removed member sees `You were removed from <Space>`
 // in `Done` (clears on read), and Decline resolves silently without notifying the inviter.
@@ -1368,7 +1368,7 @@ test.describe("Spaces: Inbox items and notifications", () => {
       const taskLinkUrl = `${localEnv.href}?service=${serviceParam}&spaces=${encodeURIComponent(spaceId)}&task=PAY-42`;
       const workbenchUrl = `${localEnv.href}?service=${serviceParam}`;
 
-      // Non-member (Raj) opens a Task link -> sees DeskSpaceNoAccess `request` state without leaking Space or Task names.
+      // Non-member (Raj) opens a Task link -> sees DeskWorkspaceNoAccess `request` state without leaking Space or Task names.
       requesterContext = await browser.newContext(
         reviewOut ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 } : undefined,
       );
@@ -1705,7 +1705,7 @@ test.describe("Spaces: Inbox items and notifications", () => {
   });
 });
 
-// Reusable Space Invite link (ADR-0052, SIGO-588, boards DeskSpaceShare `linkOn`, DeskBoardMembers, WebSpaceJoin `source=link`):
+// Reusable Space Invite link (ADR-0052, SIGO-588, boards DeskWorkspaceShare `linkOn`, DeskWorkspaceMembers, WebWorkspaceJoin `source=link`):
 // Owner turns on and copies the Invite link in the Share popover -> another account previews signed-out and signed-in,
 // joins via `/join/<token>`, and appears in Members `via invite link` -> Owner changes expiry and resets the link with
 // confirmation -> old copied link shows `This invite link no longer works` (with `Request access` hidden until SIGO-589).

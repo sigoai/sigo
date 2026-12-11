@@ -3,7 +3,7 @@
 # iOS · Quick reply (IOSQuickReply)
 
 - Source: [IOSQuickReply.dc.html](../IOSQuickReply.dc.html)
-- Source hash: `sha256:b93e5a7d0d1cf932`
+- Source hash: `sha256:0b957f3ebbe1a4c7`
 - Page title: Sigo iOS Quick reply
 - Group: iOS
 - Preview size: 390 × 844
@@ -104,7 +104,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M4 12.5l5 5L20 6.5”
 - “Remind in 1 hour”
 - “M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z”
-- “Show in Project”
+- “Show in Space”
 - “M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5”
 - “Mute this terminal”
 - “M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM4 4l16 16”

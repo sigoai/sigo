@@ -3,7 +3,7 @@
 # Desktop · Models (DeskModels)
 
 - Source: [DeskModels.dc.html](../DeskModels.dc.html)
-- Source hash: `sha256:92f96482d75f705d`
+- Source hash: `sha256:d9a896411379caae`
 - Page title: Desktop · Models
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -134,7 +134,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Rejected”
 - “Working”
 - “Chat with your Bots”
-- “Includes Bots working in your Spaces”
+- “Includes Bots working in your Workspaces”
 - “Paused · key rejected”
 - “Your Anthropic key”
 - “Paused until 8:00”

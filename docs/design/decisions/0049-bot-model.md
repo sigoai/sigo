@@ -44,7 +44,7 @@ Before drawing the boards, we first need to settle the Bot's classification, ses
 | Done (unread)        | Done        |
 | Planned, Canceled    | Not shown   |
 
-- **Projects created by a Bot do not appear in the Projects list by default.** The entry points are the cards in the session and the tasks on the Bot's home page.
+- **Spaces created by a Bot do not appear in the Spaces list by default.** The entry points are the cards in the session and the tasks on the Bot's home page.
 
 ## Rationale
 

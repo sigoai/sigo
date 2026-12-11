@@ -9,11 +9,11 @@ date: 2026-12-08
 
 ## Background
 
-Agents spawn helpers (`hc run --bg`, sub-agents, test runners). Helpers have no pane: they show only as nested rows in Inbox. Clicking one replaced the whole workbench with a standalone terminal page (an "All terminals" link, a large title, the core name and the PTY grid). The page swapped the user's layout away for a glance, looked unlike any other surface, and resized the helper's PTY on open, so its TUI reflowed every time someone looked at it. Herdr App shows the same helpers in a peek over the current workspace.
+Agents spawn helpers (`hc run --bg`, sub-agents, test runners). Helpers have no pane: they show only as nested rows in Inbox. Clicking one replaced the whole workbench with a standalone terminal page (an "All terminals" link, a large title, the core name and the PTY grid). The page swapped the user's layout away for a glance, looked unlike any other surface, and resized the helper's PTY on open, so its TUI reflowed every time someone looked at it. Herdr App shows the same helpers in a peek over the current workbench.
 
 ## Decision
 
-- **One rule for Inbox, Cmd+K and Cmd+J**: a terminal that has a pane in the current computer's layout focuses that pane (switching Space or tab when needed). A terminal without a pane opens a **Terminal peek**. No click replaces the workbench with a standalone terminal page.
+- **One rule for Inbox, Cmd+K and Cmd+J**: a terminal that has a pane in the current computer's layout focuses that pane (switching Workspace or tab when needed). A terminal without a pane opens a **Terminal peek**. No click replaces the workbench with a standalone terminal page.
 - **Sheet**: the peek covers the pane grid exactly, below the tab bar, with no scrim, like the narrow File peek ([0081](./0081-files-rail-peek-and-file-pane.md)). Terminals need width, so it is never a 100-column side sheet. File peek and Terminal peek share one slot: opening one closes the other.
 - **Header**: agent mark, title, canonical status (`In progress`, `Needs you`, `Done`, `Idle`, `Error`), and `from <parent title>`, which opens the parent. When the parent has no Inbox title, the link shows a compact address suffix. More actions holds Copy address for the full address of the peeked terminal. On the right: `Open as pane ⌘↵`, More actions, Close.
 - **Observing on open**: opening a peek is not attention in the sense of [ADR-0016](../../adr/0016-size-follows-attention.md). The PTY keeps its size, so browsing helpers never reflows their TUIs or fights another client (Herdr App, a phone). The picture is fitted to the sheet: scaled down when the PTY is wider, letterboxed, never cropped. A status strip says `Observing · type to take control`.
@@ -30,7 +30,7 @@ Looking at a helper is far more frequent than working in it, so looking must mov
 
 ## Superseded old decisions
 
-The standalone terminal page as the destination of Inbox rows, Cmd+K, Cmd+J, and legacy terminal links. Direct terminal links follow pane-first deduplication. A bookmark or history entry for a pinned terminal selects its existing Space, tab, and pane in the same preference order as Inbox. An unpinned terminal opens an observing Peek. Both outcomes canonicalize the URL to the workbench.
+The standalone terminal page as the destination of Inbox rows, Cmd+K, Cmd+J, and legacy terminal links. Direct terminal links follow pane-first deduplication. A bookmark or history entry for a pinned terminal selects its existing Workspace, tab, and pane in the same preference order as Inbox. An unpinned terminal opens an observing Peek. Both outcomes canonicalize the URL to the workbench.
 
 ## Corresponding check rules
 

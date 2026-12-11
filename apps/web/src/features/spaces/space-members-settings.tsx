@@ -49,7 +49,7 @@ import {
 import { SpacePendingInvitations } from "./space-pending-invitations.tsx";
 import { TransferOwnershipDialog } from "./space-transfer-dialog.tsx";
 
-// Space settings > Members (board DeskBoardMembers, decision 0105): member list with All / Members / Guests / Pending
+// Space settings > Members (board DeskWorkspaceMembers, decision 0105): member list with All / Members / Guests / Pending
 // filter and name/email search, Invite people dialog and Pending invitations management, Owner role changes (with
 // Member -> Guest confirmation), ownership transfer (`Make Owner…`), row removal (with Remove confirmation and Task
 // reassignment), Owner-only Invitations settings (`Members can invite` and `Invite link`), and Owner-only Membership
@@ -78,7 +78,7 @@ export function SpaceMembersSettings({ api, space }: { api: SpacesApi; space: Sp
 
   useEffect(() => {
     if (!accessLost) return;
-    // Propagate membership loss to the Spaces view's detail query so it transitions to DeskSpaceNoAccess.
+    // Propagate membership loss to the Spaces view's detail query so it transitions to DeskWorkspaceNoAccess.
     void queryClient.invalidateQueries({ queryKey: spacesQueryKeys.detail(api.origin, space.id) });
   }, [accessLost, api.origin, queryClient, space.id]);
 

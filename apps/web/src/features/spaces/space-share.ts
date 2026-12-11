@@ -8,7 +8,7 @@ import type {
 import { invitationExpiryLabel, type EmailChip } from "./space-invitations.ts";
 import { orderMembers } from "./space-members.ts";
 
-// Pure logic for the Space topbar avatar stack and Share popover (board DeskSpaceShare, decision 0105, SIGO-587):
+// Pure logic for the Space topbar avatar stack and Share popover (board DeskWorkspaceShare, decision 0105, SIGO-587):
 // avatar stack truncation (4 + +N), collaborator suggestion filtering, optimistic/failed pending invitation rows,
 // and 6-row collapse with `Show all N`.
 

@@ -4,7 +4,7 @@ import type { KeyboardEvent } from "react";
 import { cn } from "../../ui/index.ts";
 
 // The four Space tile tones as a radio group with roving focus and arrow-key selection, shared by the New Space dialog
-// (board DeskNewSpace) and Space settings > General (board DeskBoardGeneral). Accessible names are numbered
+// (board DeskNewWorkspace) and Space settings > General (board DeskWorkspaceGeneral). Accessible names are numbered
 // (`Color 1`...) because color words would not survive theme changes.
 
 export const SPACE_SWATCH = {

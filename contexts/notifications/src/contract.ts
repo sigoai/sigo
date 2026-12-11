@@ -753,7 +753,7 @@ export type EmailTestResponse = z.infer<typeof emailTestResponseSchema>;
 
 // ---- Account-level Space push notifications (ADR-0052, SIGO-593) ----
 // Sent by the API Worker through the existing Expo Push channel for verified-email Space invitations and
-// ownership transfer requests. Never carries secret join tokens; tapping opens IOSSpaceJoin or Inbox.
+// ownership transfer requests. Never carries secret join tokens; tapping opens IOSWorkspaceJoin or Inbox.
 
 export const spaceInvitationPushPayloadSchema: z.ZodObject<{
   kind: z.ZodLiteral<"space_invitation">;

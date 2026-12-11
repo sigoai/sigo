@@ -13,7 +13,7 @@ Local environments are free forever. A 24/7 cloud environment is a paid feature 
 
 ## Decision
 
-- **A cloud environment is just an environment.** In Projects it appears as a computer group with a cloud icon. The group header shows running, hibernated, or waking up. Hibernation and waking are fully automatic; the MVP offers no manual switch.
+- **A cloud environment is just an environment.** In Spaces it appears as a computer group with a cloud icon. The group header shows running, hibernated, or waking up. Hibernation and waking are fully automatic; the MVP offers no manual switch.
 - **The usage entry point sits in the account row at the bottom-left of the sidebar** (following Grok). (Scope superseded by [0068](./0068-workspace-bots.md): usage belongs to the Workspace and "Plan and usage" moves to the Workspace settings group.)
   - The account row shows the avatar, the name, and a "Pro" or "Trial" badge.
   - Clicking it opens the "Plan and usage" page newly added to the settings dialog ([0039](./0039-settings-dialog.md)), which contains:
@@ -38,7 +38,7 @@ Local environments are free forever. A 24/7 cloud environment is a paid feature 
   - What migrates: `SOUL.md`, `MEMORY.md`, configuration, triggers, and conversation records.
   - When a task is running, migration waits for it to complete by default. The user can also choose to migrate immediately, which interrupts the task; tasks pending acceptance are not affected.
   - After migration completes, an activity record line is added to the session.
-  - Hot-migrating a running Project to the cloud mid-run is out of MVP scope and is moved to Phase 1.5.
+  - Hot-migrating a running Space to the cloud mid-run is out of MVP scope and is moved to Phase 1.5.
 - **Purchase**: desktop and Web open the plan dialog within the app. The phone is first drawn as an external link jump; whether to use in-app purchase or an external link will be decided after the business conclusion.
 
 ## Rationale
@@ -58,4 +58,4 @@ Pending check: none yet; relies on design review. Boards: [`DeskSettingsNav`](..
 ## Revision
 
 - 2026-12-06: SIGO-391 Workspace collaboration. Cloud time is attributed to the Workspace, not the account; the account row badge shows the current Workspace's plan ([0068](./0068-workspace-bots.md)).
-- 2026-12-06: [0069](./0069-boards-entry-in-sidebar-footer.md) removes the bottom-left account row. The avatar, name, and plan badge move to an account card at the top of the Settings nav; `Plan and usage` stays in Settings.
+- 2026-12-06: [0069](./0069-workspaces-entry-in-sidebar-footer.md) removes the bottom-left account row. The avatar, name, and plan badge move to an account card at the top of the Settings nav; `Plan and usage` stays in Settings.

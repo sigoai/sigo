@@ -40,7 +40,7 @@ body{margin:0}
       </button>
     </div>
     <div style="flex: none; padding: 0 12px 10px">
-      <button type="button" aria-label="Jump to terminal or Project" aria-keyshortcuts="Meta+K" style="width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle); font: inherit; font-size: 14px; text-align: left">
+      <button type="button" aria-label="Jump to terminal or Space" aria-keyshortcuts="Meta+K" style="width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle); font: inherit; font-size: 14px; text-align: left">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
         <span style="flex: 1">Search</span>
         <span style="font-size: 12px">⌘K</span>
@@ -97,9 +97,9 @@ body{margin:0}
         </sc-if>
       </section>
 
-      <section aria-label="Projects" style="flex: none; max-height: 45%; overflow: hidden; display: flex; flex-direction: column; gap: 6px">
+      <section aria-label="Spaces" style="flex: none; max-height: 45%; overflow: hidden; display: flex; flex-direction: column; gap: 6px">
         <div style="{{secHeadRow}}">
-          <button type="button" aria-expanded="{{spacesSec.expanded}}" onClick="{{spacesSec.toggle}}" style="{{secHead}}">Projects</button>
+          <button type="button" aria-expanded="{{spacesSec.expanded}}" onClick="{{spacesSec.toggle}}" style="{{secHead}}">Spaces</button>
           <button type="button" aria-label="Filter by computer" style="height: 22px; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); font: inherit; font-size: 12px">All computers<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg></button>
         </div>
         <sc-if value="{{spacesSec.open}}" hint-placeholder-val="{{ true }}">
@@ -111,7 +111,7 @@ body{margin:0}
               <sc-if value="{{m.offline}}" hint-placeholder-val="{{ false }}">
                 <span style="font-weight: 400">{{m.offlineFor}}</span>
               </sc-if>
-              <button type="button" aria-label="New Project on this computer" style="{{secBtn}}">
+              <button type="button" aria-label="New Space on this computer" style="{{secBtn}}">
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
               </button>
             </div>
@@ -240,12 +240,12 @@ body{margin:0}
       </section>
     </nav>
 
-    <!-- Signed-in footer (decision 0069): Labs entries on the left (Spaces today, more Labs features later), utilities on the right; the account lives at the top of Settings, so no avatar or name here -->
+    <!-- Signed-in footer (decision 0069): Labs entries on the left (Workspaces today, more Labs features later), utilities on the right; the account lives at the top of Settings, so no avatar or name here -->
     <sc-if value="{{hasAccount}}" hint-placeholder-val="{{ false }}">
     <div style="height: 52px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 12px 0 12px">
       <div role="group" aria-label="Labs" style="display: flex; align-items: center; gap: 2px">
-        <sc-if value="{{hasBoardsEntry}}" hint-placeholder-val="{{ true }}">
-        <a href="DeskTaskList.dc.html" aria-label="Spaces" data-tip="Spaces" class="tip" aria-current="{{boardsCurrent}}" style="{{boardsBtn}}">
+        <sc-if value="{{hasWorkspacesEntry}}" hint-placeholder-val="{{ true }}">
+        <a href="DeskTaskList.dc.html" aria-label="Workspaces" data-tip="Workspaces" class="tip" aria-current="{{workspacesCurrent}}" style="{{workspacesBtn}}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 2 5.2 8 8.4l6-3.2L8 2Z"></path><path d="M2 8.2l6 3.2 6-3.2"></path><path d="M2 11l6 3.2 6-3.2"></path></svg>
         </a>
         </sc-if>
@@ -280,7 +280,7 @@ body{margin:0}
   <main style="flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; padding: 0 6px 6px 6px; box-sizing: border-box">
     <div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">
     <div style="{{workStyle}}">
-    <!-- Title bar (decision 0084): 44px, centered on the traffic lights; tabs sit directly on the window ground with no track. 6px above and below a 32px tab, so tab-to-card equals the pane gap and the window margin. The Project name appears only when the sidebar is collapsed; conditional observer presence sits on the right (decisions 0055, 0063) -->
+    <!-- Title bar (decision 0084): 44px, centered on the traffic lights; tabs sit directly on the window ground with no track. 6px above and below a 32px tab, so tab-to-card equals the pane gap and the window margin. The Space name appears only when the sidebar is collapsed; conditional observer presence sits on the right (decisions 0055, 0063) -->
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 2px 0 0">
       <sc-if value="{{sidebarCollapsed}}" hint-placeholder-val="{{ false }}">
         <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
@@ -353,7 +353,7 @@ body{margin:0}
             <div role="separator" style="margin: 3.75px -5.625px; height: 1px; background: var(--line-overlay-divider)"></div>
             <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
               <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10v6m-3-3h6m5 7H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z"></path></svg>
-              New project
+              New space
             </button>
             <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
               <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2"></circle><circle cx="6" cy="18" r="2"></circle><path d="M6 8v8m0-4h6m5-5v10m-5-5h10"></path></svg>
@@ -460,7 +460,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"paneLayout":{"editor":"enum","options":["split","single"],"default":"split"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"boards":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"boardsActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"paneLayout":{"editor":"enum","options":["split","single"],"default":"split"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -473,13 +473,13 @@ class Component extends DCLogic {
     // Inbox pins and row menu (SIGO-278): inbox = { pins: [titles…], menu: row title, menuOn: highlighted item key }
     // Pinned items move to the top ‘Pinned’ section and still show live status; they are not repeated in the status groups below
     const inbox = this.props.inbox ?? {};
-    // Bots section (decisions 0051 / 0054 / 0080): the section is always drawn. signedOut = no account yet: an empty section whose New Bot entries lead to Account and devices, no Bot or Space rows in Inbox, and the footer with the account button; the other four tiers are signed in and add Inbox task rows and the Labs footer
+    // Bots section (decisions 0051 / 0054 / 0080): the section is always drawn. signedOut = no account yet: an empty section whose New Bot entries lead to Account and devices, no Bot or Workspace rows in Inbox, and the footer with the account button; the other four tiers are signed in and add Inbox task rows and the Labs footer
     // Default populated: the design shows Bots by default (requested 2026-12-03); boards embedding DeskShell that don’t pass bots also get the Bots section
     const botsMode = this.props.bots ?? 'populated';
-    // Spaces (ADR-0033, decision 0069): off = Labs > Spaces turned off, no footer entry; solo = only the private Personal Space (default: Labs ships on); shared = private plus shared Spaces, with Task rows from every Space in Inbox
-    const boardsMode = this.props.boards ?? 'solo';
-    const hasBoards = boardsMode !== 'off';
-    const boardsShared = boardsMode === 'shared';
+    // Workspaces (ADR-0033, decision 0069): off = Labs > Workspaces turned off, no footer entry; solo = only the private Personal Workspace (default: Labs ships on); shared = private plus shared Workspaces, with Task rows from every Workspace in Inbox
+    const workspacesMode = this.props.workspaces ?? 'solo';
+    const hasWorkspaces = workspacesMode !== 'off';
+    const workspacesShared = workspacesMode === 'shared';
     const hasBots = botsMode !== 'signedOut';
     const signedOutBots = botsMode === 'signedOut';
     // Bot avatar: a dot circle (borrowing the brand mark’s dot language, decision 0052); each Bot gets a unique pattern from its seed, paired with one fg-bot-N accent color
@@ -599,8 +599,8 @@ class Component extends DCLogic {
         agent('needs', 'Computer slowdown check', 'sigo', '12m', { unread: true, agent: 'agy', ask: 'Reading powermetrics needs sudo. Continue?' })
       ].concat(hasBots && !botsEmpty ? [
         agent('needs', 'ZIO-43 add index to orders table', 'Iris', '1m', { unread: true, bot: [1, 1], ask: 'Guardrail: production write operation, waiting for reply' })
-      ] : []).concat(boardsShared ? [
-        // Space Task rows (decision 0067, ADR-0033): numbered with the Space key; delegated Tasks lead with the Bot avatar (Ada is Leen's Bot, Iris is yours), Tasks without a Bot lead with the Task glyph; the trailing label names why it needs you
+      ] : []).concat(workspacesShared ? [
+        // Workspace Task rows (decision 0067, ADR-0033): numbered with the Workspace key; delegated Tasks lead with the Bot avatar (Ada is Leen's Bot, Iris is yours), Tasks without a Bot lead with the Task glyph; the trailing label names why it needs you
         agent('needs', 'PAY-41 Fix Safari pay click', 'Ada', '8m', { unread: true, bot: [5, 5], trail: 'Review', ask: 'Mei requested your review of revision r2' }),
         agent('needs', 'PAY-44 Reconcile failed payouts', 'Iris', '20m', { unread: true, bot: [1, 1], trail: 'Delegate', ask: 'Mei asked Iris to work on this. Runs use your own model setup.' }),
         agent('needs', 'PAY-38 Update pricing copy', 'Payments', '1h', { unread: true, task: true, trail: 'Changes', ask: 'Mei requested changes on revision r1' })
@@ -645,7 +645,7 @@ class Component extends DCLogic {
       rmItem('snooze', 'Remind in 1 hour'),
       rmItem('mute', 'Mute', 'Turn off push only')
     ] : [];
-    // Space tile icon: 22px rounded square with a letter, like an app icon (decision 0055)
+    // Workspace tile icon: 22px rounded square with a letter, like an app icon (decision 0055)
     const tile = (k) => 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 12px; line-height: 1; font-weight: 700; background: var(--tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + '); color: var(--fg-on-tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + ');';
     const spaceRow = (sel) => 'height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (sel ? ' background: var(--fill-selected);' : '');
     const wtRow = 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 40px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg-muted); font-size: 12.5px;';
@@ -671,7 +671,7 @@ class Component extends DCLogic {
         space('s', 'S', 'service-api', 'main', '', false, [])
       ]}
     ];
-    // Unreachable computers: hollow dot, show unreachable duration, Project row uses secondary color (Web only)
+    // Unreachable computers: hollow dot, show unreachable duration, Space row uses secondary color (Web only)
     const machines = machineDefs.map((m) => m.name !== offlineMachine ? { ...m, offline: false, offlineFor: '' } : {
       ...m, offline: true, offlineFor, dotStyle: ring,
       spaces: m.spaces.map((s) => ({ ...s, tileStyle: offTile, rowStyle: s.rowStyle + ' color: var(--fg-subtle);' }))
@@ -690,8 +690,8 @@ class Component extends DCLogic {
       tab('zsh', 'shell', '', false, 'zsh · sigo')
     ];
     const sec = (key) => {
-      // shared Spaces start with Projects collapsed so the Space Task rows in Inbox are visible (decision 0010: Inbox moves up when Projects is collapsed)
-      const open = this.state[key] ?? !(key === 'spacesOpen' && (boardsShared || !!inbox.peek));
+      // shared Workspaces start with Spaces collapsed so the Workspace Task rows in Inbox are visible (decision 0010: Inbox moves up when Spaces is collapsed)
+      const open = this.state[key] ?? !(key === 'spacesOpen' && (workspacesShared || !!inbox.peek));
       return { open, expanded: open ? 'true' : 'false', toggle: () => this.setState({ [key]: !open }),
         chevron: 'flex: none; transition: transform .15s;' + (open ? '' : ' transform: rotate(-90deg);') };
     };
@@ -738,7 +738,7 @@ class Component extends DCLogic {
       [['  ➜  Network: use --host to expose']],
       [],
       [['10:41:07', 'dim'], [' '], ['hmr update', 'done'], [' /src/ui/sidebar.tsx']],
-      [['10:41:52', 'dim'], [' '], ['hmr update', 'done'], [' /src/workspace-layout.tsx']],
+      [['10:41:52', 'dim'], [' '], ['hmr update', 'done'], [' /src/workbench-layout.tsx']],
       [['10:42:30', 'dim'], [' '], ['hmr update', 'done'], [' /src/terminal-reply.tsx']]
     ];
     const paneDefs = [
@@ -802,7 +802,7 @@ class Component extends DCLogic {
       newTabBtn: 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
       hasFilesToggle: this.props.filesToggle === true, viewer: this.props.viewer ?? 'iPhone is observing', hasViewer: !!(this.props.viewer ?? 'iPhone is observing'),
       inboxSec: sec('inboxOpen'), spacesSec: sec('spacesOpen'), botsSec: sec('botsOpen'),
-      hasBots, bots, botsEmpty, hasPausedBots, pausedBotsLabel, pausedBotsExpanded, togglePausedBots, signedOutBots, newBotHref: signedOutBots ? 'DeskDevices.dc.html' : 'DeskBotNew.dc.html', navLabel: 'Bots, Projects and Inbox',
+      hasBots, bots, botsEmpty, hasPausedBots, pausedBotsLabel, pausedBotsExpanded, togglePausedBots, signedOutBots, newBotHref: signedOutBots ? 'DeskDevices.dc.html' : 'DeskBotNew.dc.html', navLabel: 'Bots, Spaces and Inbox',
       countStyle: 'flex: none; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--status-attention); color: var(--fg-on-accent); font-size: 11px; line-height: 18px; font-weight: 700; text-align: center;',
       // Sidebar small controls: group titles 12 / 600 gray bold; the always-visible collapse arrow is removed (appears on hover only); icon buttons fully round
       secHeadRow: 'height: 24px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 2px 0 0;',
@@ -812,9 +812,9 @@ class Component extends DCLogic {
       toolBtn: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg-muted);',
       // Signed-in footer (decisions 0054, 0069): the account row moved to the top of Settings; the footer keeps Labs entries and utilities
       hasAccount: hasBots, noAccount: !hasBots,
-      // Footer Spaces entry (decision 0069): needs a signed-in account; boardsActive highlights it while a Space Task list or Task detail is open
-      hasBoardsEntry: hasBots && hasBoards, boardsCurrent: this.props.boardsActive ? 'page' : 'false',
-      boardsBtn: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); text-decoration: none; color: ' + (this.props.boardsActive ? 'var(--fg); background: var(--fill-selected);' : 'var(--fg-muted); background: transparent;'),
+      // Footer Workspaces entry (decision 0069): needs a signed-in account; workspacesActive highlights it while a Workspace Task list or Task detail is open
+      hasWorkspacesEntry: hasBots && hasWorkspaces, workspacesCurrent: this.props.workspacesActive ? 'page' : 'false',
+      workspacesBtn: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); text-decoration: none; color: ' + (this.props.workspacesActive ? 'var(--fg); background: var(--fill-selected);' : 'var(--fg-muted); background: transparent;'),
       inboxBadge: needsCount, inboxBadgeShown: !(this.state.inboxOpen ?? true),
       inboxBadgeLabel: needsCount + ' needs you',
       badgeStyle: 'margin-left: 2px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--status-attention); color: var(--fg-on-accent); font-size: 11px; line-height: 18px; font-weight: 700; text-align: center;' };

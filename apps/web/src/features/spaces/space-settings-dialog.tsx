@@ -13,7 +13,7 @@ import {
   type SpaceSettingsPage,
 } from "./spaces-links.ts";
 
-// Space settings (board DeskBoardGeneral, decision 0074): the same modal frame as account Settings, over the Spaces
+// Space settings (board DeskWorkspaceGeneral, decision 0074): the same modal frame as account Settings, over the Spaces
 // view, for one Space. The nav column is headed by the Space's tile and name. General and Members exist so far;
 // Statuses and Labels are listed but unavailable until their tickets land.
 

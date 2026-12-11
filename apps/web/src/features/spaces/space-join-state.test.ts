@@ -22,7 +22,7 @@ const BASE_PENDING = {
 };
 
 describe("deriveSpaceJoinState", () => {
-  it("maps every preview outcome to the 7 WebSpaceJoin states", () => {
+  it("maps every preview outcome to the 7 WebWorkspaceJoin states", () => {
     expect(deriveSpaceJoinState(BASE_PENDING).kind).toBe("signedOut");
     expect(
       deriveSpaceJoinState({
@@ -131,7 +131,7 @@ describe("deriveSpaceJoinState", () => {
     expect(inviteLinkHeading("Payments")).toBe("You're invited to join Payments");
   });
 
-  it("maps Invite link preview outcomes to WebSpaceJoin source=link states", () => {
+  it("maps Invite link preview outcomes to WebWorkspaceJoin source=link states", () => {
     const activeLink = {
       status: "active" as const,
       space: SPACE,

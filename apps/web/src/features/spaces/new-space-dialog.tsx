@@ -32,7 +32,7 @@ import {
   spaceKeyProblemMessage,
 } from "./space-copy.ts";
 
-// New Space dialog (board DeskNewSpace, decision 0087): Name, a Space key suggested from the name until edited, and the
+// New Space dialog (board DeskNewWorkspace, decision 0087): Name, a Space key suggested from the name until edited, and the
 // first unused Space color. The server stays authoritative for key conflicts (deleted Spaces and former keys included).
 
 export function NewSpaceDialog({

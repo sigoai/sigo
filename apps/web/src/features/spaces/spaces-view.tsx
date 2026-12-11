@@ -38,7 +38,7 @@ import {
 
 // Spaces view over the workbench main area (decisions 0069 / 0076 / 0105): the Space top bar on the window ground and
 // the inset card below it. When the currently open Space loses access (`NOT_FOUND`), the view switches to
-// DeskSpaceNoAccess `removed` state without disclosing whether the member was removed or the Space was deleted.
+// DeskWorkspaceNoAccess `removed` state without disclosing whether the member was removed or the Space was deleted.
 
 export interface LinkedSpaceResource {
   readonly kind: "task" | "page" | "design";

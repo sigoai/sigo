@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { Button, cn } from "../../ui/index.ts";
 import { formatMemberEvent } from "./space-members.ts";
 
-// Owner-only Membership history (board DeskBoardMembers state `history`, decision 0105): collapsed by default,
+// Owner-only Membership history (board DeskWorkspaceMembers state `history`, decision 0105): collapsed by default,
 // expands to show the last 20 membership events newest first.
 
 export function MembershipHistory({ api, spaceId }: { api: SpacesApi; spaceId: string }) {

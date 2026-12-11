@@ -1,7 +1,7 @@
 import type { SpaceInvitation, SpaceInviteRole, SpaceMember } from "@sigo/spaces/contract";
 import { z } from "zod";
 
-// Pure logic for Space email invitations UI (boards DeskBoardMembers & DeskSpaceShare, decision 0105, SIGO-583):
+// Pure logic for Space email invitations UI (boards DeskWorkspaceMembers & DeskWorkspaceShare, decision 0105, SIGO-583):
 // chip parsing & validation, expiry formatting with <24h attention highlight, and Pending filter search.
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -107,7 +107,7 @@ export function isInvitationExpiringSoon(expiresAt: number, now: number): boolea
   return expiresAt - now < DAY_MS;
 }
 
-/** Formats `Expires in 6 days` or `Expires in 18 hours` (decision 0105, DeskBoardMembers). */
+/** Formats `Expires in 6 days` or `Expires in 18 hours` (decision 0105, DeskWorkspaceMembers). */
 export function invitationExpiryLabel(expiresAt: number, now: number): string {
   const remaining = Math.max(0, expiresAt - now);
   if (remaining < HOUR_MS) return "Expires in < 1 hour";

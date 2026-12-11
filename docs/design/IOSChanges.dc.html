@@ -132,7 +132,7 @@ class Component extends DCLogic {
     };
     const st = STATES[changes] ?? { title: '', detail: '', icon: '' };
     const rows = [
-      ['apps/web/src/features/workbench/workspace-layout.tsx', 18, 4],
+      ['apps/web/src/features/workbench/workbench-layout.tsx', 18, 4],
       ['apps/web/src/ui/pane-frame.tsx', 21, 6],
       ['apps/web/src/ui/pane-frame.spec.md', 5, 2],
       ['docs/design/manifest.json', 2, 0],
@@ -183,9 +183,9 @@ class Component extends DCLogic {
       fileCount: rows.length + ' files', totalAdd: odd ? '+458' : '+46', totalDel: odd ? '−210' : '−12',
       unpreviewable: odd, showDiff: !odd,
       unpreviewableText: 'File too large (over 512 KB), no preview',
-      filePath: odd ? 'pnpm-lock.yaml' : 'apps/web/src/features/workbench/workspace-layout.tsx',
+      filePath: odd ? 'pnpm-lock.yaml' : 'apps/web/src/features/workbench/workbench-layout.tsx',
       fileAdd: odd ? '+412' : '+18', fileDel: odd ? '−198' : '−4',
-      navTitle: list ? 'SIGO-13 wrap-up' : (odd ? 'pnpm-lock.yaml' : 'workspace-layout.tsx'),
+      navTitle: list ? 'SIGO-13 wrap-up' : (odd ? 'pnpm-lock.yaml' : 'workbench-layout.tsx'),
       navSub: list ? 'claude · sigo-13' : (odd ? '5 / 6 · repo root' : '1 / 4 · apps/web/…/workbench'),
       backHref: list ? 'IOSInbox.dc.html' : '#', backLabel: list ? 'Back to Inbox' : 'Back to file list',
       glassRound: 'width: 44px; height: 44px; flex: none; border-radius: 999px; ' + glass + '; color: var(--fg); display: grid; place-items: center;'

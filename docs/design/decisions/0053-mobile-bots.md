@@ -9,11 +9,11 @@ date: 2026-12-03
 
 ## Background
 
-The phone currently has two bottom tabs, Inbox and Projects ([0010](./0010-sidebar-inbox-spaces.md), [0018](./0018-platform-visual-style.md)). On the phone, Bots are mainly used in three ways: signing off while away from the desk, dispatching a new task, and checking progress.
+The phone currently has two bottom tabs, Inbox and Spaces ([0010](./0010-sidebar-inbox-spaces.md), [0018](./0018-platform-visual-style.md)). On the phone, Bots are mainly used in three ways: signing off while away from the desk, dispatching a new task, and checking progress.
 
 ## Decision
 
-- **Bottom tabs** change to `Inbox / Bots / Projects`. The system's native tab bar is still used, and the first screen is still Inbox.
+- **Bottom tabs** change to `Inbox / Bots / Spaces`. The system's native tab bar is still used, and the first screen is still Inbox.
 - **The Bots page is a chat list.**
   - Each row shows the avatar, name, last sentence, and time. When something is waiting on the user, an amber count is shown.
   - When a local Bot is offline, its row is grayed out.
@@ -39,7 +39,7 @@ The phone currently has two bottom tabs, Inbox and Projects ([0010](./0010-sideb
 
 ## Superseded old decisions
 
-In [0010](./0010-sidebar-inbox-spaces.md), "phone uses Inbox / Projects bottom tabs" is changed to three tabs, with Bots added.
+In [0010](./0010-sidebar-inbox-spaces.md), "phone uses Inbox / Spaces bottom tabs" is changed to three tabs, with Bots added.
 
 ## Corresponding check rules
 

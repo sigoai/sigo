@@ -16,14 +16,14 @@ import {
   SpaceTile,
 } from "../../ui/index.ts";
 
-// Space switcher on the Space top bar (board DeskSpaceBar, decisions 0069 / 0076 / 0087): the open Space's tile and name,
+// Space switcher on the Space top bar (board DeskWorkspaceBar, decisions 0069 / 0076 / 0087): the open Space's tile and name,
 // and a menu of every Space with its key, then `Recently deleted` (only Spaces the Account owns and deleted, with the
 // time left to restore and `Restore`), then `New Space…` and `Space settings` (for the open Space).
 // `All Spaces` arrives with the ticket that builds it.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Time left to restore a deleted Space, in whole days; the last day is urgent (board DeskSpaceBar, decision 0074). */
+/** Time left to restore a deleted Space, in whole days; the last day is urgent (board DeskWorkspaceBar, decision 0074). */
 export function restoreTimeLeft(
   restoreUntil: number,
   now: number,
@@ -84,7 +84,7 @@ export function SpaceSwitcher({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        // Board DeskSpaceBar names the menu "Spaces" instead of Radix's default label from the trigger.
+        // Board DeskWorkspaceBar names the menu "Spaces" instead of Radix's default label from the trigger.
         aria-labelledby={undefined}
         aria-label="Spaces"
         className="w-66 p-1.5"

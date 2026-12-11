@@ -1,10 +1,10 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# iOS · Project detail (IOSSpaceDetail)
+# iOS · Space detail (IOSSpaceDetail)
 
 - Source: [IOSSpaceDetail.dc.html](../IOSSpaceDetail.dc.html)
-- Source hash: `sha256:6117cd8acb599d55`
-- Page title: Sigo iOS Project detail
+- Source hash: `sha256:0a04e9bba98d0d34`
+- Page title: Sigo iOS Space detail
 - Group: iOS
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -45,7 +45,7 @@ Does not reference shared components.
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- a aria-label=“Back to Projects” → IOSSpaces
+- a aria-label=“Back to Spaces” → IOSSpaces
   - svg
 - h1 “sigo-13”
 - “feat/sigo-13-component-library · MacBook Pro”
@@ -73,7 +73,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - span aria-label=“2 items need you” “2”
   - a aria-current=“page” → IOSSpaces
     - svg
-    - “Projects”
+    - “Spaces”
   - button aria-label=“Go to terminal” type=“button”
     - svg
 
@@ -81,7 +81,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Back to Projects”
+- “Back to Spaces”
 - “sigo-13”
 - “feat/sigo-13-component-library · MacBook Pro”
 - “More”
@@ -92,7 +92,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Inbox”
 - “2 items need you”
 - “2”
-- “Projects”
+- “Spaces”
 - “Go to terminal”
 
 ### Script (default data and state-switched copy)

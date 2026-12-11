@@ -370,7 +370,7 @@ function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunc
   const [spaceJoinService, setSpaceJoinService] = useState<URL | undefined>(
     destination?.kind === "space_join" ? destination.service : undefined,
   );
-  /** Remembered token/target while switching accounts from IOSSpaceJoin `otherAccount` or `signedOut`. */
+  /** Remembered token/target while switching accounts from IOSWorkspaceJoin `otherAccount` or `signedOut`. */
   const [pendingJoinAfterSignIn, setPendingJoinAfterSignIn] = useState<{
     readonly target: MobileSpaceJoinTarget;
     readonly service?: URL;

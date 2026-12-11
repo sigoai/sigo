@@ -91,7 +91,7 @@ const TRANSFER_DECLINED_NOTIFICATION: AccountNotification = {
 };
 
 describe("SpaceInboxItemRow", () => {
-  it("renders a Needs you invitation with Join and Decline actions matching DeskInboxSpaceItems", () => {
+  it("renders a Needs you invitation with Join and Decline actions matching DeskInboxWorkspaceItems", () => {
     const onJoin = vi.fn();
     const onDecline = vi.fn();
     const onUpgrade = vi.fn();

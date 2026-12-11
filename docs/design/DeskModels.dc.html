@@ -143,7 +143,7 @@ class Component extends DCLogic {
 
     const useRow = 'min-height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 7px 16px;';
     const uses = [
-      ['Chat with your Bots', 'Includes Bots working in your Spaces', rejected ? 'Paused · key rejected' : own ? 'Your Anthropic key' : usedUp ? 'Paused until 8:00' : 'Sigo free model', rejected || usedUp],
+      ['Chat with your Bots', 'Includes Bots working in your Workspaces', rejected ? 'Paused · key rejected' : own ? 'Your Anthropic key' : usedUp ? 'Paused until 8:00' : 'Sigo free model', rejected || usedUp],
       ['Routines', 'Bots that run on a schedule or trigger', rejected ? 'Paused · key rejected' : own ? 'Your Anthropic key' : 'Needs your own model', !own || rejected],
       ['Titles and summaries', 'Small background chores', 'Sigo free model', false]
     ].map(([name, sub, value, warn], i) => ({ name, sub, value,

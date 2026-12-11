@@ -3,7 +3,7 @@
 # iPad · Split view (IPadSplit)
 
 - Source: [IPadSplit.dc.html](../IPadSplit.dc.html)
-- Source hash: `sha256:1ec8e90f35d1af8b`
+- Source hash: `sha256:0d306d952d2706dc`
 - Page title: Sigo iPad split view
 - Group: iPad / Android
 - Preview size: 1180 × 820
@@ -43,8 +43,8 @@ Does not reference shared components.
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - aside
-  - h2 “Projects”
-  - button aria-label=“Jump to terminal or Project” type=“button”
+  - h2 “Spaces”
+  - button aria-label=“Jump to terminal or Space” type=“button”
     - svg
   - each `{{spaces}}` as `s`
     - a
@@ -101,8 +101,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Projects”
-- “Jump to terminal or Project”
+- “Spaces”
+- “Jump to terminal or Space”
 - “Inbox”
 - “?”
 - “SIGO-13 wrap-up”

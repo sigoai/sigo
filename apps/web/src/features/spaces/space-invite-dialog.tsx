@@ -40,7 +40,7 @@ import {
   type EmailChip,
 } from "./space-invitations.ts";
 
-// `Invite people` dialog opened from Space settings > Members (decision 0105, DeskSpaceShare invite row, SIGO-583).
+// `Invite people` dialog opened from Space settings > Members (decision 0105, DeskWorkspaceShare invite row, SIGO-583).
 // Email chip input (paste splits commas/spaces/newlines), role select (Member / Guest), and disclosure line.
 
 function inviteRequestErrorMessage(error: unknown): string {

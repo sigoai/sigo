@@ -3,7 +3,7 @@
 # State · Computer offline (IOSStateOffline)
 
 - Source: [IOSStateOffline.dc.html](../IOSStateOffline.dc.html)
-- Source hash: `sha256:e9c0be8e8a2e0227`
+- Source hash: `sha256:dd8ff4c80a6cca08`
 - Page title: Sigo iOS Computer offline
 - Group: iOS states
 - Preview size: 390 × 844
@@ -71,7 +71,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “Inbox”
   - a → IOSSpaces
     - svg
-    - “Projects”
+    - “Spaces”
 
 ## Copy
 
@@ -92,7 +92,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “S”
 - “Open the terminal and take action once reconnected.”
 - “Main navigation”
-- “Projects”
+- “Spaces”
 
 ### Script (default data and state-switched copy)
 

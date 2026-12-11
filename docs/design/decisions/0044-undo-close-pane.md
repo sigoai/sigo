@@ -15,8 +15,8 @@ ADR-0021 separated "close pane (keep running)" from "end terminal". After an acc
 
 - After "Close pane (keep running)" succeeds, a notice appears centered at the bottom of the pane area for about 8 seconds: "Closed pane 'name', the terminal is still running", with an "Undo ⌘⇧T" action.
 - Only the most recent close in the current window is recorded. It does not span devices, and there is no multi-level stack. After the notice disappears, `⌘⇧T` remains valid until the next close.
-- Undo puts the same terminal back into its original Project, original tab, and original split position. No new process is created.
-- If the original position has been changed by another client, open a new tab in the original Project and put the terminal there, and explain why in the notice. If the terminal has exited or its permission has lapsed, the notice explains why it cannot be restored, and the current layout stays unchanged.
+- Undo puts the same terminal back into its original Space, original tab, and original split position. No new process is created.
+- If the original position has been changed by another client, open a new tab in the original Space and put the terminal there, and explain why in the notice. If the terminal has exited or its permission has lapsed, the notice explains why it cannot be restored, and the current layout stays unchanged.
 - "End terminal" cannot be undone.
 
 ## Rationale
