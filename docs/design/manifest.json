@@ -3681,8 +3681,21 @@
         "pinch": "true"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "pinch": "true"
+          },
+          "what": "The size indicator centers in the measured terminal viewport.",
+          "reason": "The terminal viewport changes height with orientation, the keyboard, and connection notices.",
+          "ticket": "SIGO-620"
+        }
+      ]
     },
     {
       "board": "IOSChanges",

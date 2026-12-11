@@ -1,6 +1,15 @@
 import type { EnvironmentProjectionState, LocalCoreStatus } from "@sigo/environment/contract";
 import { terminalImageNotice } from "@sigo/terminals/client";
-import { act, createElement, Fragment, useRef, useState, type ReactNode } from "react";
+import {
+  act,
+  createElement,
+  Fragment,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,16 +28,34 @@ import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.
 import { TerminalObserver } from "./terminal-observer.tsx";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
-const { readObserverSnapshot, openURL, writeTerminal } = vi.hoisted(() => ({
+const { readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(() => ({
   writeTerminal: vi.fn<() => Promise<string | undefined>>(),
   readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
   openURL: vi.fn(async (_url: string) => undefined),
+  scrollToOffset: vi.fn(),
 }));
 
 vi.mock("react-native-reanimated", async () => {
   const { createReanimatedMock } = await import("./test/reanimated.ts");
   return createReanimatedMock();
 });
+
+vi.mock("react-native-gesture-handler", () => ({
+  Gesture: {
+    Pinch: () => {
+      const gesture = {
+        enabled: () => gesture,
+        runOnJS: () => gesture,
+        onStart: (callback: () => void) => Object.assign(gesture, { start: callback }),
+        onUpdate: (callback: (event: { scale: number }) => void) =>
+          Object.assign(gesture, { update: callback }),
+        onFinalize: (callback: () => void) => Object.assign(gesture, { finalize: callback }),
+      };
+      return gesture;
+    },
+  },
+  GestureDetector: "GestureDetector",
+}));
 
 vi.mock("react-native-quick-base64", () => ({
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
@@ -74,20 +101,23 @@ vi.mock("react-native", () => ({
     data,
     renderItem,
     keyExtractor,
-    testID,
+    ref,
+    ...props
   }: {
     data: unknown[];
     renderItem: (info: { item: unknown; index: number }) => ReactNode;
     keyExtractor: (item: unknown) => string;
-    testID: string;
-  }) =>
-    createElement(
+    ref?: Ref<unknown>;
+  }) => {
+    useImperativeHandle(ref, () => ({ scrollToOffset, scrollToEnd: vi.fn() }));
+    return createElement(
       "FlatList",
-      { testID },
+      props,
       data.map((item, index) => (
         <Fragment key={keyExtractor(item)}>{renderItem({ item, index })}</Fragment>
       )),
-    ),
+    );
+  },
   Linking: { openURL },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
@@ -309,13 +339,13 @@ async function openTerminal(renderer: Root) {
 }
 
 /** Give the terminal canvas a visible size to compute preferredGrid; required for implicit take control and sending. */
-function layoutTerminal(renderer: Root) {
+function layoutTerminal(renderer: Root, width = 160, height = 128) {
   const scroll = renderer.container.queryAll(
     (element) => element.type === "ScrollView" && typeof element.props.onLayout === "function",
   )[0];
   act(() =>
     scroll?.props.onLayout?.({
-      nativeEvent: { layout: { x: 0, y: 0, width: 160, height: 128 } },
+      nativeEvent: { layout: { x: 0, y: 0, width, height } },
     }),
   );
 }
@@ -332,11 +362,23 @@ function toolsMenu(renderer: Root): TestInstance {
   return trailing as TestInstance;
 }
 
+const flowCapture = (lines: string[]) =>
+  JSON.stringify({
+    layout: "flow",
+    cols: 20,
+    rows: 8,
+    rowsInHistory: lines.map((line) => ({
+      wrapped: false,
+      cells: Array.from(line, (text) => ({ text, columns: text === "界" ? 2 : 1, style: 0 })),
+    })),
+  });
+
 describe("TerminalObserver 断线保帧", () => {
   beforeEach(() => {
     mounts.count = 0;
     readObserverSnapshot.mockReset().mockResolvedValue(null);
     openURL.mockClear();
+    scrollToOffset.mockClear();
     writeTerminal.mockReset().mockResolvedValue(undefined);
     for (const fn of Object.values(channel)) fn.mockClear();
     channel.take.mockReset();
@@ -389,6 +431,171 @@ describe("TerminalObserver 断线保帧", () => {
     expect(channel.input).toHaveBeenCalledTimes(2);
     expect(channel.resize).not.toHaveBeenCalled();
     act(() => stream.end());
+    await flush();
+  });
+
+  it("keeps the same source cell under the reader after eviction and reprojection", async () => {
+    const history = [
+      "earliest",
+      "repeat",
+      "preceding",
+      "repeat",
+      "界123456789abcdefghijklmnopqrstuvwxyz",
+      ...Array.from({ length: 10 }, (_, index) => `trailing ${index}`),
+    ];
+    readObserverSnapshot.mockResolvedValue(flowCapture(history));
+    const first = new TerminalStream();
+    const second = new TerminalStream();
+    vi.mocked(openTerminalChannel)
+      .mockImplementationOnce(openWith(() => first.events()))
+      .mockImplementationOnce(openWith(() => second.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const env = environment();
+    const render = (reconnectToken: number) =>
+      act(() =>
+        renderer.render(
+          <Harness environment={env} onAccessRequired={vi.fn()} reconnectToken={reconnectToken} />,
+        ),
+      );
+    render(0);
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    act(() => {
+      first.push(controlEvent("other"));
+      first.push(resizeEvent);
+      first.push(dataEvent);
+    });
+    await flush();
+
+    const flow = byTestID(renderer, "terminal-flow");
+    const scroll = {
+      nativeEvent: {
+        contentOffset: { y: 80 },
+        contentSize: { height: 256 },
+        layoutMeasurement: { height: 128 },
+      },
+    };
+    act(() => {
+      flow.props.onScrollBeginDrag(scroll);
+      flow.props.onScroll(scroll);
+      flow.props.onScrollEndDrag(scroll);
+    });
+
+    readObserverSnapshot.mockResolvedValue(flowCapture([...history.slice(1), "new tail"]));
+    act(() => first.push(dataEvent));
+    await flush();
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 64, animated: false });
+
+    layoutTerminal(renderer, 80);
+    await flush();
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 80, animated: false });
+
+    act(() => first.end());
+    await flush();
+    render(1);
+    await flush();
+
+    // A history replay can be split across output records, including within its final mode.
+    const writesBeforeReplay = writeTerminal.mock.calls.length;
+    const replayPart = (text: string): ObserveEvent => ({
+      kind: "data",
+      data: new TextEncoder().encode(text),
+    });
+    readObserverSnapshot.mockResolvedValue(
+      flowCapture([...history.slice(2), "new tail", "reconnected tail"]),
+    );
+    act(() => {
+      second.push(controlEvent("other", 2));
+      second.push(resizeEvent);
+      second.push(replayPart("\x18\x1b[!pnew history\x1b[?90"));
+    });
+    await flush();
+    expect(writeTerminal).toHaveBeenCalledTimes(writesBeforeReplay);
+    expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain("Reconnecting...");
+    expect(byTestID(renderer, "terminal-composer").props.ready).toBe(false);
+    expect(byTestID(renderer, "terminal-composer").props.value).toBe("kept draft");
+    expect(textOf(byTestID(renderer, "terminal-flow"))).toContain("new tail");
+    expect(textOf(byTestID(renderer, "terminal-flow"))).not.toContain("reconnected tail");
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 80, animated: false });
+
+    act(() => second.push(replayPart("01l\x1b]7501;state=done:")));
+    await flush();
+    expect(byTestID(renderer, "terminal-composer").props.ready).toBe(false);
+    act(() => second.push(replayPart("app=codex\x1b\\")));
+    await flush();
+    expect(byTestID(renderer, "terminal-composer").props.ready).toBe(true);
+    expect(byTestID(renderer, "terminal-composer").props.value).toBe("kept draft");
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 64, animated: false });
+
+    const pinch = renderer.container.queryAll((element) => element.type === "GestureDetector")[0]
+      ?.props.gesture;
+    expect(pinch).toBeDefined();
+    act(() => {
+      pinch.start();
+      pinch.update({ scale: 2 });
+    });
+    await flush();
+    expect(textOf(byTestID(renderer, "terminal-font-size"))).toContain("26 pt");
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 256, animated: false });
+    act(() => pinch.finalize());
+
+    expect(channel.take).not.toHaveBeenCalled();
+    expect(channel.resize).not.toHaveBeenCalled();
+    expect(channel.input).not.toHaveBeenCalled();
+    act(() => second.end());
+    await flush();
+  });
+
+  it("follows the live edge across an append and a fresh history window", async () => {
+    const first = new TerminalStream();
+    const second = new TerminalStream();
+    vi.mocked(openTerminalChannel)
+      .mockImplementationOnce(openWith(() => first.events()))
+      .mockImplementationOnce(openWith(() => second.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const env = environment();
+    const render = (reconnectToken: number) =>
+      act(() =>
+        renderer.render(
+          <Harness environment={env} onAccessRequired={vi.fn()} reconnectToken={reconnectToken} />,
+        ),
+      );
+    const history = Array.from({ length: 12 }, (_, index) => `line ${index}`);
+    readObserverSnapshot.mockResolvedValue(flowCapture(history));
+    render(0);
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    act(() => {
+      first.push(controlEvent("other"));
+      first.push(resizeEvent);
+      first.push(dataEvent);
+    });
+    await flush();
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 64, animated: false });
+
+    readObserverSnapshot.mockResolvedValue(flowCapture([...history, "new output"]));
+    act(() => first.push(dataEvent));
+    await flush();
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 80, animated: false });
+
+    act(() => first.end());
+    await flush();
+    render(1);
+    await flush();
+    readObserverSnapshot.mockResolvedValue(
+      flowCapture([...history.slice(4), "new output", "recovered output"]),
+    );
+    act(() => {
+      second.push(controlEvent("other"));
+      second.push(resizeEvent);
+      second.push(dataEvent);
+    });
+    await flush();
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 32, animated: false });
+    expect(channel.take).not.toHaveBeenCalled();
+    expect(channel.resize).not.toHaveBeenCalled();
+    expect(channel.input).not.toHaveBeenCalled();
+    act(() => second.end());
     await flush();
   });
 

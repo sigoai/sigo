@@ -6,6 +6,7 @@ export const terminalObserverStyles = StyleSheet.create({
   /** Terminal canvas fills remaining height between header, notice, and input bar; oversized terminals scroll internally without pushing the input bar off-screen. */
   terminalFrame: { flex: 1 },
   terminalPane: { flex: 1 },
+  zoomOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   /** Preserve last frame on disconnect: dim the last screen while keeping real terminal content. */
   frameScrim: { opacity: 0.55 },
   emptyFrame: { justifyContent: "center" },

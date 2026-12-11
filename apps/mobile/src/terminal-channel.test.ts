@@ -117,7 +117,7 @@ const control = (
 describe("openTerminalChannel", () => {
   beforeEach(() => vi.mocked(proveDevice).mockClear());
 
-  it("打开即按可见性挂载、只要当前屏幕，依次交出控制、尺寸与原始字节", async () => {
+  it("requests retained history and delivers control, size, and raw output in order", async () => {
     const tunnel = new FakeTunnel();
     tunnel.push(hello);
     const channel = await openTerminalChannel(
@@ -126,9 +126,7 @@ describe("openTerminalChannel", () => {
       true,
       new AbortController().signal,
     );
-    expect(tunnel.sent).toEqual([
-      { kind: "mount", mountId: 1, visible: true, reference, screenOnly: true },
-    ]);
+    expect(tunnel.sent).toEqual([{ kind: "mount", mountId: 1, visible: true, reference }]);
 
     const output = encodeTerminalRecord({
       kind: "output",

@@ -367,7 +367,7 @@ diff --git a/src/terminal/observer_snapshot.zig b/src/terminal/observer_snapshot
 new file mode 100644
 --- /dev/null
 +++ b/src/terminal/observer_snapshot.zig
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,337 @@
 +const std = @import("std");
 +const options = @import("terminal_options");
 +const Terminal = @import("Terminal.zig");
@@ -431,7 +431,9 @@ new file mode 100644
 +        var last: ?PageList.Pin = null;
 +        if (screen.observer_positioned) {
 +            const start = screen.observer_transcript_start.?.*;
-+            if (!start.garbage and first.before(start)) first = start;
++            // A confirmed Codex replay already established the preceding history.
++            // Live inline insertion narrows the end to exclude its positioned editor.
++            if (terminal.observer_seed != .codex and !start.garbage and first.before(start)) first = start;
 +            last = screen.observer_transcript_end.?.*;
 +            if (last.?.before(first)) return error.NoTranscript;
 +        }
@@ -620,6 +622,29 @@ new file mode 100644
 +    const rows = snapshot.get("rowsInHistory").?.array.items;
 +    try std.testing.expectEqual(@as(usize, 1), rows.len);
 +    try std.testing.expectEqualStrings("t", rows[0].object.get("cells").?.array.items[0].object.get("text").?.string);
++}
++
++test "mobile snapshot keeps retained Codex history when live inline output starts" {
++    const alloc = std.testing.allocator;
++    var terminal = try Terminal.init(alloc, .{ .cols = 20, .rows = 8 });
++    defer terminal.deinit(alloc);
++    var stream = terminal.vtStream();
++    defer stream.deinit();
++
++    stream.nextSlice("\x18\x1b[!p\x1b[H\x1b[2Jolder history\x1b]7501;state=done:app=codex\x07");
++    try expectLayout(&terminal, "flow");
++    stream.nextSlice("\x1b[?2026h\x1b[1;5r\x1b[2;1H\r\nnew output\x1b[r\x1b[6;3Heditor\x1b[?2026l");
++
++    const bytes = try capture(alloc, &terminal, 14);
++    defer alloc.free(bytes);
++    var decoded = try std.json.parseFromSlice(std.json.Value, alloc, bytes, .{});
++    defer decoded.deinit();
++    const snapshot = decoded.value.object;
++    try std.testing.expectEqualStrings("flow", snapshot.get("layout").?.string);
++    const rows = snapshot.get("rowsInHistory").?.array.items;
++    try std.testing.expectEqual(@as(usize, 3), rows.len);
++    try std.testing.expectEqualStrings("o", rows[0].object.get("cells").?.array.items[0].object.get("text").?.string);
++    try std.testing.expectEqualStrings("n", rows[2].object.get("cells").?.array.items[0].object.get("text").?.string);
 +}
 +
 +fn expectLayout(terminal: *const Terminal, expected: []const u8) !void {

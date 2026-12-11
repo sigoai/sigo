@@ -1,9 +1,18 @@
 import type { FlowGlyph, FlowRow, TerminalFlow } from "@sigo/terminal-vt/flow";
 import { decodeColor, STYLE } from "@sigo/terminal-vt/layout";
-import { useImperativeHandle, useRef, type Ref } from "react";
-import { FlatList, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
+import {
+  FlatList,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type NativeScrollEvent,
+} from "react-native";
 
 import { FONT_FAMILY } from "../../../platform/theme/fontFamily.ts";
+import { readingRow, restoreFlowAnchor, type FlowReadingPosition } from "./reading-position.ts";
 
 export interface TerminalFlowViewHandle {
   readText(): string;
@@ -15,6 +24,8 @@ interface TerminalFlowViewProps {
   cellHeight: number;
   fontPoints: number;
   visibleRows: number;
+  getReadingPosition: () => FlowReadingPosition | undefined;
+  saveReadingPosition: (position: FlowReadingPosition) => void;
   background: string;
   foreground: string;
   onReadText: (text: string) => void;
@@ -51,6 +62,8 @@ export function TerminalFlowView({
   cellHeight,
   fontPoints,
   visibleRows,
+  getReadingPosition,
+  saveReadingPosition,
   background,
   foreground,
   onReadText,
@@ -59,8 +72,51 @@ export function TerminalFlowView({
 }: TerminalFlowViewProps) {
   const bottomRow = Math.max(0, flow.rows.length - visibleRows);
   const list = useRef<FlatList<FlowRow>>(null);
+  const listHeight = useRef<number>(undefined);
   const firstVisible = useRef(bottomRow);
-  const following = useRef(true);
+  const userScrolling = useRef(false);
+
+  function restoreScroll() {
+    // Keep the last populated capture through synchronized output and temporary grid layouts.
+    if (flow.rows.length === 0) return;
+    const anchor = restoreFlowAnchor(getReadingPosition(), flow);
+    saveReadingPosition({ flow, anchor });
+    const height = listHeight.current ?? visibleRows * cellHeight;
+    const bottom = Math.max(0, flow.rows.length * cellHeight - height);
+    const target = anchor ? (readingRow(flow, anchor) + anchor.fraction) * cellHeight : bottom;
+    const offset = Math.min(bottom, target);
+    firstVisible.current = Math.floor(offset / cellHeight);
+    list.current?.scrollToOffset({ offset, animated: false });
+  }
+
+  useLayoutEffect(restoreScroll, [
+    flow,
+    cellHeight,
+    visibleRows,
+    getReadingPosition,
+    saveReadingPosition,
+  ]);
+
+  function recordUserScroll(event: NativeScrollEvent) {
+    const { contentOffset, contentSize, layoutMeasurement } = event;
+    const offset = Math.max(0, contentOffset.y);
+    const row = offset / cellHeight;
+    firstVisible.current = Math.floor(row);
+    const visible = flow.rows[firstVisible.current];
+    if (!visible) return;
+    const distance = contentSize.height - layoutMeasurement.height - offset;
+    saveReadingPosition({
+      flow,
+      anchor:
+        distance < cellHeight
+          ? undefined
+          : {
+              line: visible.line,
+              column: visible.startColumn,
+              fraction: row - firstVisible.current,
+            },
+    });
+  }
 
   function readText() {
     const firstRow = flow.rows[Math.min(firstVisible.current, flow.rows.length - 1)];
@@ -85,19 +141,31 @@ export function TerminalFlowView({
       getItemLayout={(_rows, index) => ({ index, length: cellHeight, offset: index * cellHeight })}
       initialScrollIndex={bottomRow}
       initialNumToRender={visibleRows}
+      windowSize={5}
       keyExtractor={(row) => `${row.line}:${row.startColumn}`}
+      onLayout={({ nativeEvent }) => {
+        listHeight.current = nativeEvent.layout.height;
+        if (!userScrolling.current) restoreScroll();
+      }}
       onContentSizeChange={() => {
-        if (!following.current) return;
-        firstVisible.current = bottomRow;
-        list.current?.scrollToEnd({ animated: false });
+        if (!userScrolling.current) restoreScroll();
+      }}
+      onScrollBeginDrag={() => {
+        userScrolling.current = true;
+      }}
+      onScrollEndDrag={({ nativeEvent }) => {
+        if (userScrolling.current) recordUserScroll(nativeEvent);
+        userScrolling.current = false;
+      }}
+      onMomentumScrollBegin={() => {
+        userScrolling.current = true;
+      }}
+      onMomentumScrollEnd={({ nativeEvent }) => {
+        if (userScrolling.current) recordUserScroll(nativeEvent);
+        userScrolling.current = false;
       }}
       onScroll={({ nativeEvent }) => {
-        firstVisible.current = Math.max(0, Math.floor(nativeEvent.contentOffset.y / cellHeight));
-        following.current =
-          nativeEvent.contentSize.height -
-            nativeEvent.layoutMeasurement.height -
-            nativeEvent.contentOffset.y <
-          cellHeight;
+        if (userScrolling.current) recordUserScroll(nativeEvent);
       }}
       scrollEventThrottle={16}
       renderItem={({ item }) => (
