@@ -1,3 +1,4 @@
+import { useStore } from "@sigo/state/react";
 import { QUICK_REPLY_KEYS } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
@@ -9,6 +10,7 @@ import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { syncPushPreference } from "../push-notifications.ts";
+import { terminalFontSizeStore } from "../storage/preferences-storage.ts";
 import {
   Button,
   Callout,
@@ -24,9 +26,35 @@ import { openNotificationSettings, useNotificationStatus } from "./notification-
 import { setPreference, usePreferences } from "./preferences.ts";
 import { flushPreferencePending, markPreferencePending } from "./push-preference-sync.ts";
 
-// Settings screen (IOSSettings board): four groups for Account, Computers, Notifications, and Input.
+// Settings screen follows the IOSSettings board on iOS and Android.
 // iOS uses top-right "Done" + large title; Android uses M3 top app bar with back button.
 // See design README for board deviations (LAN direct connect, key bar customization, dictation, lock-screen preview toggle, icon background).
+
+const fontSizeOptions = [10, 11, 12, 13, 14, 16, 18, 20, 24];
+
+function TerminalFontSetting() {
+  const size = useStore(terminalFontSizeStore, (value) => value);
+  const sizes = [...new Set([...fontSizeOptions, size])].sort((left, right) => left - right);
+  return (
+    <SettingsGroup
+      caption="Look"
+      footer="Pinch the terminal to change the font size on this phone."
+    >
+      <SettingsRow
+        label="Font"
+        sub="JetBrains Mono"
+        leading={<RowIcon name="reader-outline" />}
+        menu={{
+          title: "Terminal font size",
+          options: sizes.map((points) => ({ value: String(points), label: `${points} pt` })),
+          value: String(size),
+          onSelect: (value) => terminalFontSizeStore.setState(Number(value)),
+          testID: "settings-terminal-font",
+        }}
+      />
+    </SettingsGroup>
+  );
+}
 
 /** Subtitle for a computer row: when online, include the number of terminals in its Inbox. */
 function computerSub(computer: Computer, inbox: ComputerInbox | undefined, now: number) {
@@ -180,6 +208,7 @@ export function SettingsScreen({
             <SettingsRow label={computers ? "No computers yet" : "Loading computers…"} />
           )}
         </SettingsGroup>
+        <TerminalFontSetting />
         <SettingsGroup caption="Notifications">
           <SettingsRow
             label="Needs you"

@@ -89,6 +89,10 @@ export type CellColor =
   | { readonly kind: "palette"; readonly index: number }
   | { readonly kind: "rgb"; readonly rgb: number };
 
+export function encodeRgbColor(rgb: number): number {
+  return 0x0200_0000 | (rgb & 0xff_ffff);
+}
+
 export function decodeColor(word: number): CellColor {
   const tag = (word >>> 24) & 3;
   if (tag === 1) return { kind: "palette", index: word & 0xff };

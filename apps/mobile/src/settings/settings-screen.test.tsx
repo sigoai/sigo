@@ -55,6 +55,7 @@ vi.mock("../ui/index.ts", () => ({
   TopAppBar: "TopAppBar",
 }));
 
+import { terminalFontSizeStore } from "../storage/preferences-storage.ts";
 import { SettingsScreen } from "./settings-screen.tsx";
 
 function dispatchBack(): boolean {
@@ -103,4 +104,19 @@ describe("SettingsScreen hardware back", () => {
     expect(dispatchBack()).toBe(true);
     expect(parentBack).toHaveBeenCalledTimes(1);
   });
+});
+
+it("shows the saved font size in Look and saves a new size", () => {
+  terminalFontSizeStore.setState(26);
+  const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
+  act(() => renderer.render(screen(vi.fn())));
+  const row = () => renderer.container.queryAll(({ props }) => props.label === "Font")[0];
+  expect(row()?.props.menu.value).toBe("26");
+  expect(row()?.props.menu.options).toContainEqual({ label: "26 pt", value: "26" });
+
+  act(() => row()?.props.menu.onSelect("16"));
+  expect(row()?.props.menu.value).toBe("16");
+  expect(terminalFontSizeStore.getState()).toBe(16);
+  act(() => renderer.unmount());
+  terminalFontSizeStore.clear();
 });
