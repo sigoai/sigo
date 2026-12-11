@@ -6,6 +6,7 @@ import { describeHostDaemonHolder, type CoreReport } from "@sigo/environment/con
 import { startHostDaemon } from "@sigo/host-daemon/daemon";
 import { z } from "zod";
 
+import cli from "../package.json" with { type: "json" };
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 
@@ -74,6 +75,7 @@ export async function foreground(context: CliContext): Promise<void> {
     if (shutdown.signal.aborted) return;
     const result = await startHostDaemon({
       host: "cli",
+      appVersion: cli.version,
       stateDirectory,
       chatBridgeCommand: runtime.chatCommand,
       ...(runtime.openBotStore && { openBotStore: runtime.openBotStore }),

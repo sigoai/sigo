@@ -25,6 +25,7 @@ interface FakeHostDaemon {
   sessions: string[];
   /** Number of times stream request connections closed. */
   streamsClosed: number;
+  helloSessions: string[];
 }
 
 /** Single-instance lock holder reported by the fake Host daemon (CLI sigo). */
@@ -64,6 +65,17 @@ async function startFake(directory: string, port = 0): Promise<FakeHostDaemon> {
         response.writeHead(403, { "Content-Type": "application/json" });
         return response.end(JSON.stringify({ error: "local_owner_required" }));
       }
+      if (request.url === "/api/protocol/hello") {
+        fake.helloSessions.push(session);
+        request.resume();
+        response.writeHead(200, { "Content-Type": "application/json" });
+        return response.end(
+          JSON.stringify({
+            daemon: { protocolVersion: [1], appVersion: "1.0.0", features: [] },
+            result: { kind: "compatible", protocolVersion: 1, features: [] },
+          }),
+        );
+      }
       fake.sessions.push(session);
       if (request.url === "/api/companion") {
         request.resume();
@@ -81,6 +93,7 @@ async function startFake(directory: string, port = 0): Promise<FakeHostDaemon> {
     origin: "",
     sessions: [],
     streamsClosed: 0,
+    helloSessions: [],
   };
   fake.server.listen(port, "127.0.0.1");
   await once(fake.server, "listening");
@@ -125,6 +138,7 @@ test("每个会话各兑换一次本机主人 cookie，之后的请求复用它"
   const [first, second, third] = fake.sessions;
   expect(first).toBe(second);
   expect(third).not.toBe(first);
+  expect(fake.helloSessions).toEqual([first, third]);
 });
 
 test("retries a refused connection after the Host daemon restarts on a different port", async () => {

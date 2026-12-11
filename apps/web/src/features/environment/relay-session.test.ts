@@ -103,6 +103,11 @@ function fakeEnvironment(afterChallenge?: (purpose: string) => Promise<void>) {
   async function request({ path, body: text, session }: TunnelRequest) {
     await hop();
     const body: unknown = JSON.parse(text);
+    if (path === "/api/protocol/hello")
+      return reply(200, {
+        daemon: { protocolVersion: [1], appVersion: "1.0.0", features: [] },
+        result: { kind: "compatible", protocolVersion: 1, features: [] },
+      });
     if (path === "/api/challenge") {
       const { purpose } = body as { purpose: string };
       if (purpose !== "connect" && !(session && sessions.has(session)))

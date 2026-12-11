@@ -21,6 +21,7 @@ function post(message: unknown) {
 
 const started = await startHostDaemon({
   host: "desktop",
+  appVersion: process.env.SIGO_HOST_APP_VERSION ?? "0.0.0",
   stateDirectory: process.env.SIGO_STATE_DIR || join(homedir(), ".sigo"),
   // The create menu's Antigravity runs chat-bridge.js with the app's own binary acting as Node; `env` sets that on any
   // login shell. The main process passes its binary, as this utility process runs a helper.

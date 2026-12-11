@@ -4,6 +4,7 @@ import { RECORD_PORT_ACK_BYTES, type RecordPortUpstream } from "@sigo/terminals/
 import { pageOrigin } from "../account/page-location.ts";
 import type { DesktopStreamLink } from "../desktop/stream-channel-link.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
+import { localEnvironmentProtocol } from "./protocol-session.ts";
 import { relayStreamOffer } from "./relay-records.ts";
 
 // Byte transports shared by Host daemon's multiplexed stream channels (Files ADR-0038, Chat ADR-0012): loopback
@@ -136,6 +137,7 @@ export async function openLocalStreamTransport(
       return openWebSocketTransport(offer.url, route.protocol, events);
     throw new Error(`Desktop ${route.label} channel unavailable.`);
   }
+  await localEnvironmentProtocol.ready();
   const url = new URL(route.path, pageOrigin());
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return openWebSocketTransport(url.href, route.protocol, events);

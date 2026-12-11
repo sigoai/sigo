@@ -23,6 +23,11 @@
       "@sigo/source": "./src/notices.ts",
       "types": "./src/notices.ts",
       "import": "./dist/notices.js"
+    },
+    "./protocol-client": {
+      "@sigo/source": "./src/protocol-client.ts",
+      "types": "./src/protocol-client.ts",
+      "import": "./dist/protocol-client.js"
     }
   },
   "scripts": {
@@ -32,6 +37,9 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@orpc/client": "1.17.3",
+    "@orpc/contract": "1.17.3",
+    "@orpc/server": "1.17.3",
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
     "@sigo/bot-tooling": "workspace:*",
@@ -51,10 +59,12 @@
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "@sigo/web": "workspace:*",
+    "ws": "8.23.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@sigo/hc-rpc": "workspace:*",
-    "@sigo/typescript-config": "workspace:*"
+    "@sigo/typescript-config": "workspace:*",
+    "@types/ws": "8.18.1"
   }
 }

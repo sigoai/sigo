@@ -1,0 +1,118 @@
+import { chmod, lstat, mkdir, unlink } from "node:fs/promises";
+import { createServer } from "node:http";
+import { dirname } from "node:path";
+
+import { implement, ORPCError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/ws";
+import {
+  ENVIRONMENT_HELLO_MAX_BYTES,
+  ENVIRONMENT_RPC_PATH,
+  environmentRpcContract,
+  type EnvironmentHello,
+  type EnvironmentProtocol,
+  type HostDaemonHolder,
+} from "@sigo/environment/contract";
+import { WebSocketServer } from "ws";
+
+import { replyToHello } from "./protocol-http.ts";
+import { ensurePrivateSocketDirectory, environmentSocketPath } from "./protocol-socket-path.ts";
+
+interface ConnectionContext {
+  helloReceived: boolean;
+  protocol?: EnvironmentProtocol;
+}
+
+function nativeHandler(daemon: EnvironmentHello, holder: HostDaemonHolder) {
+  const rpc = implement(environmentRpcContract).$context<ConnectionContext>();
+  return new RPCHandler(
+    rpc.router({
+      hello: rpc.hello.handler(({ input, context }) => {
+        if (context.helloReceived)
+          throw new ORPCError("CONFLICT", { message: "Hello already exchanged." });
+        context.helloReceived = true;
+        const reply = replyToHello(daemon, input);
+        if (reply.result.kind === "compatible") context.protocol = reply.result;
+        return reply;
+      }),
+      status: rpc.status.handler(({ context }) => {
+        if (!context.protocol)
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Complete a compatible hello first.",
+          });
+        return holder;
+      }),
+    }),
+  );
+}
+
+function missing(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+async function preparePath(path: string) {
+  const directory = dirname(path);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  ensurePrivateSocketDirectory(directory);
+  const previous = await lstat(path).catch((error: unknown) => {
+    if (!missing(error)) throw error;
+  });
+  if (!previous) return;
+  if (!previous.isSocket() || previous.uid !== process.getuid?.())
+    throw new Error("The Computer service endpoint must be an owned socket.");
+  // The daemon holds this state directory's instance lock, so the prior endpoint is stale.
+  await unlink(path);
+}
+
+export async function startProtocolSocket(
+  stateDirectory: string,
+  daemon: EnvironmentHello,
+  holder: HostDaemonHolder,
+): Promise<() => Promise<void>> {
+  const path = environmentSocketPath(stateDirectory);
+  await preparePath(path);
+  const server = createServer((_request, response) => response.writeHead(404).end());
+  const connections = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: ENVIRONMENT_HELLO_MAX_BYTES,
+  });
+  const handler = nativeHandler(daemon, holder);
+  let ready = false;
+  server.on("upgrade", (request, socket, head) => {
+    if (!ready || request.url !== ENVIRONMENT_RPC_PATH) {
+      socket.destroy();
+      return;
+    }
+    connections.handleUpgrade(request, socket, head, (peer) => {
+      void handler
+        .upgrade(peer, { context: { helloReceived: false } })
+        .catch(() => peer.terminate());
+    });
+  });
+
+  async function stop() {
+    ready = false;
+    for (const peer of connections.clients) peer.terminate();
+    await new Promise<void>((resolve) => connections.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  }
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(path, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+    await chmod(path, 0o600);
+    ready = true;
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return stop;
+}

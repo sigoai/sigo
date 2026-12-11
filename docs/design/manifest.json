@@ -364,6 +364,50 @@
     {
       "board": "DeskShell",
       "state": {
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-page.tsx#ComputerMain"
+      },
+      "fixture": "e2e:tooling/tests/environment-protocol.spec.ts#local workbench refuses an older daemon and tells the user which side to update",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "A protocol version mismatch shows which side to update in the existing workbench alert",
+          "reason": "The connection cannot recover by retrying until the incompatible peer is updated.",
+          "ticket": "SIGO-685"
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-page.tsx#ComputerMain"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "A protocol version mismatch shows which side to update in the existing workbench alert",
+          "reason": "The connection cannot recover by retrying until the incompatible peer is updated.",
+          "ticket": "SIGO-685"
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "focus": "claude|zsh|dev",
         "claudeView": "terminal",
         "requestMode": "options|terminal",
@@ -3104,6 +3148,24 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented"
+    },
+    {
+      "board": "IOSStateOffline",
+      "state": {},
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/account/computer-screen.tsx#ComputerScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The Computer detail callout identifies the peer that needs an update on a protocol version mismatch",
+          "reason": "The Inbox offline board depicts retryable connection loss. Protocol incompatibility requires an update.",
+          "ticket": "SIGO-685"
+        }
+      ]
     },
     {
       "board": "IPadSplit",
