@@ -623,6 +623,35 @@ export function brainAdapterForCliKind(cliKind: CliSubscriptionKind): CliBrainAd
   }
 }
 
+/** Model ID a coding plan Bot model records; the coding agent runs its own default model. */
+export const CODING_PLAN_MODEL_IDS: Readonly<Record<CliSubscriptionKind, string>> = {
+  "claude-code": "claude-sonnet-4-5",
+  codex: "gpt-5-codex",
+  antigravity: "antigravity-pro",
+};
+
+/** The Bot model target that selects a coding plan. */
+export function codingPlanTarget(codingPlan: CliSubscriptionKind): ModelSlotTarget {
+  return {
+    mode: "subscription_cli",
+    provider: brainAdapterForCliKind(codingPlan),
+    modelId: CODING_PLAN_MODEL_IDS[codingPlan],
+    cliKind: codingPlan,
+  };
+}
+
+/**
+ * The coding plan a new Bot gets (ADR-0057, decision 0119): the first `Ready` one in the order
+ * Claude Code, Codex, Antigravity, or `undefined` when none is ready (the Bot has `No model`).
+ */
+export function autoPickedCodingPlan(
+  codingPlans: readonly CodingPlanReadiness[],
+): CodingPlanReadiness | undefined {
+  return CLI_SUBSCRIPTION_KINDS.map((kind) =>
+    codingPlans.find((plan) => plan.codingPlan === kind),
+  ).find((plan) => plan?.readiness.state === "ready");
+}
+
 /** Map a brain adapter identifier back to its canonical CLI subscription kind. */
 export function cliKindForBrainAdapter(adapter: CliBrainAdapterKind): CliSubscriptionKind {
   switch (adapter) {

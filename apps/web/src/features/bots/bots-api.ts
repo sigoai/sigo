@@ -1,5 +1,9 @@
 import type { BotApiTransport } from "@sigo/bots/client";
-import type { BotDecisionAnswer, CreateBotRequest } from "@sigo/bots/contract";
+import {
+  BOT_MODEL_NOT_READY_STATUS,
+  type BotDecisionAnswer,
+  type CreateBotRequest,
+} from "@sigo/bots/contract";
 import {
   botActions,
   botMutationPolicy,
@@ -13,6 +17,7 @@ import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
 import { createPersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { HTTPError } from "ky";
 import { z } from "zod";
 
 import {
@@ -55,6 +60,11 @@ export function createWebBotTransport(client: EnvironmentClient): BotApiTranspor
       });
     },
   };
+}
+
+/** Whether a send failed because Companion refused it: the Bot model is not `Ready` (ADR-0057). */
+export function isModelNotReadyRefusal(error: unknown): boolean {
+  return error instanceof HTTPError && error.response.status === BOT_MODEL_NOT_READY_STATUS;
 }
 
 const sidebarHidden = createPersistedStore({

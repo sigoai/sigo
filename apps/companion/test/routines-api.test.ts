@@ -43,11 +43,7 @@ import {
   createRoutineAwareBotResponder,
   type CompanionRoutinesTestOptions,
 } from "../src/routines-runtime.ts";
-import {
-  createFakeCodingPlan,
-  withCodingPlanForNewBots,
-  type FakeCodingPlan,
-} from "./fake-coding-plan.ts";
+import { createFakeCodingPlan, type FakeCodingPlan } from "./fake-coding-plan.ts";
 
 let root: string;
 let assets: string;
@@ -166,9 +162,7 @@ async function startTestCompanion(options?: {
       });
     },
   };
-  const transport = options?.codingPlan
-    ? withCodingPlanForNewBots(baseTransport, { origin, cookie })
-    : baseTransport;
+  const transport = baseTransport;
 
   return { companion: started.companion, stateDirectory, transport };
 }

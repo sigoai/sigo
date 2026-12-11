@@ -40,7 +40,7 @@ const credentialRowSchema = z.object({
 const botModelRowSchema = z.object({
   bot_id: z.string(),
   brain_json: z.string(),
-  routine_cheap_json: z.string(),
+  routine_cheap_json: z.string().nullable(),
   updated_at: z.number().int(),
 });
 
@@ -99,7 +99,8 @@ export interface UpsertCredentialStoreInput {
 export interface UpsertBotModelStoreInput {
   readonly botId: string;
   readonly brain: ModelSlotTarget;
-  readonly routineCheap: ModelSlotTarget;
+  /** The Routine model the owner set on its own; omitted, Routines follow the Bot model. */
+  readonly routineCheap?: ModelSlotTarget | undefined;
   readonly now: number;
 }
 
@@ -139,7 +140,10 @@ export interface ModelAccessStore {
   deleteCredential(id: string, executor?: SqliteExecutor): boolean;
   readDecryptedSecret(id: string, executor?: SqliteExecutor): string | undefined;
 
+  /** The Bot model, with `routineCheap` resolved to the Bot model when no Routine model was set. */
   getBotModel(botId: string, executor?: SqliteExecutor): ModelSlotConfig | undefined;
+  /** The Routine model the owner set on its own, or `undefined` while Routines follow the Bot model. */
+  getRoutineModelOverride(botId: string, executor?: SqliteExecutor): ModelSlotTarget | undefined;
   listBotModels(executor?: SqliteExecutor): ModelSlotConfig[];
   upsertBotModel(input: UpsertBotModelStoreInput, executor?: SqliteExecutor): ModelSlotConfig;
   deleteBotModel(botId: string, executor?: SqliteExecutor): boolean;
@@ -187,12 +191,19 @@ function mapCredentialRow(row: unknown): ModelCredentialSummary {
 
 function mapBotModelRow(row: unknown): ModelSlotConfig {
   const parsed = botModelRowSchema.parse(row);
+  const brain = modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json));
   return {
     botId: parsed.bot_id,
-    brain: modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json)),
-    routineCheap: modelSlotTargetSchema.parse(JSON.parse(parsed.routine_cheap_json)),
+    brain,
+    routineCheap: routineOverrideOf(parsed) ?? brain,
     updatedAt: parsed.updated_at,
   };
+}
+
+function routineOverrideOf(row: z.infer<typeof botModelRowSchema>): ModelSlotTarget | undefined {
+  return row.routine_cheap_json === null
+    ? undefined
+    : modelSlotTargetSchema.parse(JSON.parse(row.routine_cheap_json));
 }
 
 function countQueuedForSubscription(subscriptionKey: string, exec: SqliteExecutor): number {
@@ -356,6 +367,11 @@ export function createModelAccessStore(
       return row ? mapBotModelRow(row) : undefined;
     },
 
+    getRoutineModelOverride(botId, executor) {
+      const row = execOf(executor).get("SELECT * FROM model_bot_models WHERE bot_id = ?", botId);
+      return row ? routineOverrideOf(botModelRowSchema.parse(row)) : undefined;
+    },
+
     listBotModels(executor) {
       return execOf(executor)
         .all("SELECT * FROM model_bot_models ORDER BY bot_id ASC")
@@ -373,7 +389,7 @@ export function createModelAccessStore(
            updated_at = excluded.updated_at`,
         input.botId,
         JSON.stringify(input.brain),
-        JSON.stringify(input.routineCheap),
+        input.routineCheap === undefined ? null : JSON.stringify(input.routineCheap),
         input.now,
       );
       const row = exec.get("SELECT * FROM model_bot_models WHERE bot_id = ?", input.botId);

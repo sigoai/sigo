@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { MODEL_ACCESS_NAMESPACE, MODEL_ACCESS_TABLE_PREFIX } from "../contract.ts";
+import {
+  MODEL_ACCESS_NAMESPACE,
+  MODEL_ACCESS_TABLE_PREFIX,
+  codingPlanTarget,
+} from "../contract.ts";
 import { BOTS_TABLE_STUB } from "./bots-table-stub.test-support.ts";
 import { loadOrCreateMasterKey, openEnvelope, sealEnvelope } from "./envelope-crypto.ts";
 import { MODEL_ACCESS_MIGRATIONS } from "./migrations.ts";
@@ -261,6 +265,38 @@ describe("model-access migrations, envelope encryption, and store", () => {
         ["bot_b", "claude-code"],
       ]);
       expect(store.getBotModel("environment")).toBeUndefined();
+    } finally {
+      sqlite.close();
+    }
+  });
+  it("lets Routines follow the Bot model: a stored copy of the Bot model becomes a follower, a Routine model set on its own stays", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-model-store-"));
+    dirs.push(dir);
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
+    try {
+      const beforeFollowing = {
+        ...MODEL_ACCESS_MIGRATIONS,
+        migrations: MODEL_ACCESS_MIGRATIONS.migrations.filter((m) => m.version <= 3),
+      };
+      runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, beforeFollowing]);
+      const codex = JSON.stringify(codingPlanTarget("codex"));
+      const claude = JSON.stringify(codingPlanTarget("claude-code"));
+      sqlite.run(
+        `INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
+         VALUES ('bot_copy', ?, ?, 10), ('bot_own', ?, ?, 20)`,
+        codex,
+        codex,
+        claude,
+        codex,
+      );
+
+      runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
+
+      const store = createModelAccessStore(sqlite, "env-local-1", loadOrCreateMasterKey(dir));
+      expect(store.getRoutineModelOverride("bot_copy")).toBeUndefined();
+      expect(store.getRoutineModelOverride("bot_own")?.cliKind).toBe("codex");
+      store.upsertBotModel({ botId: "bot_copy", brain: codingPlanTarget("claude-code"), now: 30 });
+      expect(store.getBotModel("bot_copy")?.routineCheap.cliKind).toBe("claude-code");
     } finally {
       sqlite.close();
     }

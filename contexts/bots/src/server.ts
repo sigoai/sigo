@@ -4,6 +4,7 @@ export {
   type SpawnBotRunResult,
 } from "./application/bot-run-port.ts";
 export {
+  BotModelNotReadyError,
   BotServiceError,
   createBotService,
   createDefaultBotResponder,

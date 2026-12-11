@@ -73,7 +73,7 @@ import {
   type BotRunRow,
   type BotTaskStore,
 } from "../infrastructure/bot-task-store.ts";
-import { BotServiceError, type BotServiceErrorCode } from "./bot-error.ts";
+import { BotModelNotReadyError, BotServiceError, type BotServiceErrorCode } from "./bot-error.ts";
 import type { BotRunPort } from "./bot-run-port.ts";
 import {
   createBotTaskOrchestrator,
@@ -92,7 +92,7 @@ import {
   type BotTurnSettledRecord,
 } from "./bot-turn-failure.ts";
 
-export { BotServiceError, type BotServiceErrorCode };
+export { BotModelNotReadyError, BotServiceError, type BotServiceErrorCode };
 
 const CLOSE_SETTLEMENT_GRACE_MS = 1_000;
 export type { BotTurnFailureDescription, BotTurnFailureInput, BotTurnSettledRecord };
@@ -166,6 +166,17 @@ export interface BotServiceOptions {
   readonly onTurnSettled?: (record: BotTurnSettledRecord) => void;
   /** Model readiness of a Bot, computed by Companion from Model access (ADR-0057). */
   readonly modelReadiness?: (botId: string) => BotModelReadiness;
+  /**
+   * Run host runtime discovery again before a send is refused for a Bot model that is not
+   * `Ready`, so an agent installed or signed in outside Sigo is noticed by that send (ADR-0057).
+   */
+  readonly refreshModelReadiness?: () => Promise<void>;
+  /**
+   * Transitional: let sends through for a Bot with `No model`, which the scripted responder still
+   * answers in the production assembly (removed by SIGO-640, which refuses them like any other
+   * readiness that is not `Ready`).
+   */
+  readonly sendWithoutModel?: boolean;
   readonly now?: () => number;
 }
 
@@ -771,6 +782,24 @@ export function createBotService(options: BotServiceOptions): BotService {
 
   const publishedReadiness = new Map<string, string>();
 
+  /**
+   * Refuse a send while the Bot model is not `Ready` (ADR-0057), before any turn or conversation
+   * item exists. Discovery runs once more first; the refusal re-streams the readiness so a client
+   * that still showed `Ready` shows the fix card.
+   */
+  async function requireReadyModel(bot: BotSummary): Promise<void> {
+    const readinessOf = options.modelReadiness;
+    const canSend = (state: BotModelReadiness["state"]) =>
+      state === "ready" || (state === "no_model" && options.sendWithoutModel === true);
+    if (!readinessOf || canSend(readinessOf(bot.id).state)) return;
+    await options.refreshModelReadiness?.().catch(() => undefined);
+    const readiness = readinessOf(bot.id);
+    if (canSend(readiness.state)) return;
+    publishedReadiness.delete(bot.id);
+    publishModelReadiness([bot.id]);
+    throw new BotModelNotReadyError(bot.name, readiness);
+  }
+
   function publishModelReadiness(botIds?: readonly string[]): void {
     const readinessOf = options.modelReadiness;
     if (!readinessOf) return;
@@ -882,6 +911,9 @@ export function createBotService(options: BotServiceOptions): BotService {
       bot,
       items,
       documents: buildDocuments(bot),
+      ...(options.modelReadiness !== undefined && {
+        modelReadiness: options.modelReadiness(botId),
+      }),
     };
   }
 
@@ -1070,7 +1102,8 @@ export function createBotService(options: BotServiceOptions): BotService {
   /**
    * Hand one user turn to the brain engine. Whatever happens after the turn row exists, the turn
    * ends: an engine call that throws (for example a typed `ModelAccessError`) settles it `failed`
-   * with an `Error` card before the error propagates to the caller.
+   * with an `Error` card, which is how the owner learns about it. Sends whose Bot model is not
+   * `Ready` never get here (`requireReadyModel`).
    */
   async function submitUserTurn(input: {
     readonly bot: BotSummary;
@@ -1131,7 +1164,6 @@ export function createBotService(options: BotServiceOptions): BotService {
         },
         retryItem: input.retryItem,
       });
-      throw error;
     }
   }
 
@@ -1174,8 +1206,6 @@ export function createBotService(options: BotServiceOptions): BotService {
       taintSource: processed?.taintSource,
       steerSummary: item.text,
       retryItem: item,
-    }).catch(() => {
-      // The failed retry already ended with its own Error card.
     });
   }
 
@@ -1206,6 +1236,8 @@ export function createBotService(options: BotServiceOptions): BotService {
         };
       }
     }
+
+    await requireReadyModel(bot);
 
     const timestamp = clock();
     const runningTracker = activeTurns.get(input.botId);

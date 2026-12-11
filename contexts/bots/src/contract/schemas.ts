@@ -508,13 +508,12 @@ export interface CreateBotResponse {
   readonly bot: BotSummary;
   readonly items: readonly BotConversationItem[];
   readonly documents: readonly BotDocument[];
+  /**
+   * Model readiness right after create, once Companion picked the first `Ready` coding plan (or
+   * none). Absent only when the Bot runtime has no Model readiness source.
+   */
+  readonly modelReadiness?: BotModelReadiness | undefined;
 }
-
-export const createBotResponseSchema: z.ZodType<CreateBotResponse> = z.object({
-  bot: botSummarySchema,
-  items: z.array(botConversationItemSchema),
-  documents: z.array(botDocumentSchema),
-});
 
 export interface ListBotsResponse {
   readonly environmentId: string;
@@ -602,6 +601,32 @@ export const botModelReadinessSchema: z.ZodType<BotModelReadiness> = z.object({
     ])
     .nullable(),
   checkedAt: z.number().int().nullable(),
+});
+
+export const createBotResponseSchema: z.ZodType<CreateBotResponse> = z.object({
+  bot: botSummarySchema,
+  items: z.array(botConversationItemSchema),
+  documents: z.array(botDocumentSchema),
+  modelReadiness: botModelReadinessSchema.optional(),
+});
+
+/** HTTP status of a send refused because the Bot model is not `Ready` (ADR-0057). */
+export const BOT_MODEL_NOT_READY_STATUS = 412;
+
+/**
+ * Body of a send refused because the Bot model is not `Ready`: no turn ran and nothing was added
+ * to the conversation; clients show the fix card for `modelReadiness` (decision 0119).
+ */
+export interface BotModelNotReadyResponse {
+  readonly error: "model_not_ready";
+  readonly message: string;
+  readonly modelReadiness: BotModelReadiness;
+}
+
+export const botModelNotReadyResponseSchema: z.ZodType<BotModelNotReadyResponse> = z.object({
+  error: z.literal("model_not_ready"),
+  message: z.string(),
+  modelReadiness: botModelReadinessSchema,
 });
 
 export interface GetBotResponse {

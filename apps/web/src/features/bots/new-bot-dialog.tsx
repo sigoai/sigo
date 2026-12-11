@@ -8,8 +8,13 @@ import {
   type BotRuntimeTarget,
 } from "@sigo/bots/contract";
 import { resolveNewBotRuntimeChoice } from "@sigo/cloud-environments/headless";
-import type { CodingCliChoice } from "@sigo/model-access/contract";
-import { buildDetectedAgentOptions, defaultAgentOptionId } from "@sigo/model-access/headless";
+import {
+  autoPickedCodingPlan,
+  codingPlanTarget,
+  type CliSubscriptionKind,
+  type CodingCliChoice,
+} from "@sigo/model-access/contract";
+import { defaultAgentOptionId } from "@sigo/model-access/headless";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Cloud, Download, Laptop, Lock, RotateCw, X } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
@@ -30,7 +35,8 @@ import { settingsLink } from "../settings/settings-links.ts";
 import { isApple } from "../workbench/shortcuts.ts";
 import { botLink } from "./bot-links.ts";
 import { useCreateBotMutation } from "./bots-api.ts";
-import { useModelAccessOverview } from "./model-access-api.ts";
+import { useModelAccessMutations, useModelAccessOverview } from "./model-access-api.ts";
+import { NewBotModelRow } from "./new-bot-model-row.tsx";
 
 function toBotAgentDriver(choice: CodingCliChoice): BotAgentDriver {
   if (choice === "codex") return "codex";
@@ -76,17 +82,18 @@ export function NewBotDialog({
   const [responsibility, setResponsibility] = useState(initialPreset.defaultResponsibility);
   const [avatar, setAvatar] = useState<BotAvatar>(initialPreset.defaultAvatar);
   const [runtime, setRuntime] = useState<BotRuntimeTarget>(runtimeChoice.defaultRuntime);
-  const [selectedAgentChoice, setSelectedAgentChoice] = useState<CodingCliChoice | null>(null);
-  const [agentExpanded, setAgentExpanded] = useState(false);
+  const [chosenPlan, setChosenPlan] = useState<CliSubscriptionKind | null>(null);
   const [imports, setImports] = useState<ImportedFiles>({});
   const [wasOpen, setWasOpen] = useState(open);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const modelOverview = useModelAccessOverview(environmentId, undefined, open);
   const detectedClis = modelOverview.data?.detectedClis ?? [];
-  const agentOptions = buildDetectedAgentOptions(detectedClis);
-  const recommendedChoice = defaultAgentOptionId(detectedClis);
-  const activeAgentChoice = selectedAgentChoice ?? recommendedChoice;
+  const activeAgentChoice = defaultAgentOptionId(detectedClis);
+  const codingPlans = modelOverview.data?.codingPlans ?? [];
+  // Companion gives a new Bot the first Ready coding plan on its computer (ADR-0057).
+  const autoPicked = autoPickedCodingPlan(codingPlans);
+  const modelAccess = useModelAccessMutations(environmentId);
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -97,8 +104,7 @@ export function NewBotDialog({
       setResponsibility(def.defaultResponsibility);
       setAvatar(def.defaultAvatar);
       setRuntime(runtimeChoice.defaultRuntime);
-      setSelectedAgentChoice(null);
-      setAgentExpanded(false);
+      setChosenPlan(null);
       setImports({});
     }
   }
@@ -181,6 +187,12 @@ export function NewBotDialog({
       },
       {
         onSuccess(created) {
+          if (runtime === "local" && chosenPlan !== null && chosenPlan !== autoPicked?.codingPlan) {
+            modelAccess.updateSlots.mutate(
+              { botId: created.bot.id, brain: codingPlanTarget(chosenPlan) },
+              { onError: () => toast.error("Could not change the Bot model.") },
+            );
+          }
           onOpenChange(false);
           onCreated?.();
           void navigate(botLink(created.bot.environmentId, created.bot.id));
@@ -203,8 +215,6 @@ export function NewBotDialog({
     }
   }
 
-  const selectedAgent =
-    agentOptions.find((option) => option.id === activeAgentChoice) ?? agentOptions[0]!;
   const importedNames = [
     imports.soul ? "SOUL.md" : undefined,
     imports.memory ? "MEMORY.md" : undefined,
@@ -388,58 +398,16 @@ export function NewBotDialog({
             )}
           </div>
 
-          {/* Agent row (collapsed by default, auto-detected from host environment, Change expands) */}
-          <div
-            data-slot="bot-agent-selector"
-            data-agent-id={selectedAgent.id}
-            data-agent-detected={selectedAgent.detected ? "true" : "false"}
-            className="flex flex-col gap-2 rounded-card bg-fill-regular px-3.5 py-2"
-          >
-            <div className="flex min-h-6 items-center gap-2">
-              <span className="text-label text-fg-muted">Agent</span>
-              <span className="min-w-0 flex-1 truncate text-body font-medium text-fg">
-                {selectedAgent.label}{" "}
-                <span className="text-label font-normal text-fg-subtle">{selectedAgent.note}</span>
-              </span>
-              <button
-                type="button"
-                aria-expanded={agentExpanded}
-                onClick={() => setAgentExpanded((expanded) => !expanded)}
-                className="h-7 flex-none cursor-pointer rounded-capsule border-0 bg-surface-popover px-3 text-label font-medium text-accent shadow-rest transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
-              >
-                {agentExpanded ? "Done" : "Change"}
-              </button>
-            </div>
-            {agentExpanded && (
-              <div
-                role="radiogroup"
-                aria-label="Coding agent"
-                className="flex flex-wrap gap-1.5 pt-1"
-              >
-                {agentOptions.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={option.id === activeAgentChoice}
-                    data-slot="bot-agent-option"
-                    data-agent-id={option.id}
-                    data-detected={option.detected ? "true" : "false"}
-                    onClick={() => setSelectedAgentChoice(option.id)}
-                    className={cn(
-                      "h-7 cursor-pointer rounded-capsule border-0 px-3 text-label transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-                      option.id === activeAgentChoice
-                        ? "bg-accent-dim font-semibold text-fg-on-accent-dim"
-                        : "bg-surface-popover font-medium text-fg-muted hover:text-fg",
-                    )}
-                  >
-                    {option.label}
-                    {option.detected ? " · detected" : ""}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {runtime === "local" && (
+            <NewBotModelRow
+              environmentId={environmentId}
+              codingPlans={codingPlans}
+              autoPicked={autoPicked}
+              chosen={chosenPlan}
+              computerLabel={computerName}
+              onChoose={setChosenPlan}
+            />
+          )}
 
           {/* Imported file indicators */}
           {importedNames.length > 0 && (

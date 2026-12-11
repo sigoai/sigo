@@ -11,6 +11,7 @@ import {
   sendBotMessage,
   type BotApiTransport,
 } from "@sigo/bots/client";
+import { createDefaultBotResponder } from "@sigo/bots/server";
 import { buildOAuthCallbackRedirect } from "@sigo/cloud-environments/contract";
 import {
   approveMcpDrift,
@@ -29,12 +30,9 @@ import {
 } from "@sigo/connectors/client";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
+import { createConnectorAwareBotResponder } from "../src/connectors-api.ts";
 import { startCompanion, type Companion } from "../src/daemon.ts";
-import {
-  createFakeCodingPlan,
-  withCodingPlanForNewBots,
-  type FakeCodingPlan,
-} from "./fake-coding-plan.ts";
+import { createFakeCodingPlan, type FakeCodingPlan } from "./fake-coding-plan.ts";
 
 let root: string;
 let assets: string;
@@ -150,9 +148,7 @@ async function startTestCompanion(options?: {
       });
     },
   };
-  const transport = options?.codingPlan
-    ? withCodingPlanForNewBots(baseTransport, { origin, cookie })
-    : baseTransport;
+  const transport = baseTransport;
 
   return { companion: started.companion, stateDirectory, origin, cookie, transport };
 }
@@ -259,6 +255,9 @@ describe("Companion Connectors API integration (GitHub, Linear, Sentry, Slack, M
 
     const env = await startTestCompanion({
       serviceOrigin: new URL(relayStub.url),
+      codingPlan: createFakeCodingPlan({
+        defaultResponder: createConnectorAwareBotResponder(createDefaultBotResponder()),
+      }),
     });
 
     // 1. Create two Bots: Bot A (`issue-to-pr` gets onboarding Connect services SettingsCard), Bot B (`blank`).

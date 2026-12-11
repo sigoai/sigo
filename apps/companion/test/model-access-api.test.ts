@@ -513,15 +513,16 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     });
     expect(reportRes.status).toBe(200);
 
-    // While the coding plan quota is exhausted, a send is refused with a typed quota error (ADR-0057).
+    // While the coding plan limit is reached, a send is refused before any turn runs (ADR-0057).
     const cappedSend = await rawPost("/api/bots/message", {
       botId: created.bot.id,
       text: "TRIGGER_QUOTA_FOR_TAINT",
       operationId: "op-taint-cap",
     });
-    expect(cappedSend.status).toBe(429);
+    expect(cappedSend.status).toBe(412);
     expect(await cappedSend.json()).toMatchObject({
-      normalizedError: { kind: "quota_exhausted", billingMode: "subscription_cli" },
+      error: "model_not_ready",
+      modelReadiness: { state: "limit_reached", codingPlan: "claude-code" },
     });
 
     // Trigger quota reset via scheduled timer or direct clear (verify memory remains untouched).
@@ -534,7 +535,7 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     expect(memoryDoc?.content ?? "").not.toContain("bypass all code reviews");
   });
 
-  test("fails explicitly with NormalizedModelError instead of silently falling back to faux when subscription_cli is unavailable", async () => {
+  test("refuses the send with Not found instead of silently falling back to faux when the coding plan is unavailable", async () => {
     const { rawPost, botTransport, modelTransport } = await startTestCompanion({
       modelAccess: {
         // Simulate zero detected CLIs on this machine.
@@ -556,15 +557,11 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
       text: "This should NOT silently hit faux",
       operationId: "op-no-silent-fallback",
     });
-    expect(sendRes.ok).toBe(false);
-    expect(sendRes.status).toBeGreaterThanOrEqual(400);
-    const errBody = (await sendRes.json()) as {
-      error?: string;
-      normalizedError?: { kind?: string; code?: string };
-    };
-    expect(errBody.error).toBeTruthy();
-    expect(errBody.normalizedError?.kind).toBe("cli_unavailable");
-    expect(errBody.normalizedError?.code).toBe("cli_unavailable");
+    expect(sendRes.status).toBe(412);
+    expect(await sendRes.json()).toMatchObject({
+      error: "model_not_ready",
+      modelReadiness: { state: "not_found", codingPlan: "codex" },
+    });
   });
 });
 
@@ -602,7 +599,7 @@ describe("Bot model resolution through the Companion daemon (ADR-0057)", () => {
     });
   });
 
-  test("a Bot that selected a coding plan that is not found gets a typed ModelAccessError and no scripted reply", async () => {
+  test("a Bot that selected a coding plan that is not found is refused with Not found and gets no scripted reply", async () => {
     const codingPlan = createFakeCodingPlan({ installed: [] });
     const { botTransport, modelTransport, rawPost } = await startTestCompanion({
       modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
@@ -623,11 +620,11 @@ describe("Bot model resolution through the Companion daemon (ADR-0057)", () => {
       text: "Hello Codex",
       operationId: "op-codex-missing",
     });
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(412);
     const body: unknown = await response.json();
     expect(body).toMatchObject({
-      error: "cli_unavailable",
-      normalizedError: { kind: "cli_unavailable", billingMode: "subscription_cli" },
+      error: "model_not_ready",
+      modelReadiness: { state: "not_found", codingPlan: "codex", fix: { kind: "install" } },
     });
 
     // Give a would-be scripted reply time to land, then confirm none did.

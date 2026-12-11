@@ -749,7 +749,11 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     ],
     runPort: botRunSupervisor,
     getPromptSections: (bot) => skillsBridge.getPromptSections(bot),
-    onBotCreated: (bot) => skillsBridge.onBotCreated(bot),
+    onBotCreated: (bot) => {
+      // A new Bot starts on the first Ready coding plan, or with No model (ADR-0057).
+      modelAccess.pickModelForNewBot(bot.id);
+      return skillsBridge.onBotCreated(bot);
+    },
     onBotDeleted: async (botId) => {
       skillsBridge.onBotDeleted(botId);
       modelAccess.deleteBotModel(botId);
@@ -769,6 +773,11 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     },
     onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
     modelReadiness: (botId) => modelAccess.botModelReadiness(botId),
+    refreshModelReadiness: async () => {
+      await modelAccess.refreshHostRuntimes();
+    },
+    // Transitional: the scripted responder still answers Bots with No model (removed by SIGO-640).
+    sendWithoutModel: true,
   });
   botsRef = bots;
   const botSnapshots = createBotSnapshotPublisher({

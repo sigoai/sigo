@@ -1,0 +1,171 @@
+import type { BotModelReadiness } from "@sigo/bots/contract";
+import { byokProviderIdSchema } from "@sigo/model-access/contract";
+import {
+  readinessFixCopy,
+  readinessLabel,
+  readinessTone,
+  type ReadinessFixAction,
+  type ReadinessFixCopy,
+  type ReadinessTone,
+} from "@sigo/model-access/headless";
+import { Copy, Sparkle } from "lucide-react";
+
+import { Button, toast } from "../../ui/index.ts";
+import { cn } from "../../ui/lib/utils.ts";
+import { PROVIDER_LABELS } from "./bot-credential-form.tsx";
+import { useModelAccessOverview } from "./model-access-api.ts";
+
+const DOT_TONES: Readonly<Record<ReadinessTone, string>> = {
+  done: "bg-status-done",
+  attention: "bg-status-attention",
+  absent: "border border-fg-subtle",
+  danger: "bg-danger",
+};
+
+/**
+ * Model readiness after the Bot's name in the header (decision 0119): quiet while `Ready`, one
+ * dot and the readiness name otherwise.
+ */
+export function BotReadinessStatus({ readiness }: { readonly readiness: BotModelReadiness }) {
+  if (readiness.state === "ready") return null;
+  return (
+    <span
+      role="status"
+      data-slot="bot-header-readiness"
+      data-state={readiness.state}
+      className="inline-flex items-center gap-1.25 text-label font-medium text-fg-muted"
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "box-border size-1.75 flex-none rounded-capsule",
+          DOT_TONES[readinessTone(readiness.state)],
+        )}
+      />
+      {readinessLabel(readiness)}
+    </span>
+  );
+}
+
+/**
+ * Fix card in the composer position while the Bot model is not `Ready` (DeskBotChat
+ * `model=noModel / notFound / signIn / limitReached / keyRejected`, decision 0119).
+ */
+export function BotModelFixCard({
+  copy,
+  onAction,
+  onCopyCommand,
+}: {
+  readonly copy: ReadinessFixCopy;
+  readonly onAction: (action: ReadinessFixAction) => void;
+  readonly onCopyCommand: (command: string) => void;
+}) {
+  return (
+    <section
+      role="status"
+      aria-label={copy.title}
+      data-slot="bot-model-fix-card"
+      className="flex flex-col gap-3 rounded-card bg-surface-popover px-4.5 py-4 shadow-rest ring-1 ring-line-hair"
+    >
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="grid size-8 flex-none place-items-center rounded-capsule bg-fill-regular text-fg-muted"
+        >
+          <Sparkle className="size-4" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-body font-semibold text-fg">{copy.title}</span>
+          <span className="text-label text-fg-muted">{copy.body}</span>
+        </span>
+      </div>
+      {copy.command !== undefined && (
+        <div className="ml-11 flex h-8 items-center gap-2 rounded-inner bg-surface-terminal pr-1 pl-3 font-mono text-caption text-fg-terminal">
+          <span className="min-w-0 flex-1 truncate">{copy.command}</span>
+          <button
+            type="button"
+            aria-label="Copy command"
+            onClick={() => {
+              if (copy.command !== undefined) onCopyCommand(copy.command);
+            }}
+            className="grid size-6.5 cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-terminal outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+          >
+            <Copy aria-hidden="true" className="size-3.25" />
+          </button>
+        </div>
+      )}
+      <div className="flex items-center justify-end gap-2">
+        {copy.note !== undefined && (
+          <span className="flex-1 pl-11 text-caption text-fg-subtle">{copy.note}</span>
+        )}
+        {copy.actions.map((action) => (
+          <Button
+            key={action.label}
+            type="button"
+            size="small"
+            variant={action.primary ? "accent" : "secondary"}
+            data-slot={`bot-model-fix-${action.kind}`}
+            onClick={() => onAction(action)}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function copyCommand(command: string, message: string): void {
+  void navigator.clipboard?.writeText(command).catch(() => undefined);
+  toast(message);
+}
+
+/**
+ * The Bot's fix card, with its actions wired: `Choose another model`, `Open model settings`, and
+ * `Replace key` open Bot settings; `Install guide` opens the vendor page.
+ */
+export function BotModelFix({
+  environmentId,
+  botId,
+  botName,
+  runtime,
+  readiness,
+  onOpenModelSettings,
+}: {
+  readonly environmentId: string;
+  readonly botId: string;
+  readonly botName: string;
+  readonly runtime: "local" | "cloud";
+  readonly readiness: BotModelReadiness;
+  readonly onOpenModelSettings: () => void;
+}) {
+  const keyRejected = readiness.state === "credential_rejected";
+  const overview = useModelAccessOverview(environmentId, botId, keyRejected);
+  const credential = overview.data?.credentials.find(
+    (candidate) => candidate.id === readiness.credentialId,
+  );
+  const provider = byokProviderIdSchema.safeParse(credential?.provider);
+  const copy = readinessFixCopy(readiness, {
+    botName,
+    computerName: runtime === "cloud" ? "the cloud computer" : "this computer",
+    providerName: provider.success ? PROVIDER_LABELS[provider.data] : undefined,
+  });
+  if (!copy) return null;
+  const fix = readiness.fix;
+  return (
+    <BotModelFixCard
+      copy={copy}
+      onCopyCommand={(command) => copyCommand(command, "Copied the install command.")}
+      onAction={(action) => {
+        if (action.kind === "install_guide" && fix?.kind === "install") {
+          window.open(fix.guideUrl, "_blank", "noopener,noreferrer");
+        } else if (action.kind === "sign_in" && fix?.kind === "sign_in") {
+          // Transitional until in-app sign-in opens a terminal running this command (removed by SIGO-639).
+          copyCommand(fix.command, `Run ${fix.command} in a terminal to sign in.`);
+        } else {
+          onOpenModelSettings();
+        }
+      }}
+    />
+  );
+}

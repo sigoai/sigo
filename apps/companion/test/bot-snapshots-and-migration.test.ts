@@ -22,6 +22,7 @@ import {
   botReadArchivePagePlaintextSchema,
   botReadSnapshotPlaintextSchema,
 } from "@sigo/bots/contract";
+import { createDefaultBotResponder } from "@sigo/bots/server";
 import {
   botArchivePageAad,
   botMigrationSnapshotAad,
@@ -39,6 +40,7 @@ import { listSkills, saveSkill, type SkillApiTransport } from "@sigo/skills/clie
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion } from "../src/daemon.ts";
+import { createFakeCodingPlan } from "./fake-coding-plan.ts";
 
 let root: string;
 let assets: string;
@@ -76,12 +78,15 @@ async function startCompanionWithOwner(options: {
   readonly archivePageSize?: number;
 }) {
   const stateDirectory = join(root, `state-${options.name}`);
+  const codingPlan = createFakeCodingPlan({ defaultResponder: createDefaultBotResponder() });
   const started = await startCompanion({
     host: "cli",
     stateDirectory,
     coreSockets: [join(root, "missing-core.sock")],
     port: 0,
     webAssets: assets,
+    // Bots answer through a scripted coding plan, never an agent found on the test machine.
+    modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
     ...(options.serviceOrigin && { serviceOrigin: options.serviceOrigin }),
     ...(options.hotWindowSize !== undefined && {
       snapshots: {

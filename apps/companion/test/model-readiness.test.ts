@@ -117,7 +117,9 @@ async function newBot(bots: BotApiTransport, name = "Iris") {
 
 describe("Model readiness in the Bot view and stream (ADR-0057)", () => {
   test("a Bot without a model is No model and points at model settings", async () => {
-    const { bots } = await startTestCompanion({ loginShell: fakeLoginShell({ codex: {} }) });
+    const { bots } = await startTestCompanion({
+      loginShell: fakeLoginShell({ codex: { status: "sign_in_required" } }),
+    });
     const bot = await newBot(bots);
 
     expect((await getBot(bots, bot.id)).modelReadiness).toMatchObject({

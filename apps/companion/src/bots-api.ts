@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import {
   BOT_API_PATHS,
+  BOT_MODEL_NOT_READY_STATUS,
   answerDecisionCardRequestSchema,
   botStreamRequestSchema,
   correctDelegatedAnswerRequestSchema,
@@ -18,9 +19,10 @@ import {
   updateBotPolicyRequestSchema,
   updateBotRequestSchema,
   updateBotTaskRequestSchema,
+  type BotModelNotReadyResponse,
   type BotStreamEvent,
 } from "@sigo/bots/contract";
-import { BotServiceError, type BotService } from "@sigo/bots/server";
+import { BotModelNotReadyError, BotServiceError, type BotService } from "@sigo/bots/server";
 import { ModelAccessError } from "@sigo/model-access/server";
 
 import type { ApiOptions, ApiRoute } from "./api-context.ts";
@@ -44,6 +46,13 @@ function encodeEvent(event: BotStreamEvent): Uint8Array {
 }
 
 function handleBotError(response: ServerResponse, error: unknown): void {
+  if (error instanceof BotModelNotReadyError) {
+    return send(response, BOT_MODEL_NOT_READY_STATUS, {
+      error: "model_not_ready",
+      message: error.message,
+      modelReadiness: error.modelReadiness,
+    } satisfies BotModelNotReadyResponse);
+  }
   if (error instanceof BotServiceError) {
     if (error.code === "bot_not_found" || error.code === "task_not_found") {
       return reject(response, 404, error.code);

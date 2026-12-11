@@ -40,4 +40,16 @@ describe("MessageComposer", () => {
     expect(screen.getByLabelText("Message")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   });
+
+  test("sendDisabled keeps the draft editable but neither Send nor Enter sends it", () => {
+    const onSend = vi.fn();
+    render(<MessageComposer label="Message" onSend={onSend} sendDisabled />);
+    const input = screen.getByLabelText("Message");
+    expect(input).toBeEnabled();
+    fireEvent.change(input, { target: { value: "Keep this draft" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(input).toHaveValue("Keep this draft");
+  });
 });

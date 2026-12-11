@@ -29,11 +29,7 @@ import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion } from "../src/daemon.ts";
-import {
-  createFakeCodingPlan,
-  withCodingPlanForNewBots,
-  type FakeCodingPlan,
-} from "./fake-coding-plan.ts";
+import { createFakeCodingPlan, type FakeCodingPlan } from "./fake-coding-plan.ts";
 
 const hc = process.env.SIGO_TEST_HC;
 let root: string;
@@ -138,9 +134,7 @@ async function startTestCompanion(options?: {
       });
     },
   };
-  const botTransport = options?.codingPlan
-    ? withCodingPlanForNewBots(baseBotTransport, { origin, cookie })
-    : baseBotTransport;
+  const botTransport = baseBotTransport;
 
   const skillTransport: SkillApiTransport = { postJson };
   return { companion: started.companion, stateDirectory, botTransport, skillTransport };

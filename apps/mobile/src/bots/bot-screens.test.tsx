@@ -75,6 +75,7 @@ vi.mock("@expo/dom-webview", async () => {
     DomWebView: (props: Record<string, unknown>) => createElement("DomWebView", props),
   };
 });
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000001" }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: vi.fn(async () => null),

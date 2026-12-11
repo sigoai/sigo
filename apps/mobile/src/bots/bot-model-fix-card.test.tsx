@@ -1,0 +1,97 @@
+import type { BotModelReadiness } from "@sigo/bots/contract";
+import { act, createElement } from "react";
+import { createRoot } from "test-renderer";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("react-native", async () => {
+  const { createElement: h } = await import("react");
+  const host = (name: string) => (props: Record<string, unknown>) =>
+    h(name, props, props.children as never);
+  return {
+    View: host("View"),
+    Text: host("Text"),
+    Pressable: host("Pressable"),
+    Alert: { alert: vi.fn() },
+    Linking: { openURL: vi.fn() },
+  };
+});
+vi.mock("../ui/index.ts", async () => {
+  const { createElement: h } = await import("react");
+  const host = (name: string) => (props: Record<string, unknown>) =>
+    h(name, props, props.children as never);
+  return { Button: host("Button"), Icon: host("Icon") };
+});
+vi.mock("../platform/theme/useThemeColors.ts", () => ({
+  useThemeColors: () => ({ fgTerminal: "#fff" }),
+}));
+const setStringAsync = vi.fn();
+vi.mock("expo-clipboard", () => ({ setStringAsync }));
+
+const { BotModelFixCard, BotReadinessStatus } = await import("./bot-model-fix-card.tsx");
+
+function textOf(node: { props: { children?: unknown } }): string {
+  const children = node.props.children;
+  return Array.isArray(children) ? children.join("") : String(children ?? "");
+}
+
+const notFound: BotModelReadiness = {
+  state: "not_found",
+  codingPlan: "codex",
+  fix: {
+    kind: "install",
+    codingPlan: "codex",
+    command: "npm install -g @openai/codex",
+    guideUrl: "https://developers.openai.com/codex/cli",
+  },
+  checkedAt: 1,
+};
+
+describe("mobile Bot model fix card (IOSBotChat model axis)", () => {
+  it("shows the phone copy, the install command with Copy, and Other model opening settings", async () => {
+    const onOpenModelSettings = vi.fn();
+    const root = createRoot();
+    await act(async () => {
+      root.render(
+        createElement(BotModelFixCard, {
+          botName: "Iris",
+          runtime: "cloud",
+          readiness: notFound,
+          onOpenModelSettings,
+        }),
+      );
+    });
+
+    const texts = root.container.queryAll((node) => node.type === "Text").map(textOf);
+    expect(texts).toContain("Codex is not installed");
+    expect(texts).toContain("Install it on the cloud computer. Sigo notices on its own.");
+    expect(texts).toContain("npm install -g @openai/codex");
+    const buttons = root.container.queryAll((node) => node.type === "Button");
+    expect(buttons.map(textOf)).toEqual(["Other model", "Install guide"]);
+
+    const copy = root.container.queryAll(
+      (node) => node.type === "Pressable" && node.props.accessibilityLabel === "Copy command",
+    )[0];
+    await act(async () => copy?.props.onPress());
+    expect(setStringAsync).toHaveBeenCalledWith("npm install -g @openai/codex");
+    await act(async () => buttons[0]?.props.onPress());
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
+  });
+
+  it("the top bar names a readiness that is not Ready and stays quiet while Ready", async () => {
+    const root = createRoot();
+    await act(async () => {
+      root.render(createElement(BotReadinessStatus, { readiness: notFound }));
+    });
+    expect(root.container.queryAll((node) => node.type === "Text").map(textOf)).toEqual([
+      "Not found",
+    ]);
+    await act(async () => {
+      root.render(
+        createElement(BotReadinessStatus, {
+          readiness: { state: "ready", fix: null, checkedAt: 1 },
+        }),
+      );
+    });
+    expect(root.container.queryAll((node) => node.type === "Text")).toHaveLength(0);
+  });
+});

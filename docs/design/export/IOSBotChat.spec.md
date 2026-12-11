@@ -29,7 +29,7 @@ Manifest records (`docs/design/manifest.json`):
 | page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal | ios | implemented | 0 |
 | page=chat, sheet=none, voice=recording / transcribed | ios | partial | 0 |
 | page=card | ios | implemented | 0 |
-| page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected | ios | not-started | 0 |
+| page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected | ios | implemented | 2 |
 | page=chat, sheet=settings, voice=idle, model=ready / noModel / signIn / keyRejected | ios | implemented | 0 |
 | page=chat, sheet=none, voice=idle, turn=modelError / interrupted | ios | not-started | 0 |
 

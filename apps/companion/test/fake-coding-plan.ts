@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import type { BotApiTransport } from "@sigo/bots/client";
-import { BOT_API_PATHS, createBotResponseSchema } from "@sigo/bots/contract";
 import type { DefaultBotResponderRequest } from "@sigo/bots/server";
 import { updateModelSlots } from "@sigo/model-access/client";
-import type {
-  CliSubscriptionKind,
-  HostRuntimeStatus,
-  UpdateModelSlotsRequest,
+import {
+  codingPlanTarget,
+  type CliSubscriptionKind,
+  type HostRuntimeStatus,
+  type UpdateModelSlotsRequest,
 } from "@sigo/model-access/contract";
 import type { LoginShellPort } from "@sigo/model-access/server";
 import type {
@@ -40,18 +39,6 @@ const BINARIES: Readonly<Record<CliSubscriptionKind, string>> = {
   "claude-code": "claude",
   codex: "codex",
   antigravity: "agy",
-};
-
-const ADAPTERS = {
-  "claude-code": "claude-agent-sdk",
-  codex: "codex-app-server",
-  antigravity: "antigravity-acp",
-} as const;
-
-const MODEL_IDS: Readonly<Record<CliSubscriptionKind, string>> = {
-  "claude-code": "claude-sonnet-4-5",
-  codex: "gpt-5-codex",
-  antigravity: "antigravity-pro",
 };
 
 function toResponderRequest(request: CliSubprocessRequest): DefaultBotResponderRequest {
@@ -153,40 +140,12 @@ export function createFakeCodingPlan(
   };
 }
 
-/** Bot model update selecting a coding plan for both the Bot and its Routines. */
+/** Bot model update selecting a coding plan; the Bot's Routines follow it. */
 export function codingPlanSelection(
   cliKind: CliSubscriptionKind,
   botId: string,
 ): UpdateModelSlotsRequest {
-  const target = {
-    mode: "subscription_cli",
-    provider: ADAPTERS[cliKind],
-    modelId: MODEL_IDS[cliKind],
-    cliKind,
-  } as const;
-  return { botId, brain: target, routineCheap: target };
-}
-
-/**
- * Bot API transport that selects a coding plan as the Bot model of every Bot it creates, so each
- * Bot in the test answers through the fake coding plan. Transitional: removed by SIGO-638, whose
- * new Bots pick the first ready coding plan on their own.
- */
-export function withCodingPlanForNewBots<T extends BotApiTransport>(
-  transport: T,
-  session: { readonly origin: string; readonly cookie: string },
-  cliKind: CliSubscriptionKind = "codex",
-): T {
-  return {
-    ...transport,
-    async postJson(path, body, signal) {
-      const result = await transport.postJson(path, body, signal);
-      if (path !== BOT_API_PATHS.create) return result;
-      const created = createBotResponseSchema.parse(result);
-      await selectBotCodingPlan(session, created.bot.id, cliKind);
-      return result;
-    },
-  };
+  return { botId, brain: codingPlanTarget(cliKind) };
 }
 
 /** Persist a coding plan as one Bot's model through the Companion model API. */

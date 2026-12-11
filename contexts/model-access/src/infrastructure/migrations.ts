@@ -127,5 +127,28 @@ export const MODEL_ACCESS_MIGRATIONS: NamespaceMigrationSet = {
         DROP TABLE model_slots;
       `,
     },
+    {
+      version: 4,
+      name: "routine_model_follows_bot_model",
+      // ADR-0057: a Routine runs on the Bot model unless the owner set a Routine model on its own.
+      // NULL means "follows the Bot model"; a stored copy equal to the Bot model becomes NULL.
+      sql: `
+        CREATE TABLE model_bot_models_v4 (
+          bot_id TEXT PRIMARY KEY,
+          brain_json TEXT NOT NULL,
+          routine_cheap_json TEXT,
+          updated_at INTEGER NOT NULL
+        );
+
+        INSERT INTO model_bot_models_v4 (bot_id, brain_json, routine_cheap_json, updated_at)
+          SELECT bot_id, brain_json,
+            CASE WHEN routine_cheap_json = brain_json THEN NULL ELSE routine_cheap_json END,
+            updated_at
+          FROM model_bot_models;
+
+        DROP TABLE model_bot_models;
+        ALTER TABLE model_bot_models_v4 RENAME TO model_bot_models;
+      `,
+    },
   ],
 };

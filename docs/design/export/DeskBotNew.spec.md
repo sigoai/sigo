@@ -28,8 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | partial | 0 |
 | platform=desktop, step=firstMessage, env=local / cloudTrial | desktop | partial | 0 |
 | platform=web, step=dialog, env=local | web | partial | 0 |
-| platform=desktop, step=dialog, env=local, model=autoPicked / noModel | desktop | not-started | 0 |
-| platform=desktop, step=firstMessage, env=local, model=noModel | desktop | not-started | 0 |
+| platform=desktop, step=dialog, env=local, model=autoPicked / noModel | desktop | implemented | 1 |
+| platform=desktop, step=firstMessage, env=local, model=noModel | desktop | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/DeskBotNew/`, 2×, not committed):
 

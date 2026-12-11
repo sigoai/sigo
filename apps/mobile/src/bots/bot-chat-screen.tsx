@@ -11,6 +11,7 @@ import {
   type BotDeliveryProof,
   type BotProofMedia,
   type GetProofDiffResponse,
+  BOT_MODEL_NOT_READY_STATUS,
 } from "@sigo/bots/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useRef, useState, type ComponentRef } from "react";
@@ -24,6 +25,7 @@ import {
   type GestureResponderEvent,
 } from "react-native";
 
+import { EnvironmentError } from "../environment-api.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
@@ -38,6 +40,7 @@ import {
   useSheet,
 } from "../ui/index.ts";
 import { BotHomeContent, BotHomeSheet } from "./bot-home-sheet.tsx";
+import { BotModelFixCard, BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import { BotModelSection, useDiscoveryRefreshOnForeground } from "./bot-model-section.tsx";
 import {
   LivePreviewModal,
@@ -314,8 +317,10 @@ export function BotChatScreen({
     setDraft("");
     try {
       await conv.sendMessage(trimmed);
-    } catch {
+    } catch (error: unknown) {
       setDraft(trimmed);
+      // A send refused for a Bot model that is not Ready adds nothing; the fix card shows instead.
+      if (error instanceof EnvironmentError && error.status === BOT_MODEL_NOT_READY_STATUS) return;
       setNotice("Could not send message. Please check your connection and try again.");
     }
   }
@@ -455,7 +460,15 @@ export function BotChatScreen({
   const readOnly = !online || conv.readOnlySource === "snapshot";
   const localOffline = !isQuotaExhausted && bot?.runtime === "local" && readOnly;
   const queuedEvents = conv.queuedEvents ?? 0;
-  const canSend = !readOnly && !isQuotaExhausted && !conv.sending && draft.trim().length > 0;
+  // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card.
+  const modelReadiness = isQuotaExhausted ? undefined : state.modelReadiness;
+  // Transitional: `No model` still sends because the scripted responder answers it (removed by SIGO-640).
+  const modelNotReady =
+    modelReadiness !== undefined &&
+    modelReadiness.state !== "ready" &&
+    modelReadiness.state !== "no_model";
+  const canSend =
+    !readOnly && !isQuotaExhausted && !modelNotReady && !conv.sending && draft.trim().length > 0;
 
   return (
     <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
@@ -493,6 +506,7 @@ export function BotChatScreen({
                 <Text numberOfLines={1} className="text-body font-semibold text-fg">
                   {bot.name}
                 </Text>
+                {modelReadiness && <BotReadinessStatus readiness={modelReadiness} />}
                 <Icon accessible={false} name="chevron-down" size={12} color={colors.fgSubtle} />
               </Pressable>
             )}
@@ -700,6 +714,15 @@ export function BotChatScreen({
                     </View>
                   )}
                 </View>
+              )}
+
+              {bot && modelReadiness && (
+                <BotModelFixCard
+                  botName={bot.name}
+                  runtime={bot.runtime}
+                  readiness={modelReadiness}
+                  onOpenModelSettings={openModelSettings}
+                />
               )}
 
               {voice.notice !== null && (

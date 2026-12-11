@@ -1,6 +1,8 @@
 import type { SqliteStore } from "@sigo/sqlite-store";
 
 import {
+  autoPickedCodingPlan,
+  codingPlanTarget,
   pickRecommendedCodingCli,
   subscriptionKeyForCli,
   type CoalescedQuotaEvent,
@@ -124,6 +126,11 @@ export interface ModelAccessService {
   };
   /** Forget a deleted Bot's model selection. */
   deleteBotModel(botId: string): void;
+  /**
+   * Give a new Bot without a model the first `Ready` coding plan (Claude Code, Codex, Antigravity)
+   * from the stored discovery result, or leave it with `No model`; returns its readiness.
+   */
+  pickModelForNewBot(botId: string): ModelReadiness;
   /**
    * Resolve the model a Bot turn uses from the Bot's persisted selection, the stored discovery
    * result, and saved credentials (ADR-0057).
@@ -360,11 +367,12 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
           retryable: false,
         });
       }
+      // Routines follow the Bot model unless the owner set a Routine model on its own (ADR-0057).
+      const routineCheap = request.routineCheap ?? store.getRoutineModelOverride(request.botId);
       const slots = store.upsertBotModel({
         botId: request.botId,
         brain,
-        // Routines follow the Bot model unless the owner set one on its own (ADR-0057).
-        routineCheap: request.routineCheap ?? existing?.routineCheap ?? brain,
+        ...(routineCheap !== undefined && { routineCheap }),
         now: clock(),
       });
       readinessInputsChanged();
@@ -373,6 +381,23 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
 
     deleteBotModel(botId: string): void {
       store.deleteBotModel(botId);
+    },
+
+    pickModelForNewBot(botId: string): ModelReadiness {
+      if (store.getBotModel(botId) === undefined) {
+        const picked = autoPickedCodingPlan(
+          codingPlanReadiness({
+            discovery: store.listCliDetections(),
+            credentials: store.listCredentials(),
+            quotaWindows: store.listQuotaWindows(),
+          }),
+        );
+        if (picked) {
+          store.upsertBotModel({ botId, brain: codingPlanTarget(picked.codingPlan), now: clock() });
+          readinessInputsChanged();
+        }
+      }
+      return readinessOf(botId);
     },
 
     resolveBotModel({ botId, slot, registeredProviders }) {

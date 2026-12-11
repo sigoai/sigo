@@ -4133,8 +4133,29 @@
         "model": "noModel|notFound|signIn|limitReached|keyRejected"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
+      "exceptions": [
+        {
+          "state": {
+            "model": "noModel"
+          },
+          "what": "Send stays enabled under the `No model` fix card.",
+          "reason": "The scripted responder still answers Bots with no model until SIGO-640 removes it; Companion refuses every other readiness that is not Ready.",
+          "ticket": "SIGO-638"
+        },
+        {
+          "state": {
+            "model": "signIn"
+          },
+          "what": "`Sign in` copies the agent's login command and says to run it in a terminal instead of opening one.",
+          "reason": "In-app sign-in lands in SIGO-639.",
+          "ticket": "SIGO-638"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -4270,8 +4291,21 @@
         "model": "autoPicked|noModel"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/new-bot-model-row.tsx#NewBotModelRow"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
+      "exceptions": [
+        {
+          "state": {
+            "model": "autoPicked"
+          },
+          "what": "`Change` expands an inline row of the three coding plans with their readiness; the board draws only the collapsed line.",
+          "reason": "The board does not draw the open state; the inline choice reuses the dialog's existing chip row.",
+          "ticket": "SIGO-638"
+        }
+      ]
     },
     {
       "board": "DeskBotNew",
@@ -4282,8 +4316,11 @@
         "model": "noModel"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-chat-view.tsx#BotChatView"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan"
     },
     {
       "board": "DeskSettingsNav",
@@ -4397,8 +4434,29 @@
         "model": "noModel|notFound|signIn|limitReached|keyRejected"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-model-fix-card.tsx#BotModelFixCard"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "model": "noModel"
+          },
+          "what": "Send stays enabled under the `No model` fix card.",
+          "reason": "The scripted responder still answers Bots with no model until SIGO-640 removes it.",
+          "ticket": "SIGO-638"
+        },
+        {
+          "state": {
+            "model": "signIn"
+          },
+          "what": "`Sign in` shows the agent's login command in an alert instead of opening a terminal.",
+          "reason": "In-app sign-in lands in SIGO-639.",
+          "ticket": "SIGO-638"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
