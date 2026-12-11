@@ -1,4 +1,4 @@
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 
 import { HostDaemonUnavailable, type OwnerSession } from "./host-daemon-client.ts";
 import { WORKBENCH_HEADERS } from "./workbench-headers.ts";
