@@ -824,14 +824,18 @@ describe("DesktopUpdates controller", () => {
     quitMode = "fail";
     await controller.install();
     expect(controller.state().status).toBe("downloaded");
-    expect(controller.state().errorMessage).toBe("Could not install the update. Please try again.");
+    expect(controller.state()).toMatchObject({
+      errorMessage: "Could not install the update. Please try again.",
+      installFailed: true,
+    });
     expect(adapter.quitAndInstall).not.toHaveBeenCalled();
 
-    // Successful explicit install clears errorMessage, transitions to installing, and calls quitAndInstall(false, true).
+    // A retry clears the error, transitions to installing, and calls quitAndInstall(false, true).
     quitMode = "ok";
     await controller.install();
     expect(controller.state().status).toBe("installing");
     expect(controller.state().errorMessage).toBeUndefined();
+    expect(controller.state().installFailed).toBeUndefined();
     expect(adapter.quitAndInstall).toHaveBeenCalledWith({
       isSilent: false,
       isForceRunAfter: true,

@@ -211,5 +211,6 @@ export const desktopUpdateSnapshotSchema = z.strictObject({
   lastCheckedAt: z.number().int().nonnegative().optional(),
   dismissedVersion: z.string().min(1).optional(),
   errorMessage: z.string().min(1).optional(),
+  installFailed: z.literal(true).optional(),
 });
 export type DesktopUpdateSnapshot = z.infer<typeof desktopUpdateSnapshotSchema>;

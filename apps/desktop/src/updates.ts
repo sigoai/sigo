@@ -136,8 +136,13 @@ function cloneSnapshot(snapshot: DesktopUpdateSnapshot): DesktopUpdateSnapshot {
 
 function stripTransientFields(
   snapshot: DesktopUpdateSnapshot,
-): Omit<DesktopUpdateSnapshot, "errorMessage" | "manualCheck"> {
-  const { errorMessage: _ignoredError, manualCheck: _ignoredManual, ...rest } = snapshot;
+): Omit<DesktopUpdateSnapshot, "errorMessage" | "installFailed" | "manualCheck"> {
+  const {
+    errorMessage: _ignoredError,
+    installFailed: _ignoredFailure,
+    manualCheck: _ignoredManual,
+    ...rest
+  } = snapshot;
   return rest;
 }
 
@@ -377,6 +382,7 @@ export class DesktopUpdates {
           ...cleanPrevious,
           status: "downloaded",
           errorMessage: GENERIC_INSTALL_ERROR,
+          installFailed: true,
         }),
       );
     }

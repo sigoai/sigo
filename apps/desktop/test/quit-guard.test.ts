@@ -7,6 +7,7 @@ const appEmitter = new EventEmitter();
 const powerEmitter = new EventEmitter();
 
 const quitMock = vi.fn();
+const getAllWindowsMock = vi.fn<() => BrowserWindow[]>();
 const releaseSingleInstanceLockMock = vi.fn();
 const requestSingleInstanceLockMock = vi.fn(() => true);
 const showMessageBoxMock = vi.fn(async (..._args: unknown[]) => ({
@@ -22,6 +23,7 @@ vi.mock("electron", () => ({
     releaseSingleInstanceLock: () => releaseSingleInstanceLockMock(),
     requestSingleInstanceLock: () => requestSingleInstanceLockMock(),
   },
+  BrowserWindow: { getAllWindows: () => getAllWindowsMock() },
   dialog: {
     showMessageBox: (...args: unknown[]) => showMessageBoxMock(...args),
   },
@@ -33,6 +35,17 @@ vi.mock("electron", () => ({
 }));
 
 import { QuitGuard } from "../src/quit-guard.ts";
+
+function nativeWindow(visible: boolean, order: string[] = []) {
+  const window = {
+    isVisible: vi.fn(() => visible),
+    isDestroyed: vi.fn(() => false),
+    hide: vi.fn(() => order.push("hide-window")),
+    show: vi.fn(() => order.push("show-window")),
+  };
+  getAllWindowsMock.mockReturnValue([...getAllWindowsMock(), window as unknown as BrowserWindow]);
+  return window;
+}
 
 function emitBeforeQuit(): { defaultPrevented: boolean } {
   const event = {
@@ -52,6 +65,7 @@ describe("QuitGuard", () => {
     appEmitter.removeAllListeners();
     powerEmitter.removeAllListeners();
     quitMock.mockReset();
+    getAllWindowsMock.mockReset().mockReturnValue([]);
     releaseSingleInstanceLockMock.mockReset();
     requestSingleInstanceLockMock.mockReset().mockReturnValue(true);
     showMessageBoxMock.mockReset().mockResolvedValue({ response: 0, checkboxChecked: false });
@@ -62,8 +76,11 @@ describe("QuitGuard", () => {
     guard = undefined;
   });
 
-  test("quitForUpdate skips online confirmation dialog, strictly awaits beforeExit, releases single-instance lock, and invokes install", async () => {
+  test("quitForUpdate hides all visible windows before stopping Companion or starting the installer", async () => {
     const order: string[] = [];
+    const firstWindow = nativeWindow(true, order);
+    const secondWindow = nativeWindow(true, order);
+    const hiddenWindow = nativeWindow(false, order);
     let finishStop!: () => void;
     const stopDone = new Promise<void>((resolve) => {
       finishStop = resolve;
@@ -100,6 +117,9 @@ describe("QuitGuard", () => {
     expect(showMessageBoxMock).not.toHaveBeenCalled();
     expect(releaseSingleInstanceLockMock).not.toHaveBeenCalled();
     expect(install).not.toHaveBeenCalled();
+    expect(firstWindow.hide).toHaveBeenCalledTimes(1);
+    expect(secondWindow.hide).toHaveBeenCalledTimes(1);
+    expect(hiddenWindow.hide).not.toHaveBeenCalled();
 
     finishStop();
     const [firstStarted, duplicateStarted] = await Promise.all([first, duplicate]);
@@ -109,7 +129,11 @@ describe("QuitGuard", () => {
     expect(showMessageBoxMock).not.toHaveBeenCalled();
     expect(install).toHaveBeenCalledTimes(1);
     expect(quitMock).not.toHaveBeenCalled();
+    expect(firstWindow.show).not.toHaveBeenCalled();
+    expect(secondWindow.show).not.toHaveBeenCalled();
     expect(order).toEqual([
+      "hide-window",
+      "hide-window",
       "companion-stop-start",
       "companion-stop-end",
       "release-lock",
@@ -146,20 +170,29 @@ describe("QuitGuard", () => {
     expect(install).toHaveBeenCalledTimes(1);
   });
 
-  test("quitForUpdate recovers guard state and re-acquires single-instance lock if install throws", async () => {
+  test("quitForUpdate restores the previously visible windows and re-acquires the lock if install fails", async () => {
+    const visibleWindow = nativeWindow(true);
+    const closedWindow = nativeWindow(true);
+    const alreadyHidden = nativeWindow(false);
     guard = new QuitGuard({
       needsConfirmation: () => true,
       beforeExit: async () => undefined,
     });
 
     await expect(
-      guard.quitForUpdate(() => {
+      guard.quitForUpdate(async () => {
+        await Promise.resolve();
+        closedWindow.isDestroyed.mockReturnValue(true);
+        expect(visibleWindow.show).not.toHaveBeenCalled();
         throw new Error("installer failed");
       }),
     ).rejects.toThrow("installer failed");
 
     expect(releaseSingleInstanceLockMock).toHaveBeenCalledTimes(1);
     expect(requestSingleInstanceLockMock).toHaveBeenCalledTimes(1);
+    expect(visibleWindow.show).toHaveBeenCalledTimes(1);
+    expect(closedWindow.show).not.toHaveBeenCalled();
+    expect(alreadyHidden.show).not.toHaveBeenCalled();
 
     // Subsequent before-quit must still be intercepted by the guard (not left stuck in #ready).
     showMessageBoxMock.mockResolvedValueOnce({ response: 1, checkboxChecked: false });

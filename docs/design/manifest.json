@@ -428,6 +428,28 @@
     {
       "board": "DeskShell",
       "state": {
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/desktop/desktop-update-prompts.tsx#DesktopUpdateRestartNotice"
+      },
+      "fixture": "e2e:tooling/tests/desktop-updates.spec.ts#Desktop update restart hides connection notices through exit and restores the window after a failed install @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "While installing an update, Desktop hides the workbench and shows the restart status until the installer exits or reports a failure.",
+          "reason": "DeskShell covers the interactive workbench. Update restart uses a neutral status surface because the app has intentionally stopped local connections.",
+          "ticket": "SIGO-680"
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "claudeView": "chat",
         "platform": "desktop"
       },

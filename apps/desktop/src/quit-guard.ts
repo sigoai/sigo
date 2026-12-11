@@ -1,10 +1,10 @@
-import { app, dialog, powerMonitor, type BrowserWindow } from "electron";
+import { app, BrowserWindow, dialog, powerMonitor } from "electron";
 
 // Unified quit gate for the app: tray "Quit Sigo", macOS app menu, Dock Quit, and Cmd+Q all go
 // through before-quit. Prompt for confirmation when online (quitting stops Companion so phones
 // cannot reach this computer), then stop Companion before allowing quit. Skip confirmation on OS
 // shutdown, restart, or logout so we do not block the system; only stop Companion.
-// Explicit update restarts (`quitForUpdate`) skip confirmation, wait for Companion to stop,
+// Explicit update restarts (`quitForUpdate`) skip confirmation, hide windows, wait for Companion to stop,
 // release the single-instance lock, and hand off to the updater's `quitAndInstall`.
 
 /** Confirm before quitting while online. Returns whether to proceed. */
@@ -42,6 +42,11 @@ export class QuitGuard {
   #pending = false;
   /** OS is shutting down, restarting, or logging out. */
   #systemEnding = false;
+  #restartingForUpdate = false;
+
+  get restartingForUpdate(): boolean {
+    return this.#restartingForUpdate;
+  }
 
   constructor(options: QuitGuardOptions) {
     this.#options = options;
@@ -73,15 +78,18 @@ export class QuitGuard {
 
   /**
    * Controlled restart path for explicit in-app update installation: skips the online quit
-   * confirmation dialog, awaits `beforeExit()` (`companion.stop()`), releases the single-instance
+   * confirmation dialog, hides visible windows, awaits `beforeExit()`, releases the single-instance
    * lock so the relaunched version is not blocked, and invokes `install()`.
    * Returns `false` if another quit or confirmation flow is already in progress.
    */
   async quitForUpdate(install: () => void | Promise<void>): Promise<boolean> {
     if (this.#pending || this.#ready) return false;
     this.#pending = true;
+    this.#restartingForUpdate = true;
+    const visibleWindows = BrowserWindow.getAllWindows().filter((window) => window.isVisible());
     let lockReleased = false;
     try {
+      for (const window of visibleWindows) window.hide();
       await this.#options.beforeExit().catch((error: unknown) => console.error(error));
       this.#ready = true;
       app.releaseSingleInstanceLock();
@@ -90,8 +98,12 @@ export class QuitGuard {
       return true;
     } catch (error: unknown) {
       this.#ready = false;
+      this.#restartingForUpdate = false;
       if (lockReleased) {
         app.requestSingleInstanceLock();
+      }
+      for (const window of visibleWindows) {
+        if (!window.isDestroyed()) window.show();
       }
       throw error;
     } finally {
