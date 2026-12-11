@@ -4123,14 +4123,7 @@
         "component": "apps/web/src/features/bots/bot-chat-view.tsx#BotChatView"
       },
       "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with preset/avatar/imports, chat with memory receipt and Materials editing, sidebar folding/hide, and delete",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Opening conversation renders the created divider and opening assistant message summarizing the 3 default guardrails; inline repo/connector Settings cards land in later capability stages",
-          "reason": "Inline Settings cards for repositories and connected services are scoped to SIGO-372/SIGO-375",
-          "ticket": "SIGO-370"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "DeskBotNew",

@@ -164,6 +164,8 @@ export function BotHomePanel({
   onOpenMigration,
   cloudUsage,
   offlineInfo,
+  settingsOpen: settingsOpenProp,
+  onSettingsOpenChange,
   triggersAndAutomationsSlot,
   connectedServicesSlot,
 }: {
@@ -189,12 +191,23 @@ export function BotHomePanel({
   onOpenMigration?: ((direction: "to_cloud" | "to_local") => void) | undefined;
   cloudUsage?: CloudUsageSummary | undefined;
   offlineInfo?: { readonly computerName: string; readonly queuedCount: number } | undefined;
+  settingsOpen?: boolean | undefined;
+  onSettingsOpenChange?: ((open: boolean) => void) | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;
 }) {
   const [tab, setTab] = useState<HomeTab>(() => (tasks.length > 0 ? "tasks" : "materials"));
   const [doneExpanded, setDoneExpanded] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [internalSettingsOpen, setInternalSettingsOpen] = useState(false);
+  const settingsOpen = settingsOpenProp ?? internalSettingsOpen;
+  function setSettingsOpen(next: boolean | ((open: boolean) => boolean)) {
+    const resolved = typeof next === "function" ? next(settingsOpen) : next;
+    if (onSettingsOpenChange) {
+      onSettingsOpenChange(resolved);
+    } else {
+      setInternalSettingsOpen(resolved);
+    }
+  }
   const [editingKind, setEditingKind] = useState<BotDocumentKind | null>(null);
   const [draft, setDraft] = useState("");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);

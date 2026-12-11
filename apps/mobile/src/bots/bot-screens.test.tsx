@@ -1,4 +1,9 @@
-import type { BotSummary } from "@sigo/bots/contract";
+import {
+  BOT_CONVERSATION_STARTERS,
+  DEFAULT_GUARDRAILS_SUMMARY,
+  type BotConversationItem,
+  type BotSummary,
+} from "@sigo/bots/contract";
 import { act } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -641,5 +646,155 @@ describe("BotChatScreen (IOSBotChat)", () => {
       "Back to Bots",
     );
     act(() => defaultLabelRoot.unmount());
+  });
+
+  it("shows firstMessage starters and guardrails for a newly created Bot, sends the tapped starter, opens settings via View, and hides starters after the first user message", async () => {
+    const sendMessage = vi.fn(async () => undefined);
+    const bot = sampleBot("nova", {
+      name: "Nova",
+      runtime: "local",
+      needsYouCount: 0,
+      inProgressCount: 0,
+      guardrails: [
+        {
+          id: "merge_main",
+          label: "Merging to main requires approval",
+          description: "Stop before merging to main.",
+          enabled: true,
+          nonDelegable: true,
+        },
+      ],
+    });
+    const createdItems: readonly BotConversationItem[] = [
+      {
+        kind: "system_notice",
+        id: "n-1",
+        botId: "nova",
+        seq: 1,
+        code: "created",
+        text: "Just created · running on MacBook Pro",
+        createdAt: 1000,
+      },
+      {
+        kind: "assistant_message",
+        id: "a-1",
+        botId: "nova",
+        turnId: "t-open",
+        seq: 2,
+        text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+        createdAt: 1000,
+      },
+    ];
+    mockConvState.current = {
+      state: {
+        bot,
+        items: createdItems,
+        documents: [],
+        tasks: [],
+        decisionCards: [],
+        delegatedAnswers: [],
+        proofs: [],
+        activeTurn: null,
+        deleted: false,
+      },
+      loading: false,
+      error: null,
+      sending: false,
+      answeringCardId: null,
+      previewBusy: false,
+      sendMessage,
+      answerCard: vi.fn(),
+      replyCard: vi.fn(),
+      correctDelegated: vi.fn(),
+      updateBotAction: vi.fn(),
+      updatePolicy: vi.fn(),
+      saveDocument: vi.fn(),
+      removeBot: vi.fn(),
+      openPreview: vi.fn(),
+      fetchDiff: vi.fn(),
+    };
+
+    const service = new URL("https://relay.example");
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotChatScreen
+          service={service}
+          environmentId="env-mac"
+          environmentName="MacBook Pro"
+          online
+          botId="nova"
+          active
+          tablet
+          now={3000}
+          onOpenTerminal={vi.fn()}
+        />,
+      ),
+    );
+
+    const startersGroup = byTestId(root, "bot-first-message-starters");
+    expect(startersGroup.props.accessibilityLabel).toBe("Starters");
+    for (let i = 0; i < BOT_CONVERSATION_STARTERS.length; i += 1) {
+      const btn = byTestId(root, `bot-starter-${i}`);
+      expect(btn.props.accessibilityRole).toBe("button");
+    }
+
+    const guardrailsRow = byTestId(root, "bot-first-message-guardrails");
+    expect(JSON.stringify(guardrailsRow.children)).toContain(DEFAULT_GUARDRAILS_SUMMARY);
+
+    // Tapping View opens the home panel straight into Settings (Guardrails).
+    act(() => byTestId(root, "bot-guardrails-view-button").props.onPress());
+    expect(byTestId(root, "bot-home-settings")).toBeDefined();
+
+    // Tapping a starter sends that exact text as the first user message.
+    await act(async () => {
+      await byTestId(root, "bot-starter-0").props.onPress();
+    });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(BOT_CONVERSATION_STARTERS[0]);
+
+    // Once a user_message is present (e.g. after sending or reloading), starters disappear.
+    mockConvState.current = {
+      ...mockConvState.current,
+      state: {
+        ...mockConvState.current.state,
+        items: [
+          ...createdItems,
+          {
+            kind: "user_message",
+            id: "u-1",
+            botId: "nova",
+            seq: 3,
+            turnId: "t-1",
+            text: BOT_CONVERSATION_STARTERS[0]!,
+            steered: false,
+            createdAt: 2000,
+          },
+        ],
+      },
+    };
+    act(() =>
+      root.render(
+        <BotChatScreen
+          service={service}
+          environmentId="env-mac"
+          environmentName="MacBook Pro"
+          online
+          botId="nova"
+          active
+          tablet
+          now={3000}
+          onOpenTerminal={vi.fn()}
+        />,
+      ),
+    );
+
+    expect(
+      root.container.queryAll((n) => n.props.testID === "bot-first-message-starters"),
+    ).toHaveLength(0);
+    expect(
+      root.container.queryAll((n) => n.props.testID === "bot-first-message-guardrails"),
+    ).toHaveLength(0);
+    act(() => root.unmount());
   });
 });

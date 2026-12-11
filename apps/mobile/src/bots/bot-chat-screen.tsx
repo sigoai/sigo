@@ -3,8 +3,11 @@
 // top Bot name capsule opening the two-detent BotHomeSheet (phone) or collapsible right column (iPad),
 // "Open terminal" handoff, in-app authenticated Live Preview WebView, and hold-to-dictate voice input (draft only).
 import {
+  BOT_CONVERSATION_STARTERS,
+  DEFAULT_GUARDRAILS_SUMMARY,
   formatBotRelativeTime,
   formatWorkedDuration,
+  isBotFirstMessageState,
   type BotActivityEntry,
   type BotConversationItem,
   type BotDecisionCardView,
@@ -242,6 +245,7 @@ export function BotChatScreen({
   const colors = useThemeColors();
   const homeSheet = useSheet();
   const [tabletHomeOpen, setTabletHomeOpen] = useState(false);
+  const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
   const [draft, setDraft] = useBotDraft({
     serviceOrigin: service.origin,
     environmentId,
@@ -364,7 +368,17 @@ export function BotChatScreen({
     void voice.release();
   }
 
+  function handleViewGuardrails() {
+    setHomeSettingsOpen(true);
+    if (tablet) {
+      setTabletHomeOpen(true);
+    } else {
+      void homeSheet.present();
+    }
+  }
+
   function toggleHome() {
+    setHomeSettingsOpen(false);
     if (tablet) {
       setTabletHomeOpen((open) => !open);
     } else {
@@ -430,6 +444,22 @@ export function BotChatScreen({
   const localOffline = !isQuotaExhausted && bot?.runtime === "local" && readOnly;
   const queuedEvents = conv.queuedEvents ?? 0;
   const canSend = !readOnly && !isQuotaExhausted && !conv.sending && draft.trim().length > 0;
+  const isFirstMessage = isBotFirstMessageState({
+    items: state.items,
+    activeTurn: state.activeTurn,
+    hasEarlierMessages: conv.hasEarlierMessages,
+  });
+
+  async function handleSelectStarter(starter: string) {
+    if (conv.sending || readOnly || isQuotaExhausted) return;
+    setNotice(null);
+    voice.clearTranscribedHint();
+    try {
+      await conv.sendMessage(starter);
+    } catch {
+      setNotice("Could not send message. Please check your connection and try again.");
+    }
+  }
 
   return (
     <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
@@ -597,11 +627,62 @@ export function BotChatScreen({
               );
             }
             return (
-              <Text key={item.id} className="text-center text-caption text-fg-subtle">
-                {item.text}
-              </Text>
+              <View
+                key={item.id}
+                accessibilityLabel={item.code === "created" ? "New" : "Notice"}
+                className="flex-row items-center gap-2.5"
+              >
+                <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
+                <Text className="text-center text-caption text-fg-subtle">{item.text}</Text>
+                <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
+              </View>
             );
           })}
+
+          {isFirstMessage && (
+            <>
+              <View
+                testID="bot-first-message-starters"
+                accessibilityLabel="Starters"
+                className="items-start gap-2"
+              >
+                {BOT_CONVERSATION_STARTERS.map((starter, index) => (
+                  <Pressable
+                    key={starter}
+                    testID={`bot-starter-${index}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: readOnly || isQuotaExhausted || conv.sending }}
+                    disabled={readOnly || isQuotaExhausted || conv.sending}
+                    onPress={() => void handleSelectStarter(starter)}
+                    style={[
+                      styles.starterPill,
+                      {
+                        backgroundColor: colors.fillRegular,
+                        opacity: readOnly || isQuotaExhausted || conv.sending ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    <Text className="text-body text-fg">{starter}</Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <View testID="bot-first-message-guardrails" className="flex-row items-center gap-1.5">
+                <Icon accessible={false} name="shield-outline" size={13} color={colors.fgMuted} />
+                <Text className="flex-1 text-label text-fg-muted">
+                  {DEFAULT_GUARDRAILS_SUMMARY}
+                </Text>
+                <Pressable
+                  testID="bot-guardrails-view-button"
+                  accessibilityRole="button"
+                  onPress={handleViewGuardrails}
+                  hitSlop={8}
+                >
+                  <Text className="text-label font-medium text-accent">View</Text>
+                </Pressable>
+              </View>
+            </>
+          )}
 
           {state.activeTurn !== null && (
             <View testID="bot-chat-streaming" className="gap-1">
@@ -823,6 +904,8 @@ export function BotChatScreen({
             onToggleGuardrail={handleToggleGuardrail}
             onTogglePause={handleTogglePause}
             onDeleteBot={handleDeleteBot}
+            settingsOpen={homeSettingsOpen}
+            onSettingsOpenChange={setHomeSettingsOpen}
           />
         </View>
       )}
@@ -842,6 +925,8 @@ export function BotChatScreen({
           onToggleGuardrail={handleToggleGuardrail}
           onTogglePause={handleTogglePause}
           onDeleteBot={handleDeleteBot}
+          settingsOpen={homeSettingsOpen}
+          onSettingsOpenChange={setHomeSettingsOpen}
         />
       )}
 
@@ -909,5 +994,16 @@ const styles = StyleSheet.create({
   tabletHomeColumn: {
     width: 320,
     borderLeftWidth: StyleSheet.hairlineWidth,
+  },
+  separatorLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+  },
+  starterPill: {
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
   },
 });

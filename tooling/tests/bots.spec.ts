@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -63,7 +64,7 @@ test.describe("Bots (SIGO-370)", () => {
 
     const contextA = await browser.newContext({
       viewport: { width: 1440, height: 900 },
-      ...(captureDir && { deviceScaleFactor: 2 }),
+      ...((captureDir || process.env.SIGO_DESIGN_SHOTS) && { deviceScaleFactor: 2 }),
     });
     const contextB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const pageA = await contextA.newPage();
@@ -174,7 +175,74 @@ test.describe("Bots (SIGO-370)", () => {
       expect(tooltipPreview && tooltipPreview.length > 0).toBe(true);
       expect(await botRowA.locator('[data-slot="bot-avatar"]').count()).toBe(1);
 
-      // 3. Send a regular message and verify live reply + persistence across reload.
+      // 2b. Newly created Bot conversation shows DeskBotNew firstMessage state:
+      // "New" separator, opening greeting, 3 starters, and default guardrails row with "View".
+      const createdSeparator = pageA.getByRole("separator", { name: "New" });
+      await expect(createdSeparator).toBeVisible();
+      await expect(createdSeparator).toContainText(/^Just created · running on .+/);
+      await expect(pageA.locator('[data-slot="bot-assistant-message"]').first()).toContainText(
+        "I am PR Shipper. What should I take on? Pick a starter, or just tell me in your own words.",
+      );
+      const startersGroup = pageA.getByRole("group", { name: "Starters" });
+      await expect(startersGroup).toBeVisible();
+      await expect(startersGroup.getByRole("button")).toHaveCount(3);
+      const firstStarterText = "Take issues assigned to me and open PRs with evidence";
+      await expect(startersGroup.getByRole("button", { name: firstStarterText })).toBeVisible();
+      await expect(
+        startersGroup.getByRole("button", {
+          name: "Watch Sentry and fix new errors on a branch",
+        }),
+      ).toBeVisible();
+      await expect(
+        startersGroup.getByRole("button", { name: "Review PRs against their checklist" }),
+      ).toBeVisible();
+      const guardrailsLine = pageA.locator('[data-slot="bot-first-message-guardrails"]');
+      await expect(guardrailsLine).toContainText(
+        "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.",
+      );
+
+      await setTheme(pageA, "dark");
+      await recordDesignShot(pageA, {
+        board: "DeskBotNew",
+        state: { platform: "desktop", step: "firstMessage", env: "local" },
+        theme: "dark",
+      });
+      await setTheme(pageA, "light");
+      await recordDesignShot(pageA, {
+        board: "DeskBotNew",
+        state: { platform: "desktop", step: "firstMessage", env: "local" },
+        theme: "light",
+      });
+      await setTheme(pageA, "dark");
+      await capturePair(pageA, "DeskBotNew__firstMessage");
+
+      // Clicking "View" on the guardrails line opens Bot Home directly in Settings showing Guardrails.
+      await guardrailsLine.getByRole("button", { name: "View" }).click();
+      const initialHomePanel = pageA.locator('[data-slot="bot-home-panel"]');
+      await expect(initialHomePanel).toBeVisible();
+      await expect(initialHomePanel.getByRole("region", { name: "Guardrails" })).toBeVisible();
+      await initialHomePanel.getByRole("button", { name: "Collapse home" }).click();
+      await expect(initialHomePanel).toBeHidden();
+
+      // Clicking a starter sends it as the first user message and hides starters permanently (including after reload).
+      await startersGroup.getByRole("button", { name: firstStarterText }).click();
+      await expect(pageA.locator('[data-slot="bot-user-message"]').first()).toContainText(
+        firstStarterText,
+      );
+      await expect(startersGroup).toHaveCount(0);
+      await expect(pageA.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
+        `Imported Soul received: "${firstStarterText}"`,
+        { timeout: 15_000 },
+      );
+
+      await pageA.reload({ waitUntil: "domcontentloaded" });
+      await expect(pageA.locator('[data-slot="bot-user-message"]').first()).toContainText(
+        firstStarterText,
+        { timeout: 15_000 },
+      );
+      await expect(pageA.getByRole("group", { name: "Starters" })).toHaveCount(0);
+
+      // 3. Send a regular follow-up message and verify live reply + persistence.
       const composer = pageA.getByLabel("Message PR Shipper");
       await composer.fill("Check the latest PR status.");
       await composer.press("Enter");
