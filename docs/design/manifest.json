@@ -4677,6 +4677,28 @@
     {
       "board": "DeskTaskDetail",
       "state": {
+        "state": "deleted|co-editing|owner-cleared|guest",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "deleted|co-editing|owner-cleared|guest",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
         "state": "reviewer|running|planned",
         "platform": "desktop",
         "width": "narrow"
@@ -4736,6 +4758,28 @@
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#explains a Service without Workspaces and a failed load, and recovers on Try again"
     },
     {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "pending-number|offline-pending|undo-toast|guest",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "pending-number|offline-pending|undo-toast|guest",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskNewTask",
       "state": {
         "state": "blank|filled",
@@ -4749,6 +4793,26 @@
       "board": "DeskNewTask",
       "state": {
         "state": "blank|filled",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "create-more|draft-restored",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "create-more|draft-restored",
         "platform": "web"
       },
       "platform": "web",
@@ -5002,7 +5066,9 @@
         "menu": "closed|workspaces|recentlyDeleted|members",
         "workspace": "payments|personal",
         "primary": "true|false",
-        "platform": "desktop"
+        "platform": "desktop",
+        "offline": "false",
+        "guest": "false"
       },
       "platform": "desktop",
       "target": {
@@ -5030,7 +5096,9 @@
         "menu": "closed|workspaces|recentlyDeleted|members",
         "workspace": "payments|personal",
         "primary": "true|false",
-        "platform": "web"
+        "platform": "web",
+        "offline": "false",
+        "guest": "false"
       },
       "platform": "web",
       "target": {
@@ -5050,6 +5118,36 @@
           "ticket": "SIGO-478"
         }
       ]
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "tasks",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true|false",
+        "offline": "true|false",
+        "guest": "true|false",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "tasks",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true|false",
+        "offline": "true|false",
+        "guest": "true|false",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectList",

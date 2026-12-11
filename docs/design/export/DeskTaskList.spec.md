@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:659ef8605b6f7b02`
+- Source hash: `sha256:048c548a7ec86fdc`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -18,7 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
 | `tab` | enum | tasks / documents / designs | "tasks" |
-| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError | "all" |
+| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError / pending-number / offline-pending / undo-toast / guest | "all" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -28,6 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks / documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=desktop | desktop | implemented | 0 |
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
+| tab=tasks, state=pending-number / offline-pending / undo-toast / guest, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=pending-number / offline-pending / undo-toast / guest, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -161,15 +163,31 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=offline | light | `DeskTaskList/platform-web__tab-tasks__state-offline.light.png` |
 | platform=web, tab=tasks, state=loadError | dark | `DeskTaskList/platform-web__tab-tasks__state-loadError.dark.png` |
 | platform=web, tab=tasks, state=loadError | light | `DeskTaskList/platform-web__tab-tasks__state-loadError.light.png` |
+| platform=desktop, tab=tasks, state=pending-number | dark | `DeskTaskList/platform-desktop__tab-tasks__state-pending-number.dark.png` |
+| platform=desktop, tab=tasks, state=pending-number | light | `DeskTaskList/platform-desktop__tab-tasks__state-pending-number.light.png` |
+| platform=desktop, tab=tasks, state=offline-pending | dark | `DeskTaskList/platform-desktop__tab-tasks__state-offline-pending.dark.png` |
+| platform=desktop, tab=tasks, state=offline-pending | light | `DeskTaskList/platform-desktop__tab-tasks__state-offline-pending.light.png` |
+| platform=desktop, tab=tasks, state=undo-toast | dark | `DeskTaskList/platform-desktop__tab-tasks__state-undo-toast.dark.png` |
+| platform=desktop, tab=tasks, state=undo-toast | light | `DeskTaskList/platform-desktop__tab-tasks__state-undo-toast.light.png` |
+| platform=desktop, tab=tasks, state=guest | dark | `DeskTaskList/platform-desktop__tab-tasks__state-guest.dark.png` |
+| platform=desktop, tab=tasks, state=guest | light | `DeskTaskList/platform-desktop__tab-tasks__state-guest.light.png` |
+| platform=web, tab=tasks, state=pending-number | dark | `DeskTaskList/platform-web__tab-tasks__state-pending-number.dark.png` |
+| platform=web, tab=tasks, state=pending-number | light | `DeskTaskList/platform-web__tab-tasks__state-pending-number.light.png` |
+| platform=web, tab=tasks, state=offline-pending | dark | `DeskTaskList/platform-web__tab-tasks__state-offline-pending.dark.png` |
+| platform=web, tab=tasks, state=offline-pending | light | `DeskTaskList/platform-web__tab-tasks__state-offline-pending.light.png` |
+| platform=web, tab=tasks, state=undo-toast | dark | `DeskTaskList/platform-web__tab-tasks__state-undo-toast.dark.png` |
+| platform=web, tab=tasks, state=undo-toast | light | `DeskTaskList/platform-web__tab-tasks__state-undo-toast.light.png` |
+| platform=web, tab=tasks, state=guest | dark | `DeskTaskList/platform-web__tab-tasks__state-guest.dark.png` |
+| platform=web, tab=tasks, state=guest | light | `DeskTaskList/platform-web__tab-tasks__state-guest.light.png` |
 
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces={{shellWorkspaces}}, workspaces-active=true)
-- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab={{tab}}, menu={{barMenu}}, workspace={{barWorkspace}}, primary={{showPrimary}})
+- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab={{tab}}, menu={{barMenu}}, workspace={{barWorkspace}}, primary={{showPrimary}}, offline={{barOffline}}, guest={{barGuest}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -189,9 +207,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - main aria-label=“{{workspaceName}} {{tabName}}”
   - if `{{hasTasks}}`
     - header
-      - div role=“radiogroup” aria-label=“View”
-        - button role=“radio” aria-checked=“{{mineChecked}}” type=“button” “My tasks”
-        - button role=“radio” aria-checked=“{{allChecked}}” type=“button” “All tasks”
+      - if `{{showViewSwitch}}`
+        - div role=“radiogroup” aria-label=“View”
+          - button role=“radio” aria-checked=“{{mineChecked}}” type=“button” “My tasks”
+          - button role=“radio” aria-checked=“{{allChecked}}” type=“button” “All tasks”
       - div role=“radiogroup” aria-label=“Layout”
         - button role=“radio” aria-label=“List” aria-checked=“{{listChecked}}” type=“button” title=“List”
           - svg
@@ -228,7 +247,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                         - svg
                   - span role=“img” aria-label=“{{r.p.label}}” title=“{{r.p.label}}”
                     - svg
-                  - “{{r.num}}”
+                  - span aria-label=“{{r.numLabel}}” “{{r.num}}”
                   - svg
                   - if `{{r.hasParent}}` “{{r.parent}} ›”
                   - “{{r.title}}”
@@ -269,7 +288,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - each `{{c.cards}}` as `r`
               - li
                 - a aria-label=“{{r.aria}}”
-                  - “{{r.num}}”
+                  - span aria-label=“{{r.numLabel}}” “{{r.num}}”
                   - if `{{r.hasParent}}` “› {{r.parentTitle}}”
                   - if `{{r.hasBot}}`
                     - svg role=“img” aria-label=“{{r.botLabel}}”
@@ -322,6 +341,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - each `{{bulkActions}}` as `b`
         - button type=“button” “{{b.label}}”
+  - if `{{hasToast}}`
+    - div role=“status”
+      - “{{toastText}}”
+      - button type=“button”
+        - “Undo”
+        - kbd “⌘Z”
+      - button aria-label=“Dismiss notice” type=“button”
+        - svg
   - if `{{isPlaceholder}}`
     - section aria-label=“{{placeholderTitle}}”
       - h2 “{{placeholderTitle}}”
@@ -379,6 +406,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Selected Tasks”
 - “3 selected”
 - “Clear selection”
+- “Undo”
+- “⌘Z”
+- “Dismiss notice”
 - “No Tasks”
 - “No Tasks in {{workspaceName}} yet”
 - “Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it.”
@@ -425,11 +455,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “No priority”
 - “Safari checkout fixes”
 - “L”
+- “You”
+- “Leen”
+- “Number pending”
 - “Blocked by”
 - “open Task”
 - “Unassigned”
 - “, waiting for its owner to accept”
-- “You”
+- “New Task, number pending”
 - “Fix Safari pay click”
 - “Mei”
 - “Ada”
@@ -442,7 +475,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Dec 5”
 - “Checkout”
 - “Refund flow for partial captures”
-- “Leen”
 - “Move invoices to the new PDF renderer”
 - “Safari 16 Apple Pay sheet fallback”
 - “Apple Pay on web checkout”
@@ -453,6 +485,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove the legacy coupon table”
 - “Saved cards for returning customers”
 - “Audit payout CSV export”
+- “Show the card brand while typing”
 - “Canceled and Duplicate”
 - “Owner”
 - “Bot”
@@ -473,6 +506,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Move to another Workspace”
 - “Delete”
 - “Meta+Backspace”
+- “PAY-38 moved to Accepted”
 - “Tasks”
 - “Documents”
 - “Designs”

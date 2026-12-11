@@ -25,6 +25,8 @@ The Workspace top bar on the window ground above the Workspace card: Workspace s
 - `menu`: closed / workspaces / recentlyDeleted / members (`recentlyDeleted` is the switcher menu with the `Recently deleted` group: Workspaces you own and deleted in the last 7 days, each with time left and `Restore`)
 - `workspace`: payments / personal
 - `primary`: true / false
+- `offline`: true / false (decision 0124: a quiet `Offline · 3 changes pending` label before the members stack; no banner)
+- `guest`: true / false (decision 0124: the viewer is a Guest, so `Invite` and the primary button are left out, never shown disabled)
 
 The selected tab is a flat `fill-segment-on` thumb with no shadow. An open menu shows its trigger with `fill-selected`. `primary=false` hides the primary button (an empty Task list carries its actions in the body instead).
 
@@ -37,6 +39,8 @@ The selected tab is a flat `fill-segment-on` thumb with no shadow. An open menu 
 | `menu`      | —    | Pending: which bar menu is open.                                               |
 | `workspace` | —    | Pending: comes from the current Workspace (name, key, color tile, membership). |
 | `primary`   | —    | Pending: hidden when the selected tab shows its own empty-state action.        |
+| `offline`   | —    | Pending: the Workspace replica is offline; the label counts unsynced changes.  |
+| `guest`     | —    | Pending: the viewer's Workspace role is `Guest`.                               |
 
 ## Tokens
 

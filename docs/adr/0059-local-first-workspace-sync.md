@@ -11,13 +11,13 @@ Task lists, filters, grouping, Kanban, and keyboard actions must respond with ze
 ## Split of data
 
 - **D1 (control plane, one database per deployment)**: Accounts, the Workspace registry (id, name, key, Owner, deleted state), key aliases, memberships and roles, invitations, invite links, access requests, ownership transfers, and plan counts. Workspace content never goes here.
-- **`WorkspaceStore` Durable Object (one per Workspace, in `sigo-relay`)**: Tasks, statuses, Task events, description revisions, and later labels, comments, Projects, Documents, and Designs; the per-Workspace `seq`, the Task number counter, the change log, and the idempotency record of applied mutations. It keeps a roster of members and roles pushed from D1.
+- **`WorkspaceStore` Durable Object (one per Workspace, in `sigo-server`)**: Tasks, statuses, Task events, description revisions, and later labels, comments, Projects, Documents, and Designs; the per-Workspace `seq`, the Task number counter, the change log, and the idempotency record of applied mutations. It keeps a roster of members and roles pushed from D1.
 - **R2 (`sigo-cloud`)**: attachments and any revision body above a size threshold, under `workspaces/<id>/`.
 - **Client (IndexedDB)**: one replica per Workspace with its `seq` cursor and an outbox of unsent mutations.
 
 ## Sync protocol
 
-- A client opens one hibernating WebSocket to each Workspace's `WorkspaceStore` through Relay ([ADR-0040](./0040-separate-api-and-relay-origins.md)). On connect it sends its `seq`; the object replies with the changes since then, or with a full snapshot (streamed) when the cursor is older than the retained window.
+- A client opens one hibernating WebSocket to each Workspace's `WorkspaceStore` on the API origin (`/v1/workspaces/:id/sync`), which `sigo-server` hands to the object. Relay stays admission and transport for environments only and never holds Workspace content ([ADR-0040](./0040-separate-api-and-relay-origins.md)); the roster push is an in-process call inside `sigo-server`. On connect it sends its `seq`; the object replies with the changes since then, or with a full snapshot (streamed) when the cursor is older than the retained window.
 - Mutations travel on the same socket as oRPC calls (contract-first per [ADR-0044](./0044-contract-first-orpc-for-workspace-apis.md), over oRPC's WebSocket hibernation adapter), each with a client-generated `mutationId`. The object applies a mutation in one SQLite transaction (content row, event, change log entry, `seq` + 1), acknowledges it with its `seq`, and broadcasts the change to every other socket. An HTTP route to the same handler serves clients without a socket.
 - Writes apply to the local replica first, enter a persisted outbox, and replay in order after reconnecting, so writes work offline. A replayed write the object rejects (access revoked, Task deleted) is reverted locally and reported in an undoable toast. Replays are idempotent by `mutationId`.
 - The replica holds every non-deleted Task row of the Workspace, descriptions and closed Tasks included. Description revisions and the Task timeline are fetched on demand and cached.

@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:60bd09cbaf662717`
+- Source hash: `sha256:82193e11094841d0`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | blank / filled | "filled" |
+| `state` | enum | blank / filled / create-more / draft-restored | "filled" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,6 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=blank / filled, platform=desktop | desktop | not-started | 0 |
 | state=blank / filled, platform=web | web | not-started | 0 |
+| state=create-more / draft-restored, platform=desktop | desktop | not-started | 0 |
+| state=create-more / draft-restored, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export/DeskNewTask/`, 2×, not committed):
 
@@ -38,14 +40,22 @@ State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export
 | platform=web, state=blank | light | `DeskNewTask/platform-web__state-blank.light.png` |
 | platform=web, state=filled | dark | `DeskNewTask/platform-web__state-filled.dark.png` |
 | platform=web, state=filled | light | `DeskNewTask/platform-web__state-filled.light.png` |
+| platform=desktop, state=create-more | dark | `DeskNewTask/platform-desktop__state-create-more.dark.png` |
+| platform=desktop, state=create-more | light | `DeskNewTask/platform-desktop__state-create-more.light.png` |
+| platform=desktop, state=draft-restored | dark | `DeskNewTask/platform-desktop__state-draft-restored.dark.png` |
+| platform=desktop, state=draft-restored | light | `DeskNewTask/platform-desktop__state-draft-restored.light.png` |
+| platform=web, state=create-more | dark | `DeskNewTask/platform-web__state-create-more.dark.png` |
+| platform=web, state=create-more | light | `DeskNewTask/platform-web__state-create-more.light.png` |
+| platform=web, state=draft-restored | dark | `DeskNewTask/platform-web__state-draft-restored.dark.png` |
+| platform=web, state=draft-restored | light | `DeskNewTask/platform-web__state-draft-restored.light.png` |
 
 ## Shared components
 
-- **DeskTaskList** (theme={{theme}}, platform={{platform}}, state=all)
+- **DeskTaskList** (theme={{theme}}, platform={{platform}}, state={{listState}})
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-thumb`, `--font-sans`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`
+`--accent`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-done`, `--surface-card`, `--surface-ground`
 
 ## Structure
 
@@ -88,8 +98,15 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
   - button aria-label=“Import GitHub Issue” type=“button” title=“Import GitHub Issue”
     - svg
+  - if `{{justCreated}}`
+    - span role=“status”
+      - svg
+      - “Created Show the card brand while typing”
+  - if `{{restored}}`
+    - “Draft restored”
+    - button type=“button” “Discard”
   - label
-    - span role=“switch” aria-label=“Create more” aria-checked=“false”
+    - span role=“switch” aria-label=“Create more” aria-checked=“{{createMoreOn}}”
     - “Create more”
   - button type=“button”
     - “Create Task”
@@ -118,6 +135,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “More properties: parent Task, blocked by, related”
 - “Sub-task of…, Blocked by…, Related to…”
 - “Import GitHub Issue”
+- “Created Show the card brand while typing”
+- “Draft restored”
+- “Discard”
 - “Create more”
 - “Create Task”
 - “⌘↵”

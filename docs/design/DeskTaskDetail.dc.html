@@ -29,7 +29,7 @@ body{margin:0}
 
   <!-- Top bar from the shared DeskWorkspaceBar (decision 0076) with Tasks selected; it sits above the window ground and the card -->
   <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="tasks" menu="closed" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="tasks" menu="closed" guest="{{guest}}" hint-size="100%,900px"></dc-import>
   </div>
 
   <!-- Main area per decisions 0066 / 0070: an inset card on the window ground; header with breadcrumb and one contextual primary button; left timeline column, right properties column -->
@@ -44,11 +44,28 @@ body{margin:0}
       <sc-if value="{{hasPrimary}}" hint-placeholder-val="{{ true }}">
         <button type="button" style="{{primaryBtn}}">{{primaryLabel}}</button>
       </sc-if>
+      <sc-if value="{{showTask}}" hint-placeholder-val="{{ true }}">
       <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="{{moreBtn}}">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="12.5" cy="8" r="1.3"></circle></svg>
       </button>
+      </sc-if>
     </header>
 
+    <!-- A link to a Deleted Task (decision 0124): the number stays taken; who deleted it and when, and Restore for the person who deleted it or the Workspace Owner, for 30 days -->
+    <sc-if value="{{isDeleted}}" hint-placeholder-val="{{ false }}">
+      <section aria-label="PAY-41 was deleted" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 40px 96px; text-align: center">
+        <span aria-hidden="true" style="width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-card); background: var(--fill-regular); color: var(--fg-subtle)">
+          <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.1a1 1 0 0 0 1 .9h4.6a1 1 0 0 0 1-.9L12 4M6.75 6.75v4.5M9.25 6.75v4.5"></path></svg>
+        </span>
+        <div style="display: flex; flex-direction: column; gap: 6px; max-width: 360px">
+          <h1 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--fg)">PAY-41 was deleted</h1>
+          <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">Mei deleted Fix Safari pay click on Dec 10. You can restore it until Jan 9.</p>
+        </div>
+        <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Restore</button>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{showTask}}" hint-placeholder-val="{{ true }}">
     <div style="flex: 1; min-height: 0; display: flex">
       <!-- Left column: title, parent line, description (with its checklist), sub-tasks, then one chronological timeline with the comment composer at the bottom -->
       <section aria-label="Task" style="flex: 1; min-width: 0; overflow: hidden; display: flex; justify-content: center; padding: 8px 40px 0">
@@ -74,6 +91,7 @@ body{margin:0}
             <ul aria-label="Properties" style="margin: -4px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px">
               <sc-for list="{{chips}}" as="p" hint-placeholder-count="6">
                 <li>
+                  <sc-if value="{{editable}}" hint-placeholder-val="{{ true }}">
                   <button type="button" aria-label="{{p.aria}}" style="height: 26px; max-width: 280px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px">
                     <sc-if value="{{p.isGlyph}}" hint-placeholder-val="{{ false }}">
                       <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{p.g.ring}}"></circle><circle cx="8" cy="8" r="3.1" fill="none" stroke-width="6.2" transform="rotate(-90 8 8)" style="{{p.g.pie}}"></circle><path d="M5 8.2 7.1 10.3 11 6" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="{{p.g.check}}"></path></svg>
@@ -83,6 +101,9 @@ body{margin:0}
                     </sc-if>
                     <sc-if value="{{p.isPerson}}" hint-placeholder-val="{{ false }}">
                       <span aria-hidden="true" style="{{avatarChip}}">{{p.letter}}</span>
+                    </sc-if>
+                    <sc-if value="{{p.isNobody}}" hint-placeholder-val="{{ false }}">
+                      <span aria-hidden="true" style="{{avatarNobody}} width: 16px; height: 16px;"></span>
                     </sc-if>
                     <sc-if value="{{p.isBot}}" hint-placeholder-val="{{ false }}">
                       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="{{p.botStyle}}"><path d="{{botDots}}" style="fill: var(--fg-bot-5)"></path></svg>
@@ -100,6 +121,10 @@ body{margin:0}
                       <span style="flex: none; color: var(--fg-subtle)">{{p.chipNote}}</span>
                     </sc-if>
                   </button>
+                  </sc-if>
+                  <sc-if value="{{readOnly}}" hint-placeholder-val="{{ false }}">
+                    <span style="height: 26px; display: inline-flex; align-items: center; padding: 0 2px; font-size: 12px; color: var(--fg-muted); white-space: nowrap">{{p.aria}}</span>
+                  </sc-if>
                 </li>
               </sc-for>
             </ul>
@@ -107,7 +132,8 @@ body{margin:0}
 
           <!-- Description (decision 0075): markdown body, no heading. A `- [ ]` list is the acceptance checklist; the Bot ticks an item when it verifies it, and the delivery card shows the evidence -->
           <section aria-label="Description" style="display: flex; flex-direction: column; gap: 10px">
-            <p style="margin: 0; font-size: 14px; line-height: 22px; color: var(--fg)">The pay button on the checkout page does not respond to clicks in Safari 17. Customers on Safari cannot complete payment.</p>
+            <!-- Edited live together (decision 0124, ADR-0060): other people's carets and selections show with their names; there are no save or conflict states -->
+            <p style="margin: 0; font-size: 14px; line-height: 22px; color: var(--fg)">The pay button on the checkout page does not respond to clicks in <span style="{{selectionStyle}}">Safari 17</span><sc-if value="{{coEditing}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Mei is editing here" style="position: relative; display: inline-block; width: 2px; height: 18px; margin: 0 -1px; vertical-align: -3px; background: var(--label-violet)"><span aria-hidden="true" style="position: absolute; bottom: 100%; left: 0; padding: 0 5px; border-radius: var(--radius-inner); background: var(--label-violet); color: var(--fg-on-accent); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap">Mei</span></span></sc-if>. Customers on Safari cannot complete payment.</p>
             <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px">
               <sc-for list="{{criteria}}" as="c" hint-placeholder-count="3">
                 <li style="display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 22px">
@@ -224,6 +250,9 @@ body{margin:0}
                     <sc-if value="{{e.isBlocked}}" hint-placeholder-val="{{ false }}">
                       <span aria-hidden="true" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" style="fill: var(--status-attention)"></circle><path d="M5 8h6" stroke-width="1.8" stroke-linecap="round" style="stroke: var(--fg-on-accent)"></path></svg></span>
                     </sc-if>
+                    <sc-if value="{{e.isOwnerCleared}}" hint-placeholder-val="{{ false }}">
+                      <span aria-hidden="true" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.5" r="2.5"></circle><path d="M3.5 13.5c.6-2.3 2.3-3.5 4.5-3.5s3.9 1.2 4.5 3.5M2.5 2.5l11 11"></path></svg></span>
+                    </sc-if>
                     <span style="{{e.lineStyle}}">
                       <strong style="{{e.actorStyle}}">{{e.actor}}</strong> {{e.text}}
                       <sc-if value="{{e.isRunning}}" hint-placeholder-val="{{ false }}">
@@ -283,6 +312,9 @@ body{margin:0}
                 <sc-if value="{{p.isPerson}}" hint-placeholder-val="{{ false }}">
                   <span aria-hidden="true" style="{{avatarSmall}}">{{p.letter}}</span>
                 </sc-if>
+                <sc-if value="{{p.isNobody}}" hint-placeholder-val="{{ false }}">
+                  <span aria-hidden="true" style="{{avatarNobody}}"></span>
+                </sc-if>
                 <sc-if value="{{p.isBot}}" hint-placeholder-val="{{ false }}">
                   <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="{{p.botStyle}}"><path d="{{botDots}}" style="fill: var(--fg-bot-5)"></path></svg>
                 </sc-if>
@@ -294,7 +326,9 @@ body{margin:0}
                     <sc-for list="{{p.labels}}" as="l" hint-placeholder-count="2">
                       <span style="height: 22px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 .5px var(--line-control); font-size: 12px; color: var(--fg)"><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</span>
                     </sc-for>
+                    <sc-if value="{{editable}}" hint-placeholder-val="{{ true }}">
                     <button type="button" aria-label="Add label" style="{{iconBtnSmall}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button>
+                    </sc-if>
                   </span>
                 </sc-if>
                 <sc-if value="{{p.hasValue}}" hint-placeholder-val="{{ true }}">
@@ -331,6 +365,7 @@ body{margin:0}
       </aside>
       </sc-if>
     </div>
+    </sc-if>
   </main>
 
   <!-- More actions menu (decision 0072), with the Mark as submenu open to the left; items show their shortcuts -->
@@ -367,7 +402,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["planned","blocked","running","parent","failed","reviewer","teammate","changes","accepted","offline","menu"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["planned","blocked","running","parent","failed","reviewer","teammate","changes","accepted","offline","menu","deleted","co-editing","owner-cleared","guest"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -377,9 +412,15 @@ class Component extends DCLogic {
     const running = state === 'running' || state === 'parent' || menuOpen;
     const blocked = state === 'blocked';
     const delegated = state !== 'planned';
-    const inReview = state === 'reviewer' || state === 'teammate' || state === 'offline';
+    const inReview = state === 'reviewer' || state === 'teammate' || state === 'offline' || state === 'deleted' || state === 'co-editing' || state === 'owner-cleared' || state === 'guest';
     const delivered = inReview || state === 'changes' || state === 'accepted';
     const reviewLike = delivered;
+    const scrolledToCard = state === 'reviewer' || state === 'teammate' || state === 'offline';
+    // First-release states (decision 0124) on the In review Task: a link to it after deletion, live co-editing of the description, the owner cleared after leaving, and a Guest's view
+    const isDeleted = state === 'deleted';
+    const coEditing = state === 'co-editing';
+    const ownerCleared = state === 'owner-cleared';
+    const guest = state === 'guest';
 
     // Halftone Bot avatar (decision 0052), same generator as DeskShell; Ada is Leen's Bot and uses seed 5, tone 5 (ADR-0033: Bots belong to people)
     const botDots = (() => {
@@ -443,8 +484,8 @@ class Component extends DCLogic {
     const ev = (kind, actor, text, time, o) => {
       o = o || {};
       const isBot = actor === 'Ada';
-      const symbol = kind === 'collapsed' || kind === 'fold' || kind === 'blocked';
-      return { actor, text, time, isBot: isBot && !symbol, isCollapsed: kind === 'collapsed', isFold: kind === 'fold', isBlocked: kind === 'blocked',
+      const symbol = kind === 'collapsed' || kind === 'fold' || kind === 'blocked' || kind === 'owner';
+      return { actor, text, time, isBot: isBot && !symbol, isCollapsed: kind === 'collapsed', isFold: kind === 'fold', isBlocked: kind === 'blocked', isOwnerCleared: kind === 'owner',
         isPerson: !isBot && !symbol, letter: actor === 'You' ? 'Z' : actor.charAt(0),
         isComment: false, isLine: true, reactions: [], replies: [],
         isRunning: !!o.running, hasAction: !!o.action, action: o.action || '',
@@ -477,20 +518,22 @@ class Component extends DCLogic {
     if (delivered) {
       before.push(ev('collapsed', 'Revision r1', 'superseded by r2', '1h'));
       before.push(ev('exec', 'Ada', "finished on Leen's MacBook", '20m'));
-      before.push(ev('system', 'Ada', state === 'teammate' ? 'requested review from Mei' : 'requested review from you', '18m'));
+      before.push(ev('system', 'Ada', state === 'teammate' || guest ? 'requested review from Mei' : 'requested review from you', '18m'));
     }
+    // The Task owner left: their Tasks become unassigned and the timeline says why (decision 0124)
+    if (ownerCleared) before.push(ev('owner', 'Owner cleared:', 'Mei left the Workspace', '5m'));
     if (state === 'changes') {
       before.push(ev('collapsed', 'Revision r2', 'changes requested', '18m'));
       before.push(ev('review', 'You', 'requested changes on r2', '2m', { body: "VoiceOver still reads the button as 'button'. Add an accessible label with the price.", note: 'Ada will pick this up' }));
     }
 
-    const cardViewer = state === 'teammate' ? 'teammate' : 'reviewer';
+    const cardViewer = state === 'teammate' || guest ? 'teammate' : 'reviewer';
     const cardState = state === 'accepted' ? 'resolved' : 'open';
 
     // Workflow status per state (decision 0071 default statuses)
     const status = state === 'planned' ? 'Planned' : running || blocked || state === 'failed' ? 'In progress' : inReview ? 'In review' : state === 'changes' ? 'Changes requested' : 'Accepted';
-    const execText = { planned: 'Not started', blocked: 'Waiting on PAY-38', failed: 'Failed', reviewer: 'Finished', teammate: 'Finished', offline: 'Finished', changes: 'Finished', accepted: 'Finished' }[state] || 'Running · 12m';
-    const reviewer = reviewLike ? (state === 'teammate' ? 'Mei' : 'You') : '';
+    const execText = running ? 'Running · 12m' : { planned: 'Not started', blocked: 'Waiting on PAY-38', failed: 'Failed' }[state] || 'Finished';
+    const reviewer = reviewLike ? (state === 'teammate' || guest ? 'Mei' : 'You') : '';
 
     const sub = (kind, text, o) => { o = o || {};
       return { isDot: kind === 'dot', isLock: kind === 'lock', isLink: kind === 'link', isTask: kind === 'task', g: glyphOf(o.status || 'Planned'), text, hasNote: !!o.note, note: o.note || '',
@@ -500,7 +543,7 @@ class Component extends DCLogic {
     };
     const prop = (label, value, o) => { o = o || {};
       return { label, value, hasMain: !o.subOnly, hasValue: !o.labels, isGlyph: !!o.glyph, g: o.glyph || glyphOf('Planned'), isPriority: !!o.priority, isCalendar: !!o.calendar,
-        isLabels: !!o.labels, labels: o.labels || [], isPerson: !!o.person, isBot: !!o.bot, letter: o.letter || '',
+        isLabels: !!o.labels, labels: o.labels || [], isPerson: !!o.person, isNobody: !!o.nobody, isBot: !!o.bot, letter: o.letter || '',
         botStyle: 'flex: none;' + (o.dim ? ' filter: saturate(0); opacity: .55;' : ''),
         hasNote: !!o.note, note: o.note || '', subs: o.subs || [],
         chipText: o.chip || value, hasChipNote: !!o.chipNote, chipNote: o.chipNote || '', isLink: !!o.link, aria: label + ': ' + (o.chip || value),
@@ -511,7 +554,7 @@ class Component extends DCLogic {
     const props = [
       prop('Status', status, { glyph: glyphOf(status) }),
       prop('Priority', 'High', { priority: true }),
-      prop('Owner', 'Mei', { person: true, letter: 'M' }),
+      ownerCleared ? prop('Owner', 'Unassigned', { nobody: true, muted: true, chip: 'Unassigned' }) : prop('Owner', 'Mei', { person: true, letter: 'M' }),
       delegated
         ? prop('Bot', 'Ada', { bot: true, dim: offline, note: "Leen's Bot", chip: offline ? "Ada · MacBook offline" : "Ada · Leen's MacBook", subs: [
             sub('dot', offline ? "Leen's MacBook offline" : "Leen's MacBook", { offline }),
@@ -535,7 +578,7 @@ class Component extends DCLogic {
     const chips = props.filter((p) => p.label !== 'Created' && p.label !== 'Updated' && (p.label !== 'Execution' || running || blocked || state === 'failed') && p.chipText !== 'None');
 
     // Contextual primary button (decision 0066)
-    const primaryLabel = state === 'planned' ? 'Delegate…' : state === 'failed' ? 'Retry' : '';
+    const primaryLabel = guest ? '' : state === 'planned' ? 'Delegate…' : state === 'failed' ? 'Retry' : '';
 
     // More actions menu (decision 0072)
     const item = (label, key, o) => { o = o || {};
@@ -558,12 +601,16 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       criteria, before, botDots, props, chips, narrow, wide: !narrow, subtasks, subscribers,
-      hasSubtasks: state === 'parent', noSubtasks: state !== 'parent',
+      hasSubtasks: state === 'parent', noSubtasks: state !== 'parent' && !guest, guest,
       menuOpen, menu, markAs,
+      isDeleted, showTask: !isDeleted, coEditing, editable: !guest, readOnly: guest,
+      // Mei's selection uses her caret color; there is no presence token yet, so co-editing borrows the label palette
+      selectionStyle: coEditing ? 'border-radius: var(--radius-inner); background: color-mix(in srgb, var(--label-violet) 24%, transparent);' : '',
+      avatarNobody: 'width: 18px; height: 18px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); border: 1px dashed var(--fg-subtle);',
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 1100px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      hasCard: inReview || state === 'accepted', cardViewer, cardState, cardHint: cardState === 'resolved' ? '100%,44px' : '100%,860px',
+      hasCard: (inReview || state === 'accepted') && !isDeleted, cardViewer, cardState, cardHint: cardState === 'resolved' ? '100%,44px' : '100%,860px',
       hasPrimary: !!primaryLabel, primaryLabel,
-      columnStyle: 'width: 100%; max-width: 680px; flex: none; display: flex; flex-direction: column; gap: 20px;' + (inReview && !narrow ? ' margin-top: -720px;' : ''),
+      columnStyle: 'width: 100%; max-width: 680px; flex: none; display: flex; flex-direction: column; gap: 20px;' + (scrolledToCard && !narrow ? ' margin-top: -720px;' : ''),
       primaryBtn: 'height: 30px; display: inline-flex; align-items: center; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 13px; font-weight: 600;',
       moreBtn: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); color: var(--fg-muted); background: ' + (menuOpen ? 'var(--fill-selected)' : 'transparent') + ';',
       iconBtnSmall: 'width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle);',

@@ -18,7 +18,7 @@ body{margin:0}
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
   <!-- Overlay board (README: DeskPalette / DeskNewTerminal pattern): the Task list sits underneath, ignores the pointer, with a fill-scrim layer on top -->
   <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="{{listState}}" hint-size="100%,900px"></dc-import>
   </div>
   <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
 
@@ -93,10 +93,22 @@ body{margin:0}
       <button type="button" aria-label="Import GitHub Issue" title="Import GitHub Issue" style="width: 32px; height: 32px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); display: grid; place-items: center">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>
       </button>
+      <!-- Create more just created a Task: it is already in the list with its pending number (decision 0124) -->
+      <sc-if value="{{justCreated}}" hint-placeholder-val="{{ false }}">
+        <span role="status" style="min-width: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-muted)">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--status-done)"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Created Show the card brand while typing</span>
+        </span>
+      </sc-if>
+      <!-- A draft is kept per Workspace on this device; reopening restores it and Discard clears it (decision 0124) -->
+      <sc-if value="{{restored}}" hint-placeholder-val="{{ false }}">
+        <span style="font-size: 12px; color: var(--fg-subtle)">Draft restored</span>
+        <button type="button" style="height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 500">Discard</button>
+      </sc-if>
       <span style="flex: 1"></span>
-      <!-- Create more (Linear): keeps the dialog open with the same Workspace and properties after creating -->
+      <!-- Create more (decision 0124): keeps the dialog open in the same Workspace and clears it after each create -->
       <label style="display: inline-flex; align-items: center; gap: 8px; margin-right: 6px; font-size: 12px; color: var(--fg-muted)">
-        <span role="switch" aria-checked="false" aria-label="Create more" style="width: 26px; height: 16px; box-sizing: border-box; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-switch-off)"><span style="display: block; width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb)"></span></span>
+        <span role="switch" aria-checked="{{createMoreOn}}" aria-label="Create more" style="{{switchTrack}}"><span style="{{switchThumb}}"></span></span>
         Create more
       </label>
       <button type="button" disabled="{{createDisabled}}" style="{{createBtn}}">Create Task <kbd style="font-family: var(--font-sans); font-size: 11px; opacity: .7">⌘↵</kbd></button>
@@ -104,11 +116,14 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","filled"],"default":"filled"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","filled","create-more","draft-restored"],"default":"filled"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
-    const filled = (this.props.state ?? 'filled') === 'filled';
+    const state = this.props.state ?? 'filled';
+    // draft-restored reopens the dialog with the draft kept on this device; create-more shows the dialog cleared right after a create
+    const filled = state === 'filled' || state === 'draft-restored';
+    const createMore = state === 'create-more';
     const line = (text, o = {}) => ({ text, isItem: !!o.item, style: 'display: flex; align-items: flex-start; gap: 10px; min-height: 20px;' + (o.item ? ' padding-left: 2px;' : '') + (o.placeholder ? ' color: var(--fg-subtle);' : '') });
     const descriptionLines = filled
       ? [
@@ -126,6 +141,9 @@ class Component extends DCLogic {
     const labels = filled ? [{ dot: dot('var(--label-red)') }, { dot: dot('var(--label-teal)') }] : [];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      listState: createMore ? 'pending-number' : 'all', justCreated: createMore, restored: state === 'draft-restored', createMoreOn: String(createMore),
+      switchTrack: 'width: 26px; height: 16px; box-sizing: border-box; padding: 2px; display: flex; justify-content: ' + (createMore ? 'flex-end' : 'flex-start') + '; border-radius: var(--radius-capsule); background: ' + (createMore ? 'var(--fill-switch-on)' : 'var(--fill-switch-off)') + ';',
+      switchThumb: 'display: block; width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb);',
       descriptionLines, labels, noLabels: !filled,
       labelsText: filled ? 'Bug, Safari' : 'Labels',
       hasPriority: filled, noPriority: !filled, priorityText: filled ? 'High' : 'Priority',

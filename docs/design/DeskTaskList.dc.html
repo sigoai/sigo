@@ -27,7 +27,7 @@ body{margin:0}
   <!-- Top bar and its menus (decision 0076) come from the shared DeskWorkspaceBar; they sit above the window ground and the card -->
   <sc-if value="{{showWorkspaceBar}}" hint-placeholder-val="{{ true }}">
   <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="{{tab}}" menu="{{barMenu}}" workspace="{{barWorkspace}}" primary="{{showPrimary}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="{{tab}}" menu="{{barMenu}}" workspace="{{barWorkspace}}" primary="{{showPrimary}}" offline="{{barOffline}}" guest="{{barGuest}}" hint-size="100%,900px"></dc-import>
   </div>
   </sc-if>
 
@@ -51,10 +51,13 @@ body{margin:0}
     <sc-if value="{{hasTasks}}" hint-placeholder-val="{{ true }}">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px">
     <!-- View switch: a capsule segmented control; the thumb is flat with no shadow (decision 0059) -->
+    <!-- Guests are never Task owners, so they get no My tasks view (decision 0124) -->
+    <sc-if value="{{showViewSwitch}}" hint-placeholder-val="{{ true }}">
     <div role="radiogroup" aria-label="View" style="height: 28px; display: flex; gap: 2px; padding: 2px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--fill-regular)">
       <button type="button" role="radio" aria-checked="{{mineChecked}}" style="{{mineSeg}}">My tasks</button>
       <button type="button" role="radio" aria-checked="{{allChecked}}" style="{{allSeg}}">All tasks</button>
     </div>
+    </sc-if>
     <!-- Layout switch (decision 0073): List and Kanban, remembered per person per Workspace -->
     <div role="radiogroup" aria-label="Layout" style="height: 28px; display: flex; gap: 2px; padding: 2px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--fill-regular)">
       <button type="button" role="radio" aria-checked="{{listChecked}}" aria-label="List" title="List" style="{{listSeg}}">
@@ -115,7 +118,7 @@ body{margin:0}
                     <span role="img" aria-label="{{r.p.label}}" title="{{r.p.label}}" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center">
                       <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" style="{{r.p.urgent}}"></rect><path d="M8 4.5v4.5M8 11.4v.1" fill="none" stroke-width="2" stroke-linecap="round" style="{{r.p.bang}}"></path><rect x="2" y="9" width="3" height="4.5" rx=".8" style="{{r.p.b1}}"></rect><rect x="6.5" y="6" width="3" height="7.5" rx=".8" style="{{r.p.b2}}"></rect><rect x="11" y="3" width="3" height="10.5" rx=".8" style="{{r.p.b3}}"></rect></svg>
                     </span>
-                    <span style="width: 52px; flex: none; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.num}}</span>
+                    <span aria-label="{{r.numLabel}}" style="{{r.numStyle}}">{{r.num}}</span>
                     <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                     <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden">
                       <sc-if value="{{r.hasParent}}" hint-placeholder-val="{{ false }}">
@@ -194,7 +197,7 @@ body{margin:0}
                 <li>
                   <a href="#" aria-label="{{r.aria}}" style="display: flex; flex-direction: column; gap: 6px; padding: 9px 10px 10px; border-radius: var(--radius-inner); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); text-decoration: none; color: var(--fg)">
                     <span style="display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px">
-                      <span style="flex: none; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.num}}</span>
+                      <span aria-label="{{r.numLabel}}" style="{{r.numCard}}">{{r.num}}</span>
                       <sc-if value="{{r.hasParent}}" hint-placeholder-val="{{ false }}">
                         <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">› {{r.parentTitle}}</span>
                       </sc-if>
@@ -297,6 +300,15 @@ body{margin:0}
       </div>
     </sc-if>
 
+    <!-- Undo toast (decision 0124): every Task change applies in the same frame, then offers Undo; ⌘Z undoes the last Task change in this window. Same toast as DeskShell -->
+    <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
+      <div role="status" aria-live="polite" style="position: absolute; z-index: 4; bottom: 24px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+        <span style="min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{toastText}}</span>
+        <button type="button" aria-keyshortcuts="Meta+Z" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 600">Undo<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘Z</kbd></button>
+        <button type="button" aria-label="Dismiss notice" style="flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+      </div>
+    </sc-if>
+
     <!-- Documents and Designs tabs: placeholder only (decision 0076) -->
     <sc-if value="{{isPlaceholder}}" hint-placeholder-val="{{ false }}">
       <section aria-label="{{placeholderTitle}}" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 40px 48px; text-align: center">
@@ -360,7 +372,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError","pending-number","offline-pending","undo-toast","guest"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -382,6 +394,11 @@ class Component extends DCLogic {
     const isBoard = state === 'board';
     const bulk = state === 'bulk';
     const displayOpen = state === 'display';
+    // First-release states (decision 0124): a just-created Task with its pending number, offline with changes waiting to sync, the undo toast after a status move, and a Guest's view
+    const pendingNumber = state === 'pending-number';
+    const offlinePending = state === 'offline-pending';
+    const undoToast = state === 'undo-toast';
+    const guest = state === 'guest';
 
     // Halftone Bot avatar (decision 0052), same generator and seeds as DeskShell
     const botDots = (seed) => {
@@ -452,13 +469,20 @@ class Component extends DCLogic {
     const people = { You: 'Z', Mei: 'M', Leen: 'L' };
     const selectedNums = [41, 36, 39];
     const task = (num, status, title, owner, bot, time, o) => { o = o || {};
+      // A Guest is never a Task owner, so their view shows Leen where the sample data has you
+      if (guest && owner === 'You') owner = 'Leen';
       const id = workspace.key + '-' + num;
       const labels = (o.labels || []).slice(0, 2).map(lab);
       const more = (o.labels || []).length - 2;
       const selected = bulk && selectedNums.includes(num);
       const due = o.due || null;
+      // A Task created on this device shows `PAY-…` muted until the service confirms its number
+      const numColor = o.pendingNum ? 'var(--fg-disabled)' : 'var(--fg-subtle)';
       return {
-        num: id, title, status, s: S[status][1], p: prio(o.prio || 'none'),
+        num: o.pendingNum ? workspace.key + '-…' : id, title,
+        numLabel: o.pendingNum ? 'Number pending' : id,
+        numStyle: 'width: 52px; flex: none; font-size: 12px; color: ' + numColor + '; font-variant-numeric: tabular-nums;',
+        numCard: 'flex: none; font-size: 12px; color: ' + numColor + '; font-variant-numeric: tabular-nums;', status, s: S[status][1], p: prio(o.prio || 'none'),
         hasParent: !!o.parent, parent: o.parent ? workspace.key + '-' + o.parent : '', parentTitle: o.parent ? parents[o.parent] : '',
         labels, hasMore: more > 0, more: '+' + more,
         isBlocked: !!o.blocked, blocked: String(o.blocked || ''), blockedLabel: 'Blocked by ' + (o.blocked || 0) + ' open Task' + (o.blocked > 1 ? 's' : ''),
@@ -472,7 +496,7 @@ class Component extends DCLogic {
         hasBot: !!bot, botLabel: bot ? 'Bot: ' + bot + (o.pending ? ', waiting for its owner to accept' : '') : '', botDots: bot ? botDots(bots[bot]) : '', botFill: bot ? 'fill: var(--fg-bot-' + bots[bot] + ')' : '',
         botWrap: o.pending ? 'opacity: .4;' : '',
         time, mine: owner === 'You',
-        aria: id + ' ' + title + ', ' + S[status][0] + ', ' + PRIO[o.prio || 'none'],
+        aria: (o.pendingNum ? 'New Task, number pending' : id) + ' ' + title + ', ' + S[status][0] + ', ' + PRIO[o.prio || 'none'],
         selected, checked: String(selected),
         checkStyle: 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (selected ? 'background: var(--accent); color: var(--fg-on-accent);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);'),
         rowStyle: 'height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (selected ? ' background: var(--fill-selected);' : '')
@@ -494,13 +518,16 @@ class Component extends DCLogic {
       task(48, 'backlog', 'Saved cards for returning customers', '', '', '2d', { labels: ['Checkout'] }),
       task(49, 'backlog', 'Audit payout CSV export', 'You', '', '6d', { prio: 'low', blocked: 1, labels: ['Payouts'] })
     ];
+    if (pendingNumber) tasks.splice(6, 0, task(50, 'planned', 'Show the card brand while typing', 'You', '', 'now', { prio: 'medium', labels: ['Checkout'], pendingNum: true }));
+    // Undo toast: PAY-38 was just moved to Accepted, so it already left Changes requested and joined the folded Accepted count
+    const listed = undoToast ? tasks.filter((t) => t.num !== workspace.key + '-38') : tasks;
 
     // List groups in category order (decision 0071); My tasks keeps Tasks I own and hides empty groups
     const groups = ['review', 'changes', 'progress', 'planned', 'backlog']
-      .map((st) => { const rows = tasks.filter((t) => t.status === st && (!mine || t.mine)); return { label: S[st][0], s: S[st][1], rows, count: String(rows.length) }; })
+      .map((st) => { const rows = listed.filter((t) => t.status === st && (!mine || t.mine)); return { label: S[st][0], s: S[st][1], rows, count: String(rows.length) }; })
       .filter((g) => g.rows.length);
     const open = groups.reduce((n, g) => n + g.rows.length, 0);
-    const folded = [['accepted', mine ? '4' : '12'], ['canceled', '3'], ['duplicate', '1']]
+    const folded = [['accepted', mine ? '4' : undoToast ? '13' : '12'], ['canceled', '3'], ['duplicate', '1']]
       .filter(([st]) => isBoard || st !== 'duplicate')
       .map(([st, count]) => ({ label: st === 'canceled' && !isBoard ? 'Canceled and Duplicate' : S[st][0], s: S[st][1], count: st === 'canceled' && !isBoard ? '4' : count }));
 
@@ -535,7 +562,8 @@ class Component extends DCLogic {
 
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      showWorkspaceBar: !isStatus, isStatus, statusSwitcher: rawState === 'noWorkspaces', statusPlainTitle: isStatus && rawState !== 'noWorkspaces',
+      showWorkspaceBar: !isStatus, barOffline: offlinePending, barGuest: guest, showViewSwitch: !guest,
+      hasToast: undoToast, toastText: 'PAY-38 moved to Accepted', isStatus, statusSwitcher: rawState === 'noWorkspaces', statusPlainTitle: isStatus && rawState !== 'noWorkspaces',
       isLoading: rawState === 'loading', skeletonRows: [62, 48, 70, 40, 56, 44].map((w) => ({ bar: 'height: 10px; width: ' + w + '%; border-radius: var(--radius-capsule); background: var(--fill-regular);' })),
       hasStatusMessage: Boolean(status), statusTitle: status ? status.title : '', statusHint: status ? status.hint : '',
       iconLayers: Boolean(status && status.icon === 'layers'), iconOffline: Boolean(status && status.icon === 'offline'), iconAlert: Boolean(status && status.icon === 'alert'),

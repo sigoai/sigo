@@ -23,7 +23,7 @@ Decisions 0065-0075 describe the full Task surface. This decision fixes what shi
 ### Instant edits and undo
 
 - Every change shows in the same frame it is made. No spinner ever appears on a property, row, or button for a Task write.
-- Property changes, moves between statuses, and deletion show a toast with `Undo`; `⌘Z` undoes the last Task change made in this window.
+- Property changes, moves between statuses, and deletion show a toast with `Undo`; `⌘Z` undoes the last Task change made in this window. While the description editor has focus, `⌘Z` and `⇧⌘Z` undo and redo only my own edits to the description, never other people's.
 - A write the service later rejects reverts in place and shows a toast naming why ("PAY-41 was deleted by Mei"). Rejections never open a dialog.
 
 ### New Task
@@ -35,7 +35,7 @@ Decisions 0065-0075 describe the full Task surface. This decision fixes what shi
 ### Description
 
 - Edited in place with a rich editor and edited live together ([ADR-0060](../../adr/0060-yjs-collaborative-rich-text-in-room-objects.md)): other people's carets and selections show with their names, checklists toggle with a click, `/` inserts blocks, pasted images upload as Workspace data. Bots read the markdown form ([0075](./0075-task-description-no-acceptance-field.md)).
-- Saves are automatic and edits never conflict; offline edits merge on reconnect. Consecutive edits by the same person within five minutes form one description revision.
+- Saves are automatic and edits never conflict; offline edits merge on reconnect. A description revision closes after five minutes without edits or when everyone has left the description, and lists every person who edited it in that span.
 
 ### Status moves before review exists
 
@@ -82,4 +82,4 @@ Decisions 0065-0075 describe the full Task surface. This decision fixes what shi
 
 ## Corresponding check rules
 
-Pending check: none yet; relies on design review. Boards: `DeskTaskList` (states `pending-number`, `offline`, `undo-toast`, `guest`), `DeskTaskDetail` (states `deleted`, `co-editing`, `owner-cleared`, `guest`), `DeskNewTask` (states `create-more`, `draft-restored`).
+Pending check: none yet; relies on design review. Boards: `DeskTaskList` (states `pending-number`, `offline-pending`, `undo-toast`, `guest`; `offline` already names the state with no Workspace open), `DeskWorkspaceBar` (`offline`, `guest`), `DeskTaskDetail` (states `deleted`, `co-editing`, `owner-cleared`, `guest`), `DeskNewTask` (states `create-more`, `draft-restored`).

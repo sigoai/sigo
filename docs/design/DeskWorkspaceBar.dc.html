@@ -36,16 +36,26 @@ body{margin:0}
       </sc-for>
     </div>
     <span style="flex: 1"></span>
+    <!-- Offline (decision 0124): a quiet label, never a banner; edits keep working against the local replica and the count drops as they sync -->
+    <sc-if value="{{isOffline}}" hint-placeholder-val="{{ false }}">
+      <span role="status" style="display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 0 8px 0 0; font-size: 12px; color: var(--fg-subtle)">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5h7a2.75 2.75 0 0 0 .4-5.47A4 4 0 0 0 4.3 6.1 3.25 3.25 0 0 0 4.5 12.5z"></path><path d="M2.5 2.5l11 11"></path></svg>
+        Offline · 3 changes pending
+      </span>
+    </sc-if>
     <!-- Workspace members live in the Workspace (ADR-0033): the avatar stack opens the members menu; Invite is always reachable, including on a private Workspace -->
     <button type="button" aria-haspopup="menu" aria-expanded="{{membersExpanded}}" aria-label="{{membersLabel}}" style="{{stackBtn}}">
       <sc-for list="{{members}}" as="m" hint-placeholder-count="3">
         <span aria-hidden="true" style="{{m.stackStyle}}">{{m.letter}}</span>
       </sc-for>
     </button>
+    <!-- Guests never invite or create (decision 0124): Invite and the primary button are left out, not disabled -->
+    <sc-if value="{{showInvite}}" hint-placeholder-val="{{ true }}">
     <button type="button" style="{{ghostBtn}}">
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="5.5" r="2.5"></circle><path d="M2 13c.6-2.2 2.4-3.5 4.5-3.5S10.4 10.8 11 13M12.5 5v4M10.5 7h4"></path></svg>
       Invite
     </button>
+    </sc-if>
     <sc-if value="{{showPrimary}}" hint-placeholder-val="{{ true }}">
     <button type="button" aria-keyshortcuts="C" style="{{primaryBtn}}">
       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
@@ -119,14 +129,17 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","projects","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","personal"],"default":"payments"},"primary":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":120}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","projects","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","personal"],"default":"payments"},"primary":{"editor":"boolean","default":true},"offline":{"editor":"boolean","default":false},"guest":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":120}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const tab = this.props.tab ?? 'tasks';
     const menu = this.props.menu ?? 'closed';
     const solo = (this.props.workspace ?? 'payments') === 'personal';
-    const showPrimary = this.props.primary !== false && this.props.primary !== 'false';
+    const flag = (v) => v === true || v === 'true';
+    const guest = flag(this.props.guest);
+    const isOffline = flag(this.props.offline);
+    const showPrimary = this.props.primary !== false && this.props.primary !== 'false' && !guest;
 
     // Payments is a shared Workspace (key PAY, tile 1); Personal is a private Workspace with one member (key ZIO, tile 2)
     const workspace = solo ? { name: 'Personal', key: 'ZIO', tone: 2, priv: true } : { name: 'Payments', key: 'PAY', tone: 1, priv: false };
@@ -150,7 +163,8 @@ class Component extends DCLogic {
 
     // Members: the stack overlaps avatars with a ring in the canvas color; the menu lists Workspace roles
     const avatar = (size) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--fill-strong); color: var(--fg);';
-    const members = (solo ? [['zio-314 (you)', 'Z', 'Owner']] : [['zio-314 (you)', 'Z', 'Owner'], ['Mei', 'M', 'Member'], ['Leen', 'L', 'Member']])
+    // As a Guest, you joined Mei's Workspace; otherwise you own it
+    const members = (solo ? [['zio-314 (you)', 'Z', 'Owner']] : guest ? [['Mei', 'M', 'Owner'], ['Leen', 'L', 'Member'], ['zio-314 (you)', 'Z', 'Guest']] : [['zio-314 (you)', 'Z', 'Owner'], ['Mei', 'M', 'Member'], ['Leen', 'L', 'Member']])
       .map(([name, letter, role], i) => ({ name, letter, role,
         stackStyle: avatar(22) + ' box-shadow: 0 0 0 2px var(--surface-ground);' + (i ? ' margin-left: -6px;' : ''),
         menuStyle: avatar(22) }));
@@ -166,7 +180,7 @@ class Component extends DCLogic {
       workspaceTile: 'width: 20px; height: 20px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--tile-' + workspace.tone + '); color: var(--fg-on-tile-' + workspace.tone + ');',
       tabs: ['tasks', 'projects', 'documents', 'designs'].map((k) => ({ name: k.charAt(0).toUpperCase() + k.slice(1), selected: String(k === tab),
         style: 'height: 28px; display: flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12.5px; white-space: nowrap; color: ' + (k === tab ? 'var(--fg); font-weight: 600; background: var(--fill-segment-on);' : 'var(--fg-muted); font-weight: 400; background: transparent; box-shadow: none;') })),
-      showPrimary, primaryLabel: tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',
+      showPrimary, showInvite: !guest, isOffline, primaryLabel: tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',
       members, membersOpen, membersExpanded: String(membersOpen), membersLabel: 'Members: ' + members.length, membersHeading: members.length + (members.length === 1 ? ' member' : ' members'),
       stackBtn: 'height: 30px; display: inline-flex; align-items: center; padding: 0 6px 0 4px; border: 0; border-radius: var(--radius-capsule); background: ' + (membersOpen ? 'var(--fill-selected)' : 'transparent') + '; font: inherit;',
       ghostBtn: capsule + ' padding: 0 12px 0 10px; background: var(--fill-regular); color: var(--fg); font-weight: 500;',
