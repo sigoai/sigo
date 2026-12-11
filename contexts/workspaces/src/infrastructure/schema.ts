@@ -51,6 +51,7 @@ export const workspaces: Table<
     key: NotNull<Text<"key">>;
     color: NotNull<Text<"color">>;
     version: NotNull<Int<"version">>;
+    rosterVersion: HasDefault<NotNull<Int<"roster_version">>>;
     createdAt: NotNull<Int<"created_at">>;
     updatedAt: NotNull<Int<"updated_at">>;
     deletedAt: Int<"deleted_at">;
@@ -65,6 +66,7 @@ export const workspaces: Table<
     key: text("key").notNull(),
     color: text("color").notNull(),
     version: integer("version").notNull(),
+    rosterVersion: integer("roster_version").notNull().default(1),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     deletedAt: integer("deleted_at"),

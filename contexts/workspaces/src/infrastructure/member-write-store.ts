@@ -267,9 +267,13 @@ async function departMemberBatch(
         guard,
       ),
     );
+  const bumpRosterVersion = db
+    .update(workspaces)
+    .set({ rosterVersion: sql`${workspaces.rosterVersion} + 1` })
+    .where(and(eq(workspaces.id, workspaceId), guard));
   const results = await db.batch(
     nonEmptyBatch(
-      [...effectStatements, ...notificationStatements, cancelPendingTransfer],
+      [...effectStatements, ...notificationStatements, cancelPendingTransfer, bumpRosterVersion],
       insertEvent,
       deleteMembership,
     ),
@@ -501,7 +505,13 @@ export async function setWorkspaceMemberRole(
     )
     .returning({ accountId: workspaceMemberships.accountId });
 
-  const results = await db.batch(nonEmptyBatch(effectStatements, insertEvent, updateMembership));
+  const bumpRosterVersion = db
+    .update(workspaces)
+    .set({ rosterVersion: sql`${workspaces.rosterVersion} + 1` })
+    .where(and(eq(workspaces.id, workspaceId), guard));
+  const results = await db.batch(
+    nonEmptyBatch([...effectStatements, bumpRosterVersion], insertEvent, updateMembership),
+  );
   const updated = results[results.length - 1];
   if (Array.isArray(updated) && updated.length > 0) {
     const member = await findWorkspaceMember(

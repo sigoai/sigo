@@ -47,11 +47,12 @@ describe("自建一体包", () => {
       bindings: [
         { name: "ENVIRONMENT_RELAY", class_name: "EnvironmentRelay" },
         { name: "CLOUD_ENVIRONMENT", class_name: "CloudEnvironmentDO" },
+        { name: "WORKSPACE_STORE", class_name: "WorkspaceStore" },
       ],
     });
     assert.deepEqual(
       (config["migrations"] as { tag: string }[]).map(({ tag }) => tag),
-      ["v1", "v2", "v3"],
+      ["v1", "v2", "v3", "v4"],
     );
     // Empty strings mean fail-closed: the button prompts for each field, and account routes stay disabled until filled.
     assert.deepEqual(config["vars"], { SIGO_WEB_ORIGIN: "", SIGO_SERVICE_ORIGIN: "" });

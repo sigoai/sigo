@@ -64,6 +64,7 @@ import {
   removeWorkspaceMember,
   setWorkspaceMemberRole,
 } from "../infrastructure/member-write-store.ts";
+import { readWorkspaceRosterSnapshot } from "../infrastructure/roster-store.ts";
 import {
   acceptWorkspaceTransfer,
   cancelWorkspaceTransfer,
@@ -87,6 +88,7 @@ import {
 import { createWorkspace, updateWorkspace } from "../infrastructure/workspace-store.ts";
 import type { WorkspaceEntitlement } from "./workspace-entitlement.ts";
 import type { WorkspaceMembershipEffects } from "./workspace-membership-effects.ts";
+import type { WorkspaceStorePort } from "./workspace-store-port.ts";
 import { WORKSPACES_OPENAPI_PATH, workspacesOpenAPIDocument } from "./workspaces-openapi.ts";
 
 // oRPC implementation of the Workspace contract (ADR-0044). The API Worker authenticates the Account, applies CORS and
@@ -111,6 +113,8 @@ export interface WorkspacesContext {
   buildJoinUrl?: BuildWorkspaceJoinUrl | undefined;
   /** Transactional side effects and impact counts for membership departure and demotion. */
   membershipEffects?: WorkspaceMembershipEffects | undefined;
+  /** In-process bridge to each Workspace's `WorkspaceStore` Durable Object for immediate roster/lifecycle pushes (ADR-0059). */
+  workspaceStore?: WorkspaceStorePort | undefined;
   now: () => number;
   /** SQL predicate that is false while the Account is being deleted, so no Workspace write lands during deletion. */
   accountNotDeleting: (accountId: string) => SQL<boolean>;
@@ -226,34 +230,69 @@ function effectsOf(context: WorkspacesContext): WorkspaceMembershipEffects {
   return context.membershipEffects ?? createInvitationMembershipEffects(context.now);
 }
 
+async function syncStoreSnapshot(
+  context: WorkspacesContext,
+  workspaceId: string,
+  action: "init" | "roster" | "deleted" | "restored",
+): Promise<void> {
+  if (!context.workspaceStore) return;
+  const snapshot = await readWorkspaceRosterSnapshot(context.db, workspaceId);
+  if (!snapshot) return;
+  switch (action) {
+    case "init":
+      await context.workspaceStore.initWorkspace(snapshot);
+      return;
+    case "roster":
+      await context.workspaceStore.pushRoster(snapshot);
+      return;
+    case "deleted":
+      await context.workspaceStore.notifyWorkspaceDeleted(snapshot);
+      return;
+    case "restored":
+      await context.workspaceStore.notifyWorkspaceRestored(snapshot);
+      return;
+  }
+}
+
 export const workspacesRouter: Router<WorkspacesContract, WorkspacesContext> = os.router({
-  create: writer.create.handler(async ({ input, context, errors }) =>
-    settle(await createWorkspace(context.db, context.write, input, context.entitlement), errors),
-  ),
+  create: writer.create.handler(async ({ input, context, errors }) => {
+    const workspace = settle(
+      await createWorkspace(context.db, context.write, input, context.entitlement),
+      errors,
+    );
+    await syncStoreSnapshot(context, workspace.id, "init");
+    return workspace;
+  }),
   list: authed.list.handler(({ context }) => listWorkspaces(context.db, context.accountId)),
   get: authed.get.handler(async ({ input, context, errors }) => {
     const workspace = await findWorkspace(context.db, context.accountId, input.id);
     if (!workspace) throw errors.NOT_FOUND();
     return workspace;
   }),
-  update: writer.update.handler(async ({ input, context, errors }) =>
-    settle(await updateWorkspace(context.db, context.write, input), errors),
-  ),
-  delete: writer.delete.handler(async ({ input, context, errors }) =>
-    settle(await deleteWorkspace(context.db, context.write, input), errors),
-  ),
+  update: writer.update.handler(async ({ input, context, errors }) => {
+    const workspace = settle(await updateWorkspace(context.db, context.write, input), errors);
+    if (input.key !== undefined) await syncStoreSnapshot(context, workspace.id, "roster");
+    return workspace;
+  }),
+  delete: writer.delete.handler(async ({ input, context, errors }) => {
+    const workspace = settle(await deleteWorkspace(context.db, context.write, input), errors);
+    await syncStoreSnapshot(context, workspace.id, "deleted");
+    return workspace;
+  }),
   listDeleted: authed.listDeleted.handler(({ context }) =>
     listDeletedWorkspaces(context.db, context.accountId, context.now()),
   ),
   collaborators: authed.collaborators.handler(({ context }) =>
     listWorkspaceCollaborators(context.db, context.memberProfiles, context.accountId),
   ),
-  restore: writer.restore.handler(async ({ input, context, errors }) =>
-    settle(
+  restore: writer.restore.handler(async ({ input, context, errors }) => {
+    const workspace = settle(
       await restoreWorkspace(context.db, context.write, input.id, context.entitlement),
       errors,
-    ),
-  ),
+    );
+    await syncStoreSnapshot(context, workspace.id, "restored");
+    return workspace;
+  }),
   // Leaving frees a join quota slot and is available to both Members and Guests regardless of write entitlement.
   leave: authed.leave.handler(async ({ input, context, errors }) => {
     const result = await leaveWorkspace(
@@ -266,7 +305,10 @@ export const workspacesRouter: Router<WorkspacesContract, WorkspacesContext> = o
       },
       input.id,
     );
-    if (result.ok) return { left: result.left };
+    if (result.ok) {
+      if (result.left) await syncStoreSnapshot(context, input.id, "roster");
+      return { left: result.left };
+    }
     throw refusalError(result, errors);
   }),
   members: {
@@ -311,7 +353,10 @@ export const workspacesRouter: Router<WorkspacesContract, WorkspacesContext> = o
         input,
         context.entitlement,
       );
-      if (result.ok) return result.member;
+      if (result.ok) {
+        await syncStoreSnapshot(context, input.id, "roster");
+        return result.member;
+      }
       throw refusalError(result, errors);
     }),
     remove: writer.members.remove.handler(async ({ input, context, errors }) => {
@@ -321,7 +366,10 @@ export const workspacesRouter: Router<WorkspacesContract, WorkspacesContext> = o
         context.write,
         input,
       );
-      if (result.ok) return { removed: result.removed };
+      if (result.ok) {
+        if (result.removed) await syncStoreSnapshot(context, input.id, "roster");
+        return { removed: result.removed };
+      }
       throw refusalError(result, errors);
     }),
   },
@@ -422,6 +470,7 @@ export const workspacesRouter: Router<WorkspacesContract, WorkspacesContext> = o
         input,
       );
       if (!result.ok) throw refusalError(result, errors);
+      await syncStoreSnapshot(context, result.output.workspace.id, "roster");
       return result.output;
     }),
     decline: authed.invitations.decline.handler(async ({ input, context, errors }) => {
@@ -488,6 +537,7 @@ export const workspacesRouter: Router<WorkspacesContract, WorkspacesContext> = o
         input.token,
       );
       if (!result.ok) throw refusalError(result, errors);
+      await syncStoreSnapshot(context, result.output.workspace.id, "roster");
       return result.output;
     }),
   },
@@ -535,6 +585,7 @@ export const workspacesRouter: Router<WorkspacesContract, WorkspacesContext> = o
         input,
       );
       if (!result.ok) throw refusalError(result, errors);
+      await syncStoreSnapshot(context, input.id, "roster");
       return result.output;
     }),
     decline: writer.accessRequests.decline.handler(async ({ input, context, errors }) => {
@@ -604,7 +655,10 @@ export const workspacesRouter: Router<WorkspacesContract, WorkspacesContext> = o
         context.write,
         input,
       );
-      if (result.ok) return { workspace: result.workspace };
+      if (result.ok) {
+        await syncStoreSnapshot(context, result.workspace.id, "roster");
+        return { workspace: result.workspace };
+      }
       throw refusalError(result, errors);
     }),
     // Declining a transfer is always available to the designated recipient regardless of write entitlement.
