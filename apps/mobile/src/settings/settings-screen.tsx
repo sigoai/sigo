@@ -7,7 +7,6 @@ import { computerStatus } from "../account/computer-status.ts";
 import { isOfficial } from "../account/service-choice.ts";
 import type { Computer } from "../account/use-computers.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
-import { useDismissOnBack } from "../mobile-back.ts";
 import type { PageHeader } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
@@ -138,8 +137,6 @@ export function SettingsScreen({
 
   const platform = useMobilePlatform();
   const { scrolled, scrollProps } = usePageScrolled();
-  // Android hardware back closes Settings before the shell pops the stack (LIFO priority, see mobile-back.ts).
-  useDismissOnBack(onDone);
 
   async function changeDoneOnlyWhenAway(on: boolean) {
     syncing?.abort();
@@ -168,6 +165,7 @@ export function SettingsScreen({
       visible
       animationType="slide"
       presentationStyle={platform === "ios" ? "formSheet" : "fullScreen"}
+      // iOS swipe-down dismissal; Android hardware back goes to the open dialog, ahead of the shell's BackHandler.
       onRequestClose={onDone}
     >
       <PageStack header={settingsPageHeader(onDone, scrolled)}>

@@ -72,13 +72,6 @@ import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing
 import { terminalFontSizeStore } from "../storage/preferences-storage.ts";
 import { SettingsScreen } from "./settings-screen.tsx";
 
-function dispatchBack(): boolean {
-  for (const entry of handlers.toReversed()) {
-    if (entry.active && entry.handler()) return true;
-  }
-  return false;
-}
-
 function screen(onDone: () => void) {
   return (
     <SettingsScreen
@@ -163,24 +156,21 @@ describe("SettingsScreen sheet (decision 0125)", () => {
 });
 
 describe("SettingsScreen hardware back", () => {
-  it("consumes hardware back to close Settings before handing back to the outer screen", () => {
+  // Android delivers hardware back to the open Modal dialog's `onRequestClose` (ReactModalHostView), never to the
+  // activity's JS BackHandler, so Settings closes before the shell can pop the stack without a handler of its own.
+  it("closes Settings through the Modal's onRequestClose and leaves the shell's BackHandler alone", () => {
+    platform.current = "android";
     const parentBack = vi.fn(() => true);
     const parent = { handler: parentBack, active: true };
     handlers.push(parent);
     const onDone = vi.fn();
-    const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
-    act(() => renderer.render(screen(onDone)));
-    expect(handlers).toHaveLength(2);
+    const renderer = render(onDone);
+    expect(handlers).toEqual([parent]);
 
-    expect(dispatchBack()).toBe(true);
+    act(() => modal(renderer).props.onRequestClose());
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(parentBack).not.toHaveBeenCalled();
-
     act(() => renderer.unmount());
-    expect(handlers).toEqual([parent]);
-    // After Settings closes, hand back handling passes to the outer layer (terminal / home here).
-    expect(dispatchBack()).toBe(true);
-    expect(parentBack).toHaveBeenCalledTimes(1);
   });
 });
 

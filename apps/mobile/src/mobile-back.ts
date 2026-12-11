@@ -3,8 +3,9 @@ import { BackHandler } from "react-native";
 
 // Mobile Android hardware back button (SIGO-615):
 // Handled by the navigation shell with priority: pairing > pop detail stack > system (exit on root tabs).
-// Child views (Settings, Space detail, screen-text reader modal) register their own back handlers after mount,
-// so React Native's LIFO BackHandler invokes them first without duplicating checks here.
+// Child views (Space detail, the terminal screen-text reader) register their own back handlers after mount, so
+// React Native's LIFO BackHandler invokes them first without duplicating checks here. RN Modals (the Settings sheet)
+// need no handler: while one is open, Android delivers back to its dialog's `onRequestClose`, not the BackHandler.
 
 export type MobileBackTarget = "close-pairing" | "pop" | "system";
 
@@ -24,8 +25,9 @@ export function mobileBackTarget({ pairing, canPop }: MobileBackState): MobileBa
 
 /**
  * Register mobile hardware back handling. Skipped when `enabled=false` (iPad two-column layout).
- * Registered once while reading the latest navigation state so stack changes do not re-order it
- * behind later-mounted Settings or Space detail screens, keeping their back handlers higher priority.
+ * Reads the latest navigation state at press time, so stack changes do not re-register it and later-mounted child
+ * handlers keep priority. Toggling `enabled` (split <-> narrow layout) does re-register it, which places it above
+ * any child handler that was already mounted.
  */
 export function useMobileBack({
   enabled,
@@ -57,20 +59,4 @@ export function useMobileBack({
     const subscription = BackHandler.addEventListener("hardwareBackPress", handleBack);
     return () => subscription.remove();
   }, [enabled]);
-}
-
-/**
- * Hardware back for a sheet presented above the shell (Settings): dismisses it and consumes the press.
- * Registered once on mount, so it stays ahead of the shell handler (LIFO) for as long as the sheet is open,
- * even when the shell re-renders; the latest `onDismiss` is read at press time.
- */
-export function useDismissOnBack(onDismiss: () => void): void {
-  const handleBack = useEffectEvent(() => {
-    onDismiss();
-    return true;
-  });
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener("hardwareBackPress", handleBack);
-    return () => subscription.remove();
-  }, []);
 }

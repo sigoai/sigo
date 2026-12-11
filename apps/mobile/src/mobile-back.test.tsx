@@ -21,7 +21,7 @@ vi.mock("react-native", () => ({
   },
 }));
 
-import { mobileBackTarget, useDismissOnBack, useMobileBack } from "./mobile-back.ts";
+import { mobileBackTarget, useMobileBack } from "./mobile-back.ts";
 
 interface BackProps {
   enabled?: boolean;
@@ -47,12 +47,6 @@ function Probe({
     onClosePairing,
     onPop,
   });
-  return null;
-}
-
-/** A sheet (Settings) that mounts above the shell and dismisses itself on hardware back. */
-function SheetProbe({ onDismiss }: { onDismiss: () => void }) {
-  useDismissOnBack(onDismiss);
   return null;
 }
 
@@ -116,13 +110,13 @@ describe("useMobileBack", () => {
     act(() => renderer.unmount());
   });
 
-  it("does not re-register on stack changes so later-mounted Settings and Space detail handlers keep priority", () => {
+  it("does not re-register on stack changes so later-mounted Space detail handlers keep priority", () => {
     const onPop = vi.fn();
     const renderer = createRoot();
     act(() => renderer.render(<Probe canPop={false} onPop={onPop} />));
     expect(handlers).toHaveLength(1);
 
-    // Simulate later-mounted Settings / Space detail screens registering their own back handlers.
+    // Simulate a later-mounted Space detail screen registering their own back handlers.
     const childBack = vi.fn(() => true);
     const child = { handler: childBack, active: true };
     handlers.push(child);
@@ -140,43 +134,6 @@ describe("useMobileBack", () => {
     expect(onPop).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
     expect(handlers).toHaveLength(0);
-  });
-
-  it("dismisses the Settings sheet before popping the detail stack, then pops once it is gone", () => {
-    const onPop = vi.fn();
-    const onDismiss = vi.fn();
-    const shell = createRoot();
-    act(() => shell.render(<Probe canPop onPop={onPop} />));
-    const sheet = createRoot();
-    act(() => sheet.render(<SheetProbe onDismiss={onDismiss} />));
-
-    expect(dispatchBack()).toBe(true);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(onPop).not.toHaveBeenCalled();
-
-    act(() => sheet.unmount());
-    expect(dispatchBack()).toBe(true);
-    expect(onPop).toHaveBeenCalledTimes(1);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-    act(() => shell.unmount());
-    expect(handlers).toHaveLength(0);
-  });
-
-  it("keeps the Settings sheet ahead of the shell when the stack changes while it is open", () => {
-    const onPop = vi.fn();
-    const onDismiss = vi.fn();
-    const shell = createRoot();
-    act(() => shell.render(<Probe canPop={false} onPop={onPop} />));
-    const sheet = createRoot();
-    act(() => sheet.render(<SheetProbe onDismiss={onDismiss} />));
-    act(() => shell.render(<Probe canPop onPop={onPop} />));
-    act(() => sheet.render(<SheetProbe onDismiss={() => onDismiss()} />));
-
-    expect(dispatchBack()).toBe(true);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(onPop).not.toHaveBeenCalled();
-    act(() => sheet.unmount());
-    act(() => shell.unmount());
   });
 
   it("stops handling back after unmount", () => {
