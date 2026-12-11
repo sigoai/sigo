@@ -29,6 +29,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion, type CompanionOptions } from "../src/daemon.ts";
+import { codingPlanSelection, createFakeCodingPlan } from "./fake-coding-plan.ts";
 
 let root: string;
 let assets: string;
@@ -550,12 +551,15 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     });
     expect(reportRes.status).toBe(200);
 
-    // Enqueue an untrusted external event into the quota window via routine/task quota flow by
-    // calling clear after triggering a quota-hit message + external event.
-    await sendBotMessage(botTransport, {
+    // While the coding plan quota is exhausted, a send is refused with a typed quota error (ADR-0057).
+    const cappedSend = await rawPost("/api/bots/message", {
       botId: created.bot.id,
       text: "TRIGGER_QUOTA_FOR_TAINT",
       operationId: "op-taint-cap",
+    });
+    expect(cappedSend.status).toBe(429);
+    expect(await cappedSend.json()).toMatchObject({
+      normalizedError: { kind: "quota_exhausted", billingMode: "subscription_cli" },
     });
 
     // Trigger quota reset via scheduled timer or direct clear (verify memory remains untouched).
@@ -615,5 +619,77 @@ describe("Companion model-access API, CLI brain provider, and Waiting: quota int
     expect(errBody.error).toBeTruthy();
     expect(errBody.normalizedError?.kind).toBe("cli_unavailable");
     expect(errBody.normalizedError?.code).toBe("cli_unavailable");
+  });
+});
+
+describe("Bot model resolution through the Companion daemon (ADR-0057)", () => {
+  test("a Bot that selected a discovered Codex coding plan answers through the coding plan subprocess port", async () => {
+    const codingPlan = createFakeCodingPlan({ installed: ["codex"] });
+    codingPlan.queueResponses([{ kind: "text", text: "Codex says hello." }]);
+    const { botTransport, modelTransport } = await startTestCompanion({
+      modelAccess: { cliProbe: codingPlan.cliProbe, cliSubprocess: codingPlan.cliSubprocess },
+    });
+
+    const created = await createBot(botTransport, {
+      name: "Coder",
+      preset: "blank",
+      avatar: { seed: 7, tone: 2 },
+    });
+    await updateModelSlots(modelTransport, codingPlanSelection("codex", created.bot.id));
+
+    await sendBotMessage(botTransport, {
+      botId: created.bot.id,
+      text: "Hello Codex",
+      operationId: "op-codex-1",
+    });
+
+    await expect
+      .poll(async () =>
+        (await getBot(botTransport, created.bot.id)).items.some(
+          (item) => item.kind === "assistant_message" && item.text === "Codex says hello.",
+        ),
+      )
+      .toBe(true);
+    expect(codingPlan.recordedRequests[0]).toMatchObject({
+      adapter: "codex-app-server",
+      modelId: "gpt-5-codex",
+    });
+  });
+
+  test("a Bot that selected a coding plan that is not found gets a typed ModelAccessError and no scripted reply", async () => {
+    const codingPlan = createFakeCodingPlan({ installed: [] });
+    const { botTransport, modelTransport, rawPost } = await startTestCompanion({
+      modelAccess: { cliProbe: codingPlan.cliProbe, cliSubprocess: codingPlan.cliSubprocess },
+    });
+
+    const created = await createBot(botTransport, {
+      name: "Coder",
+      preset: "blank",
+      avatar: { seed: 8, tone: 2 },
+    });
+    await updateModelSlots(modelTransport, codingPlanSelection("codex", created.bot.id));
+    const assistantBefore = (await getBot(botTransport, created.bot.id)).items.filter(
+      (item) => item.kind === "assistant_message",
+    ).length;
+
+    const response = await rawPost("/api/bots/message", {
+      botId: created.bot.id,
+      text: "Hello Codex",
+      operationId: "op-codex-missing",
+    });
+    expect(response.status).toBe(503);
+    const body: unknown = await response.json();
+    expect(body).toMatchObject({
+      error: "cli_unavailable",
+      normalizedError: { kind: "cli_unavailable", billingMode: "subscription_cli" },
+    });
+
+    // Give a would-be scripted reply time to land, then confirm none did.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const assistantAfter = (await getBot(botTransport, created.bot.id)).items.filter(
+      (item) => item.kind === "assistant_message",
+    ).length;
+    expect(assistantAfter).toBe(assistantBefore);
+    expect(codingPlan.recordedRequests).toHaveLength(0);
   });
 });

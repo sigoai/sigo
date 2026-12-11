@@ -72,9 +72,9 @@ import { InboxMarks, Notifications, PUSH_REGISTRATION_CASCADE } from "@sigo/noti
 import {
   createBrainProviderRegistry,
   createFauxBrainProvider,
+  createNodeCliSubprocessPort,
   createPiBrainAdapter,
   type CliSubprocessPort,
-  type FauxBrainProviderHandle,
 } from "@sigo/pi-brain-adapter";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
@@ -222,11 +222,10 @@ export interface CompanionOptions {
   pushAccessToken?: string;
   /** Snooze duration (default 1 hour); shortened during acceptance to observe scheduled re-pushes. */
   inboxSnoozeMs?: number;
-  /** Optional deterministic Bot brain provider injected by integration tests (defaults to local faux responder). */
-  botBrainProvider?: FauxBrainProviderHandle;
   /** Optional `@sigo/model-access` & CLI brain provider overrides for integration tests. */
   modelAccess?: {
     readonly cliProbe?: CliProbePort | undefined;
+    /** Coding plan subprocess port; production uses the Node implementation, tests inject a fake here. */
     readonly cliSubprocess?: CliSubprocessPort | undefined;
     readonly fetchFn?: typeof globalThis.fetch | undefined;
     readonly lookupHost?: HostLookupFn | undefined;
@@ -604,19 +603,16 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
     blockTaintedWritesRule(),
     requireGuardrailForExternalSendRule(),
   ]);
-  const botProvider =
-    options.botBrainProvider ??
-    createFauxBrainProvider({
-      tokensPerSecond: 160,
-      defaultResponder: createRoutineAwareBotResponder(
-        createConnectorAwareBotResponder(createDefaultBotResponder()),
-      ),
-    });
+  // Scripted responder for Bots with no model selected; removed by SIGO-640.
+  const botProvider = createFauxBrainProvider({
+    tokensPerSecond: 160,
+    defaultResponder: createRoutineAwareBotResponder(
+      createConnectorAwareBotResponder(createDefaultBotResponder()),
+    ),
+  });
   providerRegistry.registerFauxProvider(botProvider);
   providerRegistry.registerCliSubscriptionProviders({
-    ...(options.modelAccess?.cliSubprocess !== undefined && {
-      subprocess: options.modelAccess.cliSubprocess,
-    }),
+    subprocess: options.modelAccess?.cliSubprocess ?? createNodeCliSubprocessPort(),
     onQuotaExhausted: (evt) => {
       const botsService = botsRef;
       if (
@@ -655,8 +651,6 @@ async function createBotRuntime(deps: BotRuntimeDeps) {
         ...(slot !== undefined && { slot }),
         modelAccess,
         registry: providerRegistry,
-        explicitTestProvider: options.botBrainProvider !== undefined,
-        hasLiveCliSubprocess: options.modelAccess?.cliSubprocess !== undefined,
       }),
     toolPacks: botToolPacks,
     capabilityGate: botCapabilityGate,

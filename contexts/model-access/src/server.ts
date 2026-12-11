@@ -1,5 +1,5 @@
+export { ModelAccessError } from "./domain/model-access-error.ts";
 export {
-  ModelAccessError,
   createModelAccessService,
   subscriptionKeyForSlot,
   type DecryptedModelCredential,
@@ -82,10 +82,14 @@ export {
   isQuotaExhaustionMessage,
   normalizeModelError,
   parseQuotaResetTimestamp,
-  resolveEffectiveSlotTarget,
-  type SlotResolutionContext,
-  type SlotResolutionResult,
 } from "./domain/error-normalization.ts";
+export {
+  isCredentialProviderId,
+  providerIdForCredential,
+  resolveBotModel,
+  type BotModelResolution,
+  type BotModelResolutionInput,
+} from "./domain/bot-model-resolution.ts";
 export {
   createSystemCliProbe,
   detectInstalledCliAgents,

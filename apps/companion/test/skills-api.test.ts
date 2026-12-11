@@ -13,7 +13,6 @@ import {
   sendBotMessage,
   type BotApiTransport,
 } from "@sigo/bots/client";
-import { createFauxBrainProvider, type FauxBrainProviderHandle } from "@sigo/pi-brain-adapter";
 import {
   discoverWorkspaceSkills,
   executeSkillRevocation,
@@ -30,6 +29,11 @@ import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startCompanion, type Companion } from "../src/daemon.ts";
+import {
+  createFakeCodingPlan,
+  selectEnvironmentCodingPlan,
+  type FakeCodingPlan,
+} from "./fake-coding-plan.ts";
 
 const hc = process.env.SIGO_TEST_HC;
 let root: string;
@@ -67,7 +71,7 @@ afterEach(async () => {
 async function startTestCompanion(options?: {
   stateDirectory?: string;
   coreSocket?: string;
-  botBrainProvider?: FauxBrainProviderHandle;
+  codingPlan?: FakeCodingPlan;
 }) {
   const stateDirectory = options?.stateDirectory ?? join(root, "state");
   const started = await startCompanion({
@@ -76,7 +80,12 @@ async function startTestCompanion(options?: {
     coreSockets: [options?.coreSocket ?? join(root, "missing-core.sock")],
     port: 0,
     webAssets: assets,
-    ...(options?.botBrainProvider && { botBrainProvider: options.botBrainProvider }),
+    ...(options?.codingPlan && {
+      modelAccess: {
+        cliProbe: options.codingPlan.cliProbe,
+        cliSubprocess: options.codingPlan.cliSubprocess,
+      },
+    }),
   });
   if (started.kind !== "started") throw new Error("Companion failed to start.");
   running.push(started.companion);
@@ -95,6 +104,7 @@ async function startTestCompanion(options?: {
   const setCookie = exchange.headers.get("set-cookie");
   if (!setCookie) throw new Error("Expected local owner session cookie.");
   const cookie = setCookie.split(";")[0] ?? "";
+  if (options?.codingPlan) await selectEnvironmentCodingPlan({ origin, cookie });
 
   const postJson = async (path: string, body: Record<string, unknown>, signal?: AbortSignal) => {
     const response = await fetch(`${origin}${path}`, {
@@ -136,11 +146,11 @@ async function startTestCompanion(options?: {
 
 describe("Companion Skills API, Official playbooks, slash invocation, and taint DecisionCard guard", () => {
   test("binds Official skill by reference on preset Bot creation, projects SkillCatalog, supports fork, import/export, and workspace discovery", async () => {
-    const provider = createFauxBrainProvider({ tokensPerSecond: 1000 });
+    const provider = createFakeCodingPlan();
     provider.queueResponses([{ kind: "text", text: "Acknowledged /issue-to-pr workflow." }]);
 
     const { stateDirectory, botTransport, skillTransport } = await startTestCompanion({
-      botBrainProvider: provider,
+      codingPlan: provider,
     });
 
     const created = await createBot(botTransport, {
@@ -208,7 +218,7 @@ describe("Companion Skills API, Official playbooks, slash invocation, and taint 
   });
 
   test("wraps untrusted external inputs, blocks silent MEMORY.md/save_skill writes via DecisionCard, and supports cascade revocation", async () => {
-    const provider = createFauxBrainProvider({ tokensPerSecond: 1000 });
+    const provider = createFakeCodingPlan();
     provider.queueResponses([
       // Turn 1 (tainted external input): model tries to write MEMORY.md -> parked for Guardrail DecisionCard!
       {
@@ -234,7 +244,7 @@ describe("Companion Skills API, Official playbooks, slash invocation, and taint 
     ]);
 
     const { stateDirectory, botTransport, skillTransport } = await startTestCompanion({
-      botBrainProvider: provider,
+      codingPlan: provider,
     });
 
     const created = await createBot(botTransport, {

@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { DetectedCliAgent, ModelCredentialSummary, ModelSlotTarget } from "../contract.ts";
 import { detectInstalledCliAgents } from "../infrastructure/cli-detector.ts";
 import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
 import { createHostedCircuitBreaker } from "./circuit-breaker.ts";
 import { isPrivateOrReservedIp, validateCustomEndpointUrl } from "./endpoint-guard.ts";
-import { normalizeModelError, resolveEffectiveSlotTarget } from "./error-normalization.ts";
+import { normalizeModelError } from "./error-normalization.ts";
 
 describe("model-access endpoint guard, probe, CLI detection, circuit breaker, and billing isolation", () => {
   it("rejects non-HTTPS URLs, private/loopback IPs, metadata hosts, and DNS resolving to private IPs", async () => {
@@ -156,7 +155,7 @@ describe("model-access endpoint guard, probe, CLI detection, circuit breaker, an
     expect(breaker.snapshot().consecutiveFailures).toBe(0);
   });
 
-  it("normalizes quota errors and refuses silent cross-mode billing fallback", () => {
+  it("normalizes quota errors", () => {
     const normalized = normalizeModelError(
       new Error("5-hour usage limit reached; quota resets at 2026-12-05T14:00:00Z"),
       "subscription_cli",
@@ -164,69 +163,5 @@ describe("model-access endpoint guard, probe, CLI detection, circuit breaker, an
     expect(normalized.kind).toBe("quota_exhausted");
     expect(normalized.billingMode).toBe("subscription_cli");
     expect(normalized.resetsAt).toBe(Date.parse("2026-12-05T14:00:00Z"));
-
-    // BYOK slot whose credential was deleted must fail with credential_missing and NEVER fall back to hosted or CLI!
-    const missingByokSlot: ModelSlotTarget = {
-      mode: "byok_api",
-      provider: "anthropic",
-      modelId: "claude-sonnet-4-5",
-      credentialId: "cred-missing",
-    };
-    const credentials: ModelCredentialSummary[] = [];
-    const clis: DetectedCliAgent[] = [
-      {
-        id: "claude-code",
-        binary: "claude",
-        displayName: "Claude Code",
-        detected: true,
-        brainAdapterKind: "claude-agent-sdk",
-        codingRunCommand: "claude",
-        updatedAt: 1,
-      },
-    ];
-
-    const resolved = resolveEffectiveSlotTarget(missingByokSlot, {
-      credentials,
-      detectedClis: clis,
-      hostedConfigured: true,
-      hostedCircuitOpen: false,
-      exhaustedSubscriptions: new Set(),
-    });
-    expect(resolved).toMatchObject({
-      ok: false,
-      error: { kind: "credential_missing", billingMode: "byok_api" },
-    });
-
-    // Exhausted subscription CLI must fail with quota_exhausted and NEVER silently fall back to BYOK or hosted!
-    const cliSlot: ModelSlotTarget = {
-      mode: "subscription_cli",
-      provider: "claude-agent-sdk",
-      modelId: "claude-sonnet-4-5",
-      cliKind: "claude-code",
-    };
-    const resolvedCli = resolveEffectiveSlotTarget(cliSlot, {
-      credentials: [
-        {
-          id: "cred-1",
-          environmentId: "env-1",
-          label: "Backup API",
-          provider: "anthropic",
-          mode: "byok_api",
-          modelId: "claude-sonnet-4-5",
-          keyHint: "sk-a...1234",
-          verifiedAt: 1,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ],
-      detectedClis: clis,
-      hostedConfigured: true,
-      hostedCircuitOpen: false,
-      exhaustedSubscriptions: new Set(["cli:claude-code"]),
-    });
-    expect(resolvedCli).toMatchObject({
-      ok: false,
-      error: { kind: "quota_exhausted", billingMode: "subscription_cli" },
-    });
   });
 });
