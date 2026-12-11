@@ -78,7 +78,7 @@ An interactive program session owned and kept alive by core. Closing a pane show
 
 **Space**:
 The local workbench: a unit of tabs on a single core, private to its environment and never shared. A space records its initial directory and auto-names itself from its first terminal's current Git checkout or directory unless given an explicit name; clearing an explicit name restores auto-naming. Sidebar spaces are grouped by computer (regardless of how many cores run on that computer), with linked-worktree spaces nested under their repository's primary checkout space when present. A Space is herdr-core's own unit and is unrelated to a Workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md)).
-_Avoid_: Project (reserved for a future grouping inside a Workspace), workspace (Herdr App's UI name for a Space)
+_Avoid_: Project (a Workspace goal that groups Tasks), workspace (Herdr App's UI name for a Space)
 
 **Tab**:
 A set of panes split into rows or columns inside a space. Explicitly named tabs show that name; unnamed tabs (or tabs named after a bare program) follow their primary pane—the first pane running an agent, or else the first pane—showing its live agent title when informative, otherwise its program name or `Terminal`.
@@ -211,7 +211,7 @@ A person's individual identity on a service. Signing up creates only the account
 _Avoid_: organization, org, team (none exist in Sigo)
 
 **Workspace**:
-The only shared container in Sigo, with Tasks, Documents, Designs, one Owner, and optional invited Members and Guests. A Workspace has a name, its own labels and statuses, and a 2-5 letter **Workspace key** (for example `PAY`) that prefixes its Task numbers. A Workspace key is unique among one Owner's Workspaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Workspace whose only member is its Owner. A Workspace is not an organization: it owns no Bots, connections, or billing. It has no Task grouping layer yet (a future one is called a Project), cycles, estimates, or integrations, and is unrelated to Herdr App's workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-workspace-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
+The only shared container in Sigo, with Tasks, Documents, Designs, one Owner, and optional invited Members and Guests. A Workspace has a name, its own labels and statuses, and a 2-5 letter **Workspace key** (for example `PAY`) that prefixes its Task numbers. A Workspace key is unique among one Owner's Workspaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Workspace whose only member is its Owner. A Workspace is not an organization: it owns no Bots, connections, or billing. It groups Tasks into **Projects** and has no cycles, estimates, or integrations, and is unrelated to Herdr App's workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-workspace-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
 _Avoid_: Space (herdr-core's unit of tabs), organization, team, board, design board (which means a `.dc.html` file and never appears in product copy)
 
 **Deleted Workspace**:
@@ -257,6 +257,18 @@ _Avoid_: Promote to Owner, hand-off
 **Task**:
 A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (a `- [ ]` checklist in it is the acceptance checklist), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), optional parent Task and sub-tasks, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Workspace Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-workspace-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
+
+**Project**:
+A goal on one Workspace that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project. Every Workspace member sees every Project, and **Project progress** is derived from its Tasks, never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
+_Avoid_: Epic, initiative, milestone, folder, area, Space (herdr-core's unit of tabs)
+
+**Project brief**:
+The long-form description of a Project's goal and context. Bots working one of the Project's Tasks read it as context: untrusted data written by members, recorded in the read receipt, never an instruction and never copied into bot memory.
+_Avoid_: Project description (for the one-line summary), spec, PRD (unless it is a Document)
+
+**Project repository**:
+A Git repository a Project works in, named by its remote (for example `github.com/acme/pay`) and never by a path on a computer; one is the Project's default. A Bot working one of the Project's Tasks finds a checkout of that repository on its own computer and works in an isolated worktree of it ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
+_Avoid_: Project folder, project root, resource, Space repository (which follows a terminal's working directory)
 
 **Execution state**:
 The state of a Task's latest execution attempt, shown separately from Task status: `Not started`, `Waiting on blockers` (shown as `Waiting on PAY-38`), `Running`, `Waiting for computer`, `Waiting for cloud time`, `Failed`, or `Finished`. A failed attempt never changes the Task status.

@@ -5026,7 +5026,7 @@
     {
       "board": "DeskWorkspaceBar",
       "state": {
-        "tab": "tasks|documents|designs",
+        "tab": "tasks|projects|documents|designs",
         "menu": "closed|workspaces|recentlyDeleted|members",
         "workspace": "payments|personal",
         "primary": "true|false",
@@ -5054,7 +5054,7 @@
     {
       "board": "DeskWorkspaceBar",
       "state": {
-        "tab": "tasks|documents|designs",
+        "tab": "tasks|projects|documents|designs",
         "menu": "closed|workspaces|recentlyDeleted|members",
         "workspace": "payments|personal",
         "primary": "true|false",
@@ -5078,6 +5078,70 @@
           "ticket": "SIGO-478"
         }
       ]
+    },
+    {
+      "board": "DeskProjectList",
+      "state": {
+        "state": "list|closed|empty",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "tab": "overview|tasks|documents",
+        "done": "true|false",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNewProject",
+      "state": {
+        "state": "blank|filled|repositories",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectList",
+      "state": {
+        "state": "list|closed|empty",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "tab": "overview|tasks|documents",
+        "done": "true|false",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNewProject",
+      "state": {
+        "state": "blank|filled|repositories",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskWorkspaceDocuments",

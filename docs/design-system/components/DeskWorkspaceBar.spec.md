@@ -4,7 +4,7 @@ board: DeskWorkspaceBar
 
 # DeskWorkspaceBar (Pending Implementation)
 
-The Workspace top bar on the window ground above the Workspace card: Workspace switcher, `Tasks` / `Documents` / `Designs` tabs, member avatar stack, `Invite`, and one primary button that follows the selected tab. Shared by the Task list, Task detail, and Documents boards. Board [DeskWorkspaceBar](../../design/DeskWorkspaceBar.dc.html), design decision [0076](../../design/decisions/0076-workspace-top-bar-tasks-documents-designs.md).
+The Workspace top bar on the window ground above the Workspace card: Workspace switcher, `Tasks` / `Projects` / `Documents` / `Designs` tabs, member avatar stack, `Invite`, and one primary button that follows the selected tab. Shared by the Task list, Task detail, Projects, Project, and Documents boards. Board [DeskWorkspaceBar](../../design/DeskWorkspaceBar.dc.html), design decision [0076](../../design/decisions/0076-workspace-top-bar-tasks-documents-designs.md).
 
 ## Structure
 
@@ -21,7 +21,7 @@ The Workspace top bar on the window ground above the Workspace card: Workspace s
 ## States
 
 - `platform`: desktop / web
-- `tab`: tasks / documents / designs
+- `tab`: tasks / projects / documents / designs (Projects added by decision 0123; its primary button reads `New Project`)
 - `menu`: closed / workspaces / recentlyDeleted / members (`recentlyDeleted` is the switcher menu with the `Recently deleted` group: Workspaces you own and deleted in the last 7 days, each with time left and `Restore`)
 - `workspace`: payments / personal
 - `primary`: true / false

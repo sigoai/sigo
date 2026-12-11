@@ -584,6 +584,33 @@
       "expand": "fill",
       "is_interactive": true
     },
+    "DeskProjectList.dc.html": {
+      "x": 24360,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Projects",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskProjectDetail.dc.html": {
+      "x": 25880,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Project",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DeskNewProject.dc.html": {
+      "x": 28920,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · New Project",
+      "expand": "fill",
+      "is_interactive": true
+    },
     "DeskNewTask.dc.html": {
       "x": 27400,
       "y": 0,
@@ -991,6 +1018,9 @@
     "DeskTaskDetail.dc.html",
     "DeskTaskList.dc.html",
     "DeskNewTask.dc.html",
+    "DeskProjectList.dc.html",
+    "DeskProjectDetail.dc.html",
+    "DeskNewProject.dc.html",
     "DeskWorkspaceStatuses.dc.html",
     "DeskWorkspaceLabels.dc.html",
     "DeskWorkspaceGeneral.dc.html",
