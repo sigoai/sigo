@@ -228,15 +228,15 @@ function extractAssistantText(message: Message | undefined): string {
 
 function extractPartialLiveText(
   generation: JsonValue | undefined,
-): { attempt: number; text: string } | undefined {
+): { attempt: number; text: string; thinking: boolean } | undefined {
   if (!generation || typeof generation !== "object" || Array.isArray(generation)) return;
   const attempt = generation["attempt"];
   if (typeof attempt !== "number") return;
   const message = generation["message"];
   if (!message || typeof message !== "object" || Array.isArray(message))
-    return { attempt, text: "" };
+    return { attempt, text: "", thinking: false };
   const content = message["content"];
-  if (!Array.isArray(content)) return { attempt, text: "" };
+  if (!Array.isArray(content)) return { attempt, text: "", thinking: false };
   const parts: string[] = [];
   for (const block of content) {
     if (
@@ -249,7 +249,13 @@ function extractPartialLiveText(
       parts.push(block["text"]);
     }
   }
-  return { attempt, text: parts.join("\n") };
+  const tail = content.at(-1);
+  const thinking =
+    typeof tail === "object" &&
+    tail !== null &&
+    !Array.isArray(tail) &&
+    tail["type"] === "thinking";
+  return { attempt, text: parts.join("\n"), thinking };
 }
 
 function extractLiveTools(docs: Readonly<Record<string, JsonObject>>): Array<{
@@ -818,6 +824,12 @@ export async function createPiBrainAdapter(
             attempt: replyAttempt,
           });
         }
+        if (
+          partial?.thinking &&
+          (!lastPartial?.thinking || partial.attempt !== lastPartial.attempt)
+        ) {
+          listener({ kind: "thinking", botId });
+        }
         lastPartial = partial;
         const tools = extractLiveTools(call.value.docs);
         for (const tool of tools) {
@@ -834,11 +846,11 @@ export async function createPiBrainAdapter(
         }
       });
 
-      const stopCliToolActivity = registryBinding.subscribeCliToolActivity(botId, (tool) => {
-        listener({ kind: "tool", botId, ...tool });
+      const stopCliActivity = registryBinding.subscribeCliActivity(botId, (activity) => {
+        listener({ botId, ...activity });
       });
       return async () => {
-        stopCliToolActivity();
+        stopCliActivity();
         await watch.stop();
       };
     },

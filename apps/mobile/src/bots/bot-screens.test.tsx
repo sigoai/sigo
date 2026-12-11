@@ -85,6 +85,7 @@ vi.mock("../ui/index.ts", async () => {
     Callout: host("Callout"),
     EmptyState: host("EmptyState"),
     LoadingPanel: host("LoadingPanel"),
+    SkeletonBlocks: host("SkeletonBlocks"),
     Segmented: host("Segmented"),
     Sheet: host("Sheet"),
     SheetScrollView: host("SheetScrollView"),
@@ -414,12 +415,27 @@ describe("BotChatScreen (IOSBotChat)", () => {
     };
 
     mockLiveConversation.apply({
-      kind: "part_started",
+      kind: "snapshot",
       revision: 1,
-      botId: "iris",
-      turnId: "t1",
-      startedAt: 2000,
-      part: { id: "reply", kind: "text", text: "**Streaming reply" },
+      environmentId: bot.environmentId,
+      bots: [bot],
+      conversation: {
+        bot,
+        items: [],
+        tasks: [],
+        decisionCards: [],
+        proofs: [],
+        delegatedAnswers: [],
+        documents: [],
+        activeTurn: {
+          turnId: "t1",
+          startedAt: 2000,
+          parts: [
+            { id: "status", kind: "status", status: "thinking" },
+            { id: "reply", kind: "text", text: "**Streaming reply" },
+          ],
+        },
+      },
     });
 
     const voiceBackend: VoiceDictationBackend = {
@@ -499,6 +515,43 @@ describe("BotChatScreen (IOSBotChat)", () => {
       root.container.queryAll((node) => node.props.testID === "bot-jump-to-latest"),
     ).toHaveLength(0);
 
+    const activityToggle = byTestId(root, "bot-activity-toggle-t1");
+    expect(activityToggle.props.accessibilityLabel).toBe("Thinking\u2026");
+    expect(activityToggle.props.accessibilityState).toEqual({ expanded: false });
+    act(() => activityToggle.props.onPress());
+    expect(byTestId(root, "bot-activity-toggle-t1").props.accessibilityState).toEqual({
+      expanded: true,
+    });
+    expect(
+      root.container.queryAll((node) => node.props.testID === "bot-activity-entries-t1"),
+    ).toHaveLength(0);
+    act(() => {
+      mockLiveConversation.apply({
+        kind: "part_started",
+        revision: 2,
+        botId: "iris",
+        turnId: "t1",
+        startedAt: 2000,
+        part: {
+          kind: "activity",
+          id: "receipt",
+          entries: [
+            {
+              kind: "memory_receipt",
+              id: "receipt",
+              summary: "Updated MEMORY.md",
+              addedLine: "Review the source.",
+              createdAt: 1,
+            },
+          ],
+        },
+      });
+    });
+    expect(
+      byTestId(root, "bot-activity-entries-t1").queryAll(
+        (node) => node.type === "Text" && node.props.children === "Review the source.",
+      ),
+    ).toHaveLength(1);
     const liveReply = byTestId(root, "bot-chat-streaming");
     expect(
       liveReply.queryAll(

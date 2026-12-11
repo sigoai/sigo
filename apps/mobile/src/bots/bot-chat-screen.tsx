@@ -2,6 +2,7 @@
 // Features live streaming, collapsed activity expansion with "Correct" on DelegatedAnswers,
 // top Bot name capsule opening the two-detent BotHomeSheet (phone) or collapsible right column (iPad),
 // "Open terminal" handoff, in-app authenticated Live Preview WebView, and hold-to-dictate voice input (draft only).
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
   BOT_CONVERSATION_STARTERS,
   DEFAULT_GUARDRAILS_SUMMARY,
@@ -17,6 +18,7 @@ import {
   BOT_MODEL_NOT_READY_STATUS,
   botReplyText,
 } from "@sigo/bots/contract";
+import { useBotLiveActivity } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState } from "react";
@@ -43,6 +45,7 @@ import {
   GlassIconButton,
   Icon,
   LoadingPanel,
+  SkeletonBlocks,
   useSheet,
 } from "../ui/index.ts";
 import { FlashList, type FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
@@ -103,12 +106,41 @@ function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined 
   return undefined;
 }
 
-function ActivitySummaryBlock({
-  item,
-  onCorrectDelegated,
-}: {
-  readonly item: Extract<BotConversationItem, { readonly kind: "activity_summary" }>;
+interface ActivityCorrection {
   readonly onCorrectDelegated: (delegatedAnswerId: string, correction: string) => Promise<void>;
+}
+
+function BotLiveActivity({
+  conversation,
+  turnId,
+  onCorrectDelegated,
+}: ActivityCorrection & {
+  readonly conversation: BotConversationStore;
+  readonly turnId: string;
+}) {
+  const { visible, label, entries } = useBotLiveActivity(conversation, turnId);
+  return visible ? (
+    <ActivitySummaryBlock
+      id={turnId}
+      label={label}
+      entries={entries}
+      live
+      onCorrectDelegated={onCorrectDelegated}
+    />
+  ) : null;
+}
+
+function ActivitySummaryBlock({
+  id,
+  label,
+  entries,
+  live = false,
+  onCorrectDelegated,
+}: ActivityCorrection & {
+  readonly id: string;
+  readonly label: string;
+  readonly entries: readonly BotActivityEntry[];
+  readonly live?: boolean;
 }) {
   const colors = useThemeColors();
   const [expanded, setExpanded] = useState(false);
@@ -130,16 +162,23 @@ function ActivitySummaryBlock({
   }
 
   return (
-    <View testID={`bot-activity-${item.id}`} className="gap-2">
+    <View testID={`bot-activity-${id}`} className="gap-2">
       <Pressable
-        testID={`bot-activity-toggle-${item.id}`}
+        testID={`bot-activity-toggle-${id}`}
         accessibilityRole="button"
+        accessibilityLabel={label}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded((current) => !current)}
         className="min-h-[32px] flex-row items-center gap-1.5 self-start"
       >
-        <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
-        <Text className="text-body text-fg-subtle">{formatWorkedDuration(item.durationMs)}</Text>
+        {live ? (
+          <SkeletonBlocks>
+            <View className="size-1.5 rounded-full bg-fg-muted" />
+          </SkeletonBlocks>
+        ) : (
+          <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
+        )}
+        <Text className="text-body text-fg-subtle">{label}</Text>
         <Icon
           accessible={false}
           name={expanded ? "chevron-down" : "chevron-forward"}
@@ -148,12 +187,12 @@ function ActivitySummaryBlock({
         />
       </Pressable>
 
-      {expanded && (
+      {expanded && entries.length > 0 && (
         <View
-          testID={`bot-activity-entries-${item.id}`}
+          testID={`bot-activity-entries-${id}`}
           className="gap-2 rounded-card border border-line-hair bg-surface-card p-3"
         >
-          {item.entries.map((entry: BotActivityEntry) => {
+          {entries.map((entry: BotActivityEntry) => {
             const detail = formatActivityEntryDetail(entry);
             return (
               <View key={entry.id} className="gap-1">
@@ -702,12 +741,18 @@ export function BotChatScreen({
             }
             if (item.kind === "live_reply") {
               return (
-                <BotLiveReply
-                  key={item.turnId}
-                  turnId={item.turnId}
-                  conversation={conv.liveConversation}
-                  active={active}
-                />
+                <View key={item.turnId} className="gap-3">
+                  <BotLiveActivity
+                    turnId={item.turnId}
+                    conversation={conv.liveConversation}
+                    onCorrectDelegated={conv.correctDelegated}
+                  />
+                  <BotLiveReply
+                    turnId={item.turnId}
+                    conversation={conv.liveConversation}
+                    active={active}
+                  />
+                </View>
               );
             }
             if (item.kind === "user_message") {
@@ -735,7 +780,9 @@ export function BotChatScreen({
               return (
                 <ActivitySummaryBlock
                   key={item.id}
-                  item={item}
+                  id={item.id}
+                  label={formatWorkedDuration(item.durationMs)}
+                  entries={item.entries}
                   onCorrectDelegated={conv.correctDelegated}
                 />
               );

@@ -79,6 +79,7 @@ export interface CliSubprocessUsage {
 export type CliSubprocessEvent =
   | { readonly kind: "session"; readonly cliSessionId: string }
   | { readonly kind: "text_delta"; readonly delta: string }
+  | { readonly kind: "thinking_started" }
   | { readonly kind: "tool_started"; readonly id: string; readonly name: string }
   | { readonly kind: "tool_finished"; readonly id: string; readonly name: string }
   | {

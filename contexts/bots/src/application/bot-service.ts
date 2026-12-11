@@ -201,7 +201,10 @@ interface ActiveTurnTracker {
   finished: BotTurnTerminalStatus | undefined;
   stop: Promise<StopBotTurnResponse> | undefined;
   stoppedPartial: string | undefined;
-  readonly activities: BotActivityEntry[];
+  readonly tools: Map<string, Extract<BotReplyPart, { kind: "activity" }>>;
+  readonly openToolParts: Set<string>;
+  readonly activeTools: Map<string, string>;
+  phase: "thinking" | "writing";
   readonly handles: Map<BrainSubmissionHandle, Promise<void>>;
   readonly admissions: Set<Promise<BrainSubmissionHandle>>;
   readonly settledAnswerIds: Set<string>;
@@ -456,6 +459,7 @@ export function createBotService(options: BotServiceOptions): BotService {
     if (tracker) {
       if (tracker.finished || activeTurns.get(botId) !== tracker) return;
       tracker.finished = status;
+      completeOpenToolParts(botId, tracker);
     }
     const streamStatus =
       status === "aborted" ? "stopped" : status === "unanswered" ? "done" : status;
@@ -477,7 +481,10 @@ export function createBotService(options: BotServiceOptions): BotService {
     tracker: ActiveTurnTracker,
   ): void {
     options.store.settleTurn(turnId, status, finishedAt);
-    if (tracker.inFlightCount === 1) emitTurnFinished(botId, turnId, status, tracker);
+    if (tracker.inFlightCount === 1 && !tracker.finished && activeTurns.get(botId) === tracker) {
+      persistTerminalActivity(botId, tracker, finishedAt);
+      emitTurnFinished(botId, turnId, status, tracker);
+    }
     recordTurnSettled(botId, turnId, status, finishedAt);
   }
 
@@ -498,7 +505,9 @@ export function createBotService(options: BotServiceOptions): BotService {
     const parts = textParts.filter((part) => part.text.length > 0);
     const preview = botReplyText(parts);
     const items = options.store.sqlite.transaction((tx) => {
-      const items: BotConversationItem[] = [];
+      const items: BotConversationItem[] = [
+        appendActivitySummary(botId, tracker, finishedAt, tx).item,
+      ];
       if (parts.length > 0) {
         items.push(
           options.store.appendItem(
@@ -609,7 +618,13 @@ export function createBotService(options: BotServiceOptions): BotService {
     const finishedAt = clock();
     const description =
       options.describeTurnFailure?.(input) ?? defaultTurnFailureDescription(input);
+    const finishesLiveTurn =
+      tracker &&
+      tracker.inFlightCount === 1 &&
+      !tracker.finished &&
+      activeTurns.get(input.botId) === tracker;
     options.store.settleTurn(input.turnId, "failed", finishedAt);
+    if (finishesLiveTurn) persistTerminalActivity(input.botId, tracker, finishedAt);
     const meta = turnMeta.get(input.turnId);
     // A Routine turn's prompt is not stored, so its card has no Retry.
     const userItem =
@@ -626,7 +641,7 @@ export function createBotService(options: BotServiceOptions): BotService {
         payload: modelFailureCardPayload({ turnId: input.turnId, description, userItem }),
       });
     }
-    if (!tracker || tracker.inFlightCount === 1) {
+    if (!tracker || finishesLiveTurn) {
       emitTurnFinished(input.botId, input.turnId, "failed", tracker);
     }
     recordTurnSettled(input.botId, input.turnId, "failed", finishedAt, description);
@@ -925,20 +940,122 @@ export function createBotService(options: BotServiceOptions): BotService {
     emit({ kind: "part_completed", revision: nextRev(), botId, turnId: tracker.turnId, part });
   }
 
+  function appendActivitySummary(
+    botId: string,
+    tracker: ActiveTurnTracker,
+    finishedAt: number,
+    tx?: SqliteExecutor,
+  ) {
+    const durationMs = Math.max(0, finishedAt - tracker.startedAt);
+    return options.store.appendItem(
+      botId,
+      {
+        kind: "activity_summary",
+        id: `item_${randomUUID().slice(0, 12)}`,
+        turnId: tracker.turnId,
+        label: formatWorkedDuration(durationMs),
+        durationMs,
+        entries: [...tracker.parts.values()].flatMap((part) =>
+          part.kind === "activity" ? part.entries : [],
+        ),
+        createdAt: finishedAt,
+      },
+      { activityAt: finishedAt },
+      tx,
+    );
+  }
+
+  function persistTerminalActivity(botId: string, tracker: ActiveTurnTracker, finishedAt: number) {
+    const { item } = appendActivitySummary(botId, tracker, finishedAt);
+    emit({ kind: "conversation_item", revision: nextRev(), botId, item });
+  }
+
+  function publishActivity(
+    botId: string,
+    tracker: ActiveTurnTracker,
+    entry: BotActivityEntry,
+  ): void {
+    if (tracker.finished) return;
+    const part = { kind: "activity", id: `activity_${randomUUID()}`, entries: [entry] } as const;
+    completeReplyPart(botId, tracker, part);
+  }
+
+  function publishStatus(botId: string, tracker: ActiveTurnTracker): void {
+    const toolName = [...tracker.activeTools.values()].at(-1);
+    const status = toolName ? "tool" : tracker.phase;
+    const current = tracker.parts.get("status");
+    if (current?.kind === "status" && current.status === status && current.toolName === toolName) {
+      return;
+    }
+    completeReplyPart(botId, tracker, {
+      id: "status",
+      kind: "status",
+      status,
+      ...(toolName && { toolName }),
+    });
+  }
+
+  function updateTool(
+    tracker: ActiveTurnTracker,
+    { botId, callId, name, status }: Extract<BrainStreamEvent, { kind: "tool" }>,
+  ): void {
+    const toolName = name.slice(0, 128);
+    if (!toolName) return;
+    let part = tracker.tools.get(callId);
+    if (!part) {
+      const id = `tool_${randomUUID()}`;
+      part = {
+        kind: "activity",
+        id,
+        entries: [{ kind: "tool_activity", id, toolName, summary: toolName, createdAt: clock() }],
+      };
+      tracker.tools.set(callId, part);
+      tracker.openToolParts.add(part.id);
+      startReplyPart(botId, tracker, part);
+      if (status !== "done") {
+        tracker.phase = "thinking";
+        tracker.activeTools.set(callId, toolName);
+      }
+    }
+    if (status === "done" && tracker.openToolParts.delete(part.id)) {
+      tracker.activeTools.delete(callId);
+      completeReplyPart(botId, tracker, part);
+    }
+    publishStatus(botId, tracker);
+  }
+
+  function completeOpenToolParts(botId: string, tracker: ActiveTurnTracker): void {
+    for (const id of tracker.openToolParts) {
+      const part = tracker.parts.get(id);
+      if (part) completeReplyPart(botId, tracker, part);
+    }
+    tracker.openToolParts.clear();
+  }
+
+  function setReplyPhase(botId: string, tracker: ActiveTurnTracker, phase: "thinking" | "writing") {
+    tracker.activeTools.clear();
+    tracker.phase = phase;
+    publishStatus(botId, tracker);
+  }
+
   function updateReplyText(
     tracker: ActiveTurnTracker,
     { botId, partId, attempt, text }: Extract<BrainStreamEvent, { kind: "partial" }>,
   ): void {
+    const priorAttempt = tracker.partAttempts.get(partId);
+    if (priorAttempt !== undefined && attempt < priorAttempt) return;
+    const retried = priorAttempt !== undefined && attempt !== priorAttempt;
+    if (retried) completeOpenToolParts(botId, tracker);
+    tracker.partAttempts.set(partId, attempt);
     const existing = tracker.parts.get(partId);
     let previous = existing?.kind === "text" ? existing.text : "";
+    if (text !== previous || retried) {
+      setReplyPhase(botId, tracker, text ? "writing" : "thinking");
+    }
     if (!existing) {
       if (!text) return;
       startReplyPart(botId, tracker, { id: partId, kind: "text", text: "" });
     }
-
-    const priorAttempt = tracker.partAttempts.get(partId);
-    if (priorAttempt !== undefined && attempt < priorAttempt) return;
-    tracker.partAttempts.set(partId, attempt);
     if (previous && (priorAttempt !== attempt || !text.startsWith(previous))) {
       previous = "";
       tracker.parts.set(partId, { id: partId, kind: "text", text: "" });
@@ -979,7 +1096,10 @@ export function createBotService(options: BotServiceOptions): BotService {
       finished: undefined,
       stop: undefined,
       stoppedPartial: undefined,
-      activities: [],
+      tools: new Map(),
+      openToolParts: new Set(),
+      activeTools: new Map(),
+      phase: "thinking",
       handles: new Map(),
       admissions: new Set(),
       settledAnswerIds: new Set(),
@@ -993,6 +1113,8 @@ export function createBotService(options: BotServiceOptions): BotService {
       tracker.unsubscribeStream = await options.engine.subscribeBotStream(botId, (streamEvent) => {
         if (activeTurns.get(botId) !== tracker || tracker.finished) return;
         if (streamEvent.kind === "partial") updateReplyText(tracker, streamEvent);
+        if (streamEvent.kind === "tool") updateTool(tracker, streamEvent);
+        if (streamEvent.kind === "thinking") setReplyPhase(botId, tracker, "thinking");
       });
     }
     return tracker;
@@ -1048,7 +1170,6 @@ export function createBotService(options: BotServiceOptions): BotService {
 
           if (!alreadyPersisted) {
             const elapsedMs = Math.max(0, finishedAt - tracker.startedAt);
-            const activitiesToPersist = tracker.activities.splice(0, tracker.activities.length);
             const replyText = outcome.answerText.trim();
             const textParts = [...tracker.parts.values()].filter((part) => part.kind === "text");
             const replyPart = {
@@ -1060,21 +1181,8 @@ export function createBotService(options: BotServiceOptions): BotService {
             let latestBot = options.store.getBot(botId);
 
             options.store.sqlite.transaction((tx) => {
-              if (activitiesToPersist.length > 0) {
-                const activityResult = options.store.appendItem(
-                  botId,
-                  {
-                    kind: "activity_summary",
-                    id: `item_${randomUUID().slice(0, 12)}`,
-                    turnId,
-                    label: formatWorkedDuration(elapsedMs),
-                    durationMs: elapsedMs,
-                    entries: activitiesToPersist,
-                    createdAt: finishedAt,
-                  },
-                  { activityAt: finishedAt },
-                  tx,
-                );
+              if (!tracker.finished && activeTurns.get(botId) === tracker) {
+                const activityResult = appendActivitySummary(botId, tracker, finishedAt, tx);
                 appendedItems.push(activityResult.item);
                 latestBot = activityResult.bot;
               }
@@ -1206,7 +1314,7 @@ export function createBotService(options: BotServiceOptions): BotService {
       await options.engine.ensureBotSession(botId, buildBrainConfig(input.bot));
       const tracker = await ensureTracker(botId, input.turnId, input.startedAt);
       if (input.steered) {
-        tracker.activities.push({
+        publishActivity(botId, tracker, {
           kind: "turn_steered",
           id: `steer_${randomUUID().slice(0, 12)}`,
           summary: `Steered active turn with: ${truncatePreview(input.steerSummary, 80)}`,
@@ -1520,7 +1628,7 @@ export function createBotService(options: BotServiceOptions): BotService {
   ): Promise<void> {
     const tracker = activeTurns.get(botId);
     if (tracker) {
-      tracker.activities.push(receipt);
+      publishActivity(botId, tracker, receipt);
     }
     const bot = options.store.getBot(botId);
     if (!bot) return;
@@ -1542,7 +1650,7 @@ export function createBotService(options: BotServiceOptions): BotService {
   async function recordActivityEntry(botId: string, entry: BotActivityEntry): Promise<void> {
     const tracker = activeTurns.get(botId);
     if (tracker) {
-      tracker.activities.push(entry);
+      publishActivity(botId, tracker, entry);
     }
     await refreshBotPrompt(botId);
   }
@@ -1628,7 +1736,7 @@ export function createBotService(options: BotServiceOptions): BotService {
       await options.engine.ensureBotSession(input.botId, routineConfig);
       const tracker = await ensureTracker(input.botId, turnId, timestamp);
       if (input.activitySummary) {
-        tracker.activities.push({
+        publishActivity(input.botId, tracker, {
           kind: "tool_activity",
           id: `sys_${randomUUID().slice(0, 12)}`,
           toolName: "routine",

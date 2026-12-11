@@ -4303,6 +4303,14 @@
           "what": "Bot reply prose uses the Web body-lg typography token (14/20). The board specifies 15/23",
           "reason": "Decision 0125 adds formatted reply content. Keep the existing Bot chat body token so Live replies, history, and user messages use the same typography.",
           "ticket": "SIGO-670"
+        },
+        {
+          "state": {
+            "env": "online"
+          },
+          "what": "The active turn has a live activity row above its reply. The settled disclosure reads 'Worked for 6m' for a six-minute turn",
+          "reason": "Decision 0125 specifies the live disclosure and duration copy. The board shows only the settled disclosure and uses 'Worked 6m'.",
+          "ticket": "SIGO-674"
         }
       ],
       "legacyDeviations": [
@@ -4355,6 +4363,14 @@
           "what": "Bot reply prose uses the Web body-lg typography token (14/20). The board specifies 15/23",
           "reason": "Decision 0125 adds formatted reply content. Keep the existing Bot chat body token so Live replies, history, and user messages use the same typography.",
           "ticket": "SIGO-670"
+        },
+        {
+          "state": {
+            "env": "online"
+          },
+          "what": "The active turn has a live activity row above its reply. The settled disclosure reads 'Worked for 6m' for a six-minute turn",
+          "reason": "Decision 0125 specifies the live disclosure and duration copy. The board shows only the settled disclosure and uses 'Worked 6m'.",
+          "ticket": "SIGO-674"
         }
       ],
       "legacyDeviations": [
@@ -4585,7 +4601,17 @@
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "page": "chat"
+          },
+          "what": "The active turn has a live activity row above its reply. The settled disclosure reads 'Worked for 6m' for a six-minute turn",
+          "reason": "Decision 0125 specifies the live disclosure and duration copy. The board shows only the settled disclosure and uses 'Worked 6m'.",
+          "ticket": "SIGO-674"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",

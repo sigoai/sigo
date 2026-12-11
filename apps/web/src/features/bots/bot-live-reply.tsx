@@ -16,6 +16,7 @@ function subscribeToPacedText(
   let source = "";
   let frame = 0;
   let completed = false;
+  let lastMode: "hidden" | "reduced-motion" | "live" | undefined;
   const readBaseline = () => conversation.store.getState().replyBaselines.get(partId);
   let baseline: ReturnType<typeof readBaseline>;
 
@@ -32,6 +33,8 @@ function subscribeToPacedText(
     if (!online || !part || part.kind !== "text") return;
     const nextBaseline = replyBaselines.get(partId);
     const mode = document.hidden ? "hidden" : motion.matches ? "reduced-motion" : "live";
+    if (baseline === nextBaseline && part.text === source && mode === lastMode) return;
+    lastMode = mode;
     const now = performance.now();
     if (baseline !== nextBaseline || !part.text.startsWith(source)) {
       const replay = nextBaseline?.text ?? part.text;

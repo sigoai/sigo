@@ -264,6 +264,10 @@ test.describe("Bots (SIGO-370)", () => {
       // a memory receipt inside a collapsed "Worked for ..." activity summary.
       await composer.fill("Remember: Always prefer pnpm over npm in this repo.");
       await composer.press("Enter");
+      await expect(pageA.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
+        "saved that to MEMORY.md",
+        { timeout: 15_000 },
+      );
       const summary = pageA.locator('[data-slot="bot-activity-summary"]').last();
       await expect(summary).toBeVisible({ timeout: 15_000 });
       await expect(summary).toContainText(/^Worked for /);

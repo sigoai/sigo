@@ -9,7 +9,7 @@ import { superviseModelStream, type ModelTurnSupervision } from "./model-turn-su
 import {
   createSubscriptionCliProvider,
   type CliSessionCursor,
-  type CliToolActivity,
+  type CliActivity,
   type SessionScopeResolver,
   type SubscriptionCliProviderController,
 } from "./subscription-cli-provider.ts";
@@ -72,7 +72,7 @@ interface InternalRegistryBinding {
   addProvider(provider: Provider): void;
   setSessionScopeResolver(resolver: SessionScopeResolver): void;
   setBridgeToolExecutor(executor: CliMcpToolExecutor | undefined): void;
-  subscribeCliToolActivity(botId: string, listener: (event: CliToolActivity) => void): () => void;
+  subscribeCliActivity(botId: string, listener: (event: CliActivity) => void): () => void;
   invalidateBotCliSessions(botId: string, keepEpoch?: number): Promise<void>;
 }
 
@@ -126,7 +126,7 @@ export function createBrainProviderRegistry(
   const models: MutableModels = createModels();
   const supervision = registryOptions.modelTurnSupervision ?? {};
   const cliControllers = new Map<SubscriptionCliAdapterKind, SubscriptionCliProviderController>();
-  const toolListeners = new Map<string, Set<(event: CliToolActivity) => void>>();
+  const activityListeners = new Map<string, Set<(event: CliActivity) => void>>();
 
   let scopeResolver: SessionScopeResolver = defaultScopeResolver;
   let bridgeToolExecutor: CliMcpToolExecutor | undefined;
@@ -177,8 +177,8 @@ export function createBrainProviderRegistry(
           defaultModels: spec.defaultModels,
           resolveSessionScope: dynamicScopeResolver,
           executeBridgeTool: dynamicBridgeToolExecutor,
-          onToolActivity(botId, event) {
-            for (const listener of toolListeners.get(botId) ?? []) {
+          onActivity(botId, event) {
+            for (const listener of activityListeners.get(botId) ?? []) {
               try {
                 listener(event);
               } catch {
@@ -379,14 +379,14 @@ export function createBrainProviderRegistry(
     setBridgeToolExecutor(executor) {
       bridgeToolExecutor = executor;
     },
-    subscribeCliToolActivity(botId, listener) {
-      const listeners = toolListeners.get(botId) ?? new Set();
+    subscribeCliActivity(botId, listener) {
+      const listeners = activityListeners.get(botId) ?? new Set();
       listeners.add(listener);
-      toolListeners.set(botId, listeners);
+      activityListeners.set(botId, listeners);
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0 && toolListeners.get(botId) === listeners) {
-          toolListeners.delete(botId);
+        if (listeners.size === 0 && activityListeners.get(botId) === listeners) {
+          activityListeners.delete(botId);
         }
       };
     },

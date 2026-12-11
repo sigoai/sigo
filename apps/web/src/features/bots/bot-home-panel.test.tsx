@@ -16,6 +16,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { toast, Toaster } from "../../ui/index.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
+import { BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
@@ -389,7 +390,16 @@ test("streams a formatted reply without rendering the timeline and announces set
             </ol>
           </Profiler>
           {view.activeTurn && (
-            <BotLiveReply conversation={conversation} turnId={view.activeTurn.turnId} />
+            <>
+              <BotLiveActivity
+                conversation={conversation}
+                turnId={view.activeTurn.turnId}
+                correcting={false}
+                onCorrectDelegated={vi.fn()}
+                onOpenTerminal={vi.fn()}
+              />
+              <BotLiveReply conversation={conversation} turnId={view.activeTurn.turnId} />
+            </>
           )}
         </BotTimeline>
         <BotReplyAnnouncement conversation={conversation} botName={sampleBot.name} />
@@ -418,10 +428,46 @@ test("streams a formatted reply without rendering the timeline and announces set
         proofs: [],
         delegatedAnswers: [],
         documents: [],
-        activeTurn: { turnId, startedAt: 1, parts: [part] },
+        activeTurn: {
+          turnId,
+          startedAt: 1,
+          parts: [{ kind: "status", id: "status", status: "thinking" }, part],
+        },
       },
     });
     const heading = await screen.findByRole("heading", { name: "Summary" });
+    const liveActivity = await screen.findByRole("button", { name: /Thinking/ });
+    fireEvent.click(liveActivity);
+    expect(liveActivity).toHaveAttribute("aria-expanded", "true");
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    expect(selection?.toString()).toBe("Summary");
+    await emit({
+      kind: "part_started",
+      botId,
+      turnId,
+      revision: 2,
+      startedAt: 1,
+      part: {
+        kind: "activity",
+        id: "receipt",
+        entries: [
+          {
+            kind: "memory_receipt",
+            id: "receipt",
+            summary: "Updated MEMORY.md",
+            addedLine: "Review the source.",
+            createdAt: 1,
+          },
+        ],
+      },
+    });
+    expect(screen.getByText("Review the source.")).toBeVisible();
+    expect(selection?.toString()).toBe("Summary");
+    expect(screen.getByRole("heading", { name: "Summary" })).toBe(heading);
     expect(screen.getByText("first").closest("strong")).toBeVisible();
     const status = screen.getByRole("status");
     expect(status).toBeEmptyDOMElement();

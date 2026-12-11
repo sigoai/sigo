@@ -66,6 +66,7 @@ export function nextWithin<T>(
 function isContentEvent(event: CliSubprocessEvent): boolean {
   return (
     event.kind === "text_delta" ||
+    event.kind === "thinking_started" ||
     event.kind === "tool_started" ||
     event.kind === "tool_finished" ||
     event.kind === "tool_call" ||

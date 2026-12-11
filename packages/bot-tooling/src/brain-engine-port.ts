@@ -164,6 +164,7 @@ export type BrainStreamEvent =
       readonly attempt: number;
       readonly text: string;
     }
+  | { readonly kind: "thinking"; readonly botId: string }
   | {
       readonly kind: "tool";
       readonly botId: string;

@@ -2,7 +2,6 @@ import {
   formatBotRelativeTime,
   isBotFirstMessageState,
   type BotAutonomyLevel,
-  type BotConversationItem,
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type BotDocumentKind,
@@ -18,22 +17,7 @@ import {
   slashSuggestionsForDraft,
 } from "@sigo/skills/headless";
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  ArrowRightLeft,
-  BookMarked,
-  Check,
-  CheckCircle2,
-  ChevronRight,
-  Copy,
-  Lock,
-  MessageSquareReply,
-  PanelRight,
-  Pause,
-  Reply,
-  Terminal,
-  Wrench,
-  X,
-} from "lucide-react";
+import { Check, Copy, Lock, PanelRight, Pause, Reply, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -61,6 +45,7 @@ import { SlashSkillMenu } from "../skills/slash-skill-menu.tsx";
 import { useNow } from "../workbench/use-now.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
+import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
@@ -79,209 +64,6 @@ import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 
 const BOT_SESSION_CARD =
   "ring-hairline m-2 ml-3 flex min-h-0 min-w-0 max-w-none flex-1 flex-col overflow-hidden rounded-panel bg-surface-card p-0 shadow-rest ring-line-hair";
-
-function DelegatedAnswerEntryRow({
-  entry,
-  correcting,
-  onCorrect,
-}: {
-  entry: Extract<BotConversationItem, { kind: "activity_summary" }>["entries"][number] & {
-    kind: "delegated_answer";
-  };
-  correcting: boolean;
-  onCorrect: (delegatedAnswerId: string, correction: string) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
-
-  function submit() {
-    const trimmed = draft.trim();
-    if (!trimmed) return;
-    onCorrect(entry.delegatedAnswerId, trimmed);
-    setDraft("");
-    setEditing(false);
-  }
-
-  return (
-    <div
-      data-slot="activity-delegated_answer"
-      data-delegated-id={entry.delegatedAnswerId}
-      className="flex flex-col gap-1.5"
-    >
-      <div className="flex items-start gap-2">
-        <MessageSquareReply
-          aria-hidden="true"
-          className="mt-0.5 size-3.5 flex-none text-status-attention"
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-caption text-fg-subtle">#{entry.taskNumber}</span>
-            <span className="min-w-0 flex-1 text-fg">
-              Answered automatically: <span className="font-medium">{entry.answer}</span>
-            </span>
-            <button
-              type="button"
-              data-slot="delegated-correct-button"
-              disabled={correcting}
-              onClick={() => setEditing((open) => !open)}
-              className="flex-none cursor-pointer rounded-capsule border-0 bg-surface-popover px-2.5 py-0.5 text-caption font-medium text-accent ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
-            >
-              Correct
-            </button>
-          </div>
-          <span className="text-caption text-fg-subtle">{entry.question}</span>
-          {entry.corrected && entry.correctionText && (
-            <span
-              data-slot="delegated-correction-receipt"
-              className="inline-flex items-center gap-1 text-caption text-status-done"
-            >
-              <CheckCircle2 aria-hidden="true" className="size-3 flex-none" />
-              <span>Corrected: {entry.correctionText}</span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      {editing && (
-        <div data-slot="delegated-correction-form" className="ml-5.5 flex items-center gap-1.5">
-          <input
-            type="text"
-            autoFocus
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                submit();
-              } else if (event.key === "Escape") {
-                setEditing(false);
-                setDraft("");
-              }
-            }}
-            aria-label="Correction override"
-            placeholder="Send the right instruction to this task…"
-            className="h-7 min-w-0 flex-1 rounded-capsule border-0 bg-surface-popover px-3 text-body-sm text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-          />
-          <Button
-            type="button"
-            size="small"
-            variant="primary"
-            disabled={!draft.trim()}
-            onClick={submit}
-          >
-            Send override
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ActivitySummaryRow({
-  item,
-  correcting,
-  onCorrectDelegated,
-  onOpenTerminal,
-}: {
-  item: Extract<BotConversationItem, { kind: "activity_summary" }>;
-  correcting: boolean;
-  onCorrectDelegated: (delegatedAnswerId: string, correction: string) => void;
-  onOpenTerminal: (terminal: BotTerminalRef) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-
-  return (
-    <div data-slot="bot-activity-summary" className="flex flex-col items-start gap-2">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((open) => !open)}
-        className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-regular px-2.5 text-body text-fg-muted transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-      >
-        <span>{item.label}</span>
-        <ChevronRight
-          aria-hidden="true"
-          className={cn("size-3 transition-transform", expanded && "rotate-90")}
-        />
-      </button>
-      {expanded && (
-        <div
-          data-slot="bot-activity-details"
-          className="flex w-full flex-col gap-2 rounded-card bg-fill-regular px-3.5 py-2.5 text-body-sm text-fg-muted"
-        >
-          {item.entries.map((entry) => {
-            if (entry.kind === "delegated_answer") {
-              return (
-                <DelegatedAnswerEntryRow
-                  key={entry.id}
-                  entry={entry}
-                  correcting={correcting}
-                  onCorrect={onCorrectDelegated}
-                />
-              );
-            }
-            if (entry.kind === "task_event") {
-              return (
-                <div
-                  key={entry.id}
-                  data-slot="activity-task_event"
-                  className="flex items-start gap-2"
-                >
-                  <Terminal
-                    aria-hidden="true"
-                    className="mt-0.5 size-3.5 flex-none text-fg-subtle"
-                  />
-                  <span className="min-w-0 flex-1 text-fg">
-                    <span className="mr-1.5 font-mono text-caption text-fg-subtle">
-                      #{entry.taskNumber}
-                    </span>
-                    {entry.summary}
-                  </span>
-                  {entry.terminalRef && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenTerminal(entry.terminalRef!)}
-                      className="flex-none cursor-pointer rounded-capsule border-0 bg-transparent px-1.5 text-caption font-medium text-accent hover:bg-fill-hover"
-                    >
-                      Open terminal
-                    </button>
-                  )}
-                </div>
-              );
-            }
-            return (
-              <div
-                key={entry.id}
-                data-slot={`activity-${entry.kind}`}
-                className="flex items-start gap-2"
-              >
-                {entry.kind === "memory_receipt" || entry.kind === "skill_receipt" ? (
-                  <BookMarked
-                    aria-hidden="true"
-                    className="mt-0.5 size-3.5 flex-none text-accent"
-                  />
-                ) : entry.kind === "migration_receipt" ? (
-                  <ArrowRightLeft
-                    aria-hidden="true"
-                    className="mt-0.5 size-3.5 flex-none text-accent"
-                  />
-                ) : (
-                  <Wrench aria-hidden="true" className="mt-0.5 size-3.5 flex-none text-fg-subtle" />
-                )}
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-fg">{entry.summary}</span>
-                  {entry.kind === "memory_receipt" && (
-                    <span className="font-mono text-caption text-fg-subtle">{entry.addedLine}</span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /**
  * Offline strip rendered directly above the composer when a local Bot's computer is offline (DeskBotChat `env=localOffline`).
@@ -982,7 +764,8 @@ export function BotChatView({
               return (
                 <ActivitySummaryRow
                   key={item.id}
-                  item={item}
+                  label={item.label}
+                  entries={item.entries}
                   correcting={correctDelegated.isPending}
                   onCorrectDelegated={handleCorrectDelegated}
                   onOpenTerminal={handleOpenTerminal}
@@ -1014,11 +797,16 @@ export function BotChatView({
             !items.some(
               (item) => item.kind === "assistant_message" && item.turnId === activeTurn.turnId,
             ) && (
-              <BotLiveReply
-                key={activeTurn.turnId}
-                conversation={conversation}
-                turnId={activeTurn.turnId}
-              />
+              <div key={activeTurn.turnId} className="flex min-w-0 flex-col gap-2.5">
+                <BotLiveActivity
+                  conversation={conversation}
+                  turnId={activeTurn.turnId}
+                  correcting={correctDelegated.isPending}
+                  onCorrectDelegated={handleCorrectDelegated}
+                  onOpenTerminal={handleOpenTerminal}
+                />
+                <BotLiveReply conversation={conversation} turnId={activeTurn.turnId} />
+              </div>
             )}
         </BotTimeline>
 

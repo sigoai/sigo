@@ -299,8 +299,20 @@ describe("@sigo/bots server vertical slice", () => {
       const partial = (attempt: number, text: string) =>
         stub.emitStream({ kind: "partial", botId: bot.id, partId: "reply", attempt, text });
       partial(1, "Old draft");
+      stub.emitStream({
+        kind: "tool",
+        botId: bot.id,
+        callId: "scan",
+        name: "Scan",
+        status: "running",
+      });
       partial(2, "Keep this");
       partial(1, "Late output from the old attempt");
+      expect(service.getBot(bot.id)?.activeTurn?.parts).toContainEqual({
+        kind: "status",
+        id: "status",
+        status: "writing",
+      });
 
       const stop = { botId: bot.id, turnId };
       expect(await Promise.all([service.stopTurn(stop), service.stopTurn(stop)])).toEqual([
@@ -314,7 +326,12 @@ describe("@sigo/bots server vertical slice", () => {
       ]);
       const snapshot = service.getBot(bot.id);
       expect(snapshot?.activeTurn).toBeNull();
-      expect(snapshot?.items.slice(-2)).toMatchObject([
+      expect(snapshot?.items.slice(-3)).toMatchObject([
+        {
+          kind: "activity_summary",
+          turnId,
+          entries: [{ kind: "turn_steered" }, { toolName: "Scan" }],
+        },
         { kind: "assistant_message", turnId, parts: [{ kind: "text", text: "Keep this" }] },
         { kind: "system_notice", code: "stopped", text: "Stopped" },
       ]);
@@ -526,7 +543,35 @@ describe("@sigo/bots server vertical slice", () => {
       const partId = "reply";
       const partial = (attempt: number, text: string) =>
         stub.emitStream({ kind: "partial", botId: bot.id, partId, attempt, text });
+      const tool = (callId: string, name: string, status: "running" | "done") =>
+        stub.emitStream({ kind: "tool", botId: bot.id, callId, name, status });
+      tool("first", "Read", "running");
+      tool("second", "Search", "running");
+      tool("second", "Search", "done");
+      await service.handleMemoryUpdated(bot.id, {
+        kind: "memory_receipt",
+        id: "receipt",
+        summary: "Updated MEMORY.md",
+        addedLine: "Use the documented source.",
+        createdAt: 1,
+      });
+      await expect
+        .poll(() => early.getState().view.activeTurn?.parts)
+        .toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ kind: "status", status: "tool", toolName: "Read" }),
+            expect.objectContaining({
+              kind: "activity",
+              entries: [expect.objectContaining({ toolName: "Search" })],
+            }),
+            expect.objectContaining({
+              kind: "activity",
+              entries: [expect.objectContaining({ id: "receipt" })],
+            }),
+          ]),
+        );
       partial(1, "A😀");
+      tool("first", "Read", "done");
       const late = connect(true);
       await expect.poll(() => late.getState().online).toBe(true);
       expect(late.getState().view.activeTurn).toMatchObject({
@@ -536,8 +581,16 @@ describe("@sigo/bots server vertical slice", () => {
       expect(late.getState().view.activeTurn?.parts).toContainEqual({
         kind: "status",
         id: "status",
-        status: "thinking",
+        status: "writing",
       });
+      stub.emitStream({ kind: "thinking", botId: bot.id });
+      await expect
+        .poll(() => late.getState().view.activeTurn?.parts)
+        .toContainEqual({
+          kind: "status",
+          id: "status",
+          status: "thinking",
+        });
       partial(1, "A😀 draft");
       await expect
         .poll(() => botReplyText(late.getState().view.activeTurn?.parts ?? []))
@@ -580,6 +633,13 @@ describe("@sigo/bots server vertical slice", () => {
           part: { id: partId, kind: "text", text: "Answer complete." },
         }),
       );
+      expect(final?.items.find((item) => item.kind === "activity_summary")).toMatchObject({
+        entries: [
+          { toolName: "Read" },
+          { toolName: "Search" },
+          { id: "receipt", addedLine: "Use the documented source." },
+        ],
+      });
       expect(final?.items.at(-1)).toMatchObject({
         kind: "assistant_message",
         parts: [{ id: partId, kind: "text", text: "Answer complete." }],

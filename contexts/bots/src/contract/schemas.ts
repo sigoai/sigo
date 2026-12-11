@@ -325,7 +325,7 @@ export type BotReplyPart =
   | {
       readonly kind: "status";
       readonly id: string;
-      readonly status: "thinking" | "tool";
+      readonly status: "thinking" | "writing" | "tool";
       readonly toolName?: string | undefined;
     };
 
@@ -343,7 +343,7 @@ export const botReplyPartSchema: z.ZodType<BotReplyPart> = z.discriminatedUnion(
   z.object({
     kind: z.literal("status"),
     id: botReplyPartIdSchema,
-    status: z.enum(["thinking", "tool"]),
+    status: z.enum(["thinking", "writing", "tool"]),
     toolName: z.string().min(1).max(128).optional(),
   }),
 ]);

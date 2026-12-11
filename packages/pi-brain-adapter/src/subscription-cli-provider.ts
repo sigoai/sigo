@@ -52,12 +52,15 @@ export interface CliQuotaExhaustedEvent {
   readonly resetsAt?: number | undefined;
 }
 
-/** A tool performed inside a coding plan CLI. Pi only observes its progress. */
-export interface CliToolActivity {
-  readonly callId: string;
-  readonly name: string;
-  readonly status: "running" | "done";
-}
+/** Activity metadata from the coding plan CLI. */
+export type CliActivity =
+  | { readonly kind: "thinking" }
+  | {
+      readonly kind: "tool";
+      readonly callId: string;
+      readonly name: string;
+      readonly status: "running" | "done";
+    };
 
 export interface CreateSubscriptionCliProviderOptions {
   readonly adapter: SubscriptionCliAdapterKind;
@@ -72,7 +75,7 @@ export interface CreateSubscriptionCliProviderOptions {
   readonly executeBridgeTool?: CliMcpToolExecutor | undefined;
   readonly mcpBridgeSocketPath?: string | undefined;
   readonly onQuotaExhausted?: ((event: CliQuotaExhaustedEvent) => void) | undefined;
-  readonly onToolActivity?: ((botId: string, event: CliToolActivity) => void) | undefined;
+  readonly onActivity?: ((botId: string, event: CliActivity) => void) | undefined;
 }
 
 export interface SubscriptionCliProviderController {
@@ -351,18 +354,33 @@ export function createSubscriptionCliProvider(
             continue;
           }
 
+          if (evt.kind === "thinking_started") {
+            options.onActivity?.(scope.botId, { kind: "thinking" });
+            continue;
+          }
+
           // Claude owns the MCP tool call. Surface its activity without asking Pi to execute it.
           if (evt.kind === "tool_started") {
             const name = evt.name.replace(/^mcp__sigo__/, "");
             activeTools.set(evt.id, name);
-            options.onToolActivity?.(scope.botId, { callId: evt.id, name, status: "running" });
+            options.onActivity?.(scope.botId, {
+              kind: "tool",
+              callId: evt.id,
+              name,
+              status: "running",
+            });
             continue;
           }
           if (evt.kind === "tool_finished") {
             const name = activeTools.get(evt.id);
             if (name !== undefined) {
               activeTools.delete(evt.id);
-              options.onToolActivity?.(scope.botId, { callId: evt.id, name, status: "done" });
+              options.onActivity?.(scope.botId, {
+                kind: "tool",
+                callId: evt.id,
+                name,
+                status: "done",
+              });
             }
             continue;
           }
@@ -510,7 +528,7 @@ export function createSubscriptionCliProvider(
         eventStream.end(errorMessage);
       } finally {
         for (const [callId, name] of activeTools) {
-          options.onToolActivity?.(scope.botId, { callId, name, status: "done" });
+          options.onActivity?.(scope.botId, { kind: "tool", callId, name, status: "done" });
         }
       }
     })();

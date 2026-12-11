@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { CliSubprocessEvent } from "./cli-subprocess-port.ts";
 
 const textBlock = z.object({ type: z.literal("text"), text: z.string() });
+const thinkingBlock = z.object({ type: z.literal("thinking") });
 const toolBlock = z.object({ type: z.literal("tool_use"), id: z.string(), name: z.string() });
 const toolResultBlock = z.object({ type: z.literal("tool_result"), tool_use_id: z.string() });
 const messageContent = z.object({ id: z.string().optional(), content: z.array(z.unknown()) });
@@ -12,7 +13,7 @@ const partialEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("content_block_start"),
     index: blockIndex,
-    content_block: z.discriminatedUnion("type", [textBlock, toolBlock]),
+    content_block: z.discriminatedUnion("type", [textBlock, toolBlock, thinkingBlock]),
   }),
   z.object({
     type: z.literal("content_block_delta"),
@@ -23,7 +24,7 @@ const partialEvent = z.discriminatedUnion("type", [
 
 type ClaudeOutput = Extract<
   CliSubprocessEvent,
-  { kind: "text_delta" | "tool_started" | "tool_finished" }
+  { kind: "thinking_started" | "text_delta" | "tool_started" | "tool_finished" }
 >;
 
 interface MessageProgress {
@@ -72,6 +73,7 @@ export function createClaudeStreamDecoder(): ClaudeStreamDecoder {
         openTools.set(block.id, block.name);
         return { kind: "tool_started", id: block.id, name: block.name };
       }
+      if (block.type === "thinking") return { kind: "thinking_started" };
       delta = block.text;
     } else {
       delta = event.data.delta.text;

@@ -60,9 +60,13 @@ async function replayClaude(output: string): Promise<CliSubprocessEvent[]> {
 }
 
 it("streams captured Claude text tokens and tool activity in order without replaying completed blocks", async () => {
-  const events = await replayClaude(capture);
+  const events = await replayClaude(
+    capture.replace('"thinking":""', '"thinking":"private-fixture"'),
+  );
+  expect(JSON.stringify(events)).not.toContain("private-fixture");
   expect(events).toMatchObject([
     { kind: "spawned", executable: "claude" },
+    { kind: "thinking_started" },
     { kind: "text_delta", delta: "I'm" },
     { kind: "text_delta", delta: " going to read note.txt." },
     { kind: "tool_started", id: "toolu_fixture_2", name: "Read" },
@@ -85,6 +89,7 @@ it("settles a truncated stream and closes the open tool activity without leaking
   );
   expect(events).toMatchObject([
     { kind: "spawned" },
+    { kind: "thinking_started" },
     { kind: "text_delta", delta: "I'm" },
     { kind: "text_delta", delta: " going to read note.txt." },
     { kind: "tool_started", id: "toolu_fixture_2", name: "Read" },
