@@ -57,6 +57,7 @@ import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
 import {
   clearMobileNavigationEnvironment,
   clearMobileNavigationService,
+  dismissMobileDetail,
   hasMobileDetail,
   initialMobileNavigation,
   mobileBackLabel,
@@ -69,8 +70,10 @@ import {
   resetMobileNavigationToTab,
   selectMobileTab,
   topMobileDetail,
+  type MobileDetailEntry,
   type MobileNavigationState,
 } from "./mobile-navigation.ts";
+import { MobileScreenStack, type MobileStackEntry } from "./mobile-stack.tsx";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
 import {
@@ -475,6 +478,10 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     setNav(popMobileNavigation);
   }
 
+  function dismissDetail(key: string) {
+    setNav((current) => dismissMobileDetail(current, key));
+  }
+
   function goToInbox() {
     setNav((current) => resetMobileNavigationToTab(current, "inbox"));
     setInlineReply(undefined);
@@ -656,89 +663,144 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     </View>
   );
 
+  function renderDetailContent(entry: MobileDetailEntry, isTop: boolean, entryVisible: boolean) {
+    if (entry.kind === "bot") {
+      if (!service) return null;
+      return (
+        <BotChatScreen
+          service={service}
+          environmentId={entry.ref.environmentId}
+          environmentName={entry.environmentName}
+          online={entry.online}
+          botId={entry.ref.botId}
+          active={foreground.active && entryVisible}
+          tablet={layout.split}
+          now={now}
+          onBack={popDetail}
+          onOpenTerminal={(reference, title) =>
+            selectTerminalFromBot(terminalLink(service, reference.environmentId, reference), title)
+          }
+          onDeleted={popDetail}
+        />
+      );
+    }
+    return (
+      <TerminalScreen
+        link={entry.link}
+        title={entry.title ?? entry.link.reference.address}
+        place={entry.place}
+        active={foreground.active && isTop && !push.pending}
+        resume={foreground.resume}
+        networkEpoch={network.reconnectEpoch}
+        fromInbox={entry.fromInbox}
+        onViewing={(viewing) =>
+          setViewed((previous) =>
+            viewing
+              ? entry.link.reference
+              : previous && sameTerminalReference(entry.link.reference, previous)
+                ? undefined
+                : previous,
+          )
+        }
+        tablet={layout.split}
+        headerHidden={!layout.split && width > height && keyboardVisible}
+        visible={entryVisible}
+        backLabel={backLabel}
+        onBack={popDetail}
+        onInbox={goToInbox}
+        onSpaces={goToSpaces}
+        keyboardInput={layout.split && entryVisible}
+      />
+    );
+  }
+
+  const pushBanner = push.failed ? (
+    <View style={styles.alert}>
+      <Callout tone="destructive" alert testID="push-decrypt-error">
+        Unable to decrypt this notification. Check Inbox to view it.
+      </Callout>
+    </View>
+  ) : null;
+
+  const narrowScreens: MobileStackEntry[] = layout.split
+    ? []
+    : nav.stack.flatMap((entry, index) => {
+        const isTop = index === nav.stack.length - 1;
+        const content = renderDetailContent(entry, isTop, isTop);
+        return content ? [{ key: entry.key, content }] : [];
+      });
+
+  const spaceJoinOverlay = joinService ? (
+    <SpaceJoinSheet
+      service={joinService}
+      target={spaceJoin}
+      viewer={viewerInfo?.viewer}
+      onClose={() => setSpaceJoin(undefined)}
+      onJoined={(space) => setActiveSpace({ id: space.id, name: space.name })}
+      onUseAnotherAccount={async () => {
+        if (spaceJoin) {
+          setPendingJoinAfterSignIn({
+            target: spaceJoin,
+            ...(spaceJoinService !== undefined && { service: spaceJoinService }),
+          });
+        }
+        setSpaceJoin(undefined);
+        await viewerInfo?.signOut();
+      }}
+      onGoToInbox={goToInbox}
+      onRequestSignIn={() => {
+        if (spaceJoin) {
+          setPendingJoinAfterSignIn({
+            target: spaceJoin,
+            ...(spaceJoinService !== undefined && { service: spaceJoinService }),
+          });
+        }
+        setSpaceJoin(undefined);
+      }}
+    />
+  ) : null;
+
+  if (!layout.split) {
+    return (
+      <View style={styles.root}>
+        <MobileScreenStack
+          root={
+            <>
+              {pushBanner}
+              {home}
+            </>
+          }
+          rootBottomSafeArea={!signedIn}
+          screens={narrowScreens}
+          onDismiss={dismissDetail}
+        />
+        {spaceJoinOverlay}
+      </View>
+    );
+  }
+
   return (
-    <SafeAreaView
-      style={styles.root}
-      edges={
-        showHome && !layout.split && signedIn
-          ? ["top", "left", "right"]
-          : ["top", "bottom", "left", "right"]
-      }
-    >
+    <SafeAreaView style={styles.root} edges={["top", "bottom", "left", "right"]}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-        {push.failed && (
-          <View style={styles.alert}>
-            <Callout tone="destructive" alert testID="push-decrypt-error">
-              Unable to decrypt this notification. Check Inbox to view it.
-            </Callout>
-          </View>
-        )}
+        {pushBanner}
         <SplitShell
           layout={layout}
-          showSidebar={showHome}
+          showSidebar
           sidebar={home}
           detail={
             <>
               {nav.stack.map((entry, index) => {
                 const isTop = index === nav.stack.length - 1;
-                const entryVisible = isTop && !(layout.split && inlineReply !== undefined);
-                if (entry.kind === "bot") {
-                  if (!service) return null;
-                  return (
-                    <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>
-                      <BotChatScreen
-                        service={service}
-                        environmentId={entry.ref.environmentId}
-                        environmentName={entry.environmentName}
-                        online={entry.online}
-                        botId={entry.ref.botId}
-                        active={foreground.active && entryVisible}
-                        tablet={layout.split}
-                        now={now}
-                        onBack={popDetail}
-                        onOpenTerminal={(reference, title) =>
-                          selectTerminalFromBot(
-                            terminalLink(service, reference.environmentId, reference),
-                            title,
-                          )
-                        }
-                        onDeleted={popDetail}
-                      />
-                    </View>
-                  );
-                }
+                const entryVisible = isTop && inlineReply === undefined;
+                const content = renderDetailContent(entry, isTop, entryVisible);
+                if (!content) return null;
                 return (
                   <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>
-                    <TerminalScreen
-                      link={entry.link}
-                      title={entry.title ?? entry.link.reference.address}
-                      place={entry.place}
-                      active={foreground.active && isTop && !push.pending}
-                      resume={foreground.resume}
-                      networkEpoch={network.reconnectEpoch}
-                      fromInbox={entry.fromInbox}
-                      onViewing={(viewing) =>
-                        setViewed((previous) =>
-                          viewing
-                            ? entry.link.reference
-                            : previous && sameTerminalReference(entry.link.reference, previous)
-                              ? undefined
-                              : previous,
-                        )
-                      }
-                      tablet={layout.split}
-                      headerHidden={!layout.split && width > height && keyboardVisible}
-                      visible={entryVisible}
-                      backLabel={backLabel}
-                      onBack={popDetail}
-                      onInbox={goToInbox}
-                      onSpaces={goToSpaces}
-                      keyboardInput={layout.split && entryVisible}
-                    />
+                    {content}
                   </View>
                 );
               })}
-              {layout.split && inlineReply && service && (
+              {inlineReply && service && (
                 <InlineReplyPanel
                   service={service}
                   reply={inlineReply}
@@ -757,39 +819,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
                   }
                 />
               )}
-              {layout.split && !hasDetail && !inlineReply && <NoTerminalSelected />}
+              {!hasDetail && !inlineReply && <NoTerminalSelected />}
             </>
           }
         />
-        {joinService && (
-          <SpaceJoinSheet
-            service={joinService}
-            target={spaceJoin}
-            viewer={viewerInfo?.viewer}
-            onClose={() => setSpaceJoin(undefined)}
-            onJoined={(space) => setActiveSpace({ id: space.id, name: space.name })}
-            onUseAnotherAccount={async () => {
-              if (spaceJoin) {
-                setPendingJoinAfterSignIn({
-                  target: spaceJoin,
-                  ...(spaceJoinService !== undefined && { service: spaceJoinService }),
-                });
-              }
-              setSpaceJoin(undefined);
-              await viewerInfo?.signOut();
-            }}
-            onGoToInbox={goToInbox}
-            onRequestSignIn={() => {
-              if (spaceJoin) {
-                setPendingJoinAfterSignIn({
-                  target: spaceJoin,
-                  ...(spaceJoinService !== undefined && { service: spaceJoinService }),
-                });
-              }
-              setSpaceJoin(undefined);
-            }}
-          />
-        )}
+        {spaceJoinOverlay}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
