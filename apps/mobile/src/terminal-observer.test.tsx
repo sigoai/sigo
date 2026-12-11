@@ -165,7 +165,7 @@ vi.mock("./ui/index.ts", async () => {
 type ObserveEvent = ChannelEvent;
 
 function controlEvent(
-  owner: "self" | "other" = "self",
+  owner: "none" | "self" | "other" = "self",
   epoch = 1,
 ): Extract<ObserveEvent, { kind: "control" }> {
   return {
@@ -426,7 +426,9 @@ describe("TerminalObserver 断线保帧", () => {
       await flush();
       expect(channel.take).toHaveBeenCalledWith({ cols: 20, rows: 8 }, true);
       expect(channel.input).toHaveBeenCalledWith(4, Uint8Array.of(97, 98));
-      expect(writeTerminal.mock.calls.map(([bytes]) => atob(bytes))).toEqual(["hello", " world"]);
+      expect(writeTerminal).toHaveBeenCalledTimes(2);
+      expect(writeTerminal).toHaveBeenNthCalledWith(1, btoa("hello"));
+      expect(writeTerminal).toHaveBeenNthCalledWith(2, btoa(" world"));
     } finally {
       first.end();
       second.end();
