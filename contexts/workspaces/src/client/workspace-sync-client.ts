@@ -1,4 +1,4 @@
-import { createORPCClient } from "@orpc/client";
+import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink as FetchRPCLink } from "@orpc/client/fetch";
 import { RPCLink as WebSocketRPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
@@ -15,14 +15,38 @@ import {
   type WorkspaceMutateInput,
   type WorkspaceMutateOutput,
   type WorkspaceQueryInput,
+  type WorkspaceSnapshotPhase,
   type WorkspaceSyncContract,
   type WorkspaceSyncEvent,
 } from "../sync-contract.ts";
+import {
+  createIndexedDbWorkspaceStorage,
+  readGlobalIndexedDb,
+  workspaceSyncDbName,
+  type WorkspaceIndexedDbStore,
+  type WorkspaceSyncIdbFactory,
+  type WorkspaceSyncPersistedState,
+} from "./workspace-sync-idb.ts";
+import {
+  classifyWorkspaceMutationRejection,
+  createMemoryOutboxStorage,
+  createWorkspaceOutboxStore,
+  WorkspaceSyncMutationRejectedError,
+  type WorkspaceClientMutateInput,
+  type WorkspaceMutationRejection,
+  type WorkspaceOptimisticOp,
+  type WorkspaceOutboxStore,
+} from "./workspace-sync-outbox.ts";
+import {
+  createWorkspaceTabCoordinator,
+  type TabSyncMessage,
+  type WorkspaceSyncBroadcastChannelFactory,
+  type WorkspaceTabCoordinator,
+} from "./workspace-tab-coordinator.ts";
 
-// Headless Workspace sync client (ADR-0059).
-// Wraps TanStack DB behind a narrow collection interface so callers never import `@tanstack/db` directly.
-// SIGO-649 runs online with an in-memory replica; storage, outbox, progress, and revocation hooks let SIGO-650
-// plug in IndexedDB persistence, `@tanstack/offline-transactions`, and multi-tab coordination without changing callers.
+// Headless Workspace sync client (ADR-0059, SIGO-649, SIGO-650).
+// Wraps TanStack DB + IndexedDB persistence + `@tanstack/offline-transactions` outbox + multi-tab coordination
+// behind a narrow collection & session interface so callers never import TanStack DB directly.
 
 export type WorkspaceSyncStatus = "connecting" | "synced" | "disconnected" | "revoked" | "closed";
 
@@ -81,44 +105,26 @@ export interface WorkspaceSyncCollection<T extends Record<string, unknown>> {
   clearOptimistic(mutationId: string): void;
 }
 
-export type WorkspaceOptimisticOp =
-  | {
-      readonly collection: string;
-      readonly op: "upsert";
-      readonly item: Record<string, unknown>;
-    }
-  | {
-      readonly collection: string;
-      readonly op: "delete";
-      readonly id: string;
-    };
-
-export interface WorkspaceClientMutateInput extends WorkspaceMutateInput {
-  readonly optimistic?: readonly WorkspaceOptimisticOp[] | undefined;
-}
-
 export interface WorkspaceSyncProgress {
   readonly loaded: number;
   readonly total: number;
+  readonly phase?: WorkspaceSnapshotPhase | undefined;
 }
 
-/** Extension point for SIGO-650 (IndexedDB replica persistence). */
+/** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
 export interface WorkspaceSyncStoragePort {
-  loadInitialState(): Promise<{
-    readonly seq: number;
-    readonly workspaceKey: string;
-    readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
-  } | null>;
+  loadInitialState(): Promise<WorkspaceSyncPersistedState | null>;
   saveSnapshot(input: {
     readonly seq: number;
     readonly workspaceKey: string;
+    readonly role?: WorkspaceRole | null | undefined;
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
   saveDelta(input: { readonly seq: number; readonly change: WorkspaceChangeRecord }): Promise<void>;
   clear(): Promise<void>;
 }
 
-/** Extension point for SIGO-650 (`@tanstack/offline-transactions` persistent outbox). */
+/** Custom outbox port override (defaults to the persistent `@tanstack/offline-transactions` outbox). */
 export interface WorkspaceSyncOutboxPort {
   enqueue(
     input: WorkspaceClientMutateInput,
@@ -136,25 +142,51 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly fetch?: typeof globalThis.fetch | undefined;
   readonly storage?: WorkspaceSyncStoragePort | undefined;
   readonly outbox?: WorkspaceSyncOutboxPort | undefined;
+  /** Custom IDBFactory (e.g. `fake-indexeddb` in Node tests), `null` to disable IndexedDB, or omitted to use global `indexedDB`. */
+  readonly indexedDB?: WorkspaceSyncIdbFactory | null | undefined;
+  /** Explicit IndexedDB database name override (defaults to `workspaceSyncDbName(serviceOrigin, workspaceId)`). */
+  readonly dbName?: string | undefined;
+  /** Custom BroadcastChannel factory for multi-tab coordination, `null` to disable, or omitted to use global `BroadcastChannel`. */
+  readonly broadcastChannel?: WorkspaceSyncBroadcastChannelFactory | null | undefined;
+  /** Automatic reconnect with exponential backoff when offline or disconnected (default: `true`). */
+  readonly autoReconnect?: boolean | undefined;
+  /** Base reconnect delay in ms (default: `500`). */
+  readonly reconnectBaseDelayMs?: number | undefined;
+  /** Maximum reconnect delay in ms (default: `15_000`). */
+  readonly reconnectMaxDelayMs?: number | undefined;
+  /** Leader lease TTL in ms for multi-tab coordination (default: `5_000`). */
+  readonly leaderLeaseMs?: number | undefined;
+  /** Leader heartbeat interval in ms for multi-tab coordination (default: `1_500`). */
+  readonly leaderHeartbeatMs?: number | undefined;
   readonly onProgress?: ((progress: WorkspaceSyncProgress) => void) | undefined;
   readonly onStatusChange?: ((status: WorkspaceSyncStatus) => void) | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
+  readonly onMutationRejected?: ((rejection: WorkspaceMutationRejection) => void) | undefined;
+  readonly onPendingCountChange?: ((count: number) => void) | undefined;
 }
 
 export interface WorkspaceSyncSession {
   readonly workspaceId: string;
-  /** Resolves once the initial snapshot or delta catch-up completes. */
+  /** Resolves once the local IndexedDB replica and persisted outbox overlays are hydrated (works offline). */
+  readonly localReady: Promise<void>;
+  /** Resolves once the initial snapshot or delta catch-up completes against `WorkspaceStore`. */
   readonly ready: Promise<void>;
   getStatus(): WorkspaceSyncStatus;
   getSeq(): number;
   getWorkspaceKey(): string;
   getRole(): WorkspaceRole | null;
+  getPendingCount(): number;
+  isLeader(): boolean;
   getCollection<T extends Record<string, unknown>>(
     descriptor: WorkspaceSyncCollectionDescriptor<T>,
   ): WorkspaceSyncCollection<T>;
   mutate(input: WorkspaceClientMutateInput): Promise<WorkspaceMutateOutput>;
   mutateOverHttp(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput>;
   query(input: WorkspaceQueryInput): Promise<unknown>;
+  reconnect(): void;
+  waitForOutboxIdle(): Promise<void>;
+  purgeLocalReplica(): Promise<void>;
+  onMutationRejected(listener: (rejection: WorkspaceMutationRejection) => void): () => void;
   subscribe(listener: () => void): () => void;
   close(): void;
 }
@@ -190,6 +222,8 @@ interface InternalCollectionState {
   writer: SyncWriter<Record<string, unknown>> | null;
   recomputeKeys(ids: Iterable<string>): void;
   replaceAllSynced(items: readonly Record<string, unknown>[]): void;
+  upsertSyncedBatch(items: readonly Record<string, unknown>[]): string[];
+  pruneSyncedExcept(keepIds: ReadonlySet<string>): void;
   applySyncedChange(change: WorkspaceChangeRecord): void;
   applyOptimistic(
     mutationId: string,
@@ -393,6 +427,35 @@ function createInternalCollection(
     notify();
   }
 
+  function upsertSyncedBatch(items: readonly Record<string, unknown>[]): string[] {
+    const touchedIds: string[] = [];
+    for (const raw of items) {
+      const parsed = entry.parseEntry(raw);
+      if (!parsed) continue;
+      syncedRows.set(parsed.id, parsed.item);
+      touchedIds.push(parsed.id);
+    }
+    if (touchedIds.length > 0) {
+      recomputeKeys(touchedIds);
+    }
+    return touchedIds;
+  }
+
+  function pruneSyncedExcept(keepIds: ReadonlySet<string>): void {
+    const removed: string[] = [];
+    for (const id of syncedRows.keys()) {
+      if (!keepIds.has(id)) {
+        removed.push(id);
+      }
+    }
+    for (const id of removed) {
+      syncedRows.delete(id);
+    }
+    if (removed.length > 0) {
+      recomputeKeys(removed);
+    }
+  }
+
   function applySyncedChange(change: WorkspaceChangeRecord): void {
     if (change.op === "delete") {
       syncedRows.delete(change.entityId);
@@ -470,6 +533,8 @@ function createInternalCollection(
     },
     recomputeKeys,
     replaceAllSynced,
+    upsertSyncedBatch,
+    pruneSyncedExcept,
     applySyncedChange,
     applyOptimistic,
     clearOptimistic,
@@ -503,47 +568,161 @@ function toWebSocketUrl(serviceOrigin: string, path: string): string {
 }
 
 const REVOKED_CLOSE_CODES = new Set([4403, 4404]);
+const DEFAULT_RECONNECT_BASE_MS = 500;
+const DEFAULT_RECONNECT_MAX_MS = 15_000;
+
+interface MutationWaiter {
+  readonly resolve: (ack: WorkspaceMutateOutput) => void;
+  readonly reject: (error: Error) => void;
+}
 
 /**
- * Opens a live sync session for one Workspace against `WorkspaceStore` (`/v1/workspaces/:id/sync`),
- * hydrating its TanStack DB collections and streaming mutations & broadcasts over the same WebSocket.
+ * Opens a local-first Workspace sync session backed by TanStack DB, IndexedDB persistence,
+ * a `@tanstack/offline-transactions` outbox, and multi-tab leader coordination.
  */
 export function openWorkspaceSyncSession(
   options: OpenWorkspaceSyncSessionOptions,
 ): WorkspaceSyncSession {
   const { workspaceId, serviceOrigin, getToken } = options;
   const connectWebSocket = options.connectWebSocket ?? defaultConnectWebSocket;
+  const autoReconnect = options.autoReconnect ?? true;
+  const reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? DEFAULT_RECONNECT_BASE_MS;
+  const reconnectMaxDelayMs = options.reconnectMaxDelayMs ?? DEFAULT_RECONNECT_MAX_MS;
+
   const collectionsByName = new Map<string, InternalCollectionState>();
   for (const entry of options.collections) {
     collectionsByName.set(entry.name, createInternalCollection(workspaceId, entry));
   }
 
+  // Resolve IndexedDB storage unless explicitly disabled (`indexedDB: null`) or custom `storage` injected.
+  let idbStore: WorkspaceIndexedDbStore | null = null;
+  if (!options.storage && options.indexedDB !== null) {
+    const factory = options.indexedDB ?? readGlobalIndexedDb();
+    if (factory) {
+      idbStore = createIndexedDbWorkspaceStorage({
+        workspaceId,
+        serviceOrigin,
+        ...(options.dbName !== undefined && { dbName: options.dbName }),
+        indexedDB: factory,
+      });
+    }
+  }
+  const storage: WorkspaceSyncStoragePort | null = options.storage ?? idbStore;
+  const outboxStore: WorkspaceOutboxStore = createWorkspaceOutboxStore(
+    idbStore ? idbStore.outboxStorage : createMemoryOutboxStorage(),
+  );
+
   let status: WorkspaceSyncStatus = "connecting";
   let seq = 0;
   let workspaceKey = "";
   let role: WorkspaceRole | null = null;
+  let pendingCount = 0;
+  let leader = true;
   let activeSocket: WorkspaceSyncWebSocket | null = null;
   let activeRpcClient: SyncRpcClient | null = null;
   let closed = false;
+  let revoked = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryDrainTimer: ReturnType<typeof setTimeout> | null = null;
+  let connecting = false;
+  let draining = false;
+  let drainRequested = false;
 
-  // Snapshot assembly buffer while streaming snapshot_start -> snapshot_chunk* -> snapshot_end.
+  // Snapshot assembly state while streaming snapshot_start -> snapshot_chunk* -> snapshot_end.
   let snapshotBuffer: Map<string, Record<string, unknown>[]> | null = null;
+  let snapshotSeenIds: Map<string, Set<string>> | null = null;
   let snapshotSeq = 0;
   let snapshotKey = "";
   let snapshotTotal = 0;
   let snapshotLoaded = 0;
 
+  // Serialized storage write queue so IndexedDB updates finish in order before `waitForOutboxIdle` / `close`.
+  let storageQueue: Promise<void> = Promise.resolve();
+  function enqueueStorageWrite(task: () => Promise<void>): Promise<void> {
+    const next = storageQueue.then(async () => {
+      if (revoked) return;
+      try {
+        await task();
+      } catch {
+        // Non-fatal: storage errors on closing/purged DB must not break the sync loop.
+      }
+    });
+    storageQueue = next;
+    return next;
+  }
+
   const sessionListeners = new Set<() => void>();
+  const rejectionListeners = new Set<(rejection: WorkspaceMutationRejection) => void>();
+  if (options.onMutationRejected) {
+    rejectionListeners.add(options.onMutationRejected);
+  }
+  const mutationWaiters = new Map<string, MutationWaiter>();
+  const idleWaiters = new Set<() => void>();
+
+  let tabCoordinator: WorkspaceTabCoordinator | null = null;
+  const channelName = options.dbName ?? workspaceSyncDbName(serviceOrigin, workspaceId);
+
   function notifySession(): void {
     for (const listener of sessionListeners) listener();
   }
 
   function setStatus(next: WorkspaceSyncStatus): void {
     if (status === next) return;
+    if (revoked && next !== "revoked" && next !== "closed") return;
     status = next;
     options.onStatusChange?.(next);
     notifySession();
+    if (leader && tabCoordinator && next !== "closed" && next !== "revoked") {
+      tabCoordinator.broadcast({
+        type: "leader_state",
+        senderId: tabCoordinator.tabId,
+        status: next,
+        seq,
+        workspaceKey,
+        role,
+        pendingCount,
+      });
+    }
   }
+
+  function setPendingCount(next: number): void {
+    const normalized = Math.max(0, next);
+    if (pendingCount === normalized) {
+      if (normalized === 0) checkIdleWaiters();
+      return;
+    }
+    pendingCount = normalized;
+    options.onPendingCountChange?.(normalized);
+    notifySession();
+    if (normalized === 0) checkIdleWaiters();
+  }
+
+  function checkIdleWaiters(): void {
+    if (pendingCount > 0 || draining) return;
+    if (idleWaiters.size === 0) return;
+    const waiting = [...idleWaiters];
+    idleWaiters.clear();
+    void storageQueue.then(() => {
+      for (const resolve of waiting) resolve();
+    });
+  }
+
+  function emitRejection(rejection: WorkspaceMutationRejection): void {
+    for (const listener of rejectionListeners) {
+      listener(rejection);
+    }
+  }
+
+  let resolveLocalReady!: () => void;
+  let localReadySettled = false;
+  const localReady = new Promise<void>((resolve) => {
+    resolveLocalReady = () => {
+      if (localReadySettled) return;
+      localReadySettled = true;
+      resolve();
+    };
+  });
 
   let resolveReady!: () => void;
   let rejectReady!: (error: unknown) => void;
@@ -560,13 +739,155 @@ export function openWorkspaceSyncSession(
       reject(error);
     };
   });
+  // Prevent unhandled rejection noise if caller only observes status / localReady (e.g. revoked on boot).
+  ready.catch(() => undefined);
+
+  function clearTimers(): void {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (retryDrainTimer !== null) {
+      clearTimeout(retryDrainTimer);
+      retryDrainTimer = null;
+    }
+  }
+
+  function applyOptimisticOps(mutationId: string, ops: readonly WorkspaceOptimisticOp[]): void {
+    for (const op of ops) {
+      const col = collectionsByName.get(op.collection);
+      if (!col) continue;
+      if (op.op === "upsert") {
+        col.applyOptimistic(mutationId, { op: "upsert", item: op.item });
+      } else {
+        col.applyOptimistic(mutationId, { op: "delete", id: op.id });
+      }
+    }
+  }
+
+  function clearOptimisticEverywhere(mutationId: string): void {
+    for (const col of collectionsByName.values()) {
+      col.clearOptimistic(mutationId);
+    }
+  }
+
+  async function hydrateFromStorage(): Promise<void> {
+    if (storage) {
+      try {
+        const cached = await storage.loadInitialState();
+        if (cached && !closed && !revoked) {
+          seq = cached.seq;
+          workspaceKey = cached.workspaceKey;
+          if (cached.role !== undefined) role = cached.role;
+          for (const [name, col] of collectionsByName) {
+            const items = cached.collections[name];
+            if (items) col.replaceAllSynced(items);
+          }
+        }
+      } catch {
+        // Non-fatal: corrupted or unavailable IndexedDB falls back to server snapshot.
+      }
+    }
+    if (!options.outbox && !closed && !revoked) {
+      try {
+        const pendingEntries = await outboxStore.list();
+        for (const entry of pendingEntries) {
+          applyOptimisticOps(entry.mutationId, entry.optimistic);
+        }
+        setPendingCount(pendingEntries.length);
+      } catch {
+        // Non-fatal: outbox restore errors will recover on next sync.
+      }
+    }
+    notifySession();
+    resolveLocalReady();
+  }
+
+  async function handleRevoked(reason: string, fromPeerTab = false): Promise<void> {
+    if (revoked || closed) return;
+    revoked = true;
+    clearTimers();
+    if (activeSocket) {
+      try {
+        activeSocket.close(1000, "revoked");
+      } catch {
+        // Ignore close errors on already-closing socket.
+      }
+      activeSocket = null;
+      activeRpcClient = null;
+    }
+
+    for (const col of collectionsByName.values()) col.clearAll();
+    setPendingCount(0);
+
+    const revokeError = new Error(reason || "access_revoked");
+    for (const [, waiter] of mutationWaiters) {
+      waiter.reject(revokeError);
+    }
+    mutationWaiters.clear();
+
+    if (!fromPeerTab) {
+      tabCoordinator?.broadcast({
+        type: "access_revoked",
+        senderId: tabCoordinator.tabId,
+        reason: reason || "access_revoked",
+      });
+      await tabCoordinator?.dispose();
+      tabCoordinator = null;
+      await outboxStore.clear().catch(() => undefined);
+      if (storage) {
+        await storage.clear().catch(() => undefined);
+      }
+    } else {
+      await tabCoordinator?.dispose();
+      tabCoordinator = null;
+      idbStore?.close();
+    }
+
+    setStatus("revoked");
+    options.onAccessRevoked?.(reason || "access_revoked");
+    rejectReady(revokeError);
+  }
+
+  async function createHttpRpcClient(): Promise<SyncRpcClient> {
+    const token = await getToken();
+    const fetchImpl = options.fetch ?? globalThis.fetch;
+    const link = new FetchRPCLink({
+      url: new URL(workspaceSyncRpcBasePath(workspaceId), serviceOrigin).href,
+      headers: () => ({ Authorization: `Bearer ${token}` }),
+      fetch: (request, init) => fetchImpl(request, init),
+    });
+    return createORPCClient(link);
+  }
+
+  /**
+   * Probes the HTTP sync endpoint after a failed WebSocket upgrade to distinguish
+   * "offline / transient transport failure" from "HTTP 404 member removed / Workspace deleted".
+   */
+  async function probeAccessRevocation(): Promise<boolean> {
+    if (closed || revoked) return false;
+    if (!options.fetch && typeof globalThis.fetch === "undefined") return false;
+    try {
+      const httpClient = await createHttpRpcClient();
+      await httpClient.pull({ sinceSeq: seq });
+      return false;
+    } catch (error) {
+      if (error instanceof ORPCError && error.code === "NOT_FOUND") {
+        await handleRevoked("member_removed");
+        return true;
+      }
+      return false;
+    }
+  }
 
   function applyEvent(event: WorkspaceSyncEvent): void {
     switch (event.type) {
       case "snapshot_start": {
         snapshotBuffer = new Map();
+        snapshotSeenIds = new Map();
         for (const name of collectionsByName.keys()) {
           snapshotBuffer.set(name, []);
+          snapshotSeenIds.set(name, new Set());
         }
         snapshotSeq = event.seq;
         snapshotKey = event.workspaceKey;
@@ -577,37 +898,67 @@ export function openWorkspaceSyncSession(
         return;
       }
       case "snapshot_chunk": {
-        if (!snapshotBuffer) return;
+        if (!snapshotBuffer || !snapshotSeenIds) return;
         let list = snapshotBuffer.get(event.collection);
         if (!list) {
           list = [];
           snapshotBuffer.set(event.collection, list);
         }
+        let seen = snapshotSeenIds.get(event.collection);
+        if (!seen) {
+          seen = new Set();
+          snapshotSeenIds.set(event.collection, seen);
+        }
+        const chunkRecords: Record<string, unknown>[] = [];
         for (const item of event.items) {
           const parsed = recordSchema.safeParse(item);
           if (parsed.success) {
             list.push(parsed.data);
+            chunkRecords.push(parsed.data);
           }
         }
+        // Apply streamed chunks incrementally so open entities appear before closed entities finish!
+        const col = collectionsByName.get(event.collection);
+        if (col && chunkRecords.length > 0) {
+          const ids = col.upsertSyncedBatch(chunkRecords);
+          for (const id of ids) seen.add(id);
+        }
         snapshotLoaded += event.items.length;
-        options.onProgress?.({ loaded: snapshotLoaded, total: snapshotTotal });
+        options.onProgress?.({
+          loaded: snapshotLoaded,
+          total: snapshotTotal,
+          ...(event.phase !== undefined && { phase: event.phase }),
+        });
         return;
       }
       case "snapshot_end": {
-        if (!snapshotBuffer) return;
+        if (!snapshotBuffer || !snapshotSeenIds) return;
         const persisted: Record<string, readonly Record<string, unknown>[]> = {};
         for (const [name, col] of collectionsByName) {
-          const items = snapshotBuffer.get(name) ?? [];
-          col.replaceAllSynced(items);
-          persisted[name] = items;
+          const seen = snapshotSeenIds.get(name) ?? new Set<string>();
+          col.pruneSyncedExcept(seen);
+          persisted[name] = snapshotBuffer.get(name) ?? [];
         }
         seq = event.seq;
+        const finishedSeq = snapshotSeq;
+        const finishedKey = snapshotKey;
         snapshotBuffer = null;
-        if (options.storage) {
-          void options.storage.saveSnapshot({
-            seq: snapshotSeq,
-            workspaceKey: snapshotKey,
-            collections: persisted,
+        snapshotSeenIds = null;
+        if (storage) {
+          void enqueueStorageWrite(async () => {
+            await storage.saveSnapshot({
+              seq: finishedSeq,
+              workspaceKey: finishedKey,
+              role,
+              collections: persisted,
+            });
+            tabCoordinator?.broadcast({
+              type: "snapshot_applied",
+              senderId: tabCoordinator.tabId,
+              seq: finishedSeq,
+              workspaceKey: finishedKey,
+              role,
+            });
           });
         }
         notifySession();
@@ -617,8 +968,17 @@ export function openWorkspaceSyncSession(
         const col = collectionsByName.get(event.change.collection);
         if (col) col.applySyncedChange(event.change);
         if (event.change.seq > seq) seq = event.change.seq;
-        if (options.storage) {
-          void options.storage.saveDelta({ seq, change: event.change });
+        const currentSeq = seq;
+        if (storage) {
+          void enqueueStorageWrite(async () => {
+            await storage.saveDelta({ seq: currentSeq, change: event.change });
+            tabCoordinator?.broadcast({
+              type: "delta_applied",
+              senderId: tabCoordinator.tabId,
+              seq: currentSeq,
+              change: event.change,
+            });
+          });
         }
         notifySession();
         return;
@@ -627,48 +987,226 @@ export function openWorkspaceSyncSession(
         seq = Math.max(seq, event.seq);
         workspaceKey = event.workspaceKey;
         role = event.role;
+        reconnectAttempt = 0;
+        if (idbStore) {
+          const key = workspaceKey;
+          const nextRole = role;
+          void enqueueStorageWrite(() =>
+            idbStore.saveMetadata({ workspaceKey: key, role: nextRole }),
+          );
+        }
         setStatus("synced");
-        resolveReady();
+        void storageQueue.then(() => {
+          resolveReady();
+        });
+        void outboxStore
+          .resetRetryDelays()
+          .then(() => drainOutbox())
+          .catch(() => undefined);
         return;
       }
       case "roster_updated": {
         workspaceKey = event.workspaceKey;
         role = event.role;
+        if (idbStore) {
+          const key = workspaceKey;
+          const nextRole = role;
+          void enqueueStorageWrite(() =>
+            idbStore.saveMetadata({ workspaceKey: key, role: nextRole }),
+          );
+        }
+        tabCoordinator?.broadcast({
+          type: "roster_updated",
+          senderId: tabCoordinator.tabId,
+          workspaceKey,
+          role,
+        });
         notifySession();
         return;
       }
     }
   }
 
-  async function start(): Promise<void> {
+  function scheduleReconnect(): void {
+    if (!autoReconnect || closed || revoked || !leader) return;
+    if (reconnectTimer !== null) return;
+    const delay = Math.min(
+      reconnectMaxDelayMs,
+      reconnectBaseDelayMs * 2 ** Math.min(reconnectAttempt, 6),
+    );
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      void connectLeaderSocket();
+    }, delay);
+  }
+
+  async function sendOverSocket(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput> {
+    if (!activeRpcClient) {
+      throw new Error("Workspace sync session is not connected.");
+    }
+    return activeRpcClient.mutate(input);
+  }
+
+  function canDrainOutbox(): boolean {
+    return (
+      !options.outbox &&
+      !closed &&
+      !revoked &&
+      leader &&
+      status === "synced" &&
+      activeRpcClient !== null
+    );
+  }
+
+  async function drainOutbox(): Promise<void> {
+    if (!canDrainOutbox()) {
+      return;
+    }
+    if (draining) {
+      drainRequested = true;
+      return;
+    }
+    draining = true;
     try {
-      if (options.storage) {
-        const cached = await options.storage.loadInitialState();
-        if (cached && !closed) {
-          seq = cached.seq;
-          workspaceKey = cached.workspaceKey;
-          for (const [name, col] of collectionsByName) {
-            const items = cached.collections[name];
-            if (items) col.replaceAllSynced(items);
+      while (canDrainOutbox()) {
+        drainRequested = false;
+        const entries = await outboxStore.list();
+        setPendingCount(entries.length);
+        if (entries.length === 0) break;
+
+        const now = Date.now();
+        const nextEntry = entries[0];
+        if (!nextEntry) break;
+        if (nextEntry.nextAttemptAt > now) {
+          if (retryDrainTimer === null) {
+            retryDrainTimer = setTimeout(
+              () => {
+                retryDrainTimer = null;
+                void drainOutbox();
+              },
+              Math.max(10, nextEntry.nextAttemptAt - now),
+            );
+          }
+          break;
+        }
+
+        const wireInput: WorkspaceMutateInput = {
+          mutationId: nextEntry.mutationId,
+          type: nextEntry.type,
+          payload: nextEntry.payload,
+        };
+
+        try {
+          const ack = await sendOverSocket(wireInput);
+          for (const change of ack.changes) {
+            const col = collectionsByName.get(change.collection);
+            if (col) col.applySyncedChange(change);
+            if (storage) {
+              const deltaSeq = change.seq;
+              await enqueueStorageWrite(() => storage.saveDelta({ seq: deltaSeq, change }));
+            }
+          }
+          clearOptimisticEverywhere(nextEntry.mutationId);
+          await outboxStore.remove(nextEntry.mutationId);
+          if (ack.seq > seq) {
+            seq = ack.seq;
+          }
+          const remaining = await outboxStore.count();
+          setPendingCount(remaining);
+          tabCoordinator?.broadcast({
+            type: "outbox_settled",
+            senderId: tabCoordinator.tabId,
+            mutationId: nextEntry.mutationId,
+            ack,
+            pendingCount: remaining,
+          });
+          const waiter = mutationWaiters.get(nextEntry.mutationId);
+          if (waiter) {
+            mutationWaiters.delete(nextEntry.mutationId);
+            waiter.resolve(ack);
           }
           notifySession();
+        } catch (error) {
+          const rejection = classifyWorkspaceMutationRejection(error, {
+            mutationId: nextEntry.mutationId,
+            type: nextEntry.type,
+            payload: nextEntry.payload,
+          });
+          if (rejection) {
+            clearOptimisticEverywhere(nextEntry.mutationId);
+            await outboxStore.remove(nextEntry.mutationId);
+            const remaining = await outboxStore.count();
+            setPendingCount(remaining);
+            tabCoordinator?.broadcast({
+              type: "outbox_rejected",
+              senderId: tabCoordinator.tabId,
+              rejection,
+              pendingCount: remaining,
+            });
+            emitRejection(rejection);
+            const waiter = mutationWaiters.get(nextEntry.mutationId);
+            if (waiter) {
+              mutationWaiters.delete(nextEntry.mutationId);
+              waiter.reject(new WorkspaceSyncMutationRejectedError(rejection));
+            }
+            notifySession();
+            continue;
+          }
+
+          // Transient network/transport error: keep entry in outbox and retry after backoff or reconnect.
+          const errObj = error instanceof Error ? error : new Error(String(error));
+          const nextAttemptAt = await outboxStore.recordRetry(nextEntry.mutationId, errObj);
+          if (status === "synced" && !closed && !revoked && retryDrainTimer === null) {
+            retryDrainTimer = setTimeout(
+              () => {
+                retryDrainTimer = null;
+                void drainOutbox();
+              },
+              Math.max(25, nextAttemptAt - Date.now()),
+            );
+          }
+          break;
         }
       }
+    } finally {
+      draining = false;
+      if (
+        drainRequested &&
+        !closed &&
+        !revoked &&
+        leader &&
+        status === "synced" &&
+        activeRpcClient
+      ) {
+        drainRequested = false;
+        void drainOutbox();
+      } else {
+        checkIdleWaiters();
+      }
+    }
+  }
 
-      if (closed) return;
-
+  async function connectLeaderSocket(): Promise<void> {
+    if (closed || revoked || !leader || connecting) return;
+    connecting = true;
+    let connectedSocket: WorkspaceSyncWebSocket | null = null;
+    let stream: AsyncIteratorObject<WorkspaceSyncEvent> | null = null;
+    try {
+      setStatus("connecting");
       const token = await getToken();
-      if (closed) return;
+      if (closed || revoked || !leader) return;
 
       const wsUrl = toWebSocketUrl(serviceOrigin, workspaceSyncPath(workspaceId));
       const socket = await connectWebSocket(wsUrl, [WORKSPACE_SYNC_PROTOCOL, token], {
         Authorization: `Bearer ${token}`,
       });
-      if (closed) {
+      if (closed || revoked || !leader) {
         socket.close(1000, "closed");
         return;
       }
 
+      connectedSocket = socket;
       activeSocket = socket;
       const link = new WebSocketRPCLink({
         websocket: socket,
@@ -677,9 +1215,11 @@ export function openWorkspaceSyncSession(
       activeRpcClient = rpcClient;
 
       socket.addEventListener("close", (rawEvent) => {
-        if (closed) return;
-        activeSocket = null;
-        activeRpcClient = null;
+        if (activeSocket === socket) {
+          activeSocket = null;
+          activeRpcClient = null;
+        }
+        if (closed || revoked) return;
         const parsedClose = closeEventSchema.safeParse(rawEvent);
         const code = parsedClose.success ? (parsedClose.data.code ?? 1000) : 1000;
         const reason = parsedClose.success ? (parsedClose.data.reason ?? "") : "";
@@ -689,59 +1229,200 @@ export function openWorkspaceSyncSession(
           reason === "workspace_deleted" ||
           reason === "workspace_purged"
         ) {
-          for (const col of collectionsByName.values()) col.clearAll();
-          if (options.storage) void options.storage.clear();
-          setStatus("revoked");
-          options.onAccessRevoked?.(reason || "access_revoked");
-          rejectReady(new Error(reason || "access_revoked"));
+          void handleRevoked(reason || "access_revoked");
           return;
         }
         setStatus("disconnected");
-        rejectReady(new Error(`Sync WebSocket closed (${String(code)})`));
+        scheduleReconnect();
       });
 
-      const stream = await rpcClient.sync({ sinceSeq: seq });
+      stream = await rpcClient.sync({ sinceSeq: seq });
+    } catch {
+      if (!closed && !revoked && leader) {
+        const wasRevoked = await probeAccessRevocation();
+        if (!wasRevoked && !closed && !revoked) {
+          setStatus("disconnected");
+          scheduleReconnect();
+        }
+      }
+      return;
+    } finally {
+      connecting = false;
+    }
+
+    if (!connectedSocket || !stream) return;
+    try {
       for await (const rawEvent of stream) {
-        if (closed) break;
+        if (closed || revoked || activeSocket !== connectedSocket) break;
         const parsed = workspaceSyncEventSchema.safeParse(rawEvent);
         if (parsed.success) applyEvent(parsed.data);
       }
-    } catch (error) {
-      if (!closed) {
-        setStatus("disconnected");
-        rejectReady(error);
+    } catch {
+      // Socket close listener handles disconnect, revocation, and reconnect.
+    }
+  }
+
+  function handleTabMessage(message: TabSyncMessage): void {
+    if (closed || revoked) return;
+    switch (message.type) {
+      case "hello": {
+        if (leader && tabCoordinator) {
+          tabCoordinator.broadcast({
+            type: "leader_state",
+            senderId: tabCoordinator.tabId,
+            status,
+            seq,
+            workspaceKey,
+            role,
+            pendingCount,
+          });
+        }
+        return;
+      }
+      case "leader_state": {
+        if (leader) return;
+        if (message.seq > seq) seq = message.seq;
+        if (message.workspaceKey) workspaceKey = message.workspaceKey;
+        if (message.role !== null) role = message.role;
+        setPendingCount(message.pendingCount);
+        setStatus(message.status);
+        if (message.status === "synced") {
+          void hydrateFromStorage().then(() => {
+            resolveReady();
+          });
+        }
+        return;
+      }
+      case "outbox_enqueued": {
+        applyOptimisticOps(message.mutationId, message.optimistic);
+        setPendingCount(message.pendingCount);
+        notifySession();
+        if (leader) {
+          void drainOutbox();
+        }
+        return;
+      }
+      case "outbox_settled": {
+        for (const change of message.ack.changes) {
+          const col = collectionsByName.get(change.collection);
+          if (col) col.applySyncedChange(change);
+        }
+        clearOptimisticEverywhere(message.mutationId);
+        if (message.ack.seq > seq) seq = message.ack.seq;
+        setPendingCount(message.pendingCount);
+        const waiter = mutationWaiters.get(message.mutationId);
+        if (waiter) {
+          mutationWaiters.delete(message.mutationId);
+          waiter.resolve(message.ack);
+        }
+        notifySession();
+        return;
+      }
+      case "outbox_rejected": {
+        clearOptimisticEverywhere(message.rejection.mutationId);
+        setPendingCount(message.pendingCount);
+        emitRejection(message.rejection);
+        const waiter = mutationWaiters.get(message.rejection.mutationId);
+        if (waiter) {
+          mutationWaiters.delete(message.rejection.mutationId);
+          waiter.reject(new WorkspaceSyncMutationRejectedError(message.rejection));
+        }
+        notifySession();
+        return;
+      }
+      case "delta_applied": {
+        if (leader) return;
+        const col = collectionsByName.get(message.change.collection);
+        if (col) col.applySyncedChange(message.change);
+        if (message.seq > seq) seq = message.seq;
+        notifySession();
+        return;
+      }
+      case "snapshot_applied": {
+        if (leader) return;
+        seq = message.seq;
+        workspaceKey = message.workspaceKey;
+        if (message.role !== null) role = message.role;
+        void hydrateFromStorage().then(() => {
+          notifySession();
+        });
+        return;
+      }
+      case "roster_updated": {
+        workspaceKey = message.workspaceKey;
+        role = message.role;
+        notifySession();
+        return;
+      }
+      case "access_revoked": {
+        void handleRevoked(message.reason, true);
+        return;
+      }
+      case "leader_released": {
+        return;
       }
     }
+  }
+
+  async function start(): Promise<void> {
+    await hydrateFromStorage();
+    if (closed || revoked) return;
+
+    if (idbStore && options.broadcastChannel !== null) {
+      tabCoordinator = createWorkspaceTabCoordinator({
+        channelName,
+        idbStore,
+        ...(options.broadcastChannel !== undefined && {
+          broadcastChannelFactory: options.broadcastChannel,
+        }),
+        ...(options.leaderLeaseMs !== undefined && { leaseMs: options.leaderLeaseMs }),
+        ...(options.leaderHeartbeatMs !== undefined && { heartbeatMs: options.leaderHeartbeatMs }),
+        onMessage: handleTabMessage,
+        onLeadershipChange: (nextLeader) => {
+          if (closed || revoked) return;
+          leader = nextLeader;
+          notifySession();
+          if (nextLeader) {
+            void hydrateFromStorage().then(() => {
+              void connectLeaderSocket();
+            });
+          } else if (activeSocket) {
+            try {
+              activeSocket.close(1000, "leadership_lost");
+            } catch {
+              // Ignore close errors.
+            }
+            activeSocket = null;
+            activeRpcClient = null;
+          }
+        },
+      });
+      leader = await tabCoordinator.start();
+      notifySession();
+      if (closed || revoked) return;
+      if (!leader) return;
+    }
+
+    await connectLeaderSocket();
   }
 
   void start();
 
-  async function sendOverSocket(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput> {
-    if (!activeRpcClient) {
-      throw new Error("Workspace sync session is not connected.");
-    }
-    return activeRpcClient.mutate(input);
-  }
-
   async function mutateOverHttp(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput> {
-    const token = await getToken();
-    const fetchImpl = options.fetch ?? globalThis.fetch;
-    const link = new FetchRPCLink({
-      url: new URL(workspaceSyncRpcBasePath(workspaceId), serviceOrigin).href,
-      headers: () => ({ Authorization: `Bearer ${token}` }),
-      fetch: (request, init) => fetchImpl(request, init),
-    });
-    const client: SyncRpcClient = createORPCClient(link);
+    const client = await createHttpRpcClient();
     return client.mutate(input);
   }
 
   return {
     workspaceId,
+    localReady,
     ready,
     getStatus: () => status,
     getSeq: () => seq,
     getWorkspaceKey: () => workspaceKey,
     getRole: () => role,
+    getPendingCount: () => (options.outbox ? options.outbox.pendingCount() : pendingCount),
+    isLeader: () => leader,
     getCollection<T extends Record<string, unknown>>(
       descriptor: WorkspaceSyncCollectionDescriptor<T>,
     ): WorkspaceSyncCollection<T> {
@@ -753,62 +1434,105 @@ export function openWorkspaceSyncSession(
       return createTypedFacade(entry, descriptor);
     },
     async mutate(input: WorkspaceClientMutateInput): Promise<WorkspaceMutateOutput> {
+      if (closed || revoked) {
+        throw new Error("Workspace sync session is closed.");
+      }
       const optimisticOps = input.optimistic ?? [];
-      const touchedCollections = new Set<InternalCollectionState>();
-
       // Apply optimistic updates synchronously in the same tick before any await.
-      for (const op of optimisticOps) {
-        const col = collectionsByName.get(op.collection);
-        if (!col) continue;
-        touchedCollections.add(col);
-        if (op.op === "upsert") {
-          col.applyOptimistic(input.mutationId, { op: "upsert", item: op.item });
-        } else {
-          col.applyOptimistic(input.mutationId, { op: "delete", id: op.id });
-        }
-      }
+      applyOptimisticOps(input.mutationId, optimisticOps);
 
-      const wireInput: WorkspaceMutateInput = {
-        mutationId: input.mutationId,
-        type: input.type,
-        payload: input.payload,
-      };
-
-      try {
-        const ack = options.outbox
-          ? await options.outbox.enqueue(input, sendOverSocket)
-          : await sendOverSocket(wireInput);
-
-        // Apply server-confirmed changes and drop the optimistic overlay atomically per collection.
-        for (const change of ack.changes) {
-          const col = collectionsByName.get(change.collection);
-          if (col) col.applySyncedChange(change);
-          if (options.storage) {
-            void options.storage.saveDelta({ seq: change.seq, change });
+      // Honor explicit custom outbox port if provided.
+      if (options.outbox) {
+        try {
+          const ack = await options.outbox.enqueue(input, sendOverSocket);
+          for (const change of ack.changes) {
+            const col = collectionsByName.get(change.collection);
+            if (col) col.applySyncedChange(change);
+            if (storage) {
+              await enqueueStorageWrite(() => storage.saveDelta({ seq: change.seq, change }));
+            }
           }
+          clearOptimisticEverywhere(input.mutationId);
+          if (ack.seq > seq) {
+            seq = ack.seq;
+            notifySession();
+          }
+          return ack;
+        } catch (error) {
+          clearOptimisticEverywhere(input.mutationId);
+          const rejection = classifyWorkspaceMutationRejection(error, {
+            mutationId: input.mutationId,
+            type: input.type,
+            payload: input.payload,
+          });
+          if (rejection) {
+            emitRejection(rejection);
+            throw new WorkspaceSyncMutationRejectedError(rejection);
+          }
+          throw error;
         }
-        for (const col of touchedCollections) {
-          col.clearOptimistic(input.mutationId);
-        }
-        if (ack.seq > seq) {
-          seq = ack.seq;
-          notifySession();
-        }
-        return ack;
-      } catch (error) {
-        for (const col of touchedCollections) {
-          col.clearOptimistic(input.mutationId);
-        }
-        throw error;
       }
+
+      // Built-in persistent `@tanstack/offline-transactions` outbox.
+      const completionPromise = new Promise<WorkspaceMutateOutput>((resolve, reject) => {
+        mutationWaiters.set(input.mutationId, { resolve, reject });
+      });
+
+      await outboxStore.enqueue(input);
+      const count = await outboxStore.count();
+      setPendingCount(count);
+      tabCoordinator?.broadcast({
+        type: "outbox_enqueued",
+        senderId: tabCoordinator.tabId,
+        mutationId: input.mutationId,
+        optimistic: [...optimisticOps],
+        pendingCount: count,
+      });
+
+      if (leader) {
+        void drainOutbox();
+      }
+      return completionPromise;
     },
     mutateOverHttp,
     async query(input: WorkspaceQueryInput): Promise<unknown> {
-      if (!activeRpcClient) {
-        throw new Error("Workspace sync session is not connected.");
+      if (activeRpcClient) {
+        const response = await activeRpcClient.query(input);
+        return response.result;
       }
-      const response = await activeRpcClient.query(input);
+      const httpClient = await createHttpRpcClient();
+      const response = await httpClient.query(input);
       return response.result;
+    },
+    reconnect(): void {
+      if (closed || revoked || !leader) return;
+      clearTimers();
+      reconnectAttempt = 0;
+      if (activeSocket && status === "synced") {
+        void outboxStore
+          .resetRetryDelays()
+          .then(() => drainOutbox())
+          .catch(() => undefined);
+        return;
+      }
+      void connectLeaderSocket();
+    },
+    waitForOutboxIdle(): Promise<void> {
+      if (pendingCount === 0 && !draining) {
+        return storageQueue;
+      }
+      return new Promise<void>((resolve) => {
+        idleWaiters.add(resolve);
+      });
+    },
+    async purgeLocalReplica(): Promise<void> {
+      await handleRevoked("local_purge");
+    },
+    onMutationRejected(listener: (rejection: WorkspaceMutationRejection) => void): () => void {
+      rejectionListeners.add(listener);
+      return () => {
+        rejectionListeners.delete(listener);
+      };
     },
     subscribe(listener: () => void): () => void {
       sessionListeners.add(listener);
@@ -819,7 +1543,17 @@ export function openWorkspaceSyncSession(
     close(): void {
       if (closed) return;
       closed = true;
+      clearTimers();
       setStatus("closed");
+      const closeError = new Error("Workspace sync session closed.");
+      rejectReady(closeError);
+      for (const [, waiter] of mutationWaiters) {
+        waiter.reject(closeError);
+      }
+      mutationWaiters.clear();
+      for (const resolve of idleWaiters) resolve();
+      idleWaiters.clear();
+
       if (activeSocket) {
         try {
           activeSocket.close(1000, "client_closed");
@@ -829,6 +1563,26 @@ export function openWorkspaceSyncSession(
         activeSocket = null;
         activeRpcClient = null;
       }
+      const coordinatorToDispose = tabCoordinator;
+      tabCoordinator = null;
+      void storageQueue.finally(async () => {
+        if (coordinatorToDispose) {
+          await coordinatorToDispose.dispose().catch(() => undefined);
+        }
+        idbStore?.close();
+      });
     },
   };
 }
+
+export {
+  WorkspaceSyncMutationRejectedError,
+  type WorkspaceClientMutateInput,
+  type WorkspaceMutationRejection,
+  type WorkspaceOptimisticOp,
+};
+export type { WorkspaceSyncPersistedState } from "./workspace-sync-idb.ts";
+export type {
+  WorkspaceSyncBroadcastChannel,
+  WorkspaceSyncBroadcastChannelFactory,
+} from "./workspace-tab-coordinator.ts";
