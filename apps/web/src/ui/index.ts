@@ -482,6 +482,7 @@ export type {
   NumberInputRejection,
   NumberInputRules,
 } from "./lib/number-input.ts";
+export { thinScrollPointer } from "./lib/thin-scroll.ts";
 export { cn } from "./lib/utils.ts";
 export { relativeElapsed, waitedLabel } from "./lib/waited.ts";
 export type { RelativeElapsed } from "./lib/waited.ts";

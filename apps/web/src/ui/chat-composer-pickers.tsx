@@ -2,6 +2,7 @@ import { File, Folder, SquareTerminal } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 
 // The lists that open above the Chat composer while typing: `@` files (decision 0090) and `/` commands. The draft
@@ -114,7 +115,8 @@ function ComposerPicker<T>({
         role="listbox"
         id={id}
         aria-label={label}
-        className="flex max-h-68 flex-col overflow-y-auto"
+        {...thinScrollPointer}
+        className="thin-scroll flex max-h-68 flex-col overflow-y-auto"
       >
         {items.map((item, index) => (
           <div

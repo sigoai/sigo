@@ -23,6 +23,8 @@ pub mod flags {
     pub const STRIKE: u32 = 8;
     /// Do not translate with sub-row scrolling (scrollbar, SIGO-192).
     pub const PINNED: u32 = 16;
+    /// Capsule in `fg`, antialiased over `bg` (scrollbar thumb).
+    pub const CAPSULE: u32 = 32;
     /// Underline style (bits 8-10, set together with UNDERLINE; single underline sets no extra bits).
     pub const UNDERLINE_DOUBLE: u32 = 2 << 8;
     pub const UNDERLINE_CURLY: u32 = 3 << 8;

@@ -193,10 +193,10 @@ describe("链接", () => {
   });
 });
 
-/** Screenshot x-coordinate at the center of the scrollbar strip (4px from right edge, 8px wide). */
+/** Screenshot x-coordinate at the center of the scrollbar (2px from the right edge, 6px wide). */
 function stripColumn(pane: Pane, width: number) {
   const rect = screenOf(pane).getBoundingClientRect();
-  return Math.round(((rect.width - 8) / rect.width) * width);
+  return Math.round(((rect.width - 5) / rect.width) * width);
 }
 
 describe("滚动条", () => {
@@ -206,10 +206,16 @@ describe("滚动条", () => {
     mouseAt(rootOf(gpu), "mouseenter", { x: 0, y: 0 });
     await settle(gpu);
     const strip = (shot: Shot) => columnBrighter(shot, stripColumn(gpu, shot.width), BACKGROUND, 6);
-    const shown = (shot: Shot) => strip(shot).filter(Boolean).length > strip(shot).length * 0.9;
+    const shown = (shot: Shot) => strip(shot).some(Boolean);
     const right = await snapUntil(gpu, shown);
-    // Track spans the full height (brighter than background); outside the strip (12px to the left) remains background.
-    expect(strip(right).filter(Boolean).length).toBeGreaterThan(strip(right).length * 0.9);
+    // Only the thumb is drawn, at the bottom while pinned to the latest: no track above it, and outside the bar
+    // (12px to the left) remains background.
+    expect(strip(right).at(-8)).toBe(true);
+    expect(
+      strip(right)
+        .slice(0, strip(right).length / 2)
+        .some(Boolean),
+    ).toBe(false);
     expect(
       columnBrighter(right, stripColumn(gpu, right.width) - 12, BACKGROUND, 6).some(Boolean),
     ).toBe(false);
@@ -228,7 +234,7 @@ describe("滚动条", () => {
     mouseAt(rootOf(gpu), "mouseenter", { x: 0, y: 0 });
     await settle(gpu);
     const rect = screenOf(gpu).getBoundingClientRect();
-    const x = rect.right - 8;
+    const x = rect.right - 5;
     // When pinned to the bottom, thumb is at the bottom of the track: press 6px up from the bottom edge.
     const start = { x, y: rect.bottom - 6 };
     const scrollback = gpu.view.getScroll().scrollbackLength;
@@ -265,11 +271,11 @@ describe("回看历史", () => {
         ).join(""),
       );
     // Scrolled back 4 lines: viewport shows history L24-L27 and shifted screen lines L28, L29, 3 glyphs per row;
-    // the rightmost 2 columns hold the scrollbar shown during scrollback, checked separately.
+    // the rightmost 2 columns hold the scrollbar shown during scrollback (its thumb inks the last one), checked separately.
     const text = Array.from({ length: GRID.rows }, () => "111".padEnd(GRID.cols - 2, "0"));
     // 4 lines from bottom (28 history lines): thumb sits on the lower track -- absent in top 3 rows, present in bottom 2;
     // Leave row 4 unasserted because it can straddle the start of the thumb.
-    const thumbAt = (rows: readonly string[]) => rows.map((row) => row.endsWith("11"));
+    const thumbAt = (rows: readonly string[]) => rows.map((row) => row.endsWith("1"));
     const lowerTrack = (thumb: readonly boolean[]) =>
       thumb.slice(0, 3).every((on) => !on) && thumb.slice(4).every(Boolean);
     const right = await snapUntil(gpu, (shot) => {

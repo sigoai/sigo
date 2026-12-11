@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { ChatToolRow } from "./chat-tool-row.tsx";
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 import { waitedLabel } from "./lib/waited.ts";
 
@@ -211,7 +212,8 @@ function TerminalTail({ lines }: { lines: readonly string[] | undefined }) {
   return (
     <pre
       aria-label="Terminal"
-      className="m-0 max-h-48 overflow-auto rounded-row bg-surface-terminal px-2.5 py-2 font-mono text-caption leading-4 whitespace-pre text-fg-terminal"
+      {...thinScrollPointer}
+      className="thin-scroll m-0 max-h-48 overflow-auto rounded-row bg-surface-terminal px-2.5 py-2 font-mono text-caption leading-4 whitespace-pre text-fg-terminal"
     >
       {lines.slice(first, last + 1).join("\n")}
     </pre>

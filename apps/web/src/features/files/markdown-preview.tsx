@@ -22,6 +22,7 @@ import {
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
+import { thinScrollPointer } from "../../ui/index.ts";
 import { renderTokenizedLine } from "./code-line-viewer.tsx";
 import { useSyntaxHighlight, type SyntaxHighlightClient } from "./syntax-highlight-client.ts";
 
@@ -106,7 +107,8 @@ function MarkdownCodeBlock({
 
   const pre = (
     <pre
-      className="file-peek-md-pre"
+      {...thinScrollPointer}
+      className="file-peek-md-pre thin-scroll"
       data-slot="markdown-code-block"
       data-wrap={resolveWrapMode("code")}
       data-language={highlight.language ?? undefined}
@@ -162,7 +164,11 @@ function MarkdownPre(props: ComponentPropsWithoutRef<"pre">): ReactElement {
     return <MarkdownCodeBlock code={fenced.code} lang={fenced.lang} />;
   }
   return (
-    <pre className="file-peek-md-pre" data-wrap={resolveWrapMode("code")}>
+    <pre
+      {...thinScrollPointer}
+      className="file-peek-md-pre thin-scroll"
+      data-wrap={resolveWrapMode("code")}
+    >
       {props.children}
     </pre>
   );
@@ -259,7 +265,7 @@ function createHeadingComponent(tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
 
 function MarkdownTable(props: ComponentPropsWithoutRef<"table">): ReactElement {
   return (
-    <div className="file-peek-md-table-wrap">
+    <div {...thinScrollPointer} className="file-peek-md-table-wrap thin-scroll">
       <table>{props.children}</table>
     </div>
   );

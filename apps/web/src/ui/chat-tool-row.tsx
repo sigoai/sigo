@@ -9,6 +9,7 @@ import { Braces, ChevronRight, Clock, File, Pencil, Search, SquareTerminal } fro
 import { useState } from "react";
 import type * as React from "react";
 
+import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
 import { statusTone } from "./status-badge.tsx";
@@ -167,7 +168,8 @@ function ToolBlock({
         aria-label={block.label}
         // Long lines scroll sideways, so the surface takes keyboard focus.
         tabIndex={0}
-        className="ml-6.5 overflow-x-auto rounded-row bg-fill-faint font-mono text-body-sm text-fg-muted shadow-[inset_0_0_0_0.5px_var(--line-hair)] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        {...thinScrollPointer}
+        className="thin-scroll ml-6.5 overflow-x-auto rounded-row bg-fill-faint font-mono text-body-sm text-fg-muted shadow-[inset_0_0_0_0.5px_var(--line-hair)] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
         <div className="w-max min-w-full py-1.5">{coloured ?? <ChatToolLines lines={lines} />}</div>
       </div>

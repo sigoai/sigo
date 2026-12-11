@@ -135,44 +135,76 @@
   min-width: 0;
   overflow: hidden;
 }
-/* Chat's message list scrolls like the terminal (packages/terminal-view/src/pointer/scrollbar.ts): an 8px bar 4px
-   from the right edge and the ends, shown while the pointer is over the list or the list is scrolled back from the
-   latest, and stronger while scrolled back. Both edges keep the gutter so the centred column stays centred. */
-.chat-scroll {
-  scrollbar-gutter: stable both-edges;
+/* Every scroller scrolls like the terminal (packages/terminal-view/src/pointer/scrollbar.ts): a 6px capsule thumb
+   2px from the edge and the ends, no track, shown while the pointer is over the scroller (`thinScrollPointer`) or a
+   list is scrolled back from the latest, and stronger while scrolled back or held. */
+.thin-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
 }
-.chat-scroll::-webkit-scrollbar {
-  width: 12px;
-}
-.chat-scroll::-webkit-scrollbar-track {
-  margin-block: 4px;
-  border-right: 4px solid transparent;
+.thin-scroll::-webkit-scrollbar-track,
+.thin-scroll::-webkit-scrollbar-corner {
   background: transparent;
 }
-.chat-scroll::-webkit-scrollbar-thumb {
-  min-height: 20px;
-  border-right: 4px solid transparent;
-  background: transparent;
+.thin-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-color: transparent;
+  background-clip: padding-box;
 }
-.chat-scroll[data-pointer-inside]::-webkit-scrollbar-track,
-.chat-scroll[data-scrolled-back]::-webkit-scrollbar-track {
-  background: var(--fill-faint) padding-box;
+.thin-scroll::-webkit-scrollbar-thumb:vertical {
+  min-height: 24px;
 }
-.chat-scroll[data-pointer-inside]::-webkit-scrollbar-thumb {
-  background: var(--fill-scrollbar) padding-box;
+.thin-scroll::-webkit-scrollbar-thumb:horizontal {
+  min-width: 24px;
 }
-.chat-scroll[data-scrolled-back]::-webkit-scrollbar-thumb {
-  background: var(--fill-scrollbar-hover) padding-box;
+.thin-scroll[data-pointer-inside]::-webkit-scrollbar-thumb {
+  background-color: var(--fill-scrollbar);
+}
+.thin-scroll[data-scrolled-back]::-webkit-scrollbar-thumb,
+.thin-scroll[data-pointer-inside]::-webkit-scrollbar-thumb:hover,
+.thin-scroll::-webkit-scrollbar-thumb:active {
+  background-color: var(--fill-scrollbar-hover);
 }
 @supports not selector(::-webkit-scrollbar) {
-  .chat-scroll {
+  .thin-scroll {
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
   }
-  .chat-scroll[data-pointer-inside],
-  .chat-scroll[data-scrolled-back] {
+  .thin-scroll[data-pointer-inside],
+  .thin-scroll[data-scrolled-back] {
     scrollbar-color: var(--fill-scrollbar) transparent;
   }
+}
+/* Chat lists keep the gutter on both edges so the centred column stays centred. */
+.chat-scroll {
+  scrollbar-gutter: stable both-edges;
+}
+/* Title-bar tab strip (decision 0084). Tabs shrink toward 120px (never below their own width) before the strip
+   scrolls; browsers without calc-size() keep tabs whole and scroll sooner. There is no scrollbar: an edge fades
+   while tabs hide past it (attributes set by useStripEdges), and revealing a tab keeps it clear of the fades. */
+.tab-strip {
+  --tab-strip-fade: 24px;
+  scrollbar-width: none;
+  scroll-padding-inline: var(--tab-strip-fade);
+}
+.tab-strip:is([data-overflow-start], [data-overflow-end]) {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--tab-strip-fade-start, 0px),
+    black calc(100% - var(--tab-strip-fade-end, 0px)),
+    transparent
+  );
+}
+.tab-strip[data-overflow-start] {
+  --tab-strip-fade-start: var(--tab-strip-fade);
+}
+.tab-strip[data-overflow-end] {
+  --tab-strip-fade-end: var(--tab-strip-fade);
+}
+.tab-strip-item {
+  min-width: calc-size(max-content, min(size, 120px));
 }
 .terminal-viewport {
   position: relative;

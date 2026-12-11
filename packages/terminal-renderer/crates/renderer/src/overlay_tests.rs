@@ -144,7 +144,7 @@ fn hovered_link_is_underlined_in_the_link_color() {
 }
 
 #[test]
-fn scrollbar_erases_a_strip_then_draws_track_and_thumb() {
+fn scrollbar_erases_a_strip_then_draws_a_capsule_thumb() {
     let mut grid = grid();
     let overlay = Overlay {
         scrollbar: Some(Scrollbar {
@@ -160,26 +160,21 @@ fn scrollbar_erases_a_strip_then_draws_track_and_thumb() {
     };
     let scene = render(&mut grid, &overlay);
     let rects: Vec<_> = layer(&scene).iter().map(|instance| instance.rect).collect();
-    // Erase strip: starts 2px left of the bar, 14px wide, full height; track 8px wide; thumb same width.
-    assert_eq!(
-        rects,
-        [
-            [16.0, 0.0, 14.0, 40.0],
-            [18.0, 4.0, 8.0, 32.0],
-            [18.0, 10.0, 8.0, 20.0]
-        ]
-    );
+    // Erase strip: 2px either side of the 6px bar, full height; no track; the thumb is the bar's width.
+    assert_eq!(rects, [[16.0, 0.0, 10.0, 40.0], [18.0, 10.0, 6.0, 20.0]]);
     let colors: Vec<_> = layer(&scene).iter().map(|instance| instance.fg).collect();
-    // Over #101010 (16), composite rgba(128,128,128,0.1): 16*0.9 + 128*0.1 = 27.2 -> 0x1b;
-    // then composite 0.3: 27*0.7 + 128*0.3 = 57.3 -> 0x39 (Canvas layer-by-layer compositing, rounded to 8-bit per layer).
+    // Over #101010 (16), composite rgba(128,128,128,0.3): 16*0.7 + 128*0.3 = 49.6 -> 0x32.
     assert_eq!(
         colors,
         [
             pack(Rgb(0x10, 0x10, 0x10), 255),
-            pack(Rgb(0x1b, 0x1b, 0x1b), 255),
-            pack(Rgb(0x39, 0x39, 0x39), 255)
+            pack(Rgb(0x32, 0x32, 0x32), 255)
         ]
     );
+    // The thumb is a capsule antialiased over the pane background.
+    let thumb = layer(&scene)[1];
+    assert_eq!(thumb.flags, flags::PINNED | flags::CAPSULE);
+    assert_eq!(thumb.bg, pack(Rgb(0x10, 0x10, 0x10), 255));
 }
 
 #[test]

@@ -2,6 +2,7 @@ import type { WorktreeReceipt } from "@sigo/layout/contract";
 import type { InboxGroup } from "@sigo/terminals/contract";
 import { MoveHorizontal, Pencil, X } from "lucide-react";
 import {
+  useEffect,
   useEffectEvent,
   useLayoutEffect,
   useRef,
@@ -33,6 +34,7 @@ import { returnFocus } from "./focus-return.ts";
 import { usePendingTabId } from "./pending-choice.ts";
 import { consumeFocusKey, useShortcut } from "./shortcuts.ts";
 import { TabCreateMenu } from "./tab-create-menu.tsx";
+import { revealInStrip, useStripEdges } from "./tab-strip.ts";
 import { useTabChosen } from "./use-workbench-selection.ts";
 
 // Left half of the DeskShell board title bar (decision 0084): Space breadcrumb (monogram tile and name), then free-standing capsule Tabs
@@ -112,6 +114,8 @@ export function WorkbenchTabBar({
   const pendingTabId = usePendingTabId(space.target);
   const [editing, setEditing] = useState<Editing | "invalidated">();
   const [dropTarget, setDropTarget] = useState<string>();
+  const stripRef = useRef<HTMLDivElement>(null);
+  useStripEdges(stripRef);
   const activeEditing = typeof editing === "object" ? editing : undefined;
   if (
     activeEditing?.kind === "tab" &&
@@ -225,10 +229,11 @@ export function WorkbenchTabBar({
       )}
       <SlidingThumbGroup>
         <m.div
+          ref={stripRef}
           layoutScroll
           role="tablist"
           aria-label={`${space.name} tabs`}
-          className="relative isolate flex h-8 min-w-0 items-center gap-0.5 overflow-x-auto"
+          className="tab-strip relative isolate flex h-8 min-w-0 items-center gap-0.5 overflow-x-auto"
         >
           {displayTabs.map((tab, index) =>
             activeEditing?.kind === "tab" && activeEditing.id === tab.id ? (
@@ -327,8 +332,12 @@ function WorkbenchTabButton({
   const badge = tab.status === "attention" || tab.status === "active";
   // Close shows on the selected Tab only, in space the Tab already reserves, so hovering never changes any Tab's width (decision 0084).
   const closable = selected && onClose !== undefined;
+  const itemRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (selected && itemRef.current) revealInStrip(itemRef.current);
+  }, [selected]);
   return (
-    <span role="presentation" className="relative flex flex-none items-center">
+    <span ref={itemRef} role="presentation" className="tab-strip-item relative flex items-center">
       <button
         {...trigger}
         type="button"
@@ -341,7 +350,7 @@ function WorkbenchTabButton({
         data-closable={closable || undefined}
         title={`${tab.name} · ${statusLabel(tab.status)}`}
         draggable={draggable}
-        className="relative flex h-8 max-w-55 flex-none cursor-pointer items-center rounded-capsule border-0 bg-transparent pr-3 pl-2.5 text-body font-medium text-fg-muted hover:bg-fill-hover hover:text-fg data-closable:pr-8 data-drop-target:ring-1 data-drop-target:ring-line-focus data-selected:text-fg data-selected:hover:bg-transparent"
+        className="relative flex h-8 max-w-55 min-w-0 cursor-pointer items-center rounded-capsule border-0 bg-transparent pr-3 pl-2.5 text-body font-medium text-fg-muted hover:bg-fill-hover hover:text-fg data-closable:pr-8 data-drop-target:ring-1 data-drop-target:ring-line-focus data-selected:text-fg data-selected:hover:bg-transparent"
         onClick={onClick}
         onDoubleClick={onDoubleClick}
         // Middle mouse button press triggers browser auto-scroll, so prevent it on mousedown and close the Tab on release (auxclick).

@@ -145,12 +145,12 @@ fn error(message: impl Into<String>) -> OverlayError {
 
 /// Link underline color (hardcoded #4A90E2 in CanvasRenderer).
 const LINK_COLOR: Rgb = Rgb(0x4a, 0x90, 0xe2);
-/// Scrollbar: bar width 8px; erase strip extends 2px left of the bar for 14px total; track and thumb overlay rgb(128,128,128) at their respective alphas.
-const BAR_WIDTH: f32 = 8.0;
+/// Scrollbar (shared with the Web `.thin-scroll` style): a 6px capsule thumb, no track, rgb(128,128,128) at the thumb
+/// alpha over the pane background. The erase strip clears 2px either side of the bar so glyphs never touch it.
+const BAR_WIDTH: f32 = 6.0;
 const STRIP_LEFT: f32 = 2.0;
-const STRIP_WIDTH: f32 = BAR_WIDTH + 6.0;
+const STRIP_WIDTH: f32 = BAR_WIDTH + 4.0;
 const BAR_GRAY: f32 = 128.0;
-const TRACK_ALPHA: f32 = 0.1;
 const THUMB_ALPHA: f32 = 0.3;
 const THUMB_ALPHA_SCROLLED: f32 = 0.5;
 /// Preedit underline: 2px at the bottom of the cell (matches the overlay's `inset 0 -2px 0`).
@@ -171,8 +171,8 @@ const ACTIVE_MATCH_COLORS: SelectionColors = SelectionColors {
 /// Maximum search matches drawn at once (a search returns at most 1000 results; only those in the viewport are shown).
 const MAX_MATCHES: usize = 4096;
 
-/// Fixed overlay instances: 1 for link, 3 for scrollbar (erase strip, track, thumb). Predicted echo and preedit each take 2 more per cell (cell background, underline).
-pub const FIXED_LAYER_INSTANCES: usize = 4;
+/// Fixed overlay instances: 1 for link, 2 for scrollbar (erase strip, thumb). Predicted echo and preedit each take 2 more per cell (cell background, underline).
+pub const FIXED_LAYER_INSTANCES: usize = 3;
 
 /// Composites gray with `alpha` over `under`, rounded to 8-bit (layer-by-layer Canvas compositing).
 fn over_gray(under: Rgb, alpha: f32) -> Rgb {
@@ -195,6 +195,15 @@ fn solid(rect: [f32; 4], color: Rgb, dpr: f32) -> Instance {
 fn pinned(rect: [f32; 4], color: Rgb, dpr: f32) -> Instance {
     Instance {
         flags: flags::SOLID | flags::PINNED,
+        ..solid(rect, color, dpr)
+    }
+}
+
+/// Pinned capsule (radius half the shorter side) in `color`, antialiased over `under` (scrollbar thumb).
+fn pinned_capsule(rect: [f32; 4], color: Rgb, under: Rgb, dpr: f32) -> Instance {
+    Instance {
+        bg: pack(under, 255),
+        flags: flags::PINNED | flags::CAPSULE,
         ..solid(rect, color, dpr)
     }
 }
@@ -634,7 +643,6 @@ impl Overlay {
             && bar.opacity > 0.0
         {
             let height = f32::from(grid.rows()) * cell_height;
-            let track = over_gray(theme.background, TRACK_ALPHA * bar.opacity);
             let thumb_alpha = if bar.scrolled {
                 THUMB_ALPHA_SCROLLED
             } else {
@@ -646,14 +654,10 @@ impl Overlay {
                 theme.background,
                 dpr,
             );
-            slots[2] = pinned(
-                [bar.left, bar.track_top, BAR_WIDTH, bar.track_height],
-                track,
-                dpr,
-            );
-            slots[3] = pinned(
+            slots[2] = pinned_capsule(
                 [bar.left, bar.thumb_top, BAR_WIDTH, bar.thumb_height],
-                over_gray(track, thumb_alpha * bar.opacity),
+                over_gray(theme.background, thumb_alpha * bar.opacity),
+                theme.background,
                 dpr,
             );
         }

@@ -1,12 +1,12 @@
-// Scrollbar geometry: matches what ghostty-web CanvasRenderer.renderScrollbar draws
-// (4px from right edge, 8px wide, 4px top/bottom padding, 20px minimum thumb); hit-testing and dragging share these dimensions.
+// Scrollbar geometry, shared with the Web `.thin-scroll` style and drawn by the renderer as a capsule thumb:
+// 6px wide, 2px from the right edge and the ends, 20px minimum thumb; hit-testing and dragging share these dimensions.
 
-const BAR_WIDTH = 8;
-const RIGHT_MARGIN = 4;
-const PADDING = 4;
+const BAR_WIDTH = 6;
+const RIGHT_MARGIN = 2;
+const PADDING = 2;
 const MIN_THUMB = 20;
-/** Hit region is slightly wider on both sides than the drawn vertical bar for easier grabbing. */
-const HIT_SLOP = 3;
+/** The hit region reaches further left than the drawn bar, keeping the 15px grab width the wider bar had. */
+const HIT_SLOP = 7;
 
 export interface ScrollbarGeometry {
   /** Left edge of the drawn vertical bar. */

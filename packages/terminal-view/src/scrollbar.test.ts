@@ -12,10 +12,10 @@ afterEach(() => {
   mounted = undefined;
 });
 
-// Scrollbar on the right side of the screen: vertical strip 4px from the right edge, 8px wide (geometry in pointer/scrollbar.ts, shared with pointer hit-testing).
+// Scrollbar on the right side of the screen: vertical strip 2px from the right edge, 6px wide (geometry in pointer/scrollbar.ts, shared with pointer hit-testing).
 // Drawing belongs to the renderer; here we read the scrollbar overlay (position, opacity) pushed to it by the view.
 function stripX(m: Mounted) {
-  return canvasOf(m).getBoundingClientRect().right - 8;
+  return canvasOf(m).getBoundingClientRect().right - 5;
 }
 
 /** Whether the scrollbar is currently visible (present in overlay with opacity > 0). */
