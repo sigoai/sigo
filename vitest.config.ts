@@ -34,6 +34,7 @@ export default defineConfig({
       "packages/keymap/vitest.config.ts",
       "packages/sqlite-store/vitest.config.ts",
       "packages/state/vitest.config.ts",
+      "packages/streaming-render/vitest.config.ts",
       "packages/decision-protocol/vitest.config.ts",
       "packages/bot-tooling/vitest.config.ts",
       "packages/pi-brain-adapter/vitest.config.ts",
