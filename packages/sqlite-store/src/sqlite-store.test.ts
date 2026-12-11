@@ -16,6 +16,13 @@ import {
   SqlitePrefixViolationError,
 } from "./index.ts";
 
+const localDrivers = [
+  { name: "node", open: openNodeSqliteStore },
+  ...(process.versions.bun
+    ? [{ name: "bun", open: (await import("./bun-driver.ts")).openBunSqliteStore }]
+    : []),
+];
+
 const tempDirs: string[] = [];
 
 function createTempDir(): string {
@@ -89,13 +96,14 @@ afterEach(() => {
   }
 });
 
-describe("@sigo/sqlite-store", () => {
-  test("runs independent per-namespace migrations idempotently on Node SQLite and coordinates multi-repository transactions", () => {
+describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
+  test("runs independent per-namespace migrations idempotently and coordinates multi-repository transactions", () => {
     const dir = createTempDir();
     const dbPath = join(dir, "state", "bots.sqlite");
-    const store = openNodeSqliteStore(dbPath, { privateDir: true });
+    const store = open(dbPath, { privateDir: true });
 
     try {
+      expect(store.driver).toBe(name);
       expect(statSync(join(dir, "state")).mode & 0o077).toBe(0);
 
       const botsMigrations: NamespaceMigrationSet = {
@@ -202,7 +210,7 @@ describe("@sigo/sqlite-store", () => {
   });
 
   test("rejects table, index, and trigger prefix violations and rolls back the offending migration", () => {
-    const store = openNodeSqliteStore(":memory:");
+    const store = open(":memory:");
     try {
       const badTable: NamespaceMigrationSet = {
         namespace: "bots",
@@ -266,7 +274,7 @@ describe("@sigo/sqlite-store", () => {
   });
 
   test("rejects overlapping prefixes and stray unowned tables at startup", () => {
-    const store = openNodeSqliteStore(":memory:");
+    const store = open(":memory:");
     try {
       expect(() =>
         runNamespaceMigrations(store, [
@@ -293,6 +301,49 @@ describe("@sigo/sqlite-store", () => {
     }
   });
 
+  test("preserves safe integers and rejects reads that would silently round a SQLite integer", () => {
+    const store = open(":memory:");
+    try {
+      expect(store.get("SELECT 9007199254740991 AS value")).toEqual({ value: 9007199254740991 });
+      expect(() => store.get("SELECT 9007199254740993 AS value")).toThrow(RangeError);
+      expect(() => store.all("SELECT -9007199254740993 AS value")).toThrow(RangeError);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("persists bound values and applies the same file-backed connection options", () => {
+    const path = join(createTempDir(), "state.sqlite");
+    const store = open(path, { busyTimeoutMs: 250 });
+    const blob = new Uint8Array([0, 65, 255]);
+    try {
+      expect(store.get("PRAGMA busy_timeout")).toEqual({ timeout: 250 });
+      expect(store.get("PRAGMA journal_mode")).toEqual({ journal_mode: "wal" });
+      store.exec(`
+        CREATE TABLE parent (id INTEGER PRIMARY KEY, body BLOB, note TEXT);
+        CREATE TABLE child (parent_id INTEGER REFERENCES parent (id));
+      `);
+      const inserted = store.run("INSERT INTO parent (body, note) VALUES (?, ?)", blob, null);
+      expect(inserted).toEqual({ changes: 1, lastInsertRowid: 1 });
+      expect(() => store.run("INSERT INTO child VALUES (?)", 9)).toThrow(
+        "FOREIGN KEY constraint failed",
+      );
+    } finally {
+      store.close();
+    }
+
+    const reopened = open(path);
+    try {
+      expect(reopened.all("SELECT * FROM parent WHERE id = ?", 1n)).toEqual([
+        { id: 1, body: blob, note: null },
+      ]);
+    } finally {
+      reopened.close();
+    }
+  });
+});
+
+describe("Durable Object SQLite store", () => {
   test("runs identical namespaced migrations, prefix enforcement, and atomic transactions over Durable Object SQLite", () => {
     const { storage, close } = createFakeDurableObjectStorage();
     const store = openDurableObjectSqliteStore(storage);

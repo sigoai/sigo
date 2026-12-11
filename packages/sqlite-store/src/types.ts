@@ -18,9 +18,9 @@ export interface SqliteExecutor {
   all(sql: string, ...params: readonly SqliteValue[]): SqliteRow[];
 }
 
-/** Unified SQLite store supporting Node SQLite and Cloudflare Durable Object SQLite. */
+/** Unified SQLite store supporting Node, Bun, and Cloudflare Durable Object SQLite. */
 export interface SqliteStore extends SqliteExecutor {
-  readonly driver: "node" | "durable-object";
+  readonly driver: "node" | "bun" | "durable-object";
   /** Run multiple repository operations atomically in a single SQLite transaction. */
   transaction<T>(fn: (tx: SqliteExecutor) => T): T;
   close(): void;
