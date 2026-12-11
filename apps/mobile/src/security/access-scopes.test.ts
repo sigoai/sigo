@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 
 import { inboxSnapshotStorageKey } from "../storage/inbox-snapshot-cache.ts";
 import { lastTerminalStore } from "../storage/preferences-storage.ts";
+import { terminalDrafts } from "../terminal-drafts.ts";
 import { terminalLink } from "../terminal-link.ts";
 import {
   authorizeMobileEnvironment,
@@ -335,5 +336,84 @@ it("keeps the access fence closed when offline Inbox cache deletion throws until
     expect(sqlite.has(siblingKey)).toBe(false);
   } finally {
     errors.remove = "";
+  }
+});
+
+it("synchronously clears in-memory terminal and chat drafts on Environment revocation and Service sign-out without writing plaintext to SQLite or SecureStore (SIGO-613)", async () => {
+  terminalDrafts.clearAll();
+  const originA = "https://drafts-a.test";
+  const originB = "https://drafts-b.test";
+  const victim = { origin: originA, environmentId: "vps-revoked" };
+  const sibling = { origin: originA, environmentId: "mac-trusted" };
+  const otherService = { origin: originB, environmentId: "vps-revoked" };
+  const victimTarget = {
+    serviceOrigin: originA,
+    environmentId: victim.environmentId,
+    reference: { environmentId: victim.environmentId, coreId: "core-1", address: "t1" },
+  };
+  const siblingTarget = {
+    serviceOrigin: originA,
+    environmentId: sibling.environmentId,
+    reference: { environmentId: sibling.environmentId, coreId: "core-1", address: "t1" },
+  };
+  const otherServiceTarget = {
+    serviceOrigin: originB,
+    environmentId: otherService.environmentId,
+    reference: { environmentId: otherService.environmentId, coreId: "core-1", address: "t1" },
+  };
+
+  try {
+    const sqliteBefore = new Map(sqlite);
+    const secureBefore = new Map(storage);
+    terminalDrafts.set(victimTarget, "terminal", "revoked terminal secret");
+    terminalDrafts.set(victimTarget, "chat", "revoked chat secret");
+    terminalDrafts.set(siblingTarget, "terminal", "sibling terminal draft");
+    terminalDrafts.set(siblingTarget, "chat", "sibling chat draft");
+    terminalDrafts.set(otherServiceTarget, "terminal", "other service draft");
+
+    // Drafts stay strictly in memory: neither SQLite nor SecureStore receives any writes.
+    expect([...sqlite.entries()]).toEqual([...sqliteBefore.entries()]);
+    expect([...storage.entries()]).toEqual([...secureBefore.entries()]);
+
+    // Single-environment revocation clears only that environment's drafts synchronously.
+    const envCleanup = clearMobileEnvironment(
+      mobileAccess.lease(victim),
+      new AccessRefused("device_revoked"),
+    );
+    expect(terminalDrafts.get(victimTarget, "terminal")).toBe("");
+    expect(terminalDrafts.get(victimTarget, "chat")).toBe("");
+    expect(terminalDrafts.get(siblingTarget, "terminal")).toBe("sibling terminal draft");
+    expect(terminalDrafts.get(siblingTarget, "chat")).toBe("sibling chat draft");
+    expect(terminalDrafts.get(otherServiceTarget, "terminal")).toBe("other service draft");
+    await envCleanup;
+
+    // Late writes to the closed environment are ignored fail-closed until re-authorized.
+    terminalDrafts.set(victimTarget, "terminal", "late terminal write");
+    terminalDrafts.set(victimTarget, "chat", "late chat write");
+    expect(terminalDrafts.get(victimTarget, "terminal")).toBe("");
+    expect(terminalDrafts.get(victimTarget, "chat")).toBe("");
+
+    await authorizeMobileEnvironment(victim);
+    terminalDrafts.set(victimTarget, "terminal", "reauthorized draft");
+    expect(terminalDrafts.get(victimTarget, "terminal")).toBe("reauthorized draft");
+
+    // Service sign-out clears every environment's drafts under originA synchronously without touching originB.
+    const serviceCleanup = clearMobileService(originA);
+    expect(terminalDrafts.get(victimTarget, "terminal")).toBe("");
+    expect(terminalDrafts.get(siblingTarget, "terminal")).toBe("");
+    expect(terminalDrafts.get(siblingTarget, "chat")).toBe("");
+    expect(terminalDrafts.get(otherServiceTarget, "terminal")).toBe("other service draft");
+    await serviceCleanup;
+
+    // Late writes under the signed-out service are ignored fail-closed.
+    terminalDrafts.set(siblingTarget, "chat", "late service write");
+    expect(terminalDrafts.get(siblingTarget, "chat")).toBe("");
+
+    await authorizeMobileService(originA);
+    await clearMobileService(originB);
+    expect(terminalDrafts.get(otherServiceTarget, "terminal")).toBe("");
+    await authorizeMobileService(originB);
+  } finally {
+    terminalDrafts.clearAll();
   }
 });

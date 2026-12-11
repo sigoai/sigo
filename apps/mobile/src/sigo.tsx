@@ -81,6 +81,7 @@ import {
 } from "./storage/preferences-storage.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
+import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import {
   reuseTerminalLink,
   terminalLink,
@@ -128,10 +129,10 @@ function TerminalScreen({
 }) {
   const [attempt, setAttempt] = useState(0);
   const [refusal, setRefusal] = useState<AccessRefusal>();
-  const [draft, setDraft] = useState("");
   const [replyUnconfirmed, setReplyUnconfirmed] = useState(false);
   const [reauthorized, setReauthorized] = useState<EnvironmentConnection>();
   const environment = reauthorized ?? relayConnectionFor(link.service, link.environmentId);
+  const draftTarget = terminalDraftTargetFromLink(link);
   // Remembered per terminal on this phone; Chat until a view is chosen.
   const chosenView =
     useStore(terminalViewsStore, (views) => views[terminalViewKey(link.reference)]) ?? "chat";
@@ -146,13 +147,13 @@ function TerminalScreen({
   const folder = folderName(projection.terminal?.cwd ?? null);
   const [pasteNotice, setPasteNotice] = useState("");
   const accessSignal = environment.access?.signal;
+  const forgetDraft = useEffectEvent(() => {
+    terminalDrafts.clearTerminal(draftTarget);
+    setReplyUnconfirmed(false);
+    setPasteNotice("");
+    latestPaste.current = undefined;
+  });
   useEffect(() => {
-    const forgetDraft = () => {
-      setDraft("");
-      setReplyUnconfirmed(false);
-      setPasteNotice("");
-      latestPaste.current = undefined;
-    };
     accessSignal?.addEventListener("abort", forgetDraft, { once: true });
     return () => accessSignal?.removeEventListener("abort", forgetDraft);
   }, [accessSignal]);
@@ -213,6 +214,7 @@ function TerminalScreen({
       <TerminalChat
         environment={environment}
         reference={link.reference}
+        draftTarget={draftTarget}
         cwd={projection.terminal?.cwd}
         active={active}
         onTerminal={() => chooseTerminalView(link.reference, "terminal")}
@@ -247,8 +249,6 @@ function TerminalScreen({
       place={shownPlace}
       view={viewSwitch}
       hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
-      draft={draft}
-      setDraft={setDraft}
       replyUnconfirmed={replyUnconfirmed}
       setReplyUnconfirmed={setReplyUnconfirmed}
       clipboardFeedback={{
