@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { expect, test, type ElectronApplication } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Locator } from "@playwright/test";
 import { z } from "zod";
 
 import { serviceManager, writeDefinition } from "../../apps/cli/src/service-manager.ts";
@@ -21,6 +21,23 @@ const serviceState = z.object({
   state: z.string(),
   pid: z.number().nullable(),
 });
+
+/** Match the board's content width when capturing the responsive standalone settings. */
+async function sizeOfflineCapture(app: ElectronApplication, settings: Locator) {
+  if (!process.env.SIGO_DESIGN_SHOTS) return;
+  const box = await settings.boundingBox();
+  if (!box) throw new Error("Missing offline Settings before design capture.");
+  await app.evaluate(
+    ({ BrowserWindow }, delta) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      if (!window) throw new Error("Missing offline Desktop window before design capture.");
+      const [width, height] = window.getContentSize();
+      window.setContentSize(width + delta, height);
+    },
+    Math.round(615 - box.width),
+  );
+  await expect.poll(async () => Math.round((await settings.boundingBox())?.width ?? 0)).toBe(615);
+}
 
 test("managed Desktop quit, Go offline, and Remove Sigo have separate service effects @desktop", async () => {
   test.skip(
@@ -139,9 +156,7 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
     await expect(offlineDialog).toContainText("removes its system registration");
     await offlineDialog.getByRole("button", { name: "Cancel" }).click();
     await offlinePage.emulateMedia({ colorScheme: "dark" });
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.setContentSize(647, 700),
-    );
+    await sizeOfflineCapture(app, offlineSettings);
     await recordDesignShot(offlineSettings, {
       board: "DeskComputerService",
       state: { state: "offline" },
@@ -242,9 +257,7 @@ test("an offline Desktop can reopen This computer without Local or Account servi
     const confirmation = page.getByRole("alertdialog", { name: "Remove Sigo from this computer?" });
     await expect(confirmation).toContainText("removes its system registration");
     await confirmation.getByRole("button", { name: "Cancel" }).click();
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.setContentSize(647, 700),
-    );
+    await sizeOfflineCapture(app, settings);
     for (const theme of ["dark", "light"] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await recordDesignShot(settings, {

@@ -11,7 +11,17 @@
       "target": {
         "component": "apps/web/src/features/settings/desktop-computer-status.tsx#DesktopComputerStatus"
       },
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "running|offline|starting|attention|removed"
+          },
+          "what": "Native Desktop font metrics",
+          "reason": "Desktop uses the platform font stack. Deterministic local board exports substitute bundled font faces for host fonts, which changes text and capsule measurements.",
+          "ticket": "SIGO-695"
+        }
+      ]
     },
     {
       "board": "DeskComputerTray",
