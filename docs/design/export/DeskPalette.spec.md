@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:882efaac2d64782a`
+- Source hash: `sha256:65f371870a64acd4`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,20 +16,29 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `view` | enum | empty / results / spaces / actions / inside | "empty" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | implemented | 0 |
-| — | web | implemented | 0 |
+| view=empty / results / spaces / actions / inside | desktop | partial | 0 |
+| view=empty / results / spaces / actions / inside | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | dark | `DeskPalette/default.dark.png` |
-| default | light | `DeskPalette/default.light.png` |
+| view=empty | dark | `DeskPalette/view-empty.dark.png` |
+| view=empty | light | `DeskPalette/view-empty.light.png` |
+| view=results | dark | `DeskPalette/view-results.dark.png` |
+| view=results | light | `DeskPalette/view-results.light.png` |
+| view=spaces | dark | `DeskPalette/view-spaces.dark.png` |
+| view=spaces | light | `DeskPalette/view-spaces.light.png` |
+| view=actions | dark | `DeskPalette/view-actions.dark.png` |
+| view=actions | light | `DeskPalette/view-actions.light.png` |
+| view=inside | dark | `DeskPalette/view-inside.dark.png` |
+| view=inside | light | `DeskPalette/view-inside.light.png` |
 
 ## Shared components
 
@@ -37,19 +46,20 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--surface-ground`, `--surface-popover`, `--tile-`
+`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-group`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- div role=“dialog” aria-label=“Command palette”
+- div role=“dialog” aria-label=“Search”
   - svg
-  - label “Search terminals, Spaces or commands”
-  - input type=“text”
-  - “All computers”
-  - div role=“listbox” aria-label=“Results”
+  - each `{{chips}}` as `c`
+    - span role=“button” aria-label=“{{c.aria}}” “{{c.label}}”
+  - label “Search”
+  - input type=“text” placeholder=“{{placeholder}}”
+  - div role=“listbox” aria-label=“{{listLabel}}”
     - each `{{groups}}` as `g`
       - “{{g.label}}”
       - each `{{g.rows}}` as `r`
@@ -59,43 +69,103 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{r.hit}}”
           - “{{r.post}}”
           - “{{r.meta}}”
+          - “{{r.kind}}”
           - kbd “{{r.kbd}}”
-  - “↑↓ Select”
-  - “↵ Open”
-  - “⌘↵ Open in right pane”
-  - “esc Close”
+  - if `{{showActions}}`
+    - div role=“menu” aria-label=“Actions for sigo”
+      - “sigo”
+      - each `{{actions}}` as `a`
+        - div role=“menuitem” aria-checked=“{{a.selected}}”
+          - “{{a.label}}”
+          - kbd “{{a.kbd}}”
+      - “Search actions”
+  - each `{{hintsLeft}}` as `h` “{{h}}”
+  - each `{{hintsRight}}` as `h` “{{h}}”
 
 ## Copy
 
 ### Template
 
-- “Command palette”
-- “Search terminals, Spaces or commands”
-- “All computers”
-- “Results”
-- “↑↓ Select”
-- “↵ Open”
-- “⌘↵ Open in right pane”
-- “esc Close”
+- “Search”
+- “Actions for sigo”
+- “sigo”
+- “Search actions”
 
 ### Script (default data and state-switched copy)
 
-- “Terminals”
+- “Search or run a command”
+- “Recent, Needs you, and Favorites”
+- “Recent”
 - “H”
-- “SIGO”
-- “-13 wrap-up”
-- “Waiting for reply · sigo / sigo-13”
-- “zsh —”
-- “sigo / sigo-13”
+- “MacBook Pro · main”
+- “Space”
+- “R”
+- “Reviewer”
+- “Bot · reviewing PR 412”
+- “Bot”
 - “E”
-- “pnpm dev —”
-- “edgex-web / security hardening”
-- “Spaces and worktrees”
-- “MacBook Pro · 2 worktrees”
-- “Commands”
-- “In”
-- “beat · new terminal”
-- “⌘T”
-- “Next needs you”
-- “Computer slowdown check · 12m”
+- “Mac mini · feat/security-hardening”
+- “SIGO-723 Project lifecycle”
+- “Sigo · In progress”
+- “Task”
+- “Needs you”
+- “claude — SIGO-13 wrap-up”
+- “Waiting for reply · sigo”
 - “⌘J”
+- “Terminal”
+- “Favorites”
+- “B”
+- “Add phone”
+- “Command”
+- “↑↓ Select”
+- “↵ Open”
+- “⌘K Actions”
+- “esc Close”
+- “Results”
+- “claude —”
+- “SIG”
+- “O-13 wrap-up”
+- “O-723 Project lifecycle”
+- “S”
+- “Mac mini · Offline”
+- “Sig”
+- “n out”
+- “Use "sig" with”
+- “New Space in ~/”
+- “This computer”
+- “⌘↵ Open in new window”
+- “esc Clear”
+- “Search Spaces”
+- “Spaces”
+- “Remove Spaces scope”
+- “⌘P”
+- “C”
+- “MacBook Pro · develop”
+- “MacBook Pro · main · Current”
+- “⌘P Next”
+- “Release ⌘ Open”
+- “⌫ All results”
+- “↵ Run”
+- “esc Back”
+- “Search in sigo”
+- “Leave sigo”
+- “Tabs and terminals in sigo”
+- “Tab 1 · main”
+- “Waiting for reply”
+- “codex — review”
+- “In progress”
+- “Tab 2 · web”
+- “pnpm dev”
+- “~/repos/github/sigoai/sigo”
+- “⌘↵ Open in right pane”
+- “Open”
+- “Open in new window”
+- “New tab here”
+- “⌘T”
+- “Rename”
+- “⌘R”
+- “Copy path”
+- “⇧⌘C”
+- “Add to Favorites”
+- “⇧⌘F”
+- “Close Space”

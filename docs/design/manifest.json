@@ -2327,13 +2327,15 @@
     },
     {
       "board": "DeskPalette",
-      "state": {},
+      "state": {
+        "view": "empty|results|spaces|actions|inside"
+      },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
       "fixture": "e2e:tooling/tests/command-palette.spec.ts#desktop: opens command palette with platform shortcut and restores focus to terminal @desktop",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "The desktop command palette hint shows ⇧⌘P or Ctrl+Shift+P, and the old ⌘K is removed",
@@ -2369,13 +2371,15 @@
     },
     {
       "board": "DeskPalette",
-      "state": {},
+      "state": {
+        "view": "empty|results|spaces|actions|inside"
+      },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
       "fixture": "e2e:tooling/tests/command-palette.spec.ts#browser: opens command palette from toolbar, searches terminals and Spaces, and runs actions",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "Adds the shortcut section entry, action conditions and unavailable reasons, effective bindings and aliases. When the sidebar is collapsed, the tab bar keeps the palette entry",

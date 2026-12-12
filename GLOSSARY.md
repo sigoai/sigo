@@ -228,6 +228,32 @@ A terminal that stopped because its computer restarted or its host process was l
 Surfacing the terminal the user was just viewing on their computer at the top of mobile `Inbox` (`Just left <Computer>` / `Pick up <Title>`) so they can continue with one tap.
 _Avoid_: Continue watching
 
+### Commands & navigation
+
+**Command**:
+A named product operation the user can invoke on its own, registered once and reached the same way from the Command palette, keyboard shortcuts, menus, and buttons. A Command may take a subject, such as the Space it renames ([ADR-0065](./docs/adr/0065-command-registry-and-command-palette.md)).
+_Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
+
+**Command palette**:
+The single keyboard-first entry point that finds any Palette item and runs Commands on it, the same model on desktop, web, and mobile. User-facing copy names it `Search`.
+_Avoid_: Launcher, Go to, quick open, spotlight
+
+**Palette item**:
+One selectable result in the Command palette: a Space, terminal, Bot, Bot conversation, Task, Project, Workspace, Document, computer, settings page, or Command. Each has one primary Command and may have more.
+_Avoid_: Result, entry, row (in domain language)
+
+**Scope**:
+A restriction of the Command palette to one kind of Palette item, such as only Spaces or only Commands, shown as a removable chip in the search field.
+_Avoid_: Filter, mode, prefix (for the restriction itself)
+
+**Favorite**:
+A Palette item the user keeps at the top of the empty Command palette on this device. Unrelated to an Inbox Pin.
+_Avoid_: Pin, star, bookmark (in the Command palette)
+
+**Palette memory**:
+What the Command palette learns on one device to rank Palette items: what was opened recently and often, and which item was chosen for a given query. Never synced off the device.
+_Avoid_: History, frecency (in user-facing copy)
+
 ### Workspaces and Tasks
 
 **Account**:
