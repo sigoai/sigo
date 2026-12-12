@@ -1,11 +1,13 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
+import { TASKS_COLLECTION } from "../contract.ts";
+
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
-// Every table and index uses the `task_` prefix enforced by `@sigo/sqlite-store`.
 
 export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
   namespace: "tasks",
   prefix: "task_",
+  primaryTable: TASKS_COLLECTION,
   migrations: [
     {
       version: 1,
@@ -103,6 +105,19 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
             ON task_comments (task_id, created_at, id);
         `;
       },
+    },
+    {
+      version: 5,
+      name: "rename_task_items_to_tasks",
+      sql: `
+        ALTER TABLE task_items RENAME TO tasks;
+        DROP INDEX task_items_deleted_number_idx;
+        DROP INDEX task_items_owner_idx;
+        DROP INDEX task_items_deleted_at_idx;
+        CREATE INDEX task_deleted_number_idx ON tasks (deleted_at, number);
+        CREATE INDEX task_owner_idx ON tasks (owner_id) WHERE deleted_at IS NULL;
+        CREATE INDEX task_deleted_at_idx ON tasks (deleted_at) WHERE deleted_at IS NOT NULL;
+      `,
     },
   ],
 };

@@ -15,6 +15,7 @@ import {
 const SCHEMA_MIGRATIONS_TABLE = "schema_migrations";
 const NAMESPACE_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const PREFIX_PATTERN = /^[a-z][a-z0-9_]*_$/;
+const PRIMARY_TABLE_PATTERN = /^[a-z][a-z0-9_]*$/;
 
 const schemaObjectRowSchema = z.object({
   type: z.enum(["table", "index", "trigger"]),
@@ -98,7 +99,7 @@ export function listAppliedMigrations(
 
 function validateMigrationSets(sets: readonly NamespaceMigrationSet[]): void {
   const seenNamespaces = new Set<string>();
-  const prefixes: Array<{ namespace: string; prefix: string }> = [];
+  const validated: NamespaceMigrationSet[] = [];
 
   for (const set of sets) {
     if (!NAMESPACE_PATTERN.test(set.namespace)) {
@@ -115,14 +116,33 @@ function validateMigrationSets(sets: readonly NamespaceMigrationSet[]): void {
       );
     }
 
-    for (const existing of prefixes) {
+    const { primaryTable } = set;
+    if (
+      primaryTable !== undefined &&
+      (!PRIMARY_TABLE_PATTERN.test(primaryTable) || isInternalObject(primaryTable))
+    ) {
+      throw new SqliteMigrationError(
+        `Invalid SQLite primary table "${primaryTable}" for namespace "${set.namespace}".`,
+      );
+    }
+
+    for (const existing of validated) {
       if (set.prefix.startsWith(existing.prefix) || existing.prefix.startsWith(set.prefix)) {
         throw new SqliteMigrationError(
           `Overlapping SQLite prefixes: "${existing.prefix}" (${existing.namespace}) and "${set.prefix}" (${set.namespace}).`,
         );
       }
+      if (
+        (primaryTable !== undefined &&
+          (primaryTable === existing.primaryTable || primaryTable.startsWith(existing.prefix))) ||
+        existing.primaryTable?.startsWith(set.prefix)
+      ) {
+        throw new SqliteMigrationError(
+          `Overlapping SQLite primary table ownership for namespaces "${existing.namespace}" and "${set.namespace}".`,
+        );
+      }
     }
-    prefixes.push({ namespace: set.namespace, prefix: set.prefix });
+    validated.push(set);
 
     let previousVersion = 0;
     for (const migration of set.migrations) {
@@ -141,20 +161,27 @@ function validateMigrationSets(sets: readonly NamespaceMigrationSet[]): void {
   }
 }
 
-/** Verify every user-defined SQLite object starts with one of the allowed prefixes. */
+/** Verify every user-defined SQLite object has an allowed prefix or exact primary table name. */
 export function assertNamespacePrefixes(
   executor: SqliteExecutor,
   allowedPrefixes: readonly string[],
+  allowedPrimaryTables: readonly string[] = [],
 ): void {
   const violations = listSchemaObjects(executor).filter(
-    (obj) => !allowedPrefixes.some((prefix) => obj.name.startsWith(prefix)),
+    (obj) =>
+      !allowedPrefixes.some((prefix) => obj.name.startsWith(prefix)) &&
+      !(obj.type === "table" && allowedPrimaryTables.includes(obj.name)),
   );
   if (violations.length > 0) {
+    const primaryTables =
+      allowedPrimaryTables.length === 0
+        ? ""
+        : ` or primary tables (${allowedPrimaryTables.join(", ")})`;
     throw new SqlitePrefixViolationError(
       "*",
       allowedPrefixes.join(" | "),
       violations,
-      `Found SQLite schema objects outside registered namespace prefixes (${allowedPrefixes.join(", ")}): ${violations.map((v) => `${v.type}:${v.name}`).join(", ")}`,
+      `Found SQLite schema objects outside registered namespace prefixes (${allowedPrefixes.join(", ")})${primaryTables}: ${violations.map((v) => `${v.type}:${v.name}`).join(", ")}`,
     );
   }
 }
@@ -162,7 +189,7 @@ export function assertNamespacePrefixes(
 /**
  * Run independent per-namespace migrations with strict table/index/trigger prefix enforcement.
  * Each pending migration executes inside a transaction and rolls back immediately if any newly
- * created SQLite object does not start with its namespace's declared prefix.
+ * created SQLite object falls outside its namespace's prefix or its exact primary table name.
  */
 export function runNamespaceMigrations(
   store: SqliteStore,
@@ -192,7 +219,11 @@ export function runNamespaceMigrations(
         const created = listSchemaObjects(tx).filter(
           (obj) => !beforeKeys.has(`${obj.type}:${obj.name}`),
         );
-        const violations = created.filter((obj) => !obj.name.startsWith(set.prefix));
+        const violations = created.filter(
+          (obj) =>
+            !obj.name.startsWith(set.prefix) &&
+            !(obj.type === "table" && obj.name === set.primaryTable),
+        );
         if (violations.length > 0) {
           throw new SqlitePrefixViolationError(set.namespace, set.prefix, violations);
         }
@@ -218,6 +249,7 @@ export function runNamespaceMigrations(
     assertNamespacePrefixes(
       store,
       sets.map((set) => set.prefix),
+      sets.flatMap((set) => (set.primaryTable === undefined ? [] : [set.primaryTable])),
     );
   }
 

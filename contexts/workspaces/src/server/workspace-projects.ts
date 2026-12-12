@@ -62,10 +62,10 @@ function handleCreateProject(
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
   const project = createWorkspaceProject(input.data, ctx.actorAccountId, ctx.now);
   assertValidLead(ctx, project.leadAccountId);
-  if (ctx.tx.get("SELECT 1 FROM project_items WHERE id = ?", project.id))
+  if (ctx.tx.get("SELECT 1 FROM projects WHERE id = ?", project.id))
     throw new WorkspaceStoreError("CONFLICT", "A Project already uses that ID.");
   ctx.tx.run(
-    `INSERT INTO project_items (
+    `INSERT INTO projects (
       id, name, summary, icon, status, lead_account_id, target_date, repositories, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     project.id,
@@ -90,13 +90,13 @@ function handleUpdateProject(
   const input = updateProjectInputSchema.safeParse(raw);
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
   const { id, leadAccountId } = input.data;
-  const existing = ctx.tx.get(`SELECT ${projectColumns} FROM project_items WHERE id = ?`, id);
+  const existing = ctx.tx.get(`SELECT ${projectColumns} FROM projects WHERE id = ?`, id);
   if (!existing) throw new WorkspaceStoreError("NOT_FOUND", "No Project matches that ID.");
   if (leadAccountId !== undefined) assertValidLead(ctx, leadAccountId);
   const previous = readStoredProject(existing);
   const project = updateWorkspaceProject(previous, input.data, ctx.now);
   ctx.tx.run(
-    `UPDATE project_items SET name = ?, summary = ?, icon = ?, status = ?, lead_account_id = ?,
+    `UPDATE projects SET name = ?, summary = ?, icon = ?, status = ?, lead_account_id = ?,
        target_date = ?, repositories = ?, updated_at = ? WHERE id = ?`,
     project.name,
     project.summary,
@@ -113,17 +113,17 @@ function handleUpdateProject(
 }
 
 function readProjects(tx: SqliteExecutor): WorkspaceProject[] {
-  return tx.all(`SELECT ${projectColumns} FROM project_items ORDER BY id`).map(readStoredProject);
+  return tx.all(`SELECT ${projectColumns} FROM projects ORDER BY id`).map(readStoredProject);
 }
 
 async function clearProjectLead(ctx: WorkspaceHookContext, accountId: string): Promise<void> {
   await ctx.runSystemTransaction((system) => {
     const projects = system.tx
-      .all(`SELECT ${projectColumns} FROM project_items WHERE lead_account_id = ?`, accountId)
+      .all(`SELECT ${projectColumns} FROM projects WHERE lead_account_id = ?`, accountId)
       .map(readStoredProject);
     if (!projects.length) return;
     system.tx.run(
-      "UPDATE project_items SET lead_account_id = NULL, updated_at = ? WHERE lead_account_id = ?",
+      "UPDATE projects SET lead_account_id = NULL, updated_at = ? WHERE lead_account_id = ?",
       system.now,
       accountId,
     );
@@ -138,6 +138,7 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
     migrations: {
       namespace: "projects",
       prefix: "project_",
+      primaryTable: PROJECTS_COLLECTION,
       migrations: [
         {
           version: 1,
@@ -157,6 +158,15 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
           );
           CREATE INDEX project_items_lead ON project_items (lead_account_id);
         `,
+        },
+        {
+          version: 2,
+          name: "rename_project_items_to_projects",
+          sql: `
+            ALTER TABLE project_items RENAME TO projects;
+            DROP INDEX project_items_lead;
+            CREATE INDEX project_lead_idx ON projects (lead_account_id);
+          `,
         },
       ],
     },

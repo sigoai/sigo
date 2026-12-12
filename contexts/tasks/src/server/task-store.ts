@@ -312,7 +312,7 @@ function recordTaskEvent(
 }
 
 function readStoredTask(tx: SqliteExecutor, id: string): StoredTaskRow | null {
-  const raw = tx.get(`SELECT ${TASK_SELECT_COLUMNS} FROM task_items WHERE id = ?`, id);
+  const raw = tx.get(`SELECT ${TASK_SELECT_COLUMNS} FROM tasks WHERE id = ?`, id);
   return raw ? storedTaskRowSchema.parse(raw) : null;
 }
 
@@ -380,7 +380,7 @@ function handleCreateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
   ensureStatusesPresent(ctx.tx, ctx.now);
 
   const input = parsed.data;
-  const existing = ctx.tx.get("SELECT id FROM task_items WHERE id = ?", input.id);
+  const existing = ctx.tx.get("SELECT id FROM tasks WHERE id = ?", input.id);
   if (existing) {
     throw new WorkspaceStoreError("CONFLICT", "Task id already exists.");
   }
@@ -419,7 +419,7 @@ function handleCreateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
   const number = ctx.nextCounter(TASK_NUMBER_COUNTER);
 
   ctx.tx.run(
-    `INSERT INTO task_items (
+    `INSERT INTO tasks (
        id, number, title, status_id, priority, owner_id, due_date,
        description_markdown, description_source, project_id, parent_task_id,
        created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
@@ -614,7 +614,7 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
   }
 
   ctx.tx.run(
-    `UPDATE task_items
+    `UPDATE tasks
      SET title = ?, status_id = ?, priority = ?, owner_id = ?, due_date = ?,
          project_id = ?, parent_task_id = ?, updated_at = ?
      WHERE id = ?`,
@@ -685,7 +685,7 @@ function handleDeleteTask(
 
   const deleterName = ctx.actorName ?? ctx.actorAccountId;
   ctx.tx.run(
-    `UPDATE task_items
+    `UPDATE tasks
      SET deleted_at = ?, deleted_by = ?, deleted_by_name = ?, updated_at = ?
      WHERE id = ?`,
     ctx.now,
@@ -767,7 +767,7 @@ function handleRestoreTask(ctx: WorkspaceMutationContext, rawPayload: unknown): 
   }
 
   ctx.tx.run(
-    `UPDATE task_items
+    `UPDATE tasks
      SET deleted_at = NULL, deleted_by = NULL, deleted_by_name = NULL, updated_at = ?
      WHERE id = ?`,
     ctx.now,
@@ -823,7 +823,7 @@ function handleListEventsQuery(
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid listTaskEvents query.");
   }
-  const exists = ctx.store.get("SELECT id FROM task_items WHERE id = ?", parsed.data.taskId);
+  const exists = ctx.store.get("SELECT id FROM tasks WHERE id = ?", parsed.data.taskId);
   if (!exists) {
     throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
   }
@@ -880,12 +880,12 @@ function handleGetDeletedInfoQuery(
   const raw =
     taskId !== undefined
       ? ctx.store.get(
-          `SELECT ${TASK_SELECT_COLUMNS} FROM task_items WHERE id = ? AND deleted_at IS NOT NULL`,
+          `SELECT ${TASK_SELECT_COLUMNS} FROM tasks WHERE id = ? AND deleted_at IS NOT NULL`,
           taskId,
         )
       : number !== undefined
         ? ctx.store.get(
-            `SELECT ${TASK_SELECT_COLUMNS} FROM task_items WHERE number = ? AND deleted_at IS NOT NULL`,
+            `SELECT ${TASK_SELECT_COLUMNS} FROM tasks WHERE number = ? AND deleted_at IS NOT NULL`,
             number,
           )
         : undefined;
@@ -905,7 +905,7 @@ function handleResolveByNumberQuery(
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid resolveTaskByNumber query.");
   }
   const raw = ctx.store.get(
-    `SELECT ${TASK_SELECT_COLUMNS} FROM task_items WHERE number = ?`,
+    `SELECT ${TASK_SELECT_COLUMNS} FROM tasks WHERE number = ?`,
     parsed.data.number,
   );
   if (!raw) return { found: false };
@@ -955,7 +955,7 @@ export function updateTaskDescriptionSnapshot(
     return toTaskRow(existing, txCtx.workspaceKey);
   }
   txCtx.tx.run(
-    "UPDATE task_items SET description_markdown = ?, updated_at = ? WHERE id = ?",
+    "UPDATE tasks SET description_markdown = ?, updated_at = ? WHERE id = ?",
     input.descriptionMarkdown,
     txCtx.now,
     existing.id,
@@ -1047,7 +1047,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         `SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
                 t.description_markdown, t.description_source, t.project_id, t.parent_task_id,
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
-         FROM task_items t
+         FROM tasks t
          LEFT JOIN task_statuses s ON s.id = t.status_id
          WHERE t.deleted_at IS NULL
          ORDER BY
@@ -1082,7 +1082,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       onMemberRemoved: async (ctx, event) => {
         const affected = ctx.store.all(
           `SELECT ${TASK_SELECT_COLUMNS}
-           FROM task_items
+           FROM tasks
            WHERE owner_id = ? AND deleted_at IS NULL`,
           event.accountId,
         );
@@ -1095,7 +1095,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
           for (const raw of affected) {
             const row = storedTaskRowSchema.parse(raw);
             txCtx.tx.run(
-              "UPDATE task_items SET owner_id = NULL, updated_at = ? WHERE id = ?",
+              "UPDATE tasks SET owner_id = NULL, updated_at = ? WHERE id = ?",
               txCtx.now,
               row.id,
             );
@@ -1128,7 +1128,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
     onAlarm: async (ctx) => {
       const expiredCutoff = ctx.now - TASK_RESTORE_WINDOW_MS;
       const expiredRows = ctx.store.all(
-        `SELECT id FROM task_items
+        `SELECT id FROM tasks
          WHERE deleted_at IS NOT NULL AND deleted_at <= ?`,
         expiredCutoff,
       );
@@ -1149,7 +1149,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
           }
           txCtx.tx.run("DELETE FROM task_comments WHERE task_id = ?", id);
           txCtx.tx.run("DELETE FROM task_events WHERE task_id = ?", id);
-          txCtx.tx.run("DELETE FROM task_items WHERE id = ?", id);
+          txCtx.tx.run("DELETE FROM tasks WHERE id = ?", id);
           txCtx.cancelAlarm(taskPurgeAlarmOwner(id));
           txCtx.emitLifecycleEvent({
             kind: "entity_purged",

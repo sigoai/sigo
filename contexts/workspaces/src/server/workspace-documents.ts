@@ -17,6 +17,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
     migrations: {
       namespace: "documents",
       prefix: "document_",
+      primaryTable: DOCUMENTS_COLLECTION,
       migrations: [
         {
           version: 1,
@@ -32,6 +33,13 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           );
         `,
         },
+        {
+          version: 2,
+          name: "rename_document_items_to_documents",
+          sql: `
+            ALTER TABLE document_items RENAME TO documents;
+          `,
+        },
       ],
     },
     mutations: {
@@ -39,10 +47,10 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         const parsed = createDocumentInputSchema.safeParse(payload);
         if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Document.");
         const { id, title, parentId } = parsed.data;
-        if (ctx.tx.get("SELECT id FROM document_items WHERE id = ?", id)) {
+        if (ctx.tx.get("SELECT id FROM documents WHERE id = ?", id)) {
           throw new WorkspaceStoreError("CONFLICT", "Document ID already exists.");
         }
-        if (parentId && !ctx.tx.get("SELECT id FROM document_items WHERE id = ?", parentId)) {
+        if (parentId && !ctx.tx.get("SELECT id FROM documents WHERE id = ?", parentId)) {
           throw new WorkspaceStoreError("NOT_FOUND", "Parent Document not found.");
         }
         const document = {
@@ -54,7 +62,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           updatedAt: ctx.now,
         };
         ctx.tx.run(
-          "INSERT INTO document_items (id, title, parent_id, markdown, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO documents (id, title, parent_id, markdown, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
           document.id,
           document.title,
           document.parentId,
@@ -76,14 +84,14 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         store
           .all(
             `SELECT id, title, parent_id AS parentId, created_at AS createdAt, updated_at AS updatedAt
-         FROM document_items ORDER BY title COLLATE NOCASE, id`,
+         FROM documents ORDER BY title COLLATE NOCASE, id`,
           )
           .map((raw) => workspaceDocumentListItemSchema.parse(raw)),
       [GET_DOCUMENT_QUERY]: ({ store }, input) => {
         const id = z.uuid().parse(input);
         const raw = store.get(
           `SELECT id, title, parent_id AS parentId, markdown,
-          created_at AS createdAt, updated_at AS updatedAt FROM document_items WHERE id = ?`,
+          created_at AS createdAt, updated_at AS updatedAt FROM documents WHERE id = ?`,
           id,
         );
         return raw ? workspaceDocumentSchema.parse(raw) : null;
@@ -94,7 +102,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         collection: DOCUMENTS_COLLECTION,
         items: tx
           .all(`SELECT id, title, parent_id AS parentId, markdown,
-        created_at AS createdAt, updated_at AS updatedAt FROM document_items ORDER BY id`)
+        created_at AS createdAt, updated_at AS updatedAt FROM documents ORDER BY id`)
           .map((raw) => workspaceDocumentSchema.parse(raw)),
       },
     ],
@@ -103,14 +111,14 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         entityType: "document",
         getBodyState(tx, id, kind) {
           const exists =
-            kind === "body" && Boolean(tx.get("SELECT id FROM document_items WHERE id = ?", id));
+            kind === "body" && Boolean(tx.get("SELECT id FROM documents WHERE id = ?", id));
           return { exists, deleted: false, seedMarkdown: null };
         },
         applyBodyMarkdownSnapshot(ctx, { entityId, bodyKind, markdown }) {
           if (bodyKind !== "body") return;
           const raw = ctx.tx.get(
             `SELECT id, title, parent_id AS parentId, markdown,
-          created_at AS createdAt, updated_at AS updatedAt FROM document_items WHERE id = ?`,
+          created_at AS createdAt, updated_at AS updatedAt FROM documents WHERE id = ?`,
             entityId,
           );
           if (!raw) return;
@@ -118,7 +126,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           if (current.markdown === markdown) return;
           const document = { ...current, markdown, updatedAt: ctx.now };
           ctx.tx.run(
-            "UPDATE document_items SET markdown = ?, updated_at = ? WHERE id = ?",
+            "UPDATE documents SET markdown = ?, updated_at = ? WHERE id = ?",
             markdown,
             ctx.now,
             entityId,

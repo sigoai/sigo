@@ -70,7 +70,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
         const ts = now - (input.count - index) * 100;
 
         sql.exec(
-          `INSERT OR REPLACE INTO task_items (
+          `INSERT OR REPLACE INTO tasks (
             id, number, title, status_id, priority, owner_id, due_date,
             description_markdown, description_source, project_id, parent_task_id,
             created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
