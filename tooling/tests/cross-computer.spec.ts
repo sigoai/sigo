@@ -1706,7 +1706,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     // Remote pane header shows that computer's beta main worktree.
     await expect(pane).toContainText("beta · main", { timeout: 30_000 });
 
-    // Remote goes offline: group header switches to offline dot while already-loaded Spaces stay listed; main-area pane keeps last frame and shows lost bar.
+    // The remote Computer goes offline while its Spaces and last Terminal frame stay visible.
     await hostDaemon?.stop();
     await expect(group(spaces, 1).locator('[data-slot="status-dot"]').first()).toHaveAttribute(
       "title",
@@ -1714,10 +1714,13 @@ test.describe("桌面汇总账号下的电脑", () => {
       { timeout: 45_000 },
     );
     await expect(spaceRow(group(spaces, 1), "beta")).toBeVisible();
-    await expect(window.locator('[data-slot="pane-lost-bar"]')).toContainText(
-      /vps-tokyo (just went unreachable|unreachable for \d+ min) · this is the view from before it went offline/,
-      { timeout: 45_000 },
+    const transport = window.locator(
+      '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',
     );
+    await expect(transport).toBeVisible({ timeout: 45_000 });
+    await expect(transport).toHaveText(/^Reconnecting/u);
+    await expect(pane.locator("canvas")).toHaveCount(1);
+    await expect(window.locator('[data-slot="pane-lost-bar"]')).toHaveCount(0);
     // Only the local computer remains online in the sidebar.
     await expect(
       spaces.locator('[data-slot="computer-spaces"] [data-slot="status-dot"][title="Online"]'),
