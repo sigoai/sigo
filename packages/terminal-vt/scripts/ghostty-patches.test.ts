@@ -2,10 +2,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-const checker = new URL("./ghostty.ts", import.meta.url);
+const checker = fileURLToPath(new URL("./ghostty.ts", import.meta.url));
 
 function verifyFixture(recordedHash: string, source: string): string {
   const root = mkdtempSync(join(tmpdir(), "sigo-ghostty-check-"));
@@ -32,7 +33,7 @@ function verifyFixture(recordedHash: string, source: string): string {
         ],
       }),
     );
-    const output = execFileSync(process.execPath, [checker.pathname, "--check-patches", root], {
+    const output = execFileSync(process.execPath, [checker, "--check-patches", root], {
       env: { ...process.env, GHOSTTY_SRC: pinnedSource },
       stdio: ["ignore", "pipe", "pipe"],
       encoding: "utf8",

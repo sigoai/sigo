@@ -5,6 +5,7 @@ import {
   constants,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -120,7 +121,18 @@ async function download(url: string, expected: string, name: string): Promise<Bu
   return archive;
 }
 
-function cacheArchive(directory: string, archive: Buffer, commit?: string): void {
+function hasFile(path: string): boolean {
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  return info?.isFile() === true && info.size > 0;
+}
+
+function cacheArchive(
+  directory: string,
+  archive: Buffer,
+  name: string,
+  ready: (path: string) => boolean,
+  stamp?: (path: string) => void,
+): void {
   const parent = dirname(directory);
   mkdirSync(parent, { recursive: true });
   const temporary = mkdtempSync(join(parent, ".stage-"));
@@ -130,11 +142,17 @@ function cacheArchive(directory: string, archive: Buffer, commit?: string): void
     writeFileSync(path, archive);
     mkdirSync(staged);
     execFileSync("tar", ["-xf", path, "--strip-components=1", "-C", staged], { stdio: "inherit" });
-    if (commit) writeFileSync(join(staged, sourceMarker), `${commit}\n`);
+    stamp?.(staged);
+    if (!ready(staged)) throw new Error(`${name} archive was incomplete after extraction.`);
     try {
       renameSync(staged, directory);
     } catch (error) {
+      // A concurrent process may have installed an already verified copy.
+      if (ready(directory)) return;
       if (!existsSync(directory)) throw error;
+      throw new Error(`Incomplete ${name} cache at ${directory}. Remove it and retry.`, {
+        cause: error,
+      });
     }
   } finally {
     rmSync(temporary, { recursive: true, force: true });
@@ -151,12 +169,29 @@ async function ghosttySource(pin: GhosttyPin): Promise<string> {
     }
     return override;
   }
-  const directory = join(ghosttyCacheRoot(), "ghostty", pin.commit);
-  const marker = join(directory, sourceMarker);
-  if (existsSync(marker) && readFileSync(marker, "utf8").trim() === pin.commit) return directory;
+  const name = `Ghostty ${pin.commit.slice(0, 8)}`;
+  const identity = `${pin.commit}-${pin.sha256}`;
+  const directory = join(ghosttyCacheRoot(), "ghostty", identity);
+  const ready = (path: string) => {
+    const marker = join(path, sourceMarker);
+    const digestMarker = join(path, ".sigo-ghostty-sha256");
+    return (
+      hasFile(marker) &&
+      hasFile(digestMarker) &&
+      readFileSync(marker, "utf8").trim() === pin.commit &&
+      readFileSync(digestMarker, "utf8").trim() === pin.sha256 &&
+      hasFile(join(path, "build.zig"))
+    );
+  };
+  if (ready(directory)) return directory;
+  if (existsSync(directory))
+    throw new Error(`Incomplete ${name} cache at ${directory}. Remove it and retry.`);
   const url = `https://github.com/ghostty-org/ghostty/archive/${pin.commit}.tar.gz`;
-  const archive = await download(url, pin.sha256, `Ghostty ${pin.commit.slice(0, 8)}`);
-  cacheArchive(directory, archive, pin.commit);
+  const archive = await download(url, pin.sha256, name);
+  cacheArchive(directory, archive, name, ready, (staged) => {
+    writeFileSync(join(staged, sourceMarker), `${pin.commit}\n`);
+    writeFileSync(join(staged, ".sigo-ghostty-sha256"), `${pin.sha256}\n`);
+  });
   return directory;
 }
 
@@ -201,16 +236,21 @@ export async function prepareGhosttyZig(pin: GhosttyPin): Promise<string> {
     throw new Error(`Ghostty has no pinned Zig compiler for ${process.arch}-${process.platform}.`);
   const { version } = pin.zig;
   const directory = join(ghosttyCacheRoot(), "zig", `zig-${host}-${version}-${checksum}`);
-  const binary = join(directory, os === "windows" ? "zig.exe" : "zig");
-  if (!existsSync(binary)) {
-    const extension = os === "windows" ? "zip" : "tar.xz";
-    const archive = await download(
-      `https://ziglang.org/download/${version}/zig-${host}-${version}.${extension}`,
-      checksum,
-      `Zig ${version}`,
-    );
-    cacheArchive(directory, archive);
-  }
+  const executable = os === "windows" ? "zig.exe" : "zig";
+  const ready = (path: string) => hasFile(join(path, executable));
+  const binary = join(directory, executable);
+  if (ready(directory)) return binary;
+  const name = `Zig ${version}`;
+  if (existsSync(directory))
+    throw new Error(`Incomplete ${name} cache at ${directory}. Remove it and retry.`);
+
+  const extension = os === "windows" ? "zip" : "tar.xz";
+  const archive = await download(
+    `https://ziglang.org/download/${version}/zig-${host}-${version}.${extension}`,
+    checksum,
+    name,
+  );
+  cacheArchive(directory, archive, name, ready);
   return binary;
 }
 

@@ -44,7 +44,7 @@ class ExpoLibghosttyModule : Module() {
         view.setTheme(theme)
       }
 
-      // PTY output bytes (base64) → terminal grid.
+      // Write base64-encoded PTY output to the terminal grid.
       AsyncFunction("write") { view: ExpoLibghosttyView, base64: String ->
         val data = try {
           Base64.decode(base64, Base64.DEFAULT)
@@ -54,7 +54,7 @@ class ExpoLibghosttyModule : Module() {
         view.write(data)
       }
 
-      // PTY output as UTF-8 text → terminal grid.
+      // Write UTF-8 PTY output to the terminal grid.
       AsyncFunction("writeText") { view: ExpoLibghosttyView, text: String ->
         view.write(text.toByteArray(Charsets.UTF_8))
       }

@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
+import { DatabaseSync } from "node:sqlite";
 
 import { ghosttyBuildKey, ghosttyCacheRoot, sha256 } from "@sigo/terminal-vt/ghostty-toolchain";
 
@@ -112,6 +114,22 @@ function missingFile(directory, files) {
   });
 }
 
+function matchesArchive(expected, installed) {
+  if (!lstatSync(installed, { throwIfNoEntry: false })?.isDirectory()) return false;
+  const entries = readdirSync(expected, { withFileTypes: true });
+  if (entries.length !== readdirSync(installed).length) return false;
+  return entries.every((entry) => {
+    const source = join(expected, entry.name);
+    const target = join(installed, entry.name);
+    if (entry.isDirectory()) return matchesArchive(source, target);
+    return (
+      entry.isFile() &&
+      lstatSync(target, { throwIfNoEntry: false })?.isFile() &&
+      sha256(readFileSync(source)) === sha256(readFileSync(target))
+    );
+  });
+}
+
 /** Install a locked release from the download cache, leaving the source build as the absence fallback. */
 export async function installMobileGhosttyPrebuild({ pin, platform, destination, checksumFile }) {
   const prebuild = readMobileGhosttyPrebuild(pin, platform);
@@ -119,14 +137,6 @@ export async function installMobileGhosttyPrebuild({ pin, platform, destination,
 
   const stamp = `sigo-prebuilt-${prebuild.buildKey}-${prebuild.sha256}`;
   const requiredFiles = platform === "android" ? androidSharedLibraries : iosFrameworkFiles;
-  if (
-    existsSync(checksumFile) &&
-    readFileSync(checksumFile, "utf8").trim() === stamp &&
-    !missingFile(destination, requiredFiles)
-  ) {
-    return true;
-  }
-
   const archive = await downloadArchive(prebuild, platform);
   if (!archive) return false;
 
@@ -134,19 +144,47 @@ export async function installMobileGhosttyPrebuild({ pin, platform, destination,
   mkdirSync(parent, { recursive: true });
   const staging = mkdtempSync(join(parent, ".prebuild-"));
   try {
-    execFileSync("tar", ["-xzf", "-", "-C", staging], {
+    const unpacked = join(staging, "payload");
+    mkdirSync(unpacked);
+    execFileSync("tar", ["-xzf", "-", "-C", unpacked], {
       input: archive,
       stdio: ["pipe", "inherit", "inherit"],
     });
-    const prepared = platform === "ios" ? join(staging, ghosttyFramework) : staging;
+    const prepared = platform === "ios" ? join(unpacked, ghosttyFramework) : unpacked;
     const missing = missingFile(prepared, requiredFiles);
     if (missing) throw new Error(`${mobileGhosttyAssetName(platform)} is missing ${missing}.`);
 
-    rmSync(checksumFile, { force: true });
-    rmSync(destination, { recursive: true, force: true });
-    renameSync(prepared, destination);
-    writeFileSync(checksumFile, `${stamp}\n`);
-    return true;
+    // The transaction serializes publication across build processes and is released on exit.
+    const lock = new DatabaseSync(join(parent, ".sigo-prebuild.lock"), { timeout: 30_000 });
+    try {
+      lock.exec("BEGIN IMMEDIATE");
+      if (
+        existsSync(destination) &&
+        existsSync(checksumFile) &&
+        readFileSync(checksumFile, "utf8").trim() === stamp
+      ) {
+        if (!matchesArchive(prepared, destination)) {
+          throw new Error(`${destination} does not match the SHA-256 verified native archive.`);
+        }
+        return true;
+      }
+
+      const previous = join(staging, "previous");
+      const replacing = existsSync(destination);
+      const stagedChecksum = join(staging, "checksum");
+      writeFileSync(stagedChecksum, `${stamp}\n`);
+      if (replacing) renameSync(destination, previous);
+      try {
+        renameSync(prepared, destination);
+      } catch (error) {
+        if (replacing) renameSync(previous, destination);
+        throw error;
+      }
+      renameSync(stagedChecksum, checksumFile);
+      return true;
+    } finally {
+      lock.close();
+    }
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }

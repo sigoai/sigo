@@ -39,7 +39,7 @@ public class ExpoLibghosttyModule: Module {
         view.applyTheme(theme)
       }
 
-      // PTY output bytes (base64) → terminal grid.
+      // Write base64-encoded PTY output to the terminal grid.
       AsyncFunction("write") { (view: ExpoLibghosttyView, base64: String, promise: Promise) in
         guard let data = Data(base64Encoded: base64) else {
           promise.reject(InvalidBase64Exception())
@@ -48,7 +48,7 @@ public class ExpoLibghosttyModule: Module {
         view.write(data) { promise.resolve() }
       }.runOnQueue(.main)
 
-      // PTY output as UTF-8 text → terminal grid.
+      // Write UTF-8 PTY output to the terminal grid.
       AsyncFunction("writeText") { (view: ExpoLibghosttyView, text: String) in
         view.write(text)
       }.runOnQueue(.main)

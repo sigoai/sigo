@@ -64,7 +64,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     }
   var allowTerminalReplies = false
 
-  // ── IME composition (SIGO-721) ──
+  // IME composition (SIGO-721)
   // Composing text (Android's counterpart of iOS marked text) is drawn at the
   // terminal cursor and kept out of the PTY until the IME commits it.
   private var preedit = ""
@@ -86,7 +86,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   private var handle: Long = GhosttyVt.nativeCreate(INITIAL_COLS, INITIAL_ROWS, MAX_SCROLLBACK)
   private var finished = false
 
-  // ── Cell metrics ──
+  // Cell metrics
   private var fontSizeDp = FONT_SIZE_DP
   private val textPaint = newTextPaint(Typeface.MONOSPACE)
   private val boldPaint = newTextPaint(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD))
@@ -94,7 +94,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   private val boldItalicPaint =
     newTextPaint(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD_ITALIC))
 
-  // Nerd Font private-use glyphs (powerline, devicons, …) are absent from the
+  // Nerd Font private-use glyphs (powerline, devicons, ...) are absent from the
   // system fallback chain; route those cells to the bundled symbols-only font.
   private val symbolsPaint: Paint? = try {
     newTextPaint(Typeface.createFromAsset(context.assets, SYMBOLS_FONT_ASSET))
@@ -110,7 +110,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   private var baseline = -textPaint.fontMetrics.ascent
   private val underlineThickness = max(1f, resources.displayMetrics.density)
 
-  // ── Grid state ──
+  // Grid state
   private var cols = INITIAL_COLS
   private var rows = INITIAL_ROWS
   private var bitmap: Bitmap? = null
@@ -126,7 +126,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   private var rowSelEnd = IntArray(0)
   private var rowSelEndWide = BooleanArray(0)
 
-  // ── Selection state ──
+  // Selection state
   private var selectionMode = false
   private var actionMode: ActionMode? = null
   private var draggingHandle = HANDLE_NONE
@@ -178,7 +178,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
 
   private var scrollAccum = 0f
 
-  // ── Scrollback state ──
+  // Scrollback state
   private val scroller = OverScroller(context)
   private var flingLastY = 0
   private var scrollbarTotal = 0L
@@ -282,7 +282,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   )
 
   // Mirrors the iOS pinch-zoom: every 0.1 of accumulated scale steps the
-  // font size by ±1dp through the same path as the fontSize prop.
+  // font size up or down by 1dp through the same path as the fontSize prop.
   private var pinchScale = 1f
   private var pinchLastScale = 1f
   private val scaleDetector = ScaleGestureDetector(
@@ -318,8 +318,8 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   }
 
   /**
-   * Base font size in dp (default 14, clamped to 4–64 like iOS); pinch-to-zoom
-   * steps from the current value. Content reflows in place — libghostty-vt
+   * Base font size in dp (default 14, clamped to 4-64 like iOS). Pinch-to-zoom
+   * steps from the current value. Content reflows in place. Libghostty-vt
    * owns the grid state, so no output is lost.
    */
   fun setFontSize(dp: Float) {
@@ -363,7 +363,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     scheduleFrame()
   }
 
-  // ── Session I/O ──
+  // Session I/O
 
   /** Feed PTY output into the grid and return any allowed parser reply to the transport. */
   fun write(data: ByteArray): ByteArray? {
@@ -488,7 +488,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     }
   }
 
-  // ── IME composition ──
+  // IME composition
 
   /** One grapheme of the composing text: its UTF-16 range and terminal cell width. */
   private class PreeditGlyph(val start: Int, val end: Int, val width: Int)
@@ -670,7 +670,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     }
   }
 
-  // ── Layout / resize ──
+  // Layout / resize
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
@@ -713,7 +713,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     rowSelEndWide = BooleanArray(rows)
   }
 
-  // ── Rendering ──
+  // Rendering
 
   private fun scheduleFrame() {
     if (framePending) return
@@ -759,7 +759,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     invalidate()
   }
 
-  // ── Selection ──
+  // Selection
 
   /** Top-left / bottom-right cells of the rendered selection, or null. */
   private fun selectionBounds(): IntArray? {
@@ -959,7 +959,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     canvas.drawCircle(endX, endTop + handleRadius, handleRadius, handlePaint)
   }
 
-  // ── Cursor blink ──
+  // Cursor blink
 
   private fun wantsBlink(): Boolean {
     return cursorBlinks && cursorVisible && isAttachedToWindow && hasWindowFocus() &&
@@ -1203,7 +1203,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     }
   }
 
-  // ── Input ──
+  // Input
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) scroller.abortAnimation()

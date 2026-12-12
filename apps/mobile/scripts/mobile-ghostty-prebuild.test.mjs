@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 
 import { readGhosttyPin, sha256 } from "@sigo/terminal-vt/ghostty-toolchain";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -83,6 +84,58 @@ it("rejects a corrupted cached download in a fresh checkout", async () => {
     /SHA-256/,
   );
   expect(fetchArchive).toHaveBeenCalledTimes(1);
+});
+
+it("rejects a corrupted library in an existing installation", async () => {
+  const bytes = archive(androidSharedLibraries);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(new Response(bytes))),
+  );
+  const pinned = withPrebuild("android", bytes);
+  await prepareAndroidGhostty(packageRoot, pinned);
+  const binary = join(packageRoot, "android", "vendor", "jniLibs", androidSharedLibraries[0]);
+  writeFileSync(binary, "installed bytes changed");
+
+  await expect(prepareAndroidGhostty(packageRoot, pinned)).rejects.toThrow(/SHA-256/);
+});
+
+it("checks the pinned archive again when reusing an installation", async () => {
+  const bytes = archive(androidSharedLibraries);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(new Response(bytes))),
+  );
+  const pinned = withPrebuild("android", bytes);
+  await prepareAndroidGhostty(packageRoot, pinned);
+  const cache = join(sandbox, "cache", "sigo", "ghostty-native-prebuilds");
+  writeFileSync(join(cache, readdirSync(cache)[0]), "cached bytes changed");
+
+  await expect(prepareAndroidGhostty(packageRoot, pinned)).rejects.toThrow(/SHA-256/);
+});
+
+it("reuses the same verified installation across simultaneous build processes", async () => {
+  const bytes = archive(androidSharedLibraries);
+  const pinned = withPrebuild("android", bytes);
+  const cache = join(sandbox, "cache", "sigo", "ghostty-native-prebuilds");
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(join(cache, `${sha256(bytes)}-${mobileGhosttyAssetName("android")}`), bytes);
+  const builder = new URL("./prepare-android-ghostty.mjs", import.meta.url);
+  const command = [
+    "--input-type=module",
+    "--eval",
+    `import { prepareAndroidGhostty } from ${JSON.stringify(builder.href)};
+    await prepareAndroidGhostty(process.argv[1], JSON.parse(process.argv[2]));`,
+    packageRoot,
+    JSON.stringify(pinned),
+  ];
+  const build = () => promisify(execFile)(process.execPath, command);
+
+  await Promise.all([build(), build()]);
+  for (const filename of androidSharedLibraries) {
+    const installed = join(packageRoot, "android", "vendor", "jniLibs", filename);
+    expect(readFileSync(installed, "utf8")).toBe(filename);
+  }
 });
 
 it("rejects a mismatched download before opening the archive or invoking the source builder", async () => {

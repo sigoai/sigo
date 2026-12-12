@@ -35,9 +35,9 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     }
   }
 
-  /// Base font size in points (nil → ghostty's default, 14). Changing it on a
-  /// mounted view rebuilds the surface, which resets the grid — set it before
-  /// mounting. Pinch-to-zoom steps from this value.
+  /// Base font size in points. Nil uses Ghostty's default of 14. Set it before
+  /// mounting because rebuilding the surface resets the grid. Pinch-to-zoom
+  /// steps from this value.
   var fontSize: Float? {
     didSet {
       guard fontSize != oldValue, let session else { return }
@@ -48,7 +48,7 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     }
   }
 
-  /// Theme colors, applied through the shared controller's ghostty config —
+  /// Theme colors, applied through the shared controller's Ghostty config,
   /// on iOS the theme is app-wide (every terminal view of the controller),
   /// unlike Android's per-view application. Colors accept ghostty config
   /// syntax; nil clears back to the defaults.

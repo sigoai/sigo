@@ -86,7 +86,7 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
   private fun syncAccessoryBar(insets: WindowInsetsCompat) {
     val imeVisible = !terminal.readOnly && insets.isVisible(WindowInsetsCompat.Type.ime())
     accessoryBar.visibility = if (imeVisible) VISIBLE else GONE
-    // Edge-to-edge windows don't resize for the keyboard — it just covers us.
+    // The keyboard covers edge-to-edge windows without resizing them.
     // Pad our bottom by the covered amount so the bar sits above the IME and
     // the terminal shrinks (regaining the hidden rows). Hosts that already
     // handle the keyboard leave no overlap, so the padding stays zero.
