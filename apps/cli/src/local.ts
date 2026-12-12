@@ -34,7 +34,7 @@ async function localStatus(context: CliContext, live: boolean): Promise<void> {
       const { readNativeDaemonStatus } = await import("@sigo/host-daemon/protocol-client");
       holder = await readNativeDaemonStatus(
         stateDirectory,
-        environmentHello(cli.version),
+        environmentHello(context.runtime.release?.version ?? cli.version),
         AbortSignal.timeout(1500),
       );
     } catch (error: unknown) {
@@ -110,6 +110,8 @@ async function localStatus(context: CliContext, live: boolean): Promise<void> {
 }
 
 export async function status(context: CliContext): Promise<void> {
+  if (context.runtime.release?.key)
+    await (await import("./update-command.ts")).updateOlderLocalDaemon(context);
   await localStatus(context, true);
 }
 
@@ -132,6 +134,8 @@ function openInBrowser(url: URL): void {
 
 export async function open(context: CliContext, { print }: { print: boolean }): Promise<void> {
   const { stateDirectory, output } = context;
+  if (context.runtime.release?.key)
+    await (await import("./update-command.ts")).updateOlderLocalDaemon(context);
   const holder = await readInstanceHolder(stateDirectory);
   const credential = holder && readLocalCredential(stateDirectory);
   if (!credential)

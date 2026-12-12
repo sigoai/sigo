@@ -1,7 +1,7 @@
 import type { CliContext } from "./context.ts";
 import { daemonRegistration, hasDefinition, withRegistrationLock } from "./daemon-registration.ts";
 import { CliFailure } from "./output.ts";
-import { bootstrapRuntime, currentRuntime, verifyRuntimeSignature } from "./runtime-store.ts";
+import { currentRuntime, verifyRuntimeSignature } from "./runtime-store.ts";
 import { serviceLogs, serviceManager, writeDefinition } from "./service-manager.ts";
 
 export type DaemonAction =
@@ -42,18 +42,8 @@ export async function manageDaemon(context: CliContext, action: DaemonAction): P
       const installed = await hasDefinition(registration);
       if (action === "install") {
         if (!installed) {
-          const bootstrap = process.env.SIGO_DAEMON_BOOTSTRAP;
-          const compiled = context.runtime.compiledExecutable;
-          const desktopTeam =
-            process.platform === "darwin" && bootstrap && /^[A-Z0-9]{10}$/.test(bootstrap)
-              ? bootstrap
-              : undefined;
-          if (compiled && (desktopTeam || (process.platform === "linux" && bootstrap === "1"))) {
-            await verifyRuntimeSignature(compiled, desktopTeam);
-            await bootstrapRuntime(registration.home, compiled);
-          }
           const executable = await currentRuntime(registration.home);
-          await verifyRuntimeSignature(executable, desktopTeam);
+          await verifyRuntimeSignature(executable);
           await writeDefinition(registration, executable);
         }
         await manager.install();

@@ -67,6 +67,20 @@ export async function readNativeDaemonStatus(
   return options ? status : status.holder;
 }
 
+export async function readNativeDaemonVersion(
+  stateDirectory: string,
+  hello: EnvironmentHello,
+  signal: AbortSignal,
+): Promise<{ appVersion: string; holder: HostDaemonHolder }> {
+  const { appVersion, holder } = await requestNativeStatus(
+    environmentSocketPath(stateDirectory),
+    hello,
+    signal,
+    false,
+  );
+  return { appVersion, holder };
+}
+
 export async function readDaemonStatusAt(
   path: string,
   hello: EnvironmentHello,

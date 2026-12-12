@@ -201,6 +201,14 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     label: z.string(),
     text: z.string(),
   }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("runtime_update"),
+    version: z.string(),
+    changed: z.boolean(),
+    active: z.boolean(),
+    commandPath: z.string().optional(),
+  }),
   z.strictObject({ ...envelope, type: z.literal("chat_output"), text: z.string() }),
   z.strictObject({ ...envelope, type: z.literal("chat_exit"), status: z.number().int() }),
 ]);
