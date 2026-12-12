@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ipad | partial | 0 |
+| — | ipad | partial | 1 |
 
 State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/IPadSplit/`, 2×, not committed):
 

@@ -42,9 +42,21 @@ _Avoid_: ADE, agent development environment, IDE
 A workbench opened directly against the local environment on the same computer—either the desktop window or the loopback page in a local browser. It works without an account or relay for local terminals, and can also open other computers after signing in.
 _Avoid_: Local web, Companion page, localhost page
 
+**Host daemon**:
+The one long-running Sigo service on an environment, supervised by the operating system rather than by any app, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer. Quitting or updating the desktop app never stops it; user-facing copy describes its state as the computer's state (`This computer is online`) and never names the daemon.
+_Avoid_: Companion, sigod, background service, agent (in this sense)
+
+**Sigo CLI**:
+The `sigo` command, an account-wide client for people and coding agents that reaches every computer on the account and its Workspaces, and also installs and manages this computer's Host daemon. It never replaces `hc`, which stays the single-core terminal primitive.
+_Avoid_: Companion CLI, sigo client
+
 **Local owner**:
 The identity of a local workbench user on the host environment, proven by local access to the computer itself rather than by a trusted-device record. The local owner holds full authority over the environment (including device management and new-device approval), and appears to other clients as `This computer` (or `Another pane` within the same desktop host).
 _Avoid_: Local device, admin, owner device
+
+**Agent context**:
+A Sigo CLI call whose process ancestry includes a coding agent (such as Claude Code or Codex) running in a `herdr-core` terminal, as opposed to a call a person typed, even in that same terminal. An agent context may read freely, but a write that reaches another computer, a deletion, or a device approval waits as a Request in the Inbox until a person approves it on any client.
+_Avoid_: Agent mode, sandbox, untrusted caller
 
 **New-device approval**:
 An optional environment setting. When off, a new device signed into the same account is trusted immediately and existing devices receive a "new device connected" notice; when on, the new device must match a verification code and be approved by an existing trusted device or the local owner.

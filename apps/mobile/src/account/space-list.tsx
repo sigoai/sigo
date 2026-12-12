@@ -12,7 +12,6 @@ import {
   Callout,
   Card,
   EmptyState,
-  FormScrollView,
   Icon,
   SettingsGroup,
   SettingsRow,
@@ -27,6 +26,7 @@ import {
   terminalPlaceOf,
   unplacedTerminals,
 } from "./space-views.ts";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { TerminalTile } from "./terminal-tile.tsx";
 
 // Mobile Spaces list (SIGO-201, IOSSpaces): lists only real Spaces from the shared layout,
@@ -72,7 +72,7 @@ export function SpaceList({
   const unplaced = unplacedTerminals(directory, layouts);
   const emptyMachines = emptyMachineCores(directory, layouts, spaces, failedCoreIds);
   return (
-    <FormScrollView
+    <SpacesScrollView
       className="bg-surface-grouped"
       contentContainerClassName="p-4 gap-6"
       testID="space-list"
@@ -204,7 +204,7 @@ export function SpaceList({
             text="Spaces opened on your computer will appear here."
           />
         )}
-    </FormScrollView>
+    </SpacesScrollView>
   );
 }
 

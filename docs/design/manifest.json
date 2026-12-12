@@ -2422,7 +2422,9 @@
       "state": {
         "handoff": "true|false",
         "pins": "none",
-        "workspaceItems": "false"
+        "workspaceItems": "false",
+        "scroll": "top",
+        "computerFilter": "closed"
       },
       "platform": "ios",
       "target": {
@@ -2532,7 +2534,8 @@
         "mode": "observe|control",
         "prompt": "none",
         "interrupted": "none",
-        "pinch": "false"
+        "pinch": "false",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -2598,6 +2601,11 @@
           "what": "The input bar's left side provides system paste; images insert their path directly into the terminal, text goes into the draft. iOS uses UIPasteControl, Android uses a paste key to read the system clipboard. Light/dark reference PNGs for the observe / control states are still missing",
           "reason": "ADR-0027 requires the user to trigger native paste and to submit the inserted path themselves. This ticket only implements paste. The system control appearance is decided by the platform; the four rows lacking reference screenshots keep a comparison gap.",
           "ticket": "SIGO-270"
+        },
+        {
+          "what": "The native bar carries the system back button (back title from the previous page), the title button with the place subtitle and the Terminal | Chat view menu, and More; the pane dots and panes button are not in the bar",
+          "reason": "The phone terminal page has no pane map yet (same gap as the in-content header it replaces); the terminal is laid out below an opaque-layout bar so the PTY grid is measured once instead of scrolling under it",
+          "ticket": "SIGO-661"
         }
       ]
     },
@@ -2607,7 +2615,8 @@
         "mode": "observe",
         "prompt": "none",
         "interrupted": "none",
-        "pinch": "false"
+        "pinch": "false",
+        "scroll": "top"
       },
       "platform": "android",
       "target": {
@@ -2773,7 +2782,7 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/split/terminal-detail-header.tsx#TerminalDetailHeader"
+        "component": "apps/mobile/src/split/terminal-page-header.tsx#terminalPageHeader"
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented",
@@ -2789,7 +2798,8 @@
       "board": "IOSQueue",
       "state": {
         "step": "request|done",
-        "requestMode": "options|terminal"
+        "requestMode": "options|terminal",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -2804,6 +2814,18 @@
           "ticket": "SIGO-378"
         }
       ]
+    },
+    {
+      "board": "IOSQueue",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/inbox/mobile-queue-screen.tsx#MobileQueueScreen"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChanges",
@@ -2831,7 +2853,9 @@
     },
     {
       "board": "IOSSpaces",
-      "state": {},
+      "state": {
+        "scroll": "top"
+      },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/account/space-list.tsx#SpaceList"
@@ -2863,6 +2887,35 @@
           "what": "The end of the Spaces list adds a 'Terminals not in a Space' group, listing terminals that are still running in the directory but not referenced by any Space pane",
           "reason": "Phones must be able to reach temporary terminals started by `hc run`; the board only draws the Space list (SIGO-201 review)",
           "ticket": "SIGO-201"
+        },
+        {
+          "what": "The navigation bar search field searches terminals and computers (results replace the list, like the iPad sidebar 'Jump to terminal or Space'); Spaces themselves are not indexed. Inside an opened computer the bar adds a leading 'My computers' back item",
+          "reason": "Search does not index layouts across computers (SIGO-201); the computer-first phone flow needs an in-tab back, which moved from content into the native bar (SIGO-660)",
+          "ticket": "SIGO-660"
+        }
+      ]
+    },
+    {
+      "board": "IOSSpaces",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/account/spaces-page.tsx#SpacesPage"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "legacyDeviations": [
+        {
+          "what": "The list under the collapsed bar is the computer-first phone Spaces flow (see scroll=top deviations), not the board's single-page multi-computer list",
+          "reason": "Same content as scroll=top; only the bar state differs (SIGO-201)",
+          "ticket": "SIGO-201"
+        },
+        {
+          "what": "The navigation bar search field searches terminals and computers (results replace the list, like the iPad sidebar 'Jump to terminal or Space'); Spaces themselves are not indexed. Inside an opened computer the bar adds a leading 'My computers' back item",
+          "reason": "Search does not index layouts across computers (SIGO-201); the computer-first phone flow needs an in-tab back, which moved from content into the native bar (SIGO-660)",
+          "ticket": "SIGO-660"
         }
       ]
     },
@@ -2894,7 +2947,9 @@
     },
     {
       "board": "IOSSettings",
-      "state": {},
+      "state": {
+        "scroll": "top"
+      },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
@@ -2903,7 +2958,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "scroll": "top"
+          },
           "what": "Look contains the JetBrains Mono font size control",
           "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
           "ticket": "SIGO-617"
@@ -2944,7 +3001,9 @@
     },
     {
       "board": "IOSSettings",
-      "state": {},
+      "state": {
+        "scroll": "top"
+      },
       "platform": "android",
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
@@ -2953,7 +3012,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "scroll": "top"
+          },
           "what": "Look contains the JetBrains Mono font size control",
           "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
           "ticket": "SIGO-617"
@@ -2989,6 +3050,50 @@
           "what": "The Inbox top right has only a gear, with no 'New terminal'; the Android top bar uses a gear, not the board's avatar circle",
           "reason": "New terminal is not on this route (see new-capabilities-roadmap); design decision 0019 'settings use the standard gear'",
           "ticket": "SIGO-93"
+        }
+      ]
+    },
+    {
+      "board": "IOSSettings",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "scroll": "scrolled"
+          },
+          "what": "iOS 26.5 simulator (SIGO-657 review): the form sheet opens at the board's top inset (visible as a card in light mode; dark canvas hides the edge), the large Settings title collapses into the pinned bar when scrolled and returns at the top, Done is the native glass capsule with the accent label, and Done and swipe-down dismiss it. iOS 27 and iOS < 26 were not captured",
+          "reason": "Device evidence covers iOS 26.5 only; No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
+        }
+      ]
+    },
+    {
+      "board": "IOSSettings",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "scroll": "scrolled"
+          },
+          "what": "Android full-screen Settings with the pinned M3 top app bar, elevation on scroll and hardware back closing it first are covered by tests only; no emulator screenshots",
+          "reason": "The Android emulator only has a stale dev APK without the ExpoSQLite module (the app stops at a red box), and a new APK cannot be built on this macOS 27 host without a macOS 15 SDK for the Ghostty host tools",
+          "ticket": "SIGO-657"
         }
       ]
     },
@@ -3105,12 +3210,12 @@
           "ticket": "SIGO-201"
         },
         {
-          "what": "The right column header left-aligns the real terminal title and 'Working directory · computer', with no 'Space · worktree · computer' or pane label; the subtitle falls back to 'terminal address · core' when cwd is missing; other-device typing notice and reply box follow the phone terminal page",
+          "what": "The right column is a pinned native bar reusing the phone Terminal description (SIGO-663): centered real terminal title over 'Working directory · computer', with no 'Space · worktree · computer' or pane label; the subtitle falls back to 'terminal address · core' when cwd is missing; other-device typing notice and reply box follow the phone terminal page",
           "reason": "The phone terminal page only gets the cwd directory name and computer name; Space and pane projection is chosen in the left-column Spaces detail (SIGO-201 merged)",
           "ticket": "SIGO-95"
         },
         {
-          "what": "A 'More' menu is added on the right side of the right-column header, collecting address, core, copy link, read screen text and scroll history; the board's iPad header has no such menu",
+          "what": "A 'More' item is added on the trailing side of the right-column native bar, collecting address, core, copy link, read screen text and scroll history; the board's iPad header has no such menu",
           "reason": "SIGO-205 moves terminal tools from the body into a discoverable entry; the iPad path uses the same menu so tools are not lost in a cross-platform regression; to be aligned when the board catches up",
           "ticket": "SIGO-205"
         },
@@ -3135,21 +3240,35 @@
           "ticket": "SIGO-302"
         },
         {
-          "what": "The left-column top is still a full-row 'Jump to terminal or Space' search box; the board has changed to a 44pt magnifier button at the right of the Spaces section header, with ⌘K going directly when a keyboard is attached",
-          "reason": "Design decision 0010 'jump entry': touch screens have no shortcuts, so the icon entry is kept but does not take a full row; implementation happens with the SIGO-302 iPad sidebar reorder",
+          "what": "The left column has a pinned native bar (large 'Inbox' title collapsing on scroll, Computer filter menu, Settings gear) whose system search field is 'Jump to terminal or Space' (SIGO-663); the board has no sidebar bar and puts a 44pt magnifier button at the right of the Spaces section header, with ⌘K going directly when a keyboard is attached",
+          "reason": "Design decision 0126 §6 gives each split column its own pinned native bar reusing the phone header descriptions, so the jump search moved from a content row into the bar's system search field; the magnifier entry of decision 0010 lands with the SIGO-302 iPad sidebar reorder",
           "ticket": "SIGO-302"
         },
         {
           "what": "The sidebar Inbox card reuses the mobile summary card and still carries 1–3 / ⏎ / esc reply keys; the board removed them per decision 0057",
           "reason": "Decision 0057 (2026-12-03) moves replies into the detail view, consistent with desktop, with cards matching desktop; code pending follow-up",
           "ticket": "SIGO-319"
+        },
+        {
+          "what": "The Bots section scrolls inside the sidebar Inbox list, and the docked Spaces section header carries the 'My computers' back while a computer or device confirmation is open, instead of an in-content back row",
+          "reason": "The column bar tracks the column's first scroll view to collapse its large title, so Bots moved into the Inbox scroll; the docked Spaces section shares the column bar and keeps its in-section back in its own header (SIGO-663)",
+          "ticket": "SIGO-663"
+        }
+      ],
+      "exceptions": [
+        {
+          "state": {},
+          "what": "SIGO-664 iPad Pro 13-inch (iOS 26.5) split: the sidebar column shows the pinned large Inbox bar with the Settings gear and the system search field (Jump to terminal or Space) that reveals on pull, and the empty detail column shows Select a terminal; a terminal in the detail column, scrolled states, rotation and size changes were not captured because the new simulator could not reach the isolated core (Could not reach this computer)",
+          "reason": "The simulator has no Simulator.app GUI for rotation, and a freshly created iPad device was not trusted by the isolated core in this run",
+          "ticket": "SIGO-657"
         }
       ]
     },
     {
       "board": "AndroidInbox",
       "state": {
-        "pins": "none"
+        "pins": "none",
+        "scroll": "top"
       },
       "platform": "android",
       "target": {
@@ -3916,7 +4035,9 @@
       "state": {
         "handoff": "true|false",
         "pins": "pinned|menu",
-        "workspaceItems": "false"
+        "workspaceItems": "false",
+        "scroll": "top",
+        "computerFilter": "closed"
       },
       "platform": "ios",
       "target": {},
@@ -3925,17 +4046,48 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "pins": "pinned|menu"
+        "pins": "pinned|menu",
+        "scroll": "top"
       },
       "platform": "android",
       "target": {},
       "status": "not-started"
     },
     {
+      "board": "AndroidInbox",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "The board's top app bar Search action is not implemented; the bar carries the Settings action only",
+          "reason": "Inbox has no search feature on phones today; adding one is outside the native bar migration (SIGO-657 Out of Scope)",
+          "ticket": "SIGO-658"
+        }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "scroll": "scrolled"
+          },
+          "what": "AndroidInbox top / scrolled with the pinned M3 top app bar and chips in content are covered by tests only; no emulator screenshots",
+          "reason": "The Android emulator only has a stale dev APK without the ExpoSQLite module (the app stops at a red box), and a new APK cannot be built on this macOS 27 host without a macOS 15 SDK for the Ghostty host tools",
+          "ticket": "SIGO-657"
+        }
+      ]
+    },
+    {
       "board": "IOSTerminal",
       "state": {
         "prompt": "jump|unavailable",
-        "pinch": "false"
+        "pinch": "false",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {},
@@ -3945,7 +4097,8 @@
       "board": "IOSTerminal",
       "state": {
         "interrupted": "resume|shellOnly",
-        "pinch": "false"
+        "pinch": "false",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {},
@@ -3954,7 +4107,8 @@
     {
       "board": "IOSTerminal",
       "state": {
-        "pinch": "true"
+        "pinch": "true",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -3970,6 +4124,46 @@
           "what": "The size indicator centers in the measured terminal viewport",
           "reason": "The terminal viewport changes height with orientation, the keyboard, and connection notices.",
           "ticket": "SIGO-620"
+        }
+      ]
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "observe|control",
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "The native bar carries the system back button (back title from the previous page), the title button with the place subtitle and the Terminal | Chat view menu, and More; the pane dots and panes button are not in the bar",
+          "reason": "The phone terminal page has no pane map yet (same gap as the in-content header it replaces); the terminal is laid out below an opaque-layout bar so the PTY grid is measured once instead of scrolling under it",
+          "ticket": "SIGO-661"
+        }
+      ]
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "observe",
+        "scroll": "scrolled"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "legacyDeviations": [
+        {
+          "what": "The native bar carries the system back button (back title from the previous page), the title button with the place subtitle and the Terminal | Chat view menu, and More; the pane dots and panes button are not in the bar",
+          "reason": "The phone terminal page has no pane map yet (same gap as the in-content header it replaces); the terminal is laid out below an opaque-layout bar so the PTY grid is measured once instead of scrolling under it",
+          "ticket": "SIGO-661"
         }
       ]
     },
@@ -4565,7 +4759,8 @@
       "board": "IOSBotsList",
       "state": {
         "platform": "ios",
-        "bots": "empty|populated|localOffline|quotaExhausted"
+        "bots": "empty|populated|localOffline|quotaExhausted",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -4578,7 +4773,8 @@
       "board": "IOSBotsList",
       "state": {
         "platform": "android",
-        "bots": "empty|populated"
+        "bots": "empty|populated",
+        "scroll": "top"
       },
       "platform": "android",
       "target": {
@@ -4588,13 +4784,62 @@
       "status": "implemented"
     },
     {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "ios",
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "scroll": "scrolled"
+          },
+          "what": "IOSBotsList on the iOS 26.5 simulator shows the pinned large Bots bar with the New Bot item (empty state, top only); with no Bots on the isolated account there is no scrolled list, and iOS 27 / iOS < 26 were not captured",
+          "reason": "The local account site has no Bot runtime to create Bots; No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "android",
+        "scroll": "scrolled"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "android",
+            "scroll": "scrolled"
+          },
+          "what": "Android Bots list top / scrolled is covered by tests only; no emulator screenshots",
+          "reason": "The Android emulator only has a stale dev APK without the ExpoSQLite module (the app stops at a red box), and a new APK cannot be built on this macOS 27 host without a macOS 15 SDK for the Ghostty host tools",
+          "ticket": "SIGO-657"
+        }
+      ]
+    },
+    {
       "board": "IOSBotChat",
       "state": {
         "page": "chat",
         "sheet": "none|half|full",
         "voice": "idle",
         "model": "ready",
-        "turn": "normal"
+        "turn": "normal",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -4618,7 +4863,8 @@
       "state": {
         "page": "chat",
         "sheet": "none",
-        "voice": "recording|transcribed"
+        "voice": "recording|transcribed",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -4637,14 +4883,22 @@
     {
       "board": "IOSBotChat",
       "state": {
-        "page": "card"
+        "page": "card",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/bots/bot-decision-screen.tsx#BotDecisionScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial",
+      "legacyDeviations": [
+        {
+          "what": "The bar keeps a trailing Open terminal item that the board's card navigation bar does not show",
+          "reason": "The pre-migration top bar carried this action; SIGO-659 moves existing bar actions into native header items rather than dropping them (the card body keeps its own Open terminal button too)",
+          "ticket": "SIGO-659"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
@@ -4652,7 +4906,8 @@
         "page": "chat",
         "sheet": "none",
         "voice": "idle",
-        "model": "noModel|notFound|signIn|limitReached|keyRejected"
+        "model": "noModel|notFound|signIn|limitReached|keyRejected",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -4667,7 +4922,8 @@
         "page": "chat",
         "sheet": "settings",
         "voice": "idle",
-        "model": "ready|noModel|signIn|keyRejected"
+        "model": "ready|noModel|signIn|keyRejected",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {
@@ -4682,11 +4938,36 @@
         "page": "chat",
         "sheet": "none",
         "voice": "idle",
-        "turn": "modelError|interrupted"
+        "turn": "modelError|interrupted",
+        "scroll": "top"
       },
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "page": "chat|card",
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "page": "chat|card",
+            "scroll": "scrolled"
+          },
+          "what": "Bot chat and Bot decision pinned bars are covered by tests only; no device screenshots",
+          "reason": "The local account site has no Bot runtime to create a Bot conversation; No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -6457,7 +6738,9 @@
       "state": {
         "handoff": "true|false",
         "pins": "none",
-        "workspaceItems": "true"
+        "workspaceItems": "true",
+        "scroll": "top",
+        "computerFilter": "closed"
       },
       "platform": "ios",
       "target": {
@@ -6465,6 +6748,50 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "implemented"
+    },
+    {
+      "board": "IOSInbox",
+      "state": {
+        "scroll": "scrolled"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "scroll": "scrolled"
+          },
+          "what": "SIGO-664 simulators: on iOS 26.5 the large Inbox title collapses into the pinned bar with the system scroll edge effect over translucent content and restores at the top; on iOS 18.6 the bar turns opaque on scroll. iOS 27 bar minimization was not captured",
+          "reason": "No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
+        }
+      ]
+    },
+    {
+      "board": "IOSInbox",
+      "state": {
+        "computerFilter": "menu|single"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "computerFilter": "menu|single"
+          },
+          "what": "The native Computer filter UIMenu needs two or more computers; the isolated account has one computer, so the menu is hidden (single) and the menu state was not captured on a device",
+          "reason": "The local account site pairs only the one isolated core; No iOS 27 simulator runtime is installed (only iOS 18.6 and 26.5), and the Ghostty framework cannot be rebuilt on this macOS 27 host without a macOS 15 SDK, so no fresh native build exists for iOS 27 or Android",
+          "ticket": "SIGO-657"
+        }
+      ]
     },
     {
       "board": "ScratchTerminal",

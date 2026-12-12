@@ -18,15 +18,17 @@ a{color:var(--accent)}a:hover{opacity:.8}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <div style="height: 54px"></div>
-  <div style="height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
-    <div style="height: 44px; display: flex; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)">
-      <button type="button" aria-label="Settings" style="width: 48px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-      </button>
-    </div>
-  </div>
+  <!-- Decision 0126: the scroll content runs under the pinned native navigation bar; large title and system search field are the first rows -->
+  <div style="{{scrollContent}}">
+  <div style="height: 106px"></div>
   <h1 style="margin: 0; padding: 6px 20px 4px; font-size: 34px; line-height: 41px; font-weight: 700">Spaces</h1>
+  <!-- System navigation bar search field (UISearchController); it collapses together with the large title when scrolled -->
+  <div role="search" style="padding: 6px 16px 4px">
+    <label style="height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg-subtle); font-size: 17px">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
+      <span>Search</span>
+    </label>
+  </div>
 
   <sc-for list="{{machines}}" as="m" hint-placeholder-count="2">
     <section style="padding: 0 16px">
@@ -73,6 +75,25 @@ a{color:var(--accent)}a:hover{opacity:.8}
     </section>
   </sc-for>
 
+  </div>
+
+  <!-- System scroll edge effect (automatic) once content is under the bar; illustrative only, never a custom bar background -->
+  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 130px; pointer-events: none; background: linear-gradient(var(--surface-canvas) 62%, transparent)"></div>
+  </sc-if>
+
+  <!-- Native navigation bar (decision 0126): pinned, transparent; the large title collapses into the inline title -->
+  <header aria-label="Spaces navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
+    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
+      <span style="position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; line-height: 22px; font-weight: 600">Spaces</span>
+    </sc-if>
+    <div style="height: 44px; display: flex; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)">
+      <button type="button" aria-label="Settings" style="width: 48px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+      </button>
+    </div>
+  </header>
+
   <nav aria-label="Main navigation" style="position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 0 16px">
     <div style="height: 62px; display: flex; align-items: center; padding: 4px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), 0 8px 30px rgba(0,0,0,.25); box-sizing: border-box">
       <a href="IOSInbox.dc.html" style="position: relative; width: 104px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--fg); font-size: 10px; font-weight: 500">
@@ -91,7 +112,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
   </nav>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -119,7 +140,10 @@ class Component extends DCLogic {
         ])
       ]}
     ];
-    return { themeClass: theme === 'light' ? 't-light' : 't-dark', machines };
+    // Native pinned navigation bar (decision 0126): top = large title and search field at rest; scrolled = both collapsed, content under the bar
+    const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
+    return { themeClass: theme === 'light' ? 't-light' : 't-dark', machines, scrolled,
+      scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-136px);' : '') };
   }
 }
 </script>

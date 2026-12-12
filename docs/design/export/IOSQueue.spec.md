@@ -3,7 +3,7 @@
 # iOS · One by one (IOSQueue)
 
 - Source: [IOSQueue.dc.html](../IOSQueue.dc.html)
-- Source hash: `sha256:e1b01bc1b911c6e0`
+- Source hash: `sha256:21e104ff08582545`
 - Page title: Sigo iOS one by one
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,25 +18,29 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `step` | enum | request / done | "request" |
 | `requestMode` | enum | options / terminal | "options" |
+| `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| step=request / done, requestMode=options / terminal | ios | implemented | 0 |
+| step=request / done, requestMode=options / terminal, scroll=top | ios | implemented | 0 |
+| scroll=scrolled | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSQueue` into `docs/design/export/IOSQueue/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| step=request, requestMode=options | dark | `IOSQueue/step-request__requestMode-options.dark.png` |
-| step=request, requestMode=options | light | `IOSQueue/step-request__requestMode-options.light.png` |
-| step=request, requestMode=terminal | dark | `IOSQueue/step-request__requestMode-terminal.dark.png` |
-| step=request, requestMode=terminal | light | `IOSQueue/step-request__requestMode-terminal.light.png` |
-| step=done, requestMode=options | dark | `IOSQueue/step-done__requestMode-options.dark.png` |
-| step=done, requestMode=options | light | `IOSQueue/step-done__requestMode-options.light.png` |
-| step=done, requestMode=terminal | dark | `IOSQueue/step-done__requestMode-terminal.dark.png` |
-| step=done, requestMode=terminal | light | `IOSQueue/step-done__requestMode-terminal.light.png` |
+| step=request, requestMode=options, scroll=top | dark | `IOSQueue/step-request__requestMode-options__scroll-top.dark.png` |
+| step=request, requestMode=options, scroll=top | light | `IOSQueue/step-request__requestMode-options__scroll-top.light.png` |
+| step=request, requestMode=terminal, scroll=top | dark | `IOSQueue/step-request__requestMode-terminal__scroll-top.dark.png` |
+| step=request, requestMode=terminal, scroll=top | light | `IOSQueue/step-request__requestMode-terminal__scroll-top.light.png` |
+| step=done, requestMode=options, scroll=top | dark | `IOSQueue/step-done__requestMode-options__scroll-top.dark.png` |
+| step=done, requestMode=options, scroll=top | light | `IOSQueue/step-done__requestMode-options__scroll-top.light.png` |
+| step=done, requestMode=terminal, scroll=top | dark | `IOSQueue/step-done__requestMode-terminal__scroll-top.dark.png` |
+| step=done, requestMode=terminal, scroll=top | light | `IOSQueue/step-done__requestMode-terminal__scroll-top.light.png` |
+| scroll=scrolled | dark | `IOSQueue/scroll-scrolled.dark.png` |
+| scroll=scrolled | light | `IOSQueue/scroll-scrolled.light.png` |
 
 ## Shared components
 
@@ -50,9 +54,10 @@ State screenshots (run `pnpm design:render IOSQueue` into `docs/design/export/IO
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- header
-  - button aria-label=“Exit one by one” type=“button”
+- header aria-label=“One by one navigation bar”
+  - a aria-label=“Back to Inbox” → IOSInbox
     - svg
+    - “Inbox”
   - h1 “One by one”
   - div role=“progressbar” aria-label=“Triage progress”
     - each `{{dots}}` as `d`
@@ -84,12 +89,15 @@ Only semantic elements, control flow (if / each) and component references are ke
     - h2 “All done”
     - p “Replied to 3 requests; agents have resumed.”
     - button type=“button” “Back to Inbox”
+- if `{{scrolled}}`
 
 ## Copy
 
 ### Template
 
-- “Exit one by one”
+- “One by one navigation bar”
+- “Back to Inbox”
+- “Inbox”
 - “One by one”
 - “Triage progress”
 - “Skip”
@@ -110,7 +118,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Advances to the next after reply · swipe left or right just skips”
 - “All done”
 - “Replied to 3 requests; agents have resumed.”
-- “Back to Inbox”
 
 ### Script (default data and state-switched copy)
 

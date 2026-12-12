@@ -14,7 +14,8 @@ export type MenuOption<T extends string> = Pick<ChoiceOption<T>, "value" | "labe
 export interface MenuProps<T extends string> {
   readonly title: string;
   readonly options: ReadonlyArray<MenuOption<T>>;
-  readonly value: T;
+  /** Selected value; omit for a command menu (no checkmark). */
+  readonly value?: T;
   readonly onSelect: (value: T) => void;
   readonly testID: string;
   readonly accessibilityLabel?: string;
@@ -49,7 +50,7 @@ export function Menu<T extends string>({
         <ChoiceSheet
           title={title}
           options={options}
-          value={value}
+          {...(value !== undefined && { value })}
           testID={testID}
           onSelect={sheet.confirm}
         />

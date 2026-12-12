@@ -66,9 +66,10 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlashListRef<Item> | 
     list.current?.scrollToEnd({ animated: false });
   }
 
-  function scrollToItem(index: number) {
+  function scrollToItem(index: number, barInset: number) {
     follow(false);
-    void list.current?.scrollToIndex({ index, animated: true, viewOffset: 16 });
+    // FlashList adds viewOffset to the target scroll offset. Leave 16pt below the pinned bar.
+    void list.current?.scrollToIndex({ index, animated: true, viewOffset: -(barInset + 16) });
   }
 
   return {
