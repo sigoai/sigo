@@ -53,7 +53,8 @@ export interface DurableObjectSqliteStorage {
 export interface SqliteMigration {
   readonly version: number;
   readonly name: string;
-  readonly sql: string;
+  /** Resolve schema-dependent SQL inside the migration transaction. */
+  readonly sql: string | ((tx: SqliteExecutor) => string);
 }
 
 /** Independent schema migration stream owned by one bounded context or foundation package. */
