@@ -7,6 +7,7 @@ import {
 } from "./storage/terminal-input-storage.ts";
 import { createTerminalDraftStore, type TerminalDraftTarget } from "./terminal-drafts.ts";
 import { createTerminalHistoryStore } from "./terminal-history.ts";
+import { createTerminalInputWayStore } from "./terminal-input-way.ts";
 import { forgetClosedPanes } from "./terminal-pane-input.ts";
 
 function memoryKv(): TerminalInputKvStorage {
@@ -52,11 +53,12 @@ function setup() {
   const storage = createTerminalInputStorage(memoryKv());
   const drafts = createTerminalDraftStore({ persistence: storage });
   const history = createTerminalHistoryStore(storage);
+  const inputWays = createTerminalInputWayStore();
   for (const pane of [target("core-1", "t1"), target("core-1", "t2"), target("core-2", "t1")]) {
     drafts.set(pane, "terminal", `draft ${pane.reference.address}`);
     history.record(pane, `sent ${pane.reference.address}`);
   }
-  return { storage, drafts, history, stores: { storage, drafts, history } };
+  return { storage, drafts, history, inputWays, stores: { storage, drafts, history, inputWays } };
 }
 
 describe("forgetClosedPanes", () => {
@@ -95,5 +97,18 @@ describe("forgetClosedPanes", () => {
     expect(drafts.get(target("core-1", "t1"), "terminal")).toBe("draft t1");
     expect(drafts.get(target("core-1", "t2"), "terminal")).toBe("draft t2");
     expect(drafts.get(target("core-2", "t1"), "terminal")).toBe("draft t1");
+  });
+
+  it("resets a closed pane's way of typing, also when it has no stored draft or history", () => {
+    const { inputWays, stores } = setup();
+    inputWays.choose(target("core-1", "t2"), "directTyping");
+    inputWays.choose(target("core-1", "t3"), "directTyping");
+    inputWays.choose(target("core-1", "t1"), "directTyping");
+
+    forgetClosedPanes(scope, directory([{ coreId: "core-1", addresses: ["t1"] }]), stores);
+
+    expect(inputWays.get(target("core-1", "t2"))).toBe("messageBox");
+    expect(inputWays.get(target("core-1", "t3"))).toBe("messageBox");
+    expect(inputWays.get(target("core-1", "t1"))).toBe("directTyping");
   });
 });

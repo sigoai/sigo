@@ -22,6 +22,10 @@ vi.mock("react-native-reanimated", () => ({
     createAnimatedComponent: (component: unknown) => component,
   },
   useAnimatedStyle: (read: () => object) => ({ read }),
+  cubicBezier: () => "cubicBezier",
+  FadeIn: { duration: () => "FadeIn" },
+  FadeOut: { duration: () => "FadeOut" },
+  LayoutAnimationConfig: ({ children }: { children?: ReactElement }) => children,
 }));
 vi.mock("react-native-gesture-handler/ReanimatedSwipeable", () => ({
   default: function Swipeable({ children, testID }: { children: ReactElement; testID?: string }) {
@@ -390,82 +394,60 @@ describe("ChatComposer", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it("终端按键入口展开态可见；发送中发送键转圈并禁止重复发送", () => {
-    const onToggleKeys = vi.fn();
+  it("in line mode the keyboard Return key is labeled send and sends; marked IME text never reaches submit", () => {
+    const onSend = vi.fn();
+    const props = {
+      testID: "composer",
+      value: "git status",
+      onChangeText: vi.fn(),
+      placeholder: "Message",
+      onSend,
+      onStop: vi.fn(),
+      busy: false,
+      ready: true,
+      sendLabel: "Send",
+      stopLabel: "Stop",
+    };
+    const renderer = render(<ChatComposer {...props} returnSends />);
+    const input = byTestID(renderer, "composer-input");
+    // Submit (not newline) on Return; iOS and Android IMEs commit marked text without a submit event.
+    expect(input.props).toMatchObject({ returnKeyType: "send", submitBehavior: "submit" });
+    act(() => (input.props.onSubmitEditing as () => void)());
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    act(() => renderer.render(<ChatComposer {...props} returnSends ready={false} />));
+    act(() => (byTestID(renderer, "composer-input").props.onSubmitEditing as () => void)());
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    act(() => renderer.render(<ChatComposer {...props} />));
+    expect(byTestID(renderer, "composer-input").props.onSubmitEditing).toBeUndefined();
+  });
+
+  it("while sending, Send spins, stays on fill-primary, keeps a 44pt target, and blocks repeat sends", () => {
     const onSend = vi.fn();
     const renderer = render(
       <ChatComposer
         testID="composer"
-        value="回复"
+        value="reply"
         onChangeText={vi.fn()}
-        placeholder="回复"
+        placeholder="Message"
         onSend={onSend}
         onStop={vi.fn()}
         busy={false}
         ready
-        keysExpanded={false}
-        onToggleKeys={onToggleKeys}
-        sendLabel="发送"
-        stopLabel="停止"
+        sending
+        returnSends
+        sendLabel="Send"
+        stopLabel="Stop"
       />,
     );
-    const keys = byTestID(renderer, "composer-keys");
-    expect(keys.props.accessibilityLabel).toBe("Show terminal keys");
-    expect(keys.props.accessibilityState).toMatchObject({ expanded: false });
-    act(() => (keys.props.onPress as () => void)());
-    expect(onToggleKeys).toHaveBeenCalledTimes(1);
-
-    act(() =>
-      renderer.render(
-        <ChatComposer
-          testID="composer"
-          value="回复"
-          onChangeText={vi.fn()}
-          placeholder="回复"
-          onSend={onSend}
-          onStop={vi.fn()}
-          busy={false}
-          ready
-          keysExpanded
-          onToggleKeys={onToggleKeys}
-          sending
-          sendLabel="发送"
-          stopLabel="停止"
-        />,
-      ),
-    );
-    expect(byTestID(renderer, "composer-keys").props.accessibilityLabel).toBe("Hide terminal keys");
     const send = byTestID(renderer, "composer-send");
     expect(send.props.accessibilityLabel).toBe("Sending");
     expect(send.props.accessibilityState).toMatchObject({ disabled: true });
-    expect(send.props.disabled).toBe(true);
-    expect(onSend).not.toHaveBeenCalled();
-  });
-
-  it("发送中保持 fill-primary 底（转圈对比达标），按键入口与发送键命中区补到 44", () => {
-    const renderer = render(
-      <ChatComposer
-        testID="composer"
-        value="回复"
-        onChangeText={vi.fn()}
-        placeholder="回复"
-        onSend={vi.fn()}
-        onStop={vi.fn()}
-        busy={false}
-        ready
-        sending
-        keysExpanded
-        onToggleKeys={vi.fn()}
-        sendLabel="发送"
-        stopLabel="停止"
-      />,
-    );
-    const send = byTestID(renderer, "composer-send");
     expect(send.props.className).toContain("bg-fill-primary");
-    expect(send.props.className).not.toContain("bg-fill-strong");
     expect(36 + 2 * send.props.hitSlop).toBeGreaterThanOrEqual(44);
-    const keys = byTestID(renderer, "composer-keys");
-    expect(36 + 2 * keys.props.hitSlop).toBeGreaterThanOrEqual(44);
+    act(() => (byTestID(renderer, "composer-input").props.onSubmitEditing as () => void)());
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("readOnly 保留草稿原文但不可编辑、不可发送", () => {

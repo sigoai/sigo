@@ -8,9 +8,10 @@ import {
 } from "./storage/terminal-input-storage.ts";
 import { terminalDrafts, type TerminalDraftStore } from "./terminal-drafts.ts";
 import { terminalHistory, type TerminalHistoryStore } from "./terminal-history.ts";
+import { terminalInputWays, type TerminalInputWayStore } from "./terminal-input-way.ts";
 
 // A pane is closed once a fresh directory lists its core without it (SIGO-716): its stored draft and send history
-// go with it. A core that is missing or still reconciling (`stale` / `syncing`) proves nothing, so its panes stay.
+// go with it, and so does its remembered way of typing (SIGO-717). A core that is missing or still reconciling (`stale` / `syncing`) proves nothing, so its panes stay.
 
 /** Stored panes that `directory` shows as closed. */
 export function closedPanes(
@@ -29,7 +30,10 @@ export function closedPanes(
   });
 }
 
-/** Clears the draft (memory and device) and send history of every stored pane in `scope` that `directory` shows closed. */
+/**
+ * Clears the draft (memory and device), send history, and way of typing of every pane in `scope` that
+ * `directory` shows closed.
+ */
 export function forgetClosedPanes(
   scope: RemoteAccessScope,
   directory: EnvironmentDirectory,
@@ -37,16 +41,24 @@ export function forgetClosedPanes(
     storage: Pick<TerminalInputStorage, "listPanes">;
     drafts: Pick<TerminalDraftStore, "clearTerminal">;
     history: Pick<TerminalHistoryStore, "forget">;
-  } = { storage: terminalInputStorage, drafts: terminalDrafts, history: terminalHistory },
+    inputWays: Pick<TerminalInputWayStore, "panes" | "forget">;
+  } = {
+    storage: terminalInputStorage,
+    drafts: terminalDrafts,
+    history: terminalHistory,
+    inputWays: terminalInputWays,
+  },
 ): void {
-  let panes: readonly TerminalInputPane[];
+  let stored: readonly TerminalInputPane[] = [];
   try {
-    panes = stores.storage.listPanes(scope);
+    stored = stores.storage.listPanes(scope);
   } catch {
-    // Unreadable device storage: try again on the next directory change.
-    return;
+    // Unreadable device storage: its panes are tried again on the next directory change.
   }
-  for (const pane of closedPanes(directory, panes)) {
+  const panes = new Map<string, TerminalInputPane>();
+  for (const pane of [...stored, ...stores.inputWays.panes(scope)])
+    panes.set(JSON.stringify([pane.scope, pane.coreId, pane.address]), pane);
+  for (const pane of closedPanes(directory, [...panes.values()])) {
     const target = {
       serviceOrigin: pane.scope.origin,
       environmentId: pane.scope.environmentId,
@@ -58,6 +70,7 @@ export function forgetClosedPanes(
     };
     stores.drafts.clearTerminal(target);
     stores.history.forget(target);
+    stores.inputWays.forget(target);
   }
 }
 
