@@ -22,6 +22,7 @@ import type { PageHeader } from "./page-header/page-header.ts";
 import { publishInto } from "./page-header/testing.ts";
 import { terminalFontSizeStore } from "./storage/preferences-storage.ts";
 import {
+  InputRejected,
   openTerminalChannel,
   TakeRefused,
   type ChannelControl,
@@ -161,11 +162,9 @@ vi.mock("./ui/index.ts", async () => {
       ...props
     }: { header?: ReactNode; leadingAction?: ReactNode } & Record<string, unknown>) =>
       createElement("ChatComposer", props, header, leadingAction),
-    createTerminalModeTracker: () => ({
-      consume: () => false,
-      reset: () => undefined,
-      state: { cursorApplication: false, kitty: false },
-    }),
+    // The real tracker, so terminal output such as `ESC[?2004h` turns bracketed paste on for send tests.
+    createTerminalModeTracker: (await import("./ui/patterns/terminal-key-bar/terminalModes.ts"))
+      .createTerminalModeTracker,
     DEFAULT_TERMINAL_MODES: { cursorApplication: false, kitty: false },
     Divider: "Divider",
     Spinner: "Spinner",
@@ -421,10 +420,9 @@ describe("TerminalObserver 断线保帧", () => {
     act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
     await flush();
     expect(channel.take).toHaveBeenCalledTimes(1);
-    expect(channel.input).toHaveBeenCalledExactlyOnceWith(
-      2,
+    expect(channel.input).toHaveBeenCalledExactlyOnceWith(2, [
       new TextEncoder().encode("kept draft\r"),
-    );
+    ]);
 
     act(() => stream.push(dataEvent));
     await flush();
@@ -1339,11 +1337,92 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
     await flush();
     expect(channel.take).toHaveBeenCalledExactlyOnceWith({ cols: 20, rows: 8 });
-    expect(channel.input).toHaveBeenCalledExactlyOnceWith(
-      2,
+    expect(channel.input).toHaveBeenCalledExactlyOnceWith(2, [
       new TextEncoder().encode("中文\r第二行\r"),
-    );
+    ]);
     expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
+    act(() => stream.end());
+    await flush();
+  });
+
+  /** Render with `draft`, let the terminal print `output`, then tap Send; resolves once take control and input ran. */
+  async function sendDraftAfter(output: string, draft: string) {
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    channel.take.mockImplementation(async () => {
+      const taken = controlEvent("self", 2);
+      stream.push(taken);
+      return taken;
+    });
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() =>
+      renderer.render(
+        <Harness environment={environment()} onAccessRequired={vi.fn()} initialDraft={draft} />,
+      ),
+    );
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push(resizeEvent);
+      stream.push({ kind: "data", data: new TextEncoder().encode(output) });
+    });
+    await flush();
+    act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
+    await flush();
+    await flush();
+    return { renderer, stream };
+  }
+
+  it("sends a multi-line draft as one bracketed paste plus Enter once the program enabled bracketed paste", async () => {
+    const { renderer, stream } = await sendDraftAfter(
+      "\x1b[?2004h$ ",
+      "explain this error\nthen fix it",
+    );
+    expect(channel.input).toHaveBeenCalledExactlyOnceWith(2, [
+      new TextEncoder().encode("\x1b[200~explain this error\rthen fix it\x1b[201~\r"),
+    ]);
+    expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
+    act(() => stream.end());
+    await flush();
+  });
+
+  it("sends a draft longer than one transport record as several records of one paste, without a length error", async () => {
+    const line = "长".repeat(30_000);
+    const { renderer, stream } = await sendDraftAfter("\x1b[?2004h", `${line}\n${line}`);
+    expect(channel.input).toHaveBeenCalledTimes(1);
+    const chunks = channel.input.mock.calls[0]?.[1] as readonly Uint8Array[];
+    // 180014 bytes (6 + 90000 + 1 + 90000 + 6 + 1) need three 64 KiB records. The first ends one byte early: the
+    // 65536th byte is inside a 3-byte character. The second boundary (byte 131071) falls between characters.
+    expect(chunks.map((chunk) => chunk.byteLength)).toEqual([65_535, 65_536, 48_943]);
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const text = chunks.map((chunk) => decoder.decode(chunk));
+    expect(text.join("")).toBe(`\x1b[200~${line}\r${line}\x1b[201~\r`);
+    expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
+    expect(renderer.container.queryAll((node) => textOf(node).includes("too long"))).toEqual([]);
+    act(() => stream.end());
+    await flush();
+  });
+
+  it("keeps the draft when the send is rejected", async () => {
+    channel.input.mockRejectedValueOnce(new InputRejected("stale_epoch"));
+    const { renderer, stream } = await sendDraftAfter("$ ", "a\nb");
+    expect(channel.input).toHaveBeenCalledExactlyOnceWith(2, [new TextEncoder().encode("a\rb\r")]);
+    expect(byTestID(renderer, "terminal-composer").props.value).toBe("a\nb");
+    byTestID(renderer, "terminal-draft-rejected");
+    act(() => stream.end());
+    await flush();
+  });
+
+  it("configures the message box for literal text: no autocorrect, autocapitalize, spell check or smart punctuation", async () => {
+    const { renderer, stream } = await sendDraftAfter("$ ", "");
+    const composer = byTestID(renderer, "terminal-composer");
+    expect(composer.props).toMatchObject({
+      autoCorrect: false,
+      autoCapitalize: "none",
+      spellCheck: false,
+      smartPunctuation: false,
+    });
     act(() => stream.end());
     await flush();
   });

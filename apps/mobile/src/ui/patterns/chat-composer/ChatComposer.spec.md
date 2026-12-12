@@ -30,6 +30,7 @@ Shared bottom capsule composer on mobile: multiline text input, send/stop toggle
 - `statusLabel`: renders subtle inline text inside the capsule immediately left of the send button (e.g., `Unsent` during `IOSStateReconnect`).
 - `attachment`: renders chip; `invalid` adds error border.
 - `keysExpanded`: controls accessibility expanded state and active background for the terminal-keys toggle.
+- `autoCapitalize`, `autoCorrect`, `spellCheck`, `smartPunctuation`: text input settings. The terminal message box passes `none` / `false` for all four (decision 0129 section 3); IME and dictation stay on. `smartPunctuation={false}` also turns off iOS smart insert/delete and auto-correction, because iOS derives smart quotes and dashes from auto-correction.
 
 ## Props mapping
 

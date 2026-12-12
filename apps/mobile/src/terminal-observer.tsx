@@ -70,6 +70,7 @@ import { insertClipboardText, type DraftSelection } from "./terminal-draft-selec
 import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
+import { encodeTerminalMessage } from "./terminal-message-encoder.ts";
 import { meterClock, meterTerminal, type TerminalMeter } from "./terminal-metrics.ts";
 import {
   decodeObserverFrame,
@@ -175,7 +176,9 @@ async function readObserverFrame(surface: TerminalSurface, grid: TerminalGrid | 
 type Operation = "take" | "resize" | "send";
 
 /** Outbound data-channel write: terminal bytes or resize while holding input control. */
-type ChannelCommand = { kind: "data"; bytes: Uint8Array } | ({ kind: "resize" } & TerminalGrid);
+type ChannelCommand =
+  | { kind: "data"; bytes: Uint8Array | readonly Uint8Array[] }
+  | ({ kind: "resize" } & TerminalGrid);
 
 interface Viewer {
   attemptId: number;
@@ -834,14 +837,14 @@ export function TerminalObserver({
     void runCommand({ kind: "data", bytes: Uint8Array.from(batch) }, undefined, true);
   }
 
+  /** Send a message box draft as one unit: one bracketed paste when the program enabled it, then Enter (decision 0129 section 3). */
   function sendText(text: string) {
-    if (!text) return;
-    const bytes = new TextEncoder().encode(text.replace(/\r?\n/g, "\r") + "\r");
-    if (bytes.length > MAX_TERMINAL_INPUT_BYTES) {
-      setOperationError("Reply is too long. Shorten it and try again.");
-      return;
-    }
-    void runCommand({ kind: "data", bytes }, text);
+    const chunks = encodeTerminalMessage(text, {
+      bracketedPaste: modeTracker.current.bracketedPaste,
+      enter: true,
+    });
+    if (!chunks.length) return;
+    void runCommand({ kind: "data", bytes: chunks }, text);
   }
 
   useEffect(() => {
@@ -1527,6 +1530,8 @@ export function TerminalObserver({
             stopLabel="Stop"
             autoCapitalize="none"
             autoCorrect={false}
+            spellCheck={false}
+            smartPunctuation={false}
             fadeColor={colors.surfaceTerminal}
             keysExpanded={keysExpanded}
             {...(!sendDisabled &&
