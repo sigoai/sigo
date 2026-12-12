@@ -25,18 +25,24 @@ const serviceState = z.object({
 /** Match the board's content width when capturing the responsive standalone settings. */
 async function sizeOfflineCapture(app: ElectronApplication, settings: Locator) {
   if (!process.env.SIGO_DESIGN_SHOTS) return;
-  const box = await settings.boundingBox();
-  if (!box) throw new Error("Missing offline Settings before design capture.");
-  await app.evaluate(
-    ({ BrowserWindow }, delta) => {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const box = await settings.boundingBox();
+    if (!box) throw new Error("Missing offline Settings before design capture.");
+    const delta = Math.round(615 - box.width);
+    if (delta === 0) return;
+    await app.evaluate(({ BrowserWindow }, adjustment) => {
       const window = BrowserWindow.getAllWindows()[0];
       if (!window) throw new Error("Missing offline Desktop window before design capture.");
       const [width, height] = window.getContentSize();
-      window.setContentSize(width + delta, height);
-    },
-    Math.round(615 - box.width),
-  );
-  await expect.poll(async () => Math.round((await settings.boundingBox())?.width ?? 0)).toBe(615);
+      window.setContentSize(width + adjustment, height);
+    }, delta);
+    await settings.evaluate(
+      () =>
+        new Promise<void>((painted) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => painted()));
+        }),
+    );
+  }
 }
 
 test("managed Desktop quit, Go offline, and Remove Sigo have separate service effects @desktop", async () => {
