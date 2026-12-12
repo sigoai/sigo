@@ -1,5 +1,6 @@
-import { botPaletteItems, type BotSummary } from "@sigo/bots/contract";
+import { botConversationPaletteItems, botPaletteItems, type BotSummary } from "@sigo/bots/contract";
 import { itemRefKey, type ItemRef, type PaletteItem, type PaletteSection } from "@sigo/commands";
+import { computerPaletteItems } from "@sigo/environment/contract";
 import { spacePaletteItems } from "@sigo/layout/contract";
 import { terminalPaletteItems } from "@sigo/terminals/contract";
 import { useQueries } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ export interface ComputerPaletteSource {
   readonly inside: (container: ItemRef) => readonly PaletteSection[] | undefined;
 }
 
-/** Spaces, terminals, and Bots of all authorized computers, regardless of the sidebar computer filter. */
+/** Computers and their Spaces, terminals, Bots, and Bot conversations, regardless of the sidebar computer filter. */
 export function useComputerPaletteItems(
   computers: readonly Computer[],
   /** Skip projecting while the palette is closed; reads stay subscribed either way so opening starts nothing. */
@@ -91,11 +92,12 @@ export function useComputerPaletteItems(
   const items = shown.flatMap(({ environmentId, name, status }, index) => {
     const directory = directories[index];
     const offline = status === "offline";
-    const botItems = botPaletteItems({
+    const botSnapshot = {
       computer: name,
       offline: offline || Boolean(presenceByEnv.get(environmentId)?.offline),
       bots: bots.filter((summary) => summary.environmentId === environmentId),
-    });
+    };
+    const botItems = [...botPaletteItems(botSnapshot), ...botConversationPaletteItems(botSnapshot)];
     if (!directory) return botItems;
     const coreLayouts = directory.cores.map(({ coreId }) =>
       layoutOf.get(`${environmentId}\n${coreId}`),
@@ -118,6 +120,16 @@ export function useComputerPaletteItems(
       botItems,
     );
   });
+  items.push(
+    ...computerPaletteItems(
+      shown.map(({ environmentId, name, local, status }) => ({
+        environmentId,
+        name,
+        local,
+        offline: status === "offline",
+      })),
+    ),
+  );
   const byKey = new Map(items.map((item) => [itemRefKey(item.ref), item]));
   /** A Space's terminals grouped by tab, from the same cached layout and directory as its items (DeskPalette inside). */
   const inside = (container: ItemRef) => {

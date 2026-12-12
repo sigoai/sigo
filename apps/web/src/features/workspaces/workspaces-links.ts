@@ -88,6 +88,20 @@ export function taskLink(workspaceId: string, taskKey: string) {
   } as const;
 }
 
+/** Opens a Project or Document (`page`) inside the given Workspace while keeping the workbench mounted underneath. */
+export function workspaceResourceLink(
+  workspaceId: string,
+  resource: { readonly kind: "project" | "page"; readonly id: string },
+) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceSettings(previous),
+      ...workspaceBrowserSearch(workspaceId, resource),
+    }),
+  } as const;
+}
+
 /** Closes the open Task detail and stays on the Workspace's Task list. */
 export function closeTaskLink() {
   return {

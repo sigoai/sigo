@@ -33,12 +33,8 @@ export type ItemRef =
       readonly address: string;
     }
   | { readonly kind: "bot"; readonly environmentId: string; readonly botId: string }
-  | {
-      readonly kind: "bot-conversation";
-      readonly environmentId: string;
-      readonly botId: string;
-      readonly conversationId: string;
-    }
+  /** A Bot's single, continuous Bot conversation (GLOSSARY), so the Bot's ids identify it. */
+  | { readonly kind: "bot-conversation"; readonly environmentId: string; readonly botId: string }
   | { readonly kind: "task"; readonly workspaceId: string; readonly taskId: string }
   | { readonly kind: "project"; readonly workspaceId: string; readonly projectId: string }
   | { readonly kind: "workspace"; readonly workspaceId: string }
@@ -56,9 +52,8 @@ function refIds(ref: ItemRef): readonly string[] {
     case "terminal":
       return [ref.environmentId, ref.coreId, ref.address];
     case "bot":
-      return [ref.environmentId, ref.botId];
     case "bot-conversation":
-      return [ref.environmentId, ref.botId, ref.conversationId];
+      return [ref.environmentId, ref.botId];
     case "task":
       return [ref.workspaceId, ref.taskId];
     case "project":

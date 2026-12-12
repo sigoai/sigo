@@ -38,3 +38,38 @@ export function botPaletteItems(snapshot: {
     };
   });
 }
+
+/** Primary Command of a Bot conversation Palette item: open the Bot conversation page. */
+export const OPEN_BOT_CONVERSATION_COMMAND = "open-bot-conversation";
+
+/**
+ * Bot conversation items for one computer's cached catalog (SIGO-739): a Bot has one continuous conversation, found by
+ * its latest message so a remembered sentence leads back to it. Conversations with no message yet are left to the Bot row.
+ */
+export function botConversationPaletteItems(snapshot: {
+  readonly computer: string;
+  readonly offline: boolean;
+  readonly bots: readonly Pick<
+    BotSummary,
+    "id" | "environmentId" | "name" | "lastMessagePreview"
+  >[];
+}): PaletteItem[] {
+  const { computer, offline } = snapshot;
+  return snapshot.bots.flatMap((bot) => {
+    const latest = bot.lastMessagePreview.trim();
+    if (!latest) return [];
+    return [
+      {
+        ref: { kind: "bot-conversation", environmentId: bot.environmentId, botId: bot.id },
+        title: latest,
+        subtitle: [bot.name, computer, offline ? "Offline" : undefined]
+          .filter((part): part is string => Boolean(part))
+          .join(" · "),
+        ...(offline && { accessories: { offline: true } }),
+        searchTerms: [bot.name],
+        primaryCommand: OPEN_BOT_CONVERSATION_COMMAND,
+        enterable: false,
+      } satisfies PaletteItem,
+    ];
+  });
+}

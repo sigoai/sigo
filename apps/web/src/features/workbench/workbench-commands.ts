@@ -1,4 +1,4 @@
-import { OPEN_BOT_COMMAND } from "@sigo/bots/contract";
+import { OPEN_BOT_COMMAND, OPEN_BOT_CONVERSATION_COMMAND } from "@sigo/bots/contract";
 import {
   createCommandRegistry,
   ITEM_KINDS,
@@ -11,6 +11,7 @@ import {
   type ItemRef,
   type ItemRefOf,
 } from "@sigo/commands";
+import { OPEN_COMPUTER_COMMAND } from "@sigo/environment/contract";
 import {
   DESKTOP_MENU_ACTIONS,
   SHORTCUT_ACTIONS,
@@ -24,6 +25,13 @@ import {
 import { OPEN_SPACE_COMMAND } from "@sigo/layout/contract";
 import { OPEN_TASK_COMMAND } from "@sigo/tasks/contract";
 import { OPEN_TERMINAL_COMMAND, OPEN_TERMINAL_RIGHT_PANE_COMMAND } from "@sigo/terminals/contract";
+import {
+  OPEN_DOCUMENT_COMMAND,
+  OPEN_PROJECT_COMMAND,
+  OPEN_WORKSPACE_COMMAND,
+} from "@sigo/workspaces/contract";
+
+import { OPEN_SETTINGS_PAGE_COMMAND } from "../settings/settings-links.ts";
 
 /** State of the one handler registered for a shortcut-backed Command in the active Workbench. */
 export interface CommandHandlerState {
@@ -52,6 +60,13 @@ export interface PaletteItemHandlers {
   /** Declines (`false`) when the Task's route is not known on this device. */
   readonly openTask: (ref: ItemRefOf<"task">) => void | false;
   readonly taskOpenable: (ref: ItemRefOf<"task">) => boolean;
+  readonly openBotConversation: (ref: ItemRefOf<"bot-conversation">) => void;
+  readonly openWorkspace: (ref: ItemRefOf<"workspace">) => void;
+  readonly openProject: (ref: ItemRefOf<"project">) => void;
+  readonly openDocument: (ref: ItemRefOf<"document">) => void;
+  /** Shows the computer's Spaces and Inbox in the sidebar (the sidebar computer filter). */
+  readonly openComputer: (ref: ItemRefOf<"computer">) => void;
+  readonly openSettingsPage: (ref: ItemRefOf<"settings-page">) => void;
   /** Core of the main area's focused pane when it can take a terminal beside it. */
   readonly splitBeside: { readonly environmentId: string; readonly coreId: string } | undefined;
   readonly openBeside: (ref: ItemRefOf<"terminal">) => void | false;
@@ -224,6 +239,28 @@ function favoriteCommand(kind: ItemKind): WorkbenchCommand {
   return command;
 }
 
+/** `Open` on an item kind whose opening always has a place (SIGO-739); the palette provides the handler. */
+function openCommand<Kind extends ItemKind>(
+  id: string,
+  subject: Kind,
+  open: (items: PaletteItemHandlers, ref: ItemRefOf<Kind>) => void,
+): WorkbenchCommand {
+  const command: AnySubjectCommand = {
+    id,
+    title: "Open",
+    subject,
+    defaultBindings: ENTER,
+    label: () => "Open",
+    availability: (context) => (context.items ? available : PALETTE_ONLY),
+    run: (context, ref) => {
+      // The registry only passes a subject whose kind matches `subject`.
+      if (!context.items || ref.kind !== subject) return false;
+      open(context.items, ref as ItemRefOf<Kind>);
+    },
+  };
+  return command;
+}
+
 const ITEM_COMMANDS: readonly WorkbenchCommand[] = [
   {
     id: OPEN_SPACE_COMMAND,
@@ -272,6 +309,16 @@ const ITEM_COMMANDS: readonly WorkbenchCommand[] = [
     },
     run: (context, ref: ItemRefOf<"task">) => (context.items ? context.items.openTask(ref) : false),
   },
+  openCommand(OPEN_BOT_CONVERSATION_COMMAND, "bot-conversation", (items, ref) =>
+    items.openBotConversation(ref),
+  ),
+  openCommand(OPEN_WORKSPACE_COMMAND, "workspace", (items, ref) => items.openWorkspace(ref)),
+  openCommand(OPEN_PROJECT_COMMAND, "project", (items, ref) => items.openProject(ref)),
+  openCommand(OPEN_DOCUMENT_COMMAND, "document", (items, ref) => items.openDocument(ref)),
+  openCommand(OPEN_COMPUTER_COMMAND, "computer", (items, ref) => items.openComputer(ref)),
+  openCommand(OPEN_SETTINGS_PAGE_COMMAND, "settings-page", (items, ref) =>
+    items.openSettingsPage(ref),
+  ),
   ...ITEM_KINDS.map(favoriteCommand),
 ];
 

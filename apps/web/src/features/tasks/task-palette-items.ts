@@ -18,7 +18,8 @@ const EMPTY_TASKS: readonly TaskRow[] = [];
 const EMPTY_STATUSES: readonly TaskStatusRow[] = [];
 const noop = () => () => undefined;
 
-function useCollectionRows<T extends Record<string, unknown>>(
+/** Rows of one collection in an open Workspace replica, read synchronously; `empty` without a session. */
+export function useCollectionRows<T extends Record<string, unknown>>(
   session: WorkspaceSyncSession | null,
   read: (session: WorkspaceSyncSession) => {
     readonly list: () => readonly T[];

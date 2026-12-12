@@ -152,7 +152,8 @@ test.describe("Command palette: account-wide Task search (SIGO-742)", () => {
       await localRow.hover();
       await expect(selectedRow(page)).toContainText("PAY-2 Operations sweep audit");
       releaseOps?.();
-      const rows = palette.locator("[cmdk-item]");
+      // The Ops Workspace itself is an exact match above them (SIGO-739); compare Task rows only.
+      const rows = palette.locator('[data-kind="task"]');
       await expect(rows.first()).toContainText("OPS-");
       await expect(
         palette.locator('[data-kind="task"]', { hasText: "OPS-2 Rotate keys" }),

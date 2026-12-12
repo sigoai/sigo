@@ -278,4 +278,9 @@ export {
   type UpdateBotTaskResponse,
 } from "./contract/schemas.ts";
 
-export { botPaletteItems, OPEN_BOT_COMMAND } from "./contract/palette-items.ts";
+export {
+  botConversationPaletteItems,
+  botPaletteItems,
+  OPEN_BOT_COMMAND,
+  OPEN_BOT_CONVERSATION_COMMAND,
+} from "./contract/palette-items.ts";

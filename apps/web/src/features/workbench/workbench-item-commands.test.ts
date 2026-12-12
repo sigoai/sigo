@@ -1,4 +1,10 @@
-import { alternateOpenAction, itemActions, runCommand, type PaletteItem } from "@sigo/commands";
+import {
+  alternateOpenAction,
+  itemActions,
+  runCommand,
+  type ItemRef,
+  type PaletteItem,
+} from "@sigo/commands";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -26,6 +32,12 @@ function setup(beside: PaletteItemHandlers["splitBeside"], favorites = new Set<s
     openBot: () => void calls.push("bot"),
     openTask: () => false,
     taskOpenable: () => false,
+    openBotConversation: (ref) => void calls.push(`conversation ${ref.botId}`),
+    openWorkspace: (ref) => void calls.push(`workspace ${ref.workspaceId}`),
+    openProject: (ref) => void calls.push(`project ${ref.projectId}`),
+    openDocument: (ref) => void calls.push(`document ${ref.documentId}`),
+    openComputer: (ref) => void calls.push(`computer ${ref.environmentId}`),
+    openSettingsPage: (ref) => void calls.push(`settings ${ref.pageId}`),
     splitBeside: beside,
     openBeside: (ref) => void calls.push(`beside ${ref.address}`),
     isFavorite: (ref) => favorites.has(ref.kind),
@@ -101,5 +113,37 @@ describe("Workbench item Commands", () => {
     expect(WORKBENCH_COMMANDS.forSubject(undefined).map(({ id }) => id)).not.toContain(
       "open-terminal",
     );
+  });
+
+  test.each<[string, ItemRef, string]>([
+    [
+      "open-bot-conversation",
+      { kind: "bot-conversation", environmentId: "env-a", botId: "bot-ava" },
+      "conversation bot-ava",
+    ],
+    ["open-workspace", { kind: "workspace", workspaceId: "ws-pay" }, "workspace ws-pay"],
+    ["open-project", { kind: "project", workspaceId: "ws-pay", projectId: "p-1" }, "project p-1"],
+    [
+      "open-document",
+      { kind: "document", workspaceId: "ws-pay", documentId: "d-1" },
+      "document d-1",
+    ],
+    ["open-computer", { kind: "computer", environmentId: "env-b" }, "computer env-b"],
+    ["open-settings-page", { kind: "settings-page", pageId: "keyboard" }, "settings keyboard"],
+  ])("%s opens its item, listed first in the action panel (SIGO-739)", (id, ref, call) => {
+    const { calls, context } = setup(undefined);
+    const item: PaletteItem = {
+      ref,
+      title: "x",
+      searchTerms: [],
+      primaryCommand: id,
+      enterable: false,
+    };
+    expect(itemActions(WORKBENCH_COMMANDS, context, item).map(({ title }) => title)).toEqual([
+      "Open",
+      "Add to Favorites",
+    ]);
+    expect(runCommand(WORKBENCH_COMMANDS, id, context, ref)).toEqual({ status: "executed" });
+    expect(calls).toEqual([call]);
   });
 });

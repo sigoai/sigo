@@ -2,7 +2,9 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { botLink } from "../bots/bot-links.ts";
 import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
-import { taskLink } from "../workspaces/workspaces-links.ts";
+import { settingsLink, settingsSectionSchema } from "../settings/settings-links.ts";
+import { taskLink, workspaceResourceLink, workspacesLink } from "../workspaces/workspaces-links.ts";
+import { useComputerFilter } from "./computer-filter-preference.ts";
 import { usePaletteFavorites } from "./palette-favorites.ts";
 import { useSplitBeside } from "./pane-requests.ts";
 import { useOpenScene } from "./use-open-scene.ts";
@@ -29,6 +31,7 @@ export function usePaletteItemHandlers({
   const openTerminal = useOpenWorkbenchTerminal();
   const splitBeside = useSplitBeside();
   const favorites = usePaletteFavorites();
+  const { setFilter } = useComputerFilter();
   return {
     openSpace: (ref) => {
       closeForNavigation();
@@ -58,6 +61,32 @@ export function usePaletteItemHandlers({
       void navigate(taskLink(ref.workspaceId, key));
     },
     taskOpenable: (ref) => routeKey(ref.taskId) !== undefined,
+    openBotConversation: (ref) => {
+      closeForNavigation();
+      void navigate(botLink(ref.environmentId, ref.botId));
+    },
+    openWorkspace: (ref) => {
+      closeForNavigation();
+      void navigate(workspacesLink(ref.workspaceId));
+    },
+    openProject: (ref) => {
+      closeForNavigation();
+      void navigate(workspaceResourceLink(ref.workspaceId, { kind: "project", id: ref.projectId }));
+    },
+    openDocument: (ref) => {
+      closeForNavigation();
+      void navigate(workspaceResourceLink(ref.workspaceId, { kind: "page", id: ref.documentId }));
+    },
+    openComputer: (ref) => {
+      closeForNavigation();
+      setFilter(ref.environmentId);
+    },
+    openSettingsPage: (ref) => {
+      const section = settingsSectionSchema.safeParse(ref.pageId);
+      if (!section.success) return;
+      closeForNavigation();
+      void navigate(settingsLink(section.data));
+    },
     splitBeside: splitBeside && {
       environmentId: splitBeside.environmentId,
       coreId: splitBeside.coreId,

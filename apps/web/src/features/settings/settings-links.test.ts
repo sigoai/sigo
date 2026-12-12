@@ -4,6 +4,8 @@ import {
   defaultSection,
   resolveSection,
   settingsParamSchema,
+  OPEN_SETTINGS_PAGE_COMMAND,
+  settingsPaletteItems,
   settingsSections,
 } from "./settings-links.ts";
 
@@ -71,5 +73,25 @@ describe("settings sections", () => {
     expect(tokens && resolveSection(tokens, { ...desktop, tokens: true })).toBe("tokens");
     expect(tokens && resolveSection(tokens, hosted)).toBe("appearance");
     expect(tokens && resolveSection(tokens, desktop)).toBe("general");
+  });
+});
+
+describe("settings page Palette items (SIGO-739)", () => {
+  test("lists the shell's sections by their dialog names and matches the word Settings", () => {
+    const items = settingsPaletteItems(settingsSections({ local: false, tokens: true }));
+    expect(items.map(({ title }) => title)).toEqual([
+      "Appearance",
+      "Shortcuts",
+      "Account and devices",
+      "Plan and usage",
+      "Personal access tokens",
+    ]);
+    expect(items[1]).toEqual({
+      ref: { kind: "settings-page", pageId: "keyboard" },
+      title: "Shortcuts",
+      searchTerms: ["Settings"],
+      primaryCommand: OPEN_SETTINGS_PAGE_COMMAND,
+      enterable: false,
+    });
   });
 });
