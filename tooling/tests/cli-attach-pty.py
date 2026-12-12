@@ -20,9 +20,12 @@ def main():
 
     resize(101, 31)
     args = sys.argv[1:]
+    stderr_tty = args[:1] == ["--stderr-tty"]
+    if stderr_tty:
+        args = args[1:]
     structured = "--json" in args
     child = subprocess.Popen(args, stdin=slave, stdout=None if structured else slave,
-                             stderr=slave if structured else None)
+                             stderr=slave if structured or stderr_tty else None)
     channels = selectors.DefaultSelector()
     channels.register(0, selectors.EVENT_READ)
     channels.register(master, selectors.EVENT_READ)

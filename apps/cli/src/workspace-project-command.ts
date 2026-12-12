@@ -14,6 +14,7 @@ import {
 
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
+import { canChooseReference, chooseReference } from "./reference-command.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
 import { openWorkspaceWeb, type WebFlags } from "./resource-web.ts";
 import {
@@ -46,19 +47,36 @@ async function currentWorkspace(context: CliContext, flags: WorkspaceFlags) {
   return selectWorkspace(context, catalog, workspaceSelector(catalog, flags));
 }
 
-async function readProject(context: CliContext, flags: WorkspaceFlags, selector: string) {
-  const reference = selector.trim();
-  if (!reference || reference.length > 120)
-    throw new CliFailure("usage", "Enter a Project name or ID.", "sigo project list");
+async function readProject(context: CliContext, flags: WorkspaceFlags, selector?: string) {
+  const next = "sigo project list";
+  const reference = selector?.trim();
+  if (
+    reference !== undefined
+      ? !reference || reference.length > 120
+      : !canChooseReference(context.output.json)
+  )
+    throw new CliFailure("usage", "Enter a Project name or ID.", next);
   const workspace = await currentWorkspace(context, flags);
   const result = await workspaceRequest(context, {
     action: "project_view",
     id: workspace.id,
-    reference,
+    reference: reference ?? (await chooseProject(context, workspace.id)),
   });
   if (result.type !== "project_view")
     throw new CliFailure("failed", "Could not read the Project.", "sigo project list");
   return result;
+}
+
+async function chooseProject(context: CliContext, workspaceId: string) {
+  const next = "sigo project list";
+  const list = await workspaceRequest(context, { action: "project_list", id: workspaceId });
+  if (list.type !== "project_list")
+    throw new CliFailure("failed", "Could not read Projects.", next);
+  return chooseReference(
+    "Project",
+    list.projects.map(({ id, name }) => ({ value: id, label: display(name), hint: id })),
+    next,
+  );
 }
 
 function projectLine(project: WorkspaceProject) {
@@ -87,7 +105,7 @@ export async function projectList(context: CliContext, flags: WorkspaceFlags) {
 export async function projectView(
   context: CliContext,
   flags: WorkspaceFlags & WebFlags,
-  selector: string,
+  selector?: string,
 ) {
   const result = await readProject(context, flags, selector);
   const { project } = result;

@@ -5,7 +5,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -17,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { writeDefinition } from "../../apps/cli/src/service-manager.ts";
+import { hasVersionedDefinition, writeDefinition } from "../../apps/cli/src/service-manager.ts";
 import { compiledSigo, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
 const serviceOutput = z.object({
@@ -121,24 +123,32 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
     const output: unknown = JSON.parse(result.stdout);
     return serviceOutput.parse(output);
   };
-  const prepareLaunchAgent = (directory: string, label: string) =>
-    writeDefinition(
-      {
-        home,
-        stateDirectory: directory,
-        label,
-        definition: join(home, "Library", "LaunchAgents", `${label}.plist`),
-        logFile: join(directory, "logs", `${label}.log`),
-        manager: "launchd",
-        environment: {
-          HOME: home,
-          SIGO_STATE_DIR: directory,
-          SIGO_SERVICE_ORIGIN: serviceOrigin,
-          SIGO_DAEMON_MANAGED: "1",
-        },
+  const registeredService = (directory: string, label: string) => {
+    const mac = process.platform === "darwin";
+    return {
+      home,
+      stateDirectory: directory,
+      label,
+      definition: mac
+        ? join(home, "Library", "LaunchAgents", `${label}.plist`)
+        : join(home, ".config", "systemd", "user", `${label}.service`),
+      logFile: join(directory, "logs", `${label}.log`),
+      manager: mac ? ("launchd" as const) : ("systemd" as const),
+      environment: {
+        HOME: home,
+        SIGO_STATE_DIR: directory,
+        SIGO_SERVICE_ORIGIN: serviceOrigin,
+        SIGO_DAEMON_MANAGED: "1",
       },
-      executable,
-    );
+    };
+  };
+  const launcher = join(store, "daemon", "sigo");
+  const prepareLaunchAgent = async (directory: string, label: string) => {
+    mkdirSync(dirname(launcher), { recursive: true, mode: 0o700 });
+    copyFileSync(shim, launcher);
+    chmodSync(launcher, 0o755);
+    await writeDefinition(registeredService(directory, label), launcher);
+  };
   const processFor = async (directory: string) => {
     await expect
       .poll(() => runSigo({ ...env, SIGO_STATE_DIR: directory }, "status").output, {
@@ -263,11 +273,27 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
     expect(service(alias, "stop")).toMatchObject({ installed: true, state: "stopped" });
     await gone(originalPid);
     expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
-    // The service keeps its originally registered executable when current changes.
-    rmSync(join(store, "current"));
-    symlinkSync("versions/not-present", join(store, "current"));
+    const firstRegistration = registeredService(first, a.label);
+    expect(readFileSync(firstRegistration.definition, "utf8")).toContain(launcher);
+    if (process.platform === "linux") {
+      // Exercise migration from a definition installed by the previous CLI.
+      await writeDefinition(firstRegistration, executable);
+      expect(await hasVersionedDefinition(firstRegistration)).toBe(true);
+    }
+    const upgraded = join(store, "versions", "0.0.0-upgraded", "sigo");
+    mkdirSync(dirname(upgraded), { recursive: true, mode: 0o700 });
+    copyFileSync(executable, upgraded);
+    chmodSync(upgraded, 0o755);
+    symlinkSync("versions/0.0.0-upgraded", join(store, "next"));
+    renameSync(join(store, "next"), join(store, "current"));
+
     service(first, "start");
     const restartedPid = await processFor(first);
+    expect(
+      execFileSync("ps", ["-p", String(restartedPid), "-o", "command="], { encoding: "utf8" }),
+    ).toContain(upgraded);
+    expect(await hasVersionedDefinition(firstRegistration)).toBe(false);
+    expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
 
     service(first, "restart");
     await gone(restartedPid);

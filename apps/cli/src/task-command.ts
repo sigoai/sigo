@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
+import { canChooseReference, chooseReference } from "./reference-command.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
 import { openWorkspaceWeb, type WebFlags } from "./resource-web.ts";
 import {
@@ -137,12 +138,41 @@ export async function readTaskReference(
   return result;
 }
 
+async function chooseTask(context: CliContext, flags: WorkspaceFlags) {
+  const next = "sigo task list";
+  if (!canChooseReference(context.output.json))
+    throw new CliFailure("usage", "Use a Task number such as PAY-41 or its ID.", next);
+  const catalog = await readCatalog(context);
+  const workspace = await selectWorkspace(context, catalog, workspaceSelector(catalog, flags));
+  const list = await workspaceRequest(context, {
+    action: "task_list",
+    id: workspace.id,
+    filters: {},
+  });
+  if (list.type !== "task_list") throw new CliFailure("failed", "Could not read Tasks.", next);
+  const taskId = await chooseReference(
+    "Task",
+    list.tasks.map(({ id, identifier, title }) => ({
+      value: id,
+      label: display(title),
+      hint: identifier ?? id,
+    })),
+    next,
+  );
+  const result = await workspaceRequest(context, { action: "task_view", id: workspace.id, taskId });
+  if (result.type !== "task_view") throw new CliFailure("failed", "Could not read the Task.", next);
+  return result;
+}
+
 export async function taskView(
   context: CliContext,
   flags: WorkspaceFlags & WebFlags,
-  selector: string,
+  selector?: string,
 ) {
-  const result = await readTaskReference(context, flags, selector);
+  const result =
+    selector === undefined
+      ? await chooseTask(context, flags)
+      : await readTaskReference(context, flags, selector);
   const { task, status } = result;
   if (flags.web) {
     if (!task.identifier)

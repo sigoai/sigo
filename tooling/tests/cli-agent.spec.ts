@@ -6,10 +6,11 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
-import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
+import { activeWorkerPids, stageWorkerRelease } from "./worker-upgrade-fixture.ts";
 
-test("compiled agent list discovers local agents without an Account session", async () => {
+test("compiled local Agent discovery and an admitted wait survive a Streams worker upgrade", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
   test.setTimeout(45_000);
   const root = mkdtempSync("/tmp/sigo-agent-");
@@ -40,6 +41,32 @@ test("compiled agent list discovers local agents without an Account session", as
         type: "agent_list",
         agents: [expect.objectContaining({ state: "In progress" })],
       });
+    const listed = runSigoCapture(env, ["agent", "list", "--json"]);
+    const target = agentListSchema.parse(JSON.parse(listed.stdout)).agents[0];
+    if (!target || !daemon.pid) throw new Error("The isolated Agent and daemon must be live.");
+    const activeDaemon = daemon;
+    const waiting = startSigoCapture(env, [
+      "agent",
+      "wait",
+      target.selector,
+      "--until",
+      "done",
+      "--timeout",
+      "8",
+      "--json",
+    ]);
+    try {
+      await expect.poll(waiting.stdout).toContain('"state":"In progress"');
+      stageWorkerRelease(home, "streams-drain");
+      process.kill(daemon.pid, "SIGHUP");
+      await expect.poll(() => activeWorkerPids(activeDaemon.output(), "Streams")).toHaveLength(2);
+      const result = await waiting.exit;
+      expect(result.code, result.output).toBe(9);
+      expect(result.stdout).toContain('"code":"wait_timeout"');
+    } finally {
+      waiting.stop();
+      await waiting.exit;
+    }
   } finally {
     await cleanUp(
       () => daemon?.stop(),

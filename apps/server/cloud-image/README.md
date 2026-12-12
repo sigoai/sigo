@@ -20,3 +20,11 @@ Boot the image with systemd as PID 1 and a writable delegated cgroup hierarchy. 
 Both services run as UID and GID 10001. The Host daemon reads its state from `/var/lib/sigo/host`, connects to `/run/sigo/core.sock`, and reports signed Cloud heartbeats through the restored Account link. Supply a custom `SIGO_SERVICE_ORIGIN` at container start when the Account link uses a custom Service.
 
 The Cloud lifecycle controller retains ownership of backups, restore, and metering. The image expects the deployment's storage adapter to supply that state and uses the existing Host daemon shutdown path. The image build takes only public release information and executables. Provision an Account link at runtime so its identity and credentials remain outside image layers.
+
+## Hosted provider integration
+
+The checked-in Service configuration binds the Cloud environment controller. Selecting and scheduling the runtime image requires a hosted container binding. Confirm that the provider can run systemd as PID 1 with a writable delegated cgroup hierarchy before selecting this image in a hosted environment.
+
+The storage adapter must provision the initial Account link and Environment identity privately. On wake it must restore the enrolled Computer's directories from the opaque DirectoryBackup handle and publish `boot-ready` only after the restore is complete. Follow [ADR-0030](../../../docs/adr/0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md) for the Sandbox DirectoryBackup and R2 lifecycle. The Service coordinates handles and runtime state. The provisioner and storage adapter own the private files and credentials.
+
+Local signed-image boot and isolated Cloud attach tests cover runtime activation, Relay registration, and terminal reconnection. Hosted acceptance also requires exercising first provisioning, hibernation and opaque R2 backup, replacement restore, re-registration, and attach through the hosted binding.

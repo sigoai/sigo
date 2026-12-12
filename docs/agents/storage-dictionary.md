@@ -97,6 +97,17 @@ Four modules (`environment-identity.ts`, `relay-identity.ts`, `account-link.ts`,
 
 The system keychain service `sh.sigo.cli` stores a JSON record with `kind` (`session` or `personal_access_token`), `bearer`, `accountId`, and an optional random `receiptId` generated at sign-in. The item name is the SHA-256 digest of the canonical state directory, a NUL separator, and the Service origin. It is written by explicit account login and deleted by `sigo logout`. The headless Linux fallback stores the same record in `$SIGO_STATE_DIR/cli-credentials/<sha256-of-service-origin>.json` only when Secret Service is unavailable. The state directory and credential directory are owner-only and the file mode is 0600. The file is replaced atomically. `SIGO_TOKEN` is process-only.
 
+### CLI completion snapshots
+
+`$SIGO_STATE_DIR/cli-cache` is an owner-only `0700` directory with atomic `0600` JSON files. The snapshots are disposable and do not authorize calls. They store at most 1,000 names per file and at most 2 MiB per file.
+
+| Filename                    | Contents and retention                                                                                                                                                                                                                                                                                                     |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `local-agents.json`         | Local Agent names, attention flags, and the observation time. The daemon replaces the snapshot when it refreshes the local Agent catalog.                                                                                                                                                                                  |
+| `scope-<hash>.json`         | Current stored Account ID and credential receipt for a Service origin. Sign-out removes the active scope. A command-scoped `SIGO_TOKEN` never activates these snapshots.                                                                                                                                                   |
+| `computers-<hash>.json`     | Last observed Computer IDs, names, link generations, and local Computer flag for the Service, Account, and credential receipt. Sign-out removes the active scope's Computer snapshot.                                                                                                                                      |
+| `remote-agents-<hash>.json` | Last observed Agent names and selectors, keyed by Service, Account, credential receipt, local link time, remote Computer ID, and link generation. Stale scopes and link generations are ignored. Explicit unlink removes that generation's snapshot. Other orphaned files can remain until the cache directory is deleted. |
+
 ## `remote-computers.sqlite`
 
 The originating Host daemon creates `$SIGO_STATE_DIR/remote-computers.sqlite` with mode 0600 when it first connects to another Computer through the Relay. The `sessions` table stores a SHA-256 scope of the Service origin, Account ID, and both Environment IDs, public keys, and link generations. Each row contains the target-issued Access session token and, while awaiting approval, the verification code and expiry timestamp. The Host daemon needs the token and the originating Environment's private key to access the target. A changed link generation or Environment key selects a different scope. The target Access authority checks proof of possession and revocation on every use. The file is saved locally and holds no Account credentials or private keys.
@@ -226,6 +237,14 @@ Ensures at most one Host daemon runs per `SIGO_STATE_DIR` ([ADR-0006](../adr/000
 | `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/sh.sigo.daemon.<service-hash>.<state-hash>.service` | Linux user unit with the same identity. Installation enables the unit in the user manager's default target.                                                                                                                 |
 | `$SIGO_STATE_DIR/logs/sh.sigo.daemon.<service-hash>.<state-hash>.log`                               | Owner-only foreground output from the registered daemon. Service uninstallation preserves the log.                                                                                                                          |
 | `$SIGO_STATE_DIR/desktop-adoption-v1`                                                               | Empty owner-only receipt. The managed daemon creates it under the `companion.lock` after validating the existing Access store, Environment key pair, and connector vault. It takes ownership of those same stores in place. |
+
+The user service executes `~/.sigo/runtime/daemon/sigo`, a launcher installed during registration. The launcher resolves the immutable executable selected by `current` at each process start. It is shared by user service definitions and retained with the runtime store after unregistering an individual service.
+
+The updater serializes transactions using SQLite at `~/.sigo/runtime/update.lock`. A live update owns a temporary `.update-<random>/` directory with partial download artifacts and staging links. During live activation, the updater points `pending` at that directory and holds its `owner.lock` SQLite write transaction. The temporary `candidate` link picks the immutable executable for worker health checks. The updater removes the temporary directory and `pending` when it exits normally. The next updater discards an abandoned pending transaction before staging a new one.
+
+### Desktop update handoff
+
+Electron main writes `userData/update-handoff.json` through an owner-only `0600` temporary file. The handoff holds the target version, timestamp, release notes URL, window route and geometry, and an optional bounded previous workbench frame. A successful startup for that version strips the saved window and frame from disk before using them. A frame older than ten minutes is not displayed. The completion receipt is consumed once. A wrong-version, corrupt, or canceled handoff is removed and a stale temporary file is removed on startup.
 
 ### Host daemon compatibility
 

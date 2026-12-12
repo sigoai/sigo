@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { AccountSessionExpired } from "@sigo/accounts/client";
 import { computerBrowserPath, environmentHello } from "@sigo/environment/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
-import { loadEnvironmentId, markAccountLinkUnlinked } from "@sigo/environment/server";
+import { loadEnvironmentId } from "@sigo/environment/server";
 import { runWithOfflineInstanceLock } from "@sigo/host-daemon/instance-lock";
 import {
   NativeRemoteComputerUnavailable,
@@ -232,23 +232,21 @@ async function mutateComputer(
   await mkdir(context.stateDirectory, { recursive: true, mode: 0o700 });
   assertPrivateStateDirectory(context.stateDirectory);
   const instance = await runWithOfflineInstanceLock(context.stateDirectory, async () => {
-    requireComputerWrite(computer);
-    const tag = requireGeneration(generation);
-    const signal = AbortSignal.timeout(15_000);
-    if (operation.action === "rename") {
-      const result = await catalog.api
-        .renameEnvironment(computer.id, tag, operation.name, signal)
-        .catch(accountFailure);
-      if (result === "link_changed") linkChanged();
-      return;
-    }
+    if (!computer.local || operation.action === "unlink")
+      throw new CliFailure(
+        "computer_offline",
+        "Start the local Computer service to request approval for this change.",
+        computer.local ? "sigo daemon start or sigo unlink" : "sigo daemon start",
+      );
     const result = await catalog.api
-      .removeEnvironment(computer.id, tag, signal)
+      .renameEnvironment(
+        computer.id,
+        requireGeneration(generation),
+        operation.name,
+        AbortSignal.timeout(15_000),
+      )
       .catch(accountFailure);
     if (result === "link_changed") linkChanged();
-    if (result === "unlink_pending") reportRemoteFailure(result, computer.id);
-    if (computer.local && catalog.link)
-      markAccountLinkUnlinked(context.stateDirectory, catalog.link, new Date());
   });
   if (instance.kind === "offline") return;
   const result = await remoteComputer(context, catalog, selected, operation);

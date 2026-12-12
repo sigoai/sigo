@@ -214,14 +214,14 @@ const task = buildRouteMap({
         },
       },
     ),
-    view: command<WorkspaceFlags & WebFlags, [string]>(
+    view: command<WorkspaceFlags & WebFlags, [string?]>(
       "Show a Task by its number, such as PAY-41.",
       () => import("./task-command.ts").then((module) => module.taskView),
       {
         flags: { workspace: workspaceFlag, web },
         positional: {
           kind: "tuple",
-          parameters: [taskArgument],
+          parameters: [{ ...taskArgument, optional: true }],
         },
       },
     ),
@@ -276,10 +276,13 @@ const document = buildRouteMap({
       () => import("./workspace-document-command.ts").then((module) => module.documentList),
       { flags: { workspace: workspaceFlag } },
     ),
-    view: command<WorkspaceFlags & WebFlags, [string]>(
+    view: command<WorkspaceFlags & WebFlags, [string?]>(
       "Print a Document as Markdown.",
       () => import("./workspace-document-command.ts").then((module) => module.documentView),
-      { flags: { workspace: workspaceFlag, web }, positional: documentTarget },
+      {
+        flags: { workspace: workspaceFlag, web },
+        positional: { kind: "tuple", parameters: [{ ...documentArgument, optional: true }] },
+      },
     ),
     create: command<DocumentCreateFlags, [string]>(
       "Create an empty Document.",
@@ -334,12 +337,12 @@ const project = buildRouteMap({
       () => import("./workspace-project-command.ts").then((module) => module.projectList),
       { flags: { workspace: workspaceFlag } },
     ),
-    view: command<WorkspaceFlags & WebFlags, [string]>(
+    view: command<WorkspaceFlags & WebFlags, [string?]>(
       "Show a Project by name or ID.",
       () => import("./workspace-project-command.ts").then((module) => module.projectView),
       {
         flags: { workspace: workspaceFlag, web },
-        positional: { kind: "tuple", parameters: [projectArgument] },
+        positional: { kind: "tuple", parameters: [{ ...projectArgument, optional: true }] },
       },
     ),
     create: command<ProjectFields, [string]>(

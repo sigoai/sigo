@@ -1,4 +1,3 @@
-import { isCancel, select } from "@clack/prompts";
 import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import {
   isWorkspaceReplicaOffline,
@@ -15,6 +14,7 @@ import stringWidth from "string-width";
 import { accountService } from "./account-session.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
+import { canChooseReference, chooseReference } from "./reference-command.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
 import { openWorkspaceWeb, type WebFlags } from "./resource-web.ts";
 import { readWorkspaceHttp, type WorkspaceReply } from "./workspace-http.ts";
@@ -130,16 +130,17 @@ export async function selectWorkspace(
       );
     throw new CliFailure("usage", "No Workspace matches that reference.", "sigo workspace list");
   }
-  if (workspaces.length && process.stdin.isTTY && process.stderr.isTTY && !context.output.json) {
-    const result = await select({
-      message: "Select a Workspace",
-      options: workspaces.map((entry) => ({
-        value: entry,
+  if (workspaces.length && canChooseReference(context.output.json)) {
+    const id = await chooseReference(
+      "Workspace",
+      workspaces.map((entry) => ({
+        value: entry.id,
         label: `${entry.key}  ${displayName(entry)}`,
       })),
-      output: process.stderr,
-    });
-    if (!isCancel(result)) return result;
+      "sigo workspace list",
+    );
+    const entry = workspaces.find((workspace) => workspace.id === id);
+    if (entry) return entry;
   }
   throw new CliFailure(
     "usage",

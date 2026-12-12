@@ -45,6 +45,34 @@ function fuzzyMatch(query: string, text: string): boolean {
   return true;
 }
 
+export function canChooseReference(json: boolean, streams: PromptStreams = process): boolean {
+  return !json && streams.stdin.isTTY === true && streams.stderr.isTTY === true;
+}
+
+export async function chooseReference(
+  subject: string,
+  options: { value: string; label: string; hint?: string }[],
+  next: string,
+  streams: PromptStreams = process,
+): Promise<string> {
+  if (!options.length)
+    throw new CliFailure("usage", `No ${subject} references are available.`, next);
+  const choice = await autocomplete({
+    message: `Select a ${subject}`,
+    options,
+    input: streams.stdin,
+    output: streams.stderr,
+    filter(search, option) {
+      const query = search.toLowerCase();
+      return [option.label, option.value, option.hint].some(
+        (text) => text !== undefined && fuzzyMatch(query, text.toLowerCase()),
+      );
+    },
+  });
+  if (isCancel(choice)) throw new CliFailure("failed", "Selection canceled.", next);
+  return choice;
+}
+
 function candidateList(candidates: readonly ReferenceCandidate[]): string {
   return candidates
     .map(({ selector, label }) => `  ${selector}${label ? ` (${label})` : ""}`)
@@ -92,27 +120,19 @@ export async function requireReference({
         `Use a more specific reference. ${next}`,
       );
     case "missing": {
-      if (!streams.stdin.isTTY || !streams.stderr.isTTY || !result.candidates.length) {
+      if (!canChooseReference(false, streams) || !result.candidates.length) {
         throw new CliFailure("usage", `Specify a ${subject} reference.`, next);
       }
-      const choice = await autocomplete({
-        message: `Select a ${subject}`,
-        options: result.candidates.map(({ selector, label }) => ({
+      const choice = await chooseReference(
+        subject,
+        result.candidates.map(({ selector, label }) => ({
           value: selector,
           label: label || selector,
-          hint: label ? selector : "",
+          ...(label && { hint: selector }),
         })),
-        input: streams.stdin,
-        output: streams.stderr,
-        filter(search, option) {
-          const query = search.toLowerCase();
-          return (
-            fuzzyMatch(query, (option.label ?? "").toLowerCase()) ||
-            fuzzyMatch(query, option.value.toLowerCase())
-          );
-        },
-      });
-      if (isCancel(choice)) throw new CliFailure("failed", "Selection canceled.", next);
+        next,
+        streams,
+      );
       const selected = result.candidates.find(({ selector }) => selector === choice);
       if (selected) return selected.location;
       throw new CliFailure("usage", `Specify a ${subject} reference.`, next);

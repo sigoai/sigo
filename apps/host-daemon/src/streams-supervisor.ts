@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { lstatSync, readlinkSync, renameSync, symlinkSync, unlinkSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createConnection } from "node:net";
 import { basename, dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -55,6 +55,7 @@ interface Generation {
   readonly nativePath: string;
   readonly started: string | undefined;
   readonly sockets: Set<() => void>;
+  readonly nativeCalls: Set<Promise<void>>;
 }
 
 export interface PreparedStreams {
@@ -77,6 +78,23 @@ export interface StreamsSupervisorOptions extends NativeProcedures {
   readonly holder: HostDaemonHolder;
   readonly ownerDevice: NonNullable<NativeProcedures["ownerDevice"]>;
   readonly log: (message: string) => void;
+}
+
+// Keep existing native call budgets within the drain, with a bounded window for long read-only waits.
+const nativeDrainMs = TERMINAL_WRITE_TIMEOUT_MS + 2_000;
+
+function trackNativeCall(generation: Generation, response: ServerResponse): void {
+  const promise = new Promise<void>((resolve) => {
+    const finish = () => {
+      response.off("close", finish);
+      response.off("finish", finish);
+      resolve();
+    };
+    response.once("close", finish);
+    response.once("finish", finish);
+  });
+  generation.nativeCalls.add(promise);
+  void promise.then(() => generation.nativeCalls.delete(promise));
 }
 
 function missing(error: unknown) {
@@ -216,11 +234,23 @@ export function createStreamsSupervisor({
     socket.pipe(worker).pipe(socket);
   }
 
-  function retire(generation: Generation, graceMs = 0) {
+  function retire(generation: Generation, drain = false) {
     for (const close of generation.sockets) close();
     const stopped = (async () => {
-      if (graceMs)
-        await delay(graceMs, undefined, { signal: lifetime.signal }).catch(() => undefined);
+      if (drain) {
+        const wait = new AbortController();
+        const signal = AbortSignal.any([lifetime.signal, wait.signal]);
+        try {
+          await Promise.race([
+            Promise.all(generation.nativeCalls),
+            delay(nativeDrainMs, undefined, { signal }).catch(() => undefined),
+          ]);
+        } finally {
+          wait.abort();
+        }
+        // Allow the old worker to forward its last bridge response to the native client.
+        await delay(1_000, undefined, { signal: lifetime.signal }).catch(() => undefined);
+      }
       await generation.process.stop();
       try {
         unlinkSync(generation.nativePath);
@@ -296,6 +326,7 @@ export function createStreamsSupervisor({
       nativePath,
       started: (await hostProcessReader())?.(process.pid)?.started,
       sockets: new Set(),
+      nativeCalls: new Set(),
       appVersion: protocol.appVersion,
     };
     try {
@@ -321,7 +352,7 @@ export function createStreamsSupervisor({
         const previous = active;
         active = candidate;
         log(`Streams worker active (pid ${process.pid}).`);
-        if (previous) void retire(previous, 1_000);
+        if (previous) void retire(previous, true);
         void process.exited.then((reason) => {
           if (active !== candidate || lifetime.signal.aborted) return;
           active = undefined;
@@ -370,13 +401,13 @@ export function createStreamsSupervisor({
         const generation = activeWorker(req);
         if (!generation) return reject(res, 403, "worker_unavailable");
         if (req.method !== "POST") return reject(res, 404, "not_found");
+        trackNativeCall(generation, res);
         if (req.url === "/cli-agent" && agentCommand) {
           const closed = new AbortController();
           res.once("close", () => closed.abort());
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {
               if (res.destroyed) return;
-              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
               const call = readNativeCall(
                 agentCallSchema,
                 body,
@@ -400,7 +431,6 @@ export function createStreamsSupervisor({
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {
               if ((req.destroyed && !req.complete) || res.destroyed) return;
-              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
               const command = readNativeCall(
                 remoteComputerCommandSchema,
                 body,
@@ -418,7 +448,6 @@ export function createStreamsSupervisor({
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {
               if ((req.destroyed && !req.complete) || res.destroyed) return;
-              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
               const operation = readNativeCall(cliWorkbenchOperationSchema, body, () => true);
               if (!operation) return reject(res, 400, "invalid_request");
               const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
@@ -433,7 +462,6 @@ export function createStreamsSupervisor({
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {
               if (res.destroyed) return;
-              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
               const call = nativeCallEnvelope(terminalWriteCallSchema).safeParse(body);
               if (!call.success) return reject(res, 400, "invalid_request");
               const signal = AbortSignal.any([
@@ -450,7 +478,6 @@ export function createStreamsSupervisor({
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {
               if ((req.destroyed && !req.complete) || res.destroyed) return;
-              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
               const command = readNativeCall(
                 ownerDeviceCommandSchema,
                 body,

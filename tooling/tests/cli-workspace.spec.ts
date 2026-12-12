@@ -1,5 +1,8 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
@@ -19,7 +22,7 @@ import {
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
-import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { activeWorkerPids, stageWorkerRelease } from "./worker-upgrade-fixture.ts";
 
 async function mutateTask(
@@ -81,6 +84,36 @@ test("compiled CLI reads and writes Workspace Tasks without a daemon", async () 
       SIGO_TOKEN: token,
       SIGO_WORKSPACE: undefined,
     };
+    for (const resource of ["task", "document", "project"]) {
+      const omitted = runSigoCapture(env, [resource, "view", "--json"]);
+      expect(omitted.code, omitted.output).toBe(2);
+      expect(JSON.parse(omitted.stdout)).toMatchObject({
+        type: "error",
+        error: { code: "usage", next: `sigo ${resource} list` },
+      });
+    }
+    const pty = fileURLToPath(new URL("./cli-attach-pty.py", import.meta.url));
+    const interactive = spawn("python3", [pty, "--stderr-tty", compiledSigo(), "task", "view"], {
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let transcript = "";
+    interactive.stdout.setEncoding("utf8").on("data", (text: string) => (transcript += text));
+    interactive.stderr.setEncoding("utf8").on("data", (text: string) => (transcript += text));
+    const exited = once(interactive, "close");
+    try {
+      await expect.poll(() => transcript).toContain("Select a Workspace");
+      interactive.stdin.write(`input ${Buffer.from("Pymts\r").toString("hex")}\n`);
+      await expect.poll(() => transcript).toContain("Select a Task");
+      interactive.stdin.write(`input ${Buffer.from("SdTs\r").toString("hex")}\n`);
+      const [code] = await exited;
+      expect(code, transcript).toBe(0);
+      expect(transcript).toContain("PAY-1  Seed Task");
+    } finally {
+      interactive.stdin.end();
+      await exited;
+    }
+
     const selected = runSigoCapture(env, ["workspace", "use", "PAY", "--json"]);
     expect(selected.code, selected.output).toBe(0);
     expect(JSON.parse(selected.stdout)).toMatchObject({ workspace: { key: "PAY" }, cache: null });

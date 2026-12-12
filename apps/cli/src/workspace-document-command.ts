@@ -22,6 +22,7 @@ import {
 import { resolveAccount } from "./account-session.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
+import { canChooseReference, chooseReference } from "./reference-command.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
 import { openWorkspaceWeb, type WebFlags } from "./resource-web.ts";
 import {
@@ -92,11 +93,21 @@ export async function documentList(context: CliContext, flags: WorkspaceFlags) {
 export async function documentView(
   context: CliContext,
   flags: WorkspaceFlags & WebFlags,
-  selector: string,
+  selector?: string,
 ) {
+  const next = "sigo document list";
+  if (selector === undefined && !canChooseReference(context.output.json))
+    throw new CliFailure("usage", "Enter a Document ID or unique title.", next);
   const workspace = await selectedWorkspace(context, flags);
   const list = await listDocuments(context, workspace.id);
-  const { id } = chooseDocument(list.documents, selector);
+  const id =
+    selector === undefined
+      ? await chooseReference(
+          "Document",
+          list.documents.map(({ id, title }) => ({ value: id, label: display(title), hint: id })),
+          next,
+        )
+      : chooseDocument(list.documents, selector).id;
   const result = await workspaceRequest(context, {
     action: "document_view",
     id: workspace.id,

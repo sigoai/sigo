@@ -282,8 +282,10 @@ async function nativeProxy(stateDirectory: string) {
   const redirect = `${path}.link`;
   const connections = new Map<Socket, Socket>();
   let disconnected = false;
+  let blocked = 0;
   const server = createServer((client) => {
     if (disconnected) {
+      blocked++;
       client.destroy();
       return;
     }
@@ -304,6 +306,7 @@ async function nativeProxy(stateDirectory: string) {
   symlinkSync(name, redirect);
   renameSync(redirect, stable);
   return {
+    blockedConnections: () => blocked,
     withholdDownstream() {
       for (const upstream of connections.values()) upstream.pause();
     },
@@ -325,13 +328,14 @@ async function nativeProxy(stateDirectory: string) {
   };
 }
 
-test("compiled local attach preserves Observing geometry and forwards the first raw key after takeover", async () => {
+test("compiled local attach preserves Observing input across failed reconnects and sends raw bytes after takeover", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core and PTY.");
   test.setTimeout(45_000);
   const root = mkdtempSync("/tmp/sigo-attach-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let daemon: ReturnType<typeof runHostDaemon> | undefined;
   let client: ReturnType<typeof attach> | undefined;
+  let proxy: Awaited<ReturnType<typeof nativeProxy>> | undefined;
   try {
     core = await startCore(join(root, "core"), "local-attach-probe", undefined, {
       mode: "bracketed-paste",
@@ -349,10 +353,12 @@ test("compiled local attach preserves Observing geometry and forwards the first 
     const before = await readyProbe(probe);
     daemon = runHostDaemon(env, 15_000);
     await daemon.origin;
-    client = attach(
-      env,
-      select(runSigoCapture(env, ["terminal", "list", "--json"]), "local-attach-probe"),
+    const selector = select(
+      runSigoCapture(env, ["terminal", "list", "--json"]),
+      "local-attach-probe",
     );
+    proxy = await nativeProxy(env.SIGO_STATE_DIR);
+    client = attach(env, selector);
     const attached = client;
     await expect.poll(() => attached.output().includes("KEYS[]")).toBe(true);
     if (!before.pid) throw new Error("Missing local PTY process.");
@@ -361,7 +367,13 @@ test("compiled local attach preserves Observing geometry and forwards the first 
     attached.resize(103, 33);
     expect(await probe()).toMatchObject({ grid: before.grid, keys: "", winches: before.winches });
     const first = "你\x00\x03\x1d";
+    proxy.disconnect();
+    await expect.poll(proxy.blockedConnections).toBeGreaterThanOrEqual(1);
+    const failed = proxy.blockedConnections();
     attached.send(first);
+    await expect.poll(proxy.blockedConnections).toBeGreaterThanOrEqual(failed + 2);
+    expect(await probe()).toMatchObject({ keys: "" });
+    proxy.resume();
     await expect.poll(probe).toMatchObject({
       grid: [103, 33],
       keys: Buffer.from(first).toString("hex"),
@@ -377,6 +389,7 @@ test("compiled local attach preserves Observing geometry and forwards the first 
   } finally {
     await cleanUp(
       () => client?.stop().then(() => undefined),
+      () => proxy?.close(),
       () => daemon?.stop(),
       () => core?.stop(),
       () => rmSync(root, { recursive: true, force: true }),

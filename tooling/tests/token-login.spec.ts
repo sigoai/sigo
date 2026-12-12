@@ -295,6 +295,15 @@ test("compiled Computer commands distinguish this Computer from other account li
       code: 5,
       body: { error: { code: "computer_offline", next: "sigo status" } },
     });
+    for (const args of [
+      ["computer", "rename", "Studio Mini", "Travel"],
+      ["computer", "unlink", "Studio Mini", "--yes"],
+    ]) {
+      expect(cli(local, ...args)).toMatchObject({
+        code: 7,
+        body: { error: { code: "remote_write_disabled" } },
+      });
+    }
     for (const action of ["approve", "revoke"]) {
       expect(
         cli(remote, "device", action, "12345678", "--computer", "Studio", "--yes"),
@@ -332,50 +341,36 @@ test("compiled Computer commands distinguish this Computer from other account li
     body: { type: "computer_view", computer: { name: "Build Studio", local: false } },
   });
 
-  expect(cli(local, "computer", "rename", "Studio Mini", "Travel")).toMatchObject({
-    code: 7,
-    body: { error: { code: "remote_write_disabled" } },
-  });
-  expect(cli(local, "computer", "unlink", "Studio Mini", "--yes")).toMatchObject({
-    code: 7,
-    body: { error: { code: "remote_write_disabled" } },
-  });
   const optedIn = { ...local, SIGO_ALLOW_REMOTE_WRITES: "1" };
-  expect(cli(optedIn, "computer", "rename", "Studio Mini", "Travel")).toMatchObject({
-    code: 0,
-    body: { type: "computer_rename", name: "Travel" },
-  });
-  expect(cli(optedIn, "computer", "unlink", "Travel")).toMatchObject({
-    code: 2,
-    body: { error: { next: expect.stringContaining("--yes") } },
-  });
-  expect(cli(remote, "computer", "view")).toMatchObject({
-    code: 0,
-    body: { type: "computer_view", computer: { name: "Travel", local: true } },
-  });
-  expect(cli(optedIn, "computer", "unlink", "Travel", "--yes")).toMatchObject({
-    code: 0,
-    body: { type: "computer_unlink", id: expect.any(String) },
-  });
-  expect(cli(remote, "status")).toMatchObject({
-    code: 0,
-    body: { type: "status", link: "unlinked" },
-  });
-
+  for (const args of [
+    ["computer", "rename", "Studio Mini", "Travel"],
+    ["computer", "unlink", "Studio Mini", "--yes"],
+  ]) {
+    expect(cli(optedIn, ...args)).toMatchObject({
+      code: 5,
+      body: { error: { code: "computer_offline", next: "sigo daemon start" } },
+    });
+  }
   expect(cli(local, "computer", "unlink")).toMatchObject({
     code: 2,
     body: { error: { next: expect.stringContaining("--yes") } },
   });
   expect(cli(local, "computer", "unlink", "--yes")).toMatchObject({
-    code: 0,
-    body: { type: "computer_unlink", id: expect.any(String) },
+    code: 5,
+    body: { error: { code: "computer_offline", next: "sigo daemon start or sigo unlink" } },
   });
-  expect(cli(local, "status")).toMatchObject({
+  expect(cli(remote, "computer", "view")).toMatchObject({
     code: 0,
-    body: { type: "status", link: "unlinked" },
+    body: { type: "computer_view", computer: { name: "Studio Mini", local: true } },
   });
   expect(cli(local, "computer", "list")).toMatchObject({
     code: 0,
-    body: { type: "computer_list", computers: [] },
+    body: {
+      type: "computer_list",
+      computers: [
+        { name: "Build Studio", local: true },
+        { name: "Studio Mini", local: false },
+      ],
+    },
   });
 });

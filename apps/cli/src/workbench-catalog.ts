@@ -24,6 +24,7 @@ import {
   type ReferenceComputer,
   type ReferenceLocation,
 } from "./reference.ts";
+import { updateOlderLocalDaemon } from "./update-command.ts";
 import type { SpaceRow, TerminalRow } from "./workbench-output.ts";
 
 interface CatalogOptions {
@@ -69,6 +70,7 @@ function failure(error: unknown): CliFailure {
 }
 
 async function ownerWorkbench(context: CliContext, operation: CliWorkbenchOperation) {
+  if (operation.kind === "catalog") await updateOlderLocalDaemon(context);
   try {
     return await requestNativeOwnerWorkbench(
       context.stateDirectory,

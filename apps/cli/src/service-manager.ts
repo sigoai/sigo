@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -111,6 +111,20 @@ WantedBy=default.target
 `;
 }
 
+export async function hasVersionedDefinition(registration: DaemonRegistration): Promise<boolean> {
+  const contents = await readFile(registration.definition, "utf8");
+  const path =
+    registration.manager === "launchd"
+      ? /^<key>ProgramArguments<\/key><array><string>([^<]+)<\/string><string>daemon<\/string><string>run<\/string><\/array>$/m.exec(
+          contents,
+        )?.[1]
+      : /^ExecStart=:"(.+)" daemon run$/m.exec(contents)?.[1];
+  return (
+    path !== undefined &&
+    /\/\.sigo\/runtime\/versions\/[A-Za-z0-9][A-Za-z0-9.+_-]*\/sigo$/.test(path)
+  );
+}
+
 export async function writeDefinition(
   registration: DaemonRegistration,
   executable: string,
@@ -150,6 +164,7 @@ interface ServiceManager {
   start(): Promise<void>;
   stop(): Promise<void>;
   restart(): Promise<void>;
+  reloadDefinition?(): Promise<void>;
   uninstall(): Promise<void>;
   status(timeout?: number): Promise<DaemonServiceStatus>;
 }
@@ -260,6 +275,11 @@ function systemd(registration: DaemonRegistration): ServiceManager {
   return {
     async install() {
       await requireSuccess(systemctl, ["enable", "--now", registration.definition], "register");
+    },
+    async reloadDefinition() {
+      const result = await systemctl(["show", "--property=NeedDaemonReload", "--value", name]);
+      if (result.code === 0 && result.stdout.trim() === "yes")
+        await requireSuccess(systemctl, ["daemon-reload"], "reload");
     },
     async start() {
       await requireSuccess(systemctl, ["start", name], "start");

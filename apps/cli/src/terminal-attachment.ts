@@ -307,8 +307,6 @@ class Attachment {
       this.#queue = [];
       this.#queued = 0;
       this.#report("notice", "Terminal input was not confirmed. It will not be sent again.");
-    } else if (!this.#resumeControl) {
-      this.#dropInput("Terminal disconnected. Queued input was dropped.");
     }
   }
 
@@ -367,7 +365,9 @@ class Attachment {
 
   input(data: Buffer) {
     if (!data.length) return;
-    if (!this.#ready && this.#queued + data.length > maxQueuedInput) {
+    if (this.#queued && Date.now() > this.#expires)
+      this.#dropInput("Queued Terminal input expired.");
+    if (this.#queued + data.length > maxQueuedInput) {
       this.#report("notice", "Terminal input queue is full. New input was dropped.");
       return;
     }

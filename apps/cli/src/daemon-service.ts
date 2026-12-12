@@ -1,8 +1,17 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import type { CliContext } from "./context.ts";
 import { daemonRegistration, hasDefinition, withRegistrationLock } from "./daemon-registration.ts";
 import { CliFailure } from "./output.ts";
-import { currentRuntime, verifyRuntimeSignature } from "./runtime-store.ts";
-import { serviceLogs, serviceManager, writeDefinition } from "./service-manager.ts";
+import { currentRuntime, runtimeStore, verifyRuntimeSignature } from "./runtime-store.ts";
+import {
+  hasVersionedDefinition,
+  serviceLogs,
+  serviceManager,
+  writeDefinition,
+} from "./service-manager.ts";
+import { installCommandShim } from "./update-command.ts";
 
 export type DaemonAction =
   | "install"
@@ -40,26 +49,42 @@ export async function manageDaemon(context: CliContext, action: DaemonAction): P
   if (action !== "status") {
     await withRegistrationLock(registration, async () => {
       const installed = await hasDefinition(registration);
-      if (action === "install") {
-        if (!installed) {
-          const executable = await currentRuntime(registration.home);
-          await verifyRuntimeSignature(executable);
-          await writeDefinition(registration, executable);
-        }
-        await manager.install();
-        return;
-      }
       if (action === "uninstall") {
         const current = await manager.status();
         if (current.state !== "not_installed") await manager.uninstall();
         return;
       }
-      if (!installed)
+      if (!installed && action !== "install")
         throw new CliFailure(
           "failed",
           "The Host daemon service is not installed.",
           "sigo daemon install",
         );
+      if (action === "stop") return manager.stop();
+
+      let migrate = false;
+      if (installed && (await hasVersionedDefinition(registration))) {
+        const { state } = await manager.status();
+        migrate = action === "restart" || state === "stopped" || state === "failed";
+      }
+      if (!installed || migrate) {
+        const executable = await currentRuntime(registration.home);
+        await verifyRuntimeSignature(executable);
+        const shim =
+          context.runtime.release?.shim ??
+          (await readFile(new URL("../shim/sigo", import.meta.url), "utf8"));
+        const launcher = await installCommandShim(
+          shim,
+          join(runtimeStore(registration.home), "daemon"),
+        );
+        if (migrate) await manager.stop();
+        await writeDefinition(registration, launcher);
+        if (action === "restart") {
+          await manager.reloadDefinition?.();
+          return manager.start();
+        }
+      }
+      if (installed && action !== "install") await manager.reloadDefinition?.();
       await manager[action]();
     });
   }

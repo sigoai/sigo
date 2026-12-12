@@ -12,7 +12,7 @@ const devices = z.object({
 test("compiled Computers share one approval over Relay and revocation fences the next request", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
   test.setTimeout(120_000);
-  await withComputers(async ({ from, to, id, run, restartSource, stopDestination }) => {
+  await withComputers(async ({ from, to, id, run, restartSource, stopSource, stopDestination }) => {
     const pending = run(from, "computer", "connect", id);
     expect(pending.code, pending.output).toBe(6);
     const first = devices.parse(JSON.parse(run(to, "device", "list").stdout));
@@ -43,6 +43,23 @@ test("compiled Computers share one approval over Relay and revocation fences the
     expect(revoked.code, revoked.output).toBe(1);
     expect(revoked.stdout).toContain("revoked");
     await stopDestination();
+    await stopSource();
+    const offline = { ...from, SIGO_ALLOW_REMOTE_WRITES: "1" };
+    for (const args of [
+      ["rename", id, "Bypassed approval"],
+      ["unlink", id, "--yes"],
+    ]) {
+      const blocked = run(offline, "computer", ...args);
+      expect(blocked.code, blocked.output).toBe(5);
+      expect(JSON.parse(blocked.stdout)).toMatchObject({
+        type: "error",
+        error: { code: "computer_offline", next: "sigo daemon start" },
+      });
+    }
+    const retained = run(offline, "computer", "view", id);
+    expect(retained.code, retained.output).toBe(0);
+    expect(retained.stdout).not.toContain("Bypassed approval");
+
     await restartSource();
     const renamed = run(from, "computer", "rename", id, "Offline fixture");
     expect(renamed.code, renamed.output).toBe(0);
@@ -93,6 +110,23 @@ test("remote Computer admits signed update only when both daemon gates are enabl
         version: "1.1.0",
         updateAvailable: false,
       });
+
+    const sourceStatus = () => {
+      const result = run(from, "status");
+      expect(result.code, result.output).toBe(0);
+      return z.object({ holder: z.object({ pid: z.number() }) }).parse(JSON.parse(result.stdout));
+    };
+    const before = sourceStatus();
+    const terminalList = runNew(from, "terminal", "list");
+    expect(terminalList.code, terminalList.output).toBe(0);
+    expect(terminalList.stderr.trim()).toBe("Updating the Host daemon.");
+    expect(JSON.parse(terminalList.stdout)).toMatchObject({
+      terminals: expect.arrayContaining([expect.objectContaining({ name: "source-terminal" })]),
+    });
+    const spaceList = runNew(from, "space", "list");
+    expect(spaceList.code, spaceList.output).toBe(0);
+    expect(spaceList.stderr).toBe("");
+    expect(sourceStatus()).toEqual(before);
   });
 });
 
