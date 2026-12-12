@@ -31,6 +31,7 @@ export default defineConfig({
       "contexts/tasks/vitest.config.ts",
       "packages/brand/vitest.config.ts",
       "packages/code-view/vitest.config.ts",
+      "packages/collab/vitest.config.ts",
       "packages/design-tokens/vitest.config.ts",
       "packages/hc-rpc/vitest.config.ts",
       "packages/keymap/vitest.config.ts",

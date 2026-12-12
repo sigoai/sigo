@@ -536,4 +536,127 @@ describe("WorkspaceStoreKernel", () => {
       store.close();
     }
   });
+
+  it("delegates entity body state reads and markdown snapshot broadcasts through optional bodyAdapters", async () => {
+    const store = openNodeSqliteStore(":memory:");
+    const broadcasts: Array<{ collection: string; entityId: string; payload: unknown }> = [];
+    try {
+      const moduleWithBodies: WorkspaceContentModule = {
+        name: "docs",
+        migrations: {
+          namespace: "docs",
+          prefix: "doc_",
+          migrations: [
+            {
+              version: 1,
+              name: "create_docs",
+              sql: "CREATE TABLE doc_items (id TEXT PRIMARY KEY, body TEXT NOT NULL, seed TEXT, deleted_at INTEGER);",
+            },
+          ],
+        },
+        mutations: {
+          "docs.create": (ctx, raw) => {
+            const payload = z
+              .object({ id: z.string(), seed: z.string().nullable().optional() })
+              .parse(raw);
+            ctx.tx.run(
+              "INSERT INTO doc_items (id, body, seed, deleted_at) VALUES (?, ?, ?, NULL)",
+              payload.id,
+              payload.seed ?? "",
+              payload.seed ?? null,
+            );
+            return { id: payload.id };
+          },
+        },
+        bodyAdapters: [
+          {
+            entityType: "doc",
+            getBodyState(tx, entityId) {
+              const row = tx.get("SELECT seed, deleted_at FROM doc_items WHERE id = ?", entityId);
+              if (!row) return { exists: false, deleted: false, seedMarkdown: null };
+              return {
+                exists: true,
+                deleted: row["deleted_at"] !== null,
+                seedMarkdown: typeof row["seed"] === "string" ? row["seed"] : null,
+              };
+            },
+            applyBodyMarkdownSnapshot(ctx, input) {
+              ctx.tx.run(
+                "UPDATE doc_items SET body = ? WHERE id = ?",
+                input.markdown,
+                input.entityId,
+              );
+              ctx.emitChange({
+                collection: "docs",
+                op: "upsert",
+                entityId: input.entityId,
+                payload: { id: input.entityId, body: input.markdown },
+              });
+            },
+          },
+        ],
+      };
+
+      const kernel = new WorkspaceStoreKernel({
+        store,
+        modules: [moduleWithBodies],
+        onBroadcastChanges: (changes) => {
+          for (const change of changes) {
+            broadcasts.push({
+              collection: change.collection,
+              entityId: change.entityId,
+              payload: change.payload,
+            });
+          }
+        },
+      });
+
+      await kernel.applyRosterSnapshot(
+        {
+          workspaceId: "ws-body",
+          workspaceKey: "BDY",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [{ accountId: "owner-1", role: "owner" }],
+        },
+        { init: true },
+      );
+
+      expect(kernel.getEntityBodyState("doc", "missing", "description")).toEqual({
+        exists: false,
+        deleted: false,
+        seedMarkdown: null,
+      });
+
+      await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-doc-1",
+        type: "docs.create",
+        payload: { id: "d-1", seed: "# Seeded" },
+      });
+
+      expect(kernel.getEntityBodyState("doc", "d-1", "description")).toEqual({
+        exists: true,
+        deleted: false,
+        seedMarkdown: "# Seeded",
+      });
+
+      const applied = await kernel.applyEntityBodySnapshot({
+        entityType: "doc",
+        entityId: "d-1",
+        bodyKind: "description",
+        markdown: "# Updated snapshot",
+      });
+      expect(applied).toBe(true);
+      expect(broadcasts).toEqual([
+        {
+          collection: "docs",
+          entityId: "d-1",
+          payload: { id: "d-1", body: "# Updated snapshot" },
+        },
+      ]);
+    } finally {
+      store.close();
+    }
+  });
 });
