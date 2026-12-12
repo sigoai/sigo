@@ -210,7 +210,7 @@ export function WorkbenchSidebar({
         <div className="workbench-titlebar">
           <SidebarNewTerminalButton />
         </div>
-        <SidebarSearchButton onOpen={() => openPalette()} />
+        <SidebarSearchButton />
         <PaletteMemorySync computers={computers} settled={settled} selectedBotId={selectedBotId} />
         {visible.map(({ environmentId, directory: shown, status }) => (
           <ComputerLayoutLive

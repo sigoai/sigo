@@ -16,7 +16,6 @@ import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
 import { sidebarCommandTitle } from "./shortcut-command-copy.ts";
 import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts";
 import { useWorkbench } from "./workbench-context.ts";
-import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 // Sidebar chrome (DeskShell board, decisions 0055 / 0058 / 0084): 44px header with a pinned sidebar toggle and new-terminal button,
@@ -59,8 +58,9 @@ export function SidebarNewTerminalButton() {
   );
 }
 
-/** Capsule Search trigger below the sidebar top row: opens the command palette (DeskShell board). */
-export function SidebarSearchButton({ onOpen }: { onOpen: () => void }) {
+/** Capsule Search trigger below the sidebar top row: runs the `command-palette` Command (DeskShell board). */
+export function SidebarSearchButton() {
+  const stores = useWorkbenchStores();
   const hint = useShortcutHint("command-palette");
   return (
     <div role="toolbar" aria-label="Workbench commands" className="flex-none px-3 pb-2.5">
@@ -70,7 +70,7 @@ export function SidebarSearchButton({ onOpen }: { onOpen: () => void }) {
         title="Open command palette"
         data-palette-trigger=""
         aria-haspopup="dialog"
-        onClick={onOpen}
+        onClick={() => runShortcut("command-palette", stores)}
         className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-capsule border-0 bg-fill-regular px-3 text-left text-body-lg text-fg-subtle hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
         <Search aria-hidden="true" className="size-3.75 flex-none" />
@@ -81,16 +81,16 @@ export function SidebarSearchButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** Opens the command palette directly when the sidebar is hidden. */
+/** Runs the `command-palette` Command when the sidebar is hidden. */
 export function ToolbarPaletteButton() {
-  const { openPalette } = useWorkbenchOverlays();
+  const stores = useWorkbenchStores();
   return (
     <button
       type="button"
       data-palette-trigger=""
       aria-label="Open command palette"
       aria-haspopup="dialog"
-      onClick={() => openPalette()}
+      onClick={() => runShortcut("command-palette", stores)}
       className={HEADER_ICON_BUTTON}
     >
       <Search aria-hidden="true" className="size-3.75" />
@@ -105,12 +105,11 @@ export function ToolbarPaletteButton() {
 export function SidebarAnchorControls({
   collapsed,
   showPalette,
-  onToggle,
 }: {
   readonly collapsed: boolean;
   readonly showPalette: boolean;
-  readonly onToggle: () => void;
 }) {
+  const stores = useWorkbenchStores();
   const phase = useSidebarPhase();
   const hint = useShortcutHint("toggle-sidebar");
   const label = sidebarCommandTitle(collapsed);
@@ -126,7 +125,7 @@ export function SidebarAnchorControls({
         aria-label={label}
         aria-pressed={!collapsed}
         title={hint ? `${label} ${hint}` : label}
-        onClick={onToggle}
+        onClick={() => runShortcut("toggle-sidebar", stores)}
         className={HEADER_ICON_BUTTON}
       >
         <PanelLeft width={17} height={17} aria-hidden="true" />
@@ -183,7 +182,6 @@ export function WorkbenchFooter({
   const account = useSettingsLink("account");
   const plan = useSettingsLink("plan");
   const settings = useSettingsLink();
-  const desktop = useWorkbench().host;
   const accountName = useFooterAccountName();
   const cloudUsage = useCloudUsage();
   const planBadge = shouldShowPlanBadge({
@@ -193,7 +191,9 @@ export function WorkbenchFooter({
   const accountLabel = noticeCount
     ? `Account and devices, ${noticeCount} pending ${noticeCount === 1 ? "device notice" : "device notices"}`
     : "Account and devices";
-  const settingsTitle = desktop ? "Settings ⌘," : "Settings";
+  // The hint follows the effective `settings` binding (custom, disabled, or platform default), never a fixed chord.
+  const settingsHint = useShortcutHint("settings");
+  const settingsTitle = settingsHint ? `Settings ${settingsHint}` : "Settings";
   const initial = accountName?.trim().slice(0, 1).toUpperCase() ?? "";
   return (
     <div

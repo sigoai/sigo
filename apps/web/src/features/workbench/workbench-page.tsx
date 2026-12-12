@@ -97,7 +97,7 @@ import { ScratchEntryContext, ScratchEntrySlot } from "./scratch/scratch-entry.t
 import { ScratchSheet, ScratchSheetPresence } from "./scratch/scratch-sheet.tsx";
 import { resolveScratchConnectionState } from "./scratch/scratch-state.ts";
 import { useScratchController } from "./scratch/use-scratch-controller.ts";
-import { useShortcut } from "./shortcuts.ts";
+import { runShortcut, useShortcut } from "./shortcuts.ts";
 import {
   defaultSpaceSelection,
   resolveSpaceSelection,
@@ -365,7 +365,10 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
           },
           directory,
           session: scratch.state.session,
-          onToggle: scratch.toggle,
+          // Same `toggle-scratch` Command as the key and the native menu.
+          onToggle: () => {
+            runShortcut("toggle-scratch", stores);
+          },
         }
       : null;
 
@@ -458,15 +461,11 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   );
   // Persistent top-left and top-right toggle anchors stay pinned at fixed window coordinates across collapse/expand.
   const leftAnchor = sidebar ? (
-    <SidebarAnchorControls
-      collapsed={sidebarCollapsed}
-      showPalette={!desktop}
-      onToggle={toggleSidebar}
-    />
+    <SidebarAnchorControls collapsed={sidebarCollapsed} showPalette={!desktop} />
   ) : null;
   const rightAnchor =
     sidebar && !search.workspaces && (!currentBot.page || filesOpen) ? (
-      <FilesRailToggleButton open={filesOpen} onToggle={() => setFilesOpen(!filesOpen)} />
+      <FilesRailToggleButton open={filesOpen} />
     ) : null;
   const filePanePinningEnabled = isFilePanePinningEnabled();
   function openTargetAsFilePane(
