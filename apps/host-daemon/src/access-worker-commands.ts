@@ -78,7 +78,8 @@ const deviceAction = z.strictObject({ session, proof: proofSchema, deviceId });
 const proofRequest = z.strictObject({ session, proof: proofSchema });
 const issuedTicket = issuedTicketSchema.pick({ ticket: true, expiresAt: true });
 const trustedSession = z.strictObject({ session });
-const voidReply = z.undefined();
+// JSON omits undefined results from the worker reply envelope.
+const voidReply = z.undefined().optional();
 const empty = z.null();
 const bool = z.boolean();
 

@@ -149,15 +149,24 @@ export function runStatus(env: NodeJS.ProcessEnv) {
   return runSigo(env, "status");
 }
 
-/** Run `sigo device ...`. */
-export function runDevices(env: NodeJS.ProcessEnv, ...args: string[]) {
+function deviceArguments(args: string[]) {
   const [action, setting] = args;
   const requiresConfirmation =
     action === "approve" ||
     action === "revoke" ||
     action === "deny" ||
     (action === "approval" && setting === "off");
-  return runSigo(env, "device", ...args, ...(requiresConfirmation ? ["--yes"] : []));
+  return ["device", ...args, ...(requiresConfirmation ? ["--yes"] : [])];
+}
+
+/** Run `sigo device ...`. */
+export function runDevices(env: NodeJS.ProcessEnv, ...args: string[]) {
+  return runSigo(env, ...deviceArguments(args));
+}
+
+/** Keep the test worker's protocol Core responsive while the daemon attributes the caller. */
+export function runDevicesAsync(env: NodeJS.ProcessEnv, ...args: string[]) {
+  return startSigoCapture(env, deviceArguments(args)).exit;
 }
 
 /** Launch a compiled command and expose output as it arrives before the exit receipt. */
