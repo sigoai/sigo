@@ -194,11 +194,16 @@ export async function readAccountLinkStatus(
   link: Pick<AccountLink, "service" | "accountId">,
   environmentId: string,
   signal?: AbortSignal,
-): Promise<{ linked: boolean; active?: boolean; etag?: string; generation?: string } | undefined> {
+  publicKey?: string,
+): Promise<
+  | { linked: boolean; active?: boolean; keyMatches?: boolean; etag?: string; generation?: string }
+  | undefined
+> {
   const body: EnvironmentLinkStatusRequest = {
     environmentId,
     accountId: link.accountId,
     includeActive: true,
+    ...(publicKey && { publicKey }),
   };
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   try {
@@ -217,6 +222,7 @@ export async function readAccountLinkStatus(
     return {
       linked: status.data.linked,
       ...(status.data.active !== undefined && { active: status.data.active }),
+      ...(status.data.keyMatches !== undefined && { keyMatches: status.data.keyMatches }),
       ...(etag && generation && { etag, generation }),
     };
   } catch (error) {

@@ -1,0 +1,250 @@
+import { commitGrant, deviceVerificationCode } from "@sigo/access/client";
+import {
+  approvalStatusSchema,
+  challengeResponseSchema,
+  DEVICE_ACCESS_PATHS,
+  grantPendingSchema,
+  proofMessage,
+  token,
+  trustedDevicesSchema,
+  type ApprovalStatus,
+  type DeviceProof,
+  type ProofPurpose,
+  type TrustedDevices,
+} from "@sigo/access/contract";
+import type { AccountApi } from "@sigo/accounts/client";
+import { DESKTOP_WORKBENCH_ORIGIN } from "@sigo/accounts/contract";
+import {
+  ENVIRONMENT_HELLO_PATH,
+  environmentHello,
+  environmentHelloReplySchema,
+  type EnvironmentHelloReply,
+} from "@sigo/environment/contract";
+import {
+  acceptEnvironmentHello,
+  EnvironmentUpdateRequired,
+} from "@sigo/environment/protocol-session";
+import { requestThroughRelay, type RelayTunnelTarget } from "@sigo/relay/client";
+import { WebSocket } from "ws";
+
+import {
+  REMOTE_RUNTIME_UPDATE_FEATURE,
+  REMOTE_RUNTIME_UPDATE_PATH,
+  type RemoteComputerError,
+} from "./remote-computer-contract.ts";
+
+export class RemoteComputerFailure extends Error {
+  readonly code: RemoteComputerError;
+  constructor(code: RemoteComputerError) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export interface ComputerIdentity {
+  publicKey: string;
+  signingKey: CryptoKey;
+}
+
+export type ComputerSession =
+  | { session: string }
+  | { session: string; code: string; expiresAt: number };
+
+type PeerReply = { status: number; session?: string | null; body: unknown };
+
+interface PeerOptions {
+  target: Omit<RelayTunnelTarget, "openSocket">;
+  identity: ComputerIdentity;
+  signal: AbortSignal;
+  assertCurrent: () => void;
+}
+
+function publicDeviceKey(publicKey: string): DeviceProof["key"] {
+  const raw = Buffer.from(publicKey, "base64url");
+  if (raw.length !== 65 || raw[0] !== 4) throw new Error("Invalid Environment public key.");
+  return {
+    kty: "EC",
+    crv: "P-256",
+    x: raw.subarray(1, 33).toString("base64url"),
+    y: raw.subarray(33).toString("base64url"),
+  };
+}
+
+async function sha256(bytes: Uint8Array) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+}
+
+export class RemoteComputerPeer {
+  readonly #options: PeerOptions;
+  readonly #target: RelayTunnelTarget;
+
+  constructor(options: PeerOptions) {
+    this.#options = options;
+    this.#target = {
+      ...options.target,
+      // The Relay already accepts this native transport origin. Account JWT and Access proof authenticate each request.
+      openSocket: (url, protocols) =>
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ws matches the events and frames used by the Relay with different DOM overloads.
+        new WebSocket(url, protocols, {
+          origin: DESKTOP_WORKBENCH_ORIGIN,
+        }) as unknown as globalThis.WebSocket,
+    };
+  }
+
+  async #request(path: string, body: object, session: string | null): Promise<PeerReply> {
+    const { signal, assertCurrent } = this.#options;
+    assertCurrent();
+    const response = await requestThroughRelay(
+      this.#target,
+      { path, body: JSON.stringify(body), session },
+      signal,
+      assertCurrent,
+    );
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of response.body) {
+        size += chunk.byteLength;
+        if (size > 1024 * 1024) throw new Error("Computer reply is too large.");
+        chunks.push(chunk);
+      }
+      assertCurrent();
+      return {
+        status: response.head.status,
+        ...(response.head.session !== undefined && { session: response.head.session }),
+        body: size ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown) : undefined,
+      };
+    } finally {
+      response.close();
+    }
+  }
+
+  async #proof(purpose: ProofPurpose, session: string | null, commitment?: string) {
+    const issued = await this.#request(
+      DEVICE_ACCESS_PATHS.challenge,
+      { purpose, ...(commitment && { commitment }) },
+      session,
+    );
+    if (issued.status === 401) return undefined;
+    if (issued.status !== 200) throw new Error("Computer proof challenge was refused.");
+    const { challenge } = challengeResponseSchema.parse(issued.body);
+    const signature = await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" },
+      this.#options.identity.signingKey,
+      new TextEncoder().encode(proofMessage(purpose, challenge)),
+    );
+    return {
+      challenge,
+      key: publicDeviceKey(this.#options.identity.publicKey),
+      signature: Buffer.from(signature).toString("base64url"),
+    };
+  }
+
+  async connect(account: AccountApi, name: string): Promise<ComputerSession> {
+    const proof = await this.#proof("connect", null);
+    if (!proof) throw new Error("Computer connection challenge was refused.");
+    const existing = await this.#request(DEVICE_ACCESS_PATHS.connect, proof, null);
+    if (existing.status === 200) return { session: token.parse(existing.session) };
+    if (existing.status !== 401) throw new Error("Computer connection was refused.");
+
+    const { nonce, commitment } = await commitGrant(proof.key, sha256);
+    const grantProof = await this.#proof("grant", null, commitment);
+    if (!grantProof) throw new Error("Computer enrollment challenge was refused.");
+    const grant = await account.requestBootstrapGrant(
+      this.#target.environmentId,
+      grantProof.key,
+      this.#options.signal,
+    );
+    const reply = await this.#request(
+      DEVICE_ACCESS_PATHS.grant,
+      {
+        ...grantProof,
+        grant,
+        nonce,
+        device: { name, kind: "computer" },
+      },
+      null,
+    );
+    if (
+      reply.status === 403 &&
+      typeof reply.body === "object" &&
+      reply.body &&
+      "error" in reply.body &&
+      reply.body.error === "device_revoked"
+    )
+      throw new RemoteComputerFailure("device_revoked");
+    if (reply.status === 200) return { session: token.parse(reply.session) };
+    if (reply.status !== 202) throw new Error("Computer enrollment was refused.");
+    const { pending } = grantPendingSchema.parse(reply.body);
+    return {
+      session: token.parse(reply.session),
+      expiresAt: pending.expiresAt,
+      code: await deviceVerificationCode(this.#target.pin, grantProof, nonce, sha256),
+    };
+  }
+
+  async approval(session: string): Promise<ApprovalStatus> {
+    const reply = await this.#request(DEVICE_ACCESS_PATHS.approval, {}, session);
+    if (reply.status !== 200) throw new Error("Computer approval status was refused.");
+    return approvalStatusSchema.parse(reply.body);
+  }
+
+  async devices(session: string): Promise<TrustedDevices | undefined> {
+    const proof = await this.#proof("devices", session);
+    if (!proof) return;
+    const reply = await this.#request(DEVICE_ACCESS_PATHS.devices, proof, session);
+    if (reply.status === 401 || reply.status === 403) return;
+    if (reply.status !== 200) throw new Error("Computer device list was refused.");
+    return trustedDevicesSchema.parse(reply.body);
+  }
+
+  async hello(version: string, session: string): Promise<EnvironmentHelloReply> {
+    const hello = { ...environmentHello(version), features: [REMOTE_RUNTIME_UPDATE_FEATURE] };
+    const reply = await this.#request(ENVIRONMENT_HELLO_PATH, hello, session);
+    if (reply.status === 404 || reply.status === 405)
+      throw new RemoteComputerFailure("update_daemon");
+    if (reply.status !== 200) throw new Error("Computer protocol negotiation was refused.");
+    const parsed = environmentHelloReplySchema.parse(reply.body);
+    try {
+      acceptEnvironmentHello(hello, parsed);
+    } catch (error) {
+      if (!(error instanceof EnvironmentUpdateRequired)) throw error;
+    }
+    return parsed;
+  }
+
+  async update(
+    session: string,
+    generation: string,
+    source: { id: string; generation: string },
+  ): Promise<void> {
+    const proof = await this.#proof("runtime-update", session);
+    if (!proof) throw new RemoteComputerFailure("device_revoked");
+    let reply: PeerReply;
+    try {
+      reply = await this.#request(
+        REMOTE_RUNTIME_UPDATE_PATH,
+        { ...proof, generation, source },
+        session,
+      );
+    } catch (error) {
+      if (error instanceof RemoteComputerFailure) throw error;
+      // A dropped reply cannot tell us whether the destination already accepted the update.
+      throw new RemoteComputerFailure("unconfirmed");
+    }
+    if (reply.status === 202) return;
+    if (reply.status === 409) throw new RemoteComputerFailure("link_changed");
+    if (reply.status === 401) throw new RemoteComputerFailure("device_revoked");
+    if (
+      reply.status === 403 &&
+      typeof reply.body === "object" &&
+      reply.body &&
+      "error" in reply.body
+    ) {
+      if (reply.body.error === "remote_write_disabled")
+        throw new RemoteComputerFailure("remote_write_disabled");
+      if (reply.body.error === "invalid_proof") throw new RemoteComputerFailure("device_revoked");
+    }
+    throw new RemoteComputerFailure("update_unavailable");
+  }
+}

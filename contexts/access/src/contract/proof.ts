@@ -18,6 +18,7 @@ export const purposeSchema: z.ZodEnum<{
   "push-register": "push-register";
   "layout-read": "layout-read";
   "layout-edit": "layout-edit";
+  "runtime-update": "runtime-update";
   devices: "devices";
   confirm: "confirm";
   revoke: "revoke";
@@ -35,6 +36,7 @@ export const purposeSchema: z.ZodEnum<{
   "push-register",
   "layout-read",
   "layout-edit",
+  "runtime-update",
   "devices",
   "confirm",
   "revoke",

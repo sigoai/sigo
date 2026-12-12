@@ -6,7 +6,13 @@ import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import { environmentKeyFingerprint, type IssuedTicket } from "@sigo/access/contract";
-import { Access, localWorkbenchUrl, LocalOwnerAuth, ServiceDiscovery } from "@sigo/access/server";
+import {
+  Access,
+  accessSessionCookie,
+  localWorkbenchUrl,
+  LocalOwnerAuth,
+  ServiceDiscovery,
+} from "@sigo/access/server";
 import {
   previewProxyRequestSchema,
   RELAY_PREVIEW_REQUEST,
@@ -91,6 +97,7 @@ import {
   type FilesChannelsTestOverrides,
 } from "./files-channel.ts";
 import { createLocalLoginShell, localHostRuntimes } from "./host-login-shell.ts";
+import { readJson, send } from "./http-io.ts";
 import {
   handleApi,
   handleLocalSession,
@@ -115,6 +122,12 @@ import { approvalRequestNotice, newDeviceNotice, unlinkedNotice } from "./notice
 import { serveProtocolHello } from "./protocol-http.ts";
 import { startProtocolSocket } from "./protocol-socket.ts";
 import { createRelaySupervisor } from "./relay-supervisor.ts";
+import {
+  REMOTE_RUNTIME_UPDATE_FEATURE,
+  REMOTE_RUNTIME_UPDATE_PATH,
+  remoteRuntimeUpdateRequestSchema,
+} from "./remote-computer-contract.ts";
+import { createRemoteComputers } from "./remote-computer.ts";
 import { type HostDaemonRoutinesTestOptions } from "./routines-runtime.ts";
 import { createRuntimeSupervisor, type RuntimeSupervisorOptions } from "./runtime-supervisor.ts";
 import { handleStreamUpgrade, type StreamChannelRegistration } from "./stream-socket.ts";
@@ -135,6 +148,10 @@ export interface HostDaemonOptions {
   /** Host kind, recorded in the single-instance lock for `sigo status` and later callers to display; Host daemon does not alter behavior based on it. */
   host: HostDaemonLauncher;
   appVersion?: string;
+  /** Remote writes require an explicit setting in the daemon process. */
+  allowRemoteWrites?: boolean;
+  /** Host-specific signed updater, available only with packaged release trust. */
+  updateRuntime?: () => Promise<unknown>;
   /**
    * Build the Bot runtime (Bots, Pi engine, Skills sync, CLI agent detection, Live Preview listener) on first use instead of
    * during startup (ADR-0049 decision 8). Defaults to on for a Desktop-hosted Host daemon.
@@ -528,6 +545,18 @@ async function runHostDaemon(
     ...(options.serviceOrigin && { serviceOrigin: options.serviceOrigin.href }),
   };
   const protocol = environmentHello(options.appVersion ?? "0.0.0");
+  if (options.updateRuntime) protocol.features.push(REMOTE_RUNTIME_UPDATE_FEATURE);
+  const remoteComputer = createRemoteComputers({
+    stateDirectory,
+    environmentId,
+    identity,
+    version: () =>
+      streamsSupervisor
+        ? (streamsSupervisor.appVersion ?? protocol.appVersion)
+        : protocol.appVersion,
+    allowWrites: options.allowRemoteWrites === true,
+    shutdown: shutdown.signal,
+  });
   const streamsSupervisor =
     options.workers &&
     createStreamsSupervisor({
@@ -536,6 +565,7 @@ async function runHostDaemon(
       holder: lock.holder,
       diagnostics: readDiagnostics,
       ownerDevice: (command) => access.runOwnerDeviceCommand(command),
+      remoteComputer,
       log,
     });
   const relaySupervisor =
@@ -784,6 +814,61 @@ async function runHostDaemon(
     void guarded.then(() => pendingApi.delete(guarded));
   }
 
+  let updateInFlight: Promise<unknown> | undefined;
+
+  async function serveRemoteUpdate(request: IncomingMessage, response: ServerResponse) {
+    if (request.method !== "POST") return refuse(response, 405, "method_not_allowed");
+    const session = accessSessionCookie(origin).read(request.headers.cookie);
+    if (!session || !access.hasSession(session)) return refuse(response, 401, "session_required");
+    const parsed = remoteRuntimeUpdateRequestSchema.safeParse(await readJson(request, 4096));
+    if (!parsed.success) return refuse(response, 400, "invalid_request");
+    if (!(await access.authorizeSession("runtime-update", session, parsed.data)))
+      return refuse(response, 403, "invalid_proof");
+    if (!options.allowRemoteWrites) return refuse(response, 403, "remote_write_disabled");
+    const update = options.updateRuntime;
+    if (!update) return refuse(response, 404, "update_unavailable");
+    const link = loadAccountLink(stateDirectory);
+    const { key, source, generation } = parsed.data;
+    if (!link || link.unlinkedAt || source.id === environmentId)
+      return refuse(response, 409, "link_changed");
+    const publicKey = Buffer.concat([
+      Buffer.from([4]),
+      Buffer.from(key.x, "base64url"),
+      Buffer.from(key.y, "base64url"),
+    ]).toString("base64url");
+    const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(4_000)]);
+    const [destination, caller] = await Promise.all([
+      readAccountLinkStatus(link, environmentId, signal, identity.publicKey),
+      readAccountLinkStatus(link, source.id, signal, publicKey),
+    ]);
+    const current = loadAccountLink(stateDirectory);
+    if (
+      !destination?.active ||
+      !destination.keyMatches ||
+      destination.generation !== generation ||
+      !caller?.active ||
+      !caller.keyMatches ||
+      caller.generation !== source.generation ||
+      !current ||
+      current.unlinkedAt ||
+      current.service !== link.service ||
+      current.accountId !== link.accountId ||
+      current.linkedAt.getTime() !== link.linkedAt.getTime()
+    )
+      return refuse(response, 409, "link_changed");
+    if (response.destroyed || signal.aborted) return;
+    if (!access.hasSession(session)) return refuse(response, 401, "session_required");
+    if (!updateInFlight) {
+      updateInFlight = Promise.resolve()
+        .then(update)
+        .catch(() => log("Signed remote runtime update failed."))
+        .finally(() => {
+          updateInFlight = undefined;
+        });
+    }
+    send(response, 202, { started: true });
+  }
+
   function serve(request: IncomingMessage, response: ServerResponse) {
     const refusal = loopbackRefusal(
       { method: request.method, host: request.headers.host, origin: request.headers.origin },
@@ -835,7 +920,18 @@ async function runHostDaemon(
       return refuse(response, 403, "local_owner_required");
     }
     if (path === ENVIRONMENT_HELLO_PATH) {
-      track(serveProtocolHello(request, response, protocol), response);
+      track(
+        serveProtocolHello(request, response, {
+          ...protocol,
+          appVersion: streamsSupervisor?.appVersion ?? protocol.appVersion,
+        }),
+        response,
+      );
+      return;
+    }
+    if (path === REMOTE_RUNTIME_UPDATE_PATH) {
+      if (caller.kind !== "device") return refuse(response, 403, "device_only");
+      track(serveRemoteUpdate(request, response), response);
       return;
     }
     const apiCaller = caller;
@@ -1062,6 +1158,7 @@ async function runHostDaemon(
       stopProtocolSocket = await startProtocolSocket(stateDirectory, protocol, lock.holder, {
         diagnostics: readDiagnostics,
         ownerDevice: (command) => access.runOwnerDeviceCommand(command),
+        remoteComputer,
       });
   } catch (error) {
     await stop().catch(() => undefined);

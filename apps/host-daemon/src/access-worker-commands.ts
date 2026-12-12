@@ -148,6 +148,7 @@ const commands = {
         "push-register",
         "layout-read",
         "layout-edit",
+        "runtime-update",
       ]),
     }),
     bool,

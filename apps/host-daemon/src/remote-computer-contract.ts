@@ -1,0 +1,99 @@
+import {
+  type DeviceProof,
+  proofSchema,
+  trustedDevicesSchema,
+  type TrustedDevices,
+} from "@sigo/access/contract";
+import { environmentLinkGenerationSchema, isRelayId, readRelayOrigin } from "@sigo/relay/contract";
+import { z } from "zod";
+
+export const REMOTE_COMPUTER_FEATURE = "remote-computer";
+export const REMOTE_RUNTIME_UPDATE_FEATURE = "remote-runtime-update";
+export const REMOTE_RUNTIME_UPDATE_PATH = "/api/runtime/update";
+
+export interface RemoteComputerCommand {
+  action: "connect" | "devices" | "update";
+  service: string;
+  id: string;
+  generation: string;
+  bearer: string;
+}
+
+export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> = z.strictObject({
+  action: z.enum(["connect", "devices", "update"]),
+  service: z
+    .string()
+    .max(512)
+    .refine((value) => readRelayOrigin(value)?.origin === value),
+  id: z.string().refine(isRelayId),
+  generation: environmentLinkGenerationSchema,
+  bearer: z
+    .string()
+    .min(1)
+    .max(2048)
+    .regex(/^[\x21-\x7e]+$/),
+});
+
+interface RemoteRuntimeUpdateRequest extends DeviceProof {
+  generation: string;
+  source: { id: string; generation: string };
+}
+
+export const remoteRuntimeUpdateRequestSchema: z.ZodType<RemoteRuntimeUpdateRequest> =
+  proofSchema.extend({
+    generation: environmentLinkGenerationSchema,
+    source: z.object({
+      id: z.string().refine(isRelayId),
+      generation: environmentLinkGenerationSchema,
+    }),
+  });
+
+export type RemoteComputerError =
+  | "account_mismatch"
+  | "sign_in_required"
+  | "link_changed"
+  | "computer_offline"
+  | "device_revoked"
+  | "remote_write_disabled"
+  | "update_client"
+  | "update_daemon"
+  | "update_unavailable"
+  | "unconfirmed"
+  | "failed";
+
+export type RemoteComputerResult =
+  | { kind: "connected"; version: string }
+  | { kind: "pending"; code: string; expiresAt: number }
+  | { kind: "devices"; state: TrustedDevices }
+  | { kind: "update_started" }
+  | { kind: "error"; code: RemoteComputerError };
+
+export const remoteComputerResultSchema: z.ZodType<RemoteComputerResult> = z.discriminatedUnion(
+  "kind",
+  [
+    z.strictObject({ kind: z.literal("connected"), version: z.string().max(80) }),
+    z.strictObject({
+      kind: z.literal("pending"),
+      code: z.string().max(16),
+      expiresAt: z.number().int(),
+    }),
+    z.strictObject({ kind: z.literal("devices"), state: trustedDevicesSchema }),
+    z.strictObject({ kind: z.literal("update_started") }),
+    z.strictObject({
+      kind: z.literal("error"),
+      code: z.enum([
+        "account_mismatch",
+        "sign_in_required",
+        "link_changed",
+        "computer_offline",
+        "device_revoked",
+        "remote_write_disabled",
+        "update_client",
+        "update_daemon",
+        "update_unavailable",
+        "unconfirmed",
+        "failed",
+      ]),
+    }),
+  ],
+);

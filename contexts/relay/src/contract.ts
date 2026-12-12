@@ -174,7 +174,7 @@ export function readEnvironmentLinkETag(etag: string | null): string | undefined
   if (environmentLinkGenerationSchema.safeParse(generation).success) return generation;
 }
 
-const environmentLinkGenerationSchema: z.ZodString = z
+export const environmentLinkGenerationSchema: z.ZodString = z
   .string()
   .refine((value) => isRelayId(value) || /^legacy-\d+$/.test(value));
 
@@ -323,10 +323,15 @@ export const environmentLinkStatusRequestSchema: z.ZodObject<{
   environmentId: z.ZodString;
   accountId: z.ZodString;
   includeActive: z.ZodOptional<z.ZodBoolean>;
+  publicKey: z.ZodOptional<z.ZodString>;
 }> = z.object({
   environmentId: z.string().regex(uuid),
   accountId: z.string().min(1).max(128),
   includeActive: z.boolean().optional(),
+  publicKey: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{87}$/)
+    .optional(),
 });
 export type EnvironmentLinkStatusRequest = z.infer<typeof environmentLinkStatusRequestSchema>;
 
@@ -334,7 +339,12 @@ export type EnvironmentLinkStatusRequest = z.infer<typeof environmentLinkStatusR
 export const environmentLinkStatusSchema: z.ZodObject<{
   linked: z.ZodBoolean;
   active: z.ZodOptional<z.ZodBoolean>;
-}> = z.object({ linked: z.boolean(), active: z.boolean().optional() });
+  keyMatches: z.ZodOptional<z.ZodBoolean>;
+}> = z.object({
+  linked: z.boolean(),
+  active: z.boolean().optional(),
+  keyMatches: z.boolean().optional(),
+});
 export type EnvironmentLinkStatus = z.infer<typeof environmentLinkStatusSchema>;
 
 // ---- BootstrapGrant: a one-time credential issued by the Service for an account session, bound to a device public key and valid for a single environment (ADR-0002). ----

@@ -25,8 +25,13 @@ export function runSigoWithInput(env: NodeJS.ProcessEnv, input: string, ...args:
 }
 
 /** Capture independent streams for callers verifying versioned stdout. */
-export function runSigoCapture(env: NodeJS.ProcessEnv, args: readonly string[], input = "") {
-  const result = spawnSync(compiledSigo(), args, {
+export function runSigoCapture(
+  env: NodeJS.ProcessEnv,
+  args: readonly string[],
+  input = "",
+  executable = compiledSigo(),
+) {
+  const result = spawnSync(executable, args, {
     env,
     input,
     encoding: "utf8",

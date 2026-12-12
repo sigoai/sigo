@@ -156,6 +156,14 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
   z.strictObject({ ...envelope, type: z.literal("computer_view"), computer }),
   z.strictObject({
     ...envelope,
+    type: z.literal("computer_connect"),
+    id: z.string(),
+    version: z.string(),
+    updateAvailable: z.boolean(),
+  }),
+  z.strictObject({ ...envelope, type: z.literal("computer_update"), id: z.string() }),
+  z.strictObject({
+    ...envelope,
     type: z.literal("computer_rename"),
     id: z.string(),
     name: z.string(),

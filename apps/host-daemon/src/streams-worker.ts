@@ -13,6 +13,7 @@ import {
   verifyPrivateEnvironmentSocket,
 } from "./protocol-socket-path.ts";
 import { startProtocolSocketAt } from "./protocol-socket.ts";
+import { remoteComputerResultSchema } from "./remote-computer-contract.ts";
 import { acceptWebSocket, refuseUpgrade, upgradeRefusal } from "./websocket-server.ts";
 import {
   listenPrivateWorkerSocket,
@@ -54,6 +55,17 @@ export async function runStreamsWorker(
                 "/diagnostics",
                 undefined,
                 AbortSignal.timeout(1250),
+              ),
+            )
+        : undefined,
+      remoteComputer: config.remoteComputer
+        ? async (command) =>
+            remoteComputerResultSchema.parse(
+              await requestWorkerJson(
+                config.bridgePath,
+                "/remote-computer",
+                command,
+                AbortSignal.timeout(15_000),
               ),
             )
         : undefined,

@@ -26,6 +26,12 @@ import {
   resolvePrivateEnvironmentSocket,
   UnsafeNativeSocket,
 } from "./protocol-socket-path.ts";
+import {
+  REMOTE_COMPUTER_FEATURE,
+  remoteComputerResultSchema,
+  type RemoteComputerCommand,
+  type RemoteComputerResult,
+} from "./remote-computer-contract.ts";
 import { MAX_INTERNAL_BODY_BYTES } from "./worker-transport.ts";
 
 export { environmentSocketPath, UnsafeNativeSocket };
@@ -81,13 +87,47 @@ export async function readNativeDaemonVersion(
   return { appVersion, holder };
 }
 
-export async function readDaemonStatusAt(
+export async function readDaemonVersionAt(
   path: string,
   hello: EnvironmentHello,
   signal: AbortSignal,
-): Promise<HostDaemonHolder> {
-  const { holder } = await requestNativeStatus(path, hello, signal, false);
-  return holder;
+): Promise<{ appVersion: string; holder: HostDaemonHolder }> {
+  const { appVersion, holder } = await requestNativeStatus(path, hello, signal, false);
+  return { appVersion, holder };
+}
+
+export type {
+  RemoteComputerCommand,
+  RemoteComputerError,
+  RemoteComputerResult,
+} from "./remote-computer-contract.ts";
+
+export class NativeRemoteComputerUnavailable extends Error {}
+
+export function requestNativeRemoteComputer(
+  stateDirectory: string,
+  hello: EnvironmentHello,
+  command: RemoteComputerCommand,
+  signal: AbortSignal,
+): Promise<RemoteComputerResult> {
+  return withNativeClient(
+    environmentSocketPath(stateDirectory),
+    signal,
+    MAX_INTERNAL_BODY_BYTES,
+    async (client) => {
+      const descriptor = {
+        ...hello,
+        features: [...new Set([...hello.features, REMOTE_COMPUTER_FEATURE])],
+      };
+      const protocol = acceptEnvironmentHello(
+        descriptor,
+        await client.hello(descriptor, { signal }),
+      );
+      if (!protocol.features.includes(REMOTE_COMPUTER_FEATURE))
+        throw new NativeRemoteComputerUnavailable();
+      return remoteComputerResultSchema.parse(await client.remoteComputer(command, { signal }));
+    },
+  );
 }
 
 export class NativeDeviceManagementUnavailable extends Error {}

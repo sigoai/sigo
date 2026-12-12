@@ -90,8 +90,9 @@ try {
       "--project=web",
       "--workers=1",
       "--grep",
-      "compiled worker promotion resumes a live terminal",
+      "compiled worker promotion resumes a live terminal|remote Computer admits signed update",
       "tooling/tests/terminal-data-channel.spec.ts",
+      "tooling/tests/cli-remote-computer.spec.ts",
     ],
     {
       ...process.env,

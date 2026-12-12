@@ -11,6 +11,7 @@ import cli from "../package.json" with { type: "json" };
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 import { selectedRuntime } from "./runtime-store.ts";
+import { updateLocalRuntime } from "./update-command.ts";
 
 const next = "sigo daemon run";
 const socketPaths = z.array(z.string().refine(isAbsolute));
@@ -87,6 +88,8 @@ export async function foreground(context: CliContext): Promise<void> {
       }),
       adoptDesktopState: process.env.SIGO_DAEMON_MANAGED === "1",
       appVersion: runtime.release?.version ?? cli.version,
+      allowRemoteWrites: process.env.SIGO_ALLOW_REMOTE_WRITES === "1",
+      ...(runtime.release?.key && { updateRuntime: () => updateLocalRuntime(context) }),
       stateDirectory,
       chatBridgeCommand: runtime.chatCommand,
       ...(runtime.openBotStore && { openBotStore: runtime.openBotStore }),

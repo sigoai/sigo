@@ -13,6 +13,7 @@ export {
   deviceLabelSchema,
   proofMessage,
   proofSchema,
+  token,
   purposeSchema,
   type ChallengeRequest,
   type DeviceKind,

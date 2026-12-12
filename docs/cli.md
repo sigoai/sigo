@@ -18,7 +18,11 @@ On Linux without Secret Service, Sigo reports when it saves a credential in a mo
 
 `sigo computer list` shows the account's linked Computers and their Relay online status. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
 
-Cross-Computer rename and unlink are disabled by default. To enable these account-level writes for a command, set `SIGO_ALLOW_REMOTE_WRITES=1`. Device management requires local access to the Computer. `sigo device list` shows trusted devices, pending requests, and revoked or denied devices. Match the verification code on the requesting device before using `sigo device approve <device>`. `sigo device revoke <device>` ends the device's active sessions and blocks its access. The previous `sigo devices` spelling remains available as an alias.
+Cross-Computer rename and unlink are disabled by default. To enable these account-level writes for a command, set `SIGO_ALLOW_REMOTE_WRITES=1`.
+
+Use `sigo computer connect <computer>` to connect to another Computer linked to the same account through the Relay. If that Computer requires approval for new devices, check the verification code in its Devices settings or `sigo device list`, approve the Computer once, and retry the command. The originating Host daemon reuses the resulting trusted session across commands and restarts. `sigo device list --computer <computer>` reads the selected Computer's trusted devices and pending requests. Manage device trust on the selected Computer. `sigo device revoke <device>` ends a device's active sessions and blocks further access. The previous `sigo devices` spelling remains available as an alias.
+
+Use `sigo computer update <computer>` to request a signed runtime update. Both Host daemon processes must have `SIGO_ALLOW_REMOTE_WRITES=1` in their own environment. The request confirms admission and `sigo computer connect <computer>` reports the active version. If the target has an older build without a signed remote updater, run `sigo update` on that Computer.
 
 ## Manage the Host daemon
 
@@ -60,7 +64,7 @@ Run `sigo doctor` to check Host daemon registration and responsiveness, core rea
 
 Every command, including help, accepts `--json`. Standard output then contains an object with `schemaVersion: 1` and a `type` discriminator. See the [published JSON Schema](./cli-output.schema.json). Generate it from the Zod contract with `pnpm --filter @sigo/cli schema:generate`.
 
-`sigo daemon run --json` produces a `daemon_ready` record after checking core. The Host daemon then stays in the foreground. `sigo chat --json` emits newline-delimited `chat_output` records with terminal text, including any terminal control sequences, followed by `chat_exit` on normal completion. `sigo daemon status` and the lifecycle mutations emit a `daemon_service` record. `sigo daemon logs` emits `daemon_logs` with the most recent 100 log lines. Usage and operational failures produce an `error` record with a code, a message, and next-step guidance. The `approval_required` code is reserved for operations awaiting Inbox approval. Their error records carry the Inbox Request ID.
+`sigo daemon run --json` produces a `daemon_ready` record after checking core. The Host daemon then stays in the foreground. `sigo chat --json` emits newline-delimited `chat_output` records with terminal text, including any terminal control sequences, followed by `chat_exit` on normal completion. `sigo daemon status` and the lifecycle mutations emit a `daemon_service` record. `sigo daemon logs` emits `daemon_logs` with the most recent 100 log lines. Usage and operational failures produce an `error` record with a code, a message, and next-step guidance. The `approval_required` code indicates pending New-device or Inbox approval. New-device approval reports the verification code and Inbox approval includes the Inbox Request ID.
 
 Prompts, warnings, and device-code progress go to stderr. Human output is the default for both terminals and pipes. Human output honors `NO_COLOR` and uses `PAGER` (default `less`) only when both stdin and stdout are terminals and the output exceeds a screen. Set `PAGER` to an empty value to disable paging.
 
@@ -76,7 +80,7 @@ Prompts, warnings, and device-code progress go to stderr. Human output is the de
 |      3 | `sign_in_required`      | A valid account credential is required                               |
 |      4 | `account_mismatch`      | The credential belongs to a different account from the Computer link |
 |      5 | `computer_offline`      | A required Host daemon is offline                                    |
-|      6 | `approval_required`     | The operation is awaiting Inbox approval                             |
+|      6 | `approval_required`     | The operation is awaiting approval                                   |
 |      7 | `remote_write_disabled` | Cross-Computer writes are disabled                                   |
 
 The Chat bridge preserves terminal signal exits (such as 130 for SIGINT). It reports an agent session failure with status 1.

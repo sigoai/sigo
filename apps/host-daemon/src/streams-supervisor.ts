@@ -19,12 +19,17 @@ import type {
 } from "@sigo/environment/contract";
 
 import { readJson, reject, send } from "./http-io.ts";
-import { readDaemonStatusAt } from "./protocol-client.ts";
+import { readDaemonVersionAt } from "./protocol-client.ts";
 import {
   ensurePrivateSocketDirectory,
   environmentSocketPath,
   isSocketGeneration,
 } from "./protocol-socket-path.ts";
+import {
+  remoteComputerCommandSchema,
+  type RemoteComputerCommand,
+  type RemoteComputerResult,
+} from "./remote-computer-contract.ts";
 import type { StreamChannelRegistration, StreamTransport } from "./stream-socket.ts";
 import { acceptWebSocket, refuseUpgrade, upgradeRefusal } from "./websocket-server.ts";
 import { MAX_WORKBENCH_BODY_BYTES, type WorkbenchAccess } from "./workbench.ts";
@@ -40,6 +45,7 @@ interface StreamAdmission {
 
 interface Generation {
   readonly process: WorkerProcess;
+  readonly appVersion: string;
   readonly nativePath: string;
   readonly sockets: Set<() => void>;
 }
@@ -51,6 +57,7 @@ export interface PreparedStreams {
 
 export interface StreamsSupervisor {
   readonly forward: StreamTransport;
+  readonly appVersion: string | undefined;
   start(executable: string): Promise<void>;
   dropRemote(): void;
   prepare(executable: string): Promise<PreparedStreams>;
@@ -62,6 +69,7 @@ export interface StreamsSupervisorOptions {
   readonly protocol: EnvironmentHello;
   readonly holder: HostDaemonHolder;
   readonly diagnostics?: () => Promise<HostDaemonDiagnostics>;
+  readonly remoteComputer?: (command: RemoteComputerCommand) => Promise<RemoteComputerResult>;
   readonly ownerDevice: (
     command: OwnerDeviceCommand,
   ) => OwnerDeviceResult | Promise<OwnerDeviceResult>;
@@ -78,6 +86,7 @@ export function createStreamsSupervisor({
   holder,
   diagnostics,
   ownerDevice,
+  remoteComputer,
   log,
 }: StreamsSupervisorOptions): StreamsSupervisor {
   const lifetime = new AbortController();
@@ -226,20 +235,27 @@ export function createStreamsSupervisor({
           holder,
           diagnostics: diagnostics !== undefined,
           ownerDevice: true,
+          remoteComputer: remoteComputer !== undefined,
         },
       },
       signal: lifetime.signal,
       onMessage: () => undefined,
     });
-    const candidate: Generation = { process, nativePath, sockets: new Set() };
+    let candidate: Generation = {
+      process,
+      nativePath,
+      sockets: new Set(),
+      appVersion: protocol.appVersion,
+    };
     try {
-      const reported = await readDaemonStatusAt(
+      const { holder: reported, appVersion } = await readDaemonVersionAt(
         nativePath,
         protocol,
         AbortSignal.any([process.signal, lifetime.signal, AbortSignal.timeout(2_000)]),
       );
       if (reported.pid !== holder.pid || reported.startedAt !== holder.startedAt)
         throw new Error("Candidate reported a different Computer service holder.");
+      candidate = { ...candidate, appVersion };
       await process.activate();
       if (lifetime.signal.aborted) throw lifetime.signal.reason;
     } catch (error) {
@@ -288,6 +304,9 @@ export function createStreamsSupervisor({
   return {
     forward,
     prepare,
+    get appVersion() {
+      return active?.appVersion;
+    },
     dropRemote() {
       for (const close of remoteSockets) close();
     },
@@ -297,6 +316,17 @@ export function createStreamsSupervisor({
       bridgeDirectory = await mkdtemp("/tmp/sigo-stream-");
       bridge = await listenPrivateWorkerSocket(join(bridgeDirectory, "bridge.sock"), (req, res) => {
         if (req.method !== "POST") return reject(res, 404, "not_found");
+        if (req.url === "/remote-computer" && remoteComputer) {
+          void readJson(req, MAX_WORKBENCH_BODY_BYTES)
+            .then(async (body) => {
+              if ((req.destroyed && !req.complete) || res.destroyed) return;
+              const command = remoteComputerCommandSchema.safeParse(body);
+              if (!command.success) return reject(res, 400, "invalid_request");
+              send(res, 200, await remoteComputer(command.data));
+            })
+            .catch(() => reject(res, 503, "remote_computer_unavailable"));
+          return;
+        }
         if (req.url === "/owner-device") {
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {

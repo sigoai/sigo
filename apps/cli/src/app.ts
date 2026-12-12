@@ -308,6 +308,22 @@ const root = buildRouteMap({
             },
           },
         ),
+        connect: command<NoFlags, [string]>(
+          "Connect to another Computer through the Relay.",
+          () => import("./computers.ts").then((module) => module.connectComputer),
+          {
+            flags: {},
+            positional: { kind: "tuple", parameters: [{ ...computerArgument, optional: false }] },
+          },
+        ),
+        update: command<NoFlags, [string]>(
+          "Request a signed runtime update on another Computer.",
+          () => import("./computers.ts").then((module) => module.updateComputer),
+          {
+            flags: {},
+            positional: { kind: "tuple", parameters: [{ ...computerArgument, optional: false }] },
+          },
+        ),
         rename: command<NoFlags, [string, string?]>(
           "Rename this Computer, or pass a Computer reference followed by its new name.",
           () => import("./computers.ts").then((module) => module.renameComputer),

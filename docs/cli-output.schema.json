@@ -1753,6 +1753,48 @@
         },
         "type": {
           "type": "string",
+          "const": "computer_connect"
+        },
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "updateAvailable": {
+          "type": "boolean"
+        }
+      },
+      "required": ["schemaVersion", "type", "id", "version", "updateAvailable"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "computer_update"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": ["schemaVersion", "type", "id"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
           "const": "computer_rename"
         },
         "id": {

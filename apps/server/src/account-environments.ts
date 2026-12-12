@@ -30,10 +30,12 @@ export async function handleEnvironmentLinkStatus(
       },
     );
   const link = await findEnvironmentLinkState(db, parsed.data.environmentId);
-  const owned = link?.accountId === parsed.data.accountId ? link : undefined;
+  const { accountId, publicKey } = parsed.data;
+  const owned = link?.accountId === accountId ? link : undefined;
   const body: EnvironmentLinkStatus = {
     linked: owned !== undefined,
     ...(parsed.data.includeActive && { active: owned?.unlinking === false }),
+    ...(publicKey && { keyMatches: publicKey === owned?.publicKey }),
   };
   return Response.json(body, {
     headers: { "Cache-Control": "no-store", ...(owned && { ETag: `"${owned.generation}"` }) },

@@ -24,6 +24,11 @@ import {
   environmentSocketPath,
   isSocketGeneration,
 } from "./protocol-socket-path.ts";
+import {
+  REMOTE_COMPUTER_FEATURE,
+  type RemoteComputerCommand,
+  type RemoteComputerResult,
+} from "./remote-computer-contract.ts";
 
 interface ConnectionContext {
   helloReceived: boolean;
@@ -31,6 +36,7 @@ interface ConnectionContext {
 }
 
 interface NativeProcedures {
+  remoteComputer?: ((command: RemoteComputerCommand) => Promise<RemoteComputerResult>) | undefined;
   diagnostics?: (() => Promise<HostDaemonDiagnostics>) | undefined;
   ownerDevice?:
     | ((command: OwnerDeviceCommand) => OwnerDeviceResult | Promise<OwnerDeviceResult>)
@@ -40,7 +46,7 @@ interface NativeProcedures {
 function nativeHandler(
   daemon: EnvironmentHello,
   holder: HostDaemonHolder,
-  { diagnostics, ownerDevice }: NativeProcedures,
+  { diagnostics, ownerDevice, remoteComputer }: NativeProcedures,
 ) {
   const rpc = implement(nativeProtocolContract).$context<ConnectionContext>();
   return new RPCHandler(
@@ -66,6 +72,13 @@ function nativeHandler(
             message: "Negotiate Host daemon diagnostics first.",
           });
         return diagnostics();
+      }),
+      remoteComputer: rpc.remoteComputer.handler(({ input, context }) => {
+        if (!remoteComputer || !context.protocol?.features.includes(REMOTE_COMPUTER_FEATURE))
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Negotiate remote Computer access first.",
+          });
+        return remoteComputer(input);
       }),
       ownerDevice: rpc.ownerDevice.handler(({ input, context }) => {
         if (!ownerDevice || !context.protocol?.features.includes(OWNER_DEVICE_COMMAND_FEATURE))
@@ -124,6 +137,7 @@ export async function startProtocolSocketAt(
     ...new Set([
       ...daemon.features,
       ...(procedures.diagnostics ? [HOST_DAEMON_DIAGNOSTICS_FEATURE] : []),
+      ...(procedures.remoteComputer ? [REMOTE_COMPUTER_FEATURE] : []),
       ...(procedures.ownerDevice ? [OWNER_DEVICE_COMMAND_FEATURE] : []),
     ]),
   ];

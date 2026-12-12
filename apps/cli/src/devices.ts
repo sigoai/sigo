@@ -9,7 +9,7 @@ import {
   type TrustedDevice,
 } from "@sigo/access/contract";
 
-import { requireLocalDeviceComputer } from "./computers.ts";
+import { readRemoteDevices, requireLocalDeviceComputer } from "./computers.ts";
 import type { CliContext } from "./context.ts";
 import { runOwnerDeviceCommand } from "./device-authority.ts";
 import { CliFailure } from "./output.ts";
@@ -70,8 +70,13 @@ export async function listDevices(
   context: CliContext,
   { computer }: { computer: string | undefined },
 ): Promise<void> {
-  await requireLocalDeviceComputer(context, computer, "list");
-  const { policy, approvals: pending, devices: trusted, revoked } = await deviceState(context);
+  const remote = await readRemoteDevices(context, computer);
+  const {
+    policy,
+    approvals: pending,
+    devices: trusted,
+    revoked,
+  } = remote ? { ...remote, revoked: [] } : await deviceState(context);
   const devices = trusted.map(({ online: _online, ...device }) => device);
   const now = Date.now();
   const lines = [
