@@ -13,6 +13,7 @@ import {
   seedSinglePaneSpace,
   startCore,
 } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { decodePng } from "./png-pixels.ts";
 import { takeFromOtherViewer, watchControl, type RecordsChannel } from "./records-channel.ts";
@@ -68,6 +69,11 @@ test("extends an alternate screen background through the viewport edges and rest
     writeOutput("\x1b[?1049h" + paint(grid, "ALT BACKGROUND"));
     await expect.poll(screen).toContain("ALT BACKGROUND");
     await expect.poll(edgePixels).toEqual(blue);
+    await recordDesignShot(viewport, {
+      board: "TerminalViewport",
+      state: { state: "alternate" },
+      theme: "dark",
+    });
 
     const size = page.viewportSize();
     if (!size) throw new Error("Expected a browser viewport.");

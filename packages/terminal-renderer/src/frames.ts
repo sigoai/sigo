@@ -312,6 +312,7 @@ function presentSurface(
         radius?.bl ?? 0,
         scale?.x ?? 1,
         scale?.y ?? 1,
+        pane.screen?.alternateScreen ?? false,
       );
     }
     // Native pane chrome (SIGO-529): in the same pass as the panes, so title bars and divider lines move on the same frame.

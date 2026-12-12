@@ -132,40 +132,61 @@ impl Theme {
         }
     }
 
-    /// Extend a background only when it covers at least two thirds of the sampled perimeter.
-    pub fn alternate_screen_background(&self, grid: &Grid) -> Rgb {
-        let cols = grid.cols();
-        let rows = grid.rows();
-        let mut backgrounds = [Rgb::BLACK; 16];
-        let mut count = 0;
-        for y in edge_samples(rows) {
-            let row = grid.row(y);
-            for x in edge_samples(cols) {
-                if y != 0 && y != rows - 1 && x != 0 && x != cols - 1 {
-                    continue;
-                }
-                let cell = &row[usize::from(x)];
-                // Inverse highlights do not vote. Default and black use the pane surface.
-                if cell.attrs & attrs::INVERSE == 0 {
-                    backgrounds[count] = self.resolve(cell.bg, Rgb::BLACK);
-                }
-                count += 1;
-            }
+    fn background_on_surface(&self, background: Rgb) -> Rgb {
+        if background == Rgb::BLACK {
+            self.background
+        } else {
+            background
         }
-        let backgrounds = &backgrounds[..count];
-        backgrounds
+    }
+
+    /// Extend a background only when it covers at least two thirds of the perimeter.
+    pub fn alternate_screen_background(&self, grid: &Grid) -> Rgb {
+        let rows = grid.rows();
+        if rows == 0 || grid.cols() == 0 {
+            return self.background;
+        }
+        let bottom = (rows > 1).then(|| grid.row(rows - 1));
+        let sides = (1..rows - 1).flat_map(|y| {
+            let row = grid.row(y);
+            row.first()
+                .into_iter()
+                .chain(row.last().filter(|_| row.len() > 1))
+        });
+        let colors = grid
+            .row(0)
             .iter()
-            .copied()
-            .find(|&color| {
-                color != Rgb::BLACK
-                    && backgrounds
-                        .iter()
-                        .filter(|&&sample| sample == color)
-                        .count()
-                        * 3
-                        >= count * 2
-            })
-            .unwrap_or(self.background)
+            .chain(bottom.into_iter().flatten())
+            .chain(sides)
+            .map(|cell| {
+                // Inverse highlights count as the pane surface.
+                if cell.attrs & attrs::INVERSE != 0 {
+                    self.background
+                } else {
+                    self.background_on_surface(self.resolve(cell.bg, self.background))
+                }
+            });
+        // Cancel pairs of different colors to find the only possible majority without a color table.
+        let mut candidate = self.background;
+        let mut votes = 0;
+        let mut total = 0;
+        for color in colors.clone() {
+            if votes == 0 {
+                candidate = color;
+            }
+            if color == candidate {
+                votes += 1;
+            } else {
+                votes -= 1;
+            }
+            total += 1;
+        }
+        if candidate != self.background
+            && colors.filter(|&color| color == candidate).count() * 3 >= total * 2
+        {
+            return candidate;
+        }
+        self.background
     }
 
     /// Resolved colors actually painted for a cell.
@@ -174,11 +195,7 @@ impl Theme {
         let inverse = cell.attrs & attrs::INVERSE != 0;
         let bg = self.resolve(cell.bg, if inverse { self.background } else { Rgb::BLACK });
         let (background, text) = if inverse { (fg, bg) } else { (bg, fg) };
-        let background = if background == Rgb::BLACK {
-            self.background
-        } else {
-            background
-        };
+        let background = self.background_on_surface(background);
         // Box, block and Powerline glyphs draw colored shapes, not text (the same exclusions as xterm.js minimum contrast).
         let graphic = matches!(cell.text.0, 0x2500..=0x259f | 0xe0a4..=0xe0d6);
         let text = if (inverse || cell.bg != Color::Default) && !graphic && cell.text.0 > 32 {
@@ -210,13 +227,6 @@ impl Theme {
             coverage,
         }
     }
-}
-
-/// At most five evenly spaced cell indexes along one edge, including both ends.
-fn edge_samples(size: u16) -> impl Iterator<Item = u16> {
-    let steps = size.min(5).saturating_sub(1);
-    (0..size.min(5))
-        .map(move |i| ((u32::from(i) * u32::from(size - 1)) / u32::from(steps.max(1))) as u16)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,6 +261,18 @@ mod tests {
         };
         theme.palette[1] = Rgb::from_u32(0xff0000);
         theme
+    }
+
+    #[test]
+    fn alternate_background_weights_each_perimeter_cell_equally() {
+        let theme = theme();
+        let mut grid = Grid::new(120, 30);
+        let blue = cell(Color::Default, Color::Rgb(40, 44, 52), 0);
+        for x in 0..120 {
+            grid.set_cell(0, x, blue);
+            grid.set_cell(29, x, blue);
+        }
+        assert_eq!(theme.alternate_screen_background(&grid), Rgb(40, 44, 52));
     }
 
     #[test]

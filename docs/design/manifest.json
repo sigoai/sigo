@@ -3408,6 +3408,30 @@
       ]
     },
     {
+      "board": "TerminalViewport",
+      "state": {
+        "state": "alternate"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
+    },
+    {
+      "board": "TerminalViewport",
+      "state": {
+        "state": "alternate"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "e2e:tooling/tests/terminal-viewport.spec.ts#extends an alternate screen background through the viewport edges and restores the shell surface",
+      "status": "implemented"
+    },
+    {
       "board": "TerminalKeyboardAccess",
       "state": {
         "platform": "web",

@@ -3,7 +3,7 @@
 # Component · Terminal viewport (TerminalViewport)
 
 - Source: [TerminalViewport.dc.html](../TerminalViewport.dc.html)
-- Source hash: `sha256:4d419b6b75e8b4fb`
+- Source hash: `sha256:0facc9c9dbf0f578`
 - Page title: Component · Terminal viewport
 - Group: Shared components
 - Preview size: 720 × 360
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | latest / history / fit / original / fullscreen | "history" |
+| `state` | enum | latest / history / fit / original / fullscreen / alternate | "history" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -24,6 +24,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=latest / history / fit / original / fullscreen | desktop | partial | 0 |
 | state=latest / history / fit / original / fullscreen | web | partial | 0 |
+| state=alternate | desktop | implemented | 0 |
+| state=alternate | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render TerminalViewport` into `docs/design/export/TerminalViewport/`, 2×, not committed):
 
@@ -39,6 +41,8 @@ State screenshots (run `pnpm design:render TerminalViewport` into `docs/design/e
 | state=original | light | `TerminalViewport/state-original.light.png` |
 | state=fullscreen | dark | `TerminalViewport/state-fullscreen.dark.png` |
 | state=fullscreen | light | `TerminalViewport/state-fullscreen.light.png` |
+| state=alternate | dark | `TerminalViewport/state-alternate.dark.png` |
+| state=alternate | light | `TerminalViewport/state-alternate.light.png` |
 
 ## Shared components
 
