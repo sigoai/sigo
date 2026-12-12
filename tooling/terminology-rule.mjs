@@ -78,6 +78,8 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/ui\/limit-notice\.tsx$/,
   // Palette item refs (ADR-0065) identify Tasks, Projects, and Documents by their Workspace.
   /^packages\/commands\/src\/item-ref\.ts$/,
+  // Kind labels name every Palette item kind, Workspaces included (SIGO-736).
+  /^packages\/commands\/src\/palette-results\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
   /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,
   /^apps\/mobile\/src\/inbox\//,

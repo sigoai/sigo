@@ -237,7 +237,7 @@ test("结束终端先确认，取消后继续运行", async ({ page }) => {
   await expect(pane).toContainText("confirm-probe", { timeout: 20_000 });
   await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("End terminal");
+  await palette.getByPlaceholder("Search or run a command").fill("End terminal");
   await palette.getByRole("option", { name: /^End terminal/ }).click();
   const dialog = page.getByRole("dialog", { name: "End terminal?" });
   await expect(dialog).toBeVisible();

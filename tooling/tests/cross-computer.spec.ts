@@ -797,12 +797,13 @@ test.describe("桌面汇总账号下的电脑", () => {
         await palette.getByRole("combobox").fill("beta");
         // Move keyboard selection to the "beta" Space row (terminal and action rows also match "beta", and their order is outside this test's scope).
         const selected = palette.locator('[aria-selected="true"]');
-        await expect(palette.locator('[data-value$=":sp-beta"]')).toHaveCount(1);
+        await expect(palette.locator(`[data-value$='"sp-beta"]']`)).toHaveCount(1);
         for (let step = 0; step < 20; step += 1) {
-          if (/^space:.*:sp-beta$/.test((await selected.getAttribute("data-value")) ?? "")) break;
+          if (/^\["space",.*"sp-beta"\]$/.test((await selected.getAttribute("data-value")) ?? ""))
+            break;
           await window.keyboard.press("ArrowDown");
         }
-        await expect(selected).toHaveAttribute("data-value", /^space:.*:sp-beta$/);
+        await expect(selected).toHaveAttribute("data-value", /^\["space",.*"sp-beta"\]$/);
       }
       const triggerEvent = paletteEntry ? "keydown" : "click";
       await window.evaluate((triggerEvent) => {
@@ -1007,7 +1008,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect.poll(() => existsSync(probeSocket)).toBe(true);
     await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
     const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("alpha-peek");
+    await palette.getByPlaceholder("Search or run a command").fill("alpha-peek");
     await palette.getByRole("option", { name: /^alpha-peek/ }).click();
     const peek = page.getByRole("dialog", { name: "alpha-peek peek" });
     const region = peek.getByRole("region", { name: "Terminal screen" });
@@ -1253,9 +1254,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(page).toHaveURL(localHref);
     await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
     const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette
-      .getByPlaceholder("Search terminals, Spaces, or commands")
-      .fill("remote-peek-probe");
+    await palette.getByPlaceholder("Search or run a command").fill("remote-peek-probe");
     await palette.getByRole("option", { name: /^remote-peek-probe/ }).click();
     const peek = page.getByRole("dialog", { name: "remote-peek-probe peek" });
     await expect(peek.locator("textarea")).toBeFocused();
@@ -1632,7 +1631,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     ).toHaveCount(2, { timeout: 30_000 });
     await window.screenshot({ path: join(evidence, "cross-computer-all.png") });
 
-    // Filter to vps-tokyo: Inbox and Spaces show only that computer; Cmd+K scope label shows computer name and searches only its Spaces.
+    // Filter to vps-tokyo: Inbox and Spaces show only that computer; Cmd+K still searches every authorized computer.
     const filter = window.getByRole("button", { name: "Filter by computer" });
     await expect(filter).toHaveText("All computers");
     await filter.click();
@@ -1646,9 +1645,15 @@ test.describe("桌面汇总账号下的电脑", () => {
     await window.screenshot({ path: join(evidence, "cross-computer-filtered.png") });
     await nativeKey(app, "P", ["shift", "meta"]);
     const palette = window.getByRole("dialog", { name: "Command palette" });
-    await expect(palette.locator('[data-slot="palette-scope"]')).toHaveText("vps-tokyo");
-    await expect(palette.getByRole("option", { name: /beta/ }).first()).toBeVisible();
-    await expect(palette.getByRole("option", { name: /^alpha(?:-agent|\s|$)/ })).toHaveCount(0);
+    // SIGO-736: the filter only raises vps-tokyo's items; the other computer's snapshot stays searchable.
+    const paletteSearch = palette.getByRole("combobox");
+    await paletteSearch.fill("beta");
+    await expect(palette.getByRole("option").first()).toContainText("beta");
+    await paletteSearch.fill("alpha");
+    await expect(palette.getByRole("option", { name: /^alpha\b/ }).first()).toBeVisible();
+    await expect(palette.locator('[data-kind="space"]').filter({ hasText: "alpha" })).toHaveCount(
+      1,
+    );
     await window.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
     // Filter persists per device: stays vps-tokyo after reload.
@@ -1726,6 +1731,27 @@ test.describe("桌面汇总账号下的电脑", () => {
       spaces.locator('[data-slot="computer-spaces"] [data-slot="status-dot"][title="Online"]'),
     ).toHaveCount(1);
     await window.screenshot({ path: join(evidence, "cross-computer-offline.png") });
+
+    // SIGO-736: the offline computer's last authorized snapshot stays searchable and says Offline; a Command that
+    // needs that computer online is disabled with its reason.
+    await window.getByRole("button", { name: "Filter by computer" }).click();
+    await window.getByRole("menuitemradio", { name: "vps-tokyo" }).click();
+    await window
+      .getByRole("complementary", { name: "Sidebar" })
+      .getByRole("button", { name: "Jump to terminal or Space" })
+      .click();
+    const offlinePalette = window.getByRole("dialog", { name: "Command palette" });
+    const offlineSearch = offlinePalette.getByRole("combobox");
+    await offlineSearch.fill("beta");
+    const betaSpace = offlinePalette.locator('[data-kind="space"]').filter({ hasText: "beta" });
+    await expect(betaSpace).toContainText("vps-tokyo · Offline");
+    await expect(betaSpace).toContainText("Space");
+    await offlineSearch.fill("New Space");
+    const newSpace = offlinePalette.getByRole("option", { name: /^New Space/ });
+    await expect(newSpace).toHaveAttribute("aria-disabled", "true");
+    await expect(newSpace).toContainText("Computer offline");
+    await window.screenshot({ path: join(evidence, "cross-computer-offline-palette.png") });
+    await window.keyboard.press("Escape");
   });
 
   test("远端电脑撤销本机：组头「无法访问」；那台电脑恢复后点「重试」立刻重新接入 @desktop", async ({

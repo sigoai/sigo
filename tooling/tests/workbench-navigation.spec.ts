@@ -82,7 +82,7 @@ function paneByTitle(page: Page, title: string) {
 async function searchAction(page: Page, label: string) {
   await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill(label);
+  await palette.getByPlaceholder("Search or run a command").fill(label);
   return palette.getByRole("option", { name: new RegExp(`^${label}(?:\\s|$)`) });
 }
 
@@ -239,7 +239,7 @@ test("macOS 原生方向键与末尾标签交接输入，无目标序号停用 @
     await expect.poll(async () => (await right()).keys).toBe("42");
     await nativeKey(app, "P", ["meta", "shift"]);
     const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("Previous pane");
+    await palette.getByPlaceholder("Search or run a command").fill("Previous pane");
     await palette.getByRole("option", { name: /^Previous pane/ }).click();
     await expect(
       paneByTitle(page, "nav-left").getByRole("textbox", { name: "Terminal input" }),

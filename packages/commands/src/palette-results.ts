@@ -1,0 +1,105 @@
+// Results list of the Command palette (ADR-0065, decision 0130): one list ranked across kinds, built from
+// Palette items projected by their owning contexts. Adapts Palette items to `rankItems` so the palette needs no
+// knowledge of Spaces, terminals, Bots, Tasks, or Commands.
+
+import { itemRefKey, type ItemKind } from "./item-ref.ts";
+import type { ItemMatch } from "./matching.ts";
+import { itemOwner, type IsOwnerAuthorized } from "./owner.ts";
+import type { PaletteItem } from "./palette-item.ts";
+import type { PaletteMemory } from "./palette-memory.ts";
+import { rankItems, type RankableItem } from "./ranking.ts";
+
+/** Ranking weight for items on the sidebar-filtered computer: small, so habits and match quality still lead. */
+export const FILTERED_COMPUTER_BOOST = 0.3;
+
+const ITEM_KIND_LABELS: Readonly<Record<ItemKind, string>> = {
+  space: "Space",
+  terminal: "Terminal",
+  bot: "Bot",
+  "bot-conversation": "Conversation",
+  task: "Task",
+  project: "Project",
+  workspace: "Workspace",
+  document: "Document",
+  computer: "Computer",
+  "settings-page": "Settings",
+  command: "Command",
+};
+
+/** Kind label shown at the end of a Results row (`Space`, `Terminal`, `Bot`, `Task`, `Command`). */
+export function itemKindLabel(kind: ItemKind): string {
+  return ITEM_KIND_LABELS[kind];
+}
+
+export interface PaletteResultsOptions {
+  readonly query: string;
+  readonly now: number;
+  readonly isOwnerAuthorized: IsOwnerAuthorized;
+  /** Stable Scope key; defaults to the root. */
+  readonly scope?: string | undefined;
+  readonly memory?: PaletteMemory | undefined;
+  /** Environment the sidebar is filtered to; its items get a small boost but other computers stay searchable. */
+  readonly boostEnvironmentId?: string | undefined;
+}
+
+export interface PaletteResult {
+  /** Serialized Item ref; use it as the row value and to retain selection. */
+  readonly id: string;
+  readonly item: PaletteItem;
+  /** Kind label for the row's trailing text. */
+  readonly kind: string;
+  readonly match: ItemMatch;
+  /** UTF-16 indices of matched title characters; empty when the item matched a search term only. */
+  readonly highlight: readonly number[];
+}
+
+interface RankablePaletteItem extends RankableItem {
+  readonly item: PaletteItem;
+}
+
+function environmentOf(item: PaletteItem): string | undefined {
+  return "environmentId" in item.ref ? item.ref.environmentId : undefined;
+}
+
+/** Filters Palette items to authorized matches and orders them in one list. Pure. */
+/** Rows kept per item kind, best ranked first, so the Results list stays small enough to render without virtualization. */
+export const PALETTE_ROWS_PER_KIND = 50;
+
+export function rankPaletteItems(
+  items: readonly PaletteItem[],
+  options: PaletteResultsOptions,
+): PaletteResult[] {
+  const rankable = items.map((item): RankablePaletteItem => ({
+    id: itemRefKey(item.ref),
+    title: item.title,
+    searchTerms: item.searchTerms,
+    owner: itemOwner(item.ref),
+    status: item.accessories?.agentState,
+    item,
+  }));
+  const boosted = options.boostEnvironmentId;
+  const ranked = rankItems(rankable, {
+    query: options.query,
+    scope: options.scope ?? "root",
+    now: options.now,
+    isOwnerAuthorized: options.isOwnerAuthorized,
+    memory: options.memory,
+    ...(boosted !== undefined && {
+      contextBoost: (entry: RankablePaletteItem) =>
+        environmentOf(entry.item) === boosted ? FILTERED_COMPUTER_BOOST : 0,
+    }),
+  });
+  const perKind = new Map<PaletteItem["ref"]["kind"], number>();
+  const kept = ranked.filter(({ item }) => {
+    const count = perKind.get(item.item.ref.kind) ?? 0;
+    perKind.set(item.item.ref.kind, count + 1);
+    return count < PALETTE_ROWS_PER_KIND;
+  });
+  return kept.map(({ item, match }) => ({
+    id: item.id,
+    item: item.item,
+    kind: itemKindLabel(item.item.ref.kind),
+    match,
+    highlight: match.field === "title" ? match.positions : [],
+  }));
+}

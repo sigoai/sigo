@@ -219,12 +219,13 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
 
           // Cmd+K terminal list excludes Scratch (both by address and by unique title) while listing regular terminals.
           const palette = await openCommandPalette(page);
-          const input = palette.getByPlaceholder("Search terminals, Spaces, or commands");
+          const input = palette.getByPlaceholder("Search or run a command");
           await input.fill("scratch-main-pane");
           await expect(palette.getByRole("option", { name: /scratch-main-pane/ })).toBeVisible();
 
+          // Fuzzy matching may still surface Commands (for example `t8` in "Select tab 8"), but never a terminal row.
           await input.fill(scratchAddress);
-          await expect(palette.getByText("No results found")).toBeVisible();
+          await expect(palette.locator('[data-kind="terminal"]')).toHaveCount(0);
 
           await input.fill("SIGO_SCRATCH_UNIQUE_605");
           await expect(palette.getByText("No results found")).toBeVisible();
@@ -261,7 +262,7 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
         });
         const promotedPalette = await openCommandPalette(page);
         await promotedPalette
-          .getByPlaceholder("Search terminals, Spaces, or commands")
+          .getByPlaceholder("Search or run a command")
           .fill("SIGO_SCRATCH_UNIQUE_605");
         await expect(
           promotedPalette.getByRole("option", { name: /SIGO_SCRATCH_UNIQUE_605/ }),
@@ -283,7 +284,7 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
 
         // 1. Search "scratch" in Cmd+K and verify Toggle Scratch appears with its Ctrl+` / ⌃` shortcut hint.
         const palette = await openCommandPalette(page);
-        const searchInput = palette.getByPlaceholder("Search terminals, Spaces, or commands");
+        const searchInput = palette.getByPlaceholder("Search or run a command");
         await searchInput.fill("scratch");
 
         const toggleOption = palette.getByRole("option", { name: /Toggle Scratch/ });
@@ -313,9 +314,7 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
 
         // 3. Running Toggle Scratch via Cmd+K again hides Scratch and restores focus to the main layout pane.
         const paletteAgain = await openCommandPalette(page);
-        await paletteAgain
-          .getByPlaceholder("Search terminals, Spaces, or commands")
-          .fill("scratch");
+        await paletteAgain.getByPlaceholder("Search or run a command").fill("scratch");
         const toggleAgain = paletteAgain.getByRole("option", { name: /Toggle Scratch/ });
         await expect(toggleAgain).toBeVisible();
         await toggleAgain.click();
@@ -1178,9 +1177,7 @@ test.describe("SIGO-611: Scratch exit removal and Open as pane promotion", () =>
 
         // 3. Promoted terminal now appears in Cmd+K terminal list.
         const palette = await openCommandPalette(page);
-        await palette
-          .getByPlaceholder("Search terminals, Spaces, or commands")
-          .fill("SIGO_PROMOTED_611");
+        await palette.getByPlaceholder("Search or run a command").fill("SIGO_PROMOTED_611");
         await expect(palette.getByRole("option", { name: /SIGO_PROMOTED_611/ })).toBeVisible({
           timeout: 10_000,
         });

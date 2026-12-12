@@ -373,18 +373,17 @@ export {
 
 export {
   queryTasks,
-  searchTasks,
   selectTaskRows,
   type QueryTasksOptions,
   type QueryTasksResult,
-  type SearchTasksOptions,
   type TaskCategoryGroup,
   type TaskCommandFilters,
   type TaskDueDateFilter,
   type TaskListFilters,
   type TaskListScope,
-  type TaskSearchHit,
   type TaskSearchMatch,
 } from "./domain/query.ts";
 
 export { taskStatusRowSchema as taskStatusSchema };
+
+export { OPEN_TASK_COMMAND, taskPaletteItems, type TaskPaletteSnapshot } from "./palette-items.ts";

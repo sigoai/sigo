@@ -212,7 +212,7 @@ test.describe("就地呈现后布局在外部改变", () => {
         } else {
           await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
           const palette = page.getByRole("dialog", { name: "Command palette" });
-          await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("route-ask");
+          await palette.getByPlaceholder("Search or run a command").fill("route-ask");
           await palette.getByRole("option", { name: /^route-ask/ }).click();
           await expect(page.getByRole("dialog", { name: "route-ask peek" })).toBeVisible();
           await expect(page).not.toHaveURL(/space=target/);

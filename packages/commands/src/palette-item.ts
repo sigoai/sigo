@@ -1,13 +1,16 @@
 import type { ItemKind, ItemRef } from "./item-ref.ts";
+import type { PaletteItemStatus } from "./ranking.ts";
 
 /** Extra row information shown beside a Palette item's title. */
 export interface PaletteItemAccessories {
   /** Canonical agent state (`Needs you`, `In progress`, `Done`, `Idle`, `Error`). */
-  readonly agentState?: string;
+  readonly agentState?: PaletteItemStatus;
   /** Item comes from an offline computer's last authorized snapshot. */
   readonly offline?: boolean;
   /** Effective shortcut labels for the item's primary Command. */
   readonly shortcut?: readonly string[];
+  /** Why the item's primary Command cannot run now (for example `Computer offline`); the row is disabled. */
+  readonly unavailable?: string;
 }
 
 /** Anything the Command palette can find (ADR-0065); projected by the owning context. */

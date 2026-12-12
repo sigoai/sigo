@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@sigo/bot-tooling": "workspace:*",
+    "@sigo/commands": "workspace:*",
     "@sigo/decision-protocol": "workspace:*",
     "@sigo/environment": "workspace:*",
     "@sigo/relay": "workspace:*",

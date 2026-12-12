@@ -1,0 +1,140 @@
+import { botPaletteItems, type BotSummary } from "@sigo/bots/contract";
+import type { PaletteItem } from "@sigo/commands";
+import { spacePaletteItems } from "@sigo/layout/contract";
+import { terminalPaletteItems } from "@sigo/terminals/contract";
+import { useQueries } from "@tanstack/react-query";
+
+import { useAccountBots } from "../bots/bots-api.ts";
+import { computerClient } from "../environment/environment-api.ts";
+import { useEnvironmentProjectionSnapshots } from "../environment/environment-projection.ts";
+import { useInboxSnapshots } from "../inbox/inbox-api.ts";
+import { computerSpaces } from "./computer-spaces.ts";
+import type { Computer } from "./computers.ts";
+import { layoutQuery } from "./layout-api.ts";
+import { terminalSpaceKey, terminalSpaceNames } from "./terminal-spaces.ts";
+import type { PresentedAction } from "./use-action-presentation.ts";
+import { useWorkbench } from "./workbench-context.ts";
+
+// Command palette sources (ADR-0065, SIGO-736): Palette items for every computer this device holds current Access to,
+// read from the snapshots earlier authorized reads left in the caches. Nothing here starts a layout read, poll,
+// stream, or request: layout queries are observed disabled, Inbox stores are read without being retained, and Bot
+// catalogs are read without starting their streams. A computer with no snapshot yields no Spaces or terminals.
+
+/** Computers whose items may be shown: current Access (online, or offline with its last authorized snapshot). */
+export function authorizedComputers(computers: readonly Computer[]): Computer[] {
+  return computers.filter(({ status }) => status === "online" || status === "offline");
+}
+
+export interface ComputerPaletteSource {
+  readonly items: readonly PaletteItem[];
+  /** Environments with current Access; the authorization predicate allows only these. */
+  readonly environmentIds: readonly string[];
+  /** Cached Bot summary behind a Bot item, for its avatar. */
+  readonly bot: (environmentId: string, botId: string) => BotSummary | undefined;
+}
+
+/** Spaces, terminals, and Bots of all authorized computers, regardless of the sidebar computer filter. */
+export function useComputerPaletteItems(
+  computers: readonly Computer[],
+  /** Skip projecting while the palette is closed; reads stay subscribed either way so opening starts nothing. */
+  open: boolean,
+): ComputerPaletteSource {
+  const workbench = useWorkbench();
+  const shown = authorizedComputers(computers);
+  // Live terminal titles come from the projection view the sidebar already follows; read it without retaining, and
+  // only while open so title updates do not wake the closed palette.
+  const projections = useEnvironmentProjectionSnapshots(
+    (open ? shown : []).map(({ environmentId }) => ({
+      client: computerClient(workbench, environmentId),
+      host: workbench.host,
+    })),
+  );
+  const directories = shown.map(
+    (computer, index) => projections[index]?.projection?.directory ?? computer.directory,
+  );
+  const environmentIds = shown.map(({ environmentId }) => environmentId);
+  const cores = shown.flatMap(({ environmentId }, index) =>
+    (directories[index]?.cores ?? []).map((core) => ({ environmentId, core })),
+  );
+  const layouts = useQueries({
+    queries: cores.map(({ environmentId, core }) =>
+      layoutQuery(computerClient(workbench, environmentId), core.coreId, false),
+    ),
+  });
+  const inboxes = useInboxSnapshots(environmentIds);
+  const { bots, presenceByEnv } = useAccountBots(
+    environmentIds,
+    shown.map((computer) => ({
+      environmentId: computer.environmentId,
+      name: computer.name,
+      offline: computer.status === "offline",
+      isCloud: computer.isCloud,
+      cloudState: computer.cloudState,
+      quotaExhausted: computer.quotaExhausted,
+    })),
+    false,
+  );
+  const botsByKey = new Map(bots.map((bot) => [`${bot.environmentId}\n${bot.id}`, bot]));
+  const bot = (environmentId: string, botId: string) => botsByKey.get(`${environmentId}\n${botId}`);
+  if (!open) return { items: [], environmentIds, bot };
+
+  const layoutOf = new Map(
+    cores.map(({ environmentId, core }, index) => [
+      `${environmentId}\n${core.coreId}`,
+      layouts[index]?.data,
+    ]),
+  );
+  const entries = inboxes.flatMap(({ inbox }) => inbox?.entries ?? []);
+  const items = shown.flatMap(({ environmentId, name, status }, index) => {
+    const directory = directories[index];
+    const offline = status === "offline";
+    const botItems = botPaletteItems({
+      computer: name,
+      offline: offline || Boolean(presenceByEnv.get(environmentId)?.offline),
+      bots: bots.filter((summary) => summary.environmentId === environmentId),
+    });
+    if (!directory) return botItems;
+    const coreLayouts = directory.cores.map(({ coreId }) =>
+      layoutOf.get(`${environmentId}\n${coreId}`),
+    );
+    const spaceNames = terminalSpaceNames(directory.cores, coreLayouts);
+    return spacePaletteItems({
+      environmentId,
+      computer: name,
+      offline,
+      spaces: computerSpaces(directory.cores, coreLayouts),
+    }).concat(
+      terminalPaletteItems({
+        environmentId,
+        computer: name,
+        offline,
+        cores: directory.cores,
+        entries,
+        spaceName: (coreId, address) => spaceNames.get(terminalSpaceKey(coreId, address)),
+      }),
+      botItems,
+    );
+  });
+  return { items, environmentIds, bot };
+}
+
+/** Command items from the registry presentation: unavailable Commands stay listed with their reason. */
+export function commandPaletteItems(actions: readonly PresentedAction[]): PaletteItem[] {
+  return actions.map((action) => {
+    const unavailable = action.unavailable ?? (action.local ? "Runs in terminal" : undefined);
+    return {
+      ref: { kind: "command", commandId: action.id },
+      title: action.label,
+      ...(unavailable && {
+        subtitle: action.unavailable ? `Unavailable · ${action.unavailable}` : unavailable,
+      }),
+      accessories: {
+        shortcut: action.bindings,
+        ...(unavailable && { unavailable }),
+      },
+      searchTerms: [],
+      primaryCommand: action.id,
+      enterable: false,
+    };
+  });
+}

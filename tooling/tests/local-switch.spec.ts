@@ -1037,7 +1037,7 @@ for (const { perf, tag } of LANES)
         .getByRole("button", { name: "Jump to terminal or Space" })
         .click();
       const palette = page.getByRole("dialog", { name: "Command palette" });
-      await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("甲");
+      await palette.getByPlaceholder("Search or run a command").fill("甲");
       await palette.getByRole("option", { name: /^甲/ }).first().click();
       await expect.poll(() => shownScene(page, left)).toBe("a1");
       await expect.poll(url).toBe("sa");

@@ -1025,6 +1025,9 @@ importers:
       '@sigo/bot-tooling':
         specifier: workspace:*
         version: link:../../packages/bot-tooling
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/decision-protocol':
         specifier: workspace:*
         version: link:../../packages/decision-protocol
@@ -1229,6 +1232,9 @@ importers:
 
   contexts/layout:
     dependencies:
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
@@ -1370,6 +1376,9 @@ importers:
 
   contexts/tasks:
     dependencies:
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
@@ -1392,6 +1401,9 @@ importers:
 
   contexts/terminals:
     dependencies:
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment

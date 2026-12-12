@@ -352,7 +352,7 @@ test("Workbench focus survives dialogs, terminal creation, and palette split bes
     await rightPane.getByRole("region", { name: "Terminal screen" }).focus();
     await paletteTrigger.press("Enter");
     await expect(palette).toBeVisible();
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("New terminal");
+    await palette.getByPlaceholder("Search or run a command").fill("New terminal");
     await palette.getByRole("option", { name: /^New terminal/ }).click();
     await expect(newTerminal).toBeVisible();
     await page.keyboard.press("Escape");
@@ -363,14 +363,14 @@ test("Workbench focus survives dialogs, terminal creation, and palette split bes
     // B2: opening the palette from the sidebar via keyboard and closing with Escape returns focus to the trigger.
     await paletteTrigger.focus();
     await paletteTrigger.press("Enter");
-    await expect(palette.getByPlaceholder("Search terminals, Spaces, or commands")).toBeFocused();
+    await expect(palette.getByPlaceholder("Search or run a command")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
     await expect(paletteTrigger).toBeFocused();
 
     // B10: matched substring is highlighted with accent color while preserving original casing.
     await paletteTrigger.press("Enter");
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("EXTRA");
+    await palette.getByPlaceholder("Search or run a command").fill("EXTRA");
     const extraRow = palette.getByRole("option", { name: /^focus-extra/ });
     await expect(extraRow.locator('[data-slot="palette-hit"]')).toHaveText("extra");
     await expect(extraRow.locator('[data-slot="palette-hit"]')).toHaveCSS(
@@ -458,7 +458,7 @@ test("Workbench focus survives dialogs, terminal creation, and palette split bes
     await expect.poll(() => focusInside(paneByTitle(page, "focus-left"))).toBe(true);
     await expect(page.locator(".terminal-peek")).toHaveCount(0);
     await paletteTrigger.press("Enter");
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("New terminal");
+    await palette.getByPlaceholder("Search or run a command").fill("New terminal");
     await palette.getByRole("option", { name: /^New terminal/ }).click();
     await expect(newTerminal).toBeVisible();
     await expect(newTerminal.getByRole("button", { name: "Where" })).toContainText("Focus Space");
@@ -486,7 +486,7 @@ test("Workbench focus survives dialogs, terminal creation, and palette split bes
     await expect(page).toHaveURL(/space=/, { timeout: 20_000 });
     await expect.poll(() => focusInside(paneByTitle(page, "focus-left"))).toBe(true);
     await paletteTrigger.press("Enter");
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("New tab");
+    await palette.getByPlaceholder("Search or run a command").fill("New tab");
     await palette.getByRole("option", { name: /^New tab/ }).click();
     await expect(newTerminal).toHaveCount(0);
     await expect(

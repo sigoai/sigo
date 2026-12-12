@@ -229,6 +229,20 @@ export function useEnvironmentProjections(
   );
 }
 
+/**
+ * Current projection of each computer without retaining its stream: live while another surface (such as the
+ * sidebar) follows it, otherwise the last authorized snapshot. Never starts a request (Command palette, ADR-0065).
+ */
+export function useEnvironmentProjectionSnapshots(
+  entries: readonly Omit<ProjectionEntry, "enabled">[],
+): readonly EnvironmentProjectionStoreState[] {
+  return useEnvironmentProjectionList(
+    entries.map(({ client, host }) => getEnvironmentProjectionStore(client, host)),
+    false,
+    false,
+  );
+}
+
 export function useEnvironmentTopologies(
   entries: readonly ProjectionEntry[],
 ): readonly EnvironmentProjectionStoreState[] {

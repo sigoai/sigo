@@ -31,7 +31,15 @@ export {
   type MatchResult,
   type MatchTier,
 } from "./matching.ts";
-export { ownerKey, type IsOwnerAuthorized, type OwnerKey, type PaletteOwner } from "./owner.ts";
+export {
+  authorizeOwners,
+  itemOwner,
+  ownerKey,
+  type IsOwnerAuthorized,
+  type OwnerAuthorization,
+  type OwnerKey,
+  type PaletteOwner,
+} from "./owner.ts";
 export {
   chosenItemId,
   decayedScore,
@@ -76,3 +84,13 @@ export {
   type FavoritesReadOptions,
 } from "./favorites.ts";
 export { compareIds } from "./stored-value.ts";
+
+// SIGO-736: one Results list ranked across kinds.
+export {
+  FILTERED_COMPUTER_BOOST,
+  itemKindLabel,
+  PALETTE_ROWS_PER_KIND,
+  rankPaletteItems,
+  type PaletteResult,
+  type PaletteResultsOptions,
+} from "./palette-results.ts";

@@ -1,55 +1,43 @@
-import type { BotSummary } from "@sigo/bots/contract";
+import {
+  authorizeOwners,
+  rankPaletteItems,
+  type ItemRef,
+  type PaletteResult,
+} from "@sigo/commands";
 import { isNavigationShortcut, isShortcutId, type ShortcutId } from "@sigo/keymap";
-import type { InboxEntry } from "@sigo/terminals/contract";
-import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Command as CommandIcon } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
-  BotAvatar,
   Button,
   Command,
   CommandEmpty,
   CommandGroup,
   CommandInput,
-  CommandItem,
   CommandList,
-  CommandShortcut,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  InitialTile,
-  StatusDot,
 } from "../../ui/index.ts";
 import { botLink } from "../bots/bot-links.ts";
 import { AddPhoneDialog } from "../devices/desktop-add-phone.tsx";
 import { computerClient } from "../environment/environment-api.ts";
-import { useEnvironmentProjections } from "../environment/environment-projection.ts";
 import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
-import {
-  TaskCommandSearchSections,
-  WorkspacePaletteScopeBadge,
-  useTaskSearchPalette,
-} from "../tasks/index.ts";
+import { useTaskPaletteSource } from "../tasks/index.ts";
+import { useCachedWorkspaceMemberships } from "../workspaces/workspaces-api.ts";
 import { taskLink } from "../workspaces/workspaces-links.ts";
-import {
-  filterPaletteRows,
-  highlightMatch,
-  newSpaceTarget,
-  spacePaletteRows,
-  terminalPaletteRows,
-  type PaletteSpace,
-  type PaletteTerminal,
-} from "./command-palette.ts";
-import { computerSpaces } from "./computer-spaces.ts";
-import type { Computer } from "./computers.ts";
+import { newSpaceTarget, newSpaceUnavailableReason } from "./command-palette.ts";
+import { visibleComputers, type Computer } from "./computers.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
 import { focusedTerminalCwd, useFocusedTerminal } from "./focused-terminal.ts";
-import { layoutQuery } from "./layout-api.ts";
-import { layoutReadable } from "./layout-status.ts";
+import {
+  commandPaletteItems,
+  useComputerPaletteItems,
+  type ComputerPaletteSource,
+} from "./palette-items.ts";
+import { PaletteResultRow } from "./palette-result-row.tsx";
 import { useSplitBeside } from "./pane-requests.ts";
 import {
   canRunShortcut,
@@ -60,97 +48,17 @@ import {
   shortcutAvailableNow,
   useShortcut,
 } from "./shortcuts.ts";
-// Cmd+K command palette (MainCards board F3 / DeskPalette): shared by the sidebar search trigger and Cmd+K.
-// Searches terminals (Inbox entries plus regular live terminals) and Spaces on visible computers, plus actions like New terminal, New Space, Settings, and Add phone.
-// "Visible computers" follows the sidebar's "All computers" filter (SIGO-112); the pill on the right of the input shows the current scope.
-// "New tab" directly creates a login-shell tab in the current Space (same as Cmd+T); "New terminal" opens DeskNewTerminal.
-// Pressing Cmd+Enter (Ctrl+Enter on Windows/Linux) on a terminal row opens it to the right of the main area's focused pane (split-pane), limited to the main area's core.
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
 import { useOpenScene } from "./use-open-scene.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
-const EMPTY_SPACE_NAMES: ReadonlyMap<string, string> = new Map();
-const EMPTY_BOTS: readonly BotSummary[] = [];
-
-/** Selected-row return hint (DeskPalette board). */
-function SelectedReturnHint() {
-  return (
-    <CommandShortcut
-      aria-hidden="true"
-      className="ml-0 hidden group-data-[selected=true]:inline-flex"
-    >
-      ↵
-    </CommandShortcut>
-  );
-}
-
-/** Highlight matched substring in row title with accent color (DeskPalette board). */
-function Highlighted({ text, query }: { text: string; query: string }): ReactNode {
-  const { pre, hit, post } = highlightMatch(text, query);
-  if (!hit) return text;
-  return (
-    <>
-      {pre}
-      <mark data-slot="palette-hit" className="bg-transparent text-accent">
-        {hit}
-      </mark>
-      {post}
-    </>
-  );
-}
-
-function PaletteActionItem({
-  action,
-  query,
-  onSelect,
-}: {
-  action: PresentedAction;
-  query: string;
-  onSelect: () => void;
-}) {
-  return (
-    <CommandItem
-      value={action.id}
-      disabled={!!action.unavailable || action.local}
-      onSelect={onSelect}
-      className="min-h-10 gap-3 px-3 py-1.5 data-[disabled=true]:opacity-100"
-    >
-      <span
-        aria-hidden="true"
-        className="grid size-5.5 flex-none place-items-center rounded-tile bg-fill-regular text-fg-muted"
-      >
-        <CommandIcon className="size-3.5" />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="font-medium">
-          <Highlighted text={action.label} query={query} />
-        </span>
-        <span className="text-label text-fg-subtle group-data-[selected=true]:text-fg-muted">
-          {action.scope} · {action.target} ·{" "}
-          {action.unavailable ? `Unavailable · ${action.unavailable}` : action.condition}
-          {action.unavailable && action.unavailable !== action.condition
-            ? ` · ${action.condition}`
-            : ""}
-          {action.local && !action.unavailable ? " · Runs in terminal" : ""}
-        </span>
-      </span>
-      <span className="ml-auto flex max-w-48 flex-none flex-wrap justify-end gap-1">
-        {action.bindings.length > 0 ? (
-          action.bindings.map((binding, index) => (
-            <CommandShortcut key={binding} className="ml-0">
-              {index > 0 ? `Alias ${binding}` : binding}
-            </CommandShortcut>
-          ))
-        ) : (
-          <CommandShortcut className="ml-0">Unbound</CommandShortcut>
-        )}
-        {action.mode && <CommandShortcut className="ml-0">{action.mode}</CommandShortcut>}
-      </span>
-    </CommandItem>
-  );
-}
+// Command palette (ADR-0065, DeskPalette, decision 0130), shared by the sidebar Search trigger and its shortcut.
+// Typing shows one Results list ranked across kinds (Spaces, terminals, Bots, Tasks, Commands); each row ends with its kind.
+// Items are projected by their owning contexts from the snapshots of every authorized computer and the open Workspace;
+// the sidebar computer filter only lifts that computer's items. Opening the palette starts no request.
+// Pressing Cmd+Enter (Ctrl+Enter on Windows/Linux) on a terminal row opens it to the right of the main area's focused pane.
 
 /** Cmd+Enter / Ctrl+Enter; Enter during IME composition does not count. */
 function isSplitEnter(event: KeyboardEvent) {
@@ -166,50 +74,43 @@ export function CommandPalette({
   generation,
   onOpenChange,
   computers,
-  scope,
-  filtered,
-  entries,
-  bots = EMPTY_BOTS,
+  filter,
   botsHidden = false,
   onNewBot,
   onShowBots,
-  spaceNames = EMPTY_SPACE_NAMES,
   selectedSpace,
 }: {
   open: boolean;
   generation: number;
   onOpenChange: () => void;
-  /** Computers visible under the active filter; computers without a readable directory only expose actions. */
+  /** Every computer listed for the account; items come from those this device holds current Access to. */
   computers: readonly Computer[];
-  /** Search scope: "All computers" or the filtered computer's name. */
-  scope: string;
-  /** Sidebar is filtered to one computer: New Space targets that computer; otherwise targets the local computer. */
-  filtered: boolean;
-  /** Combined Inbox entries across visible computers (shared with the sidebar). */
-  entries: readonly InboxEntry[];
-  /** Visible Bots across account computers for quick jump from Cmd+K. */
-  bots?: readonly BotSummary[];
+  /** Sidebar computer filter (`all` or an Environment id): only raises that computer's items and picks the New Space target. */
+  filter: string;
   /** Whether the sidebar Bots section is currently hidden. */
   botsHidden?: boolean;
   /** Opens the single-screen New Bot dialog. */
   onNewBot?: (() => void) | undefined;
   /** Restores the hidden Bots section in the sidebar. */
   onShowBots?: (() => void) | undefined;
-  /** Terminal -> Space name map (F4), shared with the sidebar Inbox. */
-  spaceNames?: ReadonlyMap<string, string>;
-  /** Selected Space in the sidebar: Cmd+K New Space shares placement rules with the group header `+` (SIGO-195 review A2). */
+  /** Selected Space in the sidebar: New Space shares placement rules with the group header `+` (SIGO-195 review A2). */
   selectedSpace?: { environmentId: string; coreId: string } | undefined;
 }) {
   const [query, setQuery] = useState("");
-  // Row currently selected by cmdk; Cmd+Enter acts on it.
-  const [selected, setSelected] = useState("");
+  // Row the user moved to (by id); until then the first result is selected. Cmd+Enter acts on it too.
+  const [picked, setPicked] = useState("");
   // Clear query when closing. Remount the focus trap by open generation so reopening during exit animation still focuses the search input.
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (!open) setQuery("");
+    if (!open) {
+      setQuery("");
+      setPicked("");
+    }
   }
   const [addingPhone, setAddingPhone] = useState<number>();
+  // Ranking clock for decayed Palette memory; Palette memory is wired by SIGO-738.
+  const [now] = useState(Date.now);
   const createSpace = useCreateSpaceAction();
   const workbench = useWorkbench();
   const navigate = useNavigate();
@@ -223,65 +124,15 @@ export function CommandPalette({
       }
     | undefined
   >(undefined);
-  const baseShown = computers.flatMap(({ directory, name, status }) =>
-    directory ? [{ directory, name, status }] : [],
-  );
-  // Subscribe to live per-terminal titles only while the Command Palette is open so background title updates do not wake the closed palette.
-  const liveProjections = useEnvironmentProjections(
-    open
-      ? baseShown.map(({ directory, status }) => ({
-          client: computerClient(workbench, directory.environmentId),
-          host: workbench.host,
-          enabled: status === "online",
-        }))
-      : [],
-  );
-  const shown = baseShown.map((entry, index) => ({
-    directory: liveProjections[index]?.projection?.directory ?? entry.directory,
-    name: entry.name,
-    status: entry.status,
-  }));
-  // Share the same layout queries with the sidebar Spaces section via React Query cache without extra requests;
-  // do not poll offline computers or disconnected machines (SIGO-195 review A5).
-  const cores = shown.flatMap(({ directory, status }) =>
-    directory.cores.map((core) => ({
-      environmentId: directory.environmentId,
-      core,
-      enabled: layoutReadable(status, core.machine),
-    })),
-  );
-  const layouts = useQueries({
-    queries: cores.map(({ environmentId, core, enabled }) =>
-      layoutQuery(computerClient(workbench, environmentId), core.coreId, enabled),
-    ),
-  });
-  const layoutOf = new Map(
-    cores.map(({ environmentId, core }, index) => [
-      `${environmentId}\n${core.coreId}`,
-      layouts[index]?.data,
-    ]),
-  );
-  const perComputer = shown.map(({ directory, name }) => ({
-    directory,
-    name,
-    spaces: computerSpaces(
-      directory.cores,
-      directory.cores.map(({ coreId }) => layoutOf.get(`${directory.environmentId}\n${coreId}`)),
-    ),
-  }));
-  const terminals = perComputer.flatMap(({ directory, name }) =>
-    terminalPaletteRows({
-      environmentId: directory.environmentId,
-      computer: name,
-      cores: directory.cores,
-      entries,
-      spaceNames,
-    }),
-  );
+  const visible = visibleComputers(computers, filter);
+  const filtered = visible.length !== computers.length;
+  const sources = useComputerPaletteItems(computers, open);
+  const tasks = useTaskPaletteSource();
+  const memberships = useCachedWorkspaceMemberships();
   // New Space targets the filtered computer, or the local computer under "All computers"; within a computer, prefer the focused terminal's core.
   const stores = useWorkbenchStores();
   const focus = useFocusedTerminal();
-  const spaceHome = newSpaceTarget(computers, filtered, focus, selectedSpace);
+  const spaceHome = newSpaceTarget(visible, filtered, focus, selectedSpace);
   const splitBeside = useSplitBeside();
   useShortcut("new-space", createSpaceNow, {
     available: !!spaceHome && !createSpace.isPending,
@@ -290,9 +141,9 @@ export function CommandPalette({
     }),
     ...(spaceHome
       ? { targetLabel: spaceHome.directory.name || "This computer" }
-      : { unavailableReason: "No available core" }),
+      : { unavailableReason: newSpaceUnavailableReason(visible, filtered) }),
   });
-  // Commands group rows come from the Workbench Command registry (ADR-0065, SIGO-735).
+  // Command rows come from the Workbench Command registry (ADR-0065, SIGO-735).
   const commands = useWorkbenchCommands({
     botsHidden,
     palette: {
@@ -305,28 +156,25 @@ export function CommandPalette({
       showBots: onShowBots && closeThen(onShowBots),
     },
   });
-  const actions = commands.actions;
-  const botRows = filterPaletteRows(
-    bots.map((bot) => ({
-      id: `bot:${bot.environmentId}:${bot.id}`,
-      bot,
-      searchText: `${bot.name} ${bot.lastMessagePreview} ${bot.responsibility}`.toLowerCase(),
-    })),
-    query,
+  const actions = new Map<string, PresentedAction>(
+    commands.actions.map((action) => [action.id, action]),
   );
-  const terminalRows = filterPaletteRows(terminals, query);
-  const spaceRows = filterPaletteRows(
-    perComputer.flatMap(({ directory, name, spaces: rows }) =>
-      spacePaletteRows(rows, name, directory.environmentId),
-    ),
-    query,
-  );
-  const actionRows = filterPaletteRows(actions, query);
-  const taskSearchPalette = useTaskSearchPalette(query);
-  const hasWorkspaceTaskSearch = taskSearchPalette !== null;
-  const searchPrompt = hasWorkspaceTaskSearch
-    ? "Search Tasks, terminals, Spaces, or commands"
-    : "Search terminals, Spaces, or commands";
+  const results = open
+    ? rankPaletteItems(
+        [...sources.items, ...tasks.items, ...commandPaletteItems(commands.actions)],
+        {
+          query,
+          now,
+          isOwnerAuthorized: authorizeOwners({
+            environmentIds: sources.environmentIds,
+            workspaceIds: memberships,
+          }),
+          boostEnvironmentId: filtered ? visible[0]?.environmentId : undefined,
+        },
+      )
+    : [];
+  const selected = results.some(({ id }) => id === picked) ? picked : (results[0]?.id ?? "");
+  const searchPrompt = "Search or run a command";
 
   function change(next: boolean) {
     if (!next) onOpenChange();
@@ -340,31 +188,57 @@ export function CommandPalette({
   /** Cmd+Enter: if the selected row is a terminal on the main area's core, open it to the right of the focused pane; other rows use normal Enter. */
   function splitSelected(event: KeyboardEvent<HTMLDivElement>) {
     if (!isSplitEnter(event) || !canRunShortcut(event.nativeEvent) || !splitBeside) return;
-    const row = terminalRows.find(({ id }) => id === selected);
+    const ref = results.find(({ id }) => id === selected)?.item.ref;
     if (
-      !row ||
-      row.reference.environmentId !== splitBeside.environmentId ||
-      row.reference.coreId !== splitBeside.coreId
+      ref?.kind !== "terminal" ||
+      ref.environmentId !== splitBeside.environmentId ||
+      ref.coreId !== splitBeside.coreId
     )
       return;
     event.preventDefault();
     closeForNavigation();
-    splitBeside.split(row.reference.address);
+    splitBeside.split(ref.address);
   }
 
-  function chooseTerminal(row: PaletteTerminal) {
-    closeForNavigation();
-    void openTerminal(row.reference);
-  }
-
-  function chooseSpace(row: PaletteSpace) {
-    closeForNavigation();
-    openScene({
-      kind: "workbench",
-      environmentId: row.environmentId,
-      coreId: row.coreId,
-      spaceId: row.spaceId,
-    });
+  /** Runs a row's primary Command. */
+  function choose(ref: ItemRef) {
+    switch (ref.kind) {
+      case "terminal":
+        closeForNavigation();
+        void openTerminal({
+          environmentId: ref.environmentId,
+          coreId: ref.coreId,
+          address: ref.address,
+        });
+        return;
+      case "space":
+        closeForNavigation();
+        openScene({
+          kind: "workbench",
+          environmentId: ref.environmentId,
+          coreId: ref.coreId,
+          spaceId: ref.spaceId,
+        });
+        return;
+      case "bot":
+        closeForNavigation();
+        void navigate(botLink(ref.environmentId, ref.botId));
+        return;
+      case "task": {
+        const key = tasks.routeKey(ref.taskId);
+        if (!key) return;
+        closeForNavigation();
+        void navigate(taskLink(ref.workspaceId, key));
+        return;
+      }
+      case "command": {
+        const action = actions.get(ref.commandId);
+        if (action) chooseAction(action);
+        return;
+      }
+      default:
+        return;
+    }
   }
 
   /** One-step creation (SIGO-197): create Space, first tab, and shell directly; uses the focused terminal's cwd on the target computer as the initial directory. */
@@ -393,23 +267,6 @@ export function CommandPalette({
     if (row.unavailable || row.local) return;
     if (isShortcutId(row.id)) chooseShortcut(row.id);
     else commands.run(row.id);
-  }
-
-  function chooseBot(bot: BotSummary) {
-    closeForNavigation();
-    void navigate(botLink(bot.environmentId, bot.id));
-  }
-
-  function chooseTask(workspaceId: string, taskKey: string) {
-    closeForNavigation();
-    void navigate(taskLink(workspaceId, taskKey));
-  }
-
-  function chooseCreateTask(title: string) {
-    if (!taskSearchPalette) return;
-    closeAction.current = { generation };
-    onOpenChange();
-    taskSearchPalette.openNewTask(title);
   }
 
   function chooseShortcut(id: ShortcutId) {
@@ -474,130 +331,38 @@ export function CommandPalette({
             shouldFilter={false}
             label="Command palette"
             value={selected}
-            onValueChange={setSelected}
+            onValueChange={setPicked}
             onKeyDown={splitSelected}
             onKeyDownCapture={(event) => {
+              // Single key entry for the palette: while an IME composes, every key belongs to the IME (ADR-0065).
+              if (isComposingKey(event.nativeEvent)) {
+                event.stopPropagation();
+                return;
+              }
               if (event.key === "Enter" && !canRunShortcut(event.nativeEvent))
                 event.stopPropagation();
             }}
           >
             <CommandInput
               value={query}
-              onValueChange={setQuery}
+              onValueChange={(next) => {
+                setQuery(next);
+                setPicked("");
+              }}
               placeholder={searchPrompt}
               aria-label={searchPrompt}
               autoFocus
-              trailing={
-                taskSearchPalette ? (
-                  <WorkspacePaletteScopeBadge
-                    name={taskSearchPalette.workspaceName}
-                    color={taskSearchPalette.workspaceColor}
-                  />
-                ) : (
-                  <span
-                    data-slot="palette-scope"
-                    className="flex h-6 flex-none items-center rounded-capsule bg-fill-regular px-2.5 text-label whitespace-nowrap text-fg-muted"
-                  >
-                    {scope}
-                  </span>
-                )
-              }
             />
             <CommandList>
-              {!hasWorkspaceTaskSearch && <CommandEmpty>No results found</CommandEmpty>}
-              {taskSearchPalette && (
-                <TaskCommandSearchSections
-                  palette={taskSearchPalette}
-                  query={query}
-                  onSelectTask={chooseTask}
-                  onCreateTask={chooseCreateTask}
-                />
-              )}
-              {botRows.length > 0 && (
-                <CommandGroup heading="Bots">
-                  {botRows.map(({ id, bot }) => (
-                    <CommandItem
-                      key={id}
-                      value={id}
-                      onSelect={() => chooseBot(bot)}
-                      className="gap-3 px-3 py-0"
-                    >
-                      <BotAvatar
-                        seed={bot.avatar.seed}
-                        tone={bot.avatar.tone}
-                        size="sm"
-                        muted={bot.status === "paused"}
-                      />
-                      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="truncate font-medium">
-                          <Highlighted text={bot.name} query={query} />
-                        </span>
-                        {bot.lastMessagePreview && (
-                          <span className="min-w-0 truncate text-label text-fg-subtle group-data-[selected=true]:text-fg-muted">
-                            {bot.lastMessagePreview}
-                          </span>
-                        )}
-                      </span>
-                      <SelectedReturnHint />
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {terminalRows.length > 0 && (
-                <CommandGroup heading="Terminals">
-                  {terminalRows.map((row) => (
-                    <CommandItem
-                      key={row.id}
-                      value={row.id}
-                      onSelect={() => chooseTerminal(row)}
-                      className="gap-3 px-3 py-0"
-                    >
-                      <InitialTile name={row.tile} />
-                      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="truncate font-medium">
-                          <Highlighted text={row.title} query={query} />
-                        </span>
-                        <span className="min-w-0 truncate text-label text-fg-subtle group-data-[selected=true]:text-fg-muted">
-                          {row.meta}
-                        </span>
-                      </span>
-                      {row.status && <StatusDot status={row.status} variant="dot" />}
-                      <SelectedReturnHint />
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {spaceRows.length > 0 && (
-                <CommandGroup heading="Spaces">
-                  {spaceRows.map((row) => (
-                    <CommandItem
-                      key={row.id}
-                      value={row.id}
-                      onSelect={() => chooseSpace(row)}
-                      className="gap-3 px-3 py-0"
-                    >
-                      <InitialTile name={row.name} />
-                      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="truncate font-medium">
-                          <Highlighted text={row.name} query={query} />
-                        </span>
-                        <span className="min-w-0 truncate text-label text-fg-subtle group-data-[selected=true]:text-fg-muted">
-                          {row.meta}
-                        </span>
-                      </span>
-                      <SelectedReturnHint />
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {actionRows.length > 0 && (
-                <CommandGroup heading="Commands">
-                  {actionRows.map((row) => (
-                    <PaletteActionItem
-                      key={row.id}
-                      action={row}
-                      query={query}
-                      onSelect={() => chooseAction(row)}
+              <CommandEmpty>No results found</CommandEmpty>
+              {results.length > 0 && (
+                <CommandGroup heading={query.trim() ? "Results" : undefined}>
+                  {results.map((result) => (
+                    <PaletteResultRow
+                      key={result.id}
+                      result={result}
+                      bot={botOf(result, sources.bot)}
+                      onSelect={() => choose(result.item.ref)}
                     />
                   ))}
                 </CommandGroup>
@@ -635,4 +400,9 @@ export function CommandPalette({
       />
     </>
   );
+}
+
+function botOf(result: PaletteResult, lookup: ComputerPaletteSource["bot"]) {
+  const { ref } = result.item;
+  return ref.kind === "bot" ? lookup(ref.environmentId, ref.botId) : undefined;
 }

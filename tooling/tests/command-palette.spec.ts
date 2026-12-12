@@ -123,7 +123,7 @@ async function openPalette(page: Page) {
 
 async function searchPalette(page: Page, query: string) {
   const palette = await openPalette(page);
-  await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill(query);
+  await palette.getByPlaceholder("Search or run a command").fill(query);
   return palette;
 }
 
@@ -168,7 +168,7 @@ test("browser: opens command palette from toolbar, searches terminals and Spaces
     // Plain live terminal: search by name and select to open. Present in layout -> focus in-place (SIGO-298) inside workbench,
     // without navigating to a single-terminal page. Already in the visible Space so URL stays unchanged.
     const focusedCard = page.locator('[data-slot="pane-card"][data-focused="true"]:visible');
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("palette-shell");
+    await palette.getByPlaceholder("Search or run a command").fill("palette-shell");
     await palette.getByRole("option", { name: /^palette-shell/ }).click();
     await expect(paletteOf(page)).toBeHidden();
     await expect(focusedCard).toContainText("palette-shell", { timeout: 20_000 });
@@ -185,7 +185,7 @@ test("browser: opens command palette from toolbar, searches terminals and Spaces
     palette = paletteOf(page);
     await expect(palette).toBeVisible();
     // Agent-reported terminal (Inbox entry) is also searchable; in another Space -> switches in-place.
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("palette-agent");
+    await palette.getByPlaceholder("Search or run a command").fill("palette-agent");
     await palette.getByRole("option", { name: /^palette-agent/ }).click();
     await expect(page).toHaveURL(/space=sp-probe/, { timeout: 20_000 });
     await expect(focusedCard).toContainText("palette-agent");
@@ -321,6 +321,119 @@ test("browser: opens command palette from toolbar, searches terminals and Spaces
       timeout: 20_000,
     });
     console.log("浏览器命令面板", { agent, shell, url: page.url() });
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("browser: one Results list ranks Spaces, terminals, and Commands together, ignores IME keys, and opens with no request (SIGO-736)", async ({
+  page,
+}) => {
+  test.skip(!hc, "requires an isolated real hc");
+  test.setTimeout(120_000);
+  const root = mkdtempSync("/tmp/sigo-palette-results-");
+  const socket = join(root, "hc.sock");
+  const { start, report, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    report(agent, "b");
+    await writeSpaces(socket, [
+      space("sp-web", "sigo-web", shell),
+      space("sp-probe", "Probe Space", agent),
+    ]);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(local.href);
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    await expect(sidebar.locator(`[data-inbox-entry*='"${agent}"']`)).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(sidebar.getByRole("button", { name: "sigo-web" })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Opening reads cached snapshots only: no request other than the sidebar's own layout poll starts.
+    const opened: string[] = [];
+    const onRequest = (request: { url: () => string }) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/api/") && pathname !== "/api/layout") opened.push(pathname);
+    };
+    page.on("request", onRequest);
+    const palette = await openPalette(page);
+    const search = palette.getByRole("combobox");
+    await expect(palette.getByRole("option", { name: /^sigo-web/ })).toBeVisible();
+    await page.waitForTimeout(1_000);
+    page.off("request", onRequest);
+    expect(opened).toEqual([]);
+
+    // Word initials: `sw` finds sigo-web first, highlights s and w, and labels the row Space.
+    await search.fill("sw");
+    const first = palette.getByRole("option").first();
+    await expect(first).toContainText("sigo-web");
+    await expect(first.locator('[data-slot="palette-kind"]')).toHaveText("Space");
+    await expect(first.locator('mark[data-slot="palette-hit"]')).toHaveText(["s", "w"]);
+    await expect(palette.getByText("Results", { exact: true })).toBeVisible();
+
+    // Kinds mix in one list: the reported agent (Needs you) and the plain shell are Terminal rows.
+    await search.fill("palette");
+    const terminals = palette.locator('[data-kind="terminal"]');
+    await expect(terminals).toHaveCount(2);
+    await expect(terminals.first()).toContainText("palette-agent");
+    await expect(terminals.first().locator('[data-slot="palette-kind"]')).toHaveText("Terminal");
+    await search.fill("add phone");
+    await expect(
+      palette.getByRole("option").first().locator('[data-slot="palette-kind"]'),
+    ).toHaveText("Command");
+    // DeskPalette `results` reference in both themes.
+    await search.fill("p");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(palette.locator('[data-kind="terminal"]').first()).toBeVisible();
+      await page.screenshot({
+        path: join(process.env.SIGO_EVIDENCE_DIR ?? root, `web-palette-results-${colorScheme}.png`),
+      });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+
+    // While an IME composes, Enter, Tab, and Escape belong to the IME: nothing runs, nothing closes.
+    await search.fill("sw");
+    const url = page.url();
+    for (const key of ["Enter", "Tab", "Escape"]) {
+      await search.dispatchEvent("keydown", { key, code: key, isComposing: true, keyCode: 229 });
+      await expect(palette).toBeVisible();
+      await expect(search).toBeFocused();
+      await expect(search).toHaveValue("sw");
+    }
+    expect(page.url()).toBe(url);
+
+    // No match shows the empty result, and Enter creates no Space.
+    await search.fill("zzqx-no-such-thing");
+    await expect(palette.getByText("No results found")).toBeVisible();
+    await expect(palette.getByRole("option")).toHaveCount(0);
+    await search.press("Enter");
+    await expect(palette).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+    await expect(sidebar.locator('[data-slot="space-row"]')).toHaveCount(2);
+    expect((await layoutRpc(socket, "doc.get")).result.value.spaces).toHaveLength(2);
+
+    // Enter runs the selected first row.
+    const reopened = await openPalette(page);
+    await reopened.getByRole("combobox").fill("Probe Space");
+    await reopened.getByRole("combobox").press("Enter");
+    await expect(page).toHaveURL(/space=sp-probe/, { timeout: 20_000 });
   } finally {
     try {
       await local?.dispose();
@@ -650,7 +763,7 @@ test("desktop: opens command palette with platform shortcut and restores focus t
     );
     await expect(palette.getByRole("option", { name: /^New terminal/ })).toContainText("Unbound");
     await expect(palette.getByRole("option", { name: /^Add phone/ })).toBeVisible();
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("palette-agent");
+    await palette.getByPlaceholder("Search or run a command").fill("palette-agent");
     await palette.getByRole("option", { name: /^palette-agent/ }).click();
     // Present in layout: switches in-place to its Space and pane (SIGO-298) without entering the single-terminal page.
     const focusedCard = page.locator('[data-slot="pane-card"][data-focused="true"]:visible');

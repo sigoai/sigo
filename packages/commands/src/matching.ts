@@ -77,10 +77,11 @@ export function matchText(query: string | PreparedQuery, text: string): MatchRes
   if (cjk) return matchSubstring(normalized, text, lower);
 
   if (!isSubsequence(needle, lower)) return null;
-  const initials = matchWordRuns(needle, lower, text);
+  const boundaries = boundaryBonuses(text);
+  const initials = matchWordRuns(needle, lower, boundaries);
   if (initials)
     return { tier: "word-initial", score: scorePositions(initials, text), positions: initials };
-  return alignFuzzy(needle, lower, boundaryBonuses(text));
+  return alignFuzzy(needle, lower, boundaries);
 }
 
 /** Best match across an item's title and search terms; the title wins ties so highlights stay on the visible label. */
@@ -181,7 +182,7 @@ function classOf(code: number): number {
  * Splits the needle into runs where each run starts at a word boundary and continues contiguously.
  * Backtracks over run starts; memoized on (needle index, text index) so the search stays O(n * m).
  */
-function matchWordRuns(needle: string, lower: string, text: string): number[] | null {
+function matchWordRuns(needle: string, lower: string, boundaries: Int8Array): number[] | null {
   let failed: Set<number> | null = null;
   const positions: number[] = [];
   const width = lower.length + 1;
@@ -191,13 +192,14 @@ function matchWordRuns(needle: string, lower: string, text: string): number[] | 
     const key = needleIndex * width + from;
     if (failed?.has(key)) return false;
     for (let start = from; start < lower.length; start += 1) {
-      if (lower[start] !== needle[needleIndex] || bonusAt(text, start) === 0) continue;
+      if (lower.charCodeAt(start) !== needle.charCodeAt(needleIndex) || boundaries[start] === 0)
+        continue;
       // Extend the run as far as possible, then try shorter runs on failure.
       let length = 1;
       while (
         needleIndex + length < needle.length &&
         start + length < lower.length &&
-        lower[start + length] === needle[needleIndex + length]
+        lower.charCodeAt(start + length) === needle.charCodeAt(needleIndex + length)
       ) {
         length += 1;
       }
@@ -231,21 +233,34 @@ function scorePositions(positions: readonly number[], text: string): number {
   return score;
 }
 
+// Alignment buffers reused across calls (matching is synchronous), grown on demand to avoid per-item allocation.
+let scoreBuffer = new Float64Array(256);
+let fromBuffer = new Int32Array(256);
+
 /** Smith-Waterman style alignment (fzf v2): the highest-scoring subsequence alignment and its positions. */
 function alignFuzzy(needle: string, lower: string, boundaries: Int8Array): MatchResult | null {
   const rows = needle.length;
   const cols = lower.length;
   const none = Number.NEGATIVE_INFINITY;
-  const score = new Float64Array(rows * cols).fill(none);
+  const size = rows * cols;
+  if (scoreBuffer.length < size) {
+    scoreBuffer = new Float64Array(size);
+    fromBuffer = new Int32Array(size);
+  }
+  const score = scoreBuffer;
+  const from = fromBuffer;
+  score.fill(none, 0, size);
   // For each cell, the column of the previous needle character's hit, or -1 for the first row.
-  const from = new Int32Array(rows * cols).fill(-1);
+  from.fill(-1, 0, size);
 
   for (let row = 0; row < rows; row += 1) {
+    const code = needle.charCodeAt(row);
+    const previousRow = (row - 1) * cols;
     let carry = none;
     let carryColumn = -1;
     for (let col = row; col < cols; col += 1) {
       if (row > 0 && col >= 2) {
-        const opened = (score[(row - 1) * cols + col - 2] ?? none) + SCORE_GAP_START;
+        const opened = score[previousRow + col - 2]! + SCORE_GAP_START;
         const extended = carry + SCORE_GAP_EXTENSION;
         if (opened >= extended) {
           carry = opened;
@@ -254,14 +269,14 @@ function alignFuzzy(needle: string, lower: string, boundaries: Int8Array): Match
           carry = extended;
         }
       }
-      if (lower[col] !== needle[row]) continue;
-      const bonus = boundaries[col] ?? 0;
+      if (lower.charCodeAt(col) !== code) continue;
+      const bonus = boundaries[col]!;
       const cell = row * cols + col;
       if (row === 0) {
         score[cell] = SCORE_MATCH + bonus * BONUS_FIRST_CHAR_MULTIPLIER;
         continue;
       }
-      const diagonal = (score[(row - 1) * cols + col - 1] ?? none) + BONUS_CONSECUTIVE;
+      const diagonal = score[previousRow + col - 1]! + BONUS_CONSECUTIVE;
       const best = Math.max(diagonal, carry);
       if (best === none) continue;
       score[cell] = best + SCORE_MATCH + bonus;
@@ -273,7 +288,7 @@ function alignFuzzy(needle: string, lower: string, boundaries: Int8Array): Match
   let bestScore = none;
   const lastRow = (rows - 1) * cols;
   for (let col = rows - 1; col < cols; col += 1) {
-    const value = score[lastRow + col] ?? none;
+    const value = score[lastRow + col]!;
     if (value > bestScore) {
       bestScore = value;
       bestColumn = col;

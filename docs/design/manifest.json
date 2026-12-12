@@ -5965,7 +5965,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/tasks/task-command-search.tsx#TaskCommandSearchSections"
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
       "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#opens from list/link/Cmd+K keeping workbench mounted, edits inline with Undo, folds narrow chips, renders Activity & Former member, and handles offline Cmd+K description search",
       "status": "partial",
@@ -5975,9 +5975,9 @@
             "state": "results|noMatch",
             "platform": "desktop"
           },
-          "what": "Cmd+K Task search reuses the existing workbench CommandPalette dialog (adding Workspace scope badge, offline Tasks search with title and description snippet highlights, and New Task fallback) and omits Task split-pane open.",
-          "reason": "Decision 0124 and SIGO-647 integrate Task search directly into the shared CommandPalette while deferring split-pane Task opening past v1.",
-          "ticket": "SIGO-647"
+          "what": "Tasks are rows of the Command palette's single Results list (DeskPalette `results`): matched by identifier and title only, with no Workspace scope badge, description snippets, or New Task fallback; no match shows `No results found`.",
+          "reason": "ADR-0065 and decision 0130 supersede the Workspace-scoped Cmd+K Task search of decision 0124; no-match actions are later work in ADR-0065.",
+          "ticket": "SIGO-736"
         }
       ]
     },
@@ -5989,7 +5989,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/tasks/task-command-search.tsx#TaskCommandSearchSections"
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
       "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#opens from list/link/Cmd+K keeping workbench mounted, edits inline with Undo, folds narrow chips, renders Activity & Former member, and handles offline Cmd+K description search",
       "status": "partial",
@@ -5999,9 +5999,9 @@
             "state": "results|noMatch",
             "platform": "web"
           },
-          "what": "Cmd+K Task search reuses the existing workbench CommandPalette dialog (adding Workspace scope badge, offline Tasks search with title and description snippet highlights, and New Task fallback) and omits Task split-pane open.",
-          "reason": "Decision 0124 and SIGO-647 integrate Task search directly into the shared CommandPalette while deferring split-pane Task opening past v1.",
-          "ticket": "SIGO-647"
+          "what": "Tasks are rows of the Command palette's single Results list (DeskPalette `results`): matched by identifier and title only, with no Workspace scope badge, description snippets, or New Task fallback; no match shows `No results found`.",
+          "reason": "ADR-0065 and decision 0130 supersede the Workspace-scoped Cmd+K Task search of decision 0124; no-match actions are later work in ADR-0065.",
+          "ticket": "SIGO-736"
         }
       ]
     },

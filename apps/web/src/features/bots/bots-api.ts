@@ -153,6 +153,8 @@ export interface AccountBotEnvironmentInput {
 export function useAccountBots(
   environmentIds: readonly string[],
   envMeta: readonly AccountBotEnvironmentInput[] = [],
+  /** False reads cached catalogs only: no catalog stream or request starts (Command palette, ADR-0065). */
+  live = true,
 ) {
   const workbench = useWorkbench();
   const bridge = useDesktopBridge();
@@ -182,7 +184,7 @@ export function useAccountBots(
         avoidWake,
       });
     });
-  const { catalogs, entries } = useAccountBotQueries(targets);
+  const { catalogs, entries } = useAccountBotQueries(targets, live);
   const presenceByEnv = new Map<string, EnvironmentBotPresenceMeta>();
   const bots = targets.flatMap((target, index) => {
     const data = catalogs[index]?.data;

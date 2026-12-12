@@ -111,6 +111,8 @@ export function useEnvironmentTabLabels(
 export function useEnvironmentProjectionList(
   stores: readonly (EnvironmentProjectionStore | undefined)[],
   topology = false,
+  /** False reads each store's current state without retaining it, so no stream is started. */
+  follow = true,
 ): readonly EnvironmentProjectionStoreState[] {
   const views = stores.map((store) => (topology ? store?.topology : store?.view) ?? idleView);
   const select = useShallow(() => views.map((view) => view.getState()));
@@ -119,7 +121,7 @@ export function useEnvironmentProjectionList(
     {
       subscribe(listener) {
         const unsubscribe = views.map((view) => view.subscribe(listener));
-        const release = stores.map((store) => store?.retain());
+        const release = follow ? stores.map((store) => store?.retain()) : [];
         return () => {
           unsubscribe.forEach((stop) => stop());
           release.forEach((stop) => stop?.());
@@ -146,6 +148,8 @@ export function useAccountInbox<T>(store: AccountInboxStore<T>): readonly Comput
 /** Retain the selected Environment Inbox projections and return snapshots in display order. */
 export function useInboxProjections<T>(
   stores: readonly (InboxProjectionStore<T> | undefined)[],
+  /** False reads each store's last snapshot without following its stream (no request is started). */
+  follow = true,
 ): readonly InboxProjection<T>[] {
   const select = useShallow(() =>
     stores.map((store) => store?.getState() ?? EMPTY_INBOX_PROJECTION),
@@ -155,7 +159,7 @@ export function useInboxProjections<T>(
     {
       subscribe(listener) {
         const unsubscribe = stores.map((store) => store?.subscribe(listener));
-        const release = stores.map((store) => store?.retain());
+        const release = follow ? stores.map((store) => store?.retain()) : [];
         return () => {
           unsubscribe.forEach((stop) => stop?.());
           release.forEach((stop) => stop?.());

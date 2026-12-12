@@ -280,16 +280,15 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await expect(page).not.toHaveURL(/task=/);
       await expect(page.getByText("Checkout button redesign")).toBeVisible();
 
-      // 6. Offline `Cmd+K` search: finds PAY-2 by description-only keyword `quasar-offline-token`,
-      //    opens Task detail directly, and shows noMatch fallback!
+      // 6. Offline `Cmd+K` search (ADR-0065, SIGO-736): Tasks are rows of the one Results list, matched by
+      //    identifier and title only; a description-only keyword finds nothing and Enter creates nothing.
       await page.context().setOffline(true);
       await page.keyboard.press(`${MOD}+k`);
       const paletteDialog = page.locator("[data-command-palette]");
       await expect(paletteDialog).toBeVisible();
       const paletteInput = paletteDialog.getByRole("combobox");
       await paletteInput.fill("safari");
-      await expect(paletteDialog.getByText("PAY-1")).toBeVisible();
-      await expect(paletteDialog.getByText("PAY-2")).toBeVisible();
+      await expect(paletteDialog.getByRole("option", { name: /^PAY-1 / })).toContainText("Task");
       await expect(paletteDialog.locator('mark[data-slot="palette-hit"]').first()).toBeVisible();
       await recordDesignShot(page, {
         board: "DeskTaskSearch",
@@ -297,35 +296,26 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         theme: "light",
       });
 
-      // Description-only keyword offline!
+      // Description-only keyword: no Task row, no New Task fallback.
       await paletteInput.fill("quasar-offline-token");
-      await expect(paletteDialog.getByText("Checkout button redesign")).toBeVisible();
-      await expect(paletteDialog.locator('mark[data-slot="palette-hit"]').first()).toHaveText(
-        "quasar-offline-token",
-      );
-      await paletteDialog.getByText("Checkout button redesign").click();
-      await expect(paletteDialog).toBeHidden();
-      await expect(page).toHaveURL(/task=PAY-2/);
-      await expect(
-        page.getByRole("heading", { level: 1, name: "Checkout button redesign" }),
-      ).toBeVisible();
-
-      // No-match state offers `New Task "<query>"`.
-      await page.keyboard.press(`${MOD}+k`);
-      await expect(paletteDialog).toBeVisible();
-      await paletteDialog.getByRole("combobox").fill("refund webhook retries");
-      await expect(
-        paletteDialog.getByText("No Tasks match \u201Crefund webhook retries\u201D in Payments."),
-      ).toBeVisible();
-      await expect(
-        paletteDialog.getByText("New Task \u201Crefund webhook retries\u201D"),
-      ).toBeVisible();
+      await expect(paletteDialog.getByText("No results found")).toBeVisible();
+      await expect(paletteDialog.getByRole("option")).toHaveCount(0);
       await recordDesignShot(page, {
         board: "DeskTaskSearch",
         state: { platform: "web", state: "noMatch" },
         theme: "light",
       });
-      await page.keyboard.press("Escape");
+      await paletteInput.press("Enter");
+      await expect(paletteDialog).toBeVisible();
+
+      // Identifier search opens the Task detail directly.
+      await paletteInput.fill("PAY-2");
+      await paletteDialog.getByRole("option", { name: /^PAY-2 Checkout button redesign/ }).click();
+      await expect(paletteDialog).toBeHidden();
+      await expect(page).toHaveURL(/task=PAY-2/);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Checkout button redesign" }),
+      ).toBeVisible();
       await page.context().setOffline(false);
 
       // 7. Guest detail presentation matches `DeskTaskDetail` `guest` state.

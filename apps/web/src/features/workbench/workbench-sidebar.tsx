@@ -174,8 +174,6 @@ export function WorkbenchSidebar({
     (inbox.inbox?.entries ?? []).some((entry) => entry.group === "attention" && !entry.mark.muted);
   // Inbox row subtitles use a terminal -> Space mapping sharing the same layout queries as Spaces.
   const spaceNames = useTerminalSpaceNames(visible);
-  const scope =
-    visible.length === computers.length ? "All computers" : (visible[0]?.name ?? "All computers");
   const [botsOpen, setBotsOpen] = useState(true);
   const [inboxOpen, setInboxOpen] = useState(true);
   const [newBotOpen, setNewBotOpen] = useState(false);
@@ -330,15 +328,11 @@ export function WorkbenchSidebar({
           open={paletteOpen && !settingsOpen}
           generation={paletteGeneration}
           onOpenChange={closePalette}
-          computers={visible}
-          scope={scope}
-          filtered={visible.length !== computers.length}
-          entries={inbox.inbox?.entries ?? []}
-          bots={bots}
+          computers={computers}
+          filter={signedIn ? filter : "all"}
           botsHidden={botsHidden && !botsSignedOut}
           onNewBot={openNewBot}
           onShowBots={showBots}
-          spaceNames={spaceNames}
           selectedSpace={
             selectedSpace && directory
               ? { environmentId: directory.environmentId, coreId: selectedSpace.coreId }
