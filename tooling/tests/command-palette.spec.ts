@@ -163,6 +163,8 @@ test("browser: opens command palette from toolbar, searches terminals and Spaces
     let palette = await openPalette(page);
     await expect(palette.getByRole("option", { name: /^New terminal/ })).toContainText("Unbound");
     await expect(palette.getByRole("option", { name: /^Add phone/ })).toBeVisible();
+    // The empty query lists at most PALETTE_ROWS_PER_KIND Commands, so search for Settings rather than relying on the cut.
+    await palette.getByPlaceholder("Search or run a command").fill("Settings");
     await expect(palette.getByRole("option", { name: /^Settings/ })).toBeVisible();
 
     // Plain live terminal: search by name and select to open. Present in layout -> focus in-place (SIGO-298) inside workbench,
@@ -285,6 +287,8 @@ test("browser: opens command palette from toolbar, searches terminals and Spaces
       const pending = palette.getByRole("option", { name: /^New terminal/ });
       await expect(pending).toHaveAttribute("aria-disabled", "true");
       await expect(pending).toContainText("Saving layout changes");
+      // Esc clears the query first, then closes (ADR-0065).
+      await palette.getByRole("combobox").press("Escape");
       await palette.getByRole("combobox").press("Escape");
     } finally {
       await layoutProbe.release();
@@ -424,6 +428,8 @@ test("browser: one Results list ranks Spaces, terminals, and Commands together, 
     await expect(palette.getByRole("option")).toHaveCount(0);
     await search.press("Enter");
     await expect(palette).toBeVisible();
+    // Esc clears the query first, then closes (ADR-0065).
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(palette).toBeHidden();
     await expect(sidebar.locator('[data-slot="space-row"]')).toHaveCount(2);
@@ -434,6 +440,140 @@ test("browser: one Results list ranks Spaces, terminals, and Commands together, 
     await reopened.getByRole("combobox").fill("Probe Space");
     await reopened.getByRole("combobox").press("Enter");
     await expect(page).toHaveURL(/space=sp-probe/, { timeout: 20_000 });
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("browser: Scope chips lock by name and Tab, by > @ #, and go back with Esc and Backspace (SIGO-740)", async ({
+  page,
+}) => {
+  test.skip(!hc, "requires an isolated real hc");
+  test.setTimeout(120_000);
+  const root = mkdtempSync("/tmp/sigo-palette-scope-");
+  const socket = join(root, "hc.sock");
+  const { start, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    await writeSpaces(socket, [
+      space("sp-web", "sigo-web", shell),
+      space("sp-probe", "Probe Space", agent),
+    ]);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(local.href);
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    await expect(sidebar.getByRole("button", { name: "sigo-web" })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    const palette = await openPalette(page);
+    const search = palette.getByRole("combobox");
+    const chip = (name: string) => palette.getByRole("button", { name: `Remove ${name} scope` });
+    const footer = palette.locator('[data-slot="palette-footer"]');
+
+    // Typing a Scope name and pressing Tab turns it into a chip (DeskPalette `spaces`).
+    await search.fill("Spaces");
+    await search.press("Tab");
+    await expect(chip("Spaces")).toHaveText("Spaces");
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(search).toHaveAttribute("placeholder", "Search Spaces");
+    await expect(palette.locator('[data-kind="space"]')).toHaveCount(2);
+    await expect(palette.locator("[data-kind]:not([data-kind=space])")).toHaveCount(0);
+    await expect(palette.locator('[data-slot="palette-kind"]')).toHaveCount(0);
+    await expect(palette.getByText("Spaces", { exact: true }).last()).toBeVisible();
+    await expect(footer).toContainText("⌫ All results");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(chip("Spaces")).toBeVisible();
+      await page.screenshot({
+        path: join(process.env.SIGO_EVIDENCE_DIR ?? root, `web-palette-spaces-${colorScheme}.png`),
+      });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+
+    // In the Scope a query only searches Spaces; Esc clears it, Backspace on the empty query removes the chip.
+    await search.fill("probe");
+    await expect(palette.getByRole("option")).toHaveCount(1);
+    await expect(palette.getByRole("option").first()).toContainText("Probe Space");
+    await expect(footer).toContainText("esc Clear");
+    await search.press("Escape");
+    await expect(palette).toBeVisible();
+    await expect(search).toHaveValue("");
+    await expect(chip("Spaces")).toBeVisible();
+    // While an IME composes, Backspace and Tab do not change the Scope.
+    await search.dispatchEvent("keydown", {
+      key: "Backspace",
+      code: "Backspace",
+      isComposing: true,
+      keyCode: 229,
+    });
+    await expect(chip("Spaces")).toBeVisible();
+    await search.press("Backspace");
+    await expect(chip("Spaces")).toHaveCount(0);
+    await expect(search).toHaveAttribute("placeholder", "Search or run a command");
+    await expect(footer).toContainText("esc Close");
+    await search.fill("Spaces");
+    await search.dispatchEvent("keydown", {
+      key: "Tab",
+      code: "Tab",
+      isComposing: true,
+      keyCode: 229,
+    });
+    await expect(chip("Spaces")).toHaveCount(0);
+    await expect(search).toHaveValue("Spaces");
+
+    // `>` is the Commands accelerator; Esc clears, then goes back, then closes.
+    await search.fill(">add phone");
+    await expect(chip("Commands")).toBeVisible();
+    await expect(search).toHaveValue("add phone");
+    await expect(palette.getByRole("option").first()).toContainText("Add phone");
+    await expect(palette.locator("[data-kind]:not([data-kind=command])")).toHaveCount(0);
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(chip("Commands")).toBeVisible();
+    await search.press("Escape");
+    await expect(chip("Commands")).toHaveCount(0);
+    await expect(palette).toBeVisible();
+
+    // `@` locks Bots and `#` locks Tasks; the chip button also removes the Scope.
+    await search.fill("@");
+    await expect(chip("Bots")).toBeVisible();
+    await search.press("Backspace");
+    await search.fill("#");
+    await expect(chip("Tasks")).toBeVisible();
+    await chip("Tasks").click();
+    await expect(chip("Tasks")).toHaveCount(0);
+    await expect(search).toBeFocused();
+
+    // With nothing deeper, Tab keeps normal focus movement and the query stays.
+    await search.fill("sig");
+    await search.press("Tab");
+    await expect(search).not.toBeFocused();
+    await expect(search).toHaveValue("sig");
+    await expect(palette.getByRole("button", { name: /Remove .* scope/ })).toHaveCount(0);
+
+    // The Search Commands row locks the Commands Scope in place instead of reopening the palette.
+    await search.fill("Search Commands");
+    await search.press("Enter");
+    await expect(chip("Commands")).toBeVisible();
+    await expect(search).toHaveValue("");
+    await search.press("Escape");
+    await search.press("Escape");
+    await expect(palette).toBeHidden();
   } finally {
     try {
       await local?.dispose();
@@ -731,6 +871,29 @@ test("desktop: opens command palette with platform shortcut and restores focus t
     await expect(keyboardSettings).toContainText("Managed by system");
     await keyboardSettings.getByRole("button", { name: "Close settings" }).click();
     await expect(keyboardSettings).toBeHidden();
+
+    // View > Search Commands opens the palette in the Commands Scope (SIGO-740); Esc goes back to the root, then closes.
+    await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()?.getMenuItemById("search-commands")?.click(),
+    );
+    const commandsPalette = paletteOf(page);
+    const commandsChip = commandsPalette.getByRole("button", { name: "Remove Commands scope" });
+    await expect(commandsChip).toBeVisible();
+    await expect(commandsPalette.getByRole("combobox")).toBeFocused();
+    await expect(commandsPalette.getByRole("combobox")).toHaveAttribute(
+      "placeholder",
+      "Search Commands",
+    );
+    await expect(commandsPalette.locator("[data-kind]:not([data-kind=command])")).toHaveCount(0);
+    await expect(commandsPalette.getByRole("option", { name: /^New tab/ })).toBeVisible();
+    await page.screenshot({
+      path: join(process.env.SIGO_EVIDENCE_DIR ?? root, "desktop-palette-commands-scope.png"),
+    });
+    await nativeKey(app, "Escape");
+    await expect(commandsChip).toHaveCount(0);
+    await expect(commandsPalette).toBeVisible();
+    await nativeKey(app, "Escape");
+    await expect(commandsPalette).toBeHidden();
 
     // Same shortcut opens and dismisses the palette, returning focus to the terminal on dismiss.
     const terminalOutput = page.getByRole("region", { name: "Terminal screen" }).first();

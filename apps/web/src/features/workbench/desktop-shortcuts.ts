@@ -2,6 +2,7 @@ import {
   DESKTOP_MENU_ACTIONS,
   desktopLayoutCharacter,
   desktopShortcutLayoutConfirmed,
+  isPaletteEntry,
   resolveDesktopShortcut,
   type DesktopMenuAction,
   type DesktopPlatform,
@@ -124,7 +125,7 @@ export function startDesktopShortcuts(
     const available = DESKTOP_MENU_ACTIONS.map(({ id }) => id).filter(
       (id) =>
         scope !== "outside" &&
-        (scope !== "local" || (id === "command-palette" && palette)) &&
+        (scope !== "local" || (isPaletteEntry(id) && palette)) &&
         actions.available(id) &&
         (id !== "settings" || platform === "macos" || scope !== "terminal"),
     );
@@ -266,7 +267,7 @@ export function startDesktopShortcuts(
         }
       }
       const current = readState();
-      const palette = current.scope === "local" && current.available.includes("command-palette");
+      const palette = current.scope === "local" && current.available.some(isPaletteEntry);
       const scope = palette ? "workbench" : current.scope;
       const bindingPress = { ...press, character };
       const output =
