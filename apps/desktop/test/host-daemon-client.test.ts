@@ -141,6 +141,27 @@ test("每个会话各兑换一次本机主人 cookie，之后的请求复用它"
   expect(fake.helloSessions).toEqual([first, third]);
 });
 
+test.each([false, true])(
+  "refreshes a stream offer after holder replacement with reused port %s",
+  async (reusePort) => {
+    const directory = stateDirectory();
+    const before = await startFake(directory);
+    const window = new HostDaemonClient({ stateDirectory: directory }).session();
+    const offer = () => window.owner(AbortSignal.timeout(5_000));
+    const original = await offer();
+    expect(await offer()).toEqual(original);
+    expect(before.helloSessions).toHaveLength(1);
+
+    await stopFake(before);
+    const after = await startFake(directory, reusePort ? Number(original.origin.port) : 0);
+    const replacement = await offer();
+    expect(replacement.origin.origin).toBe(after.origin);
+    expect(replacement.cookie === original.cookie).toBe(false);
+    expect(await offer()).toEqual(replacement);
+    expect(after.helloSessions).toHaveLength(1);
+  },
+);
+
 test("retries a refused connection after the Host daemon restarts on a different port", async () => {
   const directory = stateDirectory();
   const before = await startFake(directory);

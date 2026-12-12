@@ -7,7 +7,7 @@ import {
 } from "@sigo/terminals/contract";
 import { expect, test } from "vitest";
 
-import { openPortLink, openRelayLink } from "./record-link.ts";
+import { openPortLink, openRelayLink, openSocketLink } from "./record-link.ts";
 
 // Port transport for the data channel worker (SIGO-289): when Desktop hosts Host daemon, records arrive straight at the worker over MessagePort.
 // The other side (Host daemon) is observed via a real MessageChannel peer: worker acks after processing downstream bytes, and closing the port notifies both ends.
@@ -88,6 +88,17 @@ test("不是字节的下行消息：按协议错误关闭", async () => {
   deliver(hostDaemon, "hello");
   await expect.poll(closes).toBe(1);
   expect(received).toEqual([]);
+});
+
+test("closing a loopback WebSocket notifies the worker without a browser exception", async () => {
+  let closes = 0;
+  const link = openSocketLink("ws://127.0.0.1:1/api/terminal/records", {
+    open: () => undefined,
+    message: () => undefined,
+    close: () => void closes++,
+  });
+  expect(() => link.close()).not.toThrow();
+  await expect.poll(() => closes).toBe(1);
 });
 
 // ---- Remote environment via Relay (SIGO-293) ----

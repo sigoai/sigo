@@ -194,7 +194,8 @@ export class OwnerSession {
    */
   async owner(signal: AbortSignal): Promise<{ cookie: string; origin: URL }> {
     for (let attempt = 0; ; attempt++) {
-      const credential = await this.#client.credential(signal, attempt > 0);
+      // A hosted MessagePort has no HTTP response to detect a stale cookie after the holder changes.
+      const credential = await this.#client.credential(signal, true);
       try {
         const cookie = await this.#negotiate(
           credential,

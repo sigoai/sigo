@@ -333,8 +333,8 @@ function receive(key: string, record: DownstreamRecord) {
     const route = routeOf(key);
     const link = route.link;
     route.link = undefined;
-    if (link && link !== "requested") link.close();
     closed(route, record.reason);
+    if (link && link !== "requested") link.close();
     return;
   }
   if (!engine) {

@@ -6,7 +6,7 @@ import { expect, test, type ElectronApplication, type Page } from "@playwright/t
 
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { captureScreen, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop, trayStatus } from "./desktop-fixture.ts";
 import { runHostDaemon, runHostDaemonToExit, runLogin, runStatus } from "./host-daemon-fixture.ts";
 
@@ -77,10 +77,6 @@ async function expectOnline(page: Page) {
   await expect(row).toContainText(/Online · \d+ ms/, { timeout: 20_000 });
 }
 
-function hex(text: string) {
-  return Buffer.from(text).toString("hex");
-}
-
 /** Read directory from the desktop window via protocol and build the probe terminal path (local environment id + core id). */
 async function probePath(window: Page) {
   let path: string | undefined;
@@ -100,20 +96,6 @@ async function probePath(window: Page) {
     path = `/computers/${directory.environmentId}/terminals/${found!.coreId}/t7`;
   }).toPass({ timeout: 20_000 });
   return path!;
-}
-
-/** Focus the current terminal page and type until the probe receives these bytes (first input takes control; retries during reconnect). */
-async function typeUntilProbed(window: Page, text: string) {
-  await expect
-    .poll(
-      async () => {
-        await window.getByRole("region", { name: "Terminal screen" }).press("Enter");
-        await window.keyboard.type(text);
-        return (await core!.probe()).keys;
-      },
-      { timeout: 30_000, intervals: [1_000] },
-    )
-    .toContain(hex(text));
 }
 
 test("CLI Host daemon running first: desktop connects to it, then takes over hosting after CLI exits @desktop", async ({
@@ -153,10 +135,14 @@ test("CLI Host daemon running first: desktop connects to it, then takes over hos
     history.pushState(null, "", target);
     dispatchEvent(new PopStateEvent("popstate"));
   }, path);
-  await expect(window.getByRole("region", { name: "Terminal screen" })).toBeVisible({
-    timeout: 20_000,
-  });
-  await typeUntilProbed(window, "A");
+  const terminal = window.getByRole("region", { name: "Terminal screen" });
+  const screen = await captureScreen(window);
+  await expect.poll(() => screen(), { timeout: 20_000 }).toContain("KEYS[]");
+  await terminal.press("Enter");
+  await window.keyboard.type("A");
+  await expect.poll(() => screen()).toContain("KEYS[41]");
+  const beforeHandoff = await core.probe();
+  expect(beforeHandoff.keys).toBe("41");
 
   // Tray and Settings -> General show Computer service running via CLI with its PID.
   await expect.poll(() => trayStatus(app!)).toBe("Computer service running via CLI");
@@ -193,7 +179,14 @@ test("CLI Host daemon running first: desktop connects to it, then takes over hos
   await expect
     .poll(() => runStatus(env).output, { timeout: 15_000 })
     .toContain(`Computer service is running: Desktop app (PID ${desktopHostDaemon},`);
-  await typeUntilProbed(window, "B");
+  await expect.poll(() => screen(), { timeout: 20_000 }).toContain("KEYS[41]");
+  if ((await terminal.getAttribute("data-terminal-input-active")) !== "true")
+    await terminal.press("Enter");
+  await window.keyboard.type("B");
+  await expect.poll(() => screen()).toContain("KEYS[4142]");
+  const afterHandoff = await core.probe();
+  expect(afterHandoff.keys).toBe("4142");
+  expect(afterHandoff.pid).toBe(beforeHandoff.pid);
   expect(await window.evaluate(() => Reflect.get(globalThis, "sigoCliMarker"))).toBe(true);
   expect(new URL(window.url()).pathname).toBe(path.split("/terminals/")[0]);
   await expect(window.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);

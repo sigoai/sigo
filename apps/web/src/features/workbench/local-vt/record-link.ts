@@ -42,7 +42,7 @@ export function openSocketLink(url: string, events: RecordLinkEvents): RecordLin
     send(bytes) {
       if (open && socket.readyState === WebSocket.OPEN) socket.send(bytes);
     },
-    close: () => socket.close(1002, "protocol_error"),
+    close: () => socket.close(),
   };
 }
 
