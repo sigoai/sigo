@@ -23,7 +23,7 @@ import {
   type TerminalInbox,
   type TerminalReference,
 } from "@sigo/terminals/contract";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 import { toByteArray } from "react-native-quick-base64";
 
@@ -33,6 +33,8 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import { filesClientFor } from "./files-channel.ts";
 import { sendCardReply } from "./inbox/card-reply.ts";
 import { useNow } from "./inbox/inbox-screen.tsx";
+import { usePageHeader } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
 import {
   CLIPBOARD_FAILURES,
   type TerminalClipboardOperation,
@@ -107,7 +109,7 @@ export function TerminalChat({
   draftTarget,
   cwd,
   active,
-  header,
+  pageHeader,
   onTerminal,
   onInbox,
   onViewing,
@@ -120,12 +122,14 @@ export function TerminalChat({
   readonly cwd?: string | null | undefined;
   /** In the foreground: the conversation and Inbox are followed only then. */
   readonly active: boolean;
-  readonly header: ReactNode;
+  /** Native bar description (title, place subtitle, view switch), declared to the stack host while mounted. */
+  readonly pageHeader?: PageHeader | undefined;
   readonly onTerminal: () => void;
   readonly onInbox: () => void;
   /** Reading this terminal's conversation counts as viewing it, like the terminal view's live frame. */
   readonly onViewing?: ((viewing: boolean) => void) | undefined;
 }) {
+  usePageHeader(pageHeader);
   const client = active ? conversationsClientFor(environment) : undefined;
   const state = useConversation(client, reference);
   const { entry, others } = useTerminalInbox(environment, reference, active);
@@ -251,7 +255,6 @@ export function TerminalChat({
 
   return (
     <View style={{ flex: 1 }}>
-      {header}
       {notice.text !== "" && (
         <View className="px-[16px] pb-[8px]">
           <Callout

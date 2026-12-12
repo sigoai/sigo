@@ -264,20 +264,13 @@ export function clearMobileNavigationEnvironment(
   };
 }
 
-const ROOT_BACK_LABEL: Record<HomeTab, string> = {
-  inbox: "Back to Inbox",
-  bots: "Back to Bots",
-  spaces: "Back to Spaces",
+const ROOT_TITLE: Record<HomeTab, string> = {
+  inbox: "Inbox",
+  bots: "Bots",
+  spaces: "Spaces",
 };
 
-/** Accessible back button label describing where popping the given detail stack entry returns. */
-export function mobileBackLabel(
-  state: MobileNavigationState,
-  index = state.stack.length - 1,
-): string {
-  if (index >= 1) {
-    const previous = state.stack[index - 1];
-    if (previous?.kind === "bot") return "Back to Bot";
-  }
-  return ROOT_BACK_LABEL[state.tab];
+/** Title of the root tab page; native stacks use it as the system back title of the first pushed detail. */
+export function mobileRootTitle(tab: HomeTab): string {
+  return ROOT_TITLE[tab];
 }

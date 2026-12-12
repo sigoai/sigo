@@ -4,8 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
-import { Button, Callout, Card, Field, FormScrollView, IconHero } from "../ui/index.ts";
+import { Button, Callout, Card, Field, IconHero } from "../ui/index.ts";
 import { accountApi, AccountSessionExpired } from "./account-api.ts";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 
 // Confirm `sigo computer link --device-code` on mobile: enter the device code shown in the computer's Terminal, then approve or deny after verification.
 // No dedicated board (the IOSStateNoMachine footnote points here); reuses Web confirmation copy and iOS grouped styling.
@@ -92,7 +93,7 @@ export function DeviceConfirmScreen({
 
   if (step.kind === "done")
     return (
-      <FormScrollView
+      <SpacesScrollView
         className="bg-surface-grouped"
         contentContainerClassName="p-6 gap-8"
         testID="device-confirm-done"
@@ -110,12 +111,12 @@ export function DeviceConfirmScreen({
         <Button full size="large" variant="secondary" onPress={onDone}>
           Back to My computers
         </Button>
-      </FormScrollView>
+      </SpacesScrollView>
     );
 
   if (step.kind === "confirm")
     return (
-      <FormScrollView
+      <SpacesScrollView
         className="bg-surface-grouped"
         contentContainerClassName="p-4 gap-6"
         testID="device-confirm"
@@ -162,7 +163,7 @@ export function DeviceConfirmScreen({
           If the device code does not match your terminal or you did not run this command, choose
           deny.
         </Text>
-      </FormScrollView>
+      </SpacesScrollView>
     );
 
   function submit() {
@@ -173,7 +174,7 @@ export function DeviceConfirmScreen({
     run("review", review(code, queryClient.fetchQuery({ ...options, staleTime: 0 })));
   }
   return (
-    <FormScrollView
+    <SpacesScrollView
       className="bg-surface-grouped"
       contentContainerClassName="p-4 gap-6"
       testID="device-code-entry"
@@ -207,6 +208,6 @@ export function DeviceConfirmScreen({
       >
         Continue
       </Button>
-    </FormScrollView>
+    </SpacesScrollView>
   );
 }

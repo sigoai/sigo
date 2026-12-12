@@ -241,6 +241,7 @@ vi.mock("./terminal-chat.tsx", () => ({
   },
 }));
 
+import { headerSubviews, stackItemHeader } from "./page-header/testing.ts";
 import { MobileScreen } from "./sigo.tsx";
 import { botDrafts, terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalLink } from "./terminal-link.ts";
@@ -306,6 +307,12 @@ function screenStackItems(renderer: ReturnType<typeof createRoot>) {
   return renderer.container.queryAll((el) => el.type === "ScreenStackItem");
 }
 
+/** System back button / swipe-back on the top pushed page: native pop reported through `onDismissed`. */
+function nativeBack(renderer: ReturnType<typeof createRoot>) {
+  const top = screenStackItems(renderer).at(-1);
+  act(() => (top?.props.onDismissed as () => void)());
+}
+
 function dispatchBack(): boolean {
   let handled = false;
   act(() => {
@@ -359,11 +366,12 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 
     expect(mocks.observerMounts).toBe(1);
     expect(mocks.observerUnmounts).toBe(0);
-    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Spaces");
+    // Terminal uses the system back button, titled by the root item ("Spaces").
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Spaces" });
     terminalDrafts.set(target, "terminal", "git status");
 
     // Pop back: TerminalScreen unmounts completely, Home returns to Spaces without any Back to terminal bar.
-    act(() => (terminalObserver(renderer)?.props.onBack as () => void)());
+    nativeBack(renderer);
     expect(terminalObserver(renderer)).toBeUndefined();
     expect(mocks.observerUnmounts).toBe(1);
     expect(accountHome(renderer).props.tab).toBe("spaces");
@@ -405,7 +413,6 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
       (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Agent"),
     );
     expect(botChat(renderer)?.props.active).toBe(false);
-    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Bot");
     expect(mocks.observerMounts).toBe(1);
 
     // Hardware back pops Terminal -> unmounts Terminal and reactivates BotChatScreen without remounting it.
@@ -476,7 +483,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
         "Old",
       ),
     );
-    expect(terminalObserver(renderer)?.props.title).toBe("Old");
+    expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe("Old");
 
     // Foreground deep link replaces stack and sets root tab to Inbox.
     const incoming = terminalLink(SERVICE, "env-2", {
@@ -487,8 +494,8 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => {
       for (const listener of mocks.urlListeners) listener({ url: incoming.href });
     });
-    expect(terminalObserver(renderer)?.props.title).toBe("t-new");
-    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Inbox");
+    expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe("t-new");
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Inbox" });
 
     // Incoming Bot push replaces stack and sets root tab to Bots.
     act(() =>
@@ -521,10 +528,11 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(terminalObserver(renderer)?.props.tablet).toBe(false);
 
-    // Resize to iPad split: switches to side-by-side SplitShell without ScreenStack, keeps terminal + draft + selection.
+    // Resize to iPad split: switches to side-by-side SplitShell with one single-item stack per column (sidebar and
+    // detail, SIGO-663), keeps terminal + draft + selection.
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
-    expect(screenStacks(renderer)).toHaveLength(0);
+    expect(screenStacks(renderer)).toHaveLength(2);
     expect(terminalObserver(renderer)?.props.tablet).toBe(true);
     expect(accountHome(renderer).props.selected).toEqual(ref);
     expect(terminalDrafts.get(target, "terminal")).toBe("keep across resize");
@@ -536,7 +544,9 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(screenStackItems(renderer)).toHaveLength(2);
     expect(terminalObserver(renderer)?.props.tablet).toBe(false);
-    expect(terminalObserver(renderer)?.props.title).toBe("Split Term");
+    expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe(
+      "Split Term",
+    );
     expect(terminalDrafts.get(target, "terminal")).toBe("keep across resize");
     expect(findAllText(renderer).join(" ")).not.toContain("Back to terminal");
     act(() => renderer.unmount());
@@ -544,7 +554,32 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 });
 
 describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () => {
-  it("renders narrow stack items inside native ScreenStack with hidden native headers and left-edge-only swipe-back", () => {
+  it("titles the Bot chat system back button with the source root page (Inbox or Bots)", () => {
+    const { renderer } = renderShell();
+    const openBot = () =>
+      act(() =>
+        (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+          { environmentId: "env-1", botId: "bot-1" },
+          "MacBook",
+          true,
+        ),
+      );
+    // Opened from an Inbox Bot row: the hidden root header carries `Inbox` as the system back title.
+    openBot();
+    let [rootItem, botItem] = screenStackItems(renderer);
+    expect(rootItem?.props.headerConfig).toEqual({ hidden: true, title: "Inbox" });
+    expect(botItem?.props.headerConfig).toMatchObject({ hidden: false, largeTitle: false });
+    act(() => botItem?.props.onDismissed());
+
+    // Opened from the Bots list: back title `Bots`.
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
+    openBot();
+    [rootItem, botItem] = screenStackItems(renderer);
+    expect(rootItem?.props.headerConfig).toEqual({ hidden: true, title: "Bots" });
+    expect(botItem?.props.headerConfig).toMatchObject({ hidden: false, largeTitle: false });
+  });
+
+  it("renders narrow stack items inside native ScreenStack with native headers and left-edge-only swipe-back", () => {
     const { renderer } = renderShell();
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(screenStackItems(renderer)).toHaveLength(1);
@@ -552,12 +587,18 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     const rootItem = screenStackItems(renderer)[0]!;
     expect(rootItem.props.screenId).toBe("root");
     expect(rootItem.props.activityState).toBe(2);
-    expect(rootItem.props.headerConfig).toEqual({ hidden: true });
+    // Root header stays hidden (each tab hosts its own native bar) but carries the active tab title so
+    // the first pushed detail gets the system back title "Inbox" / "Bots" / "Spaces".
+    expect(rootItem.props.headerConfig).toEqual({ hidden: true, title: "Inbox" });
     expect(rootItem.props.gestureEnabled).toBe(false);
     expect(rootItem.props.fullScreenSwipeEnabled).toBe(false);
 
     // Push Bot, then Terminal on top of Bot: 3 native ScreenStackItems mounted simultaneously.
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toEqual({
+      hidden: true,
+      title: "Bots",
+    });
     act(() =>
       (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
         { environmentId: "env-1", botId: "bot-1" },
@@ -576,11 +617,20 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
 
     const botItem = items[1]!;
     const terminalItem = items[2]!;
+    // Bot chat: pinned standard native bar declared by the shell from the first frame, with the system back button
+    // titled by the hidden root header (`Bots`); the page later adds the Bot name capsule (bot-screens.test).
+    expect(botItem.props.headerConfig).toMatchObject({
+      hidden: false,
+      title: "Bot",
+      largeTitle: false,
+    });
+    expect(botItem.props.headerConfig.hideBackButton).toBeUndefined();
+    // Terminal declares a visible standard native bar from its first frame (SIGO-661).
+    expect(terminalItem.props.headerConfig).toMatchObject({ hidden: false, title: "Wide Term" });
     for (const detailItem of [botItem, terminalItem]) {
       expect(detailItem.props.activityState).toBe(2);
       expect(detailItem.props.stackPresentation).toBe("push");
       expect(detailItem.props.stackAnimation).toBe("default");
-      expect(detailItem.props.headerConfig).toEqual({ hidden: true });
       expect(detailItem.props.gestureEnabled).toBe(true);
       // Explicitly false so iOS 26+ does not steal horizontal wide-terminal panning.
       expect(detailItem.props.fullScreenSwipeEnabled).toBe(false);
@@ -636,10 +686,10 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(screenStackItems(renderer)).toHaveLength(2);
     expect(botChat(renderer)).toBeDefined();
 
-    // Now JS back button pops Bot, and a subsequent late native onDismissed for Bot is also a safe no-op.
+    // Now hardware back pops Bot in JS, and a subsequent late native onDismissed for Bot is also a safe no-op.
     const botItem = screenStackItems(renderer)[1]!;
     const dismissBot = botItem.props.onDismissed as () => void;
-    act(() => (botChat(renderer)?.props.onBack as () => void)());
+    expect(dispatchBack()).toBe(true);
     expect(screenStackItems(renderer)).toHaveLength(1);
     expect(botChat(renderer)).toBeUndefined();
     expect(mocks.botUnmounts).toBe(1);
@@ -649,7 +699,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     act(() => renderer.unmount());
   });
 
-  it("preserves active Bot conversation across narrow <-> iPad split breakpoint transitions without ScreenStack on iPad", () => {
+  it("preserves active Bot conversation across narrow <-> iPad split breakpoint transitions", () => {
     const { renderer, rerender } = renderShell();
     const botRef = { environmentId: "env-1", botId: "bot-42" };
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
@@ -662,7 +712,6 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     );
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(botChat(renderer)?.props.tablet).toBe(false);
-    expect(botChat(renderer)?.props.backLabel).toBe("Back to Bots");
     const botDraftTarget = {
       serviceOrigin: SERVICE.origin,
       environmentId: botRef.environmentId,
@@ -672,7 +721,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
 
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
-    expect(screenStacks(renderer)).toHaveLength(0);
+    expect(screenStacks(renderer)).toHaveLength(2);
     expect(botChat(renderer)?.props.tablet).toBe(true);
     expect(botChat(renderer)?.props.botId).toBe("bot-42");
     expect(accountHome(renderer).props.selectedBot).toEqual(botRef);
@@ -688,10 +737,11 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     act(() => renderer.unmount());
   });
 
-  it("passes Inbox vs Bots backLabel to BotChatScreen and ignores a stale onDismissed after re-pushing the same terminal", () => {
+  it("leaves Bot chat back to the native bar (no in-content back props) and ignores a stale onDismissed after re-pushing the same terminal", () => {
     const { renderer } = renderShell();
 
-    // Open a Bot while on the Inbox tab -> backLabel must say "Back to Inbox".
+    // Open a Bot while on the Inbox tab: the system back button (pinned native bar) returns, so the page gets no
+    // in-content back props (SIGO-664).
     expect(accountHome(renderer).props.tab).toBe("inbox");
     act(() =>
       (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
@@ -700,19 +750,18 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
         true,
       ),
     );
-    expect(botChat(renderer)?.props.backLabel).toBe("Back to Inbox");
+    expect(botChat(renderer)?.props).not.toHaveProperty("backLabel");
+    expect(botChat(renderer)?.props).not.toHaveProperty("onBack");
 
-    // Push a terminal on top of the Bot -> Terminal says "Back to Bot", while underlying Bot still says "Back to Inbox".
+    // Push a terminal on top of the Bot (system back to the Bot).
     const ref = { environmentId: "env-1", coreId: "core-1", address: "t-same" };
     act(() =>
       (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Same Term"),
     );
-    expect(terminalObserver(renderer)?.props.backLabel).toBe("Back to Bot");
-    expect(botChat(renderer)?.props.backLabel).toBe("Back to Inbox");
 
     // Capture the first terminal's native onDismissed, pop it, then immediately re-push the exact same terminal.
     const firstDismiss = screenStackItems(renderer)[2]!.props.onDismissed as () => void;
-    act(() => (terminalObserver(renderer)?.props.onBack as () => void)());
+    expect(dispatchBack()).toBe(true);
     expect(terminalObserver(renderer)).toBeUndefined();
 
     act(() =>
@@ -725,9 +774,10 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(terminalObserver(renderer)).toBeDefined();
     expect(screenStackItems(renderer)).toHaveLength(3);
 
-    // Pop back to Inbox, switch to Bots tab, and open a Bot -> backLabel must say "Back to Bots".
-    act(() => (terminalObserver(renderer)?.props.onBack as () => void)());
-    act(() => (botChat(renderer)?.props.onBack as () => void)());
+    // Pop back to Inbox, switch to Bots tab, and open a Bot: still no in-content back props.
+    nativeBack(renderer);
+    nativeBack(renderer);
+    expect(botChat(renderer)).toBeUndefined();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
     act(() =>
       (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
@@ -736,7 +786,174 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
         true,
       ),
     );
-    expect(botChat(renderer)?.props.backLabel).toBe("Back to Bots");
+    expect(botChat(renderer)?.props).not.toHaveProperty("backLabel");
+    expect(botChat(renderer)?.props).not.toHaveProperty("onBack");
+    act(() => renderer.unmount());
+  });
+});
+
+describe("Terminal native pinned bar (SIGO-661)", () => {
+  function openFromInbox(renderer: ReturnType<typeof createRoot>, address: string) {
+    act(() =>
+      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
+        { environmentId: "env-1", coreId: "core-1", address },
+        true,
+        "claude",
+        { folder: "sigo", computer: "MacBook" },
+      ),
+    );
+    return `terminal:${address}`;
+  }
+
+  function terminalItemHeader(renderer: ReturnType<typeof createRoot>) {
+    const item = screenStackItems(renderer)[1];
+    if (!item) throw new Error("Terminal stack item missing");
+    return stackItemHeader(renderer.container, item.props.screenId as string);
+  }
+
+  function centerText(renderer: ReturnType<typeof createRoot>) {
+    const center = headerSubviews(terminalItemHeader(renderer), "ScreenStackHeaderCenterView")[0];
+    const title = createRoot({ textComponentTypes: ["Text"] });
+    act(() => title.render((center?.props as { children: never }).children));
+    const text = findAllText(title).join("");
+    act(() => title.unmount());
+    return text;
+  }
+
+  it("declares a standard bar laid out above the terminal from the first frame, with the system back to Inbox", () => {
+    const { renderer } = renderShell();
+    openFromInbox(renderer, "t-bar");
+    const header = terminalItemHeader(renderer);
+    expect(header).toMatchObject({ hidden: false, title: "claude", largeTitle: false });
+    // Content laid out below the bar so the PTY grid is measured once, never under a translucent bar.
+    expect(header.translucent).toBe(false);
+    // System back button (titled by the root item "Inbox"), not a custom leading item.
+    expect(header.headerLeftBarButtonItems).toBeUndefined();
+    expect(header.hideBackButton).toBeUndefined();
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toEqual({
+      hidden: true,
+      title: "Inbox",
+    });
+    expect(centerText(renderer)).toContain("sigo · MacBook");
+    // The observer gets the same description to extend with More; it no longer draws a back button.
+    expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
+      title: "claude",
+      contentBehindBar: false,
+    });
+    act(() => renderer.unmount());
+  });
+
+  it("hands Chat view the header with the view switch and no in-content header on phone", () => {
+    mocks.projectionChatAvailable = true;
+    const { renderer } = renderShell();
+    openFromInbox(renderer, "t-chat-bar");
+    const chat = terminalChat(renderer);
+    expect(chat?.props.header).toBeUndefined();
+    const pageHeader = chat?.props.pageHeader as { title: string; titleView: unknown };
+    expect(pageHeader.title).toBe("claude");
+    const title = createRoot({ textComponentTypes: ["Text"] });
+    act(() => title.render(pageHeader.titleView as never));
+    expect(
+      title.container.queryAll((node) => node.props.testID === "terminal-view-menu"),
+    ).toHaveLength(1);
+    act(() => title.unmount());
+    act(() => renderer.unmount());
+  });
+});
+
+describe("iPad split native pinned bars (SIGO-663)", () => {
+  function splitShell() {
+    mocks.splitLayout = { split: true, sidebarWidth: 340 };
+    return renderShell();
+  }
+
+  function openTerminal(renderer: ReturnType<typeof createRoot>, address: string) {
+    act(() =>
+      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
+        { environmentId: "env-1", coreId: "core-1", address },
+        true,
+        "claude",
+        { folder: "sigo", computer: "MacBook" },
+      ),
+    );
+  }
+
+  function detailItem(renderer: ReturnType<typeof createRoot>, prefix: string) {
+    const item = screenStackItems(renderer).find((node) =>
+      String(node.props.screenId).startsWith(prefix),
+    );
+    if (!item) throw new Error(`${prefix} detail item missing`);
+    return item;
+  }
+
+  it("pins a large-title Inbox bar over the sidebar and an empty bar over Select a terminal", () => {
+    const { renderer } = splitShell();
+    expect(stackItemHeader(renderer.container, "sidebar")).toMatchObject({
+      hidden: false,
+      title: "Inbox",
+      largeTitle: true,
+    });
+    // The sidebar pages refine the column bar (search, filter, Settings) through the slot.
+    const sidebarItem = screenStackItems(renderer).find(
+      (item) => item.props.screenId === "sidebar",
+    );
+    expect(sidebarItem?.queryAll((node) => node.type === "MockAccountHome")).toHaveLength(1);
+
+    const empty = stackItemHeader(renderer.container, "detail-empty");
+    expect(empty).toMatchObject({ hidden: false, largeTitle: false, hideBackButton: true });
+    expect(
+      renderer.container.queryAll((node) => node.props.testID === "split-detail-empty").length,
+    ).toBeGreaterThan(0);
+    act(() => renderer.unmount());
+  });
+
+  it("pins the phone Terminal description over the detail column without a back button", () => {
+    const { renderer } = splitShell();
+    openTerminal(renderer, "t-split-bar");
+    const header = detailItem(renderer, "terminal").props.headerConfig as Record<string, unknown>;
+    expect(header).toMatchObject({
+      hidden: false,
+      title: "claude",
+      largeTitle: false,
+      hideBackButton: true,
+      translucent: false,
+    });
+    expect(header.headerLeftBarButtonItems).toBeUndefined();
+    // The observer extends the same description with More instead of drawing an in-content header.
+    expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
+      title: "claude",
+      contentBehindBar: false,
+    });
+    expect(
+      renderer.container.queryAll((node) => node.props.testID === "split-detail-empty"),
+    ).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it("hands Chat view its native bar description in the detail column instead of an in-content header", () => {
+    mocks.projectionChatAvailable = true;
+    const { renderer } = splitShell();
+    openTerminal(renderer, "t-split-chat");
+    const chat = terminalChat(renderer);
+    expect(chat?.props.header).toBeUndefined();
+    expect(chat?.props.pageHeader).toMatchObject({ title: "claude" });
+    act(() => renderer.unmount());
+  });
+
+  it("pins the Bot chat bar over the detail column without a back button", () => {
+    const { renderer } = splitShell();
+    act(() =>
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+        { environmentId: "env-1", botId: "bot-7" },
+        "MacBook",
+        true,
+      ),
+    );
+    expect(detailItem(renderer, "bot").props.headerConfig).toMatchObject({
+      hidden: false,
+      title: "Bot",
+      hideBackButton: true,
+    });
     act(() => renderer.unmount());
   });
 });

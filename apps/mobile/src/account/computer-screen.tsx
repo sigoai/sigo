@@ -14,11 +14,12 @@ import { mobileDeviceLabel } from "../environment/device-label.ts";
 import type { ComputerRefusal } from "../environment/open-computer.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
-import { Callout, FormScrollView, SkeletonList } from "../ui/index.ts";
+import { Callout, SkeletonList } from "../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
 import { SpaceDetail } from "./space-detail.tsx";
 import { SpaceList } from "./space-list.tsx";
 import { findOpenedSpace } from "./space-views.ts";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
 import { useApprovalRequests, useComputerAccess } from "./use-computer.ts";
 
@@ -83,14 +84,14 @@ export function ComputerScreen({
   const retryAction = { label: "Retry", onPress: retry };
   if (state.kind === "loading")
     return (
-      <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+      <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <SkeletonList
           count={3}
           accessibilityLabel="Opening this computer"
           itemClassName="h-[52px] w-full rounded-card"
           className="gap-2"
         />
-      </FormScrollView>
+      </SpacesScrollView>
     );
   if (state.kind === "waiting")
     return (
@@ -105,19 +106,19 @@ export function ComputerScreen({
     );
   if (state.kind === "refused")
     return (
-      <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+      <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <Callout tone="destructive" alert testID="computer-refused">
           {refusalMessages[state.reason]}
         </Callout>
-      </FormScrollView>
+      </SpacesScrollView>
     );
   if (state.kind === "failed")
     return (
-      <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+      <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <Callout tone="destructive" alert action={retryAction} testID="computer-failed">
           {state.message ?? "Could not reach this computer. Please try again."}
         </Callout>
-      </FormScrollView>
+      </SpacesScrollView>
     );
 
   const approvals = (

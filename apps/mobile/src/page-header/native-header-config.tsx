@@ -1,0 +1,274 @@
+// Maps a platform-neutral `PageHeader` to react-native-screens `ScreenStackHeaderConfig` props (design decision 0126).
+// Stack hosts (`PageStack`, `MobileScreenStack`) are the only callers; pages describe headers, never native props.
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  SearchBar,
+  ScreenStackHeaderCenterView,
+  ScreenStackHeaderLeftView,
+  ScreenStackHeaderRightView,
+  ScreenStackHeaderSearchBarView,
+  type HeaderBarButtonItem,
+  type ScreenStackHeaderConfigProps,
+} from "react-native-screens";
+
+import { useMobilePlatform } from "../platform/theme/themeState.ts";
+import { useThemeColors } from "../platform/theme/useThemeColors.ts";
+// Deep imports (not `../ui/index.ts`) keep the mapping real in shell tests that replace the ui entrypoint with hosts.
+import { ICON_SF_SYMBOLS } from "../ui/foundation/iconName.ts";
+import { supportsLiquidGlass } from "../ui/foundation/liquidGlass.ts";
+import { Menu } from "../ui/patterns/menu/Menu.tsx";
+import { IconButton } from "../ui/primitives/icon-button/IconButton.tsx";
+import type { PageHeader, PageHeaderItem } from "./page-header.ts";
+
+/** Inputs the mapping depends on besides the description itself; injected so tests can pin each platform. */
+export interface NativeHeaderEnvironment {
+  readonly platform: "ios" | "android";
+  /** iOS 26+: transparent bar over Liquid Glass and the system scroll edge effect. */
+  readonly liquidGlass: boolean;
+  readonly colors: {
+    readonly fg: string;
+    /** Tint of confirm (`done`) items. */
+    readonly accent: string;
+    readonly surfaceCanvas: string;
+    readonly surfaceCard: string;
+  };
+}
+
+/** Hidden native header that still carries a title, so the next pushed page gets it as the system back title. */
+export function hiddenHeaderConfig(title?: string): ScreenStackHeaderConfigProps {
+  return title === undefined ? { hidden: true } : { hidden: true, title };
+}
+
+function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderBarButtonItem {
+  const shared = {
+    accessibilityLabel: item.accessibilityLabel,
+    ...(item.title !== undefined && { title: item.title }),
+    ...(item.icon !== undefined && {
+      icon: { type: "sfSymbol" as const, name: ICON_SF_SYMBOLS[item.icon] },
+    }),
+    ...(item.disabled === true && { disabled: true }),
+  };
+  if (item.kind === "button") {
+    return {
+      ...shared,
+      type: "button",
+      onPress: item.onPress,
+      // Confirm items carry the accent. iOS 26+ draws them as the native plain glass capsule (board IOSSettings),
+      // since the system `done` style there is a filled prominent capsule; below 26 `done` is the bold label.
+      ...(item.variant === "done" && {
+        variant: env.liquidGlass ? ("plain" as const) : ("done" as const),
+        tintColor: env.colors.accent,
+      }),
+    };
+  }
+  const selection = item.actions.some((action) => action.checked !== undefined);
+  return {
+    ...shared,
+    type: "menu",
+    menu: {
+      ...(item.menuTitle !== undefined && { title: item.menuTitle }),
+      ...(selection && { singleSelection: true }),
+      items: item.actions.map((action) => ({
+        type: "action" as const,
+        title: action.title,
+        onPress: action.onPress,
+        ...(action.checked !== undefined && {
+          state: action.checked ? ("on" as const) : ("off" as const),
+        }),
+        ...(action.destructive === true && { destructive: true }),
+      })),
+    },
+  };
+}
+
+/** Android top app bar item: icon button or text button; menus open the ChoiceSheet fallback. */
+function AndroidBarItem({ item }: { readonly item: PageHeaderItem }) {
+  const trigger =
+    item.icon !== undefined ? (
+      <IconButton
+        name={item.icon}
+        tone="strong"
+        accessibilityLabel={item.accessibilityLabel}
+        {...(item.kind === "button" && { onPress: item.onPress })}
+        {...(item.disabled === true && { disabled: true })}
+        {...(item.kind === "button" && item.testID !== undefined && { testID: item.testID })}
+      />
+    ) : (
+      <Text className="text-body font-semibold text-fg">{item.title}</Text>
+    );
+  if (item.kind === "button" && item.icon === undefined) {
+    // Text button (e.g. Settings `Done`): the label itself is the touch target.
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item.accessibilityLabel}
+        onPress={item.onPress}
+        hitSlop={8}
+        style={styles.textButton}
+        {...(item.disabled === true && { disabled: true, accessibilityState: { disabled: true } })}
+        {...(item.testID !== undefined && { testID: item.testID })}
+      >
+        {trigger}
+      </Pressable>
+    );
+  }
+  if (item.kind === "button") return trigger;
+  const checked = item.actions.findIndex((action) => action.checked === true);
+  return (
+    <Menu
+      title={item.menuTitle ?? item.accessibilityLabel}
+      accessibilityLabel={item.accessibilityLabel}
+      testID={item.testID ?? menuTestID(item.accessibilityLabel)}
+      options={item.actions.map((action, index) => ({
+        value: String(index),
+        label: action.title,
+        ...(action.testID !== undefined && { testID: action.testID }),
+      }))}
+      // No checked row: a command list, or a selection menu with nothing selected, shows no checkmark.
+      {...(checked !== -1 && { value: String(checked) })}
+      onSelect={(value) => item.actions[Number(value)]?.onPress()}
+    >
+      {trigger}
+    </Menu>
+  );
+}
+
+/** Fallback anchor for a menu without a testID, unique per bar because labels key the bar items. */
+function menuTestID(accessibilityLabel: string): string {
+  const slug = accessibilityLabel
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `page-header-menu-${slug}`;
+}
+
+function AndroidBarItems({ items }: { readonly items: readonly PageHeaderItem[] }) {
+  return (
+    <View style={styles.items}>
+      {items.map((item) => (
+        <AndroidBarItem key={item.accessibilityLabel} item={item} />
+      ))}
+    </View>
+  );
+}
+
+function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
+  const android = env.platform === "android";
+  return (
+    <>
+      {android && header.left !== undefined && header.left.length > 0 && (
+        <ScreenStackHeaderLeftView>
+          <AndroidBarItems items={header.left} />
+        </ScreenStackHeaderLeftView>
+      )}
+      {header.titleView !== undefined && (
+        <ScreenStackHeaderCenterView>{header.titleView}</ScreenStackHeaderCenterView>
+      )}
+      {android && header.right !== undefined && header.right.length > 0 && (
+        <ScreenStackHeaderRightView>
+          <AndroidBarItems items={header.right} />
+        </ScreenStackHeaderRightView>
+      )}
+      {header.search !== undefined && (
+        <ScreenStackHeaderSearchBarView>
+          <SearchBar
+            placeholder={header.search.placeholder}
+            onChangeText={(event) => header.search?.onChangeText(event.nativeEvent.text)}
+            {...(header.search.onCancel !== undefined && {
+              onCancelButtonPress: header.search.onCancel,
+              // Android: closing the toolbar search (back arrow) is the cancel gesture.
+              onClose: header.search.onCancel,
+            })}
+            placement="stacked"
+            hideWhenScrolling={header.search.hideWhenScrolling ?? true}
+            allowToolbarIntegration={false}
+          />
+        </ScreenStackHeaderSearchBarView>
+      )}
+    </>
+  );
+}
+
+function hasChildren(header: PageHeader, env: NativeHeaderEnvironment): boolean {
+  return (
+    header.titleView !== undefined ||
+    header.search !== undefined ||
+    (env.platform === "android" &&
+      ((header.left?.length ?? 0) > 0 || (header.right?.length ?? 0) > 0))
+  );
+}
+
+function iosAppearance(header: PageHeader, env: NativeHeaderEnvironment) {
+  const large = header.titleMode === "large";
+  const behind = header.contentBehindBar ?? true;
+  if (!behind) return { translucent: false };
+  if (env.liquidGlass) {
+    // iOS 26+: no custom bar background, so Liquid Glass and the `automatic` scroll edge effect are system-drawn.
+    return {
+      translucent: true,
+      backgroundColor: "transparent",
+      ...(large && { largeTitleBackgroundColor: "transparent", largeTitleHideShadow: true }),
+    };
+  }
+  // iOS < 26: system opaque appearance; translucent keeps content under the bar so large titles collapse on scroll.
+  return { translucent: true, ...(large && { largeTitleHideShadow: true }) };
+}
+
+export function nativeHeaderConfig(
+  header: PageHeader,
+  env: NativeHeaderEnvironment,
+): ScreenStackHeaderConfigProps {
+  if (header.hidden === true) return hiddenHeaderConfig(header.title);
+  const shared: ScreenStackHeaderConfigProps = {
+    hidden: false,
+    title: header.title,
+    color: env.colors.fg,
+    ...(header.backTitle !== undefined && { backTitle: header.backTitle }),
+    ...(header.hideBackButton === true && { hideBackButton: true }),
+    ...(hasChildren(header, env) && { children: headerChildren(header, env) }),
+  };
+  if (env.platform === "android") {
+    const scrolled = header.scrolled === true;
+    return {
+      ...shared,
+      translucent: false,
+      titleColor: env.colors.fg,
+      // M3 top app bar: flat on canvas at rest, elevated (surface-card + shadow) once content scrolls under it.
+      backgroundColor: scrolled ? env.colors.surfaceCard : env.colors.surfaceCanvas,
+      hideShadow: !scrolled,
+    };
+  }
+  return {
+    ...shared,
+    largeTitle: header.titleMode === "large",
+    ...iosAppearance(header, env),
+    ...(header.left !== undefined &&
+      header.left.length > 0 && {
+        headerLeftBarButtonItems: header.left.map((item) => iosBarItem(item, env)),
+      }),
+    ...(header.right !== undefined &&
+      header.right.length > 0 && {
+        headerRightBarButtonItems: header.right.map((item) => iosBarItem(item, env)),
+      }),
+  };
+}
+
+/** Resolves the current platform, iOS version, and theme colors, then maps the description. */
+export function useNativeHeaderConfig(
+  header: PageHeader | undefined,
+  hiddenTitle?: string,
+): ScreenStackHeaderConfigProps {
+  const platform = useMobilePlatform();
+  const colors = useThemeColors();
+  if (header === undefined) return hiddenHeaderConfig(hiddenTitle);
+  return nativeHeaderConfig(header, {
+    platform,
+    liquidGlass: supportsLiquidGlass(Platform),
+    colors,
+  });
+}
+
+const styles = StyleSheet.create({
+  items: { flexDirection: "row", alignItems: "center", gap: 4 },
+  textButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 12 },
+});

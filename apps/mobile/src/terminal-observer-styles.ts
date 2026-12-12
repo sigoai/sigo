@@ -11,6 +11,15 @@ export const terminalObserverStyles = StyleSheet.create({
   frameScrim: { opacity: 0.25 },
   emptyFrame: { justifyContent: "center" },
   /** Landscape + keyboard: show only "More" so the title area takes no vertical space. */
+  // Content row below the phone native bar: "X just typed" and copy feedback.
+  noticeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+  },
   compactHeader: {
     minHeight: 44,
     flexDirection: "row",

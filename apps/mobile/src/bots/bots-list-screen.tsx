@@ -1,19 +1,19 @@
-// Mobile Bots chat list (IOSBotsList on iOS + Material 3 equivalent on Android) and compact iPad sidebar Bots section (Decisions 0051, 0053).
+// Mobile Bots chat list (IOSBotsList on iOS + Material 3 equivalent on Android) under a pinned native bar (decision 0126) and compact iPad sidebar Bots section (Decisions 0051, 0053).
 // Left swipe offers harmless Mute and Pin actions only (Decision 0014); tapping a row opens the full-screen BotConversation.
 import { formatBotRelativeTime } from "@sigo/bots/contract";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { PageStack } from "../page-header/page-stack.tsx";
+import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import {
   BotAvatar,
   Button,
   EmptyState,
-  GlassIconButton,
   Icon,
   SwipeActions,
-  useHomeTabBottomInset,
   type SwipeAction,
 } from "../ui/index.ts";
 import {
@@ -72,164 +72,157 @@ export function BotsListScreen({
 }) {
   const colors = useThemeColors();
   const platform = useMobilePlatform();
-  const tabInset = useHomeTabBottomInset();
+  const { scrolled, scrollProps } = usePageScrolled();
   const rows = buildMobileBotRows(entries, prefs);
   const isIos = platform === "ios";
 
   return (
-    <ScrollView
-      testID="bots-list-screen"
-      contentContainerStyle={{ paddingBottom: tabInset + 24 }}
-      className={isIos ? "flex-1 bg-surface-grouped" : "flex-1 bg-surface-canvas"}
+    <PageStack
+      header={{
+        title: "Bots",
+        titleMode: "large",
+        right: [
+          {
+            kind: "button",
+            icon: "add",
+            accessibilityLabel: "New Bot",
+            testID: "bots-new-button",
+            onPress: onNewBot,
+          },
+        ],
+        scrolled,
+      }}
     >
-      {/* Top action bar + large title matching IOSBotsList */}
-      <View className="flex-row items-center justify-end px-4 pt-2">
-        {isIos ? (
-          <GlassIconButton
-            name="add"
-            accessibilityLabel="New Bot"
-            testID="bots-new-button"
-            onPress={onNewBot}
-          />
-        ) : (
-          <Pressable
-            testID="bots-new-button"
-            accessibilityRole="button"
-            accessibilityLabel="New Bot"
-            onPress={onNewBot}
-            style={styles.androidPlus}
-          >
-            <Icon accessible={false} name="add" size={24} color={colors.fg} />
-          </Pressable>
-        )}
-      </View>
-
-      <View className="px-5 pb-3 pt-1">
-        <Text
-          accessibilityRole="header"
-          className={isIos ? "text-display font-bold text-fg" : "text-headline font-normal text-fg"}
-        >
-          Bots
-        </Text>
-      </View>
-
-      {!loading && rows.length === 0 ? (
-        <View testID="bots-empty-state" className="px-6 pt-8">
-          <EmptyState
-            icon="sparkles-outline"
-            title="No Bots yet"
-            text="Create a Bot to handle issues, alerts, or PR reviews while you are away."
-          />
-          <View className="mt-4 items-center">
-            <Button variant="primary" testID="bots-empty-new-button" onPress={onNewBot}>
-              New Bot
-            </Button>
+      <ScrollView
+        testID="bots-list-screen"
+        {...scrollProps}
+        contentContainerStyle={{ paddingBottom: 24 }}
+        className={isIos ? "flex-1 bg-surface-grouped" : "flex-1 bg-surface-canvas"}
+      >
+        {!loading && rows.length === 0 ? (
+          <View testID="bots-empty-state" className="px-6 pt-8">
+            <EmptyState
+              icon="sparkles-outline"
+              title="No Bots yet"
+              text="Create a Bot to handle issues, alerts, or PR reviews while you are away."
+            />
+            <View className="mt-4 items-center">
+              <Button variant="primary" testID="bots-empty-new-button" onPress={onNewBot}>
+                New Bot
+              </Button>
+            </View>
           </View>
-        </View>
-      ) : (
-        <View
-          testID="bots-list-card"
-          style={[
-            styles.listCard,
-            {
-              borderRadius: isIos ? 20 : 16,
-              backgroundColor: colors.surfaceCard,
-            },
-          ]}
-        >
-          {rows.map((row, index) => {
-            const actions = swipeActionsFor(row, onToggleMute, onTogglePin);
-            const relTime = formatBotRelativeTime(row.entry.bot.lastActivityAt, now);
-            return (
-              <View
-                key={row.key}
-                style={
-                  index > 0
-                    ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineHair }
-                    : undefined
-                }
-              >
-                <SwipeActions actions={actions} testID={`bot-row-swipe-${row.entry.bot.id}`}>
-                  <Pressable
-                    testID={`bot-row-${row.entry.bot.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={[
-                      row.entry.bot.name,
-                      row.subtitle,
-                      row.pendingCount > 0 ? `${row.pendingCount} items need you` : "",
-                      row.pinned ? "Pinned" : "",
-                      row.muted ? "Muted" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(", ")}
-                    accessibilityActions={actions.map((action) => ({
-                      name: action.key,
-                      label: action.label,
-                    }))}
-                    onAccessibilityAction={({ nativeEvent }) => {
-                      actions.find((action) => action.key === nativeEvent.actionName)?.onPress();
-                    }}
-                    onPress={() =>
-                      onOpenBot({
-                        environmentId: row.entry.environmentId,
-                        botId: row.entry.bot.id,
-                      })
-                    }
-                    style={[styles.row, { backgroundColor: colors.surfaceCard }]}
-                  >
-                    <BotAvatar
-                      seed={row.entry.bot.avatar.seed}
-                      tone={row.entry.bot.avatar.tone}
-                      size="md"
-                      muted={row.desaturated}
-                    />
-                    <View className="min-w-0 flex-1 gap-0.5">
-                      <View className="flex-row items-center gap-2">
-                        <Text
-                          numberOfLines={1}
-                          className={`min-w-0 flex-1 text-title font-semibold ${
-                            row.desaturated ? "text-fg-subtle" : "text-fg"
-                          }`}
-                        >
-                          {row.entry.bot.name}
-                        </Text>
-                        {row.pinned && (
-                          <Icon accessible={false} name="pin" size={12} color={colors.fgSubtle} />
-                        )}
-                        {row.muted && (
-                          <Icon
-                            accessible={false}
-                            name="notifications-off-outline"
-                            size={12}
-                            color={colors.fgSubtle}
-                          />
-                        )}
-                        <Text className="shrink-0 text-label text-fg-subtle">{relTime}</Text>
-                      </View>
-                      <View className="flex-row items-center gap-2">
-                        <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-subtle">
-                          {row.subtitle}
-                        </Text>
-                        {row.pendingCount > 0 && (
-                          <View
-                            testID={`bot-row-count-${row.entry.bot.id}`}
-                            className="min-w-[22px] items-center justify-center rounded-full bg-status-attention px-1.5 py-0.5"
+        ) : (
+          <View
+            testID="bots-list-card"
+            style={[
+              styles.listCard,
+              {
+                borderRadius: isIos ? 20 : 16,
+                backgroundColor: colors.surfaceCard,
+              },
+            ]}
+          >
+            {rows.map((row, index) => {
+              const actions = swipeActionsFor(row, onToggleMute, onTogglePin);
+              const relTime = formatBotRelativeTime(row.entry.bot.lastActivityAt, now);
+              return (
+                <View
+                  key={row.key}
+                  style={
+                    index > 0
+                      ? {
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: colors.lineHair,
+                        }
+                      : undefined
+                  }
+                >
+                  <SwipeActions actions={actions} testID={`bot-row-swipe-${row.entry.bot.id}`}>
+                    <Pressable
+                      testID={`bot-row-${row.entry.bot.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={[
+                        row.entry.bot.name,
+                        row.subtitle,
+                        row.pendingCount > 0 ? `${row.pendingCount} items need you` : "",
+                        row.pinned ? "Pinned" : "",
+                        row.muted ? "Muted" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                      accessibilityActions={actions.map((action) => ({
+                        name: action.key,
+                        label: action.label,
+                      }))}
+                      onAccessibilityAction={({ nativeEvent }) => {
+                        actions.find((action) => action.key === nativeEvent.actionName)?.onPress();
+                      }}
+                      onPress={() =>
+                        onOpenBot({
+                          environmentId: row.entry.environmentId,
+                          botId: row.entry.bot.id,
+                        })
+                      }
+                      style={[styles.row, { backgroundColor: colors.surfaceCard }]}
+                    >
+                      <BotAvatar
+                        seed={row.entry.bot.avatar.seed}
+                        tone={row.entry.bot.avatar.tone}
+                        size="md"
+                        muted={row.desaturated}
+                      />
+                      <View className="min-w-0 flex-1 gap-0.5">
+                        <View className="flex-row items-center gap-2">
+                          <Text
+                            numberOfLines={1}
+                            className={`min-w-0 flex-1 text-title font-semibold ${
+                              row.desaturated ? "text-fg-subtle" : "text-fg"
+                            }`}
                           >
-                            <Text className="text-caption font-semibold text-surface-canvas">
-                              {row.pendingCount}
-                            </Text>
-                          </View>
-                        )}
+                            {row.entry.bot.name}
+                          </Text>
+                          {row.pinned && (
+                            <Icon accessible={false} name="pin" size={12} color={colors.fgSubtle} />
+                          )}
+                          {row.muted && (
+                            <Icon
+                              accessible={false}
+                              name="notifications-off-outline"
+                              size={12}
+                              color={colors.fgSubtle}
+                            />
+                          )}
+                          <Text className="shrink-0 text-label text-fg-subtle">{relTime}</Text>
+                        </View>
+                        <View className="flex-row items-center gap-2">
+                          <Text
+                            numberOfLines={1}
+                            className="min-w-0 flex-1 text-body text-fg-subtle"
+                          >
+                            {row.subtitle}
+                          </Text>
+                          {row.pendingCount > 0 && (
+                            <View
+                              testID={`bot-row-count-${row.entry.bot.id}`}
+                              className="min-w-[22px] items-center justify-center rounded-full bg-status-attention px-1.5 py-0.5"
+                            >
+                              <Text className="text-caption font-semibold text-surface-canvas">
+                                {row.pendingCount}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
                       </View>
-                    </View>
-                  </Pressable>
-                </SwipeActions>
-              </View>
-            );
-          })}
-        </View>
-      )}
-    </ScrollView>
+                    </Pressable>
+                  </SwipeActions>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
+    </PageStack>
   );
 }
 
@@ -357,12 +350,6 @@ export function BotsSidebarSection({
 }
 
 const styles = StyleSheet.create({
-  androidPlus: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   listCard: {
     marginHorizontal: 16,
     overflow: "hidden",

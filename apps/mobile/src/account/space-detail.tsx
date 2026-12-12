@@ -12,13 +12,13 @@ import type { TerminalPlace } from "../terminal-link.ts";
 import {
   Callout,
   EmptyState,
-  FormScrollView,
   Icon,
   SettingsGroup,
   SettingsRow,
   SkeletonList,
 } from "../ui/index.ts";
 import { spaceTabs, type SpaceTabView } from "./space-views.ts";
+import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { TerminalTile } from "./terminal-tile.tsx";
 
 // Mobile Space detail (SIGO-201, IOSSpaces): lists the Space's tabs and panes from the shared layout;
@@ -68,7 +68,7 @@ export function SpaceDetail({
     return () => back.remove();
   }, [active, onBack]);
   return (
-    <FormScrollView
+    <SpacesScrollView
       className="bg-surface-grouped"
       contentContainerClassName="p-4 gap-6"
       testID="space-detail"
@@ -151,7 +151,7 @@ export function SpaceDetail({
           text="Tabs opened on your computer will appear here."
         />
       )}
-    </FormScrollView>
+    </SpacesScrollView>
   );
 }
 

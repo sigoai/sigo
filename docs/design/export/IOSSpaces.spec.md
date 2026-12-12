@@ -3,7 +3,7 @@
 # iOS · Spaces (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:90639d7f3755e7aa`
+- Source hash: `sha256:e13e1df70233e997`
 - Page title: Sigo iOS Spaces
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,19 +16,23 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | partial | 0 |
+| scroll=top | ios | partial | 0 |
+| scroll=scrolled | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/IOSSpaces/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | dark | `IOSSpaces/default.dark.png` |
-| default | light | `IOSSpaces/default.light.png` |
+| scroll=top | dark | `IOSSpaces/scroll-top.dark.png` |
+| scroll=top | light | `IOSSpaces/scroll-top.light.png` |
+| scroll=scrolled | dark | `IOSSpaces/scroll-scrolled.dark.png` |
+| scroll=scrolled | light | `IOSSpaces/scroll-scrolled.light.png` |
 
 ## Shared components
 
@@ -44,9 +48,11 @@ Variables defined in the board itself (should move into design-tokens): `--accen
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- button aria-label=“Settings” type=“button”
-  - svg
 - h1 “Spaces”
+- div role=“search”
+  - label
+    - svg
+    - “Search”
 - each `{{machines}}` as `m`
   - section
     - svg
@@ -66,6 +72,11 @@ Only semantic elements, control flow (if / each) and component references are ke
           - span role=“img” aria-label=“{{w.tabsLabel}}”
             - each `{{w.tabs}}` as `t`
               - each `{{t.cells}}` as `c`
+- if `{{scrolled}}`
+- header aria-label=“Spaces navigation bar”
+  - if `{{scrolled}}` “Spaces”
+  - button aria-label=“Settings” type=“button”
+    - svg
 - nav aria-label=“Main navigation”
   - a → IOSInbox
     - svg
@@ -81,8 +92,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Settings”
 - “Spaces”
+- “Search”
+- “Spaces navigation bar”
+- “Settings”
 - “Main navigation”
 - “Inbox”
 - “2 needs you”
