@@ -46,6 +46,7 @@ import {
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
+import { useHardwareKeyboard } from "./hardware-keyboard.ts";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useElevations } from "./platform/theme/elevation.ts";
@@ -73,6 +74,7 @@ import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts
 import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
 import { terminalHistory, useTerminalHistoryRecall } from "./terminal-history.ts";
 import { useTerminalInputWay } from "./terminal-input-way.ts";
+import { useKeyboardFitGrid } from "./terminal-keyboard-fit.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
 import { encodeTerminalMessage } from "./terminal-message-encoder.ts";
@@ -180,6 +182,12 @@ async function readObserverFrame(surface: TerminalSurface, grid: TerminalGrid | 
 /** In-flight operation: taking control, resizing, or sending. */
 type Operation = "take" | "resize" | "send";
 
+/** A message box draft on its way to the terminal; `enter: false` is `Insert without Enter` (decision 0129 section 3). */
+interface DraftSubmission {
+  readonly text: string;
+  readonly enter: boolean;
+}
+
 /** Outbound data-channel write: terminal bytes or resize while holding input control. */
 type ChannelCommand =
   | { kind: "data"; bytes: Uint8Array | readonly Uint8Array[] }
@@ -200,7 +208,7 @@ interface Viewer {
   preferredGrid?: TerminalGrid;
   pending?: Operation;
   /** Draft queued to send once take-control succeeds. */
-  resend?: string;
+  resend?: DraftSubmission;
   /** Unsent bytes typed directly on a hardware keyboard into the terminal (coalesced in order, one request at a time). */
   keys?: number[];
   /** Whether this device recently held input control; not cleared by an intermediate "unowned" state when another device takes control. */
@@ -380,10 +388,15 @@ export function TerminalObserver({
   const [operation, setOperation] = useState<Operation>();
   const [operationError, setOperationError] = useState("");
   /** Reply rejected by Companion (control moved mid-send, SIGO-300): keep the draft, mark "Unsent", and offer Retry. */
-  const [draftRejected, setDraftRejected] = useState(false);
+  const [draftRejected, setDraftRejected] = useState<DraftSubmission>();
   const [preferredGrid, setPreferredGrid] = useState<TerminalGrid>();
   const [scrollHistory, setScrollHistory] = useState(false);
-  const [inputWay, chooseInputWay] = useTerminalInputWay(terminalDraftTargetFromLink(link));
+  const hardwareKeyboard = useHardwareKeyboard();
+  const {
+    way: inputWay,
+    choose: chooseInputWay,
+    observeScreen,
+  } = useTerminalInputWay(terminalDraftTargetFromLink(link), { hardwareKeyboard });
   /** Phone direct typing (decision 0128 section 1): the native terminal view takes the system keyboard. */
   const directTyping = !tablet && inputWay === "directTyping";
   const messageBox = useRef<TextInputInstance>(null);
@@ -391,9 +404,23 @@ export function TerminalObserver({
   const focusAfterSwitch = useRef(false);
   /** The terminal keeps the keyboard until the message box has taken focus, so switching back does not drop it. */
   const [handoff, setHandoff] = useState(false);
+  /** After `Insert without Enter` (decision 0129 section 3): the user finishes the line in the terminal. */
+  function enterDirectTyping() {
+    if (directTyping || tablet) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    focusAfterSwitch.current = true;
+    chooseInputWay("directTyping");
+  }
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
   /** Latest native modes for async send paths that outlive the render that started them (image paste). */
   const latestModes = useRef<TerminalModes>(DEFAULT_TERMINAL_MODES);
+  /** PTY size to request: `preferredGrid` fits the frame now; the keyboard does not resize the normal screen. */
+  const { grid: ptyGrid, keyboardUp } = useKeyboardFitGrid(
+    preferredGrid,
+    terminalModes.alternateScreen,
+  );
+  /** Frame height, for bottom-aligning a PTY taller than the space left above the keyboard. */
+  const [frameHeight, setFrameHeight] = useState(0);
   /** Arrival timestamp of the latest real frame; frozen on disconnect as the displayed "Last frame" time without placeholder values. */
   const lastFrameAtRef = useRef<number>(undefined);
   const [lastFrameAt, setLastFrameAt] = useState<number>();
@@ -614,21 +641,21 @@ export function TerminalObserver({
   }
 
   /** Send draft: only triggered manually while observing with a fresh first frame; never sends or auto-replays during disconnect, reconnect, or upstream faults. */
-  function sendDraft() {
+  function sendDraft(enter = true) {
     const connection = viewer.current;
     if (
       inputBlocked ||
       !connection ||
       !connection.firstFrameReceived ||
-      (!draft && tablet) ||
+      (!draft && (tablet || !enter)) ||
       connection.signal.aborted
     )
       return;
     setLost(undefined);
     setOtherInput(undefined);
-    setDraftRejected(false);
+    setDraftRejected(undefined);
     clipboard.current?.cancel();
-    connection.resend = draft;
+    connection.resend = { text: draft, enter };
     connection.draftAt = meterClock();
     continueReply(connection);
   }
@@ -649,7 +676,7 @@ export function TerminalObserver({
       setOperationError("Terminal is not connected yet. Please try again shortly.");
       return false;
     }
-    if (!preferredGrid) {
+    if (!ptyGrid) {
       setOperationError("Terminal view is not ready yet. Please try again shortly.");
       return false;
     }
@@ -658,11 +685,11 @@ export function TerminalObserver({
     if (showOperation) setOperation("take");
     setOperationError("");
     try {
-      const control = await connection.channel.take(preferredGrid);
+      const control = await connection.channel.take(ptyGrid);
       if (viewer.current !== connection || connection.signal.aborted) return false;
       connection.control = control;
       connection.heldEpoch = control.epoch;
-      connection.targetGrid = preferredGrid;
+      connection.targetGrid = ptyGrid;
       connection.inputHeld = true;
       syncControl(connection);
       return true;
@@ -681,7 +708,12 @@ export function TerminalObserver({
     }
   }
 
-  async function runCommand(command: ChannelCommand, submittedDraft?: string, fromKeys = false) {
+  async function runCommand(
+    command: ChannelCommand,
+    submitted?: DraftSubmission,
+    fromKeys = false,
+  ) {
+    const submittedDraft = submitted?.text;
     const connection = viewer.current;
     const channel = connection?.channel;
     const epoch = connection?.heldEpoch;
@@ -717,6 +749,8 @@ export function TerminalObserver({
         setDraft((current) => (current === submittedDraft ? "" : current));
         if (submittedDraft !== "")
           terminalHistory.record(terminalDraftTargetFromLink(link), submittedDraft);
+        // Insert without Enter (decision 0129 section 3): finish the line in the terminal's own line editor.
+        if (!submitted?.enter) enterDirectTyping();
       }
       if (command.kind === "resize") connection.targetGrid = command;
     } catch (error) {
@@ -729,7 +763,7 @@ export function TerminalObserver({
         if (submittedDraft !== undefined) {
           setReplyUnconfirmed(false);
           setDraft((current) => current || submittedDraft);
-          setDraftRejected(true);
+          setDraftRejected(submitted);
         } else if (fromKeys) {
           delete connection.keys;
           delete connection.resend;
@@ -778,10 +812,10 @@ export function TerminalObserver({
   });
 
   useEffect(() => {
-    if (!controlling || !preferredGrid || operation) return;
-    const timer = setTimeout(() => resizeToFit(preferredGrid), 150);
+    if (!controlling || !ptyGrid || operation) return;
+    const timer = setTimeout(() => resizeToFit(ptyGrid), 150);
     return () => clearTimeout(timer);
-  }, [controlling, preferredGrid, operation]);
+  }, [controlling, ptyGrid, operation]);
 
   useEffect(() => {
     if (otherInput && AppState.currentState === "active")
@@ -876,15 +910,21 @@ export function TerminalObserver({
     void runCommand({ kind: "data", bytes: Uint8Array.from(batch) }, undefined, true);
   }
 
-  /** Send a message box draft as one unit: one bracketed paste when the program enabled it, then Enter (decision 0129 section 3). */
-  function sendText(text: string) {
+  /**
+   * Send a message box draft as one unit: one bracketed paste when the program enabled it, then Enter unless the
+   * user chose `Insert without Enter` (decision 0129 section 3).
+   */
+  function sendText({ text, enter }: DraftSubmission) {
     const chunks = encodeTerminalMessage(text, {
       bracketedPaste: latestModes.current.bracketedPaste,
-      enter: true,
+      enter,
     });
     // An empty message box sends Enter alone, so a choice can be confirmed without the keyboard (SIGO-717).
-    if (!chunks.length && text !== "") return;
-    void runCommand({ kind: "data", bytes: chunks.length ? chunks : [Uint8Array.of(0x0d)] }, text);
+    if (!chunks.length && (text !== "" || !enter)) return;
+    void runCommand(
+      { kind: "data", bytes: chunks.length ? chunks : [Uint8Array.of(0x0d)] },
+      { text, enter },
+    );
   }
 
   // Move focus to the way switched to, so the system keyboard moves with it instead of closing.
@@ -1236,7 +1276,11 @@ export function TerminalObserver({
         <View className="flex-row items-center justify-between gap-2">
           <Tag tone="warning">Unsent</Tag>
           {status === "observing" && (
-            <Button size="regular" variant="secondary" onPress={sendDraft}>
+            <Button
+              size="regular"
+              variant="secondary"
+              onPress={() => sendDraft(draftRejected?.enter ?? true)}
+            >
               Retry
             </Button>
           )}
@@ -1392,6 +1436,7 @@ export function TerminalObserver({
                 }
                 onLayout={({ nativeEvent }) => {
                   bounds.current = nativeEvent.layout;
+                  setFrameHeight(nativeEvent.layout.height);
                   measureGrid();
                 }}
                 covered={displayedFlow !== undefined}
@@ -1405,6 +1450,11 @@ export function TerminalObserver({
                     style={{
                       width: viewport.width * fontScale,
                       height: viewport.height * fontScale,
+                      // Keyboard up (decision 0128 section 7): bottom-align so the cursor row and the last lines stay
+                      // visible above the input rows.
+                      ...(keyboardUp && {
+                        marginTop: Math.min(0, frameHeight - viewport.height * fontScale),
+                      }),
                     }}
                   >
                     <NativeTerminal
@@ -1448,6 +1498,8 @@ export function TerminalObserver({
                         if (!modes) return;
                         latestModes.current = modes;
                         setTerminalModes(modes);
+                        // Full-screen programs switch the pane to Direct typing (SIGO-719).
+                        observeScreen(modes.alternateScreen);
                         onTerminalModes?.(modes);
                       }}
                     />
@@ -1576,7 +1628,25 @@ export function TerminalObserver({
               // Line mode (decision 0128 section 5): Return sends a single-line draft; a multi-line one keeps newlines.
               returnSends={!draft.includes("\n")}
               allowEmptySend={!tablet}
-              onSend={sendDraft}
+              onSend={() => sendDraft()}
+              {...(!tablet &&
+                draft !== "" && {
+                  sendOptions: [
+                    {
+                      label: "Insert without Enter",
+                      detail: "Then type in terminal",
+                      onPress: () => sendDraft(false),
+                    },
+                  ],
+                })}
+              {...(!tablet && {
+                history: {
+                  label: "History",
+                  listLabel: "Recent sends to this pane",
+                  load: () => terminalHistory.entries(terminalDraftTargetFromLink(link)),
+                  onChoose: editDraft,
+                },
+              })}
               onStop={() => undefined}
               busy={false}
               ready={

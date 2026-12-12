@@ -31,12 +31,47 @@ import {
 } from "./terminal-channel.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
+import { terminalHistory } from "./terminal-history.ts";
 import { terminalInputWays } from "./terminal-input-way.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
 import type { TerminalModes } from "./ui/patterns/terminal-key-bar/terminalModes.ts";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
+/** A hardware keyboard the tests attach and detach. */
+const hardwareKeyboard = vi.hoisted(() => {
+  const listeners = new Set<(event: unknown) => void>();
+  const state = { connected: false };
+  return {
+    native: {
+      isConnected: () => state.connected,
+      addListener: (_name: "onChange", listener: (event: unknown) => void) => {
+        listeners.add(listener);
+        return { remove: () => listeners.delete(listener) };
+      },
+    },
+    set(connected: boolean) {
+      state.connected = connected;
+      for (const listener of listeners) listener({ connected });
+    },
+  };
+});
 const tools = vi.hoisted(() => ({ open: vi.fn() }));
+/** System keyboard events (`Keyboard.addListener`): `emit("keyboardWillShow")` plays one event to every listener. */
+const keyboard = vi.hoisted(() => {
+  const listeners = new Map<string, Set<() => void>>();
+  return {
+    addListener(event: string, listener: () => void) {
+      const set = listeners.get(event) ?? new Set();
+      set.add(listener);
+      listeners.set(event, set);
+      return { remove: () => set.delete(listener) };
+    },
+    isVisible: () => false,
+    emit(event: string) {
+      for (const listener of listeners.get(event) ?? []) listener();
+    },
+  };
+});
 const { previewLink, readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(
   () => ({
     previewLink:
@@ -62,6 +97,15 @@ vi.mock("react-native-quick-base64", () => ({
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
   fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
 }));
+vi.mock("./hardware-keyboard.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./hardware-keyboard.ts")>();
+  const signal = actual.createHardwareKeyboardSignal(hardwareKeyboard.native);
+  return {
+    ...actual,
+    hardwareKeyboard: signal,
+    useHardwareKeyboard: () => actual.useHardwareKeyboard(signal),
+  };
+});
 vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
 
 vi.mock("expo", async () => {
@@ -99,6 +143,7 @@ vi.mock("react-native", () => ({
     addEventListener: () => ({ remove: () => undefined }),
   },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
+  Keyboard: keyboard,
   FlatList: ({
     data,
     renderItem,
@@ -2767,6 +2812,123 @@ describe("one input surface: message box and direct typing (SIGO-717)", () => {
     await reopened.close();
   });
 
+  describe("Insert without Enter and History (SIGO-718)", () => {
+    type SendOption = { label: string; detail?: string; onPress: () => void };
+    type History = { load: () => readonly string[]; onChoose: (text: string) => void };
+    const insertOption = (composer: TestInstance) => {
+      const options = composer.props.sendOptions as SendOption[] | undefined;
+      expect(options?.map(({ label, detail }) => ({ label, detail }))).toEqual([
+        { label: "Insert without Enter", detail: "Then type in terminal" },
+      ]);
+      return (options as SendOption[])[0] as SendOption;
+    };
+
+    beforeEach(() => {
+      localStorage.clear();
+      terminalHistory.forget(pane());
+    });
+
+    it("Insert without Enter sends the draft without Enter, switches to direct typing, clears the draft, and records it", async () => {
+      const { composer, native, keyBar, close } = await observePhone({
+        initialDraft: "git commit -m",
+      });
+      act(() => insertOption(composer()).onPress());
+      await flush();
+      await flush();
+      expect(channel.take).toHaveBeenCalledTimes(1);
+      expect(
+        channel.input.mock.calls.map(([epoch, chunks]) => [
+          epoch,
+          (chunks as Uint8Array[]).map((chunk) => Array.from(chunk)),
+        ]),
+      ).toEqual([[2, [Array.from(new TextEncoder().encode("git commit -m"))]]]);
+      expect(keyBar().props.inputSwitch).toMatchObject({ way: "directTyping" });
+      expect(native().props.readOnly).toBe(false);
+      expect(composer().props.value).toBe("");
+      expect(terminalHistory.entries(pane())).toEqual(["git commit -m"]);
+      await close();
+    });
+
+    it("a multi-line insert under bracketed paste ends with the closing bracket, not Enter", async () => {
+      const { native, composer, close } = await observePhone({ initialDraft: "one\ntwo" });
+      act(() =>
+        native().props.onTerminalModes({
+          nativeEvent: {
+            alternateScreen: false,
+            bracketedPaste: true,
+            applicationCursorKeys: false,
+            kittyKeyboardFlags: 0,
+          },
+        }),
+      );
+      act(() => insertOption(composer()).onPress());
+      await flush();
+      await flush();
+      const sent = (channel.input.mock.calls[0]?.[1] as Uint8Array[]).flatMap((chunk) =>
+        Array.from(chunk),
+      );
+      expect(new TextDecoder().decode(Uint8Array.from(sent))).toBe("\x1b[200~one\rtwo\x1b[201~");
+      await close();
+    });
+
+    it("a rejected insert keeps the draft in the message box and does not switch", async () => {
+      const { renderer, composer, keyBar, close } = await observePhone({
+        initialDraft: "make test",
+      });
+      channel.input.mockRejectedValueOnce(new InputRejected("stale_epoch"));
+      act(() => insertOption(composer()).onPress());
+      await flush();
+      await flush();
+      expect(composer().props.value).toBe("make test");
+      expect(byTestID(renderer, "terminal-draft-rejected")).toBeDefined();
+      expect(keyBar().props.inputSwitch).toMatchObject({ way: "messageBox" });
+      expect(terminalHistory.entries(pane())).toEqual([]);
+
+      // Retry repeats the insert: still no Enter.
+      const [retry] = renderer.container.queryAll(
+        (node) => node.props.onPress !== undefined && node.children.includes("Retry"),
+      );
+      act(() => (retry?.props.onPress as () => void)());
+      await flush();
+      await flush();
+      const last = channel.input.mock.calls.at(-1)?.[1] as Uint8Array[];
+      expect(last.map((chunk) => Array.from(chunk))).toEqual([
+        Array.from(new TextEncoder().encode("make test")),
+      ]);
+      expect(keyBar().props.inputSwitch).toMatchObject({ way: "directTyping" });
+      await close();
+    });
+
+    it("offers no send options for an empty draft or on iPad", async () => {
+      const phone = await observePhone({ initialDraft: "" });
+      expect(phone.composer().props.sendOptions).toBeUndefined();
+      await phone.close();
+      const tablet = await observePhone({ tablet: true, keyboardInput: true });
+      expect(tablet.composer().props.sendOptions).toBeUndefined();
+      expect(tablet.composer().props.history).toBeUndefined();
+      await tablet.close();
+    });
+
+    it("History lists this pane's sends newest first; choosing one fills the draft and sends nothing", async () => {
+      terminalHistory.record(pane(), "git status");
+      terminalHistory.record(pane(), "pnpm test");
+      terminalHistory.record(pane("core-2"), "other pane");
+      const { composer, close } = await observePhone({ initialDraft: "" });
+      const history = composer().props.history as History;
+      expect(composer().props.history).toMatchObject({
+        label: "History",
+        listLabel: "Recent sends to this pane",
+      });
+      expect(history.load()).toEqual(["pnpm test", "git status"]);
+      act(() => history.onChoose("git status"));
+      await flush();
+      expect(composer().props.value).toBe("git status");
+      expect(channel.take).not.toHaveBeenCalled();
+      expect(channel.input).not.toHaveBeenCalled();
+      await close();
+    });
+  });
+
   it("keeps the iPad layout: no switch or key bar, and the hardware keyboard path stays on", async () => {
     const { renderer, composer, native, close } = await observePhone({
       tablet: true,
@@ -2775,6 +2937,286 @@ describe("one input surface: message box and direct typing (SIGO-717)", () => {
     expect(renderer.container.queryAll((node) => node.type === "TerminalKeyBar")).toHaveLength(0);
     expect(composer().props.inputHidden).toBe(false);
     expect(native().props.readOnly).toBe(false);
+    await close();
+  });
+});
+
+describe("PTY size while the system keyboard is up (decision 0129 section 6)", () => {
+  // Cells are 8x16 pt; the resting layout 160x128 fits 20x8, as the PTY reports.
+  const vim: TerminalModes = {
+    alternateScreen: true,
+    bracketedPaste: true,
+    applicationCursorKeys: true,
+    kittyKeyboardFlags: 0,
+  };
+
+  beforeEach(() => {
+    terminalFontSizeStore.clear();
+    readObserverSnapshot.mockReset().mockResolvedValue(null);
+    writeTerminal.mockReset().mockResolvedValue(undefined);
+    for (const fn of Object.values(channel)) fn.mockClear();
+    channel.take.mockReset();
+    vi.mocked(openTerminalChannel).mockReset();
+  });
+
+  /** Past the 150 ms resize debounce. */
+  async function settle() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+  }
+
+  async function control() {
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    channel.take.mockImplementation(async () => {
+      const taken = controlEvent("self", 3);
+      stream.push(taken);
+      return taken;
+    });
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push(resizeEvent);
+      stream.push(dataEvent);
+    });
+    await flush();
+    // Sending takes control at the resting size.
+    act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
+    await flush();
+    expect(channel.take).toHaveBeenCalledExactlyOnceWith({ cols: 20, rows: 8 });
+    await settle();
+    channel.resize.mockClear();
+    const keyboardUp = (up: boolean, width = 160, height = 64) => {
+      // KeyboardAvoidingView lays the page out again on the same keyboard event.
+      act(() => keyboard.emit(up ? "keyboardWillShow" : "keyboardWillHide"));
+      layoutTerminal(renderer, width, height);
+      act(() => keyboard.emit(up ? "keyboardDidShow" : "keyboardDidHide"));
+    };
+    const modes = (nativeEvent: TerminalModes) => {
+      act(() => {
+        byTestID(renderer, "native-terminal").props.onTerminalModes({ nativeEvent });
+      });
+    };
+    /** The box holding the native terminal inside the vertical scroll view. */
+    const canvas = () => {
+      const [box] = renderer.container.queryAll(
+        (node) =>
+          node.type === "View" &&
+          node.children.some(
+            (child) => typeof child !== "string" && child.props.testID === "native-terminal",
+          ),
+      );
+      return box?.props.style as { height: number; marginTop?: number };
+    };
+    const stop = async () => {
+      act(() => keyboard.emit("keyboardDidHide"));
+      act(() => stream.end());
+      await flush();
+      act(() => renderer.unmount());
+    };
+    return { renderer, keyboardUp, modes, canvas, stop };
+  }
+
+  it("keeps the PTY size in the normal screen and bottom-aligns the viewport", async () => {
+    const { keyboardUp, canvas, stop } = await control();
+
+    keyboardUp(true);
+    await settle();
+    expect(channel.resize).not.toHaveBeenCalled();
+    // The last row ends at the bottom of the 64 pt frame above the input rows.
+    const { height, marginTop = 0 } = canvas();
+    expect(height + marginTop).toBe(64);
+
+    keyboardUp(false, 160, 128);
+    await settle();
+    expect(channel.resize).not.toHaveBeenCalled();
+    expect(canvas().marginTop ?? 0).toBe(0);
+    await stop();
+  });
+
+  it("fits the PTY to the space above the input rows in a full-screen program", async () => {
+    const { keyboardUp, modes, stop } = await control();
+    modes(vim);
+
+    keyboardUp(true);
+    await settle();
+    expect(channel.resize).toHaveBeenCalledExactlyOnceWith(3, {
+      kind: "resize",
+      cols: 20,
+      rows: 4,
+    });
+
+    keyboardUp(false, 160, 128);
+    await settle();
+    expect(channel.resize).toHaveBeenLastCalledWith(3, { kind: "resize", cols: 20, rows: 8 });
+    await stop();
+  });
+
+  it("still resizes on rotation, with the keyboard down or up", async () => {
+    const { renderer, keyboardUp, stop } = await control();
+
+    layoutTerminal(renderer, 256, 80);
+    await settle();
+    expect(channel.resize).toHaveBeenLastCalledWith(3, { kind: "resize", cols: 32, rows: 5 });
+
+    keyboardUp(true, 256, 48);
+    await settle();
+    expect(channel.resize).toHaveBeenCalledTimes(1);
+
+    // Rotating back with the keyboard up: no resting size for this width is known yet, so fit what is visible.
+    layoutTerminal(renderer, 160, 64);
+    await settle();
+    expect(channel.resize).toHaveBeenLastCalledWith(3, { kind: "resize", cols: 20, rows: 4 });
+    await stop();
+  });
+});
+
+describe("automatic switching for full-screen programs and hardware keyboards (SIGO-719)", () => {
+  const pane = terminalDraftTargetFromLink({
+    service: new URL("https://example.test"),
+    environmentId: "env",
+    reference: { environmentId: "env", coreId: "core", address: "t1" },
+    href: "sigo://remote?environment=env&core=core&terminal=t1",
+  });
+  const primary: TerminalModes = {
+    alternateScreen: false,
+    bracketedPaste: true,
+    applicationCursorKeys: false,
+    kittyKeyboardFlags: 0,
+  };
+  const vim: TerminalModes = { ...primary, alternateScreen: true, applicationCursorKeys: true };
+
+  beforeEach(() => {
+    for (const fn of Object.values(channel)) fn.mockReset();
+    channel.input.mockResolvedValue(undefined);
+    vi.mocked(openTerminalChannel).mockReset();
+    writeTerminal.mockReset().mockResolvedValue(undefined);
+    readObserverSnapshot.mockReset().mockResolvedValue(null);
+    terminalInputWays.forget(pane);
+    hardwareKeyboard.set(false);
+  });
+
+  async function observePhone(props: Partial<HarnessProps> = {}) {
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() =>
+      renderer.render(
+        <Harness environment={environment()} onAccessRequired={vi.fn()} {...props} />,
+      ),
+    );
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push(resizeEvent);
+      stream.push(dataEvent);
+    });
+    await flush();
+    const native = () => byTestID(renderer, "native-terminal");
+    const way = () => {
+      const keyBar = renderer.container.queryAll((node) => node.type === "TerminalKeyBar")[0];
+      return (keyBar?.props.inputSwitch as { way: string } | undefined)?.way;
+    };
+    const report = (modes: TerminalModes) => {
+      act(() => native().props.onTerminalModes({ nativeEvent: modes }));
+    };
+    const switchWay = async () => {
+      const keyBar = renderer.container.queryAll((node) => node.type === "TerminalKeyBar")[0];
+      act(() => (keyBar?.props.inputSwitch as { onPress: () => void }).onPress());
+      await flush();
+    };
+    const close = async () => {
+      act(() => stream.end());
+      await flush();
+      act(() => renderer.unmount());
+    };
+    return { renderer, native, way, report, switchWay, close };
+  }
+
+  it("types directly while a full-screen program runs and returns to the message box when it exits", async () => {
+    const { native, way, report, close } = await observePhone();
+    report(primary);
+    expect(way()).toBe("messageBox");
+
+    report(vim);
+    expect(way()).toBe("directTyping");
+    expect(native().props.readOnly).toBe(false);
+
+    report(primary);
+    expect(way()).toBe("messageBox");
+    expect(native().props.readOnly).toBe(true);
+    await close();
+  });
+
+  it("keeps a manual switch made inside the program after it exits", async () => {
+    const { way, report, switchWay, close } = await observePhone();
+    report(vim);
+    await switchWay();
+    expect(way()).toBe("messageBox");
+
+    report(vim);
+    expect(way()).toBe("messageBox");
+    report(primary);
+    expect(way()).toBe("messageBox");
+
+    report(vim);
+    expect(way()).toBe("directTyping");
+    await close();
+  });
+
+  it("opens a pane already in a full-screen program in direct typing, and keeps an override across reopening", async () => {
+    const first = await observePhone();
+    first.report(vim);
+    expect(first.way()).toBe("directTyping");
+    await first.switchWay();
+    await first.close();
+
+    const again = await observePhone();
+    expect(again.way()).toBe("messageBox");
+    // A fresh native view reports the screen once after the replay: same program, override kept.
+    again.report(vim);
+    expect(again.way()).toBe("messageBox");
+    again.report(primary);
+    expect(again.way()).toBe("messageBox");
+    await again.close();
+  });
+
+  it("defaults to direct typing with a hardware keyboard attached and switches back when it detaches", async () => {
+    hardwareKeyboard.set(true);
+    const { native, way, close } = await observePhone();
+    expect(way()).toBe("directTyping");
+    expect(native().props.readOnly).toBe(false);
+
+    act(() => hardwareKeyboard.set(false));
+    expect(way()).toBe("messageBox");
+
+    act(() => hardwareKeyboard.set(true));
+    expect(way()).toBe("directTyping");
+    await close();
+  });
+
+  it("keeps a manual switch made with the hardware keyboard attached after it detaches", async () => {
+    hardwareKeyboard.set(true);
+    const { way, switchWay, close } = await observePhone();
+    await switchWay();
+    expect(way()).toBe("messageBox");
+
+    act(() => hardwareKeyboard.set(false));
+    expect(way()).toBe("messageBox");
+    await close();
+  });
+
+  it("leaves the iPad split layout alone", async () => {
+    hardwareKeyboard.set(true);
+    const { renderer, report, close } = await observePhone({ tablet: true, keyboardInput: true });
+    report(vim);
+    expect(renderer.container.queryAll((node) => node.type === "TerminalKeyBar")).toHaveLength(0);
+    expect(byTestID(renderer, "terminal-composer").props.inputHidden).toBe(false);
     await close();
   });
 });

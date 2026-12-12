@@ -558,6 +558,139 @@ describe("ChatComposer", () => {
     expect(onPickUpload).toHaveBeenCalledTimes(1);
     expect(textOf(byTestID(renderer, "composer-upload-note"))).toBe("将随消息发送");
   });
+
+  describe("send options and history (SIGO-718)", () => {
+    const base = {
+      testID: "composer",
+      value: "git commit -m",
+      onChangeText: vi.fn(),
+      placeholder: "Message",
+      onSend: vi.fn(),
+      onStop: vi.fn(),
+      busy: false,
+      ready: true,
+      sendLabel: "Send",
+      stopLabel: "Stop",
+    };
+    const menuOf = (renderer: Root) =>
+      renderer.container.queryAll((node) => node.props.testID === "composer-send-menu");
+
+    it("long-pressing Send opens the send options; choosing one closes the menu without sending", () => {
+      const insert = vi.fn();
+      const onSend = vi.fn();
+      const renderer = render(
+        <ChatComposer
+          {...base}
+          onSend={onSend}
+          sendOptions={[
+            { label: "Insert without Enter", detail: "Then type in terminal", onPress: insert },
+          ]}
+        />,
+      );
+      expect(menuOf(renderer)).toHaveLength(0);
+      act(() => (byTestID(renderer, "composer-send").props.onLongPress as () => void)());
+      const menu = byTestID(renderer, "composer-send-menu");
+      expect(menu.props).toMatchObject({
+        accessibilityRole: "menu",
+        accessibilityLabel: "Send options",
+      });
+      const item = byTestID(renderer, "composer-send-option-0");
+      expect(item.props.accessibilityRole).toBe("menuitem");
+      expect(textOf(item)).toBe("Insert without EnterThen type in terminal");
+
+      act(() => (item.props.onPress as () => void)());
+      expect(insert).toHaveBeenCalledTimes(1);
+      expect(onSend).not.toHaveBeenCalled();
+      expect(menuOf(renderer)).toHaveLength(0);
+    });
+
+    it("screen readers reach the send options as a Send action; a disabled Send offers none", () => {
+      const renderer = render(
+        <ChatComposer
+          {...base}
+          sendOptions={[{ label: "Insert without Enter", onPress: vi.fn() }]}
+        />,
+      );
+      const send = byTestID(renderer, "composer-send");
+      expect(send.props.accessibilityActions).toEqual([
+        { name: "longpress", label: "Send options" },
+      ]);
+      act(() =>
+        (send.props.onAccessibilityAction as (event: object) => void)({
+          nativeEvent: { actionName: "longpress" },
+        }),
+      );
+      expect(menuOf(renderer)).toHaveLength(1);
+
+      // The menu closes as soon as sending is no longer possible.
+      act(() =>
+        renderer.render(
+          <ChatComposer
+            {...base}
+            ready={false}
+            sendOptions={[{ label: "Insert without Enter", onPress: vi.fn() }]}
+          />,
+        ),
+      );
+      expect(menuOf(renderer)).toHaveLength(0);
+      expect(byTestID(renderer, "composer-send").props.onLongPress).toBeUndefined();
+    });
+
+    it("History lists recent sends newest first; choosing one hands it back and closes the list", () => {
+      const onChoose = vi.fn();
+      const load = vi.fn(() => ["git status", "pnpm test"]);
+      const renderer = render(
+        <ChatComposer
+          {...base}
+          value=""
+          history={{ label: "History", listLabel: "Recent sends to this pane", load, onChoose }}
+        />,
+      );
+      const button = () => byTestID(renderer, "composer-history");
+      expect(button().props).toMatchObject({
+        accessibilityRole: "button",
+        accessibilityLabel: "History",
+        accessibilityState: { expanded: false },
+      });
+      expect(load).not.toHaveBeenCalled();
+
+      act(() => (button().props.onPress as () => void)());
+      expect(button().props.accessibilityState).toEqual({ expanded: true });
+      const list = byTestID(renderer, "composer-history-list");
+      expect(list.props).toMatchObject({
+        accessibilityRole: "menu",
+        accessibilityLabel: "Recent sends to this pane",
+      });
+      expect(textOf(byTestID(renderer, "composer-history-item-0"))).toBe("git status");
+      expect(textOf(byTestID(renderer, "composer-history-item-1"))).toBe("pnpm test");
+
+      act(() => (byTestID(renderer, "composer-history-item-1").props.onPress as () => void)());
+      expect(onChoose).toHaveBeenCalledExactlyOnceWith("pnpm test");
+      expect(
+        renderer.container.queryAll((node) => node.props.testID === "composer-history-list"),
+      ).toHaveLength(0);
+    });
+
+    it("History says when the pane has no sends yet, and closes when pressed again", () => {
+      const renderer = render(
+        <ChatComposer
+          {...base}
+          history={{
+            label: "History",
+            listLabel: "Recent sends to this pane",
+            load: () => [],
+            onChoose: vi.fn(),
+          }}
+        />,
+      );
+      act(() => (byTestID(renderer, "composer-history").props.onPress as () => void)());
+      expect(textOf(byTestID(renderer, "composer-history-list"))).toBe("No sends yet");
+      act(() => (byTestID(renderer, "composer-history").props.onPress as () => void)());
+      expect(
+        renderer.container.queryAll((node) => node.props.testID === "composer-history-list"),
+      ).toHaveLength(0);
+    });
+  });
 });
 
 function messageView(overrides: Partial<ChatMessageView> = {}): ChatMessageView {

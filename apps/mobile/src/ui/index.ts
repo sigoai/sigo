@@ -209,7 +209,9 @@ export {
   ChatComposer,
   type ChatComposerAttachment,
   type ChatComposerAttachmentAction,
+  type ChatComposerHistory,
   type ChatComposerProps,
+  type ChatComposerSendOption,
 } from "./patterns/chat-composer/ChatComposer.tsx";
 export { TerminalKeyBar } from "./patterns/terminal-key-bar/TerminalKeyBar.tsx";
 export {
