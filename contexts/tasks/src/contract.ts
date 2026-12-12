@@ -18,6 +18,7 @@ export const RESTORE_TASK_MUTATION = "tasks.restore";
 export const COMMENT_TASK_MUTATION = "tasks.comment";
 
 export const LIST_TASK_EVENTS_QUERY = "tasks.listEvents";
+export const LIST_PROJECT_TASK_COMPLETIONS_QUERY = "tasks.listProjectCompletions";
 export const GET_DELETED_TASK_INFO_QUERY = "tasks.getDeletedInfo";
 export const RESOLVE_TASK_BY_NUMBER_QUERY = "tasks.resolveByNumber";
 
@@ -248,6 +249,26 @@ export const listTaskEventsResultSchema: z.ZodObject<{
   events: z.array(taskEventSchema),
 });
 export type ListTaskEventsResult = z.infer<typeof listTaskEventsResultSchema>;
+
+export const listProjectTaskCompletionsInputSchema: z.ZodObject<{ projectId: z.ZodUUID }> =
+  z.object({ projectId: z.uuid() });
+const projectTaskCompletionSchema: z.ZodObject<{
+  id: z.ZodString;
+  taskIdentifier: z.ZodString;
+  actorAccountId: z.ZodNullable<z.ZodString>;
+  actorName: z.ZodNullable<z.ZodString>;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: z.string(),
+  taskIdentifier: z.string(),
+  actorAccountId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  createdAt: z.number().int(),
+});
+export type ProjectTaskCompletion = z.infer<typeof projectTaskCompletionSchema>;
+export const listProjectTaskCompletionsResultSchema: z.ZodObject<{
+  events: z.ZodArray<typeof projectTaskCompletionSchema>;
+}> = z.object({ events: z.array(projectTaskCompletionSchema) });
 
 export const getDeletedTaskInfoInputSchema: z.ZodObject<{
   taskId: z.ZodOptional<z.ZodString>;

@@ -148,6 +148,10 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await remote.press("Enter");
     await dialog.getByRole("button", { name: "Move github.com/acme/ledger up" }).press("Enter");
     await expect(dialog.getByText("Default")).toBeVisible();
+    await dialog.getByRole("button", { name: /^Write a brief/ }).click();
+    await dialog
+      .getByRole("textbox", { name: "Brief", exact: true })
+      .fill("Every card payment settles through the new ledger.");
     await shot(page, "DeskNewProject", { state: "filled" });
     await dialog.getByRole("button", { name: "Create Project" }).click();
     await expect(projectName(page, "Payments v2")).toBeVisible();
@@ -156,11 +160,11 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
       "aria-selected",
       "true",
     );
-    await page.getByRole("tab", { name: "Documents" }).click();
-    await expect(page.getByRole("tab", { name: "Documents" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    const documentsTab = page
+      .getByRole("tablist", { name: "Project tabs" })
+      .getByRole("tab", { name: /^Documents/ });
+    await documentsTab.click();
+    await expect(documentsTab).toHaveAttribute("aria-selected", "true");
     await page.getByRole("tab", { name: /^Tasks \d/ }).click();
     await page.getByRole("tab", { name: "Overview" }).click();
     expect(new URL(page.url()).pathname).toBe(ownerWorkbench.pathname);

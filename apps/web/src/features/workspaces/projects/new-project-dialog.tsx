@@ -5,7 +5,7 @@ import {
   type WorkspaceColor,
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, FileText } from "lucide-react";
 import { useRef, useState } from "react";
 
 import {
@@ -17,6 +17,7 @@ import {
   cn,
 } from "../../../ui/index.ts";
 import { TaskDueDatePicker, TaskOwnerPicker } from "../../tasks/task-pickers.tsx";
+import { TaskRichDescriptionInput } from "../../tasks/task-rich-description-input.tsx";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import { WORKSPACE_SWATCH } from "../workspace-color-radios.tsx";
@@ -39,6 +40,8 @@ export function NewProjectDialog({
   const [color, setColor] = useState<WorkspaceColor>("tile-1");
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [briefMarkdown, setBriefMarkdown] = useState("");
   const [status, setStatus] = useState<ProjectStatus>("planned");
   const [leadAccountId, setLeadAccountId] = useState<string | null | undefined>(undefined);
   const [targetDate, setTargetDate] = useState<string | null>(null);
@@ -53,6 +56,7 @@ export function NewProjectDialog({
       id: crypto.randomUUID(),
       name,
       summary,
+      ...(briefMarkdown && { briefMarkdown }),
       icon,
       color,
       status,
@@ -61,7 +65,11 @@ export function NewProjectDialog({
       repositories,
     });
     if (!parsed.success) {
-      setError("Enter a valid Project name and summary.");
+      setError(
+        parsed.error.issues.some(({ path }) => path[0] === "briefMarkdown")
+          ? "Brief reached the 512 KB limit. Remove some content before creating the Project."
+          : "Enter a valid Project name and summary.",
+      );
       return;
     }
     submitted.current = true;
@@ -148,6 +156,29 @@ export function NewProjectDialog({
               className="rounded-inner bg-transparent py-1 text-body text-fg outline-none placeholder:text-fg-subtle focus-visible:ring-1 focus-visible:ring-line-focus"
               onChange={(event) => setSummary(event.target.value)}
             />
+            {briefOpen ? (
+              <div className="rounded-inner bg-fill-faint px-3 py-2.5">
+                <TaskRichDescriptionInput
+                  value={briefMarkdown}
+                  onChange={setBriefMarkdown}
+                  label="Brief"
+                  placeholder="Write the goal, context, and what is out of scope..."
+                  autoFocus
+                />
+                <p className="m-0 text-label text-fg-subtle">
+                  Bots working this Project's Tasks read this brief.
+                </p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-inner py-1 text-left text-body text-fg-subtle hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+                onClick={() => setBriefOpen(true)}
+              >
+                <FileText aria-hidden="true" className="size-3.5 shrink-0" />
+                Write a brief: the goal, context, and what is out of scope
+              </button>
+            )}
             <div
               role="group"
               aria-label="Project properties"

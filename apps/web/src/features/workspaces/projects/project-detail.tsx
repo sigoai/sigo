@@ -37,7 +37,7 @@ import { ProjectDeletedSlot } from "./project-deleted-slot.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
 import { ProjectDocumentsSlot, useProjectDocuments } from "./project-documents-slot.tsx";
 import { repositorySuggestions } from "./project-model.ts";
-import { ProjectOverviewSlot } from "./project-overview-slot.tsx";
+import { ProjectCompletionBanner, ProjectOverviewSlot } from "./project-overview-slot.tsx";
 import { ProjectAppearancePicker, ProjectStatusPicker } from "./project-pickers.tsx";
 import { ProjectRepositories } from "./project-repositories.tsx";
 import { ProjectTasksSlot } from "./project-tasks-slot.tsx";
@@ -354,6 +354,7 @@ export function ProjectDetail({
           </div>
         </div>
         <ProjectProperties {...props} projects={projects} />
+        <ProjectCompletionBanner {...props} />
       </header>
       <Tabs defaultValue="overview" className="mt-3.5">
         <TabsList

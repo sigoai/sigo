@@ -28,9 +28,11 @@ import { CREATE_TASK_MUTATION } from "@sigo/tasks/contract";
 import {
   defineWorkspaceCollection,
   openWorkspaceSyncSession,
+  projectsCollectionDescriptor,
   type WorkspaceSyncConnectWebSocket,
   type WorkspaceSyncWebSocket,
 } from "@sigo/workspaces/client";
+import { CREATE_PROJECT_MUTATION } from "@sigo/workspaces/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -262,6 +264,107 @@ async function roomHasStoredState(
 }
 
 describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
+  it("creates the Project brief room on edit and syncs the merged markdown snapshot", async () => {
+    const service = await startService({ collabHost: true });
+    activeService = service;
+    const db = await service.d1();
+    const alice = await createTestAccount(db, { name: "Alice", email: "alice@example.com" });
+    const bob = await createTestAccount(db, { name: "Bob", email: "bob@example.com" });
+    const workspace = await createWorkspaceViaApi(service, alice.sessionToken, {
+      name: "Payments",
+      key: "PAY",
+    });
+    await joinMemberViaInviteLink(service, alice.sessionToken, bob.sessionToken, workspace.id);
+
+    const projectId = crypto.randomUUID();
+    const roomId = `project-brief:${projectId}`;
+    const sync = openWorkspaceSyncSession({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => alice.sessionToken,
+      collections: [projectsCollectionDescriptor],
+      connectWebSocket: createMiniflareSyncConnector(service),
+      fetch: createMiniflareFetch(service),
+    });
+
+    const currentRooms = async () => {
+      const response = await service.fetch(`/__test/list-rooms?workspaceId=${workspace.id}`);
+      expect(response.status).toBe(200);
+      return z
+        .object({ rooms: z.array(z.object({ roomId: z.string() })) })
+        .parse(await response.json()).rooms;
+    };
+    const editor = (
+      account: typeof alice,
+      persistence: ReturnType<typeof createIndexedDbCollabPersistence>,
+    ) =>
+      openCollabDocument({
+        workspaceId: workspace.id,
+        roomId,
+        serviceOrigin: service.origin.origin,
+        getToken: () => account.sessionToken,
+        user: { name: account === alice ? "Alice" : "Bob", accountId: account.accountId },
+        persistence,
+        connectWebSocket: createMiniflareCollabConnector(service, {
+          origin: service.webOrigin,
+          useSubprotocolOnly: true,
+        }),
+      });
+    const alicePersistence = createIndexedDbCollabPersistence("sigo-project-brief-alice");
+    const bobPersistence = createIndexedDbCollabPersistence("sigo-project-brief-bob");
+    let a: ReturnType<typeof editor> | undefined;
+    let b: ReturnType<typeof editor> | undefined;
+    try {
+      await sync.ready;
+      await sync.mutate({
+        mutationId: "create-project",
+        type: CREATE_PROJECT_MUTATION,
+        payload: { id: projectId, name: "Payments v2", briefMarkdown: "## Goal" },
+      });
+      const project = () => sync.getCollection(projectsCollectionDescriptor).get(projectId);
+      await expect.poll(() => project()?.briefMarkdown).toBe("## Goal");
+      expect(await currentRooms()).toEqual([]);
+
+      const firstEditor = editor(alice, alicePersistence);
+      a = firstEditor;
+      await firstEditor.synced;
+      expect(firstEditor.getMarkdown()).toBe("## Goal");
+      expect(await currentRooms()).toEqual([{ roomId }]);
+
+      const secondEditor = editor(bob, bobPersistence);
+      b = secondEditor;
+      await secondEditor.synced;
+      firstEditor.setLocalSelection({ anchor: 1, head: 3 });
+      await expect
+        .poll(() =>
+          secondEditor
+            .getRemoteStates()
+            .some(
+              ({ user, cursor }) =>
+                user?.name === "Alice" && cursor?.anchor === 1 && cursor.head === 3,
+            ),
+        )
+        .toBe(true);
+
+      firstEditor.setOnline(false);
+      firstEditor.appendParagraph("Alice worked offline.");
+      await firstEditor.flushPersistence();
+      secondEditor.appendParagraph("Bob worked online.");
+      firstEditor.setOnline(true);
+
+      await expect.poll(() => firstEditor.getMarkdown()).toContain("Bob worked online.");
+      await expect.poll(() => secondEditor.getMarkdown()).toContain("Alice worked offline.");
+      expect(firstEditor.getMarkdown()).toBe(secondEditor.getMarkdown());
+      await expect.poll(() => project()?.briefMarkdown).toBe(firstEditor.getMarkdown());
+    } finally {
+      sync.close();
+      await a?.destroy();
+      await b?.destroy();
+      await alicePersistence.clearAll();
+      await bobPersistence.clearAll();
+    }
+  });
+
   it("merges concurrent edits, offline edits on reconnect, and broadcasts awareness cursors/selections/names", async () => {
     const service = await startService({ collabHost: true });
     activeService = service;

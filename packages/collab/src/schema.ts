@@ -91,15 +91,18 @@ export type WorkspaceAttachmentUploadResponse = z.infer<
   typeof workspaceAttachmentUploadResponseSchema
 >;
 
-export const collabEntityTypeSchema: z.ZodEnum<{ task: "task"; document: "document" }> = z.enum([
-  "task",
-  "document",
-]);
+export const collabEntityTypeSchema: z.ZodEnum<{
+  task: "task";
+  document: "document";
+  project: "project";
+}> = z.enum(["task", "document", "project"]);
 export type CollabEntityType = z.infer<typeof collabEntityTypeSchema>;
 
-export const collabBodyKindSchema: z.ZodEnum<{ description: "description"; body: "body" }> = z.enum(
-  ["description", "body"],
-);
+export const collabBodyKindSchema: z.ZodEnum<{
+  description: "description";
+  body: "body";
+  brief: "brief";
+}> = z.enum(["description", "body", "brief"]);
 export type CollabBodyKind = z.infer<typeof collabBodyKindSchema>;
 
 export interface ParsedCollabRoomId {
@@ -228,6 +231,11 @@ export function formatTaskDescriptionRoomId(taskId: string): string {
   return `task-description:${taskId}`;
 }
 
+/** Formats the canonical room ID for a Project brief. */
+export function formatProjectBriefRoomId(projectId: string): string {
+  return `project-brief:${projectId}`;
+}
+
 /** Formats the Durable Object name for a `CollabRoom` (`<workspaceId>/<roomId>`). */
 export function formatCollabRoomObjectName(workspaceId: string, roomId: string): string {
   return `${workspaceId}/${roomId}`;
@@ -243,6 +251,9 @@ export function parseCollabRoomId(roomId: string): ParsedCollabRoomId | null {
     return { entityType: "task", bodyKind: "description", entityId };
   if (prefix === "document-body" && z.uuid().safeParse(entityId).success) {
     return { entityType: "document", bodyKind: "body", entityId };
+  }
+  if (prefix === "project-brief" && z.uuid().safeParse(entityId).success) {
+    return { entityType: "project", bodyKind: "brief", entityId };
   }
   return null;
 }

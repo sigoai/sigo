@@ -1,0 +1,179 @@
+import { listProjectTaskCompletions } from "@sigo/tasks/client";
+import { projectEventsCollectionDescriptor } from "@sigo/workspaces/client";
+import {
+  PROJECT_STATUS_LABELS,
+  projectStatusSchema,
+  type ProjectEvent,
+} from "@sigo/workspaces/contract";
+import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { z } from "zod";
+
+import { cn, statusTone } from "../../../ui/index.ts";
+import { formatShortDueDate } from "../../tasks/task-glyphs.tsx";
+import { WorkspaceActivityRow } from "../../tasks/workspace-activity-row.tsx";
+import type { WorkspaceTasksContextValue } from "../../tasks/workspace-tasks-sync-context.tsx";
+
+const repositoryListSchema = z.array(z.string());
+
+function readRepositories(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed = repositoryListSchema.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
+
+function formatProjectEvent(event: ProjectEvent, memberNames: ReadonlyMap<string, string>): string {
+  const actor = event.actorAccountId
+    ? (memberNames.get(event.actorAccountId) ?? event.actorName ?? "Former member")
+    : "Sigo";
+  const { fromValue, toValue } = event;
+  switch (event.kind) {
+    case "status": {
+      const status = projectStatusSchema.safeParse(toValue);
+      if (!status.success) return `${actor} changed the status`;
+      const verb = fromValue === null ? "set the status to" : "moved to";
+      return `${actor} ${verb} ${PROJECT_STATUS_LABELS[status.data]}`;
+    }
+    case "lead":
+      if (toValue) return `${actor} set the lead to ${memberNames.get(toValue) ?? "Former member"}`;
+      return event.actorAccountId === null
+        ? `Lead cleared: ${fromValue ?? "Former member"} left the Workspace`
+        : `${actor} cleared the lead`;
+    case "target_date":
+      return toValue
+        ? `${actor} set the target date to ${formatShortDueDate(toValue)}`
+        : `${actor} cleared the target date`;
+    case "name":
+      return fromValue === null
+        ? `${actor} created the Project`
+        : `${actor} renamed the Project to ${toValue ?? ""}`;
+    case "repositories": {
+      const previous = readRepositories(fromValue);
+      const current = readRepositories(toValue);
+      const added = current.filter((repository) => !previous.includes(repository));
+      const removed = previous.filter((repository) => !current.includes(repository));
+      const changes = [
+        ...(added.length > 0 ? [`added ${added.join(", ")}`] : []),
+        ...(removed.length > 0 ? [`removed ${removed.join(", ")}`] : []),
+      ];
+      return `${actor} ${changes.join(" and ") || "reordered the repositories"}`;
+    }
+    case "deleted":
+      return `${actor} deleted the Project`;
+    case "restored":
+      return `${actor} restored the Project`;
+  }
+}
+
+export function ProjectActivity({
+  projectId,
+  workspaceContext,
+}: {
+  readonly projectId: string;
+  readonly workspaceContext: WorkspaceTasksContextValue;
+}) {
+  const { workspace, members, serviceOrigin, session, sessionSeq, isOffline } = workspaceContext;
+  const { items: projectEvents } = useWorkspaceSyncCollection(
+    session,
+    projectEventsCollectionDescriptor,
+  );
+  const completionsQuery = useQuery({
+    queryKey: [
+      "service",
+      serviceOrigin,
+      "workspaces",
+      workspace.id,
+      "project-completions",
+      projectId,
+      sessionSeq,
+    ],
+    queryFn: async () => ({
+      projectId,
+      events: await listProjectTaskCompletions(session, projectId),
+    }),
+    enabled: !isOffline,
+    placeholderData: (previous) => (previous?.projectId === projectId ? previous : undefined),
+    retry: false,
+  });
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const names = new Map(members.map(({ accountId, name }) => [accountId, name]));
+  const lines = [
+    ...projectEvents
+      .filter((event) => event.projectId === projectId)
+      .map((event) => ({
+        id: `project:${event.id}`,
+        kind: event.kind,
+        createdAt: event.createdAt,
+        text: formatProjectEvent(event, names),
+        marker:
+          event.kind === "status" && event.toValue === "in_progress"
+            ? statusTone("active")
+            : "text-fg-subtle",
+      })),
+    ...(completionsQuery.data?.events ?? []).map((event) => {
+      const actor = event.actorAccountId
+        ? (names.get(event.actorAccountId) ?? event.actorName ?? "Former member")
+        : "Sigo";
+      return {
+        id: `task:${event.id}`,
+        kind: "task_completed",
+        createdAt: event.createdAt,
+        text: `${actor} completed ${event.taskIdentifier}`,
+        marker: statusTone("done"),
+      };
+    }),
+  ].sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id));
+
+  return (
+    <aside
+      aria-label="Activity"
+      className="flex min-w-0 flex-col gap-3.5 @min-[68rem]:ml-auto @min-[68rem]:w-70 @min-[68rem]:shrink-0 @min-[68rem]:border-l @min-[68rem]:border-line-hair @min-[68rem]:pl-6"
+    >
+      <h2 className="m-0 text-label font-semibold text-fg-subtle">Activity</h2>
+      {lines.length > 0 && (
+        <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
+          {lines.map((line) => (
+            <WorkspaceActivityRow
+              key={line.id}
+              slot="project-activity-row"
+              eventKind={line.kind}
+              createdAt={line.createdAt}
+              now={now}
+              stacked
+              marker={
+                <span
+                  aria-hidden="true"
+                  className={cn("mt-1.25 size-2 shrink-0 rounded-full bg-current", line.marker)}
+                />
+              }
+            >
+              {line.text}
+            </WorkspaceActivityRow>
+          ))}
+        </ol>
+      )}
+      {completionsQuery.isError && !isOffline && (
+        <div className="flex items-center gap-2 text-label text-fg-subtle">
+          Could not load Task activity.
+          <button
+            className="cursor-pointer rounded-inner px-1 text-fg underline focus-visible:ring-2 focus-visible:ring-line-focus"
+            type="button"
+            onClick={() => void completionsQuery.refetch()}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+    </aside>
+  );
+}

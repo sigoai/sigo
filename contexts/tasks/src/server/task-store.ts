@@ -16,6 +16,7 @@ import {
   DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
   GET_DELETED_TASK_INFO_QUERY,
+  LIST_PROJECT_TASK_COMPLETIONS_QUERY,
   LIST_TASK_EVENTS_QUERY,
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   RESOLVE_TASK_BY_NUMBER_QUERY,
@@ -33,6 +34,7 @@ import {
   formatOwnerClearedNote,
   formatTaskIdentifier,
   getDeletedTaskInfoInputSchema,
+  listProjectTaskCompletionsInputSchema,
   listTaskEventsInputSchema,
   resolveTaskByNumberInputSchema,
   restoreTaskInputSchema,
@@ -46,6 +48,7 @@ import {
   updateTaskInputSchema,
   type DeletedTaskConflictData,
   type DeletedTaskInfo,
+  type ProjectTaskCompletion,
   type ResolveTaskByNumberResult,
   type TaskEvent,
   type TaskComment,
@@ -838,6 +841,63 @@ function handleListEventsQuery(
   return { events: rows.map(toTaskEvent) };
 }
 
+const projectCompletionRowSchema = z.object({
+  id: z.string(),
+  number: z.number().int().positive(),
+  actorAccountId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  createdAt: z.number().int(),
+});
+
+function handleProjectCompletionsQuery(
+  ctx: WorkspaceQueryContext,
+  rawPayload: unknown,
+): { events: ProjectTaskCompletion[] } {
+  const parsed = listProjectTaskCompletionsInputSchema.safeParse(rawPayload);
+  if (!parsed.success) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project completions query.");
+  }
+  const rows = ctx.store.all(
+    `WITH RECURSIVE project_tasks(id) AS (
+       SELECT id FROM tasks WHERE project_id = ? AND parent_task_id IS NULL
+       UNION ALL
+       SELECT child.id FROM tasks child JOIN project_tasks parent ON child.parent_task_id = parent.id
+     )
+     SELECT event.id, task.number, event.actor_account_id AS actorAccountId,
+       event.actor_name AS actorName, event.created_at AS createdAt
+     FROM project_tasks member
+     JOIN tasks task ON task.id = member.id
+     JOIN task_events event ON event.task_id = task.id AND event.kind IN ('created', 'status_changed')
+     LEFT JOIN task_statuses previous ON event.kind = 'status_changed' AND previous.id = event.from_value
+     JOIN task_statuses current ON current.id = CASE event.kind
+       WHEN 'created' THEN coalesce((
+         SELECT first_change.from_value FROM task_events first_change
+         WHERE first_change.task_id = task.id AND first_change.kind = 'status_changed'
+         ORDER BY first_change.created_at, first_change.rowid LIMIT 1
+       ), task.status_id)
+       ELSE event.to_value
+     END
+     WHERE task.deleted_at IS NULL
+       AND current.category = 'completed'
+       AND previous.category IS NOT 'completed'
+     ORDER BY event.created_at DESC, event.rowid DESC`,
+    parsed.data.projectId,
+  );
+  return {
+    events: rows.map((raw) => {
+      const { id, number, actorAccountId, actorName, createdAt } =
+        projectCompletionRowSchema.parse(raw);
+      return {
+        id,
+        taskIdentifier: formatTaskIdentifier(ctx.workspaceKey, number),
+        actorAccountId,
+        actorName,
+        createdAt,
+      };
+    }),
+  };
+}
+
 function handleCommentTask(
   ctx: WorkspaceMutationContext,
   rawPayload: unknown,
@@ -991,6 +1051,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
     },
     queries: {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
+      [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
       [GET_DELETED_TASK_INFO_QUERY]: handleGetDeletedInfoQuery,
       [RESOLVE_TASK_BY_NUMBER_QUERY]: handleResolveByNumberQuery,
     },

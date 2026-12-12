@@ -359,6 +359,32 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
           .map((row) => projectEventSchema.parse(row)),
       },
     ],
+    bodyAdapters: [
+      {
+        entityType: "project",
+        getBodyState(tx, id, kind) {
+          const project = kind === "brief" ? readProject(tx, id) : null;
+          return {
+            exists: project !== null,
+            deleted: project !== null && project.deletedAt !== null,
+            seedMarkdown: project?.briefMarkdown || null,
+          };
+        },
+        applyBodyMarkdownSnapshot(ctx, { entityId, bodyKind, markdown }) {
+          if (bodyKind !== "brief") return;
+          const project = readProject(ctx.tx, entityId);
+          if (!project || project.deletedAt !== null || project.briefMarkdown === markdown) return;
+          const updated = { ...project, briefMarkdown: markdown, updatedAt: ctx.now };
+          ctx.tx.run(
+            "UPDATE projects SET brief_markdown = ?, updated_at = ? WHERE id = ?",
+            updated.briefMarkdown,
+            updated.updatedAt,
+            updated.id,
+          );
+          emitProject(ctx, updated);
+        },
+      },
+    ],
     hooks: {
       onMemberRemoved: (ctx, { accountId, previousName }) =>
         clearProjectLead(ctx, accountId, previousName),

@@ -11,6 +11,7 @@ import {
   DEFAULT_NEW_TASK_STATUS_ID,
   DELETE_TASK_MUTATION,
   GET_DELETED_TASK_INFO_QUERY,
+  LIST_PROJECT_TASK_COMPLETIONS_QUERY,
   LIST_TASK_EVENTS_QUERY,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
@@ -21,6 +22,7 @@ import {
   deleteTaskResultSchema,
   deletedTaskConflictDataSchema,
   getDeletedTaskInfoResultSchema,
+  listProjectTaskCompletionsResultSchema,
   listTaskEventsResultSchema,
   resolvedTaskSchema,
   restoreTaskResultSchema,
@@ -32,6 +34,7 @@ import {
   type DeletedTaskInfo,
   type GetDeletedTaskInfoInput,
   type ResolvedTask,
+  type ProjectTaskCompletion,
   type TaskEvent,
   type TaskPriority,
   type TaskRow,
@@ -388,6 +391,18 @@ export async function listTaskEvents(
     payload: { taskId },
   });
   return listTaskEventsResultSchema.parse(raw).events;
+}
+
+/** Lists completed Task events for the current members of a Project. */
+export async function listProjectTaskCompletions(
+  session: WorkspaceSyncSession,
+  projectId: string,
+): Promise<readonly ProjectTaskCompletion[]> {
+  const raw = await session.query({
+    type: LIST_PROJECT_TASK_COMPLETIONS_QUERY,
+    payload: { projectId },
+  });
+  return listProjectTaskCompletionsResultSchema.parse(raw).events;
 }
 
 /** Fetches deleted Task metadata (`<KEY>-<number> was deleted`, deleter, deadline, `canRestore`). */
