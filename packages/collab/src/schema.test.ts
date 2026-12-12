@@ -1,0 +1,216 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  COLLAB_MAX_STATE_BYTES,
+  COLLAB_REVISION_IDLE_MS,
+  COLLAB_ROOM_PROTOCOL,
+  collabRevisionR2Key,
+  collabRoomPath,
+  createCollabExtensions,
+  formatCollabRoomObjectName,
+  formatTaskDescriptionRoomId,
+  getCollabProseMirrorSchema,
+  isWithinCollabSizeLimit,
+  markdownToProseMirrorJson,
+  markdownToYjsState,
+  parseCollabRoomId,
+  parseCollabRoomObjectName,
+  proseMirrorJsonToMarkdown,
+  readCollabRoomRoute,
+  yjsStateToMarkdown,
+} from "./schema.ts";
+
+describe("@sigo/collab/schema", () => {
+  describe("room addressing and route parsing", () => {
+    it("formats and parses Task description room IDs and DO object names", () => {
+      const roomId = formatTaskDescriptionRoomId("task-019a");
+      expect(roomId).toBe("task-description:task-019a");
+      expect(parseCollabRoomId(roomId)).toEqual({
+        entityType: "task",
+        bodyKind: "description",
+        entityId: "task-019a",
+      });
+      expect(parseCollabRoomId("unknown:123")).toBeNull();
+      expect(parseCollabRoomId("task-description:")).toBeNull();
+
+      const objectName = formatCollabRoomObjectName("ws-1", roomId);
+      expect(objectName).toBe("ws-1/task-description:task-019a");
+      expect(parseCollabRoomObjectName(objectName)).toEqual({
+        workspaceId: "ws-1",
+        roomId: "task-description:task-019a",
+      });
+    });
+
+    it("parses API-origin room WebSocket and revision HTTP routes", () => {
+      const roomId = formatTaskDescriptionRoomId("task-42");
+      const path = collabRoomPath("ws-abc", roomId);
+      expect(path).toBe("/v1/workspaces/ws-abc/rooms/task-description%3Atask-42");
+
+      expect(readCollabRoomRoute(path)).toEqual({
+        workspaceId: "ws-abc",
+        roomId: "task-description:task-42",
+        mode: "ws",
+      });
+      expect(readCollabRoomRoute("/v1/workspaces/ws-abc/rooms/task-description:task-42")).toEqual({
+        workspaceId: "ws-abc",
+        roomId: "task-description:task-42",
+        mode: "ws",
+      });
+      expect(readCollabRoomRoute(`${path}/revisions`)).toEqual({
+        workspaceId: "ws-abc",
+        roomId: "task-description:task-42",
+        mode: "list_revisions",
+      });
+      expect(readCollabRoomRoute(`${path}/revisions/rev-1`)).toEqual({
+        workspaceId: "ws-abc",
+        roomId: "task-description:task-42",
+        mode: "get_revision",
+        revisionId: "rev-1",
+      });
+      expect(readCollabRoomRoute(`${path}/revisions/rev-1/restore`)).toEqual({
+        workspaceId: "ws-abc",
+        roomId: "task-description:task-42",
+        mode: "restore_revision",
+        revisionId: "rev-1",
+      });
+      expect(readCollabRoomRoute("/v1/workspaces/ws-abc/sync")).toBeUndefined();
+      expect(collabRevisionR2Key("ws-abc", "rev-1")).toBe("workspaces/ws-abc/revisions/rev-1.md");
+      expect(COLLAB_MAX_STATE_BYTES).toBe(512 * 1024);
+      expect(COLLAB_REVISION_IDLE_MS).toBe(5 * 60 * 1000);
+      expect(COLLAB_ROOM_PROTOCOL).toBe("sigo-collab-room.v1");
+      expect(isWithinCollabSizeLimit(512 * 1024)).toBe(true);
+      expect(isWithinCollabSizeLimit(512 * 1024 + 1)).toBe(false);
+    });
+  });
+
+  describe("shared Tiptap schema and markdown <-> Yjs round-trip", () => {
+    it("builds a DOM-free ProseMirror schema with all required rich-text nodes and marks", () => {
+      const extensions = createCollabExtensions();
+      expect(extensions.length).toBeGreaterThan(10);
+
+      const schema = getCollabProseMirrorSchema();
+      for (const nodeName of [
+        "doc",
+        "paragraph",
+        "text",
+        "heading",
+        "bulletList",
+        "orderedList",
+        "listItem",
+        "taskList",
+        "taskItem",
+        "codeBlock",
+        "blockquote",
+        "horizontalRule",
+        "hardBreak",
+        "image",
+      ]) {
+        expect(schema.nodes[nodeName], `expected node ${nodeName}`).toBeDefined();
+      }
+      for (const markName of ["bold", "italic", "strike", "code", "link"]) {
+        expect(schema.marks[markName], `expected mark ${markName}`).toBeDefined();
+      }
+    });
+
+    it("round-trips headings, inline formatting, lists, interactive checklists, code blocks, blockquotes, links, and images through markdown -> Yjs -> markdown", () => {
+      const source = [
+        "# Payment checkout plan",
+        "",
+        "Implement **bold**, *italic*, ~~strike~~, `inline code`, and [Sigo docs](https://sigo.sh/docs).",
+        "",
+        "## Acceptance checklist",
+        "",
+        "- [ ] Handle Safari Apple Pay click",
+        "- [x] Verify idempotent retry",
+        "",
+        "### Steps",
+        "",
+        "- First bullet",
+        "- Second bullet",
+        "",
+        "1. First ordered",
+        "2. Second ordered",
+        "",
+        "> Always verify against a real Worker.",
+        "",
+        "```ts",
+        "export const total = 42;",
+        "```",
+        "",
+        "![Checkout flow](https://cdn.sigo.sh/checkout.png)",
+      ].join("\n");
+
+      const yjsState = markdownToYjsState(source);
+      expect(yjsState.byteLength).toBeGreaterThan(0);
+
+      const roundTripped = yjsStateToMarkdown(yjsState);
+      expect(roundTripped).toContain("# Payment checkout plan");
+      expect(roundTripped).toContain("**bold**");
+      expect(roundTripped).toContain("*italic*");
+      expect(roundTripped).toContain("~~strike~~");
+      expect(roundTripped).toContain("`inline code`");
+      expect(roundTripped).toContain("[Sigo docs](https://sigo.sh/docs)");
+      expect(roundTripped).toContain("- [ ] Handle Safari Apple Pay click");
+      expect(roundTripped).toContain("- [x] Verify idempotent retry");
+      expect(roundTripped).toContain("- First bullet");
+      expect(roundTripped).toContain("- Second bullet");
+      expect(roundTripped).toContain("1. First ordered");
+      expect(roundTripped).toContain("2. Second ordered");
+      expect(roundTripped).toContain("> Always verify against a real Worker.");
+      expect(roundTripped).toContain("```ts\nexport const total = 42;\n```");
+      expect(roundTripped).toContain("![Checkout flow](https://cdn.sigo.sh/checkout.png)");
+
+      // Second round-trip is idempotent (stable canonical markdown).
+      const secondRoundTrip = yjsStateToMarkdown(markdownToYjsState(roundTripped));
+      expect(secondRoundTrip).toBe(roundTripped);
+    });
+
+    it("preserves empty markdown cleanly without phantom text", () => {
+      expect(yjsStateToMarkdown(markdownToYjsState(""))).toBe("");
+      expect(yjsStateToMarkdown(markdownToYjsState("   \n\n  "))).toBe("");
+    });
+
+    it("preserves unsupported markdown syntax (GFM tables, raw HTML blocks, footnotes) as plain text without dropping content", () => {
+      const source = [
+        "Intro paragraph",
+        "",
+        "| Column A | Column B |",
+        "| --- | --- |",
+        "| Alpha | Beta |",
+        "",
+        '<custom-widget data-id="7">Widget body</custom-widget>',
+        "",
+        "Note with footnote[^1].",
+        "",
+        "[^1]: Footnote explanation text.",
+      ].join("\n");
+
+      const json = markdownToProseMirrorJson(source);
+      const viaJson = proseMirrorJsonToMarkdown(json);
+      const viaYjs = yjsStateToMarkdown(markdownToYjsState(source));
+
+      expect(viaYjs).toBe(viaJson);
+      expect(viaYjs).toContain("Intro paragraph");
+      expect(viaYjs).toContain("Column A");
+      expect(viaYjs).toContain("Column B");
+      expect(viaYjs).toContain("Alpha");
+      expect(viaYjs).toContain("Beta");
+      expect(viaYjs).toContain("Widget body");
+      expect(viaYjs).toContain("Footnote explanation text.");
+    });
+
+    it("preserves CJK wide characters and UTF-8 content across markdown -> Yjs -> markdown", () => {
+      const source = [
+        "## 发布验收",
+        "",
+        "- [ ] 支持中文输入法与光标同步",
+        "- [x] 离线编辑重连后自动合并",
+      ].join("\n");
+
+      const roundTripped = yjsStateToMarkdown(markdownToYjsState(source));
+      expect(roundTripped).toContain("## 发布验收");
+      expect(roundTripped).toContain("- [ ] 支持中文输入法与光标同步");
+      expect(roundTripped).toContain("- [x] 离线编辑重连后自动合并");
+    });
+  });
+});
