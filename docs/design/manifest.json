@@ -4277,8 +4277,21 @@
         "scroll": "top"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "overlay": "sendMenu"
+          },
+          "what": "The Send options menu has no drop shadow or hairline ring",
+          "reason": "Mobile tokens have no overlay elevation yet; the menu uses surface-float like the Chat command and file pickers.",
+          "ticket": "SIGO-718"
+        }
+      ]
     },
     {
       "board": "IOSTerminal",
@@ -4294,8 +4307,29 @@
         "scroll": "top"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "overlay": "history"
+          },
+          "what": "The History button sits at the leading edge of the message box capsule, before Paste, in both line and multi-line drafts",
+          "reason": "The expanded message box toolbar (composer=expanded) is not built yet; the soft keyboard still needs a way into History (decision 0129 section 7).",
+          "ticket": "SIGO-718"
+        },
+        {
+          "state": {
+            "overlay": "history"
+          },
+          "what": "History rows show the sent text only, without the relative time column, and the list has no drop shadow",
+          "reason": "Per-pane send history stores text only (SIGO-716); mobile tokens have no overlay elevation yet.",
+          "ticket": "SIGO-718"
+        }
+      ]
     },
     {
       "board": "IOSTerminal",

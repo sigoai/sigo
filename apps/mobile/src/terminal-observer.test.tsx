@@ -31,6 +31,7 @@ import {
 } from "./terminal-channel.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
+import { terminalHistory } from "./terminal-history.ts";
 import { terminalInputWays } from "./terminal-input-way.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
 import type { TerminalModes } from "./ui/patterns/terminal-key-bar/terminalModes.ts";
@@ -2742,6 +2743,123 @@ describe("one input surface: message box and direct typing (SIGO-717)", () => {
     const reopened = await observePhone();
     expect(reopened.keyBar().props.inputSwitch).toMatchObject({ way: "messageBox" });
     await reopened.close();
+  });
+
+  describe("Insert without Enter and History (SIGO-718)", () => {
+    type SendOption = { label: string; detail?: string; onPress: () => void };
+    type History = { load: () => readonly string[]; onChoose: (text: string) => void };
+    const insertOption = (composer: TestInstance) => {
+      const options = composer.props.sendOptions as SendOption[] | undefined;
+      expect(options?.map(({ label, detail }) => ({ label, detail }))).toEqual([
+        { label: "Insert without Enter", detail: "Then type in terminal" },
+      ]);
+      return (options as SendOption[])[0] as SendOption;
+    };
+
+    beforeEach(() => {
+      localStorage.clear();
+      terminalHistory.forget(pane());
+    });
+
+    it("Insert without Enter sends the draft without Enter, switches to direct typing, clears the draft, and records it", async () => {
+      const { composer, native, keyBar, close } = await observePhone({
+        initialDraft: "git commit -m",
+      });
+      act(() => insertOption(composer()).onPress());
+      await flush();
+      await flush();
+      expect(channel.take).toHaveBeenCalledTimes(1);
+      expect(
+        channel.input.mock.calls.map(([epoch, chunks]) => [
+          epoch,
+          (chunks as Uint8Array[]).map((chunk) => Array.from(chunk)),
+        ]),
+      ).toEqual([[2, [Array.from(new TextEncoder().encode("git commit -m"))]]]);
+      expect(keyBar().props.inputSwitch).toMatchObject({ way: "directTyping" });
+      expect(native().props.readOnly).toBe(false);
+      expect(composer().props.value).toBe("");
+      expect(terminalHistory.entries(pane())).toEqual(["git commit -m"]);
+      await close();
+    });
+
+    it("a multi-line insert under bracketed paste ends with the closing bracket, not Enter", async () => {
+      const { native, composer, close } = await observePhone({ initialDraft: "one\ntwo" });
+      act(() =>
+        native().props.onTerminalModes({
+          nativeEvent: {
+            alternateScreen: false,
+            bracketedPaste: true,
+            applicationCursorKeys: false,
+            kittyKeyboardFlags: 0,
+          },
+        }),
+      );
+      act(() => insertOption(composer()).onPress());
+      await flush();
+      await flush();
+      const sent = (channel.input.mock.calls[0]?.[1] as Uint8Array[]).flatMap((chunk) =>
+        Array.from(chunk),
+      );
+      expect(new TextDecoder().decode(Uint8Array.from(sent))).toBe("\x1b[200~one\rtwo\x1b[201~");
+      await close();
+    });
+
+    it("a rejected insert keeps the draft in the message box and does not switch", async () => {
+      const { renderer, composer, keyBar, close } = await observePhone({
+        initialDraft: "make test",
+      });
+      channel.input.mockRejectedValueOnce(new InputRejected("stale_epoch"));
+      act(() => insertOption(composer()).onPress());
+      await flush();
+      await flush();
+      expect(composer().props.value).toBe("make test");
+      expect(byTestID(renderer, "terminal-draft-rejected")).toBeDefined();
+      expect(keyBar().props.inputSwitch).toMatchObject({ way: "messageBox" });
+      expect(terminalHistory.entries(pane())).toEqual([]);
+
+      // Retry repeats the insert: still no Enter.
+      const [retry] = renderer.container.queryAll(
+        (node) => node.props.onPress !== undefined && node.children.includes("Retry"),
+      );
+      act(() => (retry?.props.onPress as () => void)());
+      await flush();
+      await flush();
+      const last = channel.input.mock.calls.at(-1)?.[1] as Uint8Array[];
+      expect(last.map((chunk) => Array.from(chunk))).toEqual([
+        Array.from(new TextEncoder().encode("make test")),
+      ]);
+      expect(keyBar().props.inputSwitch).toMatchObject({ way: "directTyping" });
+      await close();
+    });
+
+    it("offers no send options for an empty draft or on iPad", async () => {
+      const phone = await observePhone({ initialDraft: "" });
+      expect(phone.composer().props.sendOptions).toBeUndefined();
+      await phone.close();
+      const tablet = await observePhone({ tablet: true, keyboardInput: true });
+      expect(tablet.composer().props.sendOptions).toBeUndefined();
+      expect(tablet.composer().props.history).toBeUndefined();
+      await tablet.close();
+    });
+
+    it("History lists this pane's sends newest first; choosing one fills the draft and sends nothing", async () => {
+      terminalHistory.record(pane(), "git status");
+      terminalHistory.record(pane(), "pnpm test");
+      terminalHistory.record(pane("core-2"), "other pane");
+      const { composer, close } = await observePhone({ initialDraft: "" });
+      const history = composer().props.history as History;
+      expect(composer().props.history).toMatchObject({
+        label: "History",
+        listLabel: "Recent sends to this pane",
+      });
+      expect(history.load()).toEqual(["pnpm test", "git status"]);
+      act(() => history.onChoose("git status"));
+      await flush();
+      expect(composer().props.value).toBe("git status");
+      expect(channel.take).not.toHaveBeenCalled();
+      expect(channel.input).not.toHaveBeenCalled();
+      await close();
+    });
   });
 
   it("keeps the iPad layout: no switch or key bar, and the hardware keyboard path stays on", async () => {

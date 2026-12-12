@@ -2,13 +2,14 @@
 // circular stop button. Outer container fades upward from the screen background and includes bottom safe area -- host positions it
 // at the screen bottom floating over the message list (adding bottom padding via onLayout); keyboard avoidance remains the host container's responsibility.
 // Pure presentation: caller decides when to send or stop; send button is disabled for blank drafts or ready=false while the input remains editable.
-import type { ReactNode, Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import {
   ActivityIndicator,
   Pressable,
   Text,
   TextInput,
   View,
+  type AccessibilityActionEvent,
   type LayoutChangeEvent,
   type TextInputInstance,
   type TextInputProps,
@@ -21,6 +22,16 @@ import { hitSlopFor } from "../../foundation/hitTarget.ts";
 import { motionDurations } from "../../foundation/motionTokens.ts";
 import { surfaceFade } from "../../foundation/surfaceFade.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import {
+  ChatComposerHistoryList,
+  ChatComposerSendMenu,
+  type ChatComposerHistory,
+  type ChatComposerSendOption,
+} from "./ChatComposerMenus.tsx";
+
+export type { ChatComposerHistory, ChatComposerSendOption } from "./ChatComposerMenus.tsx";
+
+const NO_SEND_OPTIONS: readonly ChatComposerSendOption[] = [];
 
 /** Minimum bottom spacing when there is no home indicator (or when the host subtracts safe area while keyboard is open). */
 const MIN_BOTTOM = 12;
@@ -90,6 +101,13 @@ export interface ChatComposerProps {
    * would. IME marked text is committed by the system without a submit, so Return then only commits.
    */
   readonly returnSends?: boolean;
+  /**
+   * Long-pressing Send (or the screen reader's long-press action) opens these choices above the input row
+   * (terminal: `Insert without Enter`, decision 0129 section 3). Omitted or empty = Send has no menu.
+   */
+  readonly sendOptions?: readonly ChatComposerSendOption[];
+  /** History button in the input row and the list of recent sends it opens (decision 0129 section 7). */
+  readonly history?: ChatComposerHistory;
   /** Ref to the native text input, for hosts that move focus into it (terminal input switch). */
   readonly inputRef?: Ref<TextInputInstance>;
   readonly onFocus?: () => void;
@@ -142,6 +160,8 @@ export function ChatComposer({
   footer,
   inputHidden,
   returnSends = false,
+  sendOptions = NO_SEND_OPTIONS,
+  history,
   inputRef,
   onFocus,
   sending = false,
@@ -161,6 +181,22 @@ export function ChatComposer({
   const colors = useThemeColors();
   const readOnlyDraft = locked || readOnly;
   const disabled = readOnlyDraft || !ready || sending || (value.trim() === "" && !allowEmptySend);
+  const [openMenu, setOpenMenu] = useState<"send" | "history">();
+  const [historyEntries, setHistoryEntries] = useState<readonly string[]>([]);
+  // Menus belong to the input row: they close whenever the row is hidden (terminal direct typing).
+  const rowShown = inputHidden !== true;
+  const canOfferOptions = !disabled && !busy && sendOptions.length > 0;
+  const sendMenuOpen = openMenu === "send" && canOfferOptions && rowShown;
+  const historyOpen = openMenu === "history" && history !== undefined && !readOnlyDraft && rowShown;
+  const openSendOptions = () => setOpenMenu("send");
+  const toggleHistory = () => {
+    if (historyOpen || history === undefined) {
+      setOpenMenu(undefined);
+      return;
+    }
+    setHistoryEntries(history.load());
+    setOpenMenu("history");
+  };
   return (
     <View
       testID={testID}
@@ -221,6 +257,27 @@ export function ChatComposer({
           </Text>
         </View>
       )}
+      {sendMenuOpen && (
+        <ChatComposerSendMenu
+          testID={testID}
+          options={sendOptions}
+          onChoose={(option) => {
+            setOpenMenu(undefined);
+            option.onPress();
+          }}
+        />
+      )}
+      {historyOpen && (
+        <ChatComposerHistoryList
+          testID={testID}
+          label={history.listLabel}
+          entries={historyEntries}
+          onChoose={(text) => {
+            setOpenMenu(undefined);
+            history.onChoose(text);
+          }}
+        />
+      )}
       <LayoutAnimationConfig skipEntering>
         {inputHidden !== true && (
           <Animated.View
@@ -232,6 +289,24 @@ export function ChatComposer({
               testID={`${testID}-pill`}
               className="min-h-[48px] flex-1 flex-row items-end gap-[8px] rounded-[24px] bg-surface-float py-[6px] pl-[16px] pr-[6px]"
             >
+              {history !== undefined && !readOnlyDraft && (
+                <Pressable
+                  testID={`${testID}-history`}
+                  accessibilityRole="button"
+                  accessibilityLabel={history.label}
+                  accessibilityState={{ expanded: historyOpen }}
+                  onPress={toggleHistory}
+                  className={`-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full ${
+                    historyOpen ? "bg-fill-key-active" : ""
+                  }`}
+                >
+                  <Icon
+                    name="time-outline"
+                    size={20}
+                    color={historyOpen ? colors.fg : colors.fgMuted}
+                  />
+                </Pressable>
+              )}
               {leadingAction ??
                 (onPickUpload !== undefined && (
                   <Pressable
@@ -253,7 +328,10 @@ export function ChatComposer({
                   placeholderTextColor={colors.fgSubtle}
                   selectionColor={colors.fillPrimary}
                   value={locked ? "" : value}
-                  onChangeText={onChangeText}
+                  onChangeText={(text) => {
+                    if (openMenu === "send") setOpenMenu(undefined);
+                    onChangeText(text);
+                  }}
                   selection={selection}
                   onSelectionChange={onSelectionChange}
                   editable={!readOnlyDraft}
@@ -288,7 +366,17 @@ export function ChatComposer({
                   accessibilityLabel={sending ? sendingLabel : sendLabel}
                   accessibilityState={disabled ? { disabled: true } : undefined}
                   disabled={disabled}
-                  onPress={onSend}
+                  onPress={() => {
+                    setOpenMenu(undefined);
+                    onSend();
+                  }}
+                  {...(canOfferOptions && {
+                    onLongPress: openSendOptions,
+                    accessibilityActions: [{ name: "longpress", label: "Send options" }],
+                    onAccessibilityAction: ({ nativeEvent }: AccessibilityActionEvent) => {
+                      if (nativeEvent.actionName === "longpress") openSendOptions();
+                    },
+                  })}
                   hitSlop={hitSlopFor(36)}
                   className={`h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full ${
                     disabled && !sending ? "bg-fill-strong" : "bg-fill-primary active:opacity-60"

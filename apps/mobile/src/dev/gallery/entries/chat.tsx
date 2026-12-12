@@ -156,6 +156,22 @@ function TerminalComposerDemo() {
         <GlassIconButton name="clipboard-outline" accessibilityLabel="Paste" onPress={noop} />
       }
       inputHidden={way === "directTyping"}
+      sendOptions={[
+        {
+          label: "Insert without Enter",
+          detail: "Then type in terminal",
+          onPress: () => {
+            setValue("");
+            setWay("directTyping");
+          },
+        },
+      ]}
+      history={{
+        label: "History",
+        listLabel: "Recent sends to this pane",
+        load: () => ["Wait, I'll test Android tonight", "Run pnpm check:affected", "/compact"],
+        onChoose: setValue,
+      }}
       footer={
         <TerminalKeyBar
           onKeys={noop}
