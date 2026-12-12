@@ -15,6 +15,9 @@ Shared bottom capsule composer on mobile: multiline text input, send/stop toggle
 - Input row: capsule (min height 48, radius 24, `surface-float`, horizontal padding 16 / 6) containing optional attach/system action, multiline input, optional inline `statusLabel` (e.g., `Unsent` when disconnected), and send button; when `busy`, the send button yields to a circular stop button outside the capsule.
 - Send button: 36pt circle, `fill-primary` with `fg-on-primary` arrow; switches to `fill-strong` + `fg-disabled` when disabled due to empty draft or not ready; `sending` keeps `fill-primary` with a same-sized spinner for contrast.
 - The 36pt Send button expands its hit target to 44pt via `hitSlopFor(36)`.
+- Optional History button (`history`): 36pt circle at the leading edge of the capsule, `time-outline` icon in `fg-muted`; `fill-key-active` background and `fg` icon while its list is open.
+- Send options menu (`sendOptions`, [ChatComposerMenus](./ChatComposerMenus.tsx)): 250pt wide, radius 22, `surface-float`, right-aligned above the input row; each item is 52pt min height with icon, label (`text-title`) and optional detail (`text-label`, `fg-subtle`).
+- History list: full width above the input row, radius 22, `surface-float`; 44pt rows with one truncated line each, newest first; `No sends yet` when empty.
 
 ## Variants
 
@@ -32,6 +35,8 @@ Shared bottom capsule composer on mobile: multiline text input, send/stop toggle
 - `attachment`: renders chip; `invalid` adds error border.
 - `returnSends` (line mode, decision 0128 section 5): the keyboard Return key is labeled `send` and sends like the Send button; IME marked text is committed by the system without a submit, so Return then only commits. The terminal passes it while the draft has no newline.
 - `inputHidden`: hides the input row while header and footer stay (terminal direct typing); when given, the row crossfades (`motionDurations.inputSwitch`, instant under Reduce Motion).
+- `sendOptions` (decision 0129 section 3): long-pressing an enabled Send, or the screen reader's long-press action (`Send options`), opens the menu. Choosing an item closes it and runs the item without sending. The menu also closes on Send, on typing, and as soon as Send is disabled. The terminal passes `Insert without Enter` / `Then type in terminal` while the draft is not empty.
+- `history` (decision 0129 section 7): the History button toggles the list (`aria-expanded`); entries are read with `load()` when the list opens. Choosing one closes the list and hands the text to `onChoose` (the terminal replaces the draft and does not send). Hidden while `locked` or `readOnly`.
 - `inputRef` / `onFocus`: let the terminal move focus into the box when switching, so the keyboard stays up.
 - `autoCapitalize`, `autoCorrect`, `spellCheck`, `smartPunctuation`: text input settings. The terminal message box passes `none` / `false` for all four (decision 0129 section 3); IME and dictation stay on. `smartPunctuation={false}` also turns off iOS smart insert/delete and auto-correction, because iOS derives smart quotes and dashes from auto-correction.
 
@@ -48,6 +53,8 @@ Shared bottom capsule composer on mobile: multiline text input, send/stop toggle
 | Inline status label | `statusLabel`                    | Optional subtle label left of Send (`Unsent` on `IOSStateReconnect`)    |
 | `{{keys}}` bar      | `footer`                         | Caller passes `TerminalKeyBar`                                          |
 | `send` Return key   | `returnSends`                    | Line mode only                                                          |
+| Send options menu   | `sendOptions`                    | `overlay=sendMenu`; long-press Send                                     |
+| History + list      | `history`                        | `overlay=history`; button in the capsule, not an expanded toolbar       |
 
 ## Tokens
 
@@ -56,6 +63,8 @@ Shared bottom capsule composer on mobile: multiline text input, send/stop toggle
 - `fill-primary`: send button fill
 - `fill-strong`: disabled send fill
 - `fill-regular`: stop and attach button fill
+- `fill-key-active`: History button while its list is open
+- `fill-selected`: pressed menu row
 - `fg`: input text
 - `fg-muted`: secondary icons
 - `fg-subtle`: placeholder and metadata
@@ -71,6 +80,8 @@ Shared bottom capsule composer on mobile: multiline text input, send/stop toggle
 - Input accessibility label defaults to `placeholder`; attach, remove, send, and stop controls are `button` elements with action labels.
 - While sending, Send announces `Sending` / `Taking control` and `disabled`.
 - Send reports `disabled` when empty, not ready, or sending.
+- With `sendOptions`, Send exposes a `longpress` accessibility action labeled `Send options`; the menu is `menu` with `menuitem` rows (detail as the hint).
+- The History button reports `expanded`; the list is a `menu` labeled by `history.listLabel` with `menuitem` rows.
 
 ## Do not
 
