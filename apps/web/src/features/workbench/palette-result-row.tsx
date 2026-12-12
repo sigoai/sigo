@@ -97,9 +97,12 @@ export function PaletteResultRow({
   result,
   bot,
   showKind = true,
+  switchHint,
   onSelect,
 }: {
   result: PaletteResult;
+  /** Entry chord shown on the selected row while Spaces quick switch is armed (DeskPalette `spaces-switching`). */
+  switchHint?: string | undefined;
   /** Kind label at the end of the row; hidden in a kind Scope, where every row has the same kind. */
   showKind?: boolean;
   /** Cached Bot summary behind a Bot row, for its avatar. */
@@ -109,6 +112,10 @@ export function PaletteResultRow({
   const { item, kind, highlight, id } = result;
   const status = item.accessories?.agentState;
   const shortcuts = item.accessories?.shortcut ?? [];
+  // The current Space is last in the Spaces Scope and says so (decision 0130).
+  const subtitle = result.current
+    ? [item.subtitle, "Current"].filter(Boolean).join(" · ")
+    : item.subtitle;
   return (
     <CommandItem
       value={id}
@@ -122,12 +129,12 @@ export function PaletteResultRow({
         <span data-slot="palette-title" className="truncate font-medium">
           <Highlighted text={item.title} positions={highlight} />
         </span>
-        {item.subtitle && (
+        {subtitle && (
           <span
             data-slot="palette-subtitle"
             className="min-w-0 truncate text-label text-fg-subtle group-data-[selected=true]:text-fg-muted"
           >
-            {item.subtitle}
+            {subtitle}
           </span>
         )}
       </span>
@@ -145,6 +152,7 @@ export function PaletteResultRow({
           {index > 0 ? `Alias ${binding}` : binding}
         </CommandShortcut>
       ))}
+      {switchHint && <CommandShortcut className="ml-0">{switchHint}</CommandShortcut>}
       {item.ref.kind === "command" && shortcuts.length === 0 && (
         <CommandShortcut className="ml-0">Unbound</CommandShortcut>
       )}

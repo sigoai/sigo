@@ -1489,3 +1489,299 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
     }
   }
 });
+
+test("browser: Search enters the Spaces Scope with the previous Space first and the current Space last, and Cmd+P stays with the browser (SIGO-748)", async ({
+  page,
+}) => {
+  test.skip(!hc, "requires an isolated real hc");
+  test.setTimeout(120_000);
+  const root = mkdtempSync("/tmp/sigo-palette-spaces-");
+  const socket = join(root, "hc.sock");
+  const { start, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    await writeSpaces(socket, [
+      space("sp-alpha", "Alpha Space", shell),
+      space("sp-beta", "Beta Space", agent),
+      space("sp-gamma", "Gamma Space", shell),
+    ]);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${local.href}?space=sp-alpha`);
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    await expect(page.getByRole("tablist", { name: "Alpha Space tabs" })).toBeVisible({
+      timeout: 20_000,
+    });
+    // Visits: Alpha, then Beta, then Alpha again; Beta is the previous Space.
+    await page.waitForTimeout(600);
+    await sidebar.getByRole("button", { name: "Beta Space" }).click();
+    await expect(page.getByRole("tablist", { name: "Beta Space tabs" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.waitForTimeout(600);
+    await sidebar.getByRole("button", { name: "Alpha Space" }).click();
+    await expect(page.getByRole("tablist", { name: "Alpha Space tabs" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.waitForTimeout(600);
+
+    // Web keeps the browser's print shortcut: Cmd+P / Ctrl+P is neither handled nor prevented by the page.
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      window.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key.toLowerCase() !== "p") return;
+          // Read once dispatch has finished, after every page listener had its chance.
+          setTimeout(() => {
+            document.documentElement.dataset.printKey = String(event.defaultPrevented);
+          });
+        },
+        true,
+      );
+    });
+    await page.keyboard.press("ControlOrMeta+p");
+    await expect(page.locator("html")).toHaveAttribute("data-print-key", "false");
+    await expect(paletteOf(page)).toBeHidden();
+
+    // Search, then `Spaces` Tab: the same order as Cmd+P on macOS Desktop.
+    const palette = await openPalette(page);
+    const search = palette.getByRole("combobox");
+    await search.fill("Spaces");
+    await search.press("Tab");
+    await expect(palette.getByRole("button", { name: "Remove Spaces scope" })).toBeVisible();
+    const rows = palette.locator('[data-kind="space"] [data-slot="palette-title"]');
+    await expect(rows).toHaveText(["Beta Space", "Gamma Space", "Alpha Space"]);
+    await expect(palette.locator('[data-kind="space"]').last()).toContainText("Current");
+    await expect(palette.locator('[data-kind="space"]').first()).not.toContainText("Current");
+    await expect(palette.getByRole("option", { selected: true })).toContainText("Beta Space");
+    // A typed query keeps match ranking, and the current Space stays last.
+    await search.fill("space");
+    await expect(rows.last()).toHaveText("Alpha Space");
+    await search.fill("");
+    await search.press("Enter");
+    await expect(page).toHaveURL(/space=sp-beta/, { timeout: 20_000 });
+    await expect(palette).toBeHidden();
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+type NativeKeyEvent = readonly [type: "keyDown" | "keyUp", keyCode: string, ...modifiers: string[]];
+
+/** Raw native key events through the main-process input path, so Cmd can stay held across presses. */
+async function nativeKeys(
+  app: Awaited<ReturnType<typeof launchDesktop>>,
+  events: readonly NativeKeyEvent[],
+) {
+  await app.evaluate(({ BrowserWindow }, sequence) => {
+    const win = BrowserWindow.getAllWindows()[0]!;
+    win.show();
+    win.focus();
+    win.webContents.focus();
+    for (const [type, keyCode, ...modifiers] of sequence)
+      win.webContents.sendInputEvent({
+        type,
+        keyCode,
+        modifiers: modifiers as NonNullable<Electron.KeyboardInputEvent["modifiers"]>,
+      });
+  }, events);
+}
+
+const CMD_DOWN: NativeKeyEvent = ["keyDown", "Meta", "meta"];
+const CMD_UP: NativeKeyEvent = ["keyUp", "Meta"];
+const P_DOWN: NativeKeyEvent = ["keyDown", "P", "meta"];
+const P_REPEAT: NativeKeyEvent = ["keyDown", "P", "meta", "isautorepeat"];
+
+test("desktop: Cmd+P opens Spaces, Cmd+P Enter switches back and forth, and quick switch opens only on Cmd release (SIGO-748) @desktop", async () => {
+  test.skip(
+    process.env.SIGO_TEST_DESKTOP !== "1" || !hc || process.platform !== "darwin",
+    "requires a macOS graphical session for Electron and an isolated hc",
+  );
+  test.setTimeout(180_000);
+  const root = mkdtempSync("/tmp/sigo-palette-switch-");
+  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+  const socket = join(root, "herdr-core", "default.sock");
+  const { start, stop } = isolatedCore(root, socket);
+  let started = false;
+  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  const evidence = (name: string) => join(process.env.SIGO_EVIDENCE_DIR ?? root, name);
+  try {
+    const { agent, shell } = start();
+    started = true;
+    await writeSpaces(socket, [
+      space("sp-alpha", "Alpha Space", shell),
+      space("sp-beta", "Beta Space", agent),
+      space("sp-gamma", "Gamma Space", shell),
+    ]);
+    app = await launchDesktop(root);
+    const page = await app.firstWindow({ timeout: 10_000 });
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    const tabs = (name: string) => page.getByRole("tablist", { name: `${name} tabs` });
+    async function visit(name: string) {
+      await sidebar.getByRole("button", { name }).click();
+      await expect(tabs(name)).toBeVisible({ timeout: 20_000 });
+      // Stay past the visit settle time so the Space counts as a visit (SIGO-738).
+      await page.waitForTimeout(600);
+    }
+    await expect(sidebar.getByRole("button", { name: "Gamma Space" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await visit("Gamma Space");
+    await visit("Beta Space");
+    await visit("Alpha Space");
+
+    const palette = paletteOf(page);
+    const selected = palette.getByRole("option", { selected: true });
+    const rows = palette.locator('[data-kind="space"] [data-slot="palette-title"]');
+    const footer = palette.locator('[data-slot="palette-footer"]');
+
+    // The native menu shows the chord as text only; the page handles the key.
+    await expect
+      .poll(() =>
+        app!.evaluate(({ Menu }) => {
+          const item = Menu.getApplicationMenu()?.getMenuItemById("search-spaces");
+          return { label: item?.label, accelerator: item?.accelerator ?? null };
+        }),
+      )
+      .toEqual({ label: "Search Spaces  ⌘P", accelerator: null });
+
+    // First Cmd+P: Spaces Scope, previous Space selected, current Space last; releasing Cmd keeps it open.
+    await nativeKeys(app, [CMD_DOWN, P_DOWN, ["keyUp", "P", "meta"], CMD_UP]);
+    await expect(palette.getByRole("button", { name: "Remove Spaces scope" })).toBeVisible();
+    await expect(palette.getByRole("combobox")).toHaveAttribute("placeholder", "Search Spaces");
+    await expect(rows).toHaveText(["Beta Space", "Gamma Space", "Alpha Space"]);
+    await expect(palette.locator('[data-kind="space"]').last()).toContainText("Current");
+    await expect(selected).toContainText("Beta Space");
+    await expect(footer).toContainText("↵ Open");
+    await expect(footer).not.toContainText("Release ⌘ Open");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: evidence(`desktop-palette-spaces-${colorScheme}.png`) });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    // Still open for typing after the release.
+    await palette.getByRole("combobox").fill("gam");
+    await expect(selected).toContainText("Gamma Space");
+    await palette.getByRole("combobox").fill("");
+
+    // Cmd+P Enter goes to the previous Space, and again comes back.
+    await nativeKey(app, "Enter");
+    await expect(page).toHaveURL(/space=sp-beta/, { timeout: 20_000 });
+    await expect(palette).toBeHidden();
+    await page.waitForTimeout(600);
+    await nativeKey(app, "P", ["meta"]);
+    await expect(selected).toContainText("Alpha Space");
+    await expect(rows.last()).toHaveText("Beta Space");
+    await nativeKey(app, "Enter");
+    await expect(page).toHaveURL(/space=sp-alpha/, { timeout: 20_000 });
+    await expect(palette).toBeHidden();
+    await page.waitForTimeout(600);
+
+    // Key repeat never arms quick switch: releasing Cmd after a held P leaves the Scope open with nothing opened.
+    await nativeKeys(app, [CMD_DOWN, P_DOWN, P_REPEAT, P_REPEAT, P_REPEAT]);
+    await expect(selected).toContainText("Beta Space");
+    await expect(footer).not.toContainText("⌘P Next");
+    await nativeKeys(app, [CMD_UP]);
+    await expect(palette).toBeVisible();
+    await expect(selected).toContainText("Beta Space");
+    expect(page.url()).toContain("space=sp-alpha");
+
+    // A later distinct Cmd+P on the open Scope starts quick switch and advances.
+    await nativeKeys(app, [CMD_DOWN, P_DOWN]);
+    await expect(selected).toContainText("Gamma Space");
+    await expect(footer).toContainText("⌘P Next");
+    await nativeKeys(app, [CMD_UP]);
+    await expect(page).toHaveURL(/space=sp-gamma/, { timeout: 20_000 });
+    await expect(palette).toBeHidden();
+    await page.waitForTimeout(600);
+
+    // Quick switch: a second distinct P while Cmd is held advances in recent order; release opens it.
+    await nativeKeys(app, [CMD_DOWN, P_DOWN, ["keyUp", "P", "meta"]]);
+    await expect(rows).toHaveText(["Alpha Space", "Beta Space", "Gamma Space"]);
+    await expect(selected).toContainText("Alpha Space");
+    await expect(footer).not.toContainText("⌘P Next");
+    await nativeKeys(app, [P_DOWN]);
+    await expect(selected).toContainText("Beta Space");
+    await expect(selected).toContainText("⌘P");
+    await expect(footer).toContainText("⌘P Next");
+    await expect(footer).toContainText("Release ⌘ Open");
+    await expect(footer).toContainText("esc Cancel");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({
+        path: evidence(`desktop-palette-spaces-switching-${colorScheme}.png`),
+      });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    await nativeKeys(app, [P_DOWN]);
+    await expect(selected).toContainText("Gamma Space");
+    await nativeKeys(app, [P_DOWN]);
+    await expect(selected).toContainText("Alpha Space");
+    await nativeKeys(app, [CMD_UP]);
+    await expect(page).toHaveURL(/space=sp-alpha/, { timeout: 20_000 });
+    await expect(palette).toBeHidden();
+    await page.waitForTimeout(600);
+
+    // Esc cancels an armed quick switch and closes the palette; the later release opens nothing.
+    // Both presses arrive in one burst, before the Spaces load: the second still counts.
+    await nativeKeys(app, [CMD_DOWN, P_DOWN, P_DOWN]);
+    await expect(rows).toHaveText(["Gamma Space", "Beta Space", "Alpha Space"]);
+    await expect(selected).toContainText("Beta Space");
+    await expect(footer).toContainText("esc Cancel");
+    await nativeKeys(app, [
+      ["keyDown", "Escape", "meta"],
+      ["keyUp", "Escape", "meta"],
+    ]);
+    await expect(palette).toBeHidden();
+    await nativeKeys(app, [CMD_UP]);
+    await page.waitForTimeout(300);
+    expect(page.url()).toContain("space=sp-alpha");
+
+    // Focus loss cancels quick switch without opening anything; the Scope stays open.
+    await nativeKeys(app, [CMD_DOWN, P_DOWN, P_DOWN]);
+    await expect(footer).toContainText("Release ⌘ Open");
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await expect(footer).not.toContainText("Release ⌘ Open");
+    await nativeKeys(app, [CMD_UP]);
+    await page.waitForTimeout(300);
+    await expect(palette).toBeVisible();
+    expect(page.url()).toContain("space=sp-alpha");
+    await nativeKey(app, "Escape");
+    await nativeKey(app, "Escape");
+    await expect(palette).toBeHidden();
+
+    // IME composition cancels quick switch without opening anything.
+    await nativeKeys(app, [CMD_DOWN, P_DOWN, P_DOWN]);
+    await expect(footer).toContainText("Release ⌘ Open");
+    await palette.getByRole("combobox").dispatchEvent("compositionstart", { data: "" });
+    await expect(footer).not.toContainText("Release ⌘ Open");
+    await nativeKeys(app, [CMD_UP]);
+    await page.waitForTimeout(300);
+    await expect(palette).toBeVisible();
+    expect(page.url()).toContain("space=sp-alpha");
+    console.log("Spaces quick switch", { agent, shell, url: page.url() });
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});

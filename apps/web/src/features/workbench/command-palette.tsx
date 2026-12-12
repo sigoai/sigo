@@ -1,15 +1,18 @@
 import {
+  advanceQuickSwitch,
   alternateOpenAction,
   authorizeOwners,
   escapeHint,
   itemActions,
   itemScope,
   itemsInScope,
+  orderSpacesScope,
   paletteHome,
   rankPaletteItems,
   scopeKey,
   scopeLabel,
   scopePlaceholder,
+  spacesScopePreselected,
   type ItemAction,
   type PaletteResult,
   type Scope,
@@ -61,10 +64,12 @@ import {
   runShortcut,
   shortcutAvailableNow,
   useShortcut,
+  useShortcutHint,
 } from "./shortcuts.ts";
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
 import { useNow } from "./use-now.ts";
 import { usePaletteSearch } from "./use-palette-search.ts";
+import { useSpacesQuickSwitch } from "./use-spaces-quick-switch.ts";
 import { WORKBENCH_COMMANDS } from "./workbench-commands.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
@@ -117,7 +122,8 @@ export function CommandPalette({
   const search = usePaletteSearch(open, initialScope);
   const { query, scope, actionsFor } = search;
   // Row the user moved to (by id) for the current query and Scope; until then the first result is selected. Cmd+Enter acts on it too.
-  const [picked, setPicked] = useState({ key: "", id: "" });
+  // `steps` counts quick switch presses since that pick; they apply once the rows are there (SIGO-748).
+  const [picked, setPicked] = useState({ key: "", id: "", steps: 0 });
   const [addingPhone, setAddingPhone] = useState<number>();
   // Ranking clock for decayed Palette memory (minute precision is plenty for a three-day half-life).
   const now = useNow(open);
@@ -134,7 +140,7 @@ export function CommandPalette({
   }, [open]);
   const createSpace = useCreateSpaceAction();
   const workbench = useWorkbench();
-  const { forgetFocus, ownsFocus, restoreFocus } = useWorkbenchOverlays();
+  const { forgetFocus, ownsFocus, restoreFocus, openPalette } = useWorkbenchOverlays();
   const closeAction = useRef<
     | {
         generation: number;
@@ -189,7 +195,7 @@ export function CommandPalette({
     open && !scope && query.trim() === ""
       ? paletteHome(items, { memory, favorites, current, isOwnerAuthorized })
       : undefined;
-  const results = home
+  const ranked = home
     ? home.groups.flatMap((group) => group.results)
     : open
       ? rankPaletteItems(itemsInScope(items, scope), {
@@ -202,9 +208,29 @@ export function CommandPalette({
           boostWorkspaceId: tasks.workspaceId,
         })
       : [];
-  const userPick = picked.key === search.searchKey ? picked.id : "";
-  const fallback = home ? (home.preselected ?? NO_SELECTION) : (results[0]?.id ?? "");
-  const selected = results.some(({ id }) => id === userPick) ? userPick : fallback;
+  // Spaces Scope on every platform: previous Space first, current Space last and labelled `Current` (SIGO-748).
+  const inSpaces = scope?.kind === "items" && scope.itemKind === "space";
+  const results = inSpaces
+    ? orderSpacesScope(ranked, { query, memory, current, isOwnerAuthorized })
+    : ranked;
+  // A pick (and its quick switch presses) belongs to one opening of the palette and one query and Scope.
+  const pickKey = JSON.stringify([generation, search.searchKey]);
+  const userPick = picked.key === pickKey ? picked.id : "";
+  const fallback = home
+    ? (home.preselected ?? NO_SELECTION)
+    : inSpaces
+      ? (spacesScopePreselected(results) ?? NO_SELECTION)
+      : (results[0]?.id ?? "");
+  const steps = picked.key === pickKey ? picked.steps : 0;
+  const base = results.some(({ id }) => id === userPick) ? userPick : fallback;
+  const selected =
+    steps > 0
+      ? (advanceQuickSwitch(
+          results.map(({ id, item }) => ({ id, available: !item.accessories?.unavailable })),
+          base,
+          steps,
+        ) ?? base)
+      : base;
   const selectedResult = results.find(({ id }) => id === selected);
   const { platform } = commands.context;
   // One alternate-open check feeds the footer hint, the action panel, and Cmd+Enter.
@@ -215,6 +241,25 @@ export function CommandPalette({
   const actionTarget = actionsFor ? results.find(({ id }) => id === actionsFor) : undefined;
   const searchPrompt = "Search or run a command";
   const inputRef = useRef<HTMLInputElement>(null);
+  // Cmd+P on macOS Desktop: Spaces Scope, then quick switch while Cmd stays held (DeskPalette `spaces-switching`).
+  const quickSwitch = useSpacesQuickSwitch(
+    { open, inSpaces, holdKey: platform === "macos" ? "Meta" : "Control" },
+    {
+      openSpaces: () => (open ? search.enter(itemScope("space")) : openPalette(itemScope("space"))),
+      advance: () =>
+        setPicked((last) =>
+          last.key === pickKey
+            ? { ...last, steps: last.steps + 1 }
+            : { key: pickKey, id: "", steps: 1 },
+        ),
+      selectionAvailable: () => !!selectedResult && !selectedResult.item.accessories?.unavailable,
+      commit: () => {
+        if (selectedResult) choose(selectedResult);
+      },
+      dismiss: onOpenChange,
+    },
+  );
+  const spacesHint = useShortcutHint("search-spaces");
 
   function change(next: boolean) {
     if (!next) onOpenChange();
@@ -334,6 +379,10 @@ export function CommandPalette({
       search.enter(itemScope("command"));
       return;
     }
+    if (row.id === "search-spaces") {
+      search.enter(itemScope("space"));
+      return;
+    }
     if (isShortcutId(row.id)) chooseShortcut(row.id);
     else commands.run(row.id);
   }
@@ -392,6 +441,11 @@ export function CommandPalette({
               event.preventDefault();
               return;
             }
+            // Esc cancels an armed quick switch (closing the palette) before the key grammar runs.
+            if (quickSwitch.escape()) {
+              event.preventDefault();
+              return;
+            }
             // Esc leaves the action panel, then clears the query, then goes back one Scope, and only then closes (ADR-0065).
             const action = search.keyAction(event, !!actionTarget);
             if (!action || !search.runKey(action)) return;
@@ -410,7 +464,7 @@ export function CommandPalette({
             value={selected}
             onValueChange={(id) => {
               if (home && !moved.current) return;
-              setPicked({ key: search.searchKey, id });
+              setPicked({ key: pickKey, id, steps: 0 });
             }}
             onPointerMoveCapture={() => {
               moved.current = true;
@@ -481,6 +535,9 @@ export function CommandPalette({
                       key={result.id}
                       result={result}
                       showKind={scope?.kind !== "items"}
+                      switchHint={
+                        quickSwitch.switching && result.id === selected ? spacesHint : undefined
+                      }
                       bot={botOf(result, sources.bot)}
                       onSelect={() => choose(result)}
                     />
@@ -492,8 +549,15 @@ export function CommandPalette({
               data-slot="palette-footer"
               className="flex h-9.5 items-center gap-4 border-t border-line-hair px-5 text-caption text-fg-subtle"
             >
-              <span>↑↓ Select</span>
-              {actionTarget ? (
+              {quickSwitch.switching ? (
+                <>
+                  <span>{spacesHint} Next</span>
+                  <span>Release {platform === "macos" ? "⌘" : "Ctrl"} Open</span>
+                </>
+              ) : (
+                <span>↑↓ Select</span>
+              )}
+              {quickSwitch.switching ? null : actionTarget ? (
                 <span>↵ Choose</span>
               ) : (
                 <>
@@ -522,7 +586,11 @@ export function CommandPalette({
               >
                 Keyboard shortcuts
               </Button>
-              <span>{escapeHint({ query, stack: search.stack, actionsOpen: !!actionTarget })}</span>
+              <span>
+                {quickSwitch.switching
+                  ? "esc Cancel"
+                  : escapeHint({ query, stack: search.stack, actionsOpen: !!actionTarget })}
+              </span>
             </div>
           </Command>
           {actionTarget && (

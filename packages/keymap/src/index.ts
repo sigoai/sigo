@@ -86,6 +86,7 @@ const desktopMenuBase = [
   { id: "keyboard-settings", menu: "app" },
   { id: "command-palette", menu: "view" },
   { id: "search-commands", menu: "view" },
+  { id: "search-spaces", menu: "view" },
   { id: "toggle-sidebar", menu: "view" },
   { id: "toggle-files", menu: "view" },
   { id: "toggle-scratch", menu: "view" },

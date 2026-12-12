@@ -130,3 +130,19 @@ export {
 
 // SIGO-741: item action panel and the shared alternate-open check.
 export { alternateOpenAction, itemActions, type ItemAction } from "./item-actions.ts";
+
+// SIGO-748: Spaces Scope order and the macOS Desktop quick switch.
+export {
+  orderSpacesScope,
+  spacesScopePreselected,
+  type SpacesScopeOptions,
+} from "./spaces-scope.ts";
+export {
+  advanceQuickSwitch,
+  QUICK_SWITCH_IDLE,
+  stepQuickSwitch,
+  type QuickSwitchEffect,
+  type QuickSwitchEvent,
+  type QuickSwitchPhase,
+  type QuickSwitchStep,
+} from "./quick-switch.ts";

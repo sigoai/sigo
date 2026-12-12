@@ -55,6 +55,7 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     "search-previous": ["search", "Shift+Enter,Meta+Shift+g", "Shift+Enter", "Shift+Enter"],
     "command-palette": ["workbench", "Meta+k", "Ctrl+Shift+k", "Ctrl+Shift+k"],
     "search-commands": ["workbench", "Meta+Shift+p", "Ctrl+Shift+p", "Ctrl+Shift+p"],
+    "search-spaces": ["workbench", "Meta+p", "", ""],
     settings: ["workbench", "Meta+Comma", "Ctrl+Comma", ""],
     "keyboard-settings": ["workbench", "", "", ""],
     "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
@@ -105,6 +106,10 @@ test("有效键名区分平台、别名、无绑定和布局无法确认", () =>
   expect(desktopShortcutBindings("command-palette", "linux", true)).toEqual(["Ctrl+Shift+K"]);
   expect(desktopShortcutBindings("search-commands", "windows", true)).toEqual(["Ctrl+Shift+P"]);
   expect(desktopShortcutBindings("search-commands", "macos", true)).toEqual(["⇧⌘P"]);
+  // Spaces Scope: Cmd+P on macOS only; Windows and Linux reach Spaces through root search (ADR-0065).
+  expect(desktopShortcutBindings("search-spaces", "macos", true)).toEqual(["⌘P"]);
+  expect(desktopShortcutBindings("search-spaces", "windows", true)).toEqual([]);
+  expect(desktopShortcutBindings("search-spaces", "linux", true)).toEqual([]);
   expect(desktopShortcutBindings("settings", "macos", true)).toEqual(["⌘,"]);
   expect(desktopShortcutBindings("settings", "windows", true)).toEqual(["Ctrl+,"]);
   expect(desktopShortcutBindings("settings", "linux", false)).toEqual([]);

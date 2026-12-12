@@ -72,6 +72,8 @@ export const DESKTOP_DEFAULTS = {
   "command-palette": ["workbench", "Meta+k", "Ctrl+Shift+k", "Ctrl+Shift+k"],
   // Commands Scope (ADR-0065).
   "search-commands": ["workbench", "Meta+Shift+p", "Ctrl+Shift+p", "Ctrl+Shift+p"],
+  // Spaces Scope and quick switch (ADR-0065): Cmd+P on macOS only; no free Ctrl+Shift chord on Windows and Linux.
+  "search-spaces": ["workbench", "Meta+p", "", ""],
   settings: ["workbench", "Meta+Comma", "Ctrl+Comma", ""],
   "keyboard-settings": ["workbench", "", "", ""],
   "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
@@ -116,7 +118,7 @@ export type ShortcutId = keyof typeof DESKTOP_DEFAULTS;
 
 /** Shortcuts that open the Command palette (at the root or in a Scope); they keep working while it has focus. */
 export function isPaletteEntry(id: ShortcutId): boolean {
-  return id === "command-palette" || id === "search-commands";
+  return id === "command-palette" || id === "search-commands" || id === "search-spaces";
 }
 
 export const TERMINAL_EDIT_SHORTCUTS = [

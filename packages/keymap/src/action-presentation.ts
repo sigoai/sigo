@@ -57,6 +57,7 @@ export const SHORTCUT_ACTIONS: Readonly<
   ],
   "command-palette": ["Command palette", "Current workbench", "Requires an open workbench"],
   "search-commands": ["Search Commands", "Current workbench", "Requires an open workbench"],
+  "search-spaces": ["Search Spaces", "Current workbench", "Requires an open workbench"],
   settings: ["Settings", "Current client", "Requires an open workbench"],
   "keyboard-settings": ["Keyboard shortcuts", "Current client", "Requires an open workbench"],
   "toggle-sidebar": ["Collapse sidebar", "Current workbench", "Requires a sidebar"],

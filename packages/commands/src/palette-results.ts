@@ -53,6 +53,8 @@ export interface PaletteResult {
   readonly match: ItemMatch;
   /** UTF-16 indices of matched title characters; empty when the item matched a search term only. */
   readonly highlight: readonly number[];
+  /** The destination shown now (the current Space in the Spaces Scope); its row says `Current`. */
+  readonly current?: true;
 }
 
 interface RankablePaletteItem extends RankableItem {
