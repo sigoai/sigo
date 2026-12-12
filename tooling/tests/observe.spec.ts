@@ -611,11 +611,11 @@ test("全屏程序里滚轮与点击不接管：未持有输入权时不发请�
     const gridBefore = [grid.cols, grid.rows];
     await expect.poll(async () => (await core!.probe()).grid).toEqual(gridBefore);
     const canvas = page.getByRole("region", { name: "Terminal screen" }).locator("canvas");
-    const box = await canvas.boundingBox();
-    if (!box) throw new Error("终端画布没有布局");
-    await page.mouse.move(box.x + 40, box.y + 40);
+    const position = { x: 40, y: 40 };
+    // Target the canvas after layout settles because the takeover banner moves it.
+    await canvas.hover({ position });
     await page.mouse.wheel(0, -200);
-    await page.mouse.click(box.x + 40, box.y + 40);
+    await canvas.click({ position });
     if (core.monitor) expect((await readProbe(core.monitor)).grid).toEqual(gridBefore);
 
     // Barrier: type a key next. The page processes events in order, so if wheel or click triggered Take control or sent bytes, they would precede this key;
@@ -627,9 +627,7 @@ test("全屏程序里滚轮与点击不接管：未持有输入权时不发请�
 
     // Once this client holds input control, wheel events encode into mouse reports for the program as usual (SGR, button 64 = up, hex of `\x1b[<64;`).
     // Takeover dismisses TakeoverBanner and shifts the canvas up; re-target the canvas before wheeling.
-    const boxAfter = await canvas.boundingBox();
-    if (!boxAfter) throw new Error("Terminal canvas has no layout after takeover");
-    await page.mouse.move(boxAfter.x + 40, boxAfter.y + 40);
+    await canvas.hover({ position });
     await page.mouse.wheel(0, -200);
     await expect.poll(keys).toMatch(/^7a1b5b3c36343b/);
     expect(await afterHandoff()).toEqual(["control"]);

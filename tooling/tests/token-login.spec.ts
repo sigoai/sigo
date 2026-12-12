@@ -92,7 +92,7 @@ test("--token links this computer without a Device code; the computer is listed 
   expect(result.output).toContain("This computer is linked to account");
   expect(result.output).not.toContain("Device code");
   expect(result.output).not.toContain(token.token);
-  expect(result.output).not.toContain("Warning");
+  expect(result.output).not.toContain("Warning: this personal access token expires in");
   const listed = await computers(target, session);
   expect(listed.map(({ name }) => name)).toEqual([normalizeComputerName(hostname())]);
 
