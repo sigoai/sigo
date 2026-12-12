@@ -295,7 +295,7 @@ A Task removed from every list and kept in its Workspace's trash for 30 days, du
 _Avoid_: Archived Task, trashed Task
 
 **Project**:
-A goal on one Workspace that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project. Every Workspace member sees every Project, and **Project progress** is derived from its Tasks, never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
+A goal on one Workspace that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Backlog`, `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project. Every Workspace member sees every Project; a Project has no member list, and its people are its lead and its Task owners. **Project progress** is its completed Tasks out of its Tasks that are not canceled, derived and never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
 _Avoid_: Epic, initiative, milestone, folder, area, Space (herdr-core's unit of tabs)
 
 **Project brief**:
