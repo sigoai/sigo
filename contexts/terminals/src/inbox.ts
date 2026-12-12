@@ -2,6 +2,7 @@ import { SCRATCH_TERMINAL_LABEL } from "@sigo/environment/contract";
 import { z } from "zod";
 
 import { handoffSchema, type Handoff } from "./handoff.ts";
+import { operationApprovalSchema, type OperationApproval } from "./operation-approval.ts";
 import { terminalReferenceSchema, type TerminalReference } from "./reference.ts";
 
 /** Five values of core `status.state` (OSC 7501). */
@@ -123,6 +124,7 @@ export interface InboxTerminal {
 }
 
 export interface TerminalInbox {
+  approvals?: OperationApproval[] | undefined;
   entries: InboxEntry[];
   /** Fallback when no terminals in the Environment have reported: lists live terminals; null when entries are present. */
   fallback: InboxTerminal[] | null;
@@ -244,6 +246,7 @@ export function partitionSnoozed(entries: readonly InboxEntry[]): {
 }
 
 export const terminalInboxSchema: z.ZodType<TerminalInbox> = z.object({
+  approvals: z.array(operationApprovalSchema).max(64).optional(),
   entries: z.array(inboxEntrySchema),
   fallback: z.array(z.object({ reference: terminalReferenceSchema, title: text })).nullable(),
   handoff: handoffSchema.optional(),
@@ -309,7 +312,10 @@ export function compareInboxEntries(a: InboxEntry, b: InboxEntry): number {
  * (handoff travels only with snapshots so older clients that do not recognize it still parse cleanly).
  */
 export function diffInbox(previous: TerminalInbox, next: TerminalInbox): InboxChange[] {
-  if (JSON.stringify(previous.handoff) !== JSON.stringify(next.handoff))
+  if (
+    JSON.stringify(previous.approvals) !== JSON.stringify(next.approvals) ||
+    JSON.stringify(previous.handoff) !== JSON.stringify(next.handoff)
+  )
     return [{ kind: "snapshot", inbox: next }];
   if (previous.fallback || next.fallback) {
     return JSON.stringify(previous) === JSON.stringify(next)
