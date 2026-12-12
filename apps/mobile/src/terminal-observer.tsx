@@ -68,6 +68,8 @@ import {
 import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
 import { insertClipboardText, type DraftSelection } from "./terminal-draft-selection.ts";
 import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
+import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
+import { terminalHistory, useTerminalHistoryRecall } from "./terminal-history.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
 import { meterClock, meterTerminal, type TerminalMeter } from "./terminal-metrics.ts";
@@ -325,6 +327,16 @@ export function TerminalObserver({
   const draftSelection = useRef<DraftSelection | undefined>(undefined);
   const draftRevision = useRef(0);
   const [pasteSelection, setPasteSelection] = useState<DraftSelection>();
+  function editDraft(text: string) {
+    draftRevision.current += 1;
+    setPasteSelection(undefined);
+    setDraft(text);
+  }
+  const historyRecall = useTerminalHistoryRecall(
+    terminalDraftTargetFromLink(link),
+    draft,
+    editDraft,
+  );
   useEffect(() => {
     if (!visible) clipboard.current?.cancel();
   }, [visible]);
@@ -681,6 +693,7 @@ export function TerminalObserver({
       if (submittedDraft !== undefined) {
         setReplyUnconfirmed(false);
         setDraft((current) => (current === submittedDraft ? "" : current));
+        terminalHistory.record(terminalDraftTargetFromLink(link), submittedDraft);
       }
       if (command.kind === "resize") connection.targetGrid = command;
     } catch (error) {
@@ -1481,65 +1494,66 @@ export function TerminalObserver({
         </View>
         {lost && <TerminalOtherInput holder={lost.holder} />}
         {composerVisible && (
-          <ChatComposer
-            testID="terminal-composer"
-            value={draft}
-            onChangeText={(text) => {
-              draftRevision.current += 1;
-              setPasteSelection(undefined);
-              setDraft(text);
-            }}
-            selection={pasteSelection}
-            onSelectionChange={({ nativeEvent }) => {
-              draftSelection.current = nativeEvent.selection;
-              setPasteSelection(undefined);
-            }}
-            readOnly={composerReadOnly}
-            {...(showUnsentDraftNotice && { statusLabel: "Unsent" })}
-            placeholder={
-              unavailable
-                ? "Terminal unavailable; draft will not be sent"
-                : identityMismatch
-                  ? "Remote machine identity changed; draft will not be sent"
-                  : sendDisabled
-                    ? "Available once reconnected"
-                    : "Reply"
-            }
-            onSend={sendDraft}
-            onStop={() => undefined}
-            busy={false}
-            ready={
-              !sendDisabled &&
-              operation === undefined &&
-              (controlling || (preferredGrid !== undefined && control !== undefined))
-            }
-            sending={!sendDisabled && (operation === "send" || operation === "take")}
-            sendingLabel={operation === "take" ? "Taking control" : "Sending"}
-            sendLabel={
-              unavailable
-                ? "Send, terminal unavailable"
-                : identityMismatch
-                  ? "Send, remote machine identity changed"
-                  : sendDisabled
-                    ? "Send, unavailable until connection is restored"
-                    : "Send"
-            }
-            stopLabel="Stop"
-            autoCapitalize="none"
-            autoCorrect={false}
-            fadeColor={colors.surfaceTerminal}
-            keysExpanded={keysExpanded}
-            {...(!sendDisabled &&
-              visible &&
-              !readingText && {
-                leadingAction: <TerminalSystemPaste onStart={startPaste} />,
-              })}
-            {...(composerHeader !== undefined && { header: composerHeader })}
-            {...(!tablet &&
-              !sendDisabled && {
-                onToggleKeys: () => setKeysExpanded((current) => !current),
-              })}
-          />
+          <TerminalHistoryKeys
+            enabled={historyRecall.enabled && !composerReadOnly}
+            onKey={historyRecall.step}
+          >
+            <ChatComposer
+              testID="terminal-composer"
+              value={draft}
+              onChangeText={editDraft}
+              selection={pasteSelection}
+              onSelectionChange={({ nativeEvent }) => {
+                draftSelection.current = nativeEvent.selection;
+                setPasteSelection(undefined);
+              }}
+              readOnly={composerReadOnly}
+              {...(showUnsentDraftNotice && { statusLabel: "Unsent" })}
+              placeholder={
+                unavailable
+                  ? "Terminal unavailable; draft will not be sent"
+                  : identityMismatch
+                    ? "Remote machine identity changed; draft will not be sent"
+                    : sendDisabled
+                      ? "Available once reconnected"
+                      : "Reply"
+              }
+              onSend={sendDraft}
+              onStop={() => undefined}
+              busy={false}
+              ready={
+                !sendDisabled &&
+                operation === undefined &&
+                (controlling || (preferredGrid !== undefined && control !== undefined))
+              }
+              sending={!sendDisabled && (operation === "send" || operation === "take")}
+              sendingLabel={operation === "take" ? "Taking control" : "Sending"}
+              sendLabel={
+                unavailable
+                  ? "Send, terminal unavailable"
+                  : identityMismatch
+                    ? "Send, remote machine identity changed"
+                    : sendDisabled
+                      ? "Send, unavailable until connection is restored"
+                      : "Send"
+              }
+              stopLabel="Stop"
+              autoCapitalize="none"
+              autoCorrect={false}
+              fadeColor={colors.surfaceTerminal}
+              keysExpanded={keysExpanded}
+              {...(!sendDisabled &&
+                visible &&
+                !readingText && {
+                  leadingAction: <TerminalSystemPaste onStart={startPaste} />,
+                })}
+              {...(composerHeader !== undefined && { header: composerHeader })}
+              {...(!tablet &&
+                !sendDisabled && {
+                  onToggleKeys: () => setKeysExpanded((current) => !current),
+                })}
+            />
+          </TerminalHistoryKeys>
         )}
       </View>
       {readingText && (
