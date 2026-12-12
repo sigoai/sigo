@@ -32,6 +32,7 @@ import {
   getBotPresenceSnapshot,
   getBotReadSnapshotMeta,
   getCloudUsage,
+  getOrInitAccountPlan,
   migrationStageR2Key,
   provisionCloudEnvironment,
   putBotPresenceSnapshot,
@@ -143,7 +144,7 @@ async function isActiveAccountLink(db: Database, environmentId: string, accountI
   return (await findEnvironmentLink(db, environmentId))?.accountId === accountId;
 }
 
-/** `GET /v1/cloud/usage`: returns monthly cloud runtime usage, 80% warning, exhaustion, and Cloud environment list. */
+/** `GET /v1/cloud/usage`: returns daily cloud runtime usage, 80% warning, exhaustion, and Cloud environment list. */
 export async function handleCloudUsage(
   request: Request,
   accounts: AccountService,
@@ -177,7 +178,7 @@ export async function timingSafeSecretMatch(provided: string, expected: string):
   return diff === 0;
 }
 
-/** `PUT /v1/cloud/plan`: billing/admin-only update for account plan and monthly runtime allowance (fails closed with 403 without `SIGO_CLOUD_ADMIN_SECRET`). */
+/** `PUT /v1/cloud/plan`: billing/admin-only update for account plan and daily runtime allowance (fails closed with 403 without `SIGO_CLOUD_ADMIN_SECRET`). */
 export async function handleCloudPlan(
   request: Request,
   accounts: AccountService,
@@ -214,10 +215,9 @@ export async function handleCloudPlan(
   await setAccountPlan(db, {
     accountId,
     plan: parsed.data.plan,
-    ...(parsed.data.monthlyLimitSeconds !== undefined && {
-      monthlyLimitSeconds: parsed.data.monthlyLimitSeconds,
+    ...(parsed.data.dailyLimitSeconds !== undefined && {
+      dailyLimitSeconds: parsed.data.dailyLimitSeconds,
     }),
-    ...(parsed.data.trialEndsAt !== undefined && { trialEndsAt: parsed.data.trialEndsAt }),
   });
   const summary = await getCloudUsage(db, accountId);
   return jsonResponse(summary, 200, headers);
@@ -242,6 +242,11 @@ export async function handleCreateCloudEnvironment(
     await readJsonBody(request, MAX_CONTROL_BODY),
   );
   if (!parsed.success) return jsonResponse({ error: "invalid_request" }, 400, headers);
+
+  const plan = await getOrInitAccountPlan(deps.db, accountId);
+  if (plan.plan === "free" || plan.dailyLimitSeconds <= 0) {
+    return jsonResponse({ error: "plan_upgrade_required" }, 402, headers);
+  }
 
   const provisioned = await provisionCloudEnvironment(deps.db, {
     environmentId: parsed.data.environmentId,
@@ -276,7 +281,7 @@ export async function handleCloudEnvironmentAction(
   const cloudEnv = await findCloudEnvironment(deps.db, route.environmentId);
   if (!cloudEnv) return jsonResponse({ error: "unknown_environment" }, 404, headers);
 
-  // Migration export is zero-wake and remains accessible even when monthly cloud quota is 100% exhausted.
+  // Migration export is zero-wake and remains accessible even when daily cloud quota is 100% exhausted.
   if (route.action === "migration-export") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers });
     const accountId = accounts ? await accounts.authenticate(request) : undefined;

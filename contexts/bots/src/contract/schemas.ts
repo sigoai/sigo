@@ -426,6 +426,9 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
   ],
 );
 
+/** Maximum character length for `SOUL.md` and `MEMORY.md` Bot documents. */
+export const MAX_BOT_DOCUMENT_CHARS = 256_000;
+
 /**
  * Terminal states of a Bot turn (ADR-0057): every turn leaves `running` for one of these.
  * `failed` = the Bot model could not answer; `interrupted` = Companion restarted mid-turn;
@@ -452,7 +455,7 @@ export interface BotDocument {
 export const botDocumentSchema: z.ZodType<BotDocument> = z.object({
   kind: botDocumentKindSchema,
   fileName: z.enum(["SOUL.md", "MEMORY.md"]),
-  content: z.string().max(256_000),
+  content: z.string().max(MAX_BOT_DOCUMENT_CHARS),
   updatedAt: z.number().int(),
   updatedBy: z.enum(["user", "bot"]),
 });
@@ -503,6 +506,23 @@ export const createBotRequestSchema: z.ZodType<CreateBotRequest> = z.object({
     })
     .optional(),
 });
+
+/** Build the minimal blank `CreateBotRequest` shared by Web and Mobile New Bot flows. */
+export function buildNewBotCreateRequest(input: {
+  readonly name: string;
+  readonly avatar: BotAvatar;
+  readonly runtime: BotRuntimeTarget;
+  readonly agentDriver?: BotAgentDriver | undefined;
+}): CreateBotRequest {
+  return {
+    name: input.name.trim(),
+    preset: "blank",
+    avatar: input.avatar,
+    responsibility: "",
+    runtime: input.runtime,
+    agentDriver: input.agentDriver ?? "claude-code",
+  };
+}
 
 export interface CreateBotResponse {
   readonly bot: BotSummary;
@@ -775,7 +795,7 @@ export interface SaveBotDocumentRequest {
 export const saveBotDocumentRequestSchema: z.ZodType<SaveBotDocumentRequest> = z.object({
   botId: botIdSchema,
   kind: botDocumentKindSchema,
-  content: z.string().max(256_000),
+  content: z.string().max(MAX_BOT_DOCUMENT_CHARS),
 });
 
 export interface SaveBotDocumentResponse {
@@ -1536,3 +1556,36 @@ export const importBotMigrationResponseSchema: z.ZodType<ImportBotMigrationRespo
   importedRoutinesCount: z.number().int().nonnegative(),
   importedTasksCount: z.number().int().nonnegative(),
 });
+
+/**
+ * Whether a Bot conversation is still in its freshly created first-message state (DeskBotNew board):
+ * created notice present, no earlier archived pages, no active turn, at most the opening greeting,
+ * and no user message, decision card, or activity summary yet.
+ */
+export function isBotFirstMessageState(options: {
+  readonly items: readonly BotConversationItem[];
+  readonly activeTurn?: ActiveBotTurn | null | undefined;
+  readonly hasEarlierMessages?: boolean | undefined;
+}): boolean {
+  if (options.hasEarlierMessages) return false;
+  if (options.activeTurn != null) return false;
+  let hasCreatedNotice = false;
+  let assistantMessages = 0;
+  for (const item of options.items) {
+    if (item.kind === "system_notice") {
+      if (item.code === "created") hasCreatedNotice = true;
+      continue;
+    }
+    if (item.kind === "assistant_message") {
+      assistantMessages += 1;
+      if (assistantMessages > 1) return false;
+      continue;
+    }
+    if (item.kind === "decision_card") {
+      // Onboarding setting cards (such as Connect services for preset bots) may appear before the user's first message.
+      continue;
+    }
+    return false;
+  }
+  return hasCreatedNotice;
+}

@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:81cfac70b1d55e64`
+- Source hash: `sha256:cb35738c12ff7f99`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240

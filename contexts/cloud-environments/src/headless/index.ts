@@ -7,22 +7,7 @@ import {
 
 export { CLOUD_ENVIRONMENTS_NAMESPACE, CLOUD_ENVIRONMENTS_TABLE_PREFIX };
 
-const MONTHS_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-/** Formats cloud runtime seconds as human-readable hours (e.g. `"0.8 hours"`, `"162 hours"`). */
+/** Formats cloud runtime seconds as human-readable hours (e.g. `"0.8 hours"`, `"4 hours"`). */
 export function formatCloudHours(seconds: number): string {
   const safe = Math.max(0, seconds);
   const hours = safe / 3600;
@@ -34,7 +19,7 @@ export function formatCloudHours(seconds: number): string {
   return `${tenths.toFixed(1)} hours`;
 }
 
-/** Formats remaining cloud runtime seconds (e.g. `"4 h 12 min left"`, `"45 min left"`). */
+/** Formats remaining cloud runtime seconds (e.g. `"4 h 12 min left"`, `"48 min left"`). */
 export function formatRemainingQuota(remainingSeconds: number): string {
   const safe = Math.max(0, Math.floor(remainingSeconds));
   const totalMinutes = Math.floor(safe / 60);
@@ -49,12 +34,13 @@ export function formatRemainingQuota(remainingSeconds: number): string {
   return `${hours} h ${minutes} min left`;
 }
 
-/** Formats an ISO reset timestamp as `"Jan 1"`. */
-export function formatQuotaResetDate(isoDate: string): string {
+/** Formats a daily ISO reset timestamp in local wall-clock time (e.g. `"8:00"` or `"0:00"`). */
+export function formatQuotaResetTime(isoDate: string): string {
   const parsed = new Date(isoDate);
-  if (Number.isNaN(parsed.getTime())) return "next month";
-  const month = MONTHS_SHORT[parsed.getUTCMonth()] ?? "Jan";
-  return `${month} ${parsed.getUTCDate()}`;
+  if (Number.isNaN(parsed.getTime())) return "tomorrow";
+  const hours = parsed.getHours();
+  const minutes = String(parsed.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
 }
 
 /** Returns integer remaining percentage (0..100) for the 80% Bot home status notice. */
@@ -75,57 +61,154 @@ export function formatCloudEnvironmentStatusLabel(
   return "Hibernated";
 }
 
+export type NewBotUpgradeLabel = "Upgrade to Pro" | "Upgrade to Max";
+
+export interface NewBotLocalCardModel {
+  readonly title: string;
+  readonly description: string;
+  readonly note: string;
+  readonly locked: false;
+}
+
+export interface NewBotCloudCardModel {
+  readonly title: string;
+  readonly description: string;
+  readonly note: string;
+  readonly noteTone: "muted" | "subtle";
+  readonly locked: boolean;
+  readonly upgradeLabel?: NewBotUpgradeLabel | undefined;
+  readonly disabledReason?: string | undefined;
+}
+
 export interface NewBotRuntimeChoice {
   readonly defaultRuntime: "local" | "cloud";
-  readonly cloudLocked: boolean;
-  readonly cloudNote: string;
+  readonly local: NewBotLocalCardModel;
+  readonly cloud: NewBotCloudCardModel;
 }
 
-/**
- * Computes default Bot creation runtime choice per Design Decision 0054:
- * - Online local computer exists -> default to local.
- * - All local computers offline & cloud quota available -> default to cloud with remaining trial/plan quota.
- * - Cloud quota exhausted -> lock cloud option and offer "Upgrade to Pro".
- */
-export function resolveNewBotRuntimeChoice(input: {
+export interface ResolveNewBotRuntimeInput {
   readonly hasOnlineLocal: boolean;
+  readonly computerName?: string | undefined;
+  readonly agentName?: string | undefined;
+  readonly agentDetected?: boolean | undefined;
   readonly cloudUsage?: CloudUsageSummary | undefined;
-}): NewBotRuntimeChoice {
-  const usage = input.cloudUsage;
-  const cloudLocked = Boolean(usage?.exhausted);
-  const defaultRuntime: "local" | "cloud" =
-    !input.hasOnlineLocal && usage !== undefined && !cloudLocked ? "cloud" : "local";
+}
 
-  let cloudNote = "Created automatically on first pick";
-  if (usage) {
-    if (cloudLocked) {
-      cloudNote =
-        usage.plan === "trial" || usage.trialEnded
-          ? "Free trial used up"
-          : "Monthly cloud hours used up";
-    } else if (usage.plan === "trial") {
-      cloudNote = `Free trial: ${formatRemainingQuota(usage.remainingSeconds)} · created automatically on first pick`;
-    } else {
-      cloudNote = `${formatRemainingQuota(usage.remainingSeconds)} this month · created automatically on first pick`;
-    }
+function formatDailyAllowance(limitSeconds: number): string {
+  const safe = Math.max(0, limitSeconds);
+  const hours = safe / 3600;
+  if (Number.isInteger(hours)) {
+    return `${hours} h a day`;
+  }
+  const tenths = Math.round(hours * 10) / 10;
+  return `${tenths.toFixed(1)} h a day`;
+}
+
+function formatLocalCardNote(input: ResolveNewBotRuntimeInput): string {
+  const computer = input.computerName?.trim() || "This computer";
+  const status = input.hasOnlineLocal ? "online" : "offline";
+  const base = `${computer} ${status}`;
+  if (input.agentName === undefined && input.agentDetected === undefined) {
+    return base;
+  }
+  const agentLabel = input.agentName?.trim() || "Claude Code";
+  if (input.agentDetected === false) {
+    return `${base} · ${agentLabel} not installed`;
+  }
+  return `${base} · ${agentLabel}`;
+}
+
+function buildCloudCardModel(usage: CloudUsageSummary | undefined): NewBotCloudCardModel {
+  const baseDescription = "Keeps working while the computer sleeps";
+  if (!usage || usage.plan === "free") {
+    return {
+      title: "Cloud computer",
+      description: baseDescription,
+      note: "Not on Free",
+      noteTone: "subtle",
+      locked: true,
+      upgradeLabel: "Upgrade to Pro",
+      disabledReason: "Cloud computer is not included on Free.",
+    };
   }
 
-  return { defaultRuntime, cloudLocked, cloudNote };
+  const description = `${baseDescription} · ${formatDailyAllowance(usage.limitSeconds)}`;
+  if (usage.exhausted) {
+    return {
+      title: "Cloud computer",
+      description,
+      note: "Today's cloud time used up",
+      noteTone: "subtle",
+      locked: true,
+      ...(usage.plan === "pro" && { upgradeLabel: "Upgrade to Max" as const }),
+      disabledReason: "Today's cloud computer time is used up.",
+    };
+  }
+
+  const planLabel = usage.plan === "max" ? "Max" : "Pro";
+  return {
+    title: "Cloud computer",
+    description,
+    note: `${planLabel} · ${formatRemainingQuota(usage.remainingSeconds)} today`,
+    noteTone: "muted",
+    locked: false,
+  };
 }
 
 /**
- * Local-only users never see unsolicited cloud upgrade prompts (Decision 0054):
- * sidebar plan badges appear only when signed into an account with a cloud plan or cloud environment.
+ * Computes default Bot creation runtime choice and complete Local / Cloud computer card models
+ * per DeskBotNew, ADR-0046, and Design Decision 0054:
+ * - Online local computer exists -> default to local.
+ * - All local computers offline & paid daily cloud quota available -> default to cloud.
+ * - Unsigned, Free plan, or today's cloud time exhausted -> lock cloud option.
+ */
+export function resolveNewBotRuntimeChoice(input: ResolveNewBotRuntimeInput): NewBotRuntimeChoice {
+  const local: NewBotLocalCardModel = {
+    title: "Local",
+    description: "Pauses when the computer sleeps",
+    note: formatLocalCardNote(input),
+    locked: false,
+  };
+  const cloud = buildCloudCardModel(input.cloudUsage);
+  const defaultRuntime: "local" | "cloud" =
+    !input.hasOnlineLocal && !cloud.locked ? "cloud" : "local";
+
+  return {
+    defaultRuntime,
+    local,
+    cloud,
+  };
+}
+
+/**
+ * Returns the user-facing reason why Bot creation is disabled, or `undefined` when allowed.
+ * Local creation stays enabled even when the computer is offline or no local agent is installed.
+ */
+export function resolveNewBotCreateDisabledReason(input: {
+  readonly name: string;
+  readonly runtime: "local" | "cloud";
+  readonly choice: NewBotRuntimeChoice;
+}): string | undefined {
+  if (!input.name.trim()) {
+    return "Enter a name for this Bot.";
+  }
+  if (input.runtime === "cloud" && input.choice.cloud.locked) {
+    return input.choice.cloud.disabledReason ?? "Cloud computer is unavailable.";
+  }
+  return undefined;
+}
+
+/**
+ * Local-only and Free users never see unsolicited cloud upgrade badges (ADR-0046, Decision 0054):
+ * sidebar plan badges appear only when signed into a paid Pro or Max plan.
  */
 export function shouldShowPlanBadge(input: {
   readonly signedIn: boolean;
   readonly cloudUsage?: CloudUsageSummary | undefined;
-}): "Pro" | "Trial" | undefined {
+}): "Pro" | "Max" | undefined {
   if (!input.signedIn || !input.cloudUsage) return undefined;
   if (input.cloudUsage.plan === "pro") return "Pro";
-  if (input.cloudUsage.plan === "trial" && input.cloudUsage.environments.length > 0) {
-    return "Trial";
-  }
+  if (input.cloudUsage.plan === "max") return "Max";
   return undefined;
 }
 

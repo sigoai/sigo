@@ -18,6 +18,7 @@ date: 2026-12-06
 - The Bot session (chat and the first-message screen) renders inside **one inset card** on `surface-ground`: 8px from the top, right and bottom window edges, 12px from the sidebar, `radius-panel`, `surface-card`, a `line-hair` hairline and `elevation-rest`, the same geometry as [0070](./0070-workspace-main-area-card.md).
 - The floating name capsule, round tool buttons, 680 max body width, and floating composer from 0055 stay, now inside the card.
 - The Bot Home panel is a **second card** beside the chat card, with an 8px gap, not nested inside it.
+- The composer opens a **Skills** menu above its leading `+` on Desktop and Web. It lists the current Bot's enabled skills, marks untrusted skills, and inserts the selected slash invocation into the draft. Existing draft text becomes the invocation's prompt, and the draft remains ready to edit or send.
 
 ## Consequences
 

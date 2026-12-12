@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 import { startCompanion, type Companion } from "../../apps/companion/src/daemon.ts";
+import { createFakeCodingPlan } from "../../apps/companion/test/fake-coding-plan.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
 import {
@@ -27,6 +28,7 @@ import {
   botReadArchivePagePlaintextSchema,
   botReadSnapshotPlaintextSchema,
 } from "../../contexts/bots/src/contract.ts";
+import { createDefaultBotResponder } from "../../contexts/bots/src/testing/index.ts";
 import {
   createCloudEnvironment,
   deleteEncryptedMigrationBundle,
@@ -90,6 +92,7 @@ async function startCompanionLinkedToRelay(options: {
   });
   expect(linkOutcome.kind).toBe("linked");
 
+  const codingPlan = createFakeCodingPlan({ defaultResponder: createDefaultBotResponder() });
   const started = await startCompanion({
     host: "cli",
     port: 0,
@@ -97,6 +100,8 @@ async function startCompanionLinkedToRelay(options: {
     stateDirectory: stateDir,
     serviceOrigin: new URL(options.relayOrigin),
     coreSockets: [join(options.root, `${options.name}-missing-core.sock`)],
+    // Bots answer through a scripted coding plan, never an agent found on the test machine (ADR-0057).
+    modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
     snapshots: {
       ...(options.hotWindowSize !== undefined && { hotWindowSize: options.hotWindowSize }),
       ...(options.archivePageSize !== undefined && { archivePageSize: options.archivePageSize }),
@@ -169,6 +174,10 @@ async function startCompanionLinkedToRelay(options: {
     },
   };
 
+  // Ensure host runtime discovery finishes before creating or migrating Bots so both Companions have a Ready coding plan.
+  const detectRes = await postOwner("/api/models/cli/detect", {});
+  expect(detectRes.status).toBe(200);
+
   return {
     companion,
     environmentId: companion.environmentId,
@@ -217,6 +226,12 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
         hotWindowSize: 2,
         archivePageSize: 2,
       });
+
+      // Upgrade account to Pro before provisioning cloud-1 (Free accounts cannot provision cloud computers per ADR-0046).
+      await updateCloudPlan(
+        { ...cloudOptions, adminSecret: TEST_CLOUD_ADMIN_SECRET },
+        { plan: "pro" },
+      );
 
       // Provision cloud-1 in CloudEnvironmentDO (starts in Hibernated state).
       const provisioned = await createCloudEnvironment(cloudOptions, {
@@ -271,10 +286,10 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
       // Sync E2E snapshot key (as a trusted device does while online).
       const snapKey = await getBotSnapshotKey(cloudComp.botTransport);
 
-      // Exhaust 100% monthly cloud quota while cloud-1 remains Hibernated!
+      // Exhaust 100% daily cloud quota while cloud-1 remains Hibernated!
       await updateCloudPlan(
         { ...cloudOptions, adminSecret: TEST_CLOUD_ADMIN_SECRET },
-        { plan: "trial", monthlyLimitSeconds: 60 },
+        { plan: "pro", dailyLimitSeconds: 60 },
       );
       const exhaustRes = await service.fetch(
         `/v1/cloud/environments/${cloudComp.environmentId}/heartbeat`,
@@ -396,10 +411,10 @@ test.describe("Companion + Miniflare Relay CloudEnvironmentDO integration (SIGO-
       expect(envStatusAfterReads.containerInstanceId).toBeNull();
 
       // ---- Part 2: E2E Encrypted Local -> Cloud Migration + Atomic Webhook Repointing ----
-      // Upgrade plan so Cloud is active for receiving migrated Bot & webhooks.
+      // Restore Pro daily quota so Cloud is active for receiving migrated Bot & webhooks.
       await updateCloudPlan(
         { ...cloudOptions, adminSecret: TEST_CLOUD_ADMIN_SECRET },
-        { plan: "pro", monthlyLimitSeconds: 720_000 },
+        { plan: "pro", dailyLimitSeconds: 3600 },
       );
 
       const localBotCreated = await createBot(localComp.botTransport, {

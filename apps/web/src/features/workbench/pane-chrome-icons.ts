@@ -195,5 +195,6 @@ export function paneChromeOf(card: PaneCardChrome): PaneChrome {
     caption: card.caption,
     menu: card.menu,
     grid: card.grid,
+    views: card.views,
   };
 }

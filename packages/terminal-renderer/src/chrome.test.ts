@@ -223,6 +223,17 @@ describe("layoutPaneChrome", () => {
     );
   });
 
+  test("the Terminal | Chat switch keeps its width clear before the caption (decision 0115)", () => {
+    const primitives = primitivesFor(chrome({ caption: "Opening…", views: "chat" }));
+    // Menu at 368; caption 56 wide at 306; 6px gap; switch 2 + (20 + 8 x 7) + (20 + 4 x 7) + 2 = 128 wide, from 172.
+    const switchStart = 368 - 6 - 56 - 6 - 128;
+    const ends = texts(primitives).flatMap((text) =>
+      text.kind === "text" && text.text !== "Opening…" ? [text.clipRight] : [],
+    );
+    expect(ends).toHaveLength(2);
+    expect(Math.max(...ends.map((end) => end ?? Infinity))).toBeLessThanOrEqual(switchStart);
+  });
+
   test("grid size stays out of the painted title bar (screen readers only)", () => {
     const primitives = primitivesFor(chrome({ grid: { cols: 80, rows: 24 } }));
     expect(texts(primitives).map((text) => text.kind === "text" && text.text)).toEqual([

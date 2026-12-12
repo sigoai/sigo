@@ -58,11 +58,13 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       const owner = await localEnv.owner();
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
-      // 1. Create a Bot, then open Bot settings.
+      // 1. Open DeskBotNew, verify the legacy Agent selector row is absent while the Bot model line shows No model ready, then create a Bot and open Bot settings.
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await sidebar.locator('[data-slot="bots-empty-new"]').click();
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
-      await dialog.locator('[data-preset="blank"]').click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('[data-slot="bot-agent-selector"]')).toHaveCount(0);
+      await expect(dialog.locator('[data-slot="new-bot-model"]')).toContainText("No model ready");
       await dialog.getByLabel("Name").fill("Nova");
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
@@ -167,6 +169,10 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
   test("Sign in opens a terminal running the agent's login command and readiness follows its exit", async ({
     page,
   }) => {
+    test.skip(
+      !process.env.SIGO_TEST_HC,
+      "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary",
+    );
     const root = mkdtempSync("/tmp/sigo-sign-in-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
@@ -211,7 +217,6 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await sidebar.locator('[data-slot="bots-empty-new"]').click();
       const dialog = page.locator('[data-slot="new-bot-dialog"]');
-      await dialog.locator('[data-preset="blank"]').click();
       await dialog.getByLabel("Name").fill("Iris");
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();

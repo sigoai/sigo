@@ -1,5 +1,6 @@
 import {
   formatBotRelativeTime,
+  isBotFirstMessageState,
   type BotAutonomyLevel,
   type BotConversationItem,
   type BotDecisionAnswer,
@@ -8,8 +9,13 @@ import {
   type BotProofMedia,
   type BotTerminalRef,
 } from "@sigo/bots/contract";
-import { formatQuotaResetDate } from "@sigo/cloud-environments/headless";
-import { applySlashSkillSelection, slashSuggestionsForDraft } from "@sigo/skills/headless";
+import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
+import {
+  applySlashSkillSelection,
+  filterSlashSkills,
+  parseSlashSkillInvocation,
+  slashSuggestionsForDraft,
+} from "@sigo/skills/headless";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRightLeft,
@@ -34,6 +40,8 @@ import {
   BotDecisionCard,
   Button,
   cn,
+  DropdownMenuItem,
+  DropdownMenuLabel,
   MessageComposer,
   Skeleton,
   toast,
@@ -52,6 +60,7 @@ import { SlashSkillMenu } from "../skills/slash-skill-menu.tsx";
 import { useNow } from "../workbench/use-now.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
+import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
 import { BotModelFix, BotReadinessStatus } from "./bot-model-fix-card.tsx";
@@ -63,6 +72,9 @@ import {
 import { isModelNotReadyRefusal, useBotAvoidWake, useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
+
+const BOT_SESSION_CARD =
+  "ring-hairline m-2 ml-3 flex min-h-0 min-w-0 max-w-none flex-1 flex-col overflow-hidden rounded-panel bg-surface-card p-0 shadow-rest ring-line-hair";
 
 function DelegatedAnswerEntryRow({
   entry,
@@ -307,28 +319,22 @@ export function BotOfflineStrip({
 }
 
 /**
- * 100% monthly quota / trial-ended lock card replacing the composer while keeping history, tasks,
- * delivery evidence, and terminals viewable (DeskBotChat `env=quotaExhausted`, Decision 0054).
+ * 100% daily quota lock card replacing the composer while keeping history, tasks,
+ * delivery evidence, and terminals viewable (DeskBotChat `env=quotaExhausted`, ADR-0046, Decision 0054).
  */
 export function BotQuotaLockCard({
   botName,
-  trialEnded,
-  resetDateLabel,
+  resetTimeLabel,
   onViewPlans,
   onMoveBackToLocal,
 }: {
   readonly botName: string;
-  readonly trialEnded: boolean;
-  readonly resetDateLabel?: string | undefined;
+  readonly resetTimeLabel?: string | undefined;
   readonly onViewPlans: () => void;
   readonly onMoveBackToLocal: () => void;
 }) {
-  const title = trialEnded
-    ? `Free trial has ended; ${botName} paused`
-    : `Monthly cloud time used up; ${botName} paused`;
-  const body = trialEnded
-    ? "New events are queued until you upgrade. History, tasks, delivery evidence and terminals stay viewable."
-    : `New events are queued${resetDateLabel ? ` and resume on ${resetDateLabel}` : ""}. History, tasks, delivery evidence and terminals stay viewable.`;
+  const title = `Today's cloud computer time is used up; ${botName} paused`;
+  const body = `New events are queued${resetTimeLabel ? ` and resume at ${resetTimeLabel}` : " and resume tomorrow"}. History, tasks, delivery evidence and terminals stay viewable.`;
   return (
     <section
       aria-label={`${botName} paused`}
@@ -391,8 +397,7 @@ export function BotChatView({
   const desktopBridge = useDesktopBridge();
   const cloudUsage = useCloudUsage();
   const [homeOpen, setHomeOpen] = useState(false);
-  // `Open model settings` remounts the Home panel straight into Bot settings.
-  const [homeInSettings, setHomeInSettings] = useState(false);
+  const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
@@ -466,6 +471,7 @@ export function BotChatView({
     canReadLive,
   );
   const slashSuggestions = slashSuggestionsForDraft(composerDraft, skills);
+  const enabledSkills = filterSlashSkills(skills, "");
 
   const { bot, items, documents, tasks, decisionCards, proofs, activeTurn, deleted } = view;
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
@@ -495,7 +501,10 @@ export function BotChatView({
     return (
       <main
         aria-label="Loading Bot session"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-surface-ground p-8"
+        className={cn(
+          BOT_SESSION_CARD,
+          "col-span-full row-span-full items-center justify-center gap-3 p-8",
+        )}
       >
         <Skeleton className="h-8 w-48 rounded-capsule" />
         <Skeleton className="h-4 w-72" />
@@ -508,7 +517,10 @@ export function BotChatView({
       <main
         data-slot="bot-not-found"
         aria-label="Bot unavailable"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-surface-ground p-8 text-center"
+        className={cn(
+          BOT_SESSION_CARD,
+          "col-span-full row-span-full items-center justify-center gap-3 p-8 text-center",
+        )}
       >
         <h1 className="m-0 text-title font-semibold text-fg">Bot is no longer available</h1>
         <p className="m-0 text-body text-fg-muted">
@@ -533,27 +545,33 @@ export function BotChatView({
     !isQuotaExhausted && cloudEnv !== undefined && cloudEnv.state === "hibernated";
   const isPaused = bot.status === "paused";
   const pillNote = isQuotaExhausted
-    ? "Cloud environment · paused"
+    ? "Cloud computer · paused"
     : isLocalOffline
       ? "Local · offline"
       : isCloudHibernated
-        ? "Cloud environment · hibernated"
+        ? "Cloud computer · hibernated"
         : isPaused
           ? "Paused"
           : bot.runtime === "cloud"
-            ? "Cloud environment"
+            ? "Cloud computer"
             : "Local";
+  const isFirstMessage = isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
   const computerName = offlineComputerName || cloudEnv?.name || "This computer";
-  const resetDateLabel = cloudUsage.data
-    ? formatQuotaResetDate(cloudUsage.data.resetsAt)
+  const resetTimeLabel = cloudUsage.data
+    ? formatQuotaResetTime(cloudUsage.data.resetsAt)
     : undefined;
 
   // Model readiness applies once the Bot can run; a used-up cloud keeps the quota lock card instead.
   const modelReadiness = isQuotaExhausted ? undefined : view.modelReadiness;
   const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
 
-  function openModelSettings() {
-    setHomeInSettings(true);
+  function handleToggleHome() {
+    setHomeSettingsOpen(false);
+    setHomeOpen((open) => !open);
+  }
+
+  function openBotSettings() {
+    setHomeSettingsOpen(true);
     setHomeOpen(true);
   }
 
@@ -752,9 +770,15 @@ export function BotChatView({
     );
   }
 
-  async function handleSaveDocument(kind: BotDocumentKind, content: string) {
+  async function handleSaveDocument(
+    kind: BotDocumentKind,
+    content: string,
+    options?: { readonly silent?: boolean | undefined },
+  ) {
     await saveDocument.mutateAsync({ kind, content });
-    toast.success(`Saved ${kind === "soul" ? "SOUL.md" : "MEMORY.md"}`);
+    if (!options?.silent) {
+      toast.success(`Saved ${kind === "soul" ? "SOUL.md" : "MEMORY.md"}`);
+    }
   }
 
   function handleTogglePause() {
@@ -802,10 +826,7 @@ export function BotChatView({
 
   return (
     <div data-slot="bot-chat-shell" className="flex min-h-0 min-w-0 flex-1 bg-surface-ground">
-      <main
-        aria-label={`${bot.name} session`}
-        className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-ground"
-      >
+      <main aria-label={`${bot.name} session`} className={BOT_SESSION_CARD}>
         {/* Top floating header: collapsed sidebar leading control + centered Bot capsule + Home toggle */}
         <header
           data-slot="bot-chat-header"
@@ -817,10 +838,7 @@ export function BotChatView({
             data-slot="bot-header-capsule"
             aria-expanded={homeOpen}
             aria-controls="bot-home"
-            onClick={() => {
-              setHomeInSettings(false);
-              setHomeOpen((open) => !open);
-            }}
+            onClick={handleToggleHome}
             className="flex h-8.5 cursor-pointer items-center gap-2 rounded-capsule border-0 bg-surface-popover pr-3.5 pl-2 text-body-lg text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" muted={isPaused} />
@@ -834,10 +852,7 @@ export function BotChatView({
               aria-label="Home"
               aria-pressed={homeOpen}
               aria-controls="bot-home"
-              onClick={() => {
-                setHomeInSettings(false);
-                setHomeOpen((open) => !open);
-              }}
+              onClick={handleToggleHome}
               className={cn(
                 "grid size-8.5 cursor-pointer place-items-center rounded-capsule border-0 shadow-rest ring-1 ring-line-hair transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
                 homeOpen
@@ -873,7 +888,7 @@ export function BotChatView({
                   <div
                     key={item.id}
                     role="separator"
-                    aria-label="Notice"
+                    aria-label={item.code === "created" ? "New" : "Notice"}
                     className="flex items-center gap-2.5 text-caption text-fg-subtle"
                   >
                     <span className="h-px flex-1 bg-line-hair" />
@@ -913,7 +928,7 @@ export function BotChatView({
                     previewBusy={proofId !== undefined && previewBusyProofId === proofId}
                     onAnswer={(answer) => handleAnswerCard(card, answer)}
                     botName={bot.name}
-                    onOpenModelSettings={openModelSettings}
+                    onOpenModelSettings={openBotSettings}
                     onStartReply={() => setReplyingToCard(card)}
                     onReply={(text) => replyDecision.mutate({ cardId: card.id, text })}
                     {...(terminal && { onOpenTerminal: () => handleOpenTerminal(terminal) })}
@@ -978,6 +993,20 @@ export function BotChatView({
                 </p>
               );
             })}
+
+            {isFirstMessage && (
+              <BotFirstMessagePrompts
+                disabled={
+                  !canReadLive ||
+                  isPaused ||
+                  isQuotaExhausted ||
+                  modelNotReady ||
+                  sendMessage.isPending
+                }
+                onSelectStarter={handleSend}
+                onViewGuardrails={openBotSettings}
+              />
+            )}
 
             {activeTurn && (
               <div
@@ -1074,8 +1103,7 @@ export function BotChatView({
           {isQuotaExhausted ? (
             <BotQuotaLockCard
               botName={bot.name}
-              trialEnded={Boolean(cloudUsage.data?.trialEnded) || cloudUsage.data?.plan === "trial"}
-              resetDateLabel={resetDateLabel}
+              resetTimeLabel={resetTimeLabel}
               onViewPlans={() => void navigate(settingsLink("plan"))}
               onMoveBackToLocal={() => setMigrationDirection("to_local")}
             />
@@ -1121,7 +1149,7 @@ export function BotChatView({
                   botName={bot.name}
                   runtime={bot.runtime}
                   readiness={modelReadiness}
-                  onOpenModelSettings={openModelSettings}
+                  onOpenModelSettings={openBotSettings}
                 />
               )}
               <SlashSkillMenu
@@ -1132,6 +1160,32 @@ export function BotChatView({
               />
               <MessageComposer
                 label={`Message ${bot.name}`}
+                actions={
+                  <>
+                    <DropdownMenuLabel>Skills</DropdownMenuLabel>
+                    {enabledSkills.length === 0 && (
+                      <DropdownMenuItem disabled>No skills enabled</DropdownMenuItem>
+                    )}
+                    {enabledSkills.map((skill) => (
+                      <DropdownMenuItem
+                        key={skill.id}
+                        onSelect={() => {
+                          const invocation = parseSlashSkillInvocation(composerDraft);
+                          setComposerDraft(
+                            invocation
+                              ? applySlashSkillSelection(skill.slug, composerDraft)
+                              : `/${skill.slug} ${composerDraft.trimStart()}`,
+                          );
+                        }}
+                      >
+                        <span className="font-mono">/{skill.slug}</span>
+                        {skill.tainted && (
+                          <span className="text-caption text-status-attention">Untrusted</span>
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                  </>
+                }
                 disabled={!canReadLive}
                 sendDisabled={modelNotReady && !replyingToCard}
                 value={composerDraft}
@@ -1139,7 +1193,9 @@ export function BotChatView({
                 placeholder={
                   replyingToCard
                     ? `Reply to ${replyingToCard.payload.title}…`
-                    : "Assign work, type / to invoke a skill, or say a settings change"
+                    : isFirstMessage
+                      ? `Message ${bot.name}`
+                      : "Assign work, type / to invoke a skill, or say a settings change"
                 }
                 onSend={handleSend}
               />
@@ -1150,8 +1206,6 @@ export function BotChatView({
 
       {homeOpen && (
         <BotHomePanel
-          key={homeInSettings ? "settings" : "home"}
-          initialSettingsOpen={homeInSettings}
           modelReadiness={view.modelReadiness}
           environmentId={environmentId}
           bot={bot}
@@ -1163,7 +1217,12 @@ export function BotChatView({
           updatingBot={updateBot.isPending}
           updatingPolicy={updatePolicy.isPending}
           deletingBot={deleteBot.isPending}
-          onClose={() => setHomeOpen(false)}
+          onClose={() => {
+            setHomeOpen(false);
+            setHomeSettingsOpen(false);
+          }}
+          settingsOpen={homeSettingsOpen}
+          onSettingsOpenChange={setHomeSettingsOpen}
           onSelectTask={handleSelectTask}
           onOpenProofDiff={(proof) => handleOpenDiff(proof.id)}
           onOpenProofMedia={(proof) => setMediaViewer({ title: proof.title, media: proof.media })}

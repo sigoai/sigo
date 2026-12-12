@@ -352,7 +352,29 @@ jobs:
           pattern: desktop-installer-linux-*
           merge-multiple: true
           path: installers
-      - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+      # Allow the public transparency log time to recover beyond the action's internal retry window.
+      - name: Attest Linux AppImages
+        id: attest
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: installers/*.AppImage
+      - name: Wait before retrying attestation
+        if: steps.attest.outcome == 'failure'
+        run: sleep 30
+      - name: Retry Linux AppImage attestation
+        if: steps.attest.outcome == 'failure'
+        id: attest-retry
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: installers/*.AppImage
+      - name: Wait before the final attestation attempt
+        if: steps.attest-retry.outcome == 'failure'
+        run: sleep 90
+      - name: Make the final Linux AppImage attestation attempt
+        if: steps.attest-retry.outcome == 'failure'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: installers/*.AppImage
 

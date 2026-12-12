@@ -272,16 +272,15 @@ describe("Account, Access, and Cloud query policy", () => {
     };
     const stubUsage = {
       accountId: "u1",
-      month: "2026-12",
-      plan: "trial",
-      limitSeconds: 1000,
+      day: "2026-12-11",
+      plan: "pro",
+      limitSeconds: 3600,
       usedSeconds: 0,
-      remainingSeconds: 1000,
+      remainingSeconds: 3600,
       usageRatio: 0,
       warning80: false,
       exhausted: false,
-      trialEnded: false,
-      resetsAt: "2027-01-01",
+      resetsAt: "2026-12-12T00:00:00.000Z",
       environments: [],
     };
     const provisions: CreateCloudEnvironmentRequest[] = [];

@@ -373,7 +373,11 @@
 .workbench-stage [data-slot="pane-card-head"] [data-chrome-paint] {
   transition-property: none;
 }
-.workbench-stage[data-canvas-chrome] [data-slot="pane-card-head"] :is(button, a, [tabindex]) {
+/* The Terminal | Chat switch (decision 0115) is drawn by the DOM, capsule and thumb included, in its own stacking context
+   (`isolate`), so the whole switch is lifted; the canvas only keeps its width clear. */
+.workbench-stage[data-canvas-chrome]
+  [data-slot="pane-card-head"]
+  :is(button, a, [tabindex], [data-slot="pane-view-switch"]) {
   position: relative;
   z-index: 2;
 }
@@ -579,7 +583,7 @@
   min-width: 0;
   background: var(--surface-ground);
 }
-/* Bot conversation occupies the full right-hand canvas (both tabs and panes rows) without base <main> padding/max-width. */
+/* The Bot shell covers both tabs and panes rows. Its cards sit inside that area. */
 [data-slot="bot-chat-shell"] {
   grid-column: 1 / -1;
   grid-row: 1 / -1;
@@ -603,11 +607,6 @@
   flex: none;
   height: 44px;
   -webkit-app-region: drag;
-}
-[data-slot="bot-chat-shell"] main {
-  max-width: none;
-  margin: 0;
-  padding: 0;
 }
 .window-scene-slot[data-scene-role="hidden"],
 .workbench-layer[data-layer-hidden] {

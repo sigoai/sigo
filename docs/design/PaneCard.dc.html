@@ -361,7 +361,7 @@ class Component extends DCLogic {
     const agentKind = this.props.agent ?? (AGENT_ICONS[metaHead] && metaHead !== 'shell' ? metaHead : 'shell');
     const agentInfo = AGENT_ICONS[agentKind] ?? AGENT_ICONS.shell;
     const isShellAgent = agentKind === 'shell' || !agentInfo.img;
-    // The header stays on one line and PTY dimensions are available to screen readers. The workbench keeps the view switch in the menu (SIGO-297). Decision 0055 shows the switch in the header when chat is available.
+    // The header stays on one line and PTY dimensions are available to screen readers. Decisions 0055 and 0115 show the switch in the header when chat is available; the pane menu keeps the same choice.
 
     const TONE = { fg: 'var(--fg)', dim: 'var(--fg-terminal-dim)', accent: 'var(--accent)', done: 'var(--status-done)', attention: 'var(--status-attention)', active: 'var(--status-active)', destructive: 'var(--danger)' };
     const segStyle = (tone) => tone === 'cursor'

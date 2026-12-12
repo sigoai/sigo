@@ -16,13 +16,13 @@ export {
   type RuntimeUsageRecordResult,
 } from "./application/cloud-environment-controller.ts";
 export {
-  currentMonthKey,
+  currentDayKey,
   findCloudEnvironment,
   forgetCloudAccount,
   getCloudUsage,
   getOrInitAccountPlan,
   listAccountCloudEnvironments,
-  nextMonthResetIso,
+  nextDayResetIso,
   provisionCloudEnvironment,
   recordRuntimeUsage,
   setAccountPlan,

@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
+import { z } from "zod";
 
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
@@ -44,25 +45,38 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
-      // 1. Create an Issue -> PR Bot so Official skill `/issue-to-pr` is bound by reference.
+      // 1. Create an Issue -> PR Bot via the local owner API so Official skill `/issue-to-pr` is bound by reference
+      // (DeskBotNew UI now always submits preset: "blank" and delegates responsibilities to starters).
+      const owner = await localEnv.owner();
+      const createRes = await owner("/api/bots/create", {
+        name: "Nova",
+        preset: "issue-to-pr",
+        avatar: { seed: 5, tone: 5 },
+      });
+      expect(createRes.status).toBe(200);
+      const { bot } = z.object({ bot: z.object({ id: z.string() }) }).parse(await createRes.json());
+      const botId = bot.id;
+
       const sidebar = sidebarOf(page);
-      const emptyNewBot = sidebar.locator('[data-slot="bots-empty-new"]');
-      await expect(emptyNewBot).toBeVisible({ timeout: 20_000 });
-      await emptyNewBot.click();
-
-      const dialog = page.locator('[data-slot="new-bot-dialog"]');
-      await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: /^Create/ }).click();
-      await expect(dialog).toBeHidden();
-      await expect(page).toHaveURL(/\/computers\/[^/]+\/bots\/bot_[a-f0-9]+$/);
-
-      const botId = /\/bots\/(bot_[a-f0-9]+)$/.exec(page.url())![1]!;
+      const botRow = sidebar.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
+      await expect(botRow).toBeVisible({ timeout: 20_000 });
+      await botRow.click();
+      await expect(page).toHaveURL(new RegExp(`/computers/[^/]+/bots/${botId}$`));
       const skillsDir = join(root, "state", "skills");
 
       // 2. Open Bot Home -> Materials tab -> inspect Official `/issue-to-pr` skill and Fork it.
       await page.locator('[data-slot="bot-header-capsule"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
       await expect(homePanel).toBeVisible();
+      const session = page.getByRole("main", { name: "Nova session" });
+      const marginInRem = await session.evaluate((element) => {
+        const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+        return getComputedStyle(element)
+          .margin.split(" ")
+          .map((margin) => Number.parseFloat(margin) / rootFontSize);
+      });
+      expect(marginInRem).toEqual([0.5, 0.5, 0.5, 0.75]);
+      await expect(session.locator('[data-slot="bot-home-panel"]')).toHaveCount(0);
       await homePanel.getByRole("tab", { name: "Materials" }).click();
 
       const officialRow = homePanel.locator(
@@ -100,7 +114,14 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       await forkedOption.click();
       await expect(composer).toHaveValue("/issue-to-pr-custom ");
 
-      await composer.fill("/issue-to-pr-custom Fix billing webhook");
+      await composer.fill("Fix billing webhook");
+      const actions = page.getByRole("button", { name: "Message actions" });
+      await actions.press("Enter");
+      const skillsMenu = page.getByRole("menu", { name: "Message actions" });
+      await expect(skillsMenu).toBeVisible();
+      await skillsMenu.getByRole("menuitem", { name: "/issue-to-pr-custom", exact: true }).click();
+      await expect(composer).toHaveValue("/issue-to-pr-custom Fix billing webhook");
+      await expect(composer).toBeFocused();
       await composer.press("Enter");
       await expect(page.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
         "applied /issue-to-pr-custom",

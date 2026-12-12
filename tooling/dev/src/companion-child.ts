@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { startCompanion, type Companion } from "@sigo/companion/daemon";
 import { describeCompanionHolder } from "@sigo/environment/contract";
 
@@ -6,6 +8,11 @@ import { companionConfigSchema, type CompanionReport } from "./companion-protoco
 // Companion child process for the dev entrypoint (forked by companion-supervisor.ts with `--import source-hooks.ts`).
 // Waits for configuration over IPC from the parent, starts Companion, and reports the bound port plus the Local workbench URL with a single-use token;
 // stops and exits on SIGTERM or parent disconnect. The parent restarts this process whenever source files change.
+
+/** The Companion CLI (`sigo`) next to the daemon entry, as resolved here: source under the dev hooks. */
+const COMPANION_CLI = fileURLToPath(
+  import.meta.resolve("@sigo/companion/daemon").replace(/daemon\.(ts|js)$/, "main.$1"),
+);
 
 function report(message: CompanionReport) {
   process.send?.(message);
@@ -32,6 +39,9 @@ process.once("message", (raw: unknown) => {
   void startCompanion({
     host: "cli",
     stateDirectory: config.stateDirectory,
+    // As `sigo start` does: the create menu's Antigravity runs the CLI's `chat agy` (the Chat bridge); without it, agy
+    // starts plain and has no Chat. Run from source, with this process's source hooks.
+    chatBridgeCommand: [process.execPath, ...process.execArgv, COMPANION_CLI, "chat"],
     coreSockets: [config.coreSocket],
     port: config.port,
     pageOrigins: config.pageOrigins,
