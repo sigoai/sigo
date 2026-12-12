@@ -210,8 +210,6 @@ const root = buildRouteMap({
     hideRoute: { start: true, unlink: true, overview: true },
   },
   routes: {
-    workspace,
-    task,
     login: command<{ token: string | undefined; tokenStdin: boolean; noBrowser: boolean }>(
       "Sign in to your Sigo account.",
       () => import("./account.ts").then((module) => module.login),
@@ -236,6 +234,8 @@ const root = buildRouteMap({
       () => import("./account.ts").then((module) => module.logout),
       { flags: {} },
     ),
+    workspace,
+    task,
     computer: buildRouteMap({
       docs: { brief: "Manage Computers linked to your account." },
       routes: {
