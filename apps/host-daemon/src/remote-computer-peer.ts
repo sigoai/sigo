@@ -56,6 +56,7 @@ interface PeerOptions {
   target: Omit<RelayTunnelTarget, "openSocket">;
   identity: ComputerIdentity;
   signal: AbortSignal;
+  lifetime: AbortSignal;
   assertCurrent: () => void;
 }
 
@@ -91,8 +92,16 @@ export class RemoteComputerPeer {
     };
   }
 
+  withSignal(signal: AbortSignal): RemoteComputerPeer {
+    return new RemoteComputerPeer({
+      ...this.#options,
+      signal: AbortSignal.any([this.#options.lifetime, signal]),
+    });
+  }
+
   async #request(path: string, body: object, session: string | null): Promise<PeerReply> {
     const { signal, assertCurrent } = this.#options;
+    signal.throwIfAborted();
     assertCurrent();
     const response = await requestThroughRelay(
       this.#target,
