@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { sha256 } from "./ghostty.ts";
+import { sha256 } from "../src/ghostty-toolchain.ts";
 
 /**
  * wasm.json: wasm digest for a release (GitHub Release tag) and the build input identity used to compile it.
