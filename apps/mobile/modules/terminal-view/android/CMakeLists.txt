@@ -5,14 +5,15 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # The mobile Ghostty preparation script installs the matching archive in vendor/.
+set(GHOSTTY_VENDOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor" CACHE PATH "Prepared Ghostty libraries")
 add_library(ghostty-vt STATIC IMPORTED)
 set_target_properties(ghostty-vt PROPERTIES
-  IMPORTED_LOCATION ${CMAKE_CURRENT_SOURCE_DIR}/vendor/${ANDROID_ABI}/libghostty-vt.a)
+  IMPORTED_LOCATION "${GHOSTTY_VENDOR_DIR}/${ANDROID_ABI}/libghostty-vt.a")
 
 add_library(expolibghostty SHARED src/main/cpp/ghostty_jni.cpp)
 
 target_include_directories(expolibghostty PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/vendor/include)
+  "${GHOSTTY_VENDOR_DIR}/include")
 # Static linking: keep GHOSTTY_API a no-op (see ghostty/vt/types.h).
 target_compile_definitions(expolibghostty PRIVATE GHOSTTY_STATIC)
 target_compile_options(expolibghostty PRIVATE -Wall -fvisibility=hidden)

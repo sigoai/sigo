@@ -22,7 +22,10 @@ import {
   sha256,
 } from "@sigo/terminal-vt/ghostty-toolchain";
 
-const frameworkName = "GhosttyKit.xcframework";
+import {
+  ghosttyFramework as frameworkName,
+  installMobileGhosttyPrebuild,
+} from "./mobile-ghostty-prebuild.mjs";
 
 function run(command, args, options) {
   execFileSync(command, args, { stdio: "inherit", ...options });
@@ -35,6 +38,7 @@ const targets = [
 ];
 
 async function buildFramework(output, pin) {
+  if (process.platform !== "darwin") throw new Error("The iOS Ghostty framework requires macOS.");
   const workspace = mkdtempSync(join(tmpdir(), "sigo-ghostty-ios-"));
   try {
     const zig = await prepareGhosttyZig(pin);
@@ -110,13 +114,26 @@ async function buildFramework(output, pin) {
   }
 }
 
-export async function prepareIosGhostty(packageRoot) {
-  if (process.platform !== "darwin") throw new Error("The iOS Ghostty framework requires macOS.");
-  const pin = readGhosttyPin();
+export async function prepareIosGhostty(
+  packageRoot,
+  pin = readGhosttyPin(),
+  { sourceOnly = false } = {},
+) {
   const stamp = `sigo-${ghosttyBuildKey(pin, "ios")}-${sha256(readFileSync(fileURLToPath(import.meta.url))).slice(0, 12)}`;
   const frameworkRoot = join(packageRoot, "ios", "vendor", "Frameworks");
   const installed = join(frameworkRoot, frameworkName);
   const checksumFile = join(frameworkRoot, ".checksum");
+  if (
+    !sourceOnly &&
+    (await installMobileGhosttyPrebuild({
+      pin,
+      platform: "ios",
+      destination: installed,
+      checksumFile,
+    }))
+  ) {
+    return;
+  }
   if (
     existsSync(installed) &&
     existsSync(checksumFile) &&

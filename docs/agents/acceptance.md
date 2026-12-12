@@ -81,6 +81,10 @@ The verification server, build artifacts, and Metro bundler must come from the e
 
 Before installing a native build, check active device sessions. Installing the same package/bundle ID on the same device overwrites an existing install regardless of port. When coordinating multiple local sessions on shared devices, use a directory lock (e.g., `<git common dir>/device.lock` created via `mkdir` and released via `rmdir`) or switch to a dedicated simulator/device.
 
+## Mobile Ghostty prebuild verification
+
+Use a fresh checkout and a fresh `XDG_CACHE_HOME` to verify a release pin. Run the iOS and Android Expo commands from the [mobile build instructions](../../README.md#viewing-and-typing-on-mobile) without a system Zig on PATH. Record the artifact URL and its pinned SHA-256, successful app builds, and the absence of a Zig download or source compile. To verify the fallback, use a fresh checkout with an applicable patch edited and its digest updated in `ghostty.json`. The old release key should be skipped and the pinned compiler should build from source. A matching release with a deliberately wrong archive SHA-256 should fail before extraction or local compilation. Use only a temporary test pin for this check.
+
 ## Quality Gates
 
 Per the root `package.json`:
