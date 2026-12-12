@@ -407,10 +407,18 @@ export function TerminalObserver({
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
   /** Latest native modes for async send paths that outlive the render that started them (image paste). */
   const latestModes = useRef<TerminalModes>(DEFAULT_TERMINAL_MODES);
-  /** PTY size to request: `preferredGrid` fits the frame now; the keyboard does not resize the normal screen. */
-  const { grid: ptyGrid, keyboardUp } = useKeyboardFitGrid(
+  /** Extra height of the message box above one line (expanded, menus); the normal screen's PTY ignores it. */
+  const inputGrowth = useRef(0);
+  /** The grid that fits the frame with the message box at one line. */
+  const [restLayout, setRestLayout] = useState<TerminalGrid>();
+  /**
+   * PTY size to request: `preferredGrid` fits the frame now; neither the keyboard nor a grown message box resizes the
+   * normal screen.
+   */
+  const { grid: ptyGrid, bottomAligned } = useKeyboardFitGrid(
     preferredGrid,
     terminalModes.alternateScreen,
+    restLayout,
   );
   /** Frame height, for bottom-aligning a PTY taller than the space left above the keyboard. */
   const [frameHeight, setFrameHeight] = useState(0);
@@ -495,12 +503,19 @@ export function TerminalObserver({
   const fontScale =
     baseFontPoints === undefined ? 1 : (previewFontSize ?? fontSize) / baseFontPoints;
 
-  function measureGridForConnection(connection: Viewer | undefined) {
+  function frameGrid(extraHeight = 0): TerminalGrid | undefined {
     const frame = bounds.current;
     const cells = metrics.current;
     const cols = frame && cells ? Math.floor(frame.width / (cells.cellWidth * fontScale)) : 0;
-    const rows = frame && cells ? Math.floor(frame.height / (cells.cellHeight * fontScale)) : 0;
-    const grid = cols > 0 && rows > 0 ? { cols, rows } : undefined;
+    const rows =
+      frame && cells
+        ? Math.floor((frame.height + extraHeight) / (cells.cellHeight * fontScale))
+        : 0;
+    return cols > 0 && rows > 0 ? { cols, rows } : undefined;
+  }
+
+  function measureGridForConnection(connection: Viewer | undefined) {
+    const grid = frameGrid();
     if (connection) {
       if (grid) connection.preferredGrid = grid;
       else delete connection.preferredGrid;
@@ -511,6 +526,14 @@ export function TerminalObserver({
   function measureGrid() {
     const grid = measureGridForConnection(viewer.current);
     setPreferredGrid((current) => (grid && fitsGrid(current, grid) ? current : grid));
+    const rest = frameGrid(inputGrowth.current);
+    setRestLayout((current) => (rest && fitsGrid(current, rest) ? current : rest));
+  }
+
+  function changeInputGrowth(points: number) {
+    if (inputGrowth.current === points) return;
+    inputGrowth.current = points;
+    measureGrid();
   }
 
   const measureFontGrid = useEffectEvent(measureGrid);
@@ -1428,7 +1451,7 @@ export function TerminalObserver({
                       height: viewport.height * fontScale,
                       // Keyboard up (decision 0128 section 7): bottom-align so the cursor row and the last lines stay
                       // visible above the input rows.
-                      ...(keyboardUp && {
+                      ...(bottomAligned && {
                         marginTop: Math.min(0, frameHeight - viewport.height * fontScale),
                       }),
                     }}
@@ -1601,8 +1624,12 @@ export function TerminalObserver({
               onFocus={endHandoff}
               // Hidden only while the switch back is on screen; a kept draft stays visible while disconnected.
               inputHidden={directTyping && keyBar !== undefined}
-              // Line mode (decision 0128 section 5): Return sends a single-line draft; a multi-line one keeps newlines.
-              returnSends={!draft.includes("\n")}
+              // Line and expanded heights over one draft on phones (decision 0128 section 5): Return sends at line
+              // height and inserts a newline when expanded. iPad keeps one shape: Return sends a single-line draft.
+              // The answer-chip slot (`answers`) stays empty until chips ship (decision 0129 section 9).
+              returnSends={!tablet || !draft.includes("\n")}
+              expandable={!tablet}
+              onInputGrowth={changeInputGrowth}
               allowEmptySend={!tablet}
               onSend={() => sendDraft()}
               {...(!tablet &&

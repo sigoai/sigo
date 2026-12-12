@@ -2784,12 +2784,10 @@ describe("one input surface: message box and direct typing (SIGO-717)", () => {
     await close();
   });
 
-  it("a single-line draft sends on Return; a multi-line draft keeps Return for new lines", async () => {
-    const { composer, render, close } = await observePhone({ initialDraft: "" });
-    expect(composer().props.returnSends).toBe(true);
-    act(() => composer().props.onChangeText("first\nsecond"));
-    expect(composer().props.returnSends).toBe(false);
-    render();
+  it("uses the expandable message box: Return sends at line height, and the box expands for new lines", async () => {
+    const { composer, close } = await observePhone({ initialDraft: "" });
+    expect(composer().props).toMatchObject({ returnSends: true, expandable: true });
+    expect(composer().props.answers).toBeUndefined();
     await close();
   });
 
@@ -3063,6 +3061,47 @@ describe("PTY size while the system keyboard is up (decision 0129 section 6)", (
     await settle();
     expect(channel.resize).not.toHaveBeenCalled();
     expect(canvas().marginTop ?? 0).toBe(0);
+    await stop();
+  });
+
+  it("keeps the PTY size when the message box grows with the keyboard down (stories 28 and 30)", async () => {
+    const { renderer, canvas, stop } = await control();
+    const grow = (points: number, height: number) => {
+      act(() =>
+        (byTestID(renderer, "terminal-composer").props.onInputGrowth as (n: number) => void)(
+          points,
+        ),
+      );
+      layoutTerminal(renderer, 160, height);
+    };
+
+    // The expanded message box takes 64 pt from the terminal frame.
+    grow(64, 64);
+    await settle();
+    expect(channel.resize).not.toHaveBeenCalled();
+    const { height, marginTop = 0 } = canvas();
+    expect(height + marginTop).toBe(64);
+
+    grow(0, 128);
+    await settle();
+    expect(channel.resize).not.toHaveBeenCalled();
+    expect(canvas().marginTop ?? 0).toBe(0);
+    await stop();
+  });
+
+  it("fits a full-screen program to the space a grown message box leaves", async () => {
+    const { renderer, modes, stop } = await control();
+    modes(vim);
+    act(() =>
+      (byTestID(renderer, "terminal-composer").props.onInputGrowth as (n: number) => void)(64),
+    );
+    layoutTerminal(renderer, 160, 64);
+    await settle();
+    expect(channel.resize).toHaveBeenCalledExactlyOnceWith(3, {
+      kind: "resize",
+      cols: 20,
+      rows: 4,
+    });
     await stop();
   });
 

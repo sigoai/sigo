@@ -643,9 +643,11 @@ describe("ChatComposer", () => {
         <ChatComposer
           {...base}
           value=""
+          expandable
           history={{ label: "History", listLabel: "Recent sends to this pane", load, onChoose }}
         />,
       );
+      act(() => (byTestID(renderer, "composer-expand").props.onPress as () => void)());
       const button = () => byTestID(renderer, "composer-history");
       expect(button().props).toMatchObject({
         accessibilityRole: "button",
@@ -675,6 +677,8 @@ describe("ChatComposer", () => {
       const renderer = render(
         <ChatComposer
           {...base}
+          value={"git status\n"}
+          expandable
           history={{
             label: "History",
             listLabel: "Recent sends to this pane",
@@ -690,6 +694,104 @@ describe("ChatComposer", () => {
         renderer.container.queryAll((node) => node.props.testID === "composer-history-list"),
       ).toHaveLength(0);
     });
+  });
+});
+
+describe("ChatComposer expanded message box (decision 0128 section 5)", () => {
+  const base = {
+    testID: "composer",
+    onChangeText: vi.fn(),
+    placeholder: "Message",
+    onStop: vi.fn(),
+    busy: false,
+    ready: true,
+    sendLabel: "Send",
+    stopLabel: "Stop",
+    expandable: true,
+    returnSends: true,
+    history: {
+      label: "History",
+      listLabel: "Recent sends to this pane",
+      load: () => [],
+      onChoose: vi.fn(),
+    },
+  };
+  const has = (renderer: Root, testID: string) =>
+    renderer.container.queryAll((node) => node.props.testID === testID).length > 0;
+
+  it("expands on request: Return then inserts a newline, Send sends the same draft, and History is in its toolbar", () => {
+    const onSend = vi.fn();
+    const renderer = render(<ChatComposer {...base} value="git status" onSend={onSend} />);
+    expect(byTestID(renderer, "composer-input").props.returnKeyType).toBe("send");
+    expect(has(renderer, "composer-history")).toBe(false);
+
+    const expand = byTestID(renderer, "composer-expand");
+    expect(expand.props).toMatchObject({
+      accessibilityRole: "button",
+      accessibilityLabel: "Expand message box",
+    });
+    act(() => (expand.props.onPress as () => void)());
+
+    const input = byTestID(renderer, "composer-input");
+    expect(input.props.value).toBe("git status");
+    expect(input.props.onSubmitEditing).toBeUndefined();
+    expect(input.props.returnKeyType).toBeUndefined();
+    expect(byTestID(renderer, "composer-toolbar").props).toMatchObject({
+      accessibilityRole: "toolbar",
+      accessibilityLabel: "Message tools",
+    });
+    expect(has(renderer, "composer-history")).toBe(true);
+    act(() => (byTestID(renderer, "composer-send").props.onPress as () => void)());
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    act(() => (byTestID(renderer, "composer-collapse").props.onPress as () => void)());
+    expect(byTestID(renderer, "composer-input").props.returnKeyType).toBe("send");
+    expect(has(renderer, "composer-toolbar")).toBe(false);
+  });
+
+  it("a draft with a newline (a multi-line paste) opens expanded and stays expanded until it is one line", () => {
+    const renderer = render(<ChatComposer {...base} value={"one\ntwo"} onSend={vi.fn()} />);
+    expect(has(renderer, "composer-toolbar")).toBe(true);
+    expect(has(renderer, "composer-collapse")).toBe(false);
+    expect(byTestID(renderer, "composer-input").props.onSubmitEditing).toBeUndefined();
+
+    act(() => renderer.render(<ChatComposer {...base} value="one" onSend={vi.fn()} />));
+    expect(has(renderer, "composer-toolbar")).toBe(false);
+  });
+
+  it("a composer that is not expandable keeps one shape and offers no expand control", () => {
+    const renderer = render(
+      <ChatComposer {...base} expandable={false} value={"one\ntwo"} onSend={vi.fn()} />,
+    );
+    expect(has(renderer, "composer-expand")).toBe(false);
+    expect(has(renderer, "composer-toolbar")).toBe(false);
+  });
+
+  it("shows the answer slot above the input at line height only", () => {
+    const answers = <Text testID="answer-chips">1. Yes</Text>;
+    const renderer = render(<ChatComposer {...base} value="" onSend={vi.fn()} answers={answers} />);
+    expect(has(renderer, "answer-chips")).toBe(true);
+    act(() => (byTestID(renderer, "composer-expand").props.onPress as () => void)());
+    expect(has(renderer, "answer-chips")).toBe(false);
+  });
+
+  it("reports how much taller than one line the input area grew", () => {
+    const onInputGrowth = vi.fn();
+    const renderer = render(
+      <ChatComposer {...base} value="" onSend={vi.fn()} onInputGrowth={onInputGrowth} />,
+    );
+    const area = byTestID(renderer, "composer-input-area");
+    act(() =>
+      (area.props.onLayout as (event: object) => void)({
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 48 } },
+      }),
+    );
+    act(() =>
+      (area.props.onLayout as (event: object) => void)({
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 180 } },
+      }),
+    );
+    expect(onInputGrowth.mock.calls).toEqual([[0], [132]]);
   });
 });
 

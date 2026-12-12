@@ -1,5 +1,6 @@
 // Menus the composer opens above its input row (SIGO-718, decision 0129 sections 3 and 7): the long-press Send options
-// and the History list of recent sends. Presentation only: the composer decides when they show, callers own the actions.
+// and the History list of recent sends. `useChatComposerMenus` keeps which one is open; callers own the actions.
+import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
@@ -107,4 +108,83 @@ export function ChatComposerHistoryList({
       )}
     </View>
   );
+}
+
+const NO_SEND_OPTIONS: readonly ChatComposerSendOption[] = [];
+
+export interface ChatComposerMenus {
+  /** The open menu, rendered above the input row; undefined when none is open. */
+  readonly menus: ReactNode;
+  readonly historyOpen: boolean;
+  /** Long-press Send handler; undefined while Send offers no options. */
+  readonly openSendOptions: (() => void) | undefined;
+  readonly toggleHistory: () => void;
+  /** Typing closes the Send options (the draft they act on changed). */
+  readonly onTyping: () => void;
+  readonly close: () => void;
+}
+
+/**
+ * Which composer menu is open. Both belong to the input row: they close whenever it is hidden (terminal direct
+ * typing); the Send options also close as soon as Send cannot send, History while the draft is read-only.
+ */
+export function useChatComposerMenus({
+  testID,
+  sendOptions = NO_SEND_OPTIONS,
+  history,
+  canSend,
+  readOnly,
+  rowShown,
+}: {
+  readonly testID: string;
+  readonly sendOptions?: readonly ChatComposerSendOption[] | undefined;
+  readonly history?: ChatComposerHistory | undefined;
+  readonly canSend: boolean;
+  readonly readOnly: boolean;
+  readonly rowShown: boolean;
+}): ChatComposerMenus {
+  const [openMenu, setOpenMenu] = useState<"send" | "history">();
+  const [historyEntries, setHistoryEntries] = useState<readonly string[]>([]);
+  const canOfferOptions = canSend && sendOptions.length > 0;
+  const sendMenuOpen = openMenu === "send" && canOfferOptions && rowShown;
+  const historyOpen = openMenu === "history" && history !== undefined && !readOnly && rowShown;
+  const close = () => setOpenMenu(undefined);
+  const toggleHistory = () => {
+    if (historyOpen || history === undefined) {
+      close();
+      return;
+    }
+    setHistoryEntries(history.load());
+    setOpenMenu("history");
+  };
+  const menus = sendMenuOpen ? (
+    <ChatComposerSendMenu
+      testID={testID}
+      options={sendOptions}
+      onChoose={(option) => {
+        close();
+        option.onPress();
+      }}
+    />
+  ) : historyOpen ? (
+    <ChatComposerHistoryList
+      testID={testID}
+      label={history.listLabel}
+      entries={historyEntries}
+      onChoose={(text) => {
+        close();
+        history.onChoose(text);
+      }}
+    />
+  ) : undefined;
+  return {
+    menus,
+    historyOpen,
+    openSendOptions: canOfferOptions ? () => setOpenMenu("send") : undefined,
+    toggleHistory,
+    onTyping: () => {
+      if (openMenu === "send") close();
+    },
+    close,
+  };
 }
