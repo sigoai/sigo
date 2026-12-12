@@ -45,6 +45,11 @@ export class CliOutputWriter {
     else if (text) process.stdout.write(`${text}\n`);
   }
 
+  async exact(result: CliResult, text: string): Promise<void> {
+    if (this.json) this.record({ schemaVersion: 1, ...result });
+    else if (text) await page(text);
+  }
+
   progress(message: string): void {
     process.stderr.write(`${message}\n`);
   }

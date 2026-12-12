@@ -26,6 +26,7 @@ interface ReferenceSpace extends NamedResource {
 }
 
 interface ReferenceTarget extends NamedResource {
+  readonly default?: boolean;
   /** Only populate for a local core discovered by the daemon. An unnamed target is the default core. */
   readonly socketPath?: string;
   readonly spaces: readonly ReferenceSpace[];
@@ -109,19 +110,25 @@ function locationOf({ computer, target, space, tab, pane }: ResourcePath): Refer
   };
 }
 
-function selectorOf({ computer, target, space, tab, pane }: ResourcePath): string {
-  const computerPart = referencePart(computer.id, /[%:/]/gu);
-  const targetPart = target ? `:${referencePart(target.id, /[%:/]/gu)}` : "";
-  const spacePart = space ? `/${referencePart(space.id, /[%/]/gu)}` : "";
-  const tabPart = tab ? `/${referencePart(tab.id, pane ? /[%/.]/gu : /[%/]/gu)}` : "";
-  const panePart = pane ? `.${referencePart(pane.id, /[%/.]/gu)}` : "";
+export function referenceSelector({
+  computerId,
+  targetId,
+  spaceId,
+  tabId,
+  paneId,
+}: ReferenceLocation): string {
+  const computerPart = referencePart(computerId, /[%:/]/gu);
+  const targetPart = targetId ? `:${referencePart(targetId, /[%:/]/gu)}` : "";
+  const spacePart = spaceId ? `/${referencePart(spaceId, /[%/]/gu)}` : "";
+  const tabPart = tabId ? `/${referencePart(tabId, paneId ? /[%/.]/gu : /[%/]/gu)}` : "";
+  const panePart = paneId ? `.${referencePart(paneId, /[%/.]/gu)}` : "";
   return computerPart + targetPart + spacePart + tabPart + panePart;
 }
 
 function candidatesOf(matches: readonly ResourcePath[]): ReferenceCandidate[] {
   return matches
     .map((path) => ({
-      selector: selectorOf(path),
+      selector: referenceSelector(locationOf(path)),
       label: referenceKinds
         .flatMap((kind) => {
           const entry = path[kind];
@@ -217,7 +224,8 @@ function resolveParts(
       const inferred = infer(matches, level, context);
       if (inferred.length) matches = inferred;
       else if (level === "target" && parts.computer && level !== kind) {
-        matches = matches.filter(({ target }) => !target?.name);
+        const defaults = matches.filter(({ target }) => target?.default);
+        matches = defaults.length ? defaults : matches.filter(({ target }) => !target?.name);
       }
       if (level === kind && inferred.length !== 1) {
         return { kind: "missing", candidates: candidatesOf(matches) };

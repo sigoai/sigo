@@ -1,0 +1,129 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect } from "@playwright/test";
+import { z } from "zod";
+
+import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import { startLocalService } from "./account-fixture.ts";
+import { cleanUp, startCore } from "./core-fixture.ts";
+import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+
+const catalog = z.object({
+  computers: z.array(z.object({ id: z.string(), online: z.boolean(), local: z.boolean() })),
+});
+type Run = (env: NodeJS.ProcessEnv, ...args: string[]) => ReturnType<typeof runSigoCapture>;
+interface Computers {
+  from: NodeJS.ProcessEnv;
+  to: NodeJS.ProcessEnv;
+  id: string;
+  sourceSocket: string;
+  destinationSocket: string;
+  run: Run;
+  runNew: Run;
+  restartSource(env?: NodeJS.ProcessEnv): Promise<void>;
+  restartDestination(env?: NodeJS.ProcessEnv): Promise<void>;
+}
+
+export async function withComputers(check: (fixture: Computers) => Promise<void>) {
+  const root = mkdtempSync("/tmp/sigo-remote-");
+  const { service } = await startLocalService({ webOrigin: "https://web.example.test" });
+  let source: ReturnType<typeof runHostDaemon> | undefined;
+  let destination: ReturnType<typeof runHostDaemon> | undefined;
+  let sourceCore: Awaited<ReturnType<typeof startCore>> | undefined;
+  let destinationCore: Awaited<ReturnType<typeof startCore>> | undefined;
+  try {
+    const account = await createTestAccount(await service.d1());
+    const issued = await service.fetch("/api/auth/personal-access-token/create", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${account.sessionToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Remote Computer acceptance", expiresInDays: 30 }),
+    });
+    expect(issued.status).toBe(200);
+    const { token } = createdPersonalAccessTokenSchema.parse(await issued.json());
+    sourceCore = await startCore(join(root, "src"), "source-terminal");
+    destinationCore = await startCore(join(root, "dst"), "destination-terminal");
+    const settings = (name: string, socket: string) => {
+      const home = join(root, name);
+      mkdirSync(home, { mode: 0o700 });
+      return {
+        PATH: process.env.PATH,
+        HOME: home,
+        HC_SOCKET: socket,
+        SIGO_CORE_SOCKETS: "[]",
+        SIGO_STATE_DIR: join(home, "state"),
+        SIGO_SERVICE_ORIGIN: service.origin.origin,
+        SIGO_PORT: "0",
+      };
+    };
+    const from = settings("source", sourceCore.socketPath);
+    const to = settings("destination", destinationCore.socketPath);
+    for (const env of [from, to]) {
+      const link = runSigoCapture({ ...env, SIGO_TOKEN: token }, ["computer", "link", "--json"]);
+      expect(link.code, link.output).toBe(0);
+    }
+    source = runHostDaemon(from, 15_000);
+    destination = runHostDaemon(to, 15_000);
+    await Promise.all([source.origin, destination.origin]);
+    const run = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+      runSigoCapture({ ...env, SIGO_TOKEN: token }, [...args, "--json"]);
+    const runNew = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+      runSigoCapture(
+        { ...env, SIGO_TOKEN: token },
+        [...args, "--json"],
+        "",
+        process.env.SIGO_TEST_CLI_UPDATE,
+      );
+    expect(run(to, "device", "approval", "on").code).toBe(0);
+    let id = "";
+    await expect
+      .poll(() => {
+        const listed = catalog.parse(JSON.parse(run(to, "computer", "list").stdout));
+        const local = listed.computers.find((item) => item.local);
+        id = local?.id ?? "";
+        return local?.online;
+      })
+      .toBe(true);
+
+    await check({
+      from,
+      to,
+      id,
+      sourceSocket: sourceCore.socketPath,
+      destinationSocket: destinationCore.socketPath,
+      run,
+      runNew,
+      async restartSource(env = from) {
+        await source?.stop();
+        source = runHostDaemon(env, 15_000);
+        await source.origin;
+      },
+      async restartDestination(env = to) {
+        await destination?.stop();
+        destination = runHostDaemon(env, 15_000);
+        await destination.origin;
+        await expect
+          .poll(
+            () =>
+              catalog
+                .parse(JSON.parse(run(to, "computer", "list").stdout))
+                .computers.find((item) => item.local)?.online,
+          )
+          .toBe(true);
+      },
+    });
+  } finally {
+    await cleanUp(
+      () => source?.stop(),
+      () => destination?.stop(),
+      () => sourceCore?.stop(),
+      () => destinationCore?.stop(),
+      () => service.dispose(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+}

@@ -119,7 +119,7 @@ export async function overview(context: CliContext): Promise<void> {
   await localStatus(context, false);
 }
 
-function openInBrowser(url: URL): void {
+export function openInBrowser(url: URL): void {
   const [command, ...args] =
     process.platform === "darwin"
       ? ["open", url.href]
@@ -132,15 +132,19 @@ function openInBrowser(url: URL): void {
   child.unref();
 }
 
-export async function open(context: CliContext, { print }: { print: boolean }): Promise<void> {
-  const { stateDirectory, output } = context;
-  if (context.runtime.release?.key)
-    await (await import("./update-command.ts")).updateOlderLocalDaemon(context);
+export async function readLocalWorkbenchUrl(stateDirectory: string): Promise<URL> {
   const holder = await readInstanceHolder(stateDirectory);
   const credential = holder && readLocalCredential(stateDirectory);
   if (!credential)
     throw new CliFailure("computer_offline", "Computer service is not running.", "sigo daemon run");
-  const url = localWorkbenchUrl(credential, issueLocalOwnerToken(credential));
+  return localWorkbenchUrl(credential, issueLocalOwnerToken(credential));
+}
+
+export async function open(context: CliContext, { print }: { print: boolean }): Promise<void> {
+  const { stateDirectory, output } = context;
+  if (context.runtime.release?.key)
+    await (await import("./update-command.ts")).updateOlderLocalDaemon(context);
+  const url = await readLocalWorkbenchUrl(stateDirectory);
   await output.result(
     { type: "open", url: url.href },
     `Local workbench (open within ${LOCAL_TOKEN_TTL_MS / 60_000} min; single-use link):\n${url.href}`,

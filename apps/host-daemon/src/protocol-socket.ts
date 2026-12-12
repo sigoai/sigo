@@ -17,6 +17,11 @@ import {
 } from "@sigo/environment/contract";
 import { WebSocketServer } from "ws";
 
+import {
+  CLI_WORKBENCH_FEATURE,
+  type CliWorkbenchOperation,
+  type CliWorkbenchReply,
+} from "./cli-workbench-contract.ts";
 import { nativeProtocolContract } from "./native-protocol-contract.ts";
 import { replyToHello } from "./protocol-http.ts";
 import {
@@ -37,6 +42,9 @@ interface ConnectionContext {
 
 interface NativeProcedures {
   remoteComputer?: ((command: RemoteComputerCommand) => Promise<RemoteComputerResult>) | undefined;
+  ownerWorkbench?:
+    | ((operation: CliWorkbenchOperation, signal: AbortSignal) => Promise<CliWorkbenchReply>)
+    | undefined;
   diagnostics?: (() => Promise<HostDaemonDiagnostics>) | undefined;
   ownerDevice?:
     | ((command: OwnerDeviceCommand) => OwnerDeviceResult | Promise<OwnerDeviceResult>)
@@ -46,7 +54,7 @@ interface NativeProcedures {
 function nativeHandler(
   daemon: EnvironmentHello,
   holder: HostDaemonHolder,
-  { diagnostics, ownerDevice, remoteComputer }: NativeProcedures,
+  { diagnostics, ownerDevice, ownerWorkbench, remoteComputer }: NativeProcedures,
 ) {
   const rpc = implement(nativeProtocolContract).$context<ConnectionContext>();
   return new RPCHandler(
@@ -79,6 +87,14 @@ function nativeHandler(
             message: "Negotiate remote Computer access first.",
           });
         return remoteComputer(input);
+      }),
+      ownerWorkbench: rpc.ownerWorkbench.handler(({ input, context, signal }) => {
+        if (!ownerWorkbench || !context.protocol?.features.includes(CLI_WORKBENCH_FEATURE))
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Negotiate Local owner workbench access first.",
+          });
+        const timeout = AbortSignal.timeout(10_000);
+        return ownerWorkbench(input, signal ? AbortSignal.any([timeout, signal]) : timeout);
       }),
       ownerDevice: rpc.ownerDevice.handler(({ input, context }) => {
         if (!ownerDevice || !context.protocol?.features.includes(OWNER_DEVICE_COMMAND_FEATURE))
@@ -138,6 +154,7 @@ export async function startProtocolSocketAt(
       ...daemon.features,
       ...(procedures.diagnostics ? [HOST_DAEMON_DIAGNOSTICS_FEATURE] : []),
       ...(procedures.remoteComputer ? [REMOTE_COMPUTER_FEATURE] : []),
+      ...(procedures.ownerWorkbench ? [CLI_WORKBENCH_FEATURE] : []),
       ...(procedures.ownerDevice ? [OWNER_DEVICE_COMMAND_FEATURE] : []),
     ]),
   ];

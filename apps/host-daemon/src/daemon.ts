@@ -80,6 +80,8 @@ import { deferredBotPushSource } from "./bot-push-alerts.ts";
 import { botRuntimeRoute } from "./bot-runtime-routes.ts";
 import { createBotRuntime, signEnvironmentMessage, type BotRuntime } from "./bot-runtime.ts";
 import { botRuntimeNeededAtBoot } from "./bot-state.ts";
+import { CLI_WORKBENCH_FEATURE, type CliWorkbenchOperation } from "./cli-workbench-contract.ts";
+import { readCliWorkbench } from "./cli-workbench.ts";
 import {
   createCloudReporter,
   type CloudHeartbeatReportResult,
@@ -545,6 +547,15 @@ async function runHostDaemon(
     ...(options.serviceOrigin && { serviceOrigin: options.serviceOrigin.href }),
   };
   const protocol = environmentHello(options.appVersion ?? "0.0.0");
+  protocol.features.push(CLI_WORKBENCH_FEATURE);
+  const ownerWorkbench = (operation: CliWorkbenchOperation, signal: AbortSignal) =>
+    readCliWorkbench(
+      coreSessions,
+      environmentId,
+      operation,
+      AbortSignal.any([signal, shutdown.signal]),
+      true,
+    );
   if (options.updateRuntime) protocol.features.push(REMOTE_RUNTIME_UPDATE_FEATURE);
   const remoteComputer = createRemoteComputers({
     stateDirectory,
@@ -566,6 +577,7 @@ async function runHostDaemon(
       diagnostics: readDiagnostics,
       ownerDevice: (command) => access.runOwnerDeviceCommand(command),
       remoteComputer,
+      ownerWorkbench,
       log,
     });
   const relaySupervisor =
@@ -1159,6 +1171,7 @@ async function runHostDaemon(
         diagnostics: readDiagnostics,
         ownerDevice: (command) => access.runOwnerDeviceCommand(command),
         remoteComputer,
+        ownerWorkbench,
       });
   } catch (error) {
     await stop().catch(() => undefined);

@@ -358,6 +358,68 @@ const project = buildRouteMap({
   },
 });
 
+const terminal = buildRouteMap({
+  docs: { brief: "Read Terminals across Computers." },
+  routes: {
+    list: command<{ computer: string | undefined }>(
+      "List Terminals, including Remote machines.",
+      () => import("./workbench-command.ts").then((module) => module.listTerminals),
+      { flags: { computer: computerFlag } },
+    ),
+    view: command<NoFlags, [string?]>(
+      "Print the current Terminal screen.",
+      () => import("./workbench-command.ts").then((module) => module.viewTerminal),
+      {
+        flags: {},
+        positional: {
+          kind: "tuple",
+          parameters: [
+            {
+              ...textFlag("Terminal reference: computer[:target]/space/tab.pane."),
+              placeholder: "reference",
+              optional: true,
+            },
+          ],
+        },
+      },
+    ),
+  },
+});
+
+const space = buildRouteMap({
+  docs: { brief: "List and open Spaces across Computers." },
+  routes: {
+    list: command<{ computer: string | undefined }>(
+      "List Spaces, including Remote machines.",
+      () => import("./workbench-command.ts").then((module) => module.listSpaces),
+      { flags: { computer: computerFlag } },
+    ),
+    open: command<{ print: boolean }, [string?]>(
+      "Open a Space in the workbench.",
+      () => import("./workbench-command.ts").then((module) => module.openSpace),
+      {
+        flags: {
+          print: {
+            kind: "boolean",
+            default: false,
+            brief: "Print the link without opening a browser.",
+          },
+        },
+        positional: {
+          kind: "tuple",
+          parameters: [
+            {
+              ...textFlag("Space reference: computer[:target]/space."),
+              placeholder: "reference",
+              optional: true,
+            },
+          ],
+        },
+      },
+    ),
+  },
+});
+
 const root = buildRouteMap({
   docs: {
     brief: "Sigo CLI",
@@ -390,6 +452,8 @@ const root = buildRouteMap({
       () => import("./account.ts").then((module) => module.logout),
       { flags: {} },
     ),
+    terminal,
+    space,
     workspace,
     task,
     document,

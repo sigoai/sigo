@@ -7,6 +7,13 @@ import {
 import { environmentLinkGenerationSchema, isRelayId, readRelayOrigin } from "@sigo/relay/contract";
 import { z } from "zod";
 
+import {
+  cliWorkbenchOperationSchema,
+  cliWorkbenchReplySchema,
+  type CliWorkbenchOperation,
+  type CliWorkbenchReply,
+} from "./cli-workbench-contract.ts";
+
 export const REMOTE_COMPUTER_FEATURE = "remote-computer";
 export const REMOTE_RUNTIME_UPDATE_FEATURE = "remote-runtime-update";
 export const REMOTE_RUNTIME_UPDATE_PATH = "/api/runtime/update";
@@ -18,9 +25,11 @@ export interface RemoteComputerRouting {
   bearer: string;
 }
 
-export interface RemoteComputerCommand extends RemoteComputerRouting {
-  action: "connect" | "devices" | "update";
-}
+export type RemoteComputerAction =
+  | { action: "connect" | "devices" | "update" }
+  | { action: "workbench"; operation: CliWorkbenchOperation };
+
+export type RemoteComputerCommand = RemoteComputerRouting & RemoteComputerAction;
 
 export const remoteComputerRoutingSchema: z.ZodObject<{
   service: z.ZodString;
@@ -41,8 +50,16 @@ export const remoteComputerRoutingSchema: z.ZodObject<{
     .regex(/^[\x21-\x7e]+$/),
 });
 
-export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> =
-  remoteComputerRoutingSchema.extend({ action: z.enum(["connect", "devices", "update"]) });
+export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> = z.discriminatedUnion(
+  "action",
+  [
+    remoteComputerRoutingSchema.extend({ action: z.enum(["connect", "devices", "update"]) }),
+    remoteComputerRoutingSchema.extend({
+      action: z.literal("workbench"),
+      operation: cliWorkbenchOperationSchema,
+    }),
+  ],
+);
 
 interface RemoteRuntimeUpdateRequest extends DeviceProof {
   generation: string;
@@ -75,6 +92,7 @@ export type RemoteComputerResult =
   | { kind: "connected"; version: string }
   | { kind: "pending"; code: string; expiresAt: number }
   | { kind: "devices"; state: TrustedDevices }
+  | { kind: "workbench"; data: CliWorkbenchReply }
   | { kind: "update_started" }
   | { kind: "error"; code: RemoteComputerError };
 
@@ -90,6 +108,7 @@ export const remoteComputerResultSchema: z.ZodType<RemoteComputerResult> = z.dis
       expiresAt: z.number().int(),
     }),
     z.strictObject({ kind: z.literal("devices"), state: trustedDevicesSchema }),
+    z.strictObject({ kind: z.literal("workbench"), data: cliWorkbenchReplySchema }),
     z.strictObject({ kind: z.literal("update_started") }),
     z.strictObject({
       kind: z.literal("error"),

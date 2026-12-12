@@ -20,6 +20,12 @@ import {
 import { acceptEnvironmentHello } from "@sigo/environment/protocol-session";
 import { WebSocket } from "ws";
 
+import {
+  CLI_WORKBENCH_FEATURE,
+  cliWorkbenchReplySchema,
+  type CliWorkbenchOperation,
+  type CliWorkbenchReply,
+} from "./cli-workbench-contract.ts";
 import type { nativeProtocolContract } from "./native-protocol-contract.ts";
 import {
   environmentSocketPath,
@@ -97,12 +103,48 @@ export async function readDaemonVersionAt(
 }
 
 export type {
+  RemoteComputerAction,
   RemoteComputerCommand,
+  RemoteComputerRouting,
+  RemoteComputerRejection,
   RemoteComputerError,
   RemoteComputerResult,
 } from "./remote-computer-contract.ts";
 
+export {
+  type CliWorkbenchCatalog,
+  type CliWorkbenchOperation,
+  type CliWorkbenchReply,
+} from "./cli-workbench-contract.ts";
+
 export class NativeRemoteComputerUnavailable extends Error {}
+export class NativeWorkbenchUnavailable extends Error {}
+
+export function requestNativeOwnerWorkbench(
+  stateDirectory: string,
+  hello: EnvironmentHello,
+  operation: CliWorkbenchOperation,
+  signal: AbortSignal,
+): Promise<CliWorkbenchReply> {
+  return withNativeClient(
+    environmentSocketPath(stateDirectory),
+    signal,
+    MAX_INTERNAL_BODY_BYTES,
+    async (client) => {
+      const descriptor = {
+        ...hello,
+        features: [...new Set([...hello.features, CLI_WORKBENCH_FEATURE])],
+      };
+      const protocol = acceptEnvironmentHello(
+        descriptor,
+        await client.hello(descriptor, { signal }),
+      );
+      if (!protocol.features.includes(CLI_WORKBENCH_FEATURE))
+        throw new NativeWorkbenchUnavailable();
+      return cliWorkbenchReplySchema.parse(await client.ownerWorkbench(operation, { signal }));
+    },
+  );
+}
 
 export function requestNativeRemoteComputer(
   stateDirectory: string,
@@ -117,7 +159,13 @@ export function requestNativeRemoteComputer(
     async (client) => {
       const descriptor = {
         ...hello,
-        features: [...new Set([...hello.features, REMOTE_COMPUTER_FEATURE])],
+        features: [
+          ...new Set([
+            ...hello.features,
+            REMOTE_COMPUTER_FEATURE,
+            ...(command.action === "workbench" ? [CLI_WORKBENCH_FEATURE] : []),
+          ]),
+        ],
       };
       const protocol = acceptEnvironmentHello(
         descriptor,
@@ -125,6 +173,8 @@ export function requestNativeRemoteComputer(
       );
       if (!protocol.features.includes(REMOTE_COMPUTER_FEATURE))
         throw new NativeRemoteComputerUnavailable();
+      if (command.action === "workbench" && !protocol.features.includes(CLI_WORKBENCH_FEATURE))
+        throw new NativeWorkbenchUnavailable();
       return remoteComputerResultSchema.parse(await client.remoteComputer(command, { signal }));
     },
   );

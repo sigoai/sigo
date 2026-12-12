@@ -2744,6 +2744,321 @@
         },
         "type": {
           "type": "string",
+          "const": "terminal_list"
+        },
+        "terminals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "computerId": {
+                "type": "string"
+              },
+              "targetId": {
+                "type": "string"
+              },
+              "computer": {
+                "type": "string"
+              },
+              "target": {
+                "type": ["string", "null"]
+              },
+              "selector": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["live", "finished"]
+              }
+            },
+            "required": [
+              "computerId",
+              "targetId",
+              "computer",
+              "target",
+              "selector",
+              "name",
+              "title",
+              "address",
+              "state"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "computerId": {
+                "type": ["string", "null"]
+              },
+              "computerName": {
+                "type": ["string", "null"]
+              },
+              "targetId": {
+                "type": ["string", "null"]
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "failed",
+                      "usage",
+                      "sign_in_required",
+                      "account_mismatch",
+                      "computer_offline",
+                      "approval_required",
+                      "remote_write_disabled",
+                      "document_conflict"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "next": {
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["code", "message", "next"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["computerId", "computerName", "targetId", "error"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["schemaVersion", "type", "terminals", "issues"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "terminal_view"
+        },
+        "terminal": {
+          "type": "object",
+          "properties": {
+            "computerId": {
+              "type": "string"
+            },
+            "targetId": {
+              "type": "string"
+            },
+            "computer": {
+              "type": "string"
+            },
+            "target": {
+              "type": ["string", "null"]
+            },
+            "selector": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["live", "finished"]
+            }
+          },
+          "required": [
+            "computerId",
+            "targetId",
+            "computer",
+            "target",
+            "selector",
+            "name",
+            "title",
+            "address",
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["schemaVersion", "type", "terminal", "text"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "space_list"
+        },
+        "spaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "computerId": {
+                "type": "string"
+              },
+              "targetId": {
+                "type": "string"
+              },
+              "computer": {
+                "type": "string"
+              },
+              "target": {
+                "type": ["string", "null"]
+              },
+              "selector": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["computerId", "targetId", "computer", "target", "selector", "id", "name"],
+            "additionalProperties": false
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "computerId": {
+                "type": ["string", "null"]
+              },
+              "computerName": {
+                "type": ["string", "null"]
+              },
+              "targetId": {
+                "type": ["string", "null"]
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "failed",
+                      "usage",
+                      "sign_in_required",
+                      "account_mismatch",
+                      "computer_offline",
+                      "approval_required",
+                      "remote_write_disabled",
+                      "document_conflict"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "next": {
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["code", "message", "next"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["computerId", "computerName", "targetId", "error"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["schemaVersion", "type", "spaces", "issues"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "space_open"
+        },
+        "space": {
+          "type": "object",
+          "properties": {
+            "computerId": {
+              "type": "string"
+            },
+            "targetId": {
+              "type": "string"
+            },
+            "computer": {
+              "type": "string"
+            },
+            "target": {
+              "type": ["string", "null"]
+            },
+            "selector": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": ["computerId", "targetId", "computer", "target", "selector", "id", "name"],
+          "additionalProperties": false
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": ["schemaVersion", "type", "space", "url"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
           "const": "open"
         },
         "url": {

@@ -18,6 +18,8 @@ import {
 } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
+import { spaceRowSchema, terminalRowSchema } from "./workbench-output.ts";
+
 const account = z.strictObject({ id: z.string(), name: z.string(), email: z.string() });
 
 const envelope = { schemaVersion: z.literal(1) };
@@ -60,25 +62,34 @@ const computer = z.strictObject({
   lastSeenAt: z.iso.datetime().nullable(),
 });
 
+const cliErrorSchema = z.strictObject({
+  code: z.enum([
+    "failed",
+    "usage",
+    "sign_in_required",
+    "account_mismatch",
+    "computer_offline",
+    "approval_required",
+    "remote_write_disabled",
+    "document_conflict",
+  ]),
+  message: z.string(),
+  next: z.string(),
+  requestId: z.string().optional(),
+});
+
+const workbenchIssue = z.strictObject({
+  computerId: z.string().nullable(),
+  computerName: z.string().nullable(),
+  targetId: z.string().nullable(),
+  error: cliErrorSchema,
+});
+
 export const cliOutputSchema = z.discriminatedUnion("type", [
   z.strictObject({
     ...envelope,
     type: z.literal("error"),
-    error: z.strictObject({
-      code: z.enum([
-        "failed",
-        "usage",
-        "sign_in_required",
-        "account_mismatch",
-        "computer_offline",
-        "approval_required",
-        "remote_write_disabled",
-        "document_conflict",
-      ]),
-      message: z.string(),
-      next: z.string(),
-      requestId: z.string().optional(),
-    }),
+    error: cliErrorSchema,
   }),
   z.strictObject({ ...envelope, type: z.literal("help"), text: z.string() }),
   z.strictObject({ ...envelope, type: z.literal("status"), ...status }),
@@ -227,6 +238,30 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ ...envelope, type: z.literal("computer_unlink"), id: z.string() }),
   z.strictObject({ ...envelope, type: z.literal("unlink") }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("terminal_list"),
+    terminals: z.array(terminalRowSchema),
+    issues: z.array(workbenchIssue),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("terminal_view"),
+    terminal: terminalRowSchema,
+    text: z.string(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("space_list"),
+    spaces: z.array(spaceRowSchema),
+    issues: z.array(workbenchIssue),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("space_open"),
+    space: spaceRowSchema,
+    url: z.url(),
+  }),
   z.strictObject({ ...envelope, type: z.literal("open"), url: z.url() }),
   z.strictObject({
     ...envelope,
