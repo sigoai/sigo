@@ -11,7 +11,6 @@ import {
   type TerminalGrid,
 } from "@sigo/terminals/contract";
 import { requireNativeView } from "expo";
-import * as Haptics from "expo-haptics";
 import {
   useEffect,
   useEffectEvent,
@@ -31,7 +30,6 @@ import {
   Text,
   View,
   type StyleProp,
-  type TextInputInstance,
   type ViewStyle,
 } from "react-native";
 import { GestureDetector, usePinchGesture } from "react-native-gesture-handler";
@@ -46,7 +44,6 @@ import {
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
-import { useHardwareKeyboard } from "./hardware-keyboard.ts";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useElevations } from "./platform/theme/elevation.ts";
@@ -73,7 +70,6 @@ import { insertClipboardText, type DraftSelection } from "./terminal-draft-selec
 import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
 import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
 import { terminalHistory, useTerminalHistoryRecall } from "./terminal-history.ts";
-import { useTerminalInputWay } from "./terminal-input-way.ts";
 import { useKeyboardFitGrid } from "./terminal-keyboard-fit.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
@@ -87,6 +83,7 @@ import {
 } from "./terminal-observer-frame.ts";
 import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts";
 import { holderLabel, TerminalOtherInput } from "./terminal-other-input.tsx";
+import { usePhoneInputWay } from "./terminal-phone-input-way.ts";
 import { createTerminalReplay } from "./terminal-replay.ts";
 import { TerminalSystemPaste } from "./terminal-system-paste.tsx";
 import { TerminalToolsMenu, useTerminalTools } from "./terminal-tools-menu.tsx";
@@ -328,11 +325,11 @@ export function TerminalObserver({
    */
   onTerminalModes?: ((modes: TerminalModes) => void) | undefined;
 }) {
-  const [storedDraft, setStoredDraft] = useTerminalDraft(
-    terminalDraftTargetFromLink(link),
-    "terminal",
-    { enabled: controlledDraft === undefined, accessSignal: environment.access?.signal },
-  );
+  const draftTarget = terminalDraftTargetFromLink(link);
+  const [storedDraft, setStoredDraft] = useTerminalDraft(draftTarget, "terminal", {
+    enabled: controlledDraft === undefined,
+    accessSignal: environment.access?.signal,
+  });
   const draft = controlledDraft ?? storedDraft;
   const setDraft = controlledSetDraft ?? setStoredDraft;
   const terminal = useRef<TerminalSurface>(null);
@@ -354,11 +351,7 @@ export function TerminalObserver({
     setPasteSelection(undefined);
     setDraft(text);
   }
-  const historyRecall = useTerminalHistoryRecall(
-    terminalDraftTargetFromLink(link),
-    draft,
-    editDraft,
-  );
+  const historyRecall = useTerminalHistoryRecall(draftTarget, draft, editDraft);
   useEffect(() => {
     if (!visible) clipboard.current?.cancel();
   }, [visible]);
@@ -391,26 +384,20 @@ export function TerminalObserver({
   const [draftRejected, setDraftRejected] = useState<DraftSubmission>();
   const [preferredGrid, setPreferredGrid] = useState<TerminalGrid>();
   const [scrollHistory, setScrollHistory] = useState(false);
-  const hardwareKeyboard = useHardwareKeyboard();
   const {
     way: inputWay,
-    choose: chooseInputWay,
+    directTyping,
+    handoff,
+    endHandoff,
+    messageBox,
+    switchInputWay,
+    enterDirectTyping,
     observeScreen,
-  } = useTerminalInputWay(terminalDraftTargetFromLink(link), { hardwareKeyboard });
-  /** Phone direct typing (decision 0128 section 1): the native terminal view takes the system keyboard. */
-  const directTyping = !tablet && inputWay === "directTyping";
-  const messageBox = useRef<TextInputInstance>(null);
-  /** Set by the input switch so the way switched to takes focus and the keyboard stays up. */
-  const focusAfterSwitch = useRef(false);
-  /** The terminal keeps the keyboard until the message box has taken focus, so switching back does not drop it. */
-  const [handoff, setHandoff] = useState(false);
-  /** After `Insert without Enter` (decision 0129 section 3): the user finishes the line in the terminal. */
-  function enterDirectTyping() {
-    if (directTyping || tablet) return;
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    focusAfterSwitch.current = true;
-    chooseInputWay("directTyping");
-  }
+  } = usePhoneInputWay({
+    target: draftTarget,
+    tablet,
+    focusTerminal: () => void terminal.current?.focusObservedInput?.().catch(() => false),
+  });
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
   /** Latest native modes for async send paths that outlive the render that started them (image paste). */
   const latestModes = useRef<TerminalModes>(DEFAULT_TERMINAL_MODES);
@@ -747,8 +734,7 @@ export function TerminalObserver({
       if (submittedDraft !== undefined) {
         setReplyUnconfirmed(false);
         setDraft((current) => (current === submittedDraft ? "" : current));
-        if (submittedDraft !== "")
-          terminalHistory.record(terminalDraftTargetFromLink(link), submittedDraft);
+        if (submittedDraft !== "") terminalHistory.record(draftTarget, submittedDraft);
         // Insert without Enter (decision 0129 section 3): finish the line in the terminal's own line editor.
         if (!submitted?.enter) enterDirectTyping();
       }
@@ -926,21 +912,6 @@ export function TerminalObserver({
       { text, enter },
     );
   }
-
-  // Move focus to the way switched to, so the system keyboard moves with it instead of closing.
-  useEffect(() => {
-    if (!focusAfterSwitch.current) return;
-    focusAfterSwitch.current = false;
-    if (directTyping) void terminal.current?.focusObservedInput?.().catch(() => false);
-    else messageBox.current?.focus();
-  }, [directTyping]);
-
-  useEffect(() => {
-    if (!handoff) return;
-    // The message box normally reports focus at once; never leave the terminal editable behind it for long.
-    const timer = setTimeout(() => setHandoff(false), 500);
-    return () => clearTimeout(timer);
-  }, [handoff]);
 
   useEffect(() => {
     if (!readingText) return;
@@ -1228,16 +1199,6 @@ export function TerminalObserver({
     } catch {
       setScreenText("Could not read screen text right now.");
     }
-  }
-
-  /** Input switch (decisions 0128 section 1, 0129 section 5): remembered per pane; the keyboard stays up. */
-  function switchInputWay() {
-    const next = directTyping ? "messageBox" : "directTyping";
-    // Feedback only; a device without haptics switches silently.
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    if (next === "messageBox") setHandoff(true);
-    focusAfterSwitch.current = true;
-    chooseInputWay(next);
   }
 
   const sendDisabled = inputBlocked;
@@ -1622,7 +1583,7 @@ export function TerminalObserver({
                         : "Message · sending takes control"
               }
               inputRef={messageBox}
-              onFocus={() => setHandoff(false)}
+              onFocus={endHandoff}
               // Hidden only while the switch back is on screen; a kept draft stays visible while disconnected.
               inputHidden={directTyping && keyBar !== undefined}
               // Line mode (decision 0128 section 5): Return sends a single-line draft; a multi-line one keeps newlines.
@@ -1643,7 +1604,7 @@ export function TerminalObserver({
                 history: {
                   label: "History",
                   listLabel: "Recent sends to this pane",
-                  load: () => terminalHistory.entries(terminalDraftTargetFromLink(link)),
+                  load: () => terminalHistory.entries(draftTarget),
                   onChoose: editDraft,
                 },
               })}
