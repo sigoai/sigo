@@ -18,6 +18,7 @@ import {
 } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
+import { agentRowSchema } from "./agent-output.ts";
 import { spaceRowSchema, terminalRowSchema } from "./workbench-output.ts";
 
 const account = z.strictObject({ id: z.string(), name: z.string(), email: z.string() });
@@ -72,6 +73,7 @@ const cliErrorSchema = z.strictObject({
     "approval_required",
     "remote_write_disabled",
     "document_conflict",
+    "wait_timeout",
   ]),
   message: z.string(),
   next: z.string(),
@@ -84,6 +86,8 @@ const workbenchIssue = z.strictObject({
   targetId: z.string().nullable(),
   error: cliErrorSchema,
 });
+
+const agentListFields = { agents: z.array(agentRowSchema), issues: z.array(workbenchIssue) };
 
 export const cliOutputSchema = z.discriminatedUnion("type", [
   z.strictObject({
@@ -311,6 +315,24 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ ...envelope, type: z.literal("chat_output"), text: z.string() }),
   z.strictObject({ ...envelope, type: z.literal("chat_exit"), status: z.number().int() }),
+  z.strictObject({ ...envelope, type: z.literal("inbox"), ...agentListFields }),
+  z.strictObject({ ...envelope, type: z.literal("agent_list"), ...agentListFields }),
+  z.strictObject({ ...envelope, type: z.literal("agent_view"), agent: agentRowSchema }),
+  z.strictObject({ ...envelope, type: z.literal("agent_reply"), selector: z.string() }),
+  z.strictObject({ ...envelope, type: z.literal("agent_stop"), selector: z.string() }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("agent_state"),
+    selector: z.string(),
+    state: agentRowSchema.shape.state,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("agent_wait"),
+    selector: z.string(),
+    state: z.literal("Done"),
+    until: z.literal("done"),
+  }),
 ]);
 export type CliOutput = z.infer<typeof cliOutputSchema>;
 type WithoutVersion<T> = T extends unknown ? Omit<T, "schemaVersion"> : never;

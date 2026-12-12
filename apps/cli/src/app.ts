@@ -16,6 +16,7 @@ import {
   type TypedCommandParameters,
 } from "@stricli/core";
 
+import type { AgentReplyFlags, AgentWaitFlags } from "./agent-command.ts";
 import type { CliContext, CliRuntime } from "./context.ts";
 import type { DaemonAction } from "./daemon-service.ts";
 import { CliFailure, CliOutputWriter } from "./output.ts";
@@ -420,6 +421,76 @@ const space = buildRouteMap({
   },
 });
 
+const agentArgument = {
+  ...textFlag("Agent name, ID, unique prefix, or full pane reference."),
+  placeholder: "agent",
+  optional: true,
+} as const;
+
+const agent = buildRouteMap({
+  docs: { brief: "Follow and answer agents." },
+  routes: {
+    list: command<{ computer: string | undefined }>(
+      "List agents and their latest state.",
+      () => import("./agent-command.ts").then((module) => module.listAgents),
+      { flags: { computer: computerFlag } },
+    ),
+    view: command<{ computer: string | undefined }, [string?]>(
+      "Show an agent's state and current Request.",
+      () => import("./agent-command.ts").then((module) => module.viewAgent),
+      {
+        flags: { computer: computerFlag },
+        positional: { kind: "tuple", parameters: [agentArgument] },
+      },
+    ),
+    reply: command<AgentReplyFlags, [string?, string?]>(
+      "Answer an agent's current Request.",
+      () => import("./agent-command.ts").then((module) => module.replyAgent),
+      {
+        flags: {
+          computer: computerFlag,
+          text: { ...textFlag("One line of reply text."), optional: true },
+          key: {
+            ...textFlag("Send a Quick reply key (1-9, enter, or esc)."),
+            optional: true,
+          },
+        },
+        positional: {
+          kind: "tuple",
+          parameters: [
+            agentArgument,
+            { ...textFlag("One line of reply text."), placeholder: "text", optional: true },
+          ],
+        },
+      },
+    ),
+    stop: command<{ computer: string | undefined; yes: boolean }, [string?]>(
+      "Stop an agent's current turn.",
+      () => import("./agent-command.ts").then((module) => module.stopAgent),
+      {
+        flags: { computer: computerFlag, yes },
+        positional: { kind: "tuple", parameters: [agentArgument] },
+      },
+    ),
+    wait: command<AgentWaitFlags, [string?]>(
+      "Follow an agent until it reports Done.",
+      () => import("./agent-command.ts").then((module) => module.waitAgent),
+      {
+        flags: {
+          computer: computerFlag,
+          until: {
+            kind: "parsed",
+            parse: buildChoiceParser(["done"]),
+            brief: "State to wait for.",
+          },
+          timeout: { ...textFlag("Maximum wait in seconds. Default is 300."), default: "300" },
+        },
+        positional: { kind: "tuple", parameters: [agentArgument] },
+      },
+    ),
+  },
+});
+
 const root = buildRouteMap({
   docs: {
     brief: "Sigo CLI",
@@ -458,6 +529,12 @@ const root = buildRouteMap({
     task,
     document,
     project,
+    agent,
+    inbox: command<{ computer: string | undefined }>(
+      "List agents that need you across Computers.",
+      () => import("./agent-command.ts").then((module) => module.inbox),
+      { flags: { computer: computerFlag } },
+    ),
     computer: buildRouteMap({
       docs: { brief: "Manage Computers linked to your account." },
       routes: {

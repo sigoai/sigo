@@ -8,7 +8,7 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
-import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
 
 const catalog = z.object({
   computers: z.array(z.object({ id: z.string(), online: z.boolean(), local: z.boolean() })),
@@ -24,6 +24,7 @@ interface Computers {
   destinationSocket: string;
   run: Run;
   runNew: Run;
+  runAsync(env: NodeJS.ProcessEnv, ...args: string[]): ReturnType<typeof startSigoCapture>;
   restartSource(env?: NodeJS.ProcessEnv): Promise<void>;
   restartDestination(env?: NodeJS.ProcessEnv): Promise<void>;
 }
@@ -101,6 +102,8 @@ export async function withComputers(check: (fixture: Computers) => Promise<void>
       destinationSocket: destinationCore.socketPath,
       run,
       runNew,
+      runAsync: (env, ...args) =>
+        startSigoCapture({ ...env, SIGO_TOKEN: token }, [...args, "--json"]),
       async restartSource(env = from) {
         await source?.stop();
         source = runHostDaemon(env, 15_000);

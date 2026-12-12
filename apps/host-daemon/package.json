@@ -29,6 +29,11 @@
       "types": "./src/notices.ts",
       "import": "./dist/notices.js"
     },
+    "./cli-agent-contract": {
+      "@sigo/source": "./src/cli-agent-contract.ts",
+      "types": "./src/cli-agent-contract.ts",
+      "import": "./dist/cli-agent-contract.js"
+    },
     "./protocol-client": {
       "@sigo/source": "./src/protocol-client.ts",
       "types": "./src/protocol-client.ts",

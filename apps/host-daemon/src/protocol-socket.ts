@@ -17,6 +17,8 @@ import {
 } from "@sigo/environment/contract";
 import { WebSocketServer } from "ws";
 
+import { CLI_AGENT_FEATURE, agentCallTimeout } from "./cli-agent-contract.ts";
+import type { AgentProcedure } from "./cli-agent-remote.ts";
 import {
   CLI_WORKBENCH_FEATURE,
   type CliWorkbenchOperation,
@@ -37,10 +39,12 @@ import {
 
 interface ConnectionContext {
   helloReceived: boolean;
+  lifetime: AbortSignal;
   protocol?: EnvironmentProtocol;
 }
 
 interface NativeProcedures {
+  agentCommand?: AgentProcedure | undefined;
   remoteComputer?: ((command: RemoteComputerCommand) => Promise<RemoteComputerResult>) | undefined;
   ownerWorkbench?:
     | ((operation: CliWorkbenchOperation, signal: AbortSignal) => Promise<CliWorkbenchReply>)
@@ -54,7 +58,7 @@ interface NativeProcedures {
 function nativeHandler(
   daemon: EnvironmentHello,
   holder: HostDaemonHolder,
-  { diagnostics, ownerDevice, ownerWorkbench, remoteComputer }: NativeProcedures,
+  { agentCommand, diagnostics, ownerDevice, ownerWorkbench, remoteComputer }: NativeProcedures,
 ) {
   const rpc = implement(nativeProtocolContract).$context<ConnectionContext>();
   return new RPCHandler(
@@ -95,6 +99,20 @@ function nativeHandler(
           });
         const timeout = AbortSignal.timeout(10_000);
         return ownerWorkbench(input, signal ? AbortSignal.any([timeout, signal]) : timeout);
+      }),
+      agentCommand: rpc.agentCommand.handler(({ input, context, signal }) => {
+        if (!agentCommand || !context.protocol?.features.includes(CLI_AGENT_FEATURE))
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Negotiate CLI Agent access first.",
+          });
+        return agentCommand(
+          input,
+          AbortSignal.any([
+            context.lifetime,
+            ...(signal ? [signal] : []),
+            AbortSignal.timeout(agentCallTimeout(input)),
+          ]),
+        );
       }),
       ownerDevice: rpc.ownerDevice.handler(({ input, context }) => {
         if (!ownerDevice || !context.protocol?.features.includes(OWNER_DEVICE_COMMAND_FEATURE))
@@ -152,6 +170,7 @@ export async function startProtocolSocketAt(
   const features = [
     ...new Set([
       ...daemon.features,
+      ...(procedures.agentCommand ? [CLI_AGENT_FEATURE] : []),
       ...(procedures.diagnostics ? [HOST_DAEMON_DIAGNOSTICS_FEATURE] : []),
       ...(procedures.remoteComputer ? [REMOTE_COMPUTER_FEATURE] : []),
       ...(procedures.ownerWorkbench ? [CLI_WORKBENCH_FEATURE] : []),
@@ -166,8 +185,10 @@ export async function startProtocolSocketAt(
       return;
     }
     connections.handleUpgrade(request, socket, head, (peer) => {
+      const lifetime = new AbortController();
+      peer.once("close", () => lifetime.abort());
       void handler
-        .upgrade(peer, { context: { helloReceived: false } })
+        .upgrade(peer, { context: { helloReceived: false, lifetime: lifetime.signal } })
         .catch(() => peer.terminate());
     });
   });

@@ -21,6 +21,12 @@ import { acceptEnvironmentHello } from "@sigo/environment/protocol-session";
 import { WebSocket } from "ws";
 
 import {
+  CLI_AGENT_FEATURE,
+  agentRecordSchema,
+  type AgentCall,
+  type AgentRecord,
+} from "./cli-agent-contract.ts";
+import {
   CLI_WORKBENCH_FEATURE,
   cliWorkbenchReplySchema,
   type CliWorkbenchOperation,
@@ -176,6 +182,37 @@ export function requestNativeRemoteComputer(
       if (command.action === "workbench" && !protocol.features.includes(CLI_WORKBENCH_FEATURE))
         throw new NativeWorkbenchUnavailable();
       return remoteComputerResultSchema.parse(await client.remoteComputer(command, { signal }));
+    },
+  );
+}
+
+export class NativeAgentUnavailable extends Error {}
+
+export function requestNativeAgent(
+  stateDirectory: string,
+  hello: EnvironmentHello,
+  call: AgentCall,
+  signal: AbortSignal,
+  record: (value: AgentRecord) => void | boolean,
+): Promise<void> {
+  return withNativeClient(
+    environmentSocketPath(stateDirectory),
+    signal,
+    MAX_INTERNAL_BODY_BYTES,
+    async (client) => {
+      const descriptor = {
+        ...hello,
+        features: [...new Set([...hello.features, CLI_AGENT_FEATURE])],
+      };
+      const protocol = acceptEnvironmentHello(
+        descriptor,
+        await client.hello(descriptor, { signal }),
+      );
+      if (!protocol.features.includes(CLI_AGENT_FEATURE)) throw new NativeAgentUnavailable();
+      const records = await client.agentCommand(call, { signal });
+      for await (const value of records) {
+        if (record(agentRecordSchema.parse(value)) === false) break;
+      }
     },
   );
 }

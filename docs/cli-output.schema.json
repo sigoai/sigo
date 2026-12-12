@@ -25,7 +25,8 @@
                 "computer_offline",
                 "approval_required",
                 "remote_write_disabled",
-                "document_conflict"
+                "document_conflict",
+                "wait_timeout"
               ]
             },
             "message": {
@@ -2821,7 +2822,8 @@
                       "computer_offline",
                       "approval_required",
                       "remote_write_disabled",
-                      "document_conflict"
+                      "document_conflict",
+                      "wait_timeout"
                     ]
                   },
                   "message": {
@@ -2978,7 +2980,8 @@
                       "computer_offline",
                       "approval_required",
                       "remote_write_disabled",
-                      "document_conflict"
+                      "document_conflict",
+                      "wait_timeout"
                     ]
                   },
                   "message": {
@@ -3466,6 +3469,554 @@
         }
       },
       "required": ["schemaVersion", "type", "status"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "inbox"
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "selector": {
+                "type": "string"
+              },
+              "computerId": {
+                "type": "string"
+              },
+              "computer": {
+                "type": "string"
+              },
+              "targetId": {
+                "type": "string"
+              },
+              "target": {
+                "type": ["string", "null"]
+              },
+              "address": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["Needs you", "In progress", "Done", "Idle", "Error"]
+              },
+              "agent": {
+                "type": ["string", "null"]
+              },
+              "message": {
+                "type": ["string", "null"]
+              },
+              "progress": {
+                "type": ["number", "null"]
+              },
+              "request": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "reference": {
+                        "type": "object",
+                        "properties": {
+                          "environmentId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "coreId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "address": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          }
+                        },
+                        "required": ["environmentId", "coreId", "address"],
+                        "additionalProperties": false
+                      },
+                      "createdAt": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "turn": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "blockedAt": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["reference", "createdAt", "turn", "blockedAt"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "selector",
+              "computerId",
+              "computer",
+              "targetId",
+              "target",
+              "address",
+              "name",
+              "state",
+              "agent",
+              "message",
+              "progress",
+              "request"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "computerId": {
+                "type": ["string", "null"]
+              },
+              "computerName": {
+                "type": ["string", "null"]
+              },
+              "targetId": {
+                "type": ["string", "null"]
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "failed",
+                      "usage",
+                      "sign_in_required",
+                      "account_mismatch",
+                      "computer_offline",
+                      "approval_required",
+                      "remote_write_disabled",
+                      "document_conflict",
+                      "wait_timeout"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "next": {
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["code", "message", "next"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["computerId", "computerName", "targetId", "error"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["schemaVersion", "type", "agents", "issues"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "agent_list"
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "selector": {
+                "type": "string"
+              },
+              "computerId": {
+                "type": "string"
+              },
+              "computer": {
+                "type": "string"
+              },
+              "targetId": {
+                "type": "string"
+              },
+              "target": {
+                "type": ["string", "null"]
+              },
+              "address": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["Needs you", "In progress", "Done", "Idle", "Error"]
+              },
+              "agent": {
+                "type": ["string", "null"]
+              },
+              "message": {
+                "type": ["string", "null"]
+              },
+              "progress": {
+                "type": ["number", "null"]
+              },
+              "request": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "reference": {
+                        "type": "object",
+                        "properties": {
+                          "environmentId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "coreId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "address": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          }
+                        },
+                        "required": ["environmentId", "coreId", "address"],
+                        "additionalProperties": false
+                      },
+                      "createdAt": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "turn": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "blockedAt": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["reference", "createdAt", "turn", "blockedAt"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "selector",
+              "computerId",
+              "computer",
+              "targetId",
+              "target",
+              "address",
+              "name",
+              "state",
+              "agent",
+              "message",
+              "progress",
+              "request"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "computerId": {
+                "type": ["string", "null"]
+              },
+              "computerName": {
+                "type": ["string", "null"]
+              },
+              "targetId": {
+                "type": ["string", "null"]
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "failed",
+                      "usage",
+                      "sign_in_required",
+                      "account_mismatch",
+                      "computer_offline",
+                      "approval_required",
+                      "remote_write_disabled",
+                      "document_conflict",
+                      "wait_timeout"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "next": {
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["code", "message", "next"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["computerId", "computerName", "targetId", "error"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["schemaVersion", "type", "agents", "issues"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "agent_view"
+        },
+        "agent": {
+          "type": "object",
+          "properties": {
+            "selector": {
+              "type": "string"
+            },
+            "computerId": {
+              "type": "string"
+            },
+            "computer": {
+              "type": "string"
+            },
+            "targetId": {
+              "type": "string"
+            },
+            "target": {
+              "type": ["string", "null"]
+            },
+            "address": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["Needs you", "In progress", "Done", "Idle", "Error"]
+            },
+            "agent": {
+              "type": ["string", "null"]
+            },
+            "message": {
+              "type": ["string", "null"]
+            },
+            "progress": {
+              "type": ["number", "null"]
+            },
+            "request": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "reference": {
+                      "type": "object",
+                      "properties": {
+                        "environmentId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "coreId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "address": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      },
+                      "required": ["environmentId", "coreId", "address"],
+                      "additionalProperties": false
+                    },
+                    "createdAt": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "turn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "blockedAt": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["reference", "createdAt", "turn", "blockedAt"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "selector",
+            "computerId",
+            "computer",
+            "targetId",
+            "target",
+            "address",
+            "name",
+            "state",
+            "agent",
+            "message",
+            "progress",
+            "request"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["schemaVersion", "type", "agent"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "agent_reply"
+        },
+        "selector": {
+          "type": "string"
+        }
+      },
+      "required": ["schemaVersion", "type", "selector"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "agent_stop"
+        },
+        "selector": {
+          "type": "string"
+        }
+      },
+      "required": ["schemaVersion", "type", "selector"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "agent_state"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["Needs you", "In progress", "Done", "Idle", "Error"]
+        }
+      },
+      "required": ["schemaVersion", "type", "selector", "state"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "agent_wait"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "const": "Done"
+        },
+        "until": {
+          "type": "string",
+          "const": "done"
+        }
+      },
+      "required": ["schemaVersion", "type", "selector", "state", "until"],
       "additionalProperties": false
     }
   ]

@@ -8,4 +8,5 @@ export const exitCodes = {
   approval_required: 6,
   remote_write_disabled: 7,
   document_conflict: 8,
+  wait_timeout: 9,
 } as const;

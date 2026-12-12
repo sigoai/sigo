@@ -24,6 +24,7 @@ export interface WorkerConfig {
         bridgePath: string;
         nativePath: string;
         diagnostics?: boolean | undefined;
+        agentCommand?: boolean | undefined;
         remoteComputer?: boolean | undefined;
         ownerWorkbench?: boolean | undefined;
         ownerDevice?: boolean | undefined;
@@ -42,6 +43,7 @@ export const workerConfigSchema: z.ZodType<WorkerConfig> = z.object({
       bridgePath: z.string(),
       nativePath: z.string(),
       diagnostics: z.boolean().optional(),
+      agentCommand: z.boolean().optional(),
       ownerDevice: z.boolean().optional(),
       ownerWorkbench: z.boolean().optional(),
       remoteComputer: z.boolean().optional(),

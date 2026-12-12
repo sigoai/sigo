@@ -159,3 +159,35 @@ export function runDevices(env: NodeJS.ProcessEnv, ...args: string[]) {
     (action === "approval" && setting === "off");
   return runSigo(env, "device", ...args, ...(requiresConfirmation ? ["--yes"] : []));
 }
+
+/** Launch a compiled command and expose output as it arrives before the exit receipt. */
+export function startSigoCapture(
+  env: NodeJS.ProcessEnv,
+  args: readonly string[],
+  executable = compiledSigo(),
+) {
+  const child = spawn(executable, args, {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 75_000,
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  const exit = new Promise<{ code: number | null; stdout: string; stderr: string; output: string }>(
+    (resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code) => resolve({ code, stdout, stderr, output: stdout + stderr }));
+    },
+  );
+  return {
+    exit,
+    stdout: () => stdout,
+    stop: () => child.kill("SIGINT"),
+  };
+}

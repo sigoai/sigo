@@ -8,6 +8,7 @@ import { ENVIRONMENT_RPC_PATH } from "@sigo/environment/contract";
 import { expect, test } from "vitest";
 import { WebSocket } from "ws";
 
+import { CLI_AGENT_FEATURE } from "../src/cli-agent-contract.ts";
 import { CLI_WORKBENCH_FEATURE } from "../src/cli-workbench-contract.ts";
 import { startHostDaemon } from "../src/daemon.ts";
 import type { nativeProtocolContract } from "../src/native-protocol-contract.ts";
@@ -39,6 +40,9 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
         bearer: "fixture",
       };
       await withPeer(path, async (peer) => {
+        await expect(
+          peer.agentCommand({ scope: "owner", operation: { action: "list" } }),
+        ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
         await expect(peer.status(undefined)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
         await expect(peer.hello(compatible)).resolves.toEqual({
           daemon: {
@@ -112,6 +116,17 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
           kind: "unavailable",
           reason: "core_unavailable",
         });
+      });
+      await withPeer(path, async (peer) => {
+        await expect(
+          peer.hello({ ...compatible, features: [CLI_AGENT_FEATURE] }),
+        ).resolves.toMatchObject({
+          result: { kind: "compatible", features: [CLI_AGENT_FEATURE] },
+        });
+        const records = await peer.agentCommand({ scope: "owner", operation: { action: "list" } });
+        const received: unknown[] = [];
+        for await (const record of records) received.push(record);
+        expect(received).toEqual([{ kind: "agent_error", code: "core_unavailable" }]);
       });
       await withPeer(path, async (peer) => {
         await expect(peer.status(undefined)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });

@@ -80,6 +80,13 @@ import { deferredBotPushSource } from "./bot-push-alerts.ts";
 import { botRuntimeRoute } from "./bot-runtime-routes.ts";
 import { createBotRuntime, signEnvironmentMessage, type BotRuntime } from "./bot-runtime.ts";
 import { botRuntimeNeededAtBoot } from "./bot-state.ts";
+import {
+  CLI_AGENT_FEATURE,
+  CLI_AGENT_READ_PATH,
+  CLI_AGENT_WRITE_PATH,
+} from "./cli-agent-contract.ts";
+import { cliAgentProcedure, serveCliAgentTarget } from "./cli-agent-remote.ts";
+import { createCliAgent } from "./cli-agent.ts";
 import { CLI_WORKBENCH_FEATURE, type CliWorkbenchOperation } from "./cli-workbench-contract.ts";
 import { readCliWorkbench } from "./cli-workbench.ts";
 import {
@@ -556,6 +563,7 @@ async function runHostDaemon(
       AbortSignal.any([signal, shutdown.signal]),
       true,
     );
+  protocol.features.push(CLI_AGENT_FEATURE);
   if (options.updateRuntime) protocol.features.push(REMOTE_RUNTIME_UPDATE_FEATURE);
   const remoteComputer = createRemoteComputers({
     stateDirectory,
@@ -578,6 +586,7 @@ async function runHostDaemon(
       ownerDevice: (command) => access.runOwnerDeviceCommand(command),
       remoteComputer,
       ownerWorkbench,
+      agentCommand: (call, signal) => agentCommand(call, signal),
       log,
     });
   const relaySupervisor =
@@ -743,6 +752,15 @@ async function runHostDaemon(
       coreStreams.delete(controller);
     };
   }
+  const serveAgent = createCliAgent({
+    coreSessions,
+    environmentId,
+    control: terminalControl,
+    inbox,
+    watchCore,
+  });
+  const agentCommand = cliAgentProcedure(serveAgent, remoteComputer);
+
   function abortCoreStreams() {
     for (const controller of coreStreams) controller.abort();
     coreStreams.clear();
@@ -936,6 +954,23 @@ async function runHostDaemon(
         serveProtocolHello(request, response, {
           ...protocol,
           appVersion: streamsSupervisor?.appVersion ?? protocol.appVersion,
+        }),
+        response,
+      );
+      return;
+    }
+    if (path === CLI_AGENT_READ_PATH || path === CLI_AGENT_WRITE_PATH) {
+      if (caller.kind !== "device") return refuse(response, 403, "device_only");
+      track(
+        serveCliAgentTarget(request, response, origin, {
+          stateDirectory,
+          environmentId,
+          environmentKey: identity.publicKey,
+          access,
+          allowWrites: options.allowRemoteWrites === true,
+          shutdown: shutdown.signal,
+          serve: serveAgent,
+          recordReplied: (device, answered) => notifications.recordReplied(device, answered),
         }),
         response,
       );
@@ -1172,6 +1207,7 @@ async function runHostDaemon(
         ownerDevice: (command) => access.runOwnerDeviceCommand(command),
         remoteComputer,
         ownerWorkbench,
+        agentCommand,
       });
   } catch (error) {
     await stop().catch(() => undefined);

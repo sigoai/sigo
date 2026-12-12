@@ -7,6 +7,7 @@ import { environmentHello, hostDaemonDiagnosticsSchema } from "@sigo/environment
 import { WebSocket } from "ws";
 import { z } from "zod";
 
+import { readAgentRecords } from "./cli-agent-stream.ts";
 import { cliWorkbenchReplySchema } from "./cli-workbench-contract.ts";
 import { reject, send } from "./http-io.ts";
 import {
@@ -21,6 +22,7 @@ import {
   requestWorkerJson,
   sendParent,
   waitForParentDisconnect,
+  workerRequest,
   WORKER_PROTOCOL,
   type WorkerConfig,
 } from "./worker-transport.ts";
@@ -75,6 +77,17 @@ export async function runStreamsWorker(
             cliWorkbenchReplySchema.parse(
               await requestWorkerJson(config.bridgePath, "/owner-workbench", command, signal),
             )
+        : undefined,
+      agentCommand: config.agentCommand
+        ? async function* (body, signal) {
+            const reply = await workerRequest(config.bridgePath, "/cli-agent", { body, signal })
+              .response;
+            if (reply.statusCode !== 200) {
+              reply.destroy();
+              throw new Error("Agent command bridge unavailable.");
+            }
+            yield* readAgentRecords(reply);
+          }
         : undefined,
       ownerDevice: config.ownerDevice
         ? async (command) =>

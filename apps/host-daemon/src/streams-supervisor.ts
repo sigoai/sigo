@@ -18,6 +18,9 @@ import type {
   HostDaemonHolder,
 } from "@sigo/environment/contract";
 
+import { agentCallSchema, agentCallTimeout } from "./cli-agent-contract.ts";
+import type { AgentProcedure } from "./cli-agent-remote.ts";
+import { writeAgentRecords } from "./cli-agent-stream.ts";
 import {
   cliWorkbenchOperationSchema,
   type CliWorkbenchOperation,
@@ -78,6 +81,7 @@ export interface StreamsSupervisorOptions {
     operation: CliWorkbenchOperation,
     signal: AbortSignal,
   ) => Promise<CliWorkbenchReply>;
+  readonly agentCommand?: AgentProcedure;
   readonly remoteComputer?: (command: RemoteComputerCommand) => Promise<RemoteComputerResult>;
   readonly ownerDevice: (
     command: OwnerDeviceCommand,
@@ -95,6 +99,7 @@ export function createStreamsSupervisor({
   holder,
   diagnostics,
   ownerDevice,
+  agentCommand,
   remoteComputer,
   ownerWorkbench,
   log,
@@ -245,6 +250,7 @@ export function createStreamsSupervisor({
           holder,
           diagnostics: diagnostics !== undefined,
           ownerDevice: true,
+          agentCommand: agentCommand !== undefined,
           remoteComputer: remoteComputer !== undefined,
           ownerWorkbench: ownerWorkbench !== undefined,
         },
@@ -327,6 +333,27 @@ export function createStreamsSupervisor({
       bridgeDirectory = await mkdtemp("/tmp/sigo-stream-");
       bridge = await listenPrivateWorkerSocket(join(bridgeDirectory, "bridge.sock"), (req, res) => {
         if (req.method !== "POST") return reject(res, 404, "not_found");
+        if (req.url === "/cli-agent" && agentCommand) {
+          const closed = new AbortController();
+          res.once("close", () => closed.abort());
+          void readJson(req, MAX_WORKBENCH_BODY_BYTES)
+            .then(async (body) => {
+              if (res.destroyed) return;
+              const call = agentCallSchema.safeParse(body);
+              if (!call.success) return reject(res, 400, "invalid_request");
+              const signal = AbortSignal.any([
+                closed.signal,
+                lifetime.signal,
+                AbortSignal.timeout(agentCallTimeout(call.data)),
+              ]);
+              await writeAgentRecords(res, agentCommand(call.data, signal));
+            })
+            .catch(() => {
+              if (res.headersSent) res.destroy();
+              else reject(res, 503, "agent_unavailable");
+            });
+          return;
+        }
         if (req.url === "/remote-computer" && remoteComputer) {
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {

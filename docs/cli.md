@@ -70,6 +70,16 @@ Run `sigo document list`, then `sigo document view <document>` to print its Mark
 
 `sigo document edit <document>` opens the current body in `$EDITOR` (default `vi`). Pipe Markdown to the command or pass `--stdin` to read standard input. Body edits require a Service connection. The editor works from a live base and saves changed blocks. Concurrent changes to other blocks are preserved. Blocks that cannot be represented in Markdown stay in the Document. A same-block conflict offers **Keep mine** and **Keep theirs** in a terminal. A non-interactive conflict returns exit status 8 with no partial save.
 
+## Inbox and agents
+
+Run `sigo inbox` for agents that need you, or `sigo agent list` for all reporting agents. The list uses the workbench states Needs you, In progress, Done, Idle, and Error. Inbox includes blocked agents and agents in Error. Use `--computer <computer>` to limit the list to one Computer. Local commands work without Account sign-in. Other Computers require a same-Account Computer link and their device approval. List output reports Computers it could not inspect.
+
+Use `sigo agent view <reference>` to see the current Request and agent state. Agent commands accept the same pane reference format as `sigo terminal view`. Use the full reference from `sigo agent list` when a short name matches more than one agent.
+
+Answer the current Request with `sigo agent reply <reference> "Continue with the current plan"` or `sigo agent reply <reference> --key enter`. Quick reply accepts one line of text or a key from `1` through `9`, `enter`, and `esc`. If the outcome is uncertain, check the target agent before issuing another reply. Use `sigo agent stop <reference> --yes` to stop the current turn and keep the Terminal open. Remote reply and stop are disabled by default. Both the originating and selected Computer services must start with `SIGO_ALLOW_REMOTE_WRITES=1` to enable them.
+
+Run `sigo agent wait <reference> --until done --timeout 120 --json` to wait for the agent to report Done. The default timeout is 300 seconds. The accepted range is 1 to 3600 seconds. Standard output is NDJSON with an `agent_state` record for the initial unfinished state and each subsequent transition, followed by an `agent_wait` record with `state: "Done"` on success. A timeout ends the stream with an `error` record with code `wait_timeout`. Stop following the agent at any time with Ctrl-C.
+
 ## Diagnose this computer
 
 Run `sigo doctor` to check Host daemon registration and responsiveness, core reachability, the daemon's Relay connection, account sign-in, the Computer link, native socket permissions, protocol and build compatibility, and Linux linger. The command reports repair commands without applying them or changing the saved link. Use `sigo doctor --offline` to skip verifying the credential and link with the Service. The Relay check reports the running daemon's connection state in either mode.
@@ -99,6 +109,7 @@ Prompts, warnings, and device-code progress go to stderr. Human output is the de
 |      6 | `approval_required`     | The operation is awaiting approval                                   |
 |      7 | `remote_write_disabled` | Cross-Computer writes are disabled                                   |
 |      8 | `document_conflict`     | A concurrent edit needs a choice at the Document block               |
+|      9 | `wait_timeout`          | The agent did not reach Done before the timeout                      |
 
 The Chat bridge preserves terminal signal exits (such as 130 for SIGINT). It reports an agent session failure with status 1.
 

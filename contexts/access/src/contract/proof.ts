@@ -19,6 +19,8 @@ export const purposeSchema: z.ZodEnum<{
   "layout-read": "layout-read";
   "layout-edit": "layout-edit";
   "runtime-update": "runtime-update";
+  "cli-agent-read": "cli-agent-read";
+  "cli-agent-write": "cli-agent-write";
   devices: "devices";
   confirm: "confirm";
   revoke: "revoke";
@@ -37,6 +39,8 @@ export const purposeSchema: z.ZodEnum<{
   "layout-read",
   "layout-edit",
   "runtime-update",
+  "cli-agent-read",
+  "cli-agent-write",
   "devices",
   "confirm",
   "revoke",

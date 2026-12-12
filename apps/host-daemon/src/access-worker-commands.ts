@@ -149,13 +149,22 @@ const commands = {
         "layout-read",
         "layout-edit",
         "runtime-update",
+        "cli-agent-read",
+        "cli-agent-write",
       ]),
     }),
     bool,
     ({ access }, input) => access.authorizeSession(input.purpose, input.session, input.proof),
   ),
-  authorizeNotificationDevice: command(proofRequest, deviceId.optional(), ({ access }, input) =>
-    access.authorizeNotificationDevice("inbox", input.session, input.proof),
+  authorizeNotificationDevice: command(
+    proofRequest.extend({ agent: z.literal(true).optional() }),
+    deviceId.optional(),
+    ({ access }, input) =>
+      access.authorizeNotificationDevice(
+        input.agent ? "cli-agent-write" : "inbox",
+        input.session,
+        input.proof,
+      ),
   ),
   trustedDevices: command(proofRequest, trustedDevicesSchema.optional(), ({ access }, input) =>
     access.trustedDevices(input.session, input.proof),
@@ -261,10 +270,11 @@ export function createAccessWorkerClient(
     connect: (proof) => invoke("connect", commands.connect, proof),
     authorizeSession: (purpose, session, proof) =>
       invoke("authorizeSession", commands.authorizeSession, { purpose, session, proof }),
-    authorizeNotificationDevice: (_purpose, session, proof) =>
+    authorizeNotificationDevice: (purpose, session, proof) =>
       invoke("authorizeNotificationDevice", commands.authorizeNotificationDevice, {
         session,
         proof,
+        ...(purpose === "cli-agent-write" && { agent: true }),
       }),
     trustedDevices: (session, proof) =>
       invoke("trustedDevices", commands.trustedDevices, { session, proof }),

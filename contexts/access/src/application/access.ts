@@ -324,7 +324,7 @@ export class Access {
   }
 
   authorizeNotificationDevice(
-    purpose: "inbox",
+    purpose: "inbox" | "cli-agent-write",
     accessSession: string,
     proof: DeviceProof,
   ): string | undefined {

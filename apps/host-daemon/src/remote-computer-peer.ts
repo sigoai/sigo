@@ -28,6 +28,15 @@ import { requestThroughRelay, type RelayTunnelTarget } from "@sigo/relay/client"
 import { WebSocket } from "ws";
 
 import {
+  CLI_AGENT_FEATURE,
+  CLI_AGENT_READ_PATH,
+  CLI_AGENT_WRITE_PATH,
+  isAgentWrite,
+  type AgentOperation,
+  type AgentRecord,
+} from "./cli-agent-contract.ts";
+import { readAgentRecords } from "./cli-agent-stream.ts";
+import {
   CLI_WORKBENCH_CATALOG_PATH,
   CLI_WORKBENCH_FEATURE,
   CLI_WORKBENCH_SCREEN_PATH,
@@ -218,7 +227,7 @@ export class RemoteComputerPeer {
   async hello(version: string, session: string): Promise<EnvironmentHelloReply> {
     const hello = {
       ...environmentHello(version),
-      features: [REMOTE_RUNTIME_UPDATE_FEATURE, CLI_WORKBENCH_FEATURE],
+      features: [REMOTE_RUNTIME_UPDATE_FEATURE, CLI_WORKBENCH_FEATURE, CLI_AGENT_FEATURE],
     };
     const reply = await this.#request(ENVIRONMENT_HELLO_PATH, hello, session);
     if (reply.status === 404 || reply.status === 405)
@@ -246,6 +255,59 @@ export class RemoteComputerPeer {
       throw new RemoteComputerFailure("device_revoked");
     if (reply.status !== 200) throw new RemoteComputerFailure("failed");
     return cliWorkbenchReplySchema.parse(reply.body);
+  }
+
+  async *agent(
+    session: string,
+    generation: string,
+    source: { id: string; generation: string },
+    operation: AgentOperation,
+  ): AsyncGenerator<AgentRecord> {
+    const { signal, assertCurrent } = this.#options;
+    const writing = isAgentWrite(operation);
+    const proof = await this.#proof(writing ? "cli-agent-write" : "cli-agent-read", session);
+    if (!proof) throw new RemoteComputerFailure("device_revoked");
+    assertCurrent();
+    let dispatched = false;
+    try {
+      const response = await requestThroughRelay(
+        this.#target,
+        {
+          path: writing ? CLI_AGENT_WRITE_PATH : CLI_AGENT_READ_PATH,
+          body: JSON.stringify({ ...proof, generation, source, operation }),
+          session,
+        },
+        signal,
+        () => {
+          assertCurrent();
+          dispatched = true;
+        },
+      );
+      try {
+        if (response.head.status === 401 || response.head.status === 403) {
+          yield { kind: "error", code: "device_revoked" };
+          return;
+        }
+        if (response.head.status === 404 || response.head.status === 405) {
+          yield { kind: "error", code: "update_daemon" };
+          return;
+        }
+        if (
+          response.head.status !== 200 ||
+          response.head.contentType.split(";")[0] !== "application/x-ndjson"
+        )
+          throw new Error("The Computer did not return an Agent stream.");
+        for await (const record of readAgentRecords(response.body)) {
+          assertCurrent();
+          yield record;
+        }
+      } finally {
+        response.close();
+      }
+    } catch (error: unknown) {
+      if (!dispatched || !writing) throw error;
+      yield { kind: "agent_error", code: "outcome_unknown" };
+    }
   }
 
   async update(
