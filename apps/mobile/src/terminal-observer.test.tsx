@@ -38,6 +38,22 @@ import type { TerminalModes } from "./ui/patterns/terminal-key-bar/terminalModes
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
 const tools = vi.hoisted(() => ({ open: vi.fn() }));
+/** System keyboard events (`Keyboard.addListener`): `emit("keyboardWillShow")` plays one event to every listener. */
+const keyboard = vi.hoisted(() => {
+  const listeners = new Map<string, Set<() => void>>();
+  return {
+    addListener(event: string, listener: () => void) {
+      const set = listeners.get(event) ?? new Set();
+      set.add(listener);
+      listeners.set(event, set);
+      return { remove: () => set.delete(listener) };
+    },
+    isVisible: () => false,
+    emit(event: string) {
+      for (const listener of listeners.get(event) ?? []) listener();
+    },
+  };
+});
 const { previewLink, readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(
   () => ({
     previewLink:
@@ -100,6 +116,7 @@ vi.mock("react-native", () => ({
     addEventListener: () => ({ remove: () => undefined }),
   },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
+  Keyboard: keyboard,
   FlatList: ({
     data,
     renderItem,
@@ -2871,5 +2888,139 @@ describe("one input surface: message box and direct typing (SIGO-717)", () => {
     expect(composer().props.inputHidden).toBe(false);
     expect(native().props.readOnly).toBe(false);
     await close();
+  });
+});
+
+describe("PTY size while the system keyboard is up (decision 0129 section 6)", () => {
+  // Cells are 8x16 pt; the resting layout 160x128 fits 20x8, as the PTY reports.
+  const vim: TerminalModes = {
+    alternateScreen: true,
+    bracketedPaste: true,
+    applicationCursorKeys: true,
+    kittyKeyboardFlags: 0,
+  };
+
+  beforeEach(() => {
+    terminalFontSizeStore.clear();
+    readObserverSnapshot.mockReset().mockResolvedValue(null);
+    writeTerminal.mockReset().mockResolvedValue(undefined);
+    for (const fn of Object.values(channel)) fn.mockClear();
+    channel.take.mockReset();
+    vi.mocked(openTerminalChannel).mockReset();
+  });
+
+  /** Past the 150 ms resize debounce. */
+  async function settle() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+  }
+
+  async function control() {
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    channel.take.mockImplementation(async () => {
+      const taken = controlEvent("self", 3);
+      stream.push(taken);
+      return taken;
+    });
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push(resizeEvent);
+      stream.push(dataEvent);
+    });
+    await flush();
+    // Sending takes control at the resting size.
+    act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
+    await flush();
+    expect(channel.take).toHaveBeenCalledExactlyOnceWith({ cols: 20, rows: 8 });
+    await settle();
+    channel.resize.mockClear();
+    const keyboardUp = (up: boolean, width = 160, height = 64) => {
+      // KeyboardAvoidingView lays the page out again on the same keyboard event.
+      act(() => keyboard.emit(up ? "keyboardWillShow" : "keyboardWillHide"));
+      layoutTerminal(renderer, width, height);
+      act(() => keyboard.emit(up ? "keyboardDidShow" : "keyboardDidHide"));
+    };
+    const modes = (nativeEvent: TerminalModes) => {
+      act(() => {
+        byTestID(renderer, "native-terminal").props.onTerminalModes({ nativeEvent });
+      });
+    };
+    /** The box holding the native terminal inside the vertical scroll view. */
+    const canvas = () => {
+      const [box] = renderer.container.queryAll(
+        (node) =>
+          node.type === "View" &&
+          node.children.some(
+            (child) => typeof child !== "string" && child.props.testID === "native-terminal",
+          ),
+      );
+      return box?.props.style as { height: number; marginTop?: number };
+    };
+    const stop = async () => {
+      act(() => keyboard.emit("keyboardDidHide"));
+      act(() => stream.end());
+      await flush();
+      act(() => renderer.unmount());
+    };
+    return { renderer, keyboardUp, modes, canvas, stop };
+  }
+
+  it("keeps the PTY size in the normal screen and bottom-aligns the viewport", async () => {
+    const { keyboardUp, canvas, stop } = await control();
+
+    keyboardUp(true);
+    await settle();
+    expect(channel.resize).not.toHaveBeenCalled();
+    // The last row ends at the bottom of the 64 pt frame above the input rows.
+    const { height, marginTop = 0 } = canvas();
+    expect(height + marginTop).toBe(64);
+
+    keyboardUp(false, 160, 128);
+    await settle();
+    expect(channel.resize).not.toHaveBeenCalled();
+    expect(canvas().marginTop ?? 0).toBe(0);
+    await stop();
+  });
+
+  it("fits the PTY to the space above the input rows in a full-screen program", async () => {
+    const { keyboardUp, modes, stop } = await control();
+    modes(vim);
+
+    keyboardUp(true);
+    await settle();
+    expect(channel.resize).toHaveBeenCalledExactlyOnceWith(3, {
+      kind: "resize",
+      cols: 20,
+      rows: 4,
+    });
+
+    keyboardUp(false, 160, 128);
+    await settle();
+    expect(channel.resize).toHaveBeenLastCalledWith(3, { kind: "resize", cols: 20, rows: 8 });
+    await stop();
+  });
+
+  it("still resizes on rotation, with the keyboard down or up", async () => {
+    const { renderer, keyboardUp, stop } = await control();
+
+    layoutTerminal(renderer, 256, 80);
+    await settle();
+    expect(channel.resize).toHaveBeenLastCalledWith(3, { kind: "resize", cols: 32, rows: 5 });
+
+    keyboardUp(true, 256, 48);
+    await settle();
+    expect(channel.resize).toHaveBeenCalledTimes(1);
+
+    // Rotating back with the keyboard up: no resting size for this width is known yet, so fit what is visible.
+    layoutTerminal(renderer, 160, 64);
+    await settle();
+    expect(channel.resize).toHaveBeenLastCalledWith(3, { kind: "resize", cols: 20, rows: 4 });
+    await stop();
   });
 });
