@@ -156,10 +156,7 @@ export function openPortFilesChannel(
   const { port1, port2 } = new MessageChannel();
   const bridge = createBufferedBridge(
     (bytes) => port2.postMessage(bytes),
-    () => {
-      port2.close();
-      port1.close();
-    },
+    () => port2.close(),
   );
 
   // Attach client port listeners BEFORE serveRecordPort triggers Host daemon's initial `hello` frame.
