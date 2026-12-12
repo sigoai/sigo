@@ -83,6 +83,13 @@ export interface ChatComposerProps {
   readonly autoCapitalize?: TextInputProps["autoCapitalize"];
   /** Input auto-correction; pass false for terminal input. */
   readonly autoCorrect?: boolean;
+  /** Spell-check underlines and suggestions; pass false for terminal input. */
+  readonly spellCheck?: boolean;
+  /**
+   * Smart punctuation; pass false for terminal input. Turns off iOS smart insert/delete and auto-correction too, because iOS
+   * derives smart quotes and dashes from the auto-correction setting. IME and dictation are unaffected.
+   */
+  readonly smartPunctuation?: boolean;
   /** Upward fade base color when `placement="float"`; defaults to screen background, terminal page passes terminal background. */
   readonly fadeColor?: string;
   readonly sendLabel: string;
@@ -120,6 +127,8 @@ export function ChatComposer({
   sendingLabel = "Sending",
   autoCapitalize,
   autoCorrect,
+  spellCheck,
+  smartPunctuation = true,
   fadeColor,
   sendLabel,
   stopLabel,
@@ -224,6 +233,8 @@ export function ChatComposer({
               disableFullscreenUI
               {...(autoCapitalize !== undefined && { autoCapitalize })}
               {...(autoCorrect !== undefined && { autoCorrect })}
+              {...(spellCheck !== undefined && { spellCheck })}
+              {...(!smartPunctuation && { autoCorrect: false, smartInsertDelete: false })}
               className="max-h-[128px] min-h-[36px] flex-1 py-[6px] text-title font-normal text-fg"
             />
           )}

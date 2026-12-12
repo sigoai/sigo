@@ -4223,6 +4223,74 @@
       "status": "not-started"
     },
     {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "control",
+        "input": "box|keys",
+        "composer": "line",
+        "keyboard": "down",
+        "overlay": "none",
+        "prompt": "none",
+        "interrupted": "none",
+        "pinch": "false",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "control",
+        "input": "box",
+        "composer": "line",
+        "keyboard": "up",
+        "overlay": "sendMenu",
+        "prompt": "none",
+        "interrupted": "none",
+        "pinch": "false",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "control",
+        "input": "box",
+        "composer": "expanded",
+        "keyboard": "up",
+        "overlay": "history",
+        "prompt": "none",
+        "interrupted": "none",
+        "pinch": "false",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "control",
+        "input": "box",
+        "composer": "line",
+        "keyboard": "up",
+        "overlay": "switching",
+        "prompt": "none",
+        "interrupted": "none",
+        "pinch": "false",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSChanges",
       "state": {
         "changes": "empty|noRepo|failed"
