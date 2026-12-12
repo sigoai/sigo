@@ -17,7 +17,8 @@ export interface Favorites {
   readonly items: readonly Favorite[];
 }
 
-const favoritesSchema: z.ZodType<Favorites> = z.object({
+/** Stored Favorites of one account. */
+export const favoritesSchema: z.ZodType<Favorites> = z.object({
   version: z.literal(1),
   accountId: z.string(),
   items: z.array(z.object({ itemId: z.string(), owner: z.string() })),

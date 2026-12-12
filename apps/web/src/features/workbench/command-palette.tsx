@@ -41,6 +41,7 @@ import { newSpaceTarget, newSpaceUnavailableReason } from "./command-palette.ts"
 import { visibleComputers, type Computer } from "./computers.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
 import { focusedTerminalCwd, useFocusedTerminal } from "./focused-terminal.ts";
+import { usePaletteAccount } from "./palette-account.ts";
 import { PaletteActionPanel } from "./palette-action-panel.tsx";
 import { actionPanelChord, chordLabel, pressMatchesChord } from "./palette-chords.ts";
 import { usePaletteFavorites } from "./palette-favorites.ts";
@@ -48,11 +49,7 @@ import { withTabShortcuts } from "./palette-inside.ts";
 import { isNavigation, usePaletteItemHandlers } from "./palette-item-handlers.ts";
 import { commandPaletteItems, type ComputerPaletteSource } from "./palette-items.ts";
 import { recordPaletteChoice, usePaletteMemory } from "./palette-memory-storage.ts";
-import {
-  flushPaletteVisit,
-  useCurrentDestination,
-  usePaletteAccount,
-} from "./palette-memory-sync.tsx";
+import { flushPaletteVisit, useCurrentDestination } from "./palette-memory-sync.tsx";
 import { PaletteResultRow } from "./palette-result-row.tsx";
 import {
   canRunShortcut,

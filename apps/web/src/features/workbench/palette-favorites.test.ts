@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   forgetPaletteFavorites,
+  forgetRawEmailPaletteFavorites,
   readPaletteFavorites,
   togglePaletteFavorite,
 } from "./palette-favorites.ts";
@@ -80,5 +81,22 @@ describe("palette Favorites", () => {
     forgetPaletteFavorites({ kind: "service", origin: alice.origin });
     expect(readPaletteFavorites(alice).items).toEqual([]);
     expect(readPaletteFavorites(other).items).toHaveLength(1);
+  });
+
+  it("drops Favorites stored under a raw Desktop email and keeps hashed accounts", () => {
+    const raw = "sigo:palette-favorites:v1:https%3A%2F%2Fsigo.example:email%3Aleen%40example.com";
+    localStorage.setItem(
+      raw,
+      JSON.stringify({ version: 1, accountId: "email:leen@example.com", items: [] }),
+    );
+    const hashed = { origin: alice.origin, accountId: "email:0a1b2c3d" };
+    togglePaletteFavorite(hashed, command);
+    togglePaletteFavorite(alice, command);
+
+    forgetRawEmailPaletteFavorites(alice.origin);
+
+    expect(localStorage.getItem(raw)).toBeNull();
+    expect(readPaletteFavorites(hashed).items).toHaveLength(1);
+    expect(readPaletteFavorites(alice).items).toHaveLength(1);
   });
 });

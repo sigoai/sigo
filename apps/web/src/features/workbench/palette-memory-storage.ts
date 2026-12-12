@@ -14,25 +14,21 @@ import {
 } from "@sigo/commands";
 import { useStore } from "@sigo/state/react";
 
-// Device-local Palette memory (ADR-0065, SIGO-738): one bounded value per Service origin and account in `localStorage`
+import { paletteAccountKey, paletteOriginKey, type PaletteAccount } from "./palette-account.ts";
+
+// Device-local Palette memory (ADR-0065, SIGO-738): one bounded value per Service origin and account (`PaletteAccount`, shared with Favorites) in `localStorage`
 // (`sigo:palette-memory:v1:<encoded origin>:<encoded accountId>`); entries carry their Environment or Workspace owner.
 // Reads are filtered by current authorization; these writes are the best-effort physical cleanup on revocation,
 // membership removal, sign-out, account switch, and the reconciliation once per app start.
 
 export const PALETTE_MEMORY_STORAGE_PREFIX = "sigo:palette-memory:v1:";
 
-/** Whose Palette memory: the account signed in to a Service (`local` origin when the page has no Service). */
-export interface PaletteAccount {
-  readonly origin: string;
-  readonly accountId: string;
-}
-
 function originPrefix(origin: string): string {
-  return `${PALETTE_MEMORY_STORAGE_PREFIX}${encodeURIComponent(origin)}:`;
+  return PALETTE_MEMORY_STORAGE_PREFIX + paletteOriginKey(origin);
 }
 
 function storageKey(account: PaletteAccount): string {
-  return originPrefix(account.origin) + encodeURIComponent(account.accountId);
+  return PALETTE_MEMORY_STORAGE_PREFIX + paletteAccountKey(account);
 }
 
 const listeners = new Set<() => void>();

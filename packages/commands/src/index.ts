@@ -75,6 +75,7 @@ export {
 export {
   addFavorite,
   emptyFavorites,
+  favoritesSchema,
   forgetUnauthorizedFavorites,
   isFavorite,
   listFavorites,

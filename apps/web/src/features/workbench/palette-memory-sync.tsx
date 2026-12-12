@@ -4,16 +4,15 @@ import { useStore } from "@sigo/state/react";
 import { useSearch } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { useBrowserAccountSession } from "../account/account-session.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { useTaskPaletteSource } from "../tasks/index.ts";
 import { useCachedWorkspaceMembershipList } from "../workspaces/workspaces-api.ts";
 import type { Computer } from "./computers.ts";
+import { usePaletteAccount } from "./palette-account.ts";
+import { forgetRawEmailPaletteFavorites } from "./palette-favorites.ts";
 import {
   reconcilePaletteMemory,
   recordPaletteVisit,
   retainPaletteAccount,
-  type PaletteAccount,
 } from "./palette-memory-storage.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useDisplayedPosition } from "./workbench-position.ts";
@@ -45,39 +44,6 @@ export function flushPaletteVisit(): void {
   const { record } = pending;
   pending = undefined;
   record();
-}
-
-/** Small stable hash so a Desktop account email never appears in a storage key. */
-function accountHash(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
-/** The account whose Palette memory applies here; undefined while sign-in state is still loading. */
-export function usePaletteAccount(): PaletteAccount | undefined {
-  const { host, service } = useWorkbench();
-  const desktopAccount = useDesktopAccount();
-  const browserSession = useBrowserAccountSession(host ? undefined : service);
-  const origin = service?.origin ?? "local";
-  if (host) {
-    const state = desktopAccount.data;
-    // A Desktop without an account bridge answer still has local Palette memory.
-    if (!state) return desktopAccount.isPending ? undefined : { origin, accountId: "signed-out" };
-    return {
-      origin,
-      accountId:
-        state.kind === "signed_in"
-          ? `email:${accountHash(state.account.email.toLowerCase())}`
-          : "signed-out",
-    };
-  }
-  if (!service) return { origin, accountId: "local" };
-  if (browserSession.data === undefined) return undefined;
-  return { origin, accountId: browserSession.data?.user.id ?? "signed-out" };
 }
 
 function useDestination(selectedBotId: string | undefined): ItemRef | undefined {
@@ -140,8 +106,9 @@ export function PaletteMemorySync({
   }, [destinationKey, origin, accountId]);
 
   useEffect(() => {
-    if (origin !== undefined && accountId !== undefined)
-      retainPaletteAccount({ origin, accountId });
+    if (origin === undefined || accountId === undefined) return;
+    retainPaletteAccount({ origin, accountId });
+    forgetRawEmailPaletteFavorites(origin);
   }, [origin, accountId]);
 
   const environmentIds = computers.map(({ environmentId }) => environmentId);
