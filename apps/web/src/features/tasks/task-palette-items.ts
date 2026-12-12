@@ -38,9 +38,13 @@ function useCollectionRows<T extends Record<string, unknown>>(
 }
 
 export interface TaskPaletteSource {
+  /** Workspace whose replica is open in this window; its Tasks rank a little higher. */
+  readonly workspaceId: string | undefined;
   readonly items: readonly PaletteItem[];
   /** Route key for a Task item: its identifier when assigned, otherwise its id. */
   readonly routeKey: (taskId: string) => string | undefined;
+  /** Task id behind a route key (identifier or id) in the open Workspace. */
+  readonly taskId: (routeKey: string) => string | undefined;
 }
 
 /** Task items from the open Workspace's replica; empty outside Workspaces. */
@@ -57,7 +61,13 @@ export function useTaskPaletteSource(): TaskPaletteSource {
     (open) => open.getCollection(taskStatusesCollectionDescriptor),
     EMPTY_STATUSES,
   );
-  if (!bridge) return { items: [], routeKey: () => undefined };
+  if (!bridge)
+    return {
+      workspaceId: undefined,
+      items: [],
+      routeKey: () => undefined,
+      taskId: () => undefined,
+    };
   const statusNames = new Map(
     (statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES).map((status) => [
       status.id,
@@ -66,6 +76,7 @@ export function useTaskPaletteSource(): TaskPaletteSource {
   );
   const byId = new Map(tasks.map((task) => [task.id, task]));
   return {
+    workspaceId: bridge.workspace.id,
     items: taskPaletteItems({
       workspaceId: bridge.workspace.id,
       workspaceName: bridge.workspace.name,
@@ -76,5 +87,7 @@ export function useTaskPaletteSource(): TaskPaletteSource {
       const task = byId.get(taskId);
       return task ? (task.identifier ?? task.id) : undefined;
     },
+    taskId: (routeKey) =>
+      byId.get(routeKey)?.id ?? tasks.find(({ identifier }) => identifier === routeKey)?.id,
   };
 }

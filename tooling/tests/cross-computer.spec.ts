@@ -1643,7 +1643,8 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(agentRow("beta-agent")).toBeVisible();
     await expect(agentRow("alpha-agent")).toHaveCount(0);
     await window.screenshot({ path: join(evidence, "cross-computer-filtered.png") });
-    await nativeKey(app, "P", ["shift", "meta"]);
+    // Root search is Cmd+K (SIGO-738).
+    await nativeKey(app, "K", ["meta"]);
     const palette = window.getByRole("dialog", { name: "Command palette" });
     // SIGO-736: the filter only raises vps-tokyo's items; the other computer's snapshot stays searchable.
     const paletteSearch = palette.getByRole("combobox");

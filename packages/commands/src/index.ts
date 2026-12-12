@@ -117,3 +117,13 @@ export {
   type PaletteKeyPress,
   type PaletteKeyState,
 } from "./palette-keys.ts";
+
+// SIGO-738: empty palette groups (Recent, Needs you, Favorites).
+export {
+  PALETTE_HOME_GROUP_LIMIT,
+  paletteHome,
+  type PaletteHome,
+  type PaletteHomeGroup,
+  type PaletteHomeGroupLabel,
+  type PaletteHomeOptions,
+} from "./palette-home.ts";

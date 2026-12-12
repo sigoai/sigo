@@ -40,6 +40,8 @@ export interface PaletteResultsOptions {
   readonly memory?: PaletteMemory | undefined;
   /** Environment the sidebar is filtered to; its items get a small boost but other computers stay searchable. */
   readonly boostEnvironmentId?: string | undefined;
+  /** Workspace open in the window; its Tasks get the same small boost but other items stay searchable. */
+  readonly boostWorkspaceId?: string | undefined;
 }
 
 export interface PaletteResult {
@@ -55,6 +57,10 @@ export interface PaletteResult {
 
 interface RankablePaletteItem extends RankableItem {
   readonly item: PaletteItem;
+}
+
+function workspaceOf(item: PaletteItem): string | undefined {
+  return "workspaceId" in item.ref ? item.ref.workspaceId : undefined;
 }
 
 function environmentOf(item: PaletteItem): string | undefined {
@@ -77,16 +83,20 @@ export function rankPaletteItems(
     status: item.accessories?.agentState,
     item,
   }));
-  const boosted = options.boostEnvironmentId;
+  const boostedEnvironment = options.boostEnvironmentId;
+  const boostedWorkspace = options.boostWorkspaceId;
   const ranked = rankItems(rankable, {
     query: options.query,
     scope: options.scope ?? "root",
     now: options.now,
     isOwnerAuthorized: options.isOwnerAuthorized,
     memory: options.memory,
-    ...(boosted !== undefined && {
+    ...((boostedEnvironment !== undefined || boostedWorkspace !== undefined) && {
       contextBoost: (entry: RankablePaletteItem) =>
-        environmentOf(entry.item) === boosted ? FILTERED_COMPUTER_BOOST : 0,
+        (boostedEnvironment !== undefined && environmentOf(entry.item) === boostedEnvironment) ||
+        (boostedWorkspace !== undefined && workspaceOf(entry.item) === boostedWorkspace)
+          ? FILTERED_COMPUTER_BOOST
+          : 0,
     }),
   });
   const perKind = new Map<PaletteItem["ref"]["kind"], number>();

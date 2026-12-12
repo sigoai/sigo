@@ -31,6 +31,7 @@ import {
   removeCachedWorkspace,
   takeSyncedWorkspaceIds,
 } from "../tasks/task-draft-storage.ts";
+import { clearPaletteMemory, forgetPaletteOwners } from "../workbench/palette-memory-storage.ts";
 
 const LEGACY_KEY_PREFIX = "sigo:snapshot-key:";
 const SNAPSHOT_KEY_PREFIX = "sigo:snapshot-key-v2:";
@@ -108,6 +109,7 @@ export async function eraseWorkspaceTaskStorage(
   serviceOrigin: string,
   workspaceId: string,
 ): Promise<void> {
+  forgetPaletteOwners(serviceOrigin, [`workspace:${workspaceId}`]);
   clearNewTaskDraft(serviceOrigin, workspaceId);
   clearPendingNewTaskCollabIds(serviceOrigin, workspaceId);
   removeCachedWorkspace(serviceOrigin, workspaceId);
@@ -115,6 +117,19 @@ export async function eraseWorkspaceTaskStorage(
     deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId }),
     clearWorkspaceCollabStorage(workspaceId),
   ]);
+}
+
+/** Palette memory (SIGO-738): sign-out clears the Service's accounts; revocation drops that Environment's entries. */
+function erasePaletteMemory(scope: AccessScopeCleanup, affected: readonly RemoteAccessScope[]) {
+  if (scope.kind === "service") {
+    clearPaletteMemory(scope.origin);
+    return;
+  }
+  const environments = new Set([scope.environmentId, ...affected.map((e) => e.environmentId)]);
+  forgetPaletteOwners(
+    scope.origin,
+    [...environments].map((environmentId) => `environment:${environmentId}`),
+  );
 }
 
 export const webAccess = createAccessScopeCoordinator((scope, affected) =>
@@ -125,6 +140,7 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
       eraseFilesSnapshots(scope),
       eraseWorkspaceTaskReplicas(scope),
       Promise.resolve().then(() => eraseSnapshotKeys(scope, affected)),
+      Promise.resolve().then(() => erasePaletteMemory(scope, affected)),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
   }),

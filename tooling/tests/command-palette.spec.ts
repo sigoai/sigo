@@ -161,9 +161,10 @@ test("browser: opens command palette from toolbar, searches terminals and Spaces
 
     // Click search box to open; New terminal appears without Cmd+T (reserved by browser on Web); local page has local environment connection so "Add phone" is listed.
     let palette = await openPalette(page);
+    await palette.getByPlaceholder("Search or run a command").fill("New terminal");
     await expect(palette.getByRole("option", { name: /^New terminal/ })).toContainText("Unbound");
+    await palette.getByPlaceholder("Search or run a command").fill("Add phone");
     await expect(palette.getByRole("option", { name: /^Add phone/ })).toBeVisible();
-    // The empty query lists at most PALETTE_ROWS_PER_KIND Commands, so search for Settings rather than relying on the cut.
     await palette.getByPlaceholder("Search or run a command").fill("Settings");
     await expect(palette.getByRole("option", { name: /^Settings/ })).toBeVisible();
 
@@ -179,10 +180,12 @@ test("browser: opens command palette from toolbar, searches terminals and Spaces
     });
     expect(page.url()).not.toContain("/terminals/");
 
-    // On Web, Cmd+K stays reserved for the browser; command palette remains reachable from the toolbar.
+    // Root search is Cmd+K / Ctrl+Shift+K on Web too, even from a focused terminal (SIGO-738); the toolbar still opens it.
     await page.getByRole("region", { name: "Terminal screen" }).first().focus();
-    await page.keyboard.press("Meta+k");
-    await expect(paletteOf(page)).toHaveCount(0);
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+Shift+K");
+    await expect(paletteOf(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(paletteOf(page)).toBeHidden();
     await sidebar.getByRole("button", { name: "Jump to terminal or Space" }).press("Enter");
     palette = paletteOf(page);
     await expect(palette).toBeVisible();
@@ -377,7 +380,8 @@ test("browser: one Results list ranks Spaces, terminals, and Commands together, 
     page.on("request", onRequest);
     const palette = await openPalette(page);
     const search = palette.getByRole("combobox");
-    await expect(palette.getByRole("option", { name: /^sigo-web/ })).toBeVisible();
+    // The empty palette (SIGO-738) lists the reported agent under Needs you from cached snapshots.
+    await expect(palette.getByRole("option", { name: /^palette-agent/ })).toBeVisible();
     await page.waitForTimeout(1_000);
     page.off("request", onRequest);
     expect(opened).toEqual([]);
@@ -574,6 +578,112 @@ test("browser: Scope chips lock by name and Tab, by > @ #, and go back with Esc 
     await search.press("Escape");
     await search.press("Escape");
     await expect(palette).toBeHidden();
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("browser: empty palette shows Recent and Needs you, and Cmd+K Enter returns to the previous Space (SIGO-738)", async ({
+  page,
+}) => {
+  test.skip(!hc, "需要隔离的真实 hc");
+  test.setTimeout(120_000);
+  const root = mkdtempSync("/tmp/sigo-palette-recent-");
+  const socket = join(root, "hc.sock");
+  const { start, report, stop } = isolatedCore(root, socket);
+  const rootKey = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    report(agent, "b");
+    await writeSpaces(socket, [
+      space("sp-alpha", "Alpha Space", shell),
+      space("sp-probe", "Probe Space", agent),
+    ]);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${local.href}?space=sp-alpha`);
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    await expect(sidebar.locator(`[data-inbox-entry*='"${agent}"']`)).toBeVisible({
+      timeout: 20_000,
+    });
+    const palette = paletteOf(page);
+    const selected = palette.getByRole("option", { selected: true });
+    const headings = palette.locator("[cmdk-group-heading]");
+
+    // First visit only: nothing before the current Space, so the list is unselected and Enter runs nothing.
+    await expect(page.getByRole("tablist", { name: "Alpha Space tabs" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.waitForTimeout(600);
+    await page.keyboard.press(rootKey);
+    await expect(palette).toBeVisible();
+    await expect(palette.getByRole("combobox")).toHaveAttribute(
+      "placeholder",
+      "Search or run a command",
+    );
+    await expect(headings).toHaveText(["Needs you"]);
+    await expect(palette.getByRole("option", { name: /^palette-agent/ })).toBeVisible();
+    await expect(selected).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(palette).toBeVisible();
+    expect(page.url()).toContain("space=sp-alpha");
+    await page.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+
+    // The sidebar moves to Probe Space; one navigation records one visit.
+    await sidebar.getByRole("button", { name: "Probe Space" }).click();
+    await expect(page).toHaveURL(/space=sp-probe/, { timeout: 20_000 });
+    await page.waitForTimeout(600);
+    await page.keyboard.press(rootKey);
+    await expect(headings).toHaveText(["Recent", "Needs you"]);
+    await expect(selected).toContainText("Alpha Space");
+    await expect(palette.locator('[data-kind="space"]')).toHaveCount(1);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({
+        path: join(process.env.SIGO_EVIDENCE_DIR ?? root, `web-palette-empty-${colorScheme}.png`),
+      });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+
+    // Cmd+K Enter returns to the previous place.
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/space=sp-alpha/, { timeout: 20_000 });
+    await expect(palette).toBeHidden();
+    await page.waitForTimeout(600);
+
+    // A Command that leaves the destination unchanged does not change Recent.
+    await page.keyboard.press(rootKey);
+    await palette.getByRole("combobox").fill("Add phone");
+    await palette.getByRole("combobox").press("Enter");
+    const addPhone = page.getByRole("dialog", { name: "Add phone" });
+    await expect(addPhone).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(addPhone).toHaveCount(0);
+    await page.keyboard.press(rootKey);
+    await expect(selected).toContainText("Probe Space");
+
+    // Recent survives a reload (device-local Palette memory).
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await expect(page.getByRole("tablist", { name: "Alpha Space tabs" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.keyboard.press(rootKey);
+    await expect(selected).toContainText("Probe Space");
+    await expect(headings.first()).toHaveText("Recent");
   } finally {
     try {
       await local?.dispose();
@@ -806,7 +916,9 @@ test("desktop: opens command palette with platform shortcut and restores focus t
   test.setTimeout(120_000);
   const apple = process.platform === "darwin";
   const primary: Modifier = apple ? "meta" : "control";
-  const paletteModifiers: Modifier[] = [primary, "shift"];
+  // Root search is Cmd+K / Ctrl+Shift+K (SIGO-738); Cmd+Shift+P / Ctrl+Shift+P opens the Commands Scope (SIGO-740).
+  const paletteKey = "K";
+  const paletteModifiers: Modifier[] = apple ? ["meta"] : ["control", "shift"];
   const root = mkdtempSync("/tmp/sigo-palette-desk-");
   mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
   const socket = join(root, "herdr-core", "default.sock");
@@ -895,36 +1007,46 @@ test("desktop: opens command palette with platform shortcut and restores focus t
     await nativeKey(app, "Escape");
     await expect(commandsPalette).toBeHidden();
 
-    // Same shortcut opens and dismisses the palette, returning focus to the terminal on dismiss.
+    // Cmd+Shift+P / Ctrl+Shift+P opens the Commands Scope from the terminal.
     const terminalOutput = page.getByRole("region", { name: "Terminal screen" }).first();
     await terminalOutput.focus();
-    await nativeKey(app, "K", [primary]);
+    await nativeKey(app, "P", [primary, "shift"]);
+    await expect(
+      paletteOf(page).getByRole("button", { name: "Remove Commands scope" }),
+    ).toBeVisible();
+    await nativeKey(app, "Escape");
+    await nativeKey(app, "Escape");
     await expect(paletteOf(page)).toBeHidden();
-    await nativeKey(app, "P", paletteModifiers);
+    await terminalOutput.focus();
+
+    // The root shortcut opens and dismisses the palette (never terminal clear), returning focus to the terminal.
+    await nativeKey(app, paletteKey, paletteModifiers);
     let palette = paletteOf(page);
     await expect(palette).toBeVisible();
-    await nativeKey(app, "P", paletteModifiers, 1);
+    await nativeKey(app, paletteKey, paletteModifiers, 1);
     await expect(palette).toBeHidden();
     await expect(terminalOutput).toBeFocused();
 
     // Reopen during real exit animation: a late close callback must not clear the newly opened palette's focus-restore target.
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await nativeKey(app, "P", paletteModifiers);
+    await nativeKey(app, paletteKey, paletteModifiers);
     await expect(palette.getByRole("combobox")).toBeFocused();
-    await nativeKey(app, "P", paletteModifiers);
+    await nativeKey(app, paletteKey, paletteModifiers);
     await expect(page.locator("[data-command-palette]")).toHaveAttribute("data-state", "closed");
-    await nativeKey(app, "P", paletteModifiers);
+    await nativeKey(app, paletteKey, paletteModifiers);
     await expect(palette.getByRole("combobox")).toBeFocused();
-    await nativeKey(app, "P", paletteModifiers);
+    await nativeKey(app, paletteKey, paletteModifiers);
     await expect(terminalOutput).toBeFocused();
     await page.emulateMedia({ reducedMotion: "reduce" });
 
-    await nativeKey(app, "P", paletteModifiers);
+    await nativeKey(app, paletteKey, paletteModifiers);
     await expect(palette).toBeVisible();
+    await palette.getByPlaceholder("Search or run a command").fill("New t");
     await expect(palette.getByRole("option", { name: /^New tab/ })).toContainText(
       apple ? "⌘T" : "Ctrl+Shift+T",
     );
     await expect(palette.getByRole("option", { name: /^New terminal/ })).toContainText("Unbound");
+    await palette.getByPlaceholder("Search or run a command").fill("Add phone");
     await expect(palette.getByRole("option", { name: /^Add phone/ })).toBeVisible();
     await palette.getByPlaceholder("Search or run a command").fill("palette-agent");
     await palette.getByRole("option", { name: /^palette-agent/ }).click();
@@ -936,6 +1058,8 @@ test("desktop: opens command palette with platform shortcut and restores focus t
       path: join(process.env.SIGO_EVIDENCE_DIR ?? root, "desktop-palette-terminal.png"),
     });
     expect(page.url()).not.toContain("/terminals/");
+    // Stay past the visit settle time so Probe Space counts as a visit (SIGO-738).
+    await page.waitForTimeout(600);
     await page.goBack();
     await expect(page.getByRole("tablist", { name: "Palette Space tabs" })).toBeVisible();
 
@@ -954,6 +1078,16 @@ test("desktop: opens command palette with platform shortcut and restores focus t
     await page.screenshot({
       path: join(process.env.SIGO_EVIDENCE_DIR ?? root, "desktop-palette-space.png"),
     });
+
+    // Cmd+K Enter returns to the previous place: the empty palette preselects Probe Space under Recent (SIGO-738).
+    await page.getByRole("region", { name: "Terminal screen" }).first().focus();
+    await nativeKey(app, paletteKey, paletteModifiers);
+    palette = paletteOf(page);
+    await expect(palette.getByRole("option", { selected: true })).toContainText("Probe Space");
+    await expect(palette.locator("[cmdk-group-heading]").first()).toHaveText("Recent");
+    await nativeKey(app, "Enter");
+    await expect(page).toHaveURL(/space=sp-probe/, { timeout: 20_000 });
+    await expect(palette).toBeHidden();
 
     // Actions: Add phone (prompts to sign in when signed out) and Settings.
     palette = await searchPalette(page, "Add phone");

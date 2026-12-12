@@ -2338,9 +2338,9 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The desktop command palette hint shows ⇧⌘P or Ctrl+Shift+P, and the old ⌘K is removed",
-          "reason": "The parent ticket's platform default table adjusted the command palette shortcut",
-          "ticket": "SIGO-230"
+          "what": "The empty palette footer has no `⌘K Actions` hint and shows `↵ Open` only while a row is selected; the Favorites group stays empty until Favorites are persisted",
+          "reason": "The action panel and Favorites persistence ship with SIGO-741; the footer shows only keys that work for the current selection (decision 0130)",
+          "ticket": "SIGO-738"
         },
         {
           "what": "Adds the shortcut section entry, action conditions and unavailable reasons, effective bindings and aliases. When the sidebar is collapsed, the tab bar keeps the palette entry",
@@ -2381,6 +2381,11 @@
       "fixture": "e2e:tooling/tests/command-palette.spec.ts#browser: opens command palette from toolbar, searches terminals and Spaces, and runs actions",
       "status": "partial",
       "legacyDeviations": [
+        {
+          "what": "The empty palette footer has no `⌘K Actions` hint and shows `↵ Open` only while a row is selected; the Favorites group stays empty until Favorites are persisted",
+          "reason": "The action panel and Favorites persistence ship with SIGO-741; the footer shows only keys that work for the current selection (decision 0130)",
+          "ticket": "SIGO-738"
+        },
         {
           "what": "Adds the shortcut section entry, action conditions and unavailable reasons, effective bindings and aliases. When the sidebar is collapsed, the tab bar keeps the palette entry",
           "reason": "The existing board has no corresponding content state; light/dark theme measured reference is in SIGO-231 evidence",

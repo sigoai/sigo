@@ -172,7 +172,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
           ),
         )
         .toEqual([
-          ["Command palette  ⇧⌘P", null],
+          ["Command palette  ⌘K", null],
           ["Collapse sidebar  ⌘B", null],
         ]);
     }
@@ -547,13 +547,15 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
       ["P", ["meta", "shift"]],
     ] as const)
       await nativeKey(app, key, [...modifiers]);
-    // Registered Cmd+Shift+P opens the Command palette without reaching the probe.
+    // Registered Cmd+Shift+P opens the Command palette in the Commands Scope without reaching the probe.
     const paletteDialog = page.getByRole("dialog", { name: "Command palette" });
     await expect(paletteDialog).toBeVisible();
     await expect(paletteDialog.getByRole("option", { name: /^New tab/ })).toContainText("⌘T");
     await expect(paletteDialog.getByRole("option", { name: /^New terminal/ })).toContainText(
       "Unbound",
     );
+    // Esc leaves the Commands Scope, then closes (ADR-0065).
+    await nativeKey(app, "Escape");
     await nativeKey(app, "Escape");
     await expect(paletteDialog).toHaveCount(0);
     await expect.poll(async () => (await readProbe()).keys).toBe("e4bda0e5a5bd0d031b5b411b040a");

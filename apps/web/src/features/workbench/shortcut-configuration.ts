@@ -98,7 +98,7 @@ export function createShortcutConfiguration(
       const defaults = desktopShortcutBindings(id, platform, known);
       return [...(!known && custom.length > 0 ? defaults.slice(1) : defaults), ...custom];
     }
-    const defaultChord = webShortcutChord(id, apple);
+    const defaultChord = webShortcutChord(id, apple, browser.browser);
     return defaultChord
       ? [shortcutChordLabel(defaultChord, apple ? "macos" : "linux"), ...custom]
       : custom;

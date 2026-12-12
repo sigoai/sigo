@@ -126,7 +126,7 @@ function defaultBindings(action: ShortcutId, environment: ShortcutBindingEnviron
   const chords =
     (host === "desktop" || isTerminalEditShortcut(action)) && platform !== "other"
       ? desktopDefaultChords(action, platform)
-      : [webShortcutChord(action, apple)];
+      : [webShortcutChord(action, apple, environment.browser)];
   const scope = defaultScope(action, environment);
   return chords.flatMap((chord) => {
     const trigger = chord && triggerFromDefault(chord);

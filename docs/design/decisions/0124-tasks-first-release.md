@@ -7,6 +7,8 @@ date: 2026-12-11
 
 # 0124 Tasks first release: instant local edits, pending numbers, undo, offline writes, and what ships first
 
+> Partly superseded by [0130](./0130-command-palette-states.md) and [ADR-0065](../../adr/0065-command-registry-and-command-palette.md) (2026-12-13): `⌘K` opens the root Command palette everywhere, Workspaces included, with no Workspace-only Task search, Tasks scope, or Workspace badge; Tasks of the open Workspace only rank higher, and `#` or the Tasks Scope narrows to Tasks.
+
 > 2026-12-11, decided by the owner. Builds on [ADR-0059](../../adr/0059-local-first-workspace-sync.md). Revises [0071](./0071-workspace-statuses-linear-categories.md) and [0072](./0072-task-properties-relations-subtasks.md) where noted.
 
 ## Background

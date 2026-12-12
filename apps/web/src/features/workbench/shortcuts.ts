@@ -386,7 +386,7 @@ function matchWebAction(event: KeyboardEvent) {
   );
 }
 
-/** Web workbench shortcuts outside editors, including Next needs you while Peek is loading and Scratch controls. */
+/** Web workbench shortcuts outside editors: root search, Next needs you while Peek is loading, and Scratch controls. */
 function matchWebWorkbenchAction(event: KeyboardEvent) {
   const target = event.target;
   const peekRoot = target instanceof Element && target.matches(".terminal-peek");
@@ -418,6 +418,8 @@ function matchWebWorkbenchAction(event: KeyboardEvent) {
     shortcutPress(event),
     (id) =>
       (id === "toggle-scratch" ||
+        // Root search (ADR-0065) works from anywhere outside editors and dialogs, Workspaces included.
+        id === "command-palette" ||
         (inScratch && id === "toggle-pane-zoom") ||
         (peekRoot ? id === "next-attention" : !inPeek && id === "toggle-files")) &&
       shortcutAvailableNow(id),

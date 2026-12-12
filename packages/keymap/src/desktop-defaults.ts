@@ -68,9 +68,10 @@ export const DESKTOP_DEFAULTS = {
   "redraw-terminal": ["pane", "Meta+r", "Ctrl+Shift+r", "Ctrl+Shift+r"],
   "search-next": ["search", "Enter,Meta+g", "Enter", "Enter"],
   "search-previous": ["search", "Shift+Enter,Meta+Shift+g", "Shift+Enter", "Shift+Enter"],
-  "command-palette": ["workbench", "Meta+Shift+p", "Ctrl+Shift+p", "Ctrl+Shift+p"],
-  // Commands Scope (ADR-0065) takes Meta+Shift+p / Ctrl+Shift+p once the root palette moves to Meta+k (SIGO-738).
-  "search-commands": ["workbench", "", "", ""],
+  // Root search (ADR-0065): Cmd+K on macOS, Ctrl+Shift+K on Windows and Linux. Terminal clear stays off Cmd+K.
+  "command-palette": ["workbench", "Meta+k", "Ctrl+Shift+k", "Ctrl+Shift+k"],
+  // Commands Scope (ADR-0065).
+  "search-commands": ["workbench", "Meta+Shift+p", "Ctrl+Shift+p", "Ctrl+Shift+p"],
   settings: ["workbench", "Meta+Comma", "Ctrl+Comma", ""],
   "keyboard-settings": ["workbench", "", "", ""],
   "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],

@@ -3,6 +3,7 @@ import {
   escapeHint,
   itemScope,
   itemsInScope,
+  paletteHome,
   rankPaletteItems,
   scopeKey,
   scopeLabel,
@@ -13,7 +14,7 @@ import {
 } from "@sigo/commands";
 import { isNavigationShortcut, isShortcutId, type ShortcutId } from "@sigo/keymap";
 import { useNavigate } from "@tanstack/react-router";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import {
   Button,
@@ -39,11 +40,18 @@ import { newSpaceTarget, newSpaceUnavailableReason } from "./command-palette.ts"
 import { visibleComputers, type Computer } from "./computers.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
 import { focusedTerminalCwd, useFocusedTerminal } from "./focused-terminal.ts";
+import { usePaletteFavorites } from "./palette-favorites-source.ts";
 import {
   commandPaletteItems,
   useComputerPaletteItems,
   type ComputerPaletteSource,
 } from "./palette-items.ts";
+import { recordPaletteChoice, usePaletteMemory } from "./palette-memory-storage.ts";
+import {
+  flushPaletteVisit,
+  useCurrentDestination,
+  usePaletteAccount,
+} from "./palette-memory-sync.tsx";
 import { PaletteResultRow } from "./palette-result-row.tsx";
 import { useSplitBeside } from "./pane-requests.ts";
 import {
@@ -56,6 +64,7 @@ import {
   useShortcut,
 } from "./shortcuts.ts";
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
+import { useNow } from "./use-now.ts";
 import { useOpenScene } from "./use-open-scene.ts";
 import { usePaletteSearch } from "./use-palette-search.ts";
 import { useWorkbench } from "./workbench-context.ts";
@@ -67,6 +76,12 @@ import { useWorkbenchStores } from "./workbench-stores.tsx";
 // Items are projected by their owning contexts from the snapshots of every authorized computer and the open Workspace;
 // the sidebar computer filter only lifts that computer's items. Opening the palette starts no request.
 // Pressing Cmd+Enter (Ctrl+Enter on Windows/Linux) on a terminal row opens it to the right of the main area's focused pane.
+
+/** cmdk value matching no row: the empty palette has nothing selected until the user moves (ADR-0065). */
+const NO_SELECTION = "palette:none";
+
+/** Keys with which the user moves the selection; only these (or the pointer) may select a row in the empty palette. */
+const SELECTION_KEYS = new Set(["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 
 /** Cmd+Enter / Ctrl+Enter; Enter during IME composition does not count. */
 function isSplitEnter(event: KeyboardEvent) {
@@ -113,8 +128,19 @@ export function CommandPalette({
   // Row the user moved to (by id) for the current query and Scope; until then the first result is selected. Cmd+Enter acts on it too.
   const [picked, setPicked] = useState({ key: "", id: "" });
   const [addingPhone, setAddingPhone] = useState<number>();
-  // Ranking clock for decayed Palette memory; Palette memory is wired by SIGO-738.
-  const [now] = useState(Date.now);
+  // Ranking clock for decayed Palette memory (minute precision is plenty for a three-day half-life).
+  const now = useNow(open);
+  const account = usePaletteAccount();
+  const memory = usePaletteMemory(account);
+  const favorites = usePaletteFavorites(account);
+  const current = useCurrentDestination();
+  // Whether the user moved the selection since the query last changed; cmdk's own auto-selection is ignored when empty.
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    // A destination still settling counts before the palette reads Recent.
+    flushPaletteVisit();
+  }, [open]);
   const createSpace = useCreateSpaceAction();
   const workbench = useWorkbench();
   const navigate = useNavigate();
@@ -163,26 +189,34 @@ export function CommandPalette({
   const actions = new Map<string, PresentedAction>(
     commands.actions.map((action) => [action.id, action]),
   );
-  const results = open
-    ? rankPaletteItems(
-        itemsInScope(
-          [...sources.items, ...tasks.items, ...commandPaletteItems(commands.actions)],
-          scope,
-        ),
-        {
+  const items = open
+    ? [...sources.items, ...tasks.items, ...commandPaletteItems(commands.actions)]
+    : [];
+  const isOwnerAuthorized = authorizeOwners({
+    environmentIds: sources.environmentIds,
+    workspaceIds: memberships,
+  });
+  // Empty root palette: Recent, Needs you, Favorites (DeskPalette `empty`); a query or a Scope shows Results.
+  const home =
+    open && !scope && query.trim() === ""
+      ? paletteHome(items, { memory, favorites, current, isOwnerAuthorized })
+      : undefined;
+  const results = home
+    ? home.groups.flatMap((group) => group.results)
+    : open
+      ? rankPaletteItems(itemsInScope(items, scope), {
           query,
           scope: scopeKey(scope),
           now,
-          isOwnerAuthorized: authorizeOwners({
-            environmentIds: sources.environmentIds,
-            workspaceIds: memberships,
-          }),
+          isOwnerAuthorized,
+          memory,
           boostEnvironmentId: filtered ? visible[0]?.environmentId : undefined,
-        },
-      )
-    : [];
+          boostWorkspaceId: tasks.workspaceId,
+        })
+      : [];
   const userPick = picked.key === search.searchKey ? picked.id : "";
-  const selected = results.some(({ id }) => id === userPick) ? userPick : (results[0]?.id ?? "");
+  const fallback = home ? (home.preselected ?? NO_SELECTION) : (results[0]?.id ?? "");
+  const selected = results.some(({ id }) => id === userPick) ? userPick : fallback;
   const searchPrompt = "Search or run a command";
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -210,8 +244,10 @@ export function CommandPalette({
     splitBeside.split(ref.address);
   }
 
-  /** Runs a row's primary Command. */
+  /** Runs a row's primary Command; a typed query remembers which row it chose (Palette memory). */
   function choose(ref: ItemRef) {
+    if (account && query.trim() !== "")
+      recordPaletteChoice(account, { query, scope: scopeKey(scope), ref });
     switch (ref.kind) {
       case "terminal":
         closeForNavigation();
@@ -352,7 +388,13 @@ export function CommandPalette({
             shouldFilter={false}
             label="Command palette"
             value={selected}
-            onValueChange={(id) => setPicked({ key: search.searchKey, id })}
+            onValueChange={(id) => {
+              if (home && !moved.current) return;
+              setPicked({ key: search.searchKey, id });
+            }}
+            onPointerMoveCapture={() => {
+              moved.current = true;
+            }}
             onKeyDown={splitSelected}
             onKeyDownCapture={(event) => {
               // Single key entry for the palette: while an IME composes, every key belongs to the IME (ADR-0065).
@@ -360,6 +402,7 @@ export function CommandPalette({
                 event.stopPropagation();
                 return;
               }
+              if (SELECTION_KEYS.has(event.key)) moved.current = true;
               if (event.key === "Enter" && !canRunShortcut(event.nativeEvent)) {
                 event.stopPropagation();
                 return;
@@ -376,7 +419,10 @@ export function CommandPalette({
             <CommandInput
               ref={inputRef}
               value={query}
-              onValueChange={search.changeQuery}
+              onValueChange={(next) => {
+                moved.current = false;
+                search.changeQuery(next);
+              }}
               placeholder={scope ? scopePlaceholder(scope) : searchPrompt}
               aria-label={searchPrompt}
               autoFocus
@@ -393,8 +439,20 @@ export function CommandPalette({
               }
             />
             <CommandList>
-              <CommandEmpty>No results found</CommandEmpty>
-              {results.length > 0 && (
+              {!home && <CommandEmpty>No results found</CommandEmpty>}
+              {home?.groups.map((group) => (
+                <CommandGroup key={group.label} heading={group.label}>
+                  {group.results.map((result) => (
+                    <PaletteResultRow
+                      key={result.id}
+                      result={result}
+                      bot={botOf(result, sources.bot)}
+                      onSelect={() => choose(result.item.ref)}
+                    />
+                  ))}
+                </CommandGroup>
+              ))}
+              {!home && results.length > 0 && (
                 <CommandGroup
                   heading={scope ? scopeLabel(scope) : query.trim() ? "Results" : undefined}
                 >
@@ -415,7 +473,7 @@ export function CommandPalette({
               className="flex h-9.5 items-center gap-4 border-t border-line-hair px-5 text-caption text-fg-subtle"
             >
               <span>↑↓ Select</span>
-              <span>↵ Open</span>
+              {selected !== NO_SELECTION && selected !== "" && <span>↵ Open</span>}
               {splitBeside && <span>{isApple ? "⌘↵" : "Ctrl+↵"} Open in right pane</span>}
               <span className="flex-1" />
               <Button

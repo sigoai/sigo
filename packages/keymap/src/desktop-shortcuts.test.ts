@@ -53,8 +53,8 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     "redraw-terminal": ["pane", "Meta+r", "Ctrl+Shift+r", "Ctrl+Shift+r"],
     "search-next": ["search", "Enter,Meta+g", "Enter", "Enter"],
     "search-previous": ["search", "Shift+Enter,Meta+Shift+g", "Shift+Enter", "Shift+Enter"],
-    "command-palette": ["workbench", "Meta+Shift+p", "Ctrl+Shift+p", "Ctrl+Shift+p"],
-    "search-commands": ["workbench", "", "", ""],
+    "command-palette": ["workbench", "Meta+k", "Ctrl+Shift+k", "Ctrl+Shift+k"],
+    "search-commands": ["workbench", "Meta+Shift+p", "Ctrl+Shift+p", "Ctrl+Shift+p"],
     settings: ["workbench", "Meta+Comma", "Ctrl+Comma", ""],
     "keyboard-settings": ["workbench", "", "", ""],
     "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
@@ -101,8 +101,10 @@ test("有效键名区分平台、别名、无绑定和布局无法确认", () =>
     "Ctrl+PageUp",
     "Ctrl+Shift+Tab",
   ]);
-  expect(desktopShortcutBindings("command-palette", "windows", true)).toEqual(["Ctrl+Shift+P"]);
-  expect(desktopShortcutBindings("command-palette", "linux", true)).toEqual(["Ctrl+Shift+P"]);
+  expect(desktopShortcutBindings("command-palette", "windows", true)).toEqual(["Ctrl+Shift+K"]);
+  expect(desktopShortcutBindings("command-palette", "linux", true)).toEqual(["Ctrl+Shift+K"]);
+  expect(desktopShortcutBindings("search-commands", "windows", true)).toEqual(["Ctrl+Shift+P"]);
+  expect(desktopShortcutBindings("search-commands", "macos", true)).toEqual(["⇧⌘P"]);
   expect(desktopShortcutBindings("settings", "macos", true)).toEqual(["⌘,"]);
   expect(desktopShortcutBindings("settings", "windows", true)).toEqual(["Ctrl+,"]);
   expect(desktopShortcutBindings("settings", "linux", false)).toEqual([]);

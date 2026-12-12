@@ -22,6 +22,11 @@ const NO_MEMBERSHIPS: readonly string[] = [];
  * so the Command palette can gate cached Workspace items without a request. Empty while signed out or uncached.
  */
 export function useCachedWorkspaceMemberships(): readonly string[] {
+  return useCachedWorkspaceMembershipList() ?? NO_MEMBERSHIPS;
+}
+
+/** Same cached read, but undefined until the Workspace list has been loaded, so callers can tell "none" from "unknown". */
+export function useCachedWorkspaceMembershipList(): readonly string[] | undefined {
   const api = useWorkspacesApi();
   const queryClient = useQueryClient();
   // Read the cache directly instead of adding an observer, so no fetch can ever be attributed to this read.
@@ -35,5 +40,5 @@ export function useCachedWorkspaceMemberships(): readonly string[] {
     },
     (data) => data,
   );
-  return list ? list.map(({ id }) => id) : NO_MEMBERSHIPS;
+  return list?.map(({ id }) => id);
 }
