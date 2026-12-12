@@ -69,6 +69,39 @@ export interface SearchTasksOptions {
   readonly limit?: number | undefined;
 }
 
+export interface TaskCommandFilters {
+  readonly status?: string | undefined;
+  readonly priority?: TaskPriority | undefined;
+  readonly owner?: string | undefined;
+  readonly search?: string | undefined;
+}
+
+export function selectTaskRows(
+  tasks: readonly TaskRow[],
+  statuses: readonly TaskStatusRow[],
+  filters: TaskCommandFilters,
+  accountId: string,
+): readonly TaskRow[] {
+  const status = filters.status?.toLowerCase();
+  const statusIds = status
+    ? statuses
+        .filter((entry) => entry.id.toLowerCase() === status || entry.name.toLowerCase() === status)
+        .map((entry) => entry.id)
+    : undefined;
+  if (statusIds?.length === 0) return [];
+  const owner = filters.owner === "me" ? accountId : filters.owner;
+  return queryTasks({
+    tasks,
+    statuses,
+    filters: {
+      statusIds,
+      priorities: filters.priority ? [filters.priority] : undefined,
+      ownerIds: owner === undefined ? undefined : [owner === "unassigned" ? null : owner],
+    },
+    search: filters.search,
+  }).groups.flatMap((group) => group.tasks);
+}
+
 const SNIPPET_CONTEXT_BEFORE = 28;
 const SNIPPET_CONTEXT_AFTER = 64;
 

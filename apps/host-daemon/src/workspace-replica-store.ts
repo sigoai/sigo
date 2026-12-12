@@ -10,7 +10,22 @@ import {
 import { workspaceSchema, type Workspace, type WorkspaceRole } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
-import type { WorkspaceReplicaRead, WorkspaceReplicaReply } from "./workspace-replica-contract.ts";
+import type {
+  ReplicaMutation,
+  WorkspaceReplicaRead,
+  WorkspaceReplicaReply,
+} from "./workspace-replica-contract.ts";
+import {
+  beginMutationAttempt,
+  enqueueMutation,
+  finishMutation,
+  mutationOutcome,
+  nextMutation,
+  outboxMigration,
+  pruneMutations,
+  type MutationOutcome,
+  type OutboxEntry,
+} from "./workspace-replica-outbox.ts";
 import {
   applyTaskChange,
   readProjectedTasks,
@@ -65,6 +80,7 @@ const schema = {
       `,
     },
     taskProjectionMigration,
+    outboxMigration,
   ],
 };
 
@@ -161,6 +177,23 @@ export interface WorkspaceReplicaStore {
     seq?: number,
   ): SyncResult;
   readTasks(scope: WorkspaceReplicaScope, input: TaskRead): WorkspaceReplicaReply;
+  enqueue(
+    scope: WorkspaceReplicaScope,
+    workspaceId: string,
+    mutation: ReplicaMutation,
+  ): "ok" | "unavailable" | "guest";
+  nextMutation(scope: WorkspaceReplicaScope): OutboxEntry | undefined;
+  beginAttempt(scope: WorkspaceReplicaScope, entry: OutboxEntry): boolean;
+  finishMutation(
+    scope: WorkspaceReplicaScope,
+    entry: OutboxEntry,
+    result: Exclude<MutationOutcome, { status: "pending" }>,
+  ): void;
+  outcome(
+    scope: WorkspaceReplicaScope,
+    workspaceId: string,
+    mutationId: string,
+  ): MutationOutcome | undefined;
   forget(scope: WorkspaceReplicaScope): void;
 }
 
@@ -336,12 +369,44 @@ export function openWorkspaceReplicaStore(
           message: "The Task replica is waiting for its first synchronization.",
         };
       return (
-        readProjectedTasks(db, id, scope.accountId, workspace, checkpoint.synced_at, input) ?? {
+        readProjectedTasks(db, id, scope.accountId, workspace, checkpoint, input) ?? {
           type: "error",
           code: "usage",
           message: "No Task matches that reference.",
         }
       );
+    },
+    enqueue(scope, workspaceId, mutation) {
+      return update(scope, workspaceId, (tx, id, workspace) => {
+        if (workspace.role === "guest") return "guest";
+        pruneMutations(tx, id);
+        enqueueMutation(tx, id, workspaceId, mutation);
+        return "ok";
+      });
+    },
+    nextMutation(scope) {
+      if (receiptRevoked(db, scope)) return;
+      return nextMutation(db, workspaceScopeKey(scope));
+    },
+    beginAttempt(scope, entry) {
+      return (
+        update(scope, entry.workspace_id, (tx, id, workspace) => {
+          if (workspace.role === "guest") {
+            finishMutation(tx, id, entry, { status: "rejected", code: "usage" });
+            return false;
+          }
+          return beginMutationAttempt(tx, id, entry);
+        }) === true
+      );
+    },
+    finishMutation(scope, entry, result) {
+      update(scope, entry.workspace_id, (tx, id) => {
+        finishMutation(tx, id, entry, result);
+      });
+    },
+    outcome(scope, workspaceId, mutationId) {
+      if (receiptRevoked(db, scope)) return;
+      return mutationOutcome(db, workspaceScopeKey(scope), workspaceId, mutationId);
     },
     forget(scope: WorkspaceReplicaScope) {
       const id = workspaceScopeKey(scope);

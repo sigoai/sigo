@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import { AccountApi } from "@sigo/accounts/client";
 import { parsePersonalAccessToken } from "@sigo/accounts/contract";
 import { loadAccountLink } from "@sigo/environment/server";
@@ -5,9 +7,11 @@ import { readRelayOrigin } from "@sigo/relay/contract";
 import { WORKSPACES_PATH, workspaceListSchema, type Workspace } from "@sigo/workspaces/contract";
 
 import type {
+  WorkspaceReplicaMutation,
   WorkspaceReplicaReply,
   WorkspaceReplicaRequest,
 } from "./workspace-replica-contract.ts";
+import { startWorkspaceOutbox } from "./workspace-replica-sender.ts";
 import { serveWorkspaceReplica } from "./workspace-replica-socket.ts";
 import {
   openWorkspaceReplicaStore,
@@ -30,7 +34,11 @@ export interface WorkspaceReplicaOptions {
 
 type ReplicaError = Extract<WorkspaceReplicaReply, { type: "error" }>;
 type ReplicaCredential = WorkspaceReplicaScope & { readonly bearer: string };
-type ActiveScope = { readonly credential: ReplicaCredential; readonly controller: AbortController };
+type ActiveScope = {
+  readonly credential: ReplicaCredential;
+  readonly controller: AbortController;
+  readonly outbox: ReturnType<typeof startWorkspaceOutbox>;
+};
 
 const refreshIntervalMs = 15_000;
 const serviceDeadlineMs = 3000;
@@ -107,7 +115,20 @@ export async function startWorkspaceReplica(
 
     const controller = new AbortController();
     const { signal } = controller;
-    active.set(key, { credential, controller });
+    const outbox = startWorkspaceOutbox({
+      scope: credential,
+      store,
+      signal,
+      canSend: () => linkMatches(credential) && !store.receiptRevoked(credential),
+    });
+    const scope = { credential, controller, outbox };
+    active.set(key, scope);
+    void outbox.done.catch(() => {
+      if (active.get(key) !== scope) return;
+      active.delete(key);
+      controller.abort();
+      console.error("The Workspace outbox stopped. A new command can retry queued writes.");
+    });
     let timer: ReturnType<typeof setTimeout> | undefined;
     let rosterRevision = 0;
     const streams = new Map<string, AbortController>();
@@ -193,6 +214,57 @@ export async function startWorkspaceReplica(
     void refresh();
   }
 
+  async function queueMutation(
+    credential: ReplicaCredential,
+    input: WorkspaceReplicaMutation,
+  ): Promise<WorkspaceReplicaReply> {
+    const scope = active.get(workspaceScopeKey(credential));
+    if (!scope || scope.controller.signal.aborted) return signInRequired;
+    const { mutationId } = input.mutation;
+    const { signal } = scope.controller;
+    const enqueued = store.enqueue(credential, input.id, input.mutation);
+    if (enqueued !== "ok") {
+      return {
+        type: "error",
+        code: "usage",
+        message:
+          enqueued === "guest"
+            ? "Guests can only view this Workspace."
+            : "That Workspace is unavailable in the replica.",
+      };
+    }
+    scope.outbox.wake();
+    const deadline = Date.now() + (input.wait ? 2000 : 0);
+    while (!signal.aborted && Date.now() < deadline) {
+      const outcome = store.outcome(credential, input.id, mutationId);
+      if (outcome?.status === "confirmed")
+        return { type: "mutation", mutationId, queued: false, result: outcome.result };
+      if (outcome?.status === "rejected") {
+        if (outcome.code === "sign_in_required") return signInRequired;
+        return {
+          type: "error",
+          code: outcome.code === "usage" ? "usage" : "failed",
+          message:
+            outcome.code === "unconfirmed"
+              ? "The previous write could not be confirmed safely. Check current data before retrying."
+              : "The Service rejected the Workspace write. Check the inputs and current Task status.",
+        };
+      }
+      if (!outcome)
+        return {
+          type: "error",
+          code: "usage",
+          message: "That Workspace is unavailable in the replica.",
+        };
+      await delay(Math.min(50, Math.max(0, deadline - Date.now())), undefined, {
+        signal,
+        ref: false,
+      }).catch(() => undefined);
+    }
+    if (signal.aborted) return signInRequired;
+    return { type: "mutation", mutationId, queued: true };
+  }
+
   async function dispatch(input: WorkspaceReplicaRequest): Promise<WorkspaceReplicaReply> {
     if (input.action === "forget") {
       forget(input);
@@ -211,6 +283,7 @@ export async function startWorkspaceReplica(
     }
     if (store.receiptRevoked(credential)) return signInRequired;
     beginRefresh(credential);
+    if (input.action === "mutate") return queueMutation(credential, input);
     if (input.action === "select") {
       return store.select(credential, input.id)
         ? { type: "ok" }
@@ -254,8 +327,10 @@ export async function startWorkspaceReplica(
   return {
     async stop() {
       lifetime.abort();
-      for (const scope of active.values()) scope.controller.abort();
+      const scopes = [...active.values()];
+      for (const scope of scopes) scope.controller.abort();
       await stopSocket();
+      await Promise.allSettled(scopes.map((scope) => scope.outbox.done));
       store.close();
     },
   };

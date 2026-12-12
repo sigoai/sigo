@@ -37,7 +37,7 @@ export async function serveWorkspaceReplica(
       return;
     }
     try {
-      const parsed = workspaceReplicaRequest.safeParse(await readJson(request, 8192));
+      const parsed = workspaceReplicaRequest.safeParse(await readJson(request, 32 * 1024));
       if (!parsed.success) {
         reject(response, 400, "invalid_request");
         return;

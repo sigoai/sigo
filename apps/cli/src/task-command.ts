@@ -1,4 +1,5 @@
 import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, taskPrioritySchema } from "@sigo/tasks/contract";
+import { z } from "zod";
 
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
@@ -6,12 +7,13 @@ import { referenceControlCharacters } from "./reference-grammar.ts";
 import {
   cacheText,
   readCatalog,
-  replicaRequest,
   selectWorkspace,
   workspaceRoleText,
+  workspaceRequest,
   workspaceSelector,
   type WorkspaceFlags,
 } from "./workspace-command.ts";
+import { resolveLiveTask } from "./workspace-http.ts";
 import { parseTaskReference } from "./workspace-reference.ts";
 
 export type TaskFlags = WorkspaceFlags & {
@@ -48,7 +50,7 @@ export async function taskList(context: CliContext, flags: TaskFlags) {
 
   const catalog = await readCatalog(context);
   const workspace = await selectWorkspace(context, catalog, workspaceSelector(catalog, flags));
-  const result = await replicaRequest(context, {
+  const result = await workspaceRequest(context, {
     action: "task_list",
     id: workspace.id,
     filters: {
@@ -62,7 +64,8 @@ export async function taskList(context: CliContext, flags: TaskFlags) {
     throw new CliFailure("failed", "Could not read Tasks.", "sigo task list");
   const statuses = new Map(result.statuses.map((row) => [row.id, display(row.name)]));
   const lines = result.tasks.map(
-    (row) => `${row.identifier ?? ""}  ${display(row.title)}  ${statuses.get(row.statusId) ?? ""}`,
+    (row) =>
+      `${row.identifier ?? row.id}  ${display(row.title)}  ${statuses.get(row.statusId) ?? ""}`,
   );
   await context.output.result(
     result,
@@ -78,39 +81,77 @@ export async function taskList(context: CliContext, flags: TaskFlags) {
   );
 }
 
-export async function taskView(context: CliContext, flags: WorkspaceFlags, selector: string) {
-  const reference = parseTaskReference(selector);
+export async function readTaskReference(
+  context: CliContext,
+  flags: WorkspaceFlags,
+  selector: string,
+) {
+  const reference = parseTaskReference(selector) ?? z.uuid().safeParse(selector).data;
   if (!reference)
-    throw new CliFailure("usage", "Use a Task number such as PAY-41.", "sigo task list");
+    throw new CliFailure("usage", "Use a Task number such as PAY-41 or its ID.", "sigo task list");
   const catalog = await readCatalog(context);
-  const matches = catalog.workspaces.filter((entry) => entry.key === reference.workspaceKey);
-  if (matches.length === 0)
-    throw new CliFailure("usage", "No Workspace matches that Task number.", "sigo workspace list");
-
-  const selection =
-    flags.workspace ?? (matches.length > 1 ? workspaceSelector(catalog, flags) : undefined);
-  const [only] = matches;
-  const workspace =
-    only && matches.length === 1 && selection === undefined
-      ? only
-      : await selectWorkspace(context, { ...catalog, workspaces: matches }, selection);
-  const result = await replicaRequest(context, {
+  const selection = workspaceSelector(catalog, flags);
+  let workspaceId: string;
+  let target: { number: number } | { taskId: string };
+  if (typeof reference === "string") {
+    workspaceId = (await selectWorkspace(context, catalog, selection)).id;
+    target = { taskId: reference };
+  } else {
+    const matches = catalog.workspaces.filter((entry) => entry.key === reference.workspaceKey);
+    const [only] = matches;
+    if (only) {
+      const requested = flags.workspace ?? (matches.length > 1 ? selection : undefined);
+      const workspace =
+        matches.length === 1 && requested === undefined
+          ? only
+          : await selectWorkspace(context, { ...catalog, workspaces: matches }, requested);
+      workspaceId = workspace.id;
+      target = { number: reference.number };
+    } else if (catalog.cache === null) {
+      const selected = selection && (await selectWorkspace(context, catalog, selection));
+      const resolved = await resolveLiveTask(
+        context,
+        `${reference.workspaceKey}-${reference.number}`,
+        selected ? selected.id : undefined,
+      );
+      if (!resolved || resolved.status !== "active")
+        throw new CliFailure("usage", "No Task matches that reference.", "sigo task list");
+      workspaceId = resolved.workspaceId;
+      target = { taskId: resolved.taskId };
+    } else {
+      throw new CliFailure(
+        "usage",
+        "No Workspace matches that Task number.",
+        "sigo workspace list",
+      );
+    }
+  }
+  const result = await workspaceRequest(context, {
     action: "task_view",
-    id: workspace.id,
-    number: reference.number,
+    id: workspaceId,
+    ...target,
   });
   if (result.type !== "task_view")
     throw new CliFailure("failed", "Could not read the Task.", "sigo task list");
+  return result;
+}
+
+export async function taskView(context: CliContext, flags: WorkspaceFlags, selector: string) {
+  const result = await readTaskReference(context, flags, selector);
   const { task, status } = result;
   const description = task.descriptionMarkdown.split("\n").map(display).join("\n");
+  const comments = (result.comments ?? []).map((comment) =>
+    comment.body.split("\n").map(display).join("\n"),
+  );
   await context.output.result(
     result,
     [
-      `${task.identifier}  ${display(task.title)}`,
+      `${task.identifier ?? task.id}  ${display(task.title)}`,
       workspaceRoleText(result.workspace),
       status ? `Status: ${display(status.name)}` : "",
       `Priority: ${TASK_PRIORITY_LABELS[task.priority]}`,
       description ? `\n${description}\n` : "",
+      ...(comments.length ? ["", "Comments", ...comments] : []),
       cacheText(result.cache),
     ]
       .filter(Boolean)
