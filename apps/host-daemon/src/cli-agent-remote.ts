@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { accessSessionCookie } from "@sigo/access/server";
 import { loadAccountLink, readAccountLinkStatus } from "@sigo/environment/server";
 import { MAX_RELAY_REQUEST_BODY } from "@sigo/relay/contract";
-import type { InboxRequest } from "@sigo/terminals/contract";
+import type { InboxRequest, TerminalReference } from "@sigo/terminals/contract";
 
 import type { AccessAuthority } from "./access-authority.ts";
 import {
@@ -42,59 +42,79 @@ async function writeReceipt(records: AsyncIterable<AgentRecord>): Promise<AgentR
 export function cliAgentProcedure(
   serve: ServeAgent,
   remote: ReturnType<typeof createRemoteComputers>,
-  approvals: OperationApprovals,
-  allowWrites: boolean,
+  {
+    approvals,
+    allowWrites,
+    needsMachineAdmission,
+  }: {
+    approvals: OperationApprovals;
+    allowWrites: boolean;
+    needsMachineAdmission(reference: TerminalReference, signal: AbortSignal): Promise<boolean>;
+  },
 ): AgentProcedure {
   return async function* handle(call, signal, caller) {
     const operation = call.operation;
     const write = isAgentWrite(operation);
-    if (call.scope === "owner") {
-      yield* serve(operation, { holder: { kind: "computer" }, active: () => true }, signal);
-      return;
-    }
+    const reference = write
+      ? operation.action === "reply"
+        ? operation.request.reference
+        : operation.agent.reference
+      : undefined;
     const execute = (activeSignal: AbortSignal) =>
-      remote.withPeer<AsyncIterable<AgentRecord>>(
-        call.target,
-        activeSignal,
-        ({ hello, peer, session, source, target }) => {
-          if (hello.result.kind === "incompatible")
-            return single({ kind: "error", code: hello.result.action });
-          if (!hello.daemon.features.includes(CLI_AGENT_FEATURE))
-            return single({ kind: "error", code: "update_daemon" });
-          return peer
-            .withSignal(activeSignal)
-            .agent(
-              session,
-              target.generation,
-              source,
-              operation,
-              hello.daemon.features.includes(REMOTE_AGENT_ADMISSION_FEATURE),
-            );
-        },
-        write,
-      );
+      call.scope === "owner"
+        ? serve(
+            operation,
+            { holder: { kind: "computer" }, active: () => !activeSignal.aborted },
+            activeSignal,
+          )
+        : remote.withPeer<AsyncIterable<AgentRecord>>(
+            call.target,
+            activeSignal,
+            ({ hello, peer, session, source, target }) => {
+              if (hello.result.kind === "incompatible")
+                return single({ kind: "error", code: hello.result.action });
+              if (!hello.daemon.features.includes(CLI_AGENT_FEATURE))
+                return single({ kind: "error", code: "update_daemon" });
+              return peer
+                .withSignal(activeSignal)
+                .agent(
+                  session,
+                  target.generation,
+                  source,
+                  operation,
+                  hello.daemon.features.includes(REMOTE_AGENT_ADMISSION_FEATURE),
+                );
+            },
+            write,
+          );
     try {
-      if (write) {
+      if (
+        reference &&
+        (call.scope === "remote" || (await needsMachineAdmission(reference, signal)))
+      ) {
         if (!allowWrites) {
           yield { kind: "error", code: "remote_write_disabled" };
           return;
         }
-        const reference =
-          operation.action === "reply" ? operation.request.reference : operation.agent.reference;
         yield await approvals.run(
           caller,
           {
             action: operation.action === "reply" ? "Reply to agent" : "Stop agent",
-            target: `${call.target.id} / ${reference.coreId} / ${reference.address}`,
+            target: `${reference.environmentId} / ${reference.coreId} / ${reference.address}`,
           },
           async (writeSignal) => {
             const records = await execute(writeSignal);
             return "kind" in records ? records : writeReceipt(records);
           },
           signal,
-          (result) =>
-            result.kind === "stopped" ||
-            (result.kind === "reply" && result.result.status === "sent"),
+          (result) => {
+            if (result.kind === "agent_error" && result.code === "outcome_unknown")
+              throw new Error("Agent operation outcome is unknown.");
+            return (
+              result.kind === "stopped" ||
+              (result.kind === "reply" && result.result.status === "sent")
+            );
+          },
         );
         return;
       }

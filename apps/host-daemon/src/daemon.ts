@@ -65,6 +65,7 @@ import {
 import { type CliTurnDeadlines, type CliSubprocessPort } from "@sigo/pi-brain-adapter";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import { assertPrivateStateDirectory, openNodeSqliteStore } from "@sigo/sqlite-store";
+import type { TerminalReference } from "@sigo/terminals/contract";
 import {
   AgentProjection,
   HandoffTracker,
@@ -705,17 +706,20 @@ async function runHostDaemon(
     );
   }
 
+  async function needsMachineAdmission(reference: TerminalReference, signal: AbortSignal) {
+    if (reference.address.includes("/")) return true;
+    const targets = await coreSessions.list(signal);
+    return targets.some(
+      ({ coreId, machine }) => coreId === reference.coreId && machine !== undefined,
+    );
+  }
+
   const ownerAttach = createCliTerminalAttach({
     dataChannels,
     environmentId,
     remote: remoteComputer,
     allowWrites: allowTerminalWrites,
-    needsMachineAdmission: async (reference, signal) => {
-      const targets = await coreSessions.list(signal);
-      const target = targets.find(({ coreId }) => coreId === reference.coreId);
-      if (!target) throw new Error("Terminal target is unavailable.");
-      return target.machine !== undefined;
-    },
+    needsMachineAdmission,
     admit: (caller, target, take, signal) =>
       operationApprovals.run(
         caller,
@@ -930,12 +934,11 @@ async function runHostDaemon(
     inbox,
     watchCore,
   });
-  const agentCommand = cliAgentProcedure(
-    serveAgent,
-    remoteComputer,
-    operationApprovals,
-    options.allowRemoteWrites === true,
-  );
+  const agentCommand = cliAgentProcedure(serveAgent, remoteComputer, {
+    approvals: operationApprovals,
+    allowWrites: allowTerminalWrites(),
+    needsMachineAdmission,
+  });
 
   function abortCoreStreams() {
     for (const controller of coreStreams) controller.abort();

@@ -131,6 +131,22 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
         const received: unknown[] = [];
         for await (const record of records) received.push(record);
         expect(received).toEqual([{ kind: "agent_error", code: "core_unavailable" }]);
+        const machineWrite = await peer.agentCommand({
+          scope: "owner",
+          operation: {
+            action: "stop",
+            agent: {
+              reference: { environmentId: "local", coreId: "local", address: "machine/t7" },
+              createdAt: 1,
+              state: "working",
+              turn: 1,
+              since: 1,
+            },
+          },
+        });
+        const rejected: unknown[] = [];
+        for await (const record of machineWrite) rejected.push(record);
+        expect(rejected).toEqual([{ kind: "error", code: "remote_write_disabled" }]);
       });
       await withPeer(path, async (peer) => {
         await expect(peer.status(undefined)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
