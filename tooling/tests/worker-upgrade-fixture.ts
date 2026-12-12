@@ -15,7 +15,7 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 export function stageWorkerRelease(
   home: string,
   version: string,
-  healthy: boolean | "missing-storage" | "activation-fails" = true,
+  healthy: boolean | "missing-storage" | "activation-fails" | "replica-missing-storage" = true,
 ): void {
   const runtime = join(home, ".sigo", "runtime");
   const release = join(runtime, "versions", version);
@@ -24,11 +24,13 @@ export function stageWorkerRelease(
   if (typeof healthy === "string") {
     const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
     const fixture = fileURLToPath(new URL("./access-upgrade-fixture.ts", import.meta.url));
+    const role = healthy === "replica-missing-storage" ? "replica" : "access";
+    const failure = healthy === "replica-missing-storage" ? "missing-storage" : healthy;
     writeFileSync(
       binary,
       `#!/bin/sh
-if [ "$2" = access ]; then
-  exec ${quote(process.execPath)} ${quote(fixture)} ${quote(healthy)} ${quote(compiledSigo())} "$@"
+if [ "$2" = ${role} ]; then
+  exec ${quote(process.execPath)} ${quote(fixture)} ${quote(failure)} ${quote(compiledSigo())} "$@"
 fi
 exec ${quote(compiledSigo())} "$@"
 `,

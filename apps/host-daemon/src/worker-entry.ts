@@ -7,6 +7,7 @@ import { runRelayWorker } from "./relay-worker.ts";
 import { runRuntimeWorker, type RuntimeWorkerOptions } from "./runtime-worker.ts";
 import { runStreamsWorker } from "./streams-worker.ts";
 import { INTERNAL_WORKER_ARGUMENT, workerConfigSchema } from "./worker-transport.ts";
+import { checkReplicaStorage } from "./workspace-replica-store.ts";
 
 export async function maybeRunHostWorker(
   args: readonly string[],
@@ -31,6 +32,7 @@ export async function maybeRunHostWorker(
     let replica: Awaited<ReturnType<typeof start>>;
     await runAuxiliaryWorker(socketPath, {
       role: "replica",
+      storage: checkReplicaStorage(options.openBotStore),
       async activate() {
         replica ??= await start(parsed.stateDirectory);
         if (!replica) throw new Error("Workspace replica credential storage is unavailable.");

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -161,6 +162,16 @@ export interface WorkspaceReplicaStore {
   ): SyncResult;
   readTasks(scope: WorkspaceReplicaScope, input: TaskRead): WorkspaceReplicaReply;
   forget(scope: WorkspaceReplicaScope): void;
+}
+
+export function checkReplicaStorage(openStore: OpenReplicaStore = openNodeSqliteStore): string {
+  const db = openStore(":memory:");
+  try {
+    runNamespaceMigrations(db, [schema]);
+    return createHash("sha256").update(JSON.stringify(schema)).digest("hex");
+  } finally {
+    db.close();
+  }
 }
 
 export function openWorkspaceReplicaStore(

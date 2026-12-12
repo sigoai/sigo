@@ -36,7 +36,7 @@ Run `sigo workspace list` to see your Workspaces and roles. Save a default with 
 
 Run the Host daemon with the same state directory. Once synchronization completes, Workspace commands read its SQLite replica and report when the data last synchronized. The replica remains available offline, including after restarting the daemon. The daemon first verifies a process-supplied `SIGO_TOKEN` online and keeps its identity in memory until it stops. Guest output indicates that the role can view Workspace content.
 
-Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a specific Task. Filter the list with `--status`, `--priority`, `--owner` (an Account ID, `me`, or `unassigned`), or `--search`. Task reads show data freshness for the Workspace and work offline after the first Task sync.
+Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a Task using its current Workspace key. Filter the list with `--status`, `--priority`, `--owner` (an Account ID, `me`, or `unassigned`), or `--search`. Task reads show data freshness for the Workspace and work offline after the first Task sync.
 
 ## Diagnose this computer
 

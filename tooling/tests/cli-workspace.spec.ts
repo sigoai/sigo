@@ -338,18 +338,29 @@ test("compiled CLI promotes the Workspace replica worker and resumes its local T
     await expect.poll(readTask).toContain(task.title);
     const [previous] = activeWorkerPids(host.output(), "Replica");
     expect(previous).toBeDefined();
+    const activeRuntime = activeWorkerPids(host.output(), "Runtime");
+    const activeAccess = activeWorkerPids(host.output(), "Access");
 
-    stageWorkerRelease(root, "broken", false);
+    stageWorkerRelease(root, "broken", "replica-missing-storage");
     if (!host.pid) throw new Error("Missing supervisor PID.");
     process.kill(host.pid, "SIGHUP");
-    await expect.poll(host.output).toContain("Runtime worker upgrade rolled back:");
+    await expect.poll(host.output).toContain("The Replica schema changed");
     expect(activeWorkerPids(host.output(), "Replica")).toEqual([previous]);
+    expect(activeWorkerPids(host.output(), "Runtime")).toEqual(activeRuntime);
+    expect(activeWorkerPids(host.output(), "Access")).toEqual(activeAccess);
     expect(readTask()).toContain(task.title);
 
     stageWorkerRelease(root, "candidate");
     process.kill(host.pid, "SIGHUP");
     await expect.poll(() => activeWorkerPids(host.output(), "Replica")).toHaveLength(2);
-    expect(activeWorkerPids(host.output(), "Replica")[1]).not.toBe(previous);
+    const replacement = activeWorkerPids(host.output(), "Replica")[1];
+    if (!replacement) throw new Error("Missing candidate Replica worker PID.");
+    expect(replacement).not.toBe(previous);
+    expect(readTask()).toContain(task.title);
+
+    process.kill(replacement, "SIGTERM");
+    await expect.poll(() => activeWorkerPids(host.output(), "Replica")).toHaveLength(3);
+    expect(activeWorkerPids(host.output(), "Runtime")).toHaveLength(2);
     expect(readTask()).toContain(task.title);
 
     const updatedTitle = "Continue the release after promotion";

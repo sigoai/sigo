@@ -2,17 +2,17 @@ import { spawn } from "node:child_process";
 import { chmodSync } from "node:fs";
 import { createServer, request } from "node:http";
 
-// Model an old Access executable without a storage fingerprint, or reject activation after real health.
+// Model a worker without a storage fingerprint, or reject Access activation after real health.
 const [failure, executable, argument, role, socket, config] = process.argv.slice(2);
 if (
   (failure !== "missing-storage" && failure !== "activation-fails") ||
   !executable ||
   !argument ||
-  role !== "access" ||
+  (role !== "access" && (role !== "replica" || failure !== "missing-storage")) ||
   !socket ||
   !config
 )
-  throw new Error("Expected the Access worker fixture arguments.");
+  throw new Error("Expected the passive worker fixture arguments.");
 const upstream = `${socket}.real`;
 const child = spawn(executable, [argument, role, upstream, config], {
   stdio: ["ignore", "inherit", "inherit", "ipc"],

@@ -19,10 +19,11 @@ export function createReplicaSupervisor(
   options: ReplicaSupervisorOptions,
 ): WorkspaceReplicaSupervisor {
   let active: WorkerProcess | undefined;
+  let storage: string | undefined;
 
   return {
-    prepare(executable) {
-      return prepareWorker({
+    async prepare(executable) {
+      const process = await prepareWorker({
         executable,
         config: options.config,
         role: "replica",
@@ -31,12 +32,23 @@ export function createReplicaSupervisor(
           // The replica serves its own stable Unix socket once activated.
         },
       });
+      if (
+        !process.health.storage ||
+        (storage !== undefined && process.health.storage !== storage)
+      ) {
+        await process.stop();
+        throw new Error(
+          "The Replica schema changed and requires a new installed service executable.",
+        );
+      }
+      return process;
     },
     get current() {
       return active;
     },
     publish(process) {
       active = process;
+      storage = process.health.storage;
       options.log(`Replica worker active (pid ${process.pid}).`);
       void process.exited.then((reason) => {
         if (active !== process || options.signal.aborted) return;
