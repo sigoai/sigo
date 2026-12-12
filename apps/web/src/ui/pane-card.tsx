@@ -27,6 +27,8 @@ interface PaneCardChrome {
   readonly caption: string | undefined;
   readonly menu: boolean;
   readonly grid: { readonly cols: number; readonly rows: number } | undefined;
+  /** The `Terminal | Chat` switch with the view shown, when the card draws it (decision 0115). */
+  readonly views: PaneCardView | undefined;
 }
 
 /** Receives a card's title bar content on every change (and `undefined` when the card unmounts); provided per layout leaf. */
@@ -60,13 +62,13 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   notice?: React.ReactNode;
   /** Footer bar, one of: needs-you reply bar, exited bar, or offline bar. In chat view, request card replaces the reply bar so caller omits it. */
   footer?: React.ReactNode;
-  /** Header far-right pane menu; also contains the `Terminal | Chat` view toggle. */
+  /** Header far-right pane menu; also holds the `Terminal | Chat` choice. */
   menu?: React.ReactNode;
   /** Active body view; defaults to terminal. */
   view?: PaneCardView | undefined;
   /** Whether chat history is available; when false, body stays on terminal. */
   chatAvailable?: boolean;
-  /** Switches between Terminal and Chat views; when provided alongside `chatAvailable`, renders the capsule switch in the header (decision 0055). */
+  /** Switches between Terminal and Chat views; when provided alongside `chatAvailable`, renders the capsule switch in the header (decisions 0055, 0115). */
   onView?: ((view: PaneCardView) => void) | undefined;
   /** Chat view body, typically `<ChatThread bare />`; replaces terminal body when `view="chat"` and `chatAvailable`. */
   chat?: React.ReactNode;
@@ -116,6 +118,11 @@ function PaneCard({
 }: PaneCardProps) {
   const showChat = view === "chat" && chatAvailable && chat !== undefined;
   const showViewSwitch = chatAvailable && onView !== undefined;
+  const views: PaneCardView | undefined = showViewSwitch
+    ? showChat
+      ? "chat"
+      : "terminal"
+    : undefined;
   const exited = status === "exited";
   const muted = exited || offline;
   const label = `${title} terminal${exited ? ", process exited" : ""}${offline ? ", computer offline" : ""}`;
@@ -135,8 +142,22 @@ function PaneCard({
       caption,
       menu: hasMenu,
       grid: cols !== undefined && rows !== undefined ? { cols, rows } : undefined,
+      views,
     });
-  }, [publish, focused, title, subtitle, agent, status, offline, caption, hasMenu, cols, rows]);
+  }, [
+    publish,
+    focused,
+    title,
+    subtitle,
+    agent,
+    status,
+    offline,
+    caption,
+    hasMenu,
+    cols,
+    rows,
+    views,
+  ]);
   useLayoutEffect(() => (publish ? () => publish(undefined) : undefined), [publish]);
   return (
     // Spread incoming props first so our data-slot is not overwritten when used as a context-menu trigger (asChild).

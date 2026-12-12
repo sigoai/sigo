@@ -1,4 +1,4 @@
-// Spaces native pinned navigation bar (SIGO-660, design decision 0125): the Spaces tab declares a large-title bar
+// Spaces native pinned navigation bar (SIGO-660, design decision 0126): the Spaces tab declares a large-title bar
 // with a Settings gear and the system navigation bar search field instead of in-content headers; typing filters
 // terminals and computers in place, and cancelling restores the Spaces list.
 import type { TerminalReference } from "@sigo/terminals/contract";

@@ -7,7 +7,7 @@ import { FilterChips, type FilterChipOption } from "../ui/index.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
 import { isOffline, type ComputerFilter } from "./inbox-view.ts";
 
-// Inbox header: filter by computer plus the Settings gear. On phones it is a native pinned bar (decision 0125):
+// Inbox header: filter by computer plus the Settings gear. On phones it is a native pinned bar (decision 0126):
 // iOS (IOSInbox) puts a leading native filter menu and a trailing gear in the large-title bar; Android (AndroidInbox)
 // keeps the gear in the M3 top app bar and shows the filter as chips in the scrolling content. The iPad sidebar column
 // bar carries the same items (SIGO-663).

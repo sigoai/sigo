@@ -388,7 +388,7 @@ export function HomeTabs({
   );
   return (
     <View style={styles.root}>
-      {/* Settings is a native sheet over the mounted tabs (decision 0125), so filters and expansion state survive. */}
+      {/* Settings is a native sheet over the mounted tabs (decision 0126), so filters and expansion state survive. */}
       {settings && (
         <SettingsScreen
           service={service}
@@ -414,7 +414,7 @@ export function HomeTabs({
             selected={tab}
             onSelect={onTab}
             inbox={inbox}
-            // Every tab root is a single-item native stack (decision 0125); Bots and Spaces host their own.
+            // Every tab root is a single-item native stack (decision 0126); Bots and Spaces host their own.
             bots={botsTab}
             spaces={
               <SpacesPage

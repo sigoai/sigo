@@ -10,7 +10,7 @@ import type { TerminalPlace } from "../terminal-link.ts";
 import { Icon } from "../ui/index.ts";
 import { JumpSearchLayout, useJumpSearch } from "./jump-search.tsx";
 
-// iPad sidebar column (IPadSplit) under the pinned native bar the shell declares over it (SIGO-663, decision 0125 §6):
+// iPad sidebar column (IPadSplit) under the pinned native bar the shell declares over it (SIGO-663, decision 0126 §6):
 // the jump search is the bar's system search field, the Inbox list (with the Bots section scrolling inside it) is the
 // column's first scroll view so the large title collapses with it, and Spaces stays docked at the bottom with its own
 // section header, which carries the `My computers` back while a computer is open.

@@ -270,7 +270,7 @@ describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)",
     act(() => byTestId(root, "bot-row-iris").props.onPress());
     expect(onOpenBot).toHaveBeenCalledWith({ environmentId: "env-cloud", botId: "iris" });
 
-    // Pinned native bar (decision 0125): large `Bots` title that collapses on scroll, trailing `New Bot` item,
+    // Pinned native bar (decision 0126): large `Bots` title that collapses on scroll, trailing `New Bot` item,
     // and no in-content title row scrolling away with the list.
     const header = stackItemHeader(root.container);
     expect(header).toMatchObject({ hidden: false, title: "Bots", largeTitle: true });

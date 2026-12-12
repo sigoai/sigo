@@ -1,4 +1,4 @@
-// Page Header description (SIGO-658, design decision 0125): a declarative, platform-neutral description of a
+// Page Header description (SIGO-658, design decision 0126): a declarative, platform-neutral description of a
 // page's native navigation bar. Pages build one and hand it to a stack host (`PageStack` for tab roots,
 // `MobileScreenStack` entries for pushed details); the host maps it to react-native-screens
 // `ScreenStackHeaderConfig` (`native-header-config.tsx`). Pages never render an in-content JS header bar.

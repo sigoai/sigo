@@ -105,7 +105,7 @@ function modal(renderer: ReturnType<typeof createRoot>) {
   return node;
 }
 
-describe("SettingsScreen sheet (decision 0125)", () => {
+describe("SettingsScreen sheet (decision 0126)", () => {
   it("presents as an iOS form sheet whose swipe-down dismissal closes Settings", () => {
     const onDone = vi.fn();
     const renderer = render(onDone);

@@ -132,6 +132,11 @@ export interface PaneChrome {
   /** Trailing pane menu button. */
   readonly menu: boolean;
   /**
+   * The `Terminal | Chat` switch (decision 0115), with the view shown. The card draws it in the DOM before the caption;
+   * the renderer only keeps its width clear, so the title ends before it.
+   */
+  readonly views?: "terminal" | "chat" | undefined;
+  /**
    * Core grid `cols x rows`: carried for parity with the DOM title bar, which keeps it for screen readers only (hidden to match Herdr App),
    * so it is not painted.
    */
@@ -236,6 +241,28 @@ export const MENU_VECTOR: ChromeVector = {
 function baselineIn(top: number, lineHeight: number, metrics: { ascent: number; descent: number }) {
   return top + (lineHeight - (metrics.ascent + metrics.descent)) / 2 + metrics.ascent;
 }
+
+/**
+ * Width of the card's DOM `Terminal | Chat` switch (PaneCard `pane-view-switch`): a capsule with `p-0.5` around two
+ * `px-2.5` caption labels, the shown view's label semibold.
+ */
+function viewSwitchWidth(
+  shown: "terminal" | "chat",
+  fonts: ChromeTokens["fonts"],
+  measure: ChromeTextMeasure,
+): number {
+  const label = (text: string, selected: boolean) =>
+    2 * VIEW_SWITCH_LABEL_PAD +
+    measure.width(
+      text,
+      selected ? { ...fonts.caption, weight: fonts.title.weight } : fonts.caption,
+    );
+  return (
+    2 * VIEW_SWITCH_PAD + label("Terminal", shown === "terminal") + label("Chat", shown === "chat")
+  );
+}
+const VIEW_SWITCH_PAD = 2;
+const VIEW_SWITCH_LABEL_PAD = 10;
 
 function statusWidth(status: PaneChromeStatus, tokens: ChromeTokens): number {
   const { metrics } = tokens;
@@ -367,6 +394,11 @@ export function layoutPaneChrome(
     if (trailing) right -= metrics.trailingGap;
     right -= captionWidth;
     text(chrome.caption, fonts.caption, colors.caption, right, captionWidth);
+    trailing = true;
+  }
+  if (chrome.views) {
+    if (trailing) right -= metrics.trailingGap;
+    right -= viewSwitchWidth(chrome.views, fonts, measure);
     trailing = true;
   }
   const leadEnd = trailing ? right - metrics.gap : width - metrics.padEnd;

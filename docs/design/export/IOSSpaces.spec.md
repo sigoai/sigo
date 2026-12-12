@@ -3,7 +3,7 @@
 # iOS · Spaces (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:02b1d192a2309c1a`
+- Source hash: `sha256:e13e1df70233e997`
 - Page title: Sigo iOS Spaces
 - Group: iOS
 - Preview size: 390 × 844

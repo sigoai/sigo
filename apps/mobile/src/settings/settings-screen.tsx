@@ -27,7 +27,7 @@ import { openNotificationSettings, useNotificationStatus } from "./notification-
 import { setPreference, usePreferences } from "./preferences.ts";
 import { flushPreferencePending, markPreferencePending } from "./push-preference-sync.ts";
 
-// Settings screen follows the IOSSettings board on iOS and Android (design decision 0125, SIGO-662).
+// Settings screen follows the IOSSettings board on iOS and Android (design decision 0126, SIGO-662).
 // iOS: a system form sheet hosting a single-item native stack with a large "Settings" title and a native trailing
 // "Done"; swiping the sheet down also dismisses it. Android: a full-screen modal with the M3 top app bar and "Done";
 // hardware back dismisses it ahead of the navigation shell. The owner keeps the open state and mounts this only

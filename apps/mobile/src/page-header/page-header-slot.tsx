@@ -1,4 +1,4 @@
-// Page header slot (SIGO-657, design decision 0125): lets a pushed page refine the native bar its stack host
+// Page header slot (SIGO-657, design decision 0126): lets a pushed page refine the native bar its stack host
 // declared, for header parts only the page knows (live terminal title, view switch and More menu, the Bot chat name
 // capsule, hiding the bar in landscape with the keyboard up). The host keeps declaring a visible header from the
 // first frame, so the bar never appears late and measured content below it (the terminal viewport) does not jump;

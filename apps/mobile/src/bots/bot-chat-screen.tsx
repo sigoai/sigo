@@ -438,7 +438,7 @@ export function BotChatScreen({
       <Icon accessible={false} name="chevron-down" size={12} color={colors.fgSubtle} />
     </Pressable>
   );
-  // Pinned native bar (IOSBotChat, decision 0125): the narrow stack (with the system back button) or the iPad detail
+  // Pinned native bar (IOSBotChat, decision 0126): the narrow stack (with the system back button) or the iPad detail
   // column declares a visible standard bar from the first frame; this page adds the Bot name (also the next page's
   // back title) and the capsule.
   const { barInset } = usePageHeader({

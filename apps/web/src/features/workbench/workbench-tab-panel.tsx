@@ -752,6 +752,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
           menu={<PaneMenuButton {...menu} />}
           view={chat.view}
           chatAvailable={chat.available}
+          onView={chat.setView}
           chat={
             <PaneChatBody
               state={chat.conversation}

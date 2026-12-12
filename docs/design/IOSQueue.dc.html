@@ -16,7 +16,7 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <!-- Native navigation bar (decision 0125): pinned standard title bar; the system back button returns to Inbox; Skip is a trailing bar button item -->
+  <!-- Native navigation bar (decision 0126): pinned standard title bar; the system back button returns to Inbox; Skip is a trailing bar button item -->
   <header aria-label="One by one navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: grid; grid-template-columns: 96px 1fr 96px; align-items: center; padding: 0 16px">
     <a href="IOSInbox.dc.html" aria-label="Back to Inbox" style="{{backBtn}}">
       <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
@@ -109,7 +109,7 @@ class Component extends DCLogic {
       requestMode: this.props.requestMode ?? 'options',
       isRequest: !done, isDone: done,
       dots: [1, 2, 3].map(dot), progressNow: done ? 3 : 0,
-      // Native pinned navigation bar (decision 0125): top = content below the bar; scrolled = content under the bar
+      // Native pinned navigation bar (decision 0126): top = content below the bar; scrolled = content under the bar
       scrolled, scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-72px);' : ''),
       backBtn: 'height: 44px; justify-self: start; display: flex; align-items: center; gap: 2px; padding: 0 14px 0 10px; box-sizing: border-box; border-radius: 999px; color: var(--fg); text-decoration: none; font-size: 17px; line-height: 22px; ' + glass + ';'
     };

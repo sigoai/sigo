@@ -19,7 +19,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
 
-  <!-- Decision 0125: the scroll content runs under the pinned native navigation bar; the large title is the first row of the content -->
+  <!-- Decision 0126: the scroll content runs under the pinned native navigation bar; the large title is the first row of the content -->
   <div style="{{scrollContent}}">
   <div style="height: 106px"></div>
   <h1 style="{{largeTitle}}">Inbox</h1>
@@ -139,12 +139,12 @@ a{color:var(--accent)}a:hover{opacity:.8}
 
   </div>
 
-  <!-- System scroll edge effect (automatic style) once content is under the bar; illustrative only, never a custom bar background (decision 0125) -->
+  <!-- System scroll edge effect (automatic style) once content is under the bar; illustrative only, never a custom bar background (decision 0126) -->
   <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
     <div aria-hidden="true" style="{{edgeEffect}}"></div>
   </sc-if>
 
-  <!-- Native navigation bar (decision 0125): pinned, transparent Liquid Glass on iOS 26+; bar button items only -->
+  <!-- Native navigation bar (decision 0126): pinned, transparent Liquid Glass on iOS 26+; bar button items only -->
   <header aria-label="Inbox navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
     <sc-if value="{{showFilter}}" hint-placeholder-val="{{ true }}">
       <!-- Leading bar button item: Computer filter opens a native menu (UIMenu); hidden with one Computer -->
@@ -319,7 +319,7 @@ class Component extends DCLogic {
       menuItem('Remind in 1 hr', 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2', 2),
       menuItem('Mute', 'M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20', 3)
     ];
-    // Native pinned navigation bar (decision 0125): top = large title at rest; scrolled = large title collapsed into the bar
+    // Native pinned navigation bar (decision 0126): top = large title at rest; scrolled = large title collapsed into the bar
     const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
     const computerFilter = this.props.computerFilter ?? 'closed';
     const filterItem = (label, checked, i) => ({ label, checked: String(checked), isChecked: checked,

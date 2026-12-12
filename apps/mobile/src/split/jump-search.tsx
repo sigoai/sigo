@@ -1,4 +1,4 @@
-// Jump search shared by the phone Spaces tab (SIGO-660) and the iPad sidebar (SIGO-663), design decision 0125: the
+// Jump search shared by the phone Spaces tab (SIGO-660) and the iPad sidebar (SIGO-663), design decision 0126: the
 // system navigation bar search field filters terminals and computers across connected computers ("Jump to terminal
 // or Space"). While it has input the results replace the page content, which stays mounted (hidden) so opened
 // computers, Spaces, and Inbox filters keep their state; opening a result or cancelling clears the query.

@@ -186,7 +186,7 @@ export function MobileQueueScreen({
       </View>
     ) : null;
 
-  // Native pinned bar (IOSQueue, design decision 0125): the queue stays a full-screen Modal (orchestrator
+  // Native pinned bar (IOSQueue, design decision 0126): the queue stays a full-screen Modal (orchestrator
   // decision 2) hosting a single-item native stack, so `Exit one by one` becomes the leading `‹ Inbox` back item.
   const header: PageHeader = {
     title: "One by one",

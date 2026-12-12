@@ -1,5 +1,5 @@
 // Full-screen mobile Decision card inspection page (board IOSBotChat page=card; Decision 0053) under a pinned
-// native bar (decision 0125).
+// native bar (decision 0126).
 // Required before approving Guardrail or Delivery cards from mobile Inbox (zero swipe-to-approve).
 import type {
   BotDecisionAnswer,
@@ -168,7 +168,7 @@ export function BotDecisionScreen({
 
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      {/* Pinned standard native bar (IOSBotChat page=card, decision 0125). The page is an RN Modal, not a stack
+      {/* Pinned standard native bar (IOSBotChat page=card, decision 0126). The page is an RN Modal, not a stack
           push, so the source root's back button is a leading bar item that closes the Modal. */}
       <PageStack
         header={{

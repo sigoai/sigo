@@ -1,11 +1,11 @@
 ---
-id: 0125
+id: 0126
 title: "Mobile native pinned navigation bars"
 group: Mobile (decided 2026-12-11)
 date: 2026-12-11
 ---
 
-# 0125 Mobile native pinned navigation bars
+# 0126 Mobile native pinned navigation bars
 
 > 2026-12-11: replaces the hidden-header clause of [0118](./0118-mobile-root-tabs-push-navigation-stack.md) §2 (`headerConfig={{ hidden: true }}` with Sigo's own headers inside the screen) with system navigation bars that stay pinned while content scrolls (`SIGO-657`).
 

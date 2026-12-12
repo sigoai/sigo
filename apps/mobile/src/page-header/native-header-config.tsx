@@ -1,4 +1,4 @@
-// Maps a platform-neutral `PageHeader` to react-native-screens `ScreenStackHeaderConfig` props (design decision 0125).
+// Maps a platform-neutral `PageHeader` to react-native-screens `ScreenStackHeaderConfig` props (design decision 0126).
 // Stack hosts (`PageStack`, `MobileScreenStack`) are the only callers; pages describe headers, never native props.
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import {

@@ -18,7 +18,7 @@ body{margin:0}
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
 
   <sc-if value="{{isChat}}" hint-placeholder-val="{{ true }}">
-    <!-- Native navigation bar (decision 0125): pinned standard (not large) title bar; system back button carries the source root title; the title view opens the Bot home sheet -->
+    <!-- Native navigation bar (decision 0126): pinned standard (not large) title bar; system back button carries the source root title; the title view opens the Bot home sheet -->
     <header aria-label="Bot navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 16px">
       <a href="IOSBotsList.dc.html" aria-label="Back to Bots" style="{{backBtn}}">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
@@ -211,7 +211,7 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{isCard}}" hint-placeholder-val="{{ false }}">
-    <!-- Native navigation bar (decision 0125): pinned standard title bar with no hairline or custom background; system back button returns to the source root -->
+    <!-- Native navigation bar (decision 0126): pinned standard title bar with no hairline or custom background; system back button returns to the source root -->
     <header aria-label="Bot decision navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 16px">
       <a href="IOSInbox.dc.html" aria-label="Back to Inbox" style="{{backBtn}}">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
@@ -244,7 +244,7 @@ class Component extends DCLogic {
     const voice = this.props.voice ?? 'idle';
     const model = this.props.model ?? 'ready';
     const turn = this.props.turn ?? 'normal';
-    // Native pinned navigation bar (decision 0125): top = content starts below the bar; scrolled = content under the bar with the system scroll edge effect
+    // Native pinned navigation bar (decision 0126): top = content starts below the bar; scrolled = content under the bar with the system scroll edge effect
     const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
     // Model readiness (ADR-0057, decision 0122); same scenario and copy as DeskBotChat
     const tone = { ready: 'var(--status-done)', noModel: 'var(--status-attention)', notFound: 'var(--fg-subtle)', signIn: 'var(--status-attention)', limitReached: 'var(--status-attention)', keyRejected: 'var(--danger)' };

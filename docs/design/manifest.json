@@ -600,11 +600,6 @@
           "ticket": "SIGO-140"
         },
         {
-          "what": "Long-term workbench deviation: live panes keep View in the pane menu. Terminal is selected, and Chat is disabled with an explanation when unavailable. The board shows the title-bar switch when chat is available.",
-          "reason": "Decision 0055 retains the title-bar switch for the design. The workbench keeps more room for the terminal in narrow panes by using a single-row header without the switch.",
-          "ticket": "SIGO-297"
-        },
-        {
           "what": "Workbench pane title bars are drawn by the terminal renderer (ADR-0049 decision 2) with its bundled Inter (Regular 400 / SemiBold 600) through the glyph atlas on every platform, so on macOS title text is Inter instead of the -apple-system / SF Pro of the DOM layer; characters Inter lacks use the terminal fonts, and CJK / emoji use the platform UI font list.",
           "reason": "Title text shares the renderer's shaping and glyph atlas (no per-run canvas raster or bitmap upload); the system UI font is only reachable through the browser canvas. Maintainer decision for SIGO-529.",
           "ticket": "SIGO-529"
@@ -660,11 +655,6 @@
           "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented; there is no one-time :focus-visible focus ring when keyboard-switching panes. The terminal body's default background follows the card surface (the whole card brightens when focused)",
           "reason": "Body padding and canvas layout change PTY size calculation, so this ticket does not touch terminal size; the focus ring needs separate logic for brief display",
           "ticket": "SIGO-140"
-        },
-        {
-          "what": "Long-term workbench deviation: live panes keep View in the pane menu. Terminal is selected, and Chat is disabled with an explanation when unavailable. The board shows the title-bar switch when chat is available.",
-          "reason": "Decision 0055 retains the title-bar switch for the design. The workbench keeps more room for the terminal in narrow panes by using a single-row header without the switch.",
-          "ticket": "SIGO-297"
         },
         {
           "what": "Workbench pane title bars are drawn by the terminal renderer (ADR-0049 decision 2) with its bundled Inter (Regular 400 / SemiBold 600) through the glyph atlas on every platform, so on macOS title text is Inter instead of the -apple-system / SF Pro of the DOM layer; characters Inter lacks use the terminal fonts, and CJK / emoji use the platform UI font list.",
@@ -3251,7 +3241,7 @@
         },
         {
           "what": "The left column has a pinned native bar (large 'Inbox' title collapsing on scroll, Computer filter menu, Settings gear) whose system search field is 'Jump to terminal or Space' (SIGO-663); the board has no sidebar bar and puts a 44pt magnifier button at the right of the Spaces section header, with ⌘K going directly when a keyboard is attached",
-          "reason": "Design decision 0125 §6 gives each split column its own pinned native bar reusing the phone header descriptions, so the jump search moved from a content row into the bar's system search field; the magnifier entry of decision 0010 lands with the SIGO-302 iPad sidebar reorder",
+          "reason": "Design decision 0126 §6 gives each split column its own pinned native bar reusing the phone header descriptions, so the jump search moved from a content row into the bar's system search field; the magnifier entry of decision 0010 lands with the SIGO-302 iPad sidebar reorder",
           "ticket": "SIGO-302"
         },
         {

@@ -1,4 +1,4 @@
-// Single-item native stack host for root tab pages (SIGO-658, design decision 0125): gives a tab page its own
+// Single-item native stack host for root tab pages (SIGO-658, design decision 0126): gives a tab page its own
 // UINavigationController / Android top app bar so the bar stays pinned while the page's ScrollView scrolls under it
 // and the iOS large title collapses. Re-tapping the selected tab lets react-native-screens pop this stack to its root
 // and scroll the first ScrollView to the top, expanding the large title again.

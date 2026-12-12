@@ -1285,6 +1285,7 @@ function sameChrome(a: PaneChrome, b: PaneChrome): boolean {
     a.muted === b.muted &&
     a.caption === b.caption &&
     a.menu === b.menu &&
+    a.views === b.views &&
     a.grid?.cols === b.grid?.cols &&
     a.grid?.rows === b.grid?.rows
   );

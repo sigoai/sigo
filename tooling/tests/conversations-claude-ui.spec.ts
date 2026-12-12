@@ -445,6 +445,16 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       timeout: 15_000,
     });
     const chatLayer = claudePane.locator('[data-slot="pane-card-chat"]');
+    // The title row holds the Terminal | Chat switch wherever Chat exists (decision 0115); terminals without Chat have none.
+    const viewSwitch = claudePane.getByRole("tablist", { name: "View" });
+    await expect(viewSwitch.getByRole("tab", { name: "Chat" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(plainPane.getByRole("tablist", { name: "View" })).toHaveCount(0);
+    await claudePane
+      .locator('[data-slot="pane-card-head"]')
+      .screenshot({ path: test.info().outputPath("pane-view-switch.png") });
     const boundary = chatLayer.getByRole("button", { name: /^Context compacted · \d\d:\d\d$/ });
     await expect(boundary).toHaveAttribute("aria-expanded", "false");
     await boundary.click();
@@ -615,9 +625,9 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     // Reading Chat never resizes the PTY (ADR-0012).
     expect(ptySize()).toBe(sizeBeforeChat);
 
-    // Back to Terminal: the terminal was never unmounted, so returning neither re-claims nor resizes it.
-    await claudePane.getByRole("button", { name: "Pane menu" }).click();
-    await page.getByRole("menuitemradio", { name: /Terminal/ }).click();
+    // Back to Terminal, from the title row's switch: the terminal was never unmounted, so returning neither re-claims nor
+    // resizes it.
+    await viewSwitch.getByRole("tab", { name: "Terminal" }).click();
     await expect(claudePane.locator('[data-slot="pane-card-chat"]')).toHaveCount(0);
     await expect(claudePane.locator('[data-slot="pane-card-content"]')).not.toHaveAttribute(
       "inert",

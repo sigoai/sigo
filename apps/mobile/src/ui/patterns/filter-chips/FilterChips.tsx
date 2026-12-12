@@ -1,5 +1,5 @@
 // Filter chips (AndroidInbox board): a horizontally scrollable row of M3 filter chips with a checkmark on the selected
-// chip. Under the native pinned top app bar (decision 0125) the row is the first content row and scrolls with the page.
+// chip. Under the native pinned top app bar (decision 0126) the row is the first content row and scrolls with the page.
 import { ScrollView, StyleSheet } from "react-native";
 
 import { Chip } from "../../primitives/chip/Chip.tsx";

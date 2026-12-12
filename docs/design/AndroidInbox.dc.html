@@ -18,7 +18,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 412px; height: 915px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <!-- Decision 0125: content scrolls under the pinned Material 3 top app bar; the Computer filter chips are the first row of the content -->
+  <!-- Decision 0126: content scrolls under the pinned Material 3 top app bar; the Computer filter chips are the first row of the content -->
   <div style="{{scrollContent}}">
   <div style="height: 104px"></div>
   <div role="group" aria-label="Filter" style="display: flex; gap: 8px; padding: 4px 16px 8px">
@@ -91,7 +91,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
   </div>
   </div>
 
-  <!-- Material 3 small top app bar (decision 0125): pinned; flat at rest, elevated (surface container) once content scrolls under it -->
+  <!-- Material 3 small top app bar (decision 0126): pinned; flat at rest, elevated (surface container) once content scrolls under it -->
   <header aria-label="Inbox top app bar" style="{{barStyle}}">
     <h1 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: 400">Inbox</h1>
     <button type="button" aria-label="Search" style="width: 48px; height: 48px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); display: grid; place-items: center">
@@ -215,7 +215,7 @@ class Component extends DCLogic {
       tab('Spaces', 'M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5', false),
       tab('Computers', 'M4 5h16v10H4zM2 19h20', false)
     ];
-    // Material 3 top app bar (decision 0125): top = flat bar at rest; scrolled = elevated bar with content under it
+    // Material 3 top app bar (decision 0126): top = flat bar at rest; scrolled = elevated bar with content under it
     const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
     return { themeClass: theme === 'light' ? 'sa-light' : 'sa-dark', groups, tabs,
       scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-120px);' : ''),

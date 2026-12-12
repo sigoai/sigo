@@ -35,7 +35,7 @@ function renderTitleView(titleView: ReactNode) {
   return renderer;
 }
 
-test("describes the pinned native Terminal bar laid out above the PTY viewport (decision 0125)", () => {
+test("describes the pinned native Terminal bar laid out above the PTY viewport (decision 0126)", () => {
   const header = terminalPageHeader({ title: "zsh", subtitle: "sigo · laptop" });
   expect(header).toMatchObject({ title: "zsh", contentBehindBar: false });
   expect(header.hidden).toBeUndefined();

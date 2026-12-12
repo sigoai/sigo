@@ -1,4 +1,4 @@
-// Mobile Bots chat list (IOSBotsList on iOS + Material 3 equivalent on Android) under a pinned native bar (decision 0125) and compact iPad sidebar Bots section (Decisions 0051, 0053).
+// Mobile Bots chat list (IOSBotsList on iOS + Material 3 equivalent on Android) under a pinned native bar (decision 0126) and compact iPad sidebar Bots section (Decisions 0051, 0053).
 // Left swipe offers harmless Mute and Pin actions only (Decision 0014); tapping a row opens the full-screen BotConversation.
 import { formatBotRelativeTime } from "@sigo/bots/contract";
 import { useState } from "react";

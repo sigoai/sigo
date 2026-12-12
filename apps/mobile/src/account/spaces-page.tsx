@@ -1,4 +1,4 @@
-// Phone Spaces tab page (SIGO-660, design decision 0125, board IOSSpaces): hosts the Spaces screens under a pinned
+// Phone Spaces tab page (SIGO-660, design decision 0126, board IOSSpaces): hosts the Spaces screens under a pinned
 // native navigation bar with a large `Spaces` title, a trailing Settings gear, and the system navigation bar search
 // field that collapses with the title. Typing searches terminals and computers like the iPad sidebar
 // ("Jump to terminal or Space") and shows the results in place of the list; cancelling restores the list.

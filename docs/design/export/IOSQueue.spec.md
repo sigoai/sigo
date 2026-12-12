@@ -3,7 +3,7 @@
 # iOS · One by one (IOSQueue)
 
 - Source: [IOSQueue.dc.html](../IOSQueue.dc.html)
-- Source hash: `sha256:964f31435c3e3b7a`
+- Source hash: `sha256:21e104ff08582545`
 - Page title: Sigo iOS one by one
 - Group: iOS
 - Preview size: 390 × 844

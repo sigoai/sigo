@@ -1221,7 +1221,7 @@ export function TerminalObserver({
     !failed && otherInput ? (
       <Tag tone="neutral">{`${holderLabel(otherInput.holder)} just typed`}</Tag>
     ) : undefined;
-  // Native bar (phone stack and iPad detail column): title, view switch, and `More` (design decision 0125).
+  // Native bar (phone stack and iPad detail column): title, view switch, and `More` (design decision 0126).
   const nativeBar =
     pageHeader === undefined
       ? undefined

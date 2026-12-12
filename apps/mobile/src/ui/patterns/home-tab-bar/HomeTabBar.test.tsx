@@ -89,7 +89,7 @@ describe("HomeTabBar native tab navigation", () => {
     expect(triggers.map((trigger) => trigger.props.name)).toEqual(["index", "bots", "spaces"]);
     expect(triggers[0]?.props.accessibilityLabel).toBe("Inbox, 102 items need you");
     // Re-tapping the selected tab pops its native stack to the root, then scrolls the page to the top and expands
-    // the large title (decision 0125, US23): the native repeated-selection effects stay enabled.
+    // the large title (decision 0126, US23): the native repeated-selection effects stay enabled.
     for (const trigger of triggers) {
       expect(trigger.props.disablePopToTop).toBeFalsy();
       expect(trigger.props.disableScrollToTop).toBeFalsy();

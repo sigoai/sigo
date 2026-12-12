@@ -4,7 +4,7 @@ import type { PageHeader } from "../page-header/page-header.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { EmptyState, Icon, Menu } from "../ui/index.ts";
 
-// Terminal pinned native bar (IOSTerminal / IPadSplit / IOSChat, design decision 0125): the system back button, the
+// Terminal pinned native bar (IOSTerminal / IPadSplit / IOSChat, design decision 0126): the system back button, the
 // More bar item, and the bar itself are native; only the title view (real terminal title, working directory · computer
 // subtitle) is drawn by JS. For an agent terminal with Chat, the title is the view switch (decision 0095): the subtitle
 // starts with the current view and a chevron, and tapping it opens a Terminal / Chat menu. Pane indicators are omitted.

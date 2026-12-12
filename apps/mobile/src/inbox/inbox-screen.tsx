@@ -53,7 +53,7 @@ import { useVerification, type InboxVerification } from "./use-inbox-verificatio
 export { useVerification, type InboxVerification } from "./use-inbox-verification.ts";
 
 // Mobile Inbox tab (IOSInbox / AndroidInbox): online entries merge by agent state, offline entries show pre-disconnect state grouped by computer;
-// the pinned native bar (phone tab, or the iPad sidebar column bar, decision 0125) filters by computer. Tapping a notification or blocked entry first verifies with that computer that the request is still active before opening the terminal.
+// the pinned native bar (phone tab, or the iPad sidebar column bar, decision 0126) filters by computer. Tapping a notification or blocked entry first verifies with that computer that the request is still active before opening the terminal.
 // Read and snooze marks live on each computer (Inbox marks) and stay consistent across Trusted devices; this view sends marks and receives updates over the Inbox stream.
 
 /** Chooses the Inbox Computer filter (kept across narrow <-> split remounts). */

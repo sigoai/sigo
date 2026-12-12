@@ -1,4 +1,4 @@
-// Inbox native pinned navigation bar (SIGO-658, design decision 0125): InboxScreen declares its header to the
+// Inbox native pinned navigation bar (SIGO-658, design decision 0126): InboxScreen declares its header to the
 // tab's native stack host instead of rendering an in-content header that scrolls away.
 import { AccountInboxStore } from "@sigo/environment/client";
 import type { TerminalInbox } from "@sigo/terminals/contract";

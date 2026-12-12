@@ -780,14 +780,14 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
 
   return (
     // No top edge: each column's native bar owns the status bar inset, so its Liquid Glass and scroll edge effect
-    // extend under the status bar like the phone bars (decision 0125 §6).
+    // extend under the status bar like the phone bars (decision 0126 §6).
     <SafeAreaView style={styles.root} edges={["bottom", "left", "right"]}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
         {pushBanner && <SafeAreaView edges={["top"]}>{pushBanner}</SafeAreaView>}
         <SplitShell
           layout={layout}
           showSidebar
-          // Each column has its own pinned native bar (decision 0125 §6), declared here from the first frame and refined
+          // Each column has its own pinned native bar (decision 0126 §6), declared here from the first frame and refined
           // by the pages inside through the page header slot, exactly like the phone stack. The sidebar pages add the
           // jump search, the Computer filter, and Settings.
           sidebar={
@@ -856,7 +856,7 @@ const SIDEBAR_HEADER: PageHeader = { title: "Inbox", titleMode: "large" };
 const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true };
 
 /**
- * First-frame native bar of a detail page (decision 0125), shared by the phone stack and the iPad detail column, so
+ * First-frame native bar of a detail page (decision 0126), shared by the phone stack and the iPad detail column, so
  * measured content (the PTY viewport) never jumps: Terminal (SIGO-661) refines it with the live title, view switch,
  * and More; Bot chat (SIGO-659) adds the Bot name capsule.
  */

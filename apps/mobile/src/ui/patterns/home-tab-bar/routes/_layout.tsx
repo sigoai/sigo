@@ -42,7 +42,7 @@ export default function HomeTabLayout() {
             testID={`tab-${item.key}`}
             accessibilityLabel={tabAccessibilityLabel(item)}
             disableAutomaticContentInsets={Platform.OS === "ios"}
-            // Pop-to-root and scroll-to-top on re-tap stay enabled (decision 0125): each tab root is a native stack
+            // Pop-to-root and scroll-to-top on re-tap stay enabled (decision 0126): each tab root is a native stack
             // whose first ScrollView uses automatic content insets, so scroll-to-top also expands the large title.
             listeners={{ tabPress: () => onSelect(item.key) }}
           >

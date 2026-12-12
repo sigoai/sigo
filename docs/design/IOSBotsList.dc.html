@@ -17,7 +17,7 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="{{rootStyle}}">
-  <!-- Decision 0125: the scroll content runs under the pinned native navigation bar; on iOS the large title is the first row of the content -->
+  <!-- Decision 0126: the scroll content runs under the pinned native navigation bar; on iOS the large title is the first row of the content -->
   <div style="{{scrollContent}}">
   <div style="{{barSpacer}}"></div>
   <sc-if value="{{isIos}}" hint-placeholder-val="{{ true }}">
@@ -63,7 +63,7 @@ body{margin:0}
     <div aria-hidden="true" style="{{edgeEffect}}"></div>
   </sc-if>
 
-  <!-- Native navigation bar (decision 0125): iOS pinned transparent bar with a large title that collapses inline; Android Material 3 top app bar, elevated once scrolled -->
+  <!-- Native navigation bar (decision 0126): iOS pinned transparent bar with a large title that collapses inline; Android Material 3 top app bar, elevated once scrolled -->
   <header aria-label="Bots navigation bar" style="{{barStyle}}">
     <sc-if value="{{barTitle}}" hint-placeholder-val="{{ false }}">
       <span style="{{barTitleStyle}}">Bots</span>
@@ -102,7 +102,7 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark';
     const ios = (this.props.platform ?? 'ios') === 'ios';
     const mode = this.props.bots ?? 'populated';
-    // Native pinned navigation bar (decision 0125): top = at rest; scrolled = content under the bar (iOS large title collapsed inline, Android bar elevated)
+    // Native pinned navigation bar (decision 0126): top = at rest; scrolled = content under the bar (iOS large title collapsed inline, Android bar elevated)
     const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
     // Bot avatar: same algorithm and seed as DeskShell, so the same Bot shows the same halftone dot circle on phone and computer
     const botDots = (seed, n) => {

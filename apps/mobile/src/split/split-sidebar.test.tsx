@@ -1,4 +1,4 @@
-// iPad sidebar column under its pinned native bar (SIGO-663, design decision 0125 §6): the jump search moves into the
+// iPad sidebar column under its pinned native bar (SIGO-663, design decision 0126 §6): the jump search moves into the
 // system search field of the column bar, the Inbox list stays the column's first scroll view, and the docked Spaces
 // section keeps its own section header with the `My computers` back.
 import { act, createElement, type ReactElement } from "react";

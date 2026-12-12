@@ -136,7 +136,7 @@ export { SwipeTabs, type SwipeTabSpec } from "./patterns/swipe-tabs/SwipeTabs.ts
 export { ActionCard } from "./patterns/action-card/ActionCard.tsx";
 export { ListItem, useListItemInsets } from "./patterns/list-item/ListItem.tsx";
 export { ListSectionHeader } from "./patterns/list-section-header/ListSectionHeader.tsx";
-// Inbox summary card (decision 0036) and Android filter chips under the native top app bar (decision 0125).
+// Inbox summary card (decision 0036) and Android filter chips under the native top app bar (decision 0126).
 export { SummaryCard, type SummaryCardProps } from "./patterns/summary-card/SummaryCard.tsx";
 export {
   FilterChips,

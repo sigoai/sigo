@@ -12,7 +12,7 @@ import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 // Native push/pop stack for narrow mobile layouts (SIGO-616):
 // Uses react-native-screens ScreenStack + ScreenStackItem directly so Sigo keeps its own
 // unified navigation state (`mobile-navigation.ts`) while gaining native iOS/Android push/pop transitions and
-// iOS left-edge interactive swipe-back. Native headers (SIGO-658, design decision 0125): the root item's header
+// iOS left-edge interactive swipe-back. Native headers (SIGO-658, design decision 0126): the root item's header
 // stays hidden because each tab page hosts its own pinned bar (`PageStack`), but it carries the active tab title
 // so pushed details get the system back title; a detail entry with a `header` gets a visible native bar.
 
