@@ -3,8 +3,17 @@
 // Each step inspects current state and skips completed actions so re-runs are idempotent.
 // Unmet preconditions throw Blocked with the next action in the message.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { z } from "zod";
 
@@ -302,6 +311,30 @@ function commitBase(dir, id) {
   return readOnMainBase(dir, id) ?? MAIN_BRANCH;
 }
 
+function evidenceAttachments(dir, evidence, attachments) {
+  const evidenceDir = dirname(evidence);
+  const paths = new Set();
+  for (const attachment of attachments) {
+    const file = resolve(dir, attachment);
+    const location = relative(evidenceDir, file);
+    if (
+      isAbsolute(attachment) ||
+      isAbsolute(location) ||
+      !location ||
+      location === ".." ||
+      location.startsWith(`..${sep}`) ||
+      !lstatSync(file, { throwIfNoEntry: false })?.isFile() ||
+      realpathSync(file) !== file
+    ) {
+      throw new Blocked(
+        `Attachment must be a checkout-relative regular file in this ticket evidence directory: ${attachment}.`,
+      );
+    }
+    paths.add(relative(dir, file));
+  }
+  return [...paths].sort((a, b) => a.localeCompare(b, "en"));
+}
+
 /**
  * Closes a ticket: verifies working tree, commits, check record, and evidence → updates checkboxes →
  * posts evidence comment → advances status → updates pipeline state → runs closing audit.
@@ -316,6 +349,7 @@ export function close(
     blocked = /** @type {string | null} */ (null),
     processes = processTable,
     fastCheck = runFastCheck,
+    attachments = [],
   },
 ) {
   const dir = toplevel(cwd);
@@ -380,10 +414,6 @@ export function close(
     }
   }
 
-  const current = issue.description ?? "";
-  const description = applyVerdicts(current, verdicts);
-  if (description !== current) tracker.setDescription(id, description);
-
   let comment = renderEvidence(content, {
     id,
     branch,
@@ -393,10 +423,35 @@ export function close(
   });
   if (blocked)
     comment = comment.replace(headingOf(id), `${headingOf(id)}\n\n- Blocked: ${blocked}`);
+  const files = evidenceAttachments(dir, file, attachments);
+  let attachmentMarker;
+  if (files.length > 0) {
+    const fingerprint = createHash("sha256").update(comment.trim());
+    for (const file of files) {
+      const digest = createHash("sha256")
+        .update(readFileSync(join(dir, file)))
+        .digest("hex");
+      fingerprint.update(JSON.stringify([file, digest]));
+    }
+    // Multica can rewrite attachment links on upload, so compare the stable marker on retry.
+    attachmentMarker = `<!-- sigo-ticket-evidence-attachments:${fingerprint.digest("hex")} -->`;
+    comment = `${comment.trimEnd()}\n\n${attachmentMarker}\n`;
+  }
+
+  const current = issue.description ?? "";
+  const description = applyVerdicts(current, verdicts);
+  if (description !== current) tracker.setDescription(id, description);
   const posted = tracker
     .comments(id)
-    .some((existing) => existing.content.trim() === comment.trim());
-  if (!posted) tracker.addComment(id, comment);
+    .some((existing) =>
+      attachmentMarker
+        ? existing.content.includes(attachmentMarker)
+        : existing.content.trim() === comment.trim(),
+    );
+  if (!posted) {
+    if (files.length > 0) tracker.addComment(id, comment, { attachments: files, cwd: dir });
+    else tracker.addComment(id, comment);
+  }
 
   if (issue.status !== status) tracker.setStatus(id, status);
 

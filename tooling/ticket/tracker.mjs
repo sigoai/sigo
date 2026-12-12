@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import process from "node:process";
 
-/** @typedef {(args: string[], input?: string) => string} Run */
+/** @typedef {(args: string[], input?: string, cwd?: string) => string} Run */
 
 const WORKSPACE_SLUG = "sigo";
 
@@ -34,10 +34,11 @@ function multicaEnv() {
 }
 
 /** @type {Run} */
-function runMultica(args, input) {
+function runMultica(args, input, cwd) {
   return execFileSync("multica", args, {
     encoding: "utf8",
     env: multicaEnv(),
+    cwd,
     input,
     maxBuffer: 64 * 1024 * 1024,
     stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
@@ -53,14 +54,15 @@ export function createTracker({
   log = (line) => process.stderr.write(`${line}\n`),
 } = {}) {
   const read = (args) => JSON.parse(run([...args, "--output", "json"]));
-  const write = (args, input) => {
+  const write = (args, input, cwd) => {
     if (dryRun) {
       log(
         `[dry-run] multica ${args.join(" ")}${input === undefined ? "" : `  <<stdin ${input.length} chars>>`}`,
       );
       return;
     }
-    run(args, input);
+    if (cwd) run(args, input, cwd);
+    else run(args, input);
   };
 
   return {
@@ -77,7 +79,19 @@ export function createTracker({
     setStatus: (id, status) => write(["issue", "status", id, status, "--no-start"]),
     setDescription: (id, description) =>
       write(["issue", "update", id, "--description-stdin", "--no-start"], description),
-    addComment: (id, content) => write(["issue", "comment", "add", id, "--content-stdin"], content),
+    addComment: (id, content, { attachments = [], cwd } = {}) =>
+      write(
+        [
+          "issue",
+          "comment",
+          "add",
+          id,
+          "--content-stdin",
+          ...attachments.flatMap((path) => ["--attachment", path]),
+        ],
+        content,
+        cwd,
+      ),
   };
 }
 

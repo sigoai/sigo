@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -79,11 +80,17 @@ function fakeTracker(list) {
       writes.push(["description", id]);
       find(id).description = description;
     },
-    addComment: (id, content) => {
+    addComment: (id, content, options) => {
       writes.push(["comment", id]);
       comments.set(id, [
         ...(comments.get(id) ?? []),
-        { content, created_at: "2026-11-25T00:00:00Z" },
+        {
+          content: options?.attachments.length
+            ? content + "\nPublished attachment cards."
+            : content,
+          attachments: options?.attachments,
+          created_at: "2026-11-25T00:00:00Z",
+        },
       ]);
     },
   };
@@ -259,6 +266,49 @@ test("close rejects failing check and missing commits; unverified criteria requi
     tracker.issues.get("SIGO-1").description,
     /- \[x\] Runs cleanly\n- \[ \] Physical device/,
   );
+});
+
+test("close attaches only selected evidence and avoids re-uploading on retry", () => {
+  const tracker = fakeTracker([issue(1)]);
+  const dir = startTicket(tracker, "SIGO-1");
+  commitAndCheck(dir, "SIGO-1");
+  fillEvidence(dir, "SIGO-1");
+  const capture = join(".scratch", "ticket", "SIGO-1", "capture.png");
+  const probe = join(".scratch", "ticket", "SIGO-1", "probe.txt");
+  writeFileSync(join(dir, capture), "screenshot fixture");
+  writeFileSync(join(dir, probe), "probe fixture");
+  const options = { cwd: dir, tracker, processes: noProcesses };
+  assert.equal(close("SIGO-1", options).exitCode, 0);
+
+  assert.equal(close("SIGO-1", { ...options, attachments: [capture, probe] }).exitCode, 0);
+  assert.equal(close("SIGO-1", { ...options, attachments: [probe, capture, probe] }).exitCode, 0);
+
+  const comments = tracker.comments("SIGO-1");
+  assert.equal(comments.length, 2);
+  assert.deepEqual(comments[1].attachments, [capture, probe]);
+});
+
+test("close rejects attachment paths that leave the ticket directory before updating the tracker", () => {
+  const tracker = fakeTracker([issue(1)]);
+  const dir = startTicket(tracker, "SIGO-1");
+  commitAndCheck(dir, "SIGO-1");
+  fillEvidence(dir, "SIGO-1");
+  const outside = join(dir, ".scratch", "outside.txt");
+  writeFileSync(outside, "unselected content");
+  const link = join(".scratch", "ticket", "SIGO-1", "link.txt");
+  const invalid = [outside, join(".scratch", "outside.txt"), join(".scratch", "ticket", "SIGO-1")];
+  if (process.platform !== "win32") {
+    symlinkSync(outside, join(dir, link));
+    invalid.push(link);
+  }
+
+  for (const file of invalid) {
+    assert.throws(
+      () => close("SIGO-1", { cwd: dir, tracker, processes: noProcesses, attachments: [file] }),
+      /Attachment.*regular file.*ticket evidence/,
+    );
+  }
+  assert.deepEqual(tracker.writes, [["status", "SIGO-1", "in_progress"]]);
 });
 
 test("close --blocked accepts unfilled template before starting work and passes audit", () => {
