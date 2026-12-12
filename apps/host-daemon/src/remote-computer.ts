@@ -99,7 +99,17 @@ interface ReadyComputer {
   target: LinkIdentity;
 }
 
-export function createRemoteComputers(options: RemoteComputersOptions) {
+interface RemoteComputers {
+  (command: RemoteComputerCommand): Promise<RemoteComputerResult>;
+  withPeer<T>(
+    command: RemoteComputerRouting,
+    signal: AbortSignal,
+    use: (ready: ReadyComputer) => T | Promise<T>,
+    write?: boolean,
+  ): Promise<T | RemoteComputerRejection>;
+}
+
+export function createRemoteComputers(options: RemoteComputersOptions): RemoteComputers {
   const running = new Map<string, Promise<unknown>>();
 
   async function prepare(
