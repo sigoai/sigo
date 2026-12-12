@@ -19,7 +19,7 @@ import {
   prepareGhosttySource,
   readGhosttyPin,
   sha256,
-} from "./ghostty.ts";
+} from "../src/ghostty-toolchain.ts";
 
 const extensionPath = join(packageRoot, "zig", "sigo_vt.zig");
 

@@ -8,6 +8,12 @@
 import { join, resolve } from "node:path";
 
 import {
+  packageRoot,
+  prepareGhosttyZig,
+  readGhosttyPin,
+  sha256,
+} from "../src/ghostty-toolchain.ts";
+import {
   fetchPrebuild,
   publish,
   readManifest,
@@ -15,7 +21,6 @@ import {
   verifyWasm,
   writeManifest,
 } from "./artifact.ts";
-import { packageRoot, prepareGhosttyZig, readGhosttyPin, sha256 } from "./ghostty.ts";
 import { buildInputsSha256, compileWasm, prepareSource } from "./toolchain.ts";
 
 const output = join(packageRoot, "dist", "ghostty-vt.wasm");

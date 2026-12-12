@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { readManifest, staleReason, verifyWasm } from "../scripts/artifact.ts";
-import { packageRoot, sha256 } from "../scripts/ghostty.ts";
 import { buildInputsSha256 } from "../scripts/toolchain.ts";
+import { packageRoot, sha256 } from "./ghostty-toolchain.ts";
 import { loadVtModule, vtWasmPath } from "./node.ts";
 import { bindWasmExports } from "./wasm-exports.ts";
 

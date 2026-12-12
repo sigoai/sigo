@@ -56,7 +56,10 @@
       "import": "./dist/node.js"
     },
     "./ghostty-toolchain": {
-      "node": "./scripts/ghostty.ts"
+      "@sigo/source": "./src/ghostty-toolchain.ts",
+      "types": "./src/ghostty-toolchain.ts",
+      "node": "./src/ghostty-toolchain.ts",
+      "import": "./dist/ghostty-toolchain.js"
     },
     "./ghostty-vt.wasm": "./dist/ghostty-vt.wasm"
   },
