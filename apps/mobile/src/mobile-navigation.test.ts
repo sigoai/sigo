@@ -6,7 +6,6 @@ import {
   dismissMobileDetail,
   hasMobileDetail,
   initialMobileNavigation,
-  mobileBackLabel,
   openBotFromHome,
   openBotFromPush,
   openTerminalDeepLink,
@@ -257,45 +256,6 @@ describe("mobile-navigation", () => {
     const top = topMobileDetail(reopened);
     expect(top?.kind).toBe("terminal");
     expect(top?.kind === "terminal" ? top.link : undefined).toBe(first);
-  });
-
-  it("computes the accessible back label from the underlying stack entry or root tab", () => {
-    const link = makeLink("env-1", "t1");
-    const fromInbox = openTerminalFromHome(initialMobileNavigation(undefined), {
-      link,
-      fromInbox: true,
-      originTab: "inbox",
-    });
-    const fromSpaces = openTerminalFromHome(
-      selectMobileTab(initialMobileNavigation(undefined), "spaces"),
-      { link, fromInbox: false, originTab: "spaces" },
-    );
-    const fromBot = openTerminalFromBot(
-      openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
-        ref: { environmentId: "env-1", botId: "bot-1" },
-        environmentName: "MacBook",
-        online: true,
-      }),
-      { link },
-    );
-
-    expect(mobileBackLabel(fromInbox)).toBe("Back to Inbox");
-    expect(mobileBackLabel(fromSpaces)).toBe("Back to Spaces");
-    expect(mobileBackLabel(fromBot)).toBe("Back to Bot");
-    expect(mobileBackLabel(popMobileNavigation(fromBot))).toBe("Back to Bots");
-
-    // A Bot opened from Inbox returns to Inbox, and an underlying Bot keeps its own back label while Terminal is pushed above it.
-    const botFromInbox = openBotFromHome(initialMobileNavigation(undefined), {
-      ref: { environmentId: "env-1", botId: "bot-inbox" },
-      environmentName: "MacBook",
-      online: true,
-    });
-    expect(mobileBackLabel(botFromInbox)).toBe("Back to Inbox");
-    expect(mobileBackLabel(botFromInbox, 0)).toBe("Back to Inbox");
-
-    const terminalOverInboxBot = openTerminalFromBot(botFromInbox, { link });
-    expect(mobileBackLabel(terminalOverInboxBot, 0)).toBe("Back to Inbox");
-    expect(mobileBackLabel(terminalOverInboxBot, 1)).toBe("Back to Bot");
   });
 
   it("allocates a unique per-push key so a late onDismissed from a popped screen cannot dismiss a re-pushed screen", () => {

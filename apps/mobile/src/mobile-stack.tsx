@@ -3,29 +3,44 @@ import { KeyboardAvoidingView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
+import { useNativeHeaderConfig } from "./page-header/native-header-config.tsx";
+import { PageHeaderSlotProvider, usePageHeaderSlotHost } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
+import { useBarInset } from "./page-header/use-bar-inset.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 
 // Native push/pop stack for narrow mobile layouts (SIGO-616):
 // Uses react-native-screens ScreenStack + ScreenStackItem directly so Sigo keeps its own
-// unified navigation state (`mobile-navigation.ts`) and custom headers while gaining native
-// iOS/Android push/pop transitions and iOS left-edge interactive swipe-back.
-
-const HIDDEN_HEADER_CONFIG = { hidden: true } as const;
+// unified navigation state (`mobile-navigation.ts`) while gaining native iOS/Android push/pop transitions and
+// iOS left-edge interactive swipe-back. Native headers (SIGO-658, design decision 0126): the root item's header
+// stays hidden because each tab page hosts its own pinned bar (`PageStack`), but it carries the active tab title
+// so pushed details get the system back title; a detail entry with a `header` gets a visible native bar.
 
 export interface MobileStackEntry {
   readonly key: string;
   readonly content: ReactNode;
+  /**
+   * First-frame native bar for this pushed page; omit to keep the bar hidden (page draws its own header). The page
+   * can refine it once mounted through `usePageHeader` / `PageHeaderDeclaration` (`page-header-slot.tsx`).
+   */
+  readonly header?: PageHeader | undefined;
 }
 
 export function MobileScreenStack({
   root,
-  rootBottomSafeArea,
+  rootTitle,
+  rootSafeArea,
   screens,
   onDismiss,
 }: {
   readonly root: ReactNode;
-  /** Apply bottom safe area on the root screen when signed out; signed-in HomeTabBar handles bottom inset natively. */
-  readonly rootBottomSafeArea: boolean;
+  /** Active root tab title (`Inbox` / `Bots` / `Spaces`): the system back title of the first pushed detail. */
+  readonly rootTitle: string;
+  /**
+   * Pad top and bottom safe areas on the root screen (signed out). Signed in, tab pages own the top inset through
+   * their native bars and the HomeTabBar handles the bottom inset natively.
+   */
+  readonly rootSafeArea: boolean;
   readonly screens: readonly MobileStackEntry[];
   /** Syncs native interactive swipe-back dismissal back into JS navigation state (idempotent by key). */
   readonly onDismiss: (key: string) => void;
@@ -33,9 +48,10 @@ export function MobileScreenStack({
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const canvasStyle = { backgroundColor: colors.surfaceCanvas };
+  const rootHeaderConfig = useNativeHeaderConfig(undefined, rootTitle);
   const rootInsetStyle = {
-    paddingTop: insets.top,
-    paddingBottom: rootBottomSafeArea ? insets.bottom : 0,
+    paddingTop: rootSafeArea ? insets.top : 0,
+    paddingBottom: rootSafeArea ? insets.bottom : 0,
     paddingLeft: insets.left,
     paddingRight: insets.right,
   };
@@ -53,7 +69,7 @@ export function MobileScreenStack({
         screenId="root"
         activityState={2}
         style={StyleSheet.absoluteFill}
-        headerConfig={HIDDEN_HEADER_CONFIG}
+        headerConfig={rootHeaderConfig}
         contentStyle={canvasStyle}
         gestureEnabled={false}
         fullScreenSwipeEnabled={false}
@@ -66,30 +82,77 @@ export function MobileScreenStack({
       </ScreenStackItem>
 
       {screens.map((screen) => (
-        <ScreenStackItem
+        <DetailItem
           key={screen.key}
-          screenId={screen.key}
-          activityState={2}
-          style={StyleSheet.absoluteFill}
-          headerConfig={HIDDEN_HEADER_CONFIG}
-          contentStyle={canvasStyle}
-          stackPresentation="push"
-          stackAnimation="default"
-          gestureEnabled
-          // Explicit false is required on iOS 26+, where react-native-screens defaults fullScreenSwipeEnabled
-          // to true and would otherwise compete with horizontal panning in wide terminals.
-          fullScreenSwipeEnabled={false}
-          hideKeyboardOnSwipe
-          onDismissed={() => onDismiss(screen.key)}
-        >
-          <View style={[styles.fill, canvasStyle, detailInsetStyle]}>
-            <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-              {screen.content}
-            </KeyboardAvoidingView>
-          </View>
-        </ScreenStackItem>
+          screen={screen}
+          canvasStyle={canvasStyle}
+          insetStyle={detailInsetStyle}
+          onDismiss={onDismiss}
+        />
       ))}
     </ScreenStack>
+  );
+}
+
+function DetailItem({
+  screen,
+  canvasStyle,
+  insetStyle,
+  onDismiss,
+}: {
+  readonly screen: MobileStackEntry;
+  readonly canvasStyle: { readonly backgroundColor: string };
+  readonly insetStyle: {
+    readonly paddingTop: number;
+    readonly paddingBottom: number;
+    readonly paddingLeft: number;
+    readonly paddingRight: number;
+  };
+  readonly onDismiss: (key: string) => void;
+}) {
+  // The host declares the bar from the first frame; the mounted page patches it (live terminal title, Bot name
+  // capsule, `hidden` in landscape with the keyboard up) through `usePageHeader` (`page-header-slot.tsx`).
+  const { header, slots } = usePageHeaderSlotHost(screen.header);
+  const headerConfig = useNativeHeaderConfig(header);
+  const { barHeight, barVisible, contentBehindBar, barInset, onHeaderHeightChange } =
+    useBarInset(header);
+  // Content laid out below an opaque bar sits `barHeight` down the screen, but KeyboardAvoidingView measures its
+  // frame relative to its parent, so it needs the bar height as offset to avoid the keyboard fully.
+  const keyboardOffset = barVisible && !contentBehindBar ? barHeight : 0;
+  // With a visible native bar the header (and the library SafeAreaView on iOS 26+) owns the top inset.
+  const contentInsetStyle = barVisible ? { ...insetStyle, paddingTop: 0 } : insetStyle;
+  return (
+    <ScreenStackItem
+      screenId={screen.key}
+      activityState={2}
+      style={StyleSheet.absoluteFill}
+      headerConfig={headerConfig}
+      contentStyle={canvasStyle}
+      stackPresentation="push"
+      stackAnimation="default"
+      gestureEnabled
+      // Explicit false is required on iOS 26+, where react-native-screens defaults fullScreenSwipeEnabled
+      // to true and would otherwise compete with horizontal panning in wide terminals.
+      fullScreenSwipeEnabled={false}
+      hideKeyboardOnSwipe
+      onDismissed={() => onDismiss(screen.key)}
+      onHeaderHeightChange={onHeaderHeightChange}
+    >
+      <View style={[styles.fill, canvasStyle, contentInsetStyle]}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={styles.fill}
+          keyboardVerticalOffset={keyboardOffset}
+        >
+          <PageHeaderSlotProvider
+            slots={header === undefined ? undefined : slots}
+            barInset={barInset}
+          >
+            {screen.content}
+          </PageHeaderSlotProvider>
+        </KeyboardAvoidingView>
+      </View>
+    </ScreenStackItem>
   );
 }
 

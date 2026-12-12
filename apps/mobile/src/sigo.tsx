@@ -60,7 +60,7 @@ import {
   dismissMobileDetail,
   hasMobileDetail,
   initialMobileNavigation,
-  mobileBackLabel,
+  mobileRootTitle,
   openBotFromHome,
   openBotFromPush,
   openTerminalDeepLink,
@@ -74,6 +74,9 @@ import {
   type MobileNavigationState,
 } from "./mobile-navigation.ts";
 import { MobileScreenStack, type MobileStackEntry } from "./mobile-stack.tsx";
+import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
+import { PageStack } from "./page-header/page-stack.tsx";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
 import {
@@ -85,9 +88,9 @@ import {
 import { SplitShell } from "./split/split-shell.tsx";
 import {
   NoTerminalSelected,
-  TerminalDetailHeader,
+  terminalPageHeader,
   type TerminalView,
-} from "./split/terminal-detail-header.tsx";
+} from "./split/terminal-page-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
 import {
   chooseTerminalView,
@@ -124,8 +127,6 @@ function TerminalScreen({
   tablet,
   headerHidden,
   visible,
-  backLabel,
-  onBack,
   onInbox,
   onSpaces,
   onViewing,
@@ -138,14 +139,11 @@ function TerminalScreen({
   resume: number;
   networkEpoch: number;
   fromInbox: boolean;
-  /** iPad split layout: left-aligned header with no back button. */
+  /** iPad split layout (no phone key bar or Spaces jump; the detail column bar has no back button). */
   tablet: boolean;
-  /** Hide header in phone landscape when the keyboard is shown. */
+  /** Hide the phone bar in landscape when the keyboard is shown. */
   headerHidden: boolean;
   visible: boolean;
-  backLabel: string;
-  /** Phone header back action: pops the detail stack to the originating screen. */
-  onBack: () => void;
   /** Chat view RequestCard "N more" jump: clears the detail stack and switches to Inbox. */
   onInbox: () => void;
   /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Spaces. */
@@ -196,16 +194,11 @@ function TerminalScreen({
   }
 
   const accessRefusal = refusal ?? projection.state.refusal;
-  if (accessRefusal)
+  if (accessRefusal) {
+    const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
     return (
       <View style={styles.screen}>
-        <TerminalDetailHeader
-          layout={tablet ? "tablet" : "phone"}
-          title={title}
-          subtitle={terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId)}
-          backLabel={backLabel}
-          onBack={tablet ? undefined : onBack}
-        />
+        <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
         <FormScrollView contentContainerClassName="p-4 gap-3">
           <Callout tone="destructive" alert testID="terminal-refused">
             {refusalMessages[accessRefusal]}
@@ -221,6 +214,7 @@ function TerminalScreen({
         </FormScrollView>
       </View>
     );
+  }
 
   // An agent terminal with Chat opens in Chat (decision 0034); the title switches views (decision 0095). Without a Chat
   // source (another program, or the agent exited) the terminal view shows.
@@ -237,6 +231,15 @@ function TerminalScreen({
   const viewTitle =
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
+  const subtitle = terminalPlaceSubtitle(shownPlace, link.reference.address, link.reference.coreId);
+  // Native bar described here and published by the view (the observer adds `More`), on the phone stack and in the
+  // iPad split detail column alike.
+  const pageHeader = terminalPageHeader({
+    title: viewTitle,
+    subtitle,
+    view: viewSwitch,
+    hidden: headerHidden,
+  });
   if (view === "chat")
     return (
       <TerminalChat
@@ -248,22 +251,7 @@ function TerminalScreen({
         onTerminal={() => chooseTerminalView(link.reference, "terminal")}
         onInbox={onInbox}
         onViewing={onViewing}
-        header={
-          headerHidden ? null : (
-            <TerminalDetailHeader
-              layout={tablet ? "tablet" : "phone"}
-              title={viewTitle}
-              subtitle={terminalPlaceSubtitle(
-                shownPlace,
-                link.reference.address,
-                link.reference.coreId,
-              )}
-              backLabel={backLabel}
-              onBack={tablet ? undefined : onBack}
-              view={viewSwitch}
-            />
-          )
-        }
+        pageHeader={pageHeader}
       />
     );
 
@@ -274,9 +262,7 @@ function TerminalScreen({
       link={link}
       environment={environment}
       environmentState={projection.state}
-      title={viewTitle}
       place={shownPlace}
-      view={viewSwitch}
       hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
       replyUnconfirmed={replyUnconfirmed}
       setReplyUnconfirmed={setReplyUnconfirmed}
@@ -288,8 +274,7 @@ function TerminalScreen({
           latestPaste.current = paste;
         },
       }}
-      onBack={onBack}
-      backLabel={backLabel}
+      pageHeader={pageHeader}
       onSpaces={onSpaces}
       onViewing={onViewing}
       tablet={tablet}
@@ -675,13 +660,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     </View>
   );
 
-  function renderDetailContent(
-    entry: MobileDetailEntry,
-    index: number,
-    isTop: boolean,
-    entryVisible: boolean,
-  ) {
-    const entryBackLabel = mobileBackLabel(nav, index);
+  function renderDetailContent(entry: MobileDetailEntry, isTop: boolean, entryVisible: boolean) {
     if (entry.kind === "bot") {
       if (!service) return null;
       return (
@@ -694,8 +673,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           active={foreground.active && entryVisible}
           tablet={layout.split}
           now={now}
-          backLabel={entryBackLabel}
-          onBack={popDetail}
           onOpenTerminal={(reference, title) =>
             selectTerminalFromBot(terminalLink(service, reference.environmentId, reference), title)
           }
@@ -724,8 +701,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         tablet={layout.split}
         headerHidden={!layout.split && width > height && keyboardVisible}
         visible={entryVisible}
-        backLabel={entryBackLabel}
-        onBack={popDetail}
         onInbox={goToInbox}
         onSpaces={goToSpaces}
         keyboardInput={layout.split && entryVisible}
@@ -745,8 +720,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     ? []
     : nav.stack.flatMap((entry, index) => {
         const isTop = index === nav.stack.length - 1;
-        const content = renderDetailContent(entry, index, isTop, isTop);
-        return content ? [{ key: entry.key, content }] : [];
+        const content = renderDetailContent(entry, isTop, isTop);
+        if (!content) return [];
+        return [{ key: entry.key, content, header: detailPageHeader(entry) }];
       });
 
   const workspaceJoinOverlay = joinService ? (
@@ -785,11 +761,15 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         <MobileScreenStack
           root={
             <>
-              {pushBanner}
+              {/* Signed in, the root has no top padding (tab pages own native bars), so the banner pads the status bar. */}
+              {pushBanner && (
+                <SafeAreaView edges={signedIn ? ["top"] : []}>{pushBanner}</SafeAreaView>
+              )}
               {home}
             </>
           }
-          rootBottomSafeArea={!signedIn}
+          rootTitle={mobileRootTitle(nav.tab)}
+          rootSafeArea={!signedIn}
           screens={narrowScreens}
           onDismiss={dismissDetail}
         />
@@ -799,46 +779,68 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={["top", "bottom", "left", "right"]}>
+    // No top edge: each column's native bar owns the status bar inset, so its Liquid Glass and scroll edge effect
+    // extend under the status bar like the phone bars (decision 0126 §6).
+    <SafeAreaView style={styles.root} edges={["bottom", "left", "right"]}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-        {pushBanner}
+        {pushBanner && <SafeAreaView edges={["top"]}>{pushBanner}</SafeAreaView>}
         <SplitShell
           layout={layout}
           showSidebar
-          sidebar={home}
+          // Each column has its own pinned native bar (decision 0126 §6), declared here from the first frame and refined
+          // by the pages inside through the page header slot, exactly like the phone stack. The sidebar pages add the
+          // jump search, the Computer filter, and Settings.
+          sidebar={
+            <PageStack screenId="sidebar" header={SIDEBAR_HEADER}>
+              {home}
+            </PageStack>
+          }
           detail={
             <>
               {nav.stack.map((entry, index) => {
                 const isTop = index === nav.stack.length - 1;
                 const entryVisible = isTop && inlineReply === undefined;
-                const content = renderDetailContent(entry, index, isTop, entryVisible);
+                const content = renderDetailContent(entry, isTop, entryVisible);
                 if (!content) return null;
                 return (
                   <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>
-                    {content}
+                    {/* Same description as the phone page; the detail column is a root, so no back button. */}
+                    <PageStack
+                      screenId={entry.key}
+                      header={{ ...detailPageHeader(entry), hideBackButton: true }}
+                    >
+                      {content}
+                    </PageStack>
                   </View>
                 );
               })}
               {inlineReply && service && (
-                <InlineReplyPanel
-                  service={service}
-                  reply={inlineReply}
-                  onClose={() => setInlineReply(undefined)}
-                  onOpenTerminal={() =>
-                    selectTerminalFromHome(
-                      terminalLink(
-                        service,
-                        inlineReply.entry.reference.environmentId,
-                        inlineReply.entry.reference,
-                      ),
-                      true,
-                      inlineReply.entry.title,
-                      terminalPlace(inlineReply.entry, inlineReply.computerName),
-                    )
-                  }
-                />
+                // The inline reply has no column bar, so it pads the status bar itself.
+                <SafeAreaView style={styles.screen} edges={["top"]}>
+                  <InlineReplyPanel
+                    service={service}
+                    reply={inlineReply}
+                    onClose={() => setInlineReply(undefined)}
+                    onOpenTerminal={() =>
+                      selectTerminalFromHome(
+                        terminalLink(
+                          service,
+                          inlineReply.entry.reference.environmentId,
+                          inlineReply.entry.reference,
+                        ),
+                        true,
+                        inlineReply.entry.title,
+                        terminalPlace(inlineReply.entry, inlineReply.computerName),
+                      )
+                    }
+                  />
+                </SafeAreaView>
               )}
-              {!hasDetail && !inlineReply && <NoTerminalSelected />}
+              {!hasDetail && !inlineReply && (
+                <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
+                  <NoTerminalSelected />
+                </PageStack>
+              )}
             </>
           }
         />
@@ -846,6 +848,28 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
+}
+
+/** iPad sidebar column bar: Inbox is the column's main list (the Bots and Spaces sections sit around it). */
+const SIDEBAR_HEADER: PageHeader = { title: "Inbox", titleMode: "large" };
+/** iPad detail column with nothing selected: an empty pinned bar keeps both column tops aligned. */
+const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true };
+
+/**
+ * First-frame native bar of a detail page (decision 0126), shared by the phone stack and the iPad detail column, so
+ * measured content (the PTY viewport) never jumps: Terminal (SIGO-661) refines it with the live title, view switch,
+ * and More; Bot chat (SIGO-659) adds the Bot name capsule.
+ */
+function detailPageHeader(entry: MobileDetailEntry): PageHeader {
+  if (entry.kind === "bot") return { title: "Bot" };
+  return terminalPageHeader({
+    title: entry.title ?? entry.link.reference.address,
+    subtitle: terminalPlaceSubtitle(
+      entry.place,
+      entry.link.reference.address,
+      entry.link.reference.coreId,
+    ),
+  });
 }
 
 /** Server state cache (My computers, open computer, approve request), using React Query like Web. */

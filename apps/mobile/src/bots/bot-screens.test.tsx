@@ -2,13 +2,16 @@ import {
   BOT_CONVERSATION_STARTERS,
   DEFAULT_GUARDRAILS_SUMMARY,
   type BotConversationItem,
+  type BotDecisionCardView,
   type BotSummary,
   type CreateBotRequest,
 } from "@sigo/bots/contract";
-import { act } from "react";
+import { act, type ReactElement } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { PageStack } from "../page-header/page-stack.tsx";
+import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
 import type { AccountBotEntry } from "./bot-preferences.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
@@ -25,8 +28,10 @@ vi.mock("react-native", async () => {
     ScrollView: host("ScrollView"),
     TextInput: host("TextInput"),
     Modal: host("Modal"),
+    KeyboardAvoidingView: host("KeyboardAvoidingView"),
     ActivityIndicator: host("ActivityIndicator"),
     StyleSheet: {
+      absoluteFill: {},
       hairlineWidth: 0.5,
       create: <T,>(styles: T) => styles,
     },
@@ -171,6 +176,8 @@ vi.mock("./use-bot-conversation.ts", () => ({
 
 const { BotsListScreen, BotsSidebarSection } = await import("./bots-list-screen.tsx");
 const { BotChatScreen } = await import("./bot-chat-screen.tsx");
+const { BotDecisionScreen } = await import("./bot-decision-screen.tsx");
+const { MobileScreenStack } = await import("../mobile-stack.tsx");
 const { NewBotModal } = await import("./new-bot-sheet.tsx");
 const { buildLivePreviewRedeemUrl } = await import("./live-preview-sheet.tsx");
 
@@ -263,8 +270,23 @@ describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)",
     act(() => byTestId(root, "bot-row-iris").props.onPress());
     expect(onOpenBot).toHaveBeenCalledWith({ environmentId: "env-cloud", botId: "iris" });
 
-    // Tapping "+" triggers New Bot flow.
-    act(() => byTestId(root, "bots-new-button").props.onPress());
+    // Pinned native bar (decision 0126): large `Bots` title that collapses on scroll, trailing `New Bot` item,
+    // and no in-content title row scrolling away with the list.
+    const header = stackItemHeader(root.container);
+    expect(header).toMatchObject({ hidden: false, title: "Bots", largeTitle: true });
+    const newBot = barItem(header, "New Bot");
+    expect(newBot).toMatchObject({ type: "button", icon: { type: "sfSymbol", name: "plus" } });
+    expect(header.headerRightBarButtonItems).toHaveLength(1);
+    expect(
+      root.container.queryAll((n) => n.type === "Text" && n.props.children === "Bots"),
+    ).toHaveLength(0);
+    expect(root.container.queryAll((n) => n.props.testID === "bots-new-button")).toHaveLength(0);
+    expect(byTestId(root, "bots-list-screen").props.contentInsetAdjustmentBehavior).toBe(
+      "automatic",
+    );
+    act(() => {
+      if (newBot?.type === "button") newBot.onPress();
+    });
     expect(onNewBot).toHaveBeenCalledTimes(1);
 
     // iPad sidebar section renders single-line rows and selects Bot.
@@ -283,6 +305,81 @@ describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)",
     );
     act(() => byTestId(root, "sidebar-bot-pr").props.onPress());
     expect(onSelectBot).toHaveBeenCalledWith({ environmentId: "env-mac", botId: "pr" });
+    act(() => root.unmount());
+  });
+});
+
+describe("BotDecisionScreen (IOSBotChat page=card)", () => {
+  it("pins a standard native bar with an Inbox back item, the card title and pending count, and Open terminal", () => {
+    const onClose = vi.fn();
+    const onOpenTerminal = vi.fn();
+    const terminalRef = { environmentId: "env-cloud", sessionId: "s1", paneId: "p1" };
+    const card = {
+      id: "card-guardrail",
+      botId: "iris",
+      taskId: "task-43",
+      taskNumber: 43,
+      kind: "guardrail",
+      status: "pending",
+      version: 1,
+      createdAt: 1000,
+      updatedAt: 1000,
+      payload: {
+        title: "Add index to orders table",
+        ruleId: "prod_db",
+        ruleLabel: "Production writes need your approval",
+        actionCommand: "psql -f migrations/0312_orders_idx.sql",
+        detail: "On cloud-1",
+        terminalRef,
+      },
+    } as unknown as BotDecisionCardView;
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotDecisionScreen
+          service={new URL("https://relay.example")}
+          botName="Iris"
+          card={card}
+          moreCount={1}
+          onClose={onClose}
+          onAnswer={vi.fn(async () => ({ ok: true }))}
+          onOpenTerminal={onOpenTerminal}
+        />,
+      ),
+    );
+
+    const header = stackItemHeader(root.container);
+    expect(header).toMatchObject({ hidden: false, title: "Iris · guardrail", largeTitle: false });
+    const back = barItem(header, "Back to Inbox");
+    expect(back).toMatchObject({
+      type: "button",
+      title: "Inbox",
+      icon: { type: "sfSymbol", name: "chevron.backward" },
+    });
+    expect(header.headerLeftBarButtonItems).toEqual([back]);
+    const [titleView] = headerSubviews(header, "ScreenStackHeaderCenterView");
+    const title = createRoot();
+    act(() => title.render((titleView?.props as { children: ReactElement }).children));
+    const texts = title.container
+      .queryAll((n) => n.type === "Text")
+      .map((n) => n.props.children as string);
+    expect(texts).toEqual(["Iris · guardrail", "1 more needs you"]);
+    // The old in-content top bar is gone.
+    expect(
+      root.container.queryAll((n) => n.props.testID === "bot-decision-screen-close"),
+    ).toHaveLength(0);
+
+    act(() => {
+      if (back?.type === "button") back.onPress();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const terminal = barItem(header, "Open terminal");
+    act(() => {
+      if (terminal?.type === "button") terminal.onPress();
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onOpenTerminal).toHaveBeenCalledWith(terminalRef);
+    act(() => title.unmount());
     act(() => root.unmount());
   });
 });
@@ -355,18 +452,21 @@ describe("BotChatScreen (IOSBotChat)", () => {
     const root = createRoot();
     act(() =>
       root.render(
-        <BotChatScreen
-          service={new URL("https://relay.example")}
-          environmentId="env-cloud"
-          environmentName="Cloud"
-          online
-          botId="iris"
-          active
-          tablet
-          now={3000}
-          onOpenTerminal={vi.fn()}
-          voiceBackend={voiceBackend}
-        />,
+        // iPad detail column (SIGO-663): the column bar hosts the Bot name capsule, without a back button.
+        <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+          <BotChatScreen
+            service={new URL("https://relay.example")}
+            environmentId="env-cloud"
+            environmentName="Cloud"
+            online
+            botId="iris"
+            active
+            tablet
+            now={3000}
+            onOpenTerminal={vi.fn()}
+            voiceBackend={voiceBackend}
+          />
+        </PageStack>,
       ),
     );
 
@@ -402,11 +502,20 @@ describe("BotChatScreen (IOSBotChat)", () => {
     });
     expect(sendMessage).toHaveBeenCalledWith("Also open a task for Chrome");
 
-    // On iPad, tapping top Bot name capsule toggles collapsible right-hand Bot home column.
+    // On iPad, tapping the Bot name capsule in the column bar toggles the collapsible right-hand Bot home column.
     expect(root.container.queryAll((n) => n.props.testID === "ipad-bot-home-column")).toHaveLength(
       0,
     );
-    act(() => byTestId(root, "bot-chat-name-capsule").props.onPress());
+    const columnBar = stackItemHeader(root.container, "bot-iris");
+    expect(columnBar).toMatchObject({ hidden: false, title: "Iris", hideBackButton: true });
+    expect(root.container.queryAll((n) => n.props.testID === "bot-chat-name-capsule")).toHaveLength(
+      0,
+    );
+    const [capsuleView] = headerSubviews(columnBar, "ScreenStackHeaderCenterView");
+    const capsule = createRoot();
+    act(() => capsule.render((capsuleView?.props as { children: ReactElement }).children));
+    act(() => byTestId(capsule, "bot-chat-name-capsule").props.onPress());
+    act(() => capsule.unmount());
     expect(byTestId(root, "ipad-bot-home-column")).toBeDefined();
     act(() => root.unmount());
   });
@@ -895,7 +1004,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
     act(() => root.unmount());
   });
 
-  it("applies custom backLabel for header and deleted-bot back actions and preserves unsent drafts across remounts", () => {
+  it("publishes the Bot name capsule into the pinned native bar behind the system back button and preserves unsent drafts across remounts", () => {
     const bot = sampleBot("iris", { runtime: "cloud" });
     mockConvState.current = {
       state: {
@@ -928,23 +1037,49 @@ describe("BotChatScreen (IOSBotChat)", () => {
 
     const service = new URL("https://relay.example");
     const first = createRoot();
+    // Pushed on the narrow native stack from Inbox: the system back button (titled by the hidden Inbox root header)
+    // replaces the in-content back button, and the page publishes its Bot name capsule into the pinned bar.
     act(() =>
       first.render(
-        <BotChatScreen
-          service={service}
-          environmentId="env-cloud"
-          environmentName="Cloud"
-          online
-          botId="iris"
-          active
-          now={3000}
-          backLabel="Back to Inbox"
-          onBack={vi.fn()}
-          onOpenTerminal={vi.fn()}
+        <MobileScreenStack
+          root={null}
+          rootTitle="Inbox"
+          rootSafeArea={false}
+          screens={[
+            {
+              key: "bot-iris",
+              header: { title: "Bot" },
+              content: (
+                <BotChatScreen
+                  service={service}
+                  environmentId="env-cloud"
+                  environmentName="Cloud"
+                  online
+                  botId="iris"
+                  active
+                  now={3000}
+                  onOpenTerminal={vi.fn()}
+                />
+              ),
+            },
+          ]}
+          onDismiss={vi.fn()}
         />,
       ),
     );
-    expect(byTestId(first, "bot-chat-back").props.accessibilityLabel).toBe("Back to Inbox");
+    expect(stackItemHeader(first.container, "root")).toEqual({ hidden: true, title: "Inbox" });
+    const header = stackItemHeader(first.container, "bot-iris");
+    expect(header).toMatchObject({ hidden: false, title: "Iris", largeTitle: false });
+    expect(header.hideBackButton).toBeUndefined();
+    expect(first.container.queryAll((n) => n.props.testID === "bot-chat-back")).toHaveLength(0);
+    expect(byTestId(first, "bot-chat-timeline").props.contentInsetAdjustmentBehavior).toBe(
+      "automatic",
+    );
+    const [titleView] = headerSubviews(header, "ScreenStackHeaderCenterView");
+    const titleRoot = createRoot();
+    act(() => titleRoot.render((titleView?.props as { children: ReactElement }).children));
+    expect(byTestId(titleRoot, "bot-chat-name-capsule").props.accessibilityLabel).toBe("Iris home");
+    act(() => titleRoot.unmount());
 
     // Type an unsent draft, unmount (e.g., narrow -> iPad split remount), and remount.
     act(() => byTestId(first, "bot-chat-input").props.onChangeText("Keep this bot draft"));
@@ -963,35 +1098,62 @@ describe("BotChatScreen (IOSBotChat)", () => {
           active
           tablet
           now={3000}
-          onBack={vi.fn()}
           onOpenTerminal={vi.fn()}
         />,
       ),
     );
     expect(byTestId(remounted, "bot-chat-input").props.value).toBe("Keep this bot draft");
     act(() => remounted.unmount());
+  });
 
-    // Default backLabel remains "Back to Bots" when omitted.
-    const defaultLabelRoot = createRoot();
+  it("leaves navigation out of a deleted Bot's page: the pinned native bar owns back (SIGO-664)", () => {
+    mockConvState.current = {
+      state: {
+        bot: sampleBot("iris"),
+        items: [],
+        documents: [],
+        tasks: [],
+        decisionCards: [],
+        delegatedAnswers: [],
+        proofs: [],
+        activeTurn: null,
+        deleted: true,
+      },
+      loading: false,
+      error: null,
+      sending: false,
+      answeringCardId: null,
+      previewBusy: false,
+      sendMessage: vi.fn(async () => undefined),
+      answerCard: vi.fn(),
+      replyCard: vi.fn(),
+      correctDelegated: vi.fn(),
+      updateBotAction: vi.fn(),
+      updatePolicy: vi.fn(),
+      saveDocument: vi.fn(),
+      removeBot: vi.fn(),
+      openPreview: vi.fn(),
+      fetchDiff: vi.fn(),
+    };
+    const root = createRoot();
     act(() =>
-      defaultLabelRoot.render(
+      root.render(
         <BotChatScreen
-          service={service}
+          service={new URL("https://relay.example")}
           environmentId="env-cloud"
           environmentName="Cloud"
-          online
           botId="iris"
           active
           now={3000}
-          onBack={vi.fn()}
           onOpenTerminal={vi.fn()}
         />,
       ),
     );
-    expect(byTestId(defaultLabelRoot, "bot-chat-back").props.accessibilityLabel).toBe(
-      "Back to Bots",
-    );
-    act(() => defaultLabelRoot.unmount());
+    expect(
+      root.container.queryAll((n) => n.props.children === "This Bot was deleted"),
+    ).not.toHaveLength(0);
+    expect(root.container.queryAll((n) => typeof n.props.onPress === "function")).toHaveLength(0);
+    act(() => root.unmount());
   });
 
   it("shows firstMessage starters and guardrails for a newly created Bot, sends the tapped starter, opens settings via View, and hides starters after the first user message", async () => {

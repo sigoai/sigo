@@ -4,7 +4,8 @@ import { StyleSheet, View } from "react-native";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import type { SplitLayout } from "./split-layout.ts";
 
-// Split shell (IPadSplit): Inbox / Spaces in the left pane, terminal detail in the right pane.
+// Split shell (IPadSplit): Inbox / Spaces in the left pane, terminal detail in the right pane. Each pane hosts its own
+// single-item native stack with a pinned bar (`PageStack`, SIGO-663), built by the shell in `sigo.tsx`.
 // Narrow windows show only one pane, matching phone page switching.
 // Both panes stay at the same tree positions across both layouts so breakpoint transitions do not remount:
 // selected terminal, draft, and take-control state remain in the original components.

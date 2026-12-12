@@ -8,7 +8,6 @@ import { Callout } from "./patterns/callout/Callout.tsx";
 import { DegradedNotice } from "./patterns/degraded-notice/DegradedNotice.tsx";
 import { EmptyState } from "./patterns/empty-state/EmptyState.tsx";
 import { ErrorCard } from "./patterns/error-card/ErrorCard.tsx";
-import { Header } from "./patterns/header/Header.tsx";
 import { LoadingPanel } from "./patterns/loading-panel/LoadingPanel.tsx";
 import { StatePanel } from "./patterns/state-panel/StatePanel.tsx";
 
@@ -48,41 +47,6 @@ function byTestID(container: TestInstance, testID: string): TestInstance {
   if (match === undefined) throw new Error(`Missing ${testID}`);
   return match;
 }
-
-describe("Header", () => {
-  it("标题是 header 角色；右侧文字动作可点；sub 与搜索框渲染", async () => {
-    const onPress = vi.fn();
-    const onChangeText = vi.fn();
-    const renderer = render(
-      <Header
-        title="待处理事项"
-        rightLabel="刷新"
-        onRightLabelPress={onPress}
-        sub={<Text>分组</Text>}
-        search={{ placeholder: "搜索终端", onChangeText }}
-      />,
-    );
-    const container = renderer.container;
-
-    expect(
-      container.queryAll((element) => element.props.accessibilityRole === "header")[0]?.props
-        .children,
-    ).toBe("待处理事项");
-    const right = container.queryAll(
-      (element) =>
-        element.props.accessibilityRole === "button" && element.props.accessibilityLabel === "刷新",
-    )[0];
-    act(() => (right?.props.onPress as () => void)());
-    expect(onPress).toHaveBeenCalledTimes(1);
-
-    const search = container.queryAll((element) => element.type === "TextInput")[0];
-    expect(search?.props.accessibilityLabel).toBe("搜索终端");
-    act(() => (search?.props.onChangeText as (text: string) => void)("t7"));
-    expect(onChangeText).toHaveBeenCalledWith("t7");
-
-    await act(async () => renderer.unmount());
-  });
-});
 
 describe("反馈状态族", () => {
   it("LoadingPanel 是 progressbar 且读屏名来自 label", async () => {

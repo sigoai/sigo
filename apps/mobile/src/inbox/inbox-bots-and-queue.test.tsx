@@ -124,6 +124,7 @@ vi.mock("../ui/primitives/glass-icon-button/GlassIconButton.tsx", async () => {
 });
 
 const { BotInboxSections } = await import("./inbox-bot-rows.tsx");
+const { barItem, headerSubviews, stackItemHeader } = await import("../page-header/testing.ts");
 const { MobileQueueScreen } = await import("./mobile-queue-screen.tsx");
 
 function byTestId(root: ReturnType<typeof createRoot>, id: string) {
@@ -283,7 +284,72 @@ describe("Mobile Inbox Bot task cards (Decision 0053)", () => {
   });
 });
 
+function skipItem(root: ReturnType<typeof createRoot>) {
+  return barItem(stackItemHeader(root.container), "Skip");
+}
+
 describe("MobileQueueScreen (IOSQueue)", () => {
+  it("pins One by one under a native standard bar with an Inbox back item, progress, and Skip", () => {
+    const onClose = vi.fn();
+    const root = createRoot({ textComponentTypes: ["Text"] });
+    act(() =>
+      root.render(
+        <MobileQueueScreen
+          visible
+          service={new URL("https://relay.example")}
+          botTasks={[questionEntry, guardrailEntry]}
+          terminalEntries={[]}
+          now={2000}
+          onClose={onClose}
+          onAnswerBotCard={vi.fn(async () => ({ ok: true }))}
+          onOpenTerminal={vi.fn()}
+        />,
+      ),
+    );
+    const header = stackItemHeader(root.container);
+    expect(header).toMatchObject({ hidden: false, title: "One by one", largeTitle: false });
+    const back = barItem(header, "Back to Inbox");
+    expect(back).toMatchObject({ type: "button", title: "Inbox" });
+    expect(header.headerLeftBarButtonItems).toEqual([back]);
+    act(() => back?.type === "button" && back.onPress());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(skipItem(root)).toMatchObject({ type: "button", title: "Skip" });
+
+    // Title and progress dots live in the bar's title view, not in the scrolling content.
+    const titleView = headerSubviews(header, "ScreenStackHeaderCenterView")[0];
+    const title = createRoot({ textComponentTypes: ["Text"] });
+    act(() => title.render((titleView?.props as { children: never }).children));
+    expect(byTestId(title, "queue-progress")).toBeDefined();
+    act(() => title.unmount());
+    expect(root.container.queryAll((node) => node.props.testID === "queue-progress")).toHaveLength(
+      0,
+    );
+    expect(
+      root.container.queryAll((node) => node.props.testID === "queue-exit-button"),
+    ).toHaveLength(0);
+    act(() => root.unmount());
+  });
+
+  it("drops Skip when one request remains", () => {
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <MobileQueueScreen
+          visible
+          service={new URL("https://relay.example")}
+          botTasks={[questionEntry]}
+          terminalEntries={[]}
+          now={2000}
+          onClose={vi.fn()}
+          onAnswerBotCard={vi.fn(async () => ({ ok: true }))}
+          onOpenTerminal={vi.fn()}
+        />,
+      ),
+    );
+    expect(skipItem(root)).toBeUndefined();
+    act(() => root.unmount());
+  });
+
   it("steps through Bot tasks sequentially, supports Skip, and finishes with All done", async () => {
     const onAnswerBotCard = vi.fn(async () => ({ ok: true }));
     const root = createRoot();
@@ -304,7 +370,10 @@ describe("MobileQueueScreen (IOSQueue)", () => {
 
     // Starts on first item (task-q); Skip moves to task-g.
     expect(byTestId(root, "queue-bot-item-task-q")).toBeDefined();
-    act(() => byTestId(root, "queue-skip-button").props.onPress());
+    act(() => {
+      const skip = skipItem(root);
+      if (skip?.type === "button") skip.onPress();
+    });
     expect(byTestId(root, "queue-bot-item-task-g")).toBeDefined();
 
     // Explicit approval on Guardrail advances back to task-q.

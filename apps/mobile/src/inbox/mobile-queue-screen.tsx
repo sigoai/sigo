@@ -1,17 +1,14 @@
 // Mobile "Handle one by one" Queue Mode screen (board IOSQueue; Decision 0053 & 0057).
 // Includes both BotTasks (DecisionCards) and terminal Needs you entries sequentially.
 // Swipe left/right ONLY skips; Guardrail and Delivery cards require explicit button approval after inspection.
-import {
-  formatBotRelativeTime,
-  type BotDecisionAnswer,
-  type BotProofMedia,
-  type BotTaskInboxEntry,
-  type GetProofDiffResponse,
+import type {
+  BotDecisionAnswer,
+  BotTaskInboxEntry,
+  GetProofDiffResponse,
 } from "@sigo/bots/contract";
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import {
   LivePreviewModal,
@@ -19,47 +16,17 @@ import {
   ProofMediaModal,
   type ActiveLivePreviewGrant,
 } from "../bots/live-preview-sheet.tsx";
-import { mobileDeviceLabel } from "../environment/device-label.ts";
+import { backItem, type PageHeader } from "../page-header/page-header.ts";
+import { PageStack } from "../page-header/page-stack.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
+import { Button, Callout, Icon } from "../ui/index.ts";
 import {
-  BotAvatar,
-  BotDecisionCard,
-  Button,
-  Callout,
-  GlassIconButton,
-  Icon,
-  RequestCard,
-  InitialTile,
-  initialTileTone,
-} from "../ui/index.ts";
-import { tileLetter, tileName } from "./inbox-view.ts";
-
-export type MobileQueueItem =
-  | { readonly kind: "bot_task"; readonly id: string; readonly entry: BotTaskInboxEntry }
-  | { readonly kind: "terminal"; readonly id: string; readonly entry: InboxEntry };
-
-/** Builds the ordered sequential triage queue combining Bot tasks and terminal Needs you entries. */
-export function buildMobileQueueItems(
-  botTasks: readonly BotTaskInboxEntry[],
-  terminalEntries: readonly InboxEntry[],
-): readonly MobileQueueItem[] {
-  return [
-    ...botTasks
-      .filter((entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined)
-      .map((entry) => ({
-        kind: "bot_task" as const,
-        id: `bot:${entry.taskId}:${entry.pendingCard?.id ?? ""}`,
-        entry,
-      })),
-    ...terminalEntries
-      .filter((entry) => entry.group === "attention" && !entry.mark.muted)
-      .map((entry) => ({
-        kind: "terminal" as const,
-        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.address}`,
-        entry,
-      })),
-  ];
-}
+  QueueBotItem,
+  QueueTerminalItem,
+  buildMobileQueueItems,
+  type MobileQueueItem,
+  type QueueMediaRequest,
+} from "./mobile-queue-items.tsx";
 
 export function MobileQueueScreen({
   visible,
@@ -114,14 +81,7 @@ export function MobileQueueScreen({
     readonly initialFilePath?: string | undefined;
     readonly error?: string | undefined;
   }>({ visible: false, loading: false });
-  const [mediaState, setMediaState] = useState<
-    | {
-        readonly title: string;
-        readonly media: readonly BotProofMedia[];
-        readonly initialMediaId?: string | undefined;
-      }
-    | undefined
-  >(undefined);
+  const [mediaState, setMediaState] = useState<QueueMediaRequest>();
 
   if (!visible) return null;
 
@@ -177,273 +137,186 @@ export function MobileQueueScreen({
     }
   }
 
+  function openPreview(entry: BotTaskInboxEntry, proofId: string, wake: boolean) {
+    void onOpenBotPreview?.(entry, proofId, wake).then((res) => {
+      if (res.ok) setActivePreview({ environmentId: entry.environmentId, grant: res });
+      else setNotice(res.note ?? "Live preview is not ready.");
+    });
+  }
+
+  function openFileDiff(entry: BotTaskInboxEntry, proofId: string, filePath?: string) {
+    if (!onFetchBotDiff) return;
+    const initial = filePath !== undefined ? { initialFilePath: filePath } : {};
+    setDiffState({ visible: true, loading: true, ...initial });
+    void onFetchBotDiff(entry, proofId, filePath)
+      .then((data) => setDiffState({ visible: true, loading: false, data, ...initial }))
+      .catch(() => setDiffState({ visible: true, loading: false, error: "Could not load diff." }));
+  }
+
+  function openTerminal(reference: TerminalReference, title: string) {
+    onClose();
+    onOpenTerminal(reference, title);
+  }
+
+  const progress =
+    totalCount > 0 ? (
+      <View
+        testID="queue-progress"
+        accessibilityRole="progressbar"
+        accessibilityLabel="Triage progress"
+        className="flex-row items-center gap-1"
+      >
+        {[...Array(totalCount).keys()].map((slot) => (
+          <View
+            key={slot}
+            style={[
+              styles.dot,
+              {
+                width: slot === handledCount && !isDone ? 18 : 6,
+                backgroundColor:
+                  isDone || slot < handledCount
+                    ? colors.statusDone
+                    : slot === handledCount
+                      ? colors.statusAttention
+                      : colors.fillStrong,
+              },
+            ]}
+          />
+        ))}
+      </View>
+    ) : null;
+
+  // Native pinned bar (IOSQueue, design decision 0126): the queue stays a full-screen Modal (orchestrator
+  // decision 2) hosting a single-item native stack, so `Exit one by one` becomes the leading `‹ Inbox` back item.
+  const header: PageHeader = {
+    title: "One by one",
+    left: [backItem({ title: "Inbox", onPress: onClose })],
+    ...(!isDone &&
+      orderedRemaining.length > 1 && {
+        right: [
+          {
+            kind: "button",
+            title: "Skip",
+            accessibilityLabel: "Skip",
+            testID: "queue-skip-button",
+            onPress: skipCurrent,
+          },
+        ],
+      }),
+    titleView: (
+      <View className="items-center gap-1">
+        <Text accessibilityRole="header" className="text-body font-semibold text-fg">
+          One by one
+        </Text>
+        {progress}
+      </View>
+    ),
+  };
+
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <SafeAreaView className="flex-1 bg-surface-grouped" testID="mobile-queue-screen">
-        {/* Header matching IOSQueue */}
-        <View
-          style={[styles.header, { borderBottomColor: colors.lineHair }]}
-          className="flex-row items-center gap-2 px-4 py-2.5"
-        >
-          <GlassIconButton
-            name="close"
-            accessibilityLabel="Exit one by one"
-            testID="queue-exit-button"
-            onPress={onClose}
-          />
-          <View className="flex-1 items-center gap-1">
-            <Text className="text-body font-semibold text-fg">One by one</Text>
-            {totalCount > 0 && (
-              <View
-                testID="queue-progress"
-                accessibilityRole="progressbar"
-                accessibilityLabel="Triage progress"
-                className="flex-row items-center gap-1"
-              >
-                {[...Array(totalCount).keys()].map((slot) => (
-                  <View
-                    key={slot}
-                    style={[
-                      styles.dot,
-                      {
-                        width: slot === handledCount && !isDone ? 18 : 6,
-                        backgroundColor:
-                          isDone || slot < handledCount
-                            ? colors.statusDone
-                            : slot === handledCount
-                              ? colors.statusAttention
-                              : colors.fillStrong,
-                      },
-                    ]}
-                  />
-                ))}
-              </View>
-            )}
-          </View>
-          {!isDone && orderedRemaining.length > 1 ? (
-            <Pressable
-              testID="queue-skip-button"
-              accessibilityRole="button"
-              onPress={skipCurrent}
-              className="min-h-[44px] justify-center px-2"
+      <PageStack header={header}>
+        <View className="flex-1 bg-surface-grouped" testID="mobile-queue-screen">
+          {isDone ? (
+            <View
+              testID="queue-done-panel"
+              className="flex-1 items-center justify-center gap-3 px-6"
             >
-              <Text className="text-body font-medium text-accent">Skip</Text>
-            </Pressable>
+              <View className="h-14 w-14 items-center justify-center rounded-full bg-status-done-dim">
+                <Icon accessible={false} name="checkmark" size={26} color={colors.statusDone} />
+              </View>
+              <Text className="text-title-lg font-semibold text-fg">All done</Text>
+              <Text className="text-center text-body text-fg-muted">
+                {`Replied to ${handledCount} ${handledCount === 1 ? "request" : "requests"}; agents have resumed.`}
+              </Text>
+              <View className="mt-2">
+                <Button variant="primary" testID="queue-back-inbox" onPress={onClose}>
+                  Back to Inbox
+                </Button>
+              </View>
+            </View>
           ) : (
-            <View className="w-[44px]" />
-          )}
-        </View>
+            <ScrollView
+              contentInsetAdjustmentBehavior="automatic"
+              contentContainerClassName="gap-3 p-4 pb-10"
+            >
+              {notice !== null && (
+                <Callout tone="warning" alert testID="queue-notice">
+                  {notice}
+                </Callout>
+              )}
 
-        {isDone ? (
-          <View testID="queue-done-panel" className="flex-1 items-center justify-center gap-3 px-6">
-            <View className="h-14 w-14 items-center justify-center rounded-full bg-status-done-dim">
-              <Icon accessible={false} name="checkmark" size={26} color={colors.statusDone} />
-            </View>
-            <Text className="text-title-lg font-semibold text-fg">All done</Text>
-            <Text className="text-center text-body text-fg-muted">
-              {`Replied to ${handledCount} ${handledCount === 1 ? "request" : "requests"}; agents have resumed.`}
-            </Text>
-            <View className="mt-2">
-              <Button variant="primary" testID="queue-back-inbox" onPress={onClose}>
-                Back to Inbox
-              </Button>
-            </View>
-          </View>
-        ) : (
-          <ScrollView contentContainerClassName="gap-3 p-4 pb-10">
-            {notice !== null && (
-              <Callout tone="warning" alert testID="queue-notice">
-                {notice}
-              </Callout>
-            )}
-
-            {current.kind === "bot_task" && current.entry.pendingCard ? (
-              <View className="gap-2.5" testID={`queue-bot-item-${current.entry.taskId}`}>
-                <View className="flex-row items-center gap-2 px-1">
-                  <BotAvatar
-                    seed={current.entry.botAvatar.seed}
-                    tone={current.entry.botAvatar.tone}
-                    size="sm"
-                  />
-                  <Text className="text-body font-semibold text-fg">{current.entry.botName}</Text>
-                  <Text className="font-mono text-caption text-fg-subtle">
-                    {`#${current.entry.taskNumber}`}
-                  </Text>
-                </View>
-                <BotDecisionCard
-                  card={current.entry.pendingCard}
-                  currentDeviceLabel={mobileDeviceLabel().name}
-                  timeLabel={`waiting ${formatBotRelativeTime(current.entry.since, now)}`}
-                  pending={busy}
+              {current.kind === "bot_task" ? (
+                <QueueBotItem
+                  entry={current.entry}
+                  now={now}
+                  busy={busy}
                   onAnswer={(answer) => void handleAnswerBot(current, answer)}
                   {...(onReplyBotCard && {
-                    onReply: (text) => void onReplyBotCard(current.entry, text),
+                    onReply: (text: string) => void onReplyBotCard(current.entry, text),
                   })}
-                  {...(current.entry.terminalRef && {
-                    onOpenTerminal: () => {
-                      onClose();
-                      onOpenTerminal(current.entry.terminalRef!, current.entry.title);
-                    },
+                  onOpenTerminal={(reference) => openTerminal(reference, current.entry.title)}
+                  {...(onOpenBotPreview && {
+                    onOpenPreview: (proofId: string, wake: boolean) =>
+                      openPreview(current.entry, proofId, wake),
                   })}
-                  {...(current.entry.pendingCard.kind === "delivery" &&
-                    current.entry.pendingCard.payload.proofId &&
-                    onOpenBotPreview && {
-                      onOpenPreview: () => {
-                        const proofId =
-                          current.entry.pendingCard?.kind === "delivery"
-                            ? current.entry.pendingCard.payload.proofId
-                            : undefined;
-                        if (!proofId) return;
-                        void onOpenBotPreview(current.entry, proofId, false).then((res) => {
-                          if (res.ok) {
-                            setActivePreview({
-                              environmentId: current.entry.environmentId,
-                              grant: res,
-                            });
-                          } else setNotice(res.note ?? "Live preview is not ready.");
-                        });
-                      },
-                      onWakePreview: () => {
-                        const proofId =
-                          current.entry.pendingCard?.kind === "delivery"
-                            ? current.entry.pendingCard.payload.proofId
-                            : undefined;
-                        if (!proofId) return;
-                        void onOpenBotPreview(current.entry, proofId, true).then((res) => {
-                          if (res.ok) {
-                            setActivePreview({
-                              environmentId: current.entry.environmentId,
-                              grant: res,
-                            });
-                          } else setNotice(res.note ?? "Live preview is not ready.");
-                        });
-                      },
-                    })}
-                  {...(current.entry.pendingCard.kind === "delivery" &&
-                    current.entry.pendingCard.payload.proofId &&
-                    onFetchBotDiff && {
-                      onOpenFileDiff: (filePath) => {
-                        const proofId =
-                          current.entry.pendingCard?.kind === "delivery"
-                            ? current.entry.pendingCard.payload.proofId
-                            : undefined;
-                        if (!proofId) return;
-                        setDiffState({
-                          visible: true,
-                          loading: true,
-                          ...(filePath !== undefined && { initialFilePath: filePath }),
-                        });
-                        void onFetchBotDiff(current.entry, proofId, filePath)
-                          .then((data) =>
-                            setDiffState({
-                              visible: true,
-                              loading: false,
-                              data,
-                              ...(filePath !== undefined && { initialFilePath: filePath }),
-                            }),
-                          )
-                          .catch(() =>
-                            setDiffState({
-                              visible: true,
-                              loading: false,
-                              error: "Could not load diff.",
-                            }),
-                          );
-                      },
-                    })}
-                  {...(current.entry.pendingCard.kind === "delivery" &&
-                    current.entry.pendingCard.payload.media &&
-                    current.entry.pendingCard.payload.media.length > 0 && {
-                      onOpenMedia: (mediaId) => {
-                        const card = current.entry.pendingCard;
-                        if (card?.kind === "delivery" && card.payload.media) {
-                          setMediaState({
-                            title: card.payload.title,
-                            media: card.payload.media,
-                            initialMediaId: mediaId,
-                          });
-                        }
-                      },
-                    })}
+                  {...(onFetchBotDiff && {
+                    onOpenFileDiff: (proofId: string, filePath?: string) =>
+                      openFileDiff(current.entry, proofId, filePath),
+                  })}
+                  onOpenMedia={setMediaState}
                 />
-              </View>
-            ) : current.kind === "terminal" ? (
-              <View
-                testID={`queue-terminal-item-${current.entry.reference.address}`}
-                className="gap-3 rounded-card border border-line-hair bg-surface-card p-4"
-              >
-                <View className="flex-row items-center gap-2.5">
-                  <InitialTile
-                    letter={tileLetter(current.entry)}
-                    tone={initialTileTone(tileName(current.entry))}
-                  />
-                  <View className="min-w-0 flex-1">
-                    <Text numberOfLines={1} className="text-title font-semibold text-fg">
-                      {current.entry.title}
-                    </Text>
-                    <Text numberOfLines={1} className="text-caption text-fg-subtle">
-                      {current.entry.agent ?? "terminal"}
-                    </Text>
-                  </View>
-                </View>
-                <RequestCard
-                  waitedSince={current.entry.since}
+              ) : (
+                <QueueTerminalItem
+                  entry={current.entry}
                   now={now}
-                  question={current.entry.message ?? "Waiting for your reply"}
                   others={Math.max(0, orderedRemaining.length - 1)}
                   onKey={(key) => {
                     if (!onTerminalKey) {
-                      onClose();
-                      onOpenTerminal(current.entry.reference, current.entry.title);
+                      openTerminal(current.entry.reference, current.entry.title);
                       return;
                     }
                     void onTerminalKey(current.entry, key).then(() => markHandled(current.id));
                   }}
-                  onTerminal={() => {
-                    onClose();
-                    onOpenTerminal(current.entry.reference, current.entry.title);
-                  }}
+                  onOpenTerminal={() => openTerminal(current.entry.reference, current.entry.title)}
                   onInbox={onClose}
                 />
-              </View>
-            ) : null}
+              )}
 
-            <Text className="pt-2 text-center text-caption text-fg-subtle">
-              Advances to the next after reply · swipe left or right just skips
-            </Text>
-          </ScrollView>
-        )}
+              <Text className="pt-2 text-center text-caption text-fg-subtle">
+                Advances to the next after reply · swipe left or right just skips
+              </Text>
+            </ScrollView>
+          )}
 
-        <LivePreviewModal
-          service={service}
-          environmentId={activePreview?.environmentId}
-          grant={activePreview?.grant}
-          onClose={() => setActivePreview(undefined)}
-        />
-        <ProofDiffModal
-          visible={diffState.visible}
-          loading={diffState.loading}
-          data={diffState.data}
-          initialFilePath={diffState.initialFilePath}
-          error={diffState.error}
-          onClose={() => setDiffState({ visible: false, loading: false })}
-        />
-        <ProofMediaModal
-          visible={mediaState !== undefined}
-          title={mediaState?.title ?? ""}
-          media={mediaState?.media ?? []}
-          initialMediaId={mediaState?.initialMediaId}
-          onClose={() => setMediaState(undefined)}
-        />
-      </SafeAreaView>
+          <LivePreviewModal
+            service={service}
+            environmentId={activePreview?.environmentId}
+            grant={activePreview?.grant}
+            onClose={() => setActivePreview(undefined)}
+          />
+          <ProofDiffModal
+            visible={diffState.visible}
+            loading={diffState.loading}
+            data={diffState.data}
+            initialFilePath={diffState.initialFilePath}
+            error={diffState.error}
+            onClose={() => setDiffState({ visible: false, loading: false })}
+          />
+          <ProofMediaModal
+            visible={mediaState !== undefined}
+            title={mediaState?.title ?? ""}
+            media={mediaState?.media ?? []}
+            initialMediaId={mediaState?.initialMediaId}
+            onClose={() => setMediaState(undefined)}
+          />
+        </View>
+      </PageStack>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
   dot: {
     height: 6,
     borderRadius: 3,

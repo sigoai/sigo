@@ -17,6 +17,9 @@ import { EnvironmentError } from "./environment-api.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
+import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
+import { publishInto } from "./page-header/testing.ts";
 import { terminalFontSizeStore } from "./storage/preferences-storage.ts";
 import {
   openTerminalChannel,
@@ -30,6 +33,7 @@ import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.t
 import { TerminalObserver } from "./terminal-observer.tsx";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
+const tools = vi.hoisted(() => ({ open: vi.fn() }));
 const { previewLink, readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(
   () => ({
     previewLink:
@@ -128,8 +132,19 @@ vi.mock("./terminal-channel.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./terminal-channel.ts")>();
   return { ...actual, openTerminalChannel: vi.fn() };
 });
-vi.mock("./split/terminal-detail-header.tsx", () => ({ TerminalDetailHeader: "Header" }));
-vi.mock("./terminal-tools-menu.tsx", () => ({ TerminalToolsMenu: "ToolsMenu" }));
+// The More menu's state (sheet + copy feedback) is a hook; the in-content glass trigger is only used on iPad and in
+// the compact landscape row. `ToolsMenu` carries the props the observer hands the menu.
+vi.mock("./terminal-tools-menu.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    useTerminalTools: (props: Record<string, unknown>) => ({
+      open: tools.open,
+      sheet: createElement("ToolsMenu", props),
+      feedback: null,
+    }),
+    TerminalToolsMenu: "ToolsTrigger",
+  };
+});
 vi.mock("./terminal-other-input.tsx", () => ({
   holderLabel: () => "Another device",
   TerminalOtherInput: "OtherInput",
@@ -253,8 +268,8 @@ interface HarnessProps {
   tablet?: boolean;
   visible?: boolean;
   keyboardInput?: boolean;
-  onBack?: () => void;
-  backLabel?: string;
+  pageHeader?: PageHeader;
+  headerHidden?: boolean;
   onSpaces?: () => void;
 }
 
@@ -270,8 +285,8 @@ function Harness({
   tablet = false,
   visible = true,
   keyboardInput = false,
-  onBack,
-  backLabel,
+  pageHeader,
+  headerHidden = false,
   onSpaces,
 }: HarnessProps) {
   const [draft, setDraft] = useState(initialDraft);
@@ -297,7 +312,6 @@ function Harness({
       environment={environment}
       environmentState={environmentState}
       active={active}
-      title="demo"
       draft={draft}
       setDraft={setDraft}
       replyUnconfirmed={replyUnconfirmed}
@@ -308,8 +322,8 @@ function Harness({
       tablet={tablet}
       visible={visible}
       keyboardInput={keyboardInput}
-      {...(onBack && { onBack })}
-      {...(backLabel && { backLabel })}
+      headerHidden={headerHidden}
+      {...(pageHeader && { pageHeader })}
       {...(onSpaces && { onSpaces })}
     />
   );
@@ -348,16 +362,10 @@ function layoutTerminal(renderer: Root, width = 160, height = 128) {
   );
 }
 
-function header(renderer: Root): TestInstance {
-  const matches = renderer.container.queryAll((element) => element.type === "Header");
+function toolsMenu(renderer: Root): TestInstance {
+  const matches = renderer.container.queryAll((element) => element.type === "ToolsMenu");
   expect(matches).toHaveLength(1);
   return matches[0] as TestInstance;
-}
-
-function toolsMenu(renderer: Root): TestInstance {
-  const trailing = header(renderer).props.trailing as TestInstance | undefined;
-  expect(trailing?.type).toBe("ToolsMenu");
-  return trailing as TestInstance;
 }
 
 const flowCapture = (lines: string[], grid = { cols: 20, rows: 8 }) =>
@@ -1484,49 +1492,66 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
   });
 
-  it("wires phone header back and omits back button on iPad split, while keeping Back to Spaces out of More menu", async () => {
+  it("declares the phone native bar with More, keeps Back to Spaces out of More, and declares the same bar in the iPad detail column", async () => {
     vi.mocked(openTerminalChannel).mockImplementation(
       openWith(async function* () {
         yield* [];
         return undefined;
       }),
     );
-    const onBack = vi.fn();
-    const onSpaces = vi.fn();
+    tools.open.mockClear();
+    const published: (PageHeaderPatch | undefined)[] = [];
     const phone = createRoot({ textComponentTypes: ["Text"] });
-    act(() =>
+    const render = (headerHidden: boolean) =>
       phone.render(
-        <Harness
-          environment={environment()}
-          onAccessRequired={vi.fn()}
-          onBack={onBack}
-          backLabel="Back to Spaces"
-          onSpaces={onSpaces}
-        />,
-      ),
-    );
-    expect(header(phone).props.layout).toBe("phone");
-    expect(header(phone).props.backLabel).toBe("Back to Spaces");
-    act(() => (header(phone).props.onBack as () => void)());
-    expect(onBack).toHaveBeenCalledTimes(1);
-    const toolsMenu = (header(phone).props.trailing as { props: Record<string, unknown> }).props;
-    expect("onSpaces" in toolsMenu).toBe(false);
-    act(() => phone.unmount());
+        <PageHeaderSlotProvider slots={publishInto(published)}>
+          <Harness
+            environment={environment()}
+            onAccessRequired={vi.fn()}
+            pageHeader={{ title: "demo", contentBehindBar: false, hidden: headerHidden }}
+            headerHidden={headerHidden}
+            onSpaces={vi.fn()}
+          />
+        </PageHeaderSlotProvider>,
+      );
+    act(() => render(false));
+    const bar = published.at(-1);
+    expect(bar).toMatchObject({ title: "demo", contentBehindBar: false });
+    const more = bar?.right?.find((item) => item.accessibilityLabel === "More");
+    expect(more).toMatchObject({ kind: "button", icon: "ellipsis-horizontal" });
+    act(() => more?.kind === "button" && more.onPress());
+    expect(tools.open).toHaveBeenCalledTimes(1);
+    // Phone draws no in-content glass trigger; the native bar owns back, title, and More.
+    expect(phone.container.queryAll((element) => element.type === "ToolsTrigger")).toHaveLength(0);
+    expect("onSpaces" in toolsMenu(phone).props).toBe(false);
 
+    // Landscape with the keyboard up: the bar hides and More stays reachable in the compact row.
+    act(() => render(true));
+    expect(published.at(-1)).toMatchObject({ hidden: true });
+    expect(phone.container.queryAll((element) => element.type === "ToolsTrigger")).toHaveLength(1);
+    act(() => phone.unmount());
+    expect(published.at(-1)).toBeUndefined();
+
+    // iPad detail column (SIGO-663): the same native bar with More, no in-content header.
     const tablet = createRoot({ textComponentTypes: ["Text"] });
     act(() =>
       tablet.render(
-        <Harness
-          environment={environment()}
-          onAccessRequired={vi.fn()}
-          tablet
-          onBack={onBack}
-          onSpaces={onSpaces}
-        />,
+        <PageHeaderSlotProvider slots={publishInto(published)}>
+          <Harness
+            environment={environment()}
+            onAccessRequired={vi.fn()}
+            pageHeader={{ title: "demo", contentBehindBar: false, hideBackButton: true }}
+            tablet
+            onSpaces={vi.fn()}
+          />
+        </PageHeaderSlotProvider>,
       ),
     );
-    expect(header(tablet).props.layout).toBe("tablet");
-    expect(header(tablet).props.onBack).toBeUndefined();
+    expect(published.at(-1)).toMatchObject({ title: "demo", hideBackButton: true });
+    expect(
+      published.at(-1)?.right?.find((item) => item.accessibilityLabel === "More"),
+    ).toBeDefined();
+    expect(tablet.container.queryAll((element) => element.type === "ToolsTrigger")).toHaveLength(0);
     act(() => tablet.unmount());
   });
 });
@@ -2239,7 +2264,6 @@ describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
           link={link}
           environment={env}
           active
-          title="demo"
           replyUnconfirmed={replyUnconfirmed}
           setReplyUnconfirmed={setReplyUnconfirmed}
           clipboardFeedback={{

@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:47fec48cd423deeb`
+- Source hash: `sha256:2f2f085b7fff2aa1`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -20,35 +20,42 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `prompt` | enum | none / jump / unavailable | "none" |
 | `interrupted` | enum | none / resume / shellOnly | "none" |
 | `pinch` | boolean | true / false | false |
+| `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| mode=observe / control, prompt=none, interrupted=none, pinch=false | ios | partial | 2 |
-| mode=observe, prompt=none, interrupted=none, pinch=false | android | partial | 1 |
-| prompt=jump / unavailable, pinch=false | ios | not-started | 0 |
-| interrupted=resume / shellOnly, pinch=false | ios | not-started | 0 |
-| pinch=true | ios | partial | 1 |
+| mode=observe / control, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 2 |
+| mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | android | partial | 1 |
+| prompt=jump / unavailable, pinch=false, scroll=top | ios | not-started | 0 |
+| interrupted=resume / shellOnly, pinch=false, scroll=top | ios | not-started | 0 |
+| pinch=true, scroll=top | ios | partial | 1 |
+| mode=observe / control, scroll=scrolled | ios | partial | 0 |
+| mode=observe, scroll=scrolled | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| mode=observe, prompt=none, interrupted=none, pinch=false | dark | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false.dark.png` |
-| mode=observe, prompt=none, interrupted=none, pinch=false | light | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false.light.png` |
-| mode=control, prompt=none, interrupted=none, pinch=false | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false.dark.png` |
-| mode=control, prompt=none, interrupted=none, pinch=false | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false.light.png` |
-| prompt=jump, pinch=false | dark | `IOSTerminal/prompt-jump__pinch-false.dark.png` |
-| prompt=jump, pinch=false | light | `IOSTerminal/prompt-jump__pinch-false.light.png` |
-| prompt=unavailable, pinch=false | dark | `IOSTerminal/prompt-unavailable__pinch-false.dark.png` |
-| prompt=unavailable, pinch=false | light | `IOSTerminal/prompt-unavailable__pinch-false.light.png` |
-| interrupted=resume, pinch=false | dark | `IOSTerminal/interrupted-resume__pinch-false.dark.png` |
-| interrupted=resume, pinch=false | light | `IOSTerminal/interrupted-resume__pinch-false.light.png` |
-| interrupted=shellOnly, pinch=false | dark | `IOSTerminal/interrupted-shellOnly__pinch-false.dark.png` |
-| interrupted=shellOnly, pinch=false | light | `IOSTerminal/interrupted-shellOnly__pinch-false.light.png` |
-| pinch=true | dark | `IOSTerminal/pinch-true.dark.png` |
-| pinch=true | light | `IOSTerminal/pinch-true.light.png` |
+| mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | dark | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top.dark.png` |
+| mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | light | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top.light.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top.dark.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top.light.png` |
+| prompt=jump, pinch=false, scroll=top | dark | `IOSTerminal/prompt-jump__pinch-false__scroll-top.dark.png` |
+| prompt=jump, pinch=false, scroll=top | light | `IOSTerminal/prompt-jump__pinch-false__scroll-top.light.png` |
+| prompt=unavailable, pinch=false, scroll=top | dark | `IOSTerminal/prompt-unavailable__pinch-false__scroll-top.dark.png` |
+| prompt=unavailable, pinch=false, scroll=top | light | `IOSTerminal/prompt-unavailable__pinch-false__scroll-top.light.png` |
+| interrupted=resume, pinch=false, scroll=top | dark | `IOSTerminal/interrupted-resume__pinch-false__scroll-top.dark.png` |
+| interrupted=resume, pinch=false, scroll=top | light | `IOSTerminal/interrupted-resume__pinch-false__scroll-top.light.png` |
+| interrupted=shellOnly, pinch=false, scroll=top | dark | `IOSTerminal/interrupted-shellOnly__pinch-false__scroll-top.dark.png` |
+| interrupted=shellOnly, pinch=false, scroll=top | light | `IOSTerminal/interrupted-shellOnly__pinch-false__scroll-top.light.png` |
+| pinch=true, scroll=top | dark | `IOSTerminal/pinch-true__scroll-top.dark.png` |
+| pinch=true, scroll=top | light | `IOSTerminal/pinch-true__scroll-top.light.png` |
+| mode=observe, scroll=scrolled | dark | `IOSTerminal/mode-observe__scroll-scrolled.dark.png` |
+| mode=observe, scroll=scrolled | light | `IOSTerminal/mode-observe__scroll-scrolled.light.png` |
+| mode=control, scroll=scrolled | dark | `IOSTerminal/mode-control__scroll-scrolled.dark.png` |
+| mode=control, scroll=scrolled | light | `IOSTerminal/mode-control__scroll-scrolled.light.png` |
 
 ## Shared components
 
@@ -62,17 +69,20 @@ Does not reference shared components.
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- a aria-label=“Back to Inbox” → IOSInbox
-  - svg
-- button aria-label=“SIGO-13 wrap-up, Terminal view. Switch view” aria-expanded=“false” type=“button”
-  - “SIGO-13 wrap-up”
-  - “Terminal”
-  - “· sigo · sigo-13”
-  - svg
-- span aria-label=“Pane 1 of 3”
-- button aria-label=“Panes in tab: 3, current is left” type=“button”
-- button aria-label=“More” type=“button”
-  - svg
+- if `{{scrolled}}`
+- header aria-label=“Terminal navigation bar”
+  - a aria-label=“Back to Inbox” → IOSInbox
+    - svg
+    - “Inbox”
+  - button aria-label=“SIGO-13 wrap-up, Terminal view. Switch view” aria-expanded=“false” type=“button”
+    - “SIGO-13 wrap-up”
+    - “Terminal”
+    - “· sigo · sigo-13”
+    - svg
+  - span aria-label=“Pane 1 of 3”
+  - button aria-label=“Panes in tab: 3, current is left” type=“button”
+  - button aria-label=“More” type=“button”
+    - svg
 - if `{{showPeerNote}}` “MacBook Pro typed just now”
 - if `{{observing}}`
   - pre aria-label=“{{frameLabel}}”
@@ -157,7 +167,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
+- “Terminal navigation bar”
 - “Back to Inbox”
+- “Inbox”
 - “SIGO-13 wrap-up, Terminal view. Switch view”
 - “SIGO-13 wrap-up”
 - “Terminal”

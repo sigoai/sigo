@@ -3,7 +3,7 @@
 # iOS · Inbox (IOSInbox)
 
 - Source: [IOSInbox.dc.html](../IOSInbox.dc.html)
-- Source hash: `sha256:ccca87a5ccee3b91`
+- Source hash: `sha256:4eb7b70b24022c56`
 - Page title: Sigo iOS Inbox
 - Group: iOS
 - Preview size: 390 × 844
@@ -19,35 +19,45 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `handoff` | boolean | true / false | true |
 | `pins` | enum | none / pinned / menu | "none" |
 | `workspaceItems` | boolean | true / false | false |
+| `scroll` | enum | top / scrolled | "top" |
+| `computerFilter` | enum | closed / menu / single | "closed" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| handoff=true / false, pins=none, workspaceItems=false | ios | partial | 0 |
-| handoff=true / false, pins=pinned / menu, workspaceItems=false | ios | not-started | 0 |
-| handoff=true / false, pins=none, workspaceItems=true | ios | implemented | 0 |
+| handoff=true / false, pins=none, workspaceItems=false, scroll=top, computerFilter=closed | ios | partial | 0 |
+| handoff=true / false, pins=pinned / menu, workspaceItems=false, scroll=top, computerFilter=closed | ios | not-started | 0 |
+| handoff=true / false, pins=none, workspaceItems=true, scroll=top, computerFilter=closed | ios | implemented | 0 |
+| scroll=scrolled | ios | partial | 1 |
+| computerFilter=menu / single | ios | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IOSInbox/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| handoff=true, pins=none, workspaceItems=false | dark | `IOSInbox/handoff-true__pins-none__workspaceItems-false.dark.png` |
-| handoff=true, pins=none, workspaceItems=false | light | `IOSInbox/handoff-true__pins-none__workspaceItems-false.light.png` |
-| handoff=false, pins=none, workspaceItems=false | dark | `IOSInbox/handoff-false__pins-none__workspaceItems-false.dark.png` |
-| handoff=false, pins=none, workspaceItems=false | light | `IOSInbox/handoff-false__pins-none__workspaceItems-false.light.png` |
-| handoff=true, pins=pinned, workspaceItems=false | dark | `IOSInbox/handoff-true__pins-pinned__workspaceItems-false.dark.png` |
-| handoff=true, pins=pinned, workspaceItems=false | light | `IOSInbox/handoff-true__pins-pinned__workspaceItems-false.light.png` |
-| handoff=true, pins=menu, workspaceItems=false | dark | `IOSInbox/handoff-true__pins-menu__workspaceItems-false.dark.png` |
-| handoff=true, pins=menu, workspaceItems=false | light | `IOSInbox/handoff-true__pins-menu__workspaceItems-false.light.png` |
-| handoff=false, pins=pinned, workspaceItems=false | dark | `IOSInbox/handoff-false__pins-pinned__workspaceItems-false.dark.png` |
-| handoff=false, pins=pinned, workspaceItems=false | light | `IOSInbox/handoff-false__pins-pinned__workspaceItems-false.light.png` |
-| handoff=false, pins=menu, workspaceItems=false | dark | `IOSInbox/handoff-false__pins-menu__workspaceItems-false.dark.png` |
-| handoff=false, pins=menu, workspaceItems=false | light | `IOSInbox/handoff-false__pins-menu__workspaceItems-false.light.png` |
-| handoff=true, pins=none, workspaceItems=true | dark | `IOSInbox/handoff-true__pins-none__workspaceItems-true.dark.png` |
-| handoff=true, pins=none, workspaceItems=true | light | `IOSInbox/handoff-true__pins-none__workspaceItems-true.light.png` |
-| handoff=false, pins=none, workspaceItems=true | dark | `IOSInbox/handoff-false__pins-none__workspaceItems-true.dark.png` |
-| handoff=false, pins=none, workspaceItems=true | light | `IOSInbox/handoff-false__pins-none__workspaceItems-true.light.png` |
+| handoff=true, pins=none, workspaceItems=false, scroll=top, computerFilter=closed | dark | `IOSInbox/handoff-true__pins-none__workspaceItems-false__scroll-top__computerFilter-closed.dark.png` |
+| handoff=true, pins=none, workspaceItems=false, scroll=top, computerFilter=closed | light | `IOSInbox/handoff-true__pins-none__workspaceItems-false__scroll-top__computerFilter-closed.light.png` |
+| handoff=false, pins=none, workspaceItems=false, scroll=top, computerFilter=closed | dark | `IOSInbox/handoff-false__pins-none__workspaceItems-false__scroll-top__computerFilter-closed.dark.png` |
+| handoff=false, pins=none, workspaceItems=false, scroll=top, computerFilter=closed | light | `IOSInbox/handoff-false__pins-none__workspaceItems-false__scroll-top__computerFilter-closed.light.png` |
+| handoff=true, pins=pinned, workspaceItems=false, scroll=top, computerFilter=closed | dark | `IOSInbox/handoff-true__pins-pinned__workspaceItems-false__scroll-top__computerFilter-closed.dark.png` |
+| handoff=true, pins=pinned, workspaceItems=false, scroll=top, computerFilter=closed | light | `IOSInbox/handoff-true__pins-pinned__workspaceItems-false__scroll-top__computerFilter-closed.light.png` |
+| handoff=true, pins=menu, workspaceItems=false, scroll=top, computerFilter=closed | dark | `IOSInbox/handoff-true__pins-menu__workspaceItems-false__scroll-top__computerFilter-closed.dark.png` |
+| handoff=true, pins=menu, workspaceItems=false, scroll=top, computerFilter=closed | light | `IOSInbox/handoff-true__pins-menu__workspaceItems-false__scroll-top__computerFilter-closed.light.png` |
+| handoff=false, pins=pinned, workspaceItems=false, scroll=top, computerFilter=closed | dark | `IOSInbox/handoff-false__pins-pinned__workspaceItems-false__scroll-top__computerFilter-closed.dark.png` |
+| handoff=false, pins=pinned, workspaceItems=false, scroll=top, computerFilter=closed | light | `IOSInbox/handoff-false__pins-pinned__workspaceItems-false__scroll-top__computerFilter-closed.light.png` |
+| handoff=false, pins=menu, workspaceItems=false, scroll=top, computerFilter=closed | dark | `IOSInbox/handoff-false__pins-menu__workspaceItems-false__scroll-top__computerFilter-closed.dark.png` |
+| handoff=false, pins=menu, workspaceItems=false, scroll=top, computerFilter=closed | light | `IOSInbox/handoff-false__pins-menu__workspaceItems-false__scroll-top__computerFilter-closed.light.png` |
+| handoff=true, pins=none, workspaceItems=true, scroll=top, computerFilter=closed | dark | `IOSInbox/handoff-true__pins-none__workspaceItems-true__scroll-top__computerFilter-closed.dark.png` |
+| handoff=true, pins=none, workspaceItems=true, scroll=top, computerFilter=closed | light | `IOSInbox/handoff-true__pins-none__workspaceItems-true__scroll-top__computerFilter-closed.light.png` |
+| handoff=false, pins=none, workspaceItems=true, scroll=top, computerFilter=closed | dark | `IOSInbox/handoff-false__pins-none__workspaceItems-true__scroll-top__computerFilter-closed.dark.png` |
+| handoff=false, pins=none, workspaceItems=true, scroll=top, computerFilter=closed | light | `IOSInbox/handoff-false__pins-none__workspaceItems-true__scroll-top__computerFilter-closed.light.png` |
+| scroll=scrolled | dark | `IOSInbox/scroll-scrolled.dark.png` |
+| scroll=scrolled | light | `IOSInbox/scroll-scrolled.light.png` |
+| computerFilter=menu | dark | `IOSInbox/computerFilter-menu.dark.png` |
+| computerFilter=menu | light | `IOSInbox/computerFilter-menu.light.png` |
+| computerFilter=single | dark | `IOSInbox/computerFilter-single.dark.png` |
+| computerFilter=single | light | `IOSInbox/computerFilter-single.light.png` |
 
 ## Shared components
 
@@ -61,13 +71,6 @@ Does not reference shared components.
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- button type=“button”
-  - “All computers”
-  - svg
-- button aria-label=“New terminal” type=“button”
-  - svg
-- button aria-label=“Settings” type=“button”
-  - svg
 - h1 “Inbox”
 - if `{{showHandoff}}`
   - a → IOSTerminal
@@ -127,6 +130,22 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{a.pinned}}`
             - “{{a.machine}} ·”
             - “{{a.text}}”
+- if `{{scrolled}}`
+- header aria-label=“Inbox navigation bar”
+  - if `{{showFilter}}`
+    - button aria-label=“Filter by computer” aria-expanded=“{{filterOpen}}” type=“button”
+      - “All computers”
+      - svg
+  - if `{{scrolled}}` “Inbox”
+  - button aria-label=“Settings” type=“button”
+    - svg
+- if `{{filterOpen}}`
+  - div role=“menu” aria-label=“Filter by computer”
+    - each `{{filterItems}}` as `f`
+      - button role=“menuitemradio” aria-checked=“{{f.checked}}” type=“button”
+        - if `{{f.isChecked}}`
+          - svg
+        - “{{f.label}}”
 - nav aria-label=“Main navigation”
   - a aria-current=“page”
     - svg
@@ -155,9 +174,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “All computers”
-- “New terminal”
-- “Settings”
 - “Inbox”
 - “Just left MacBook Pro”
 - “Pick up SIGO-13 wrap-up”
@@ -171,6 +187,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mark read”
 - “In 1 hr”
 - “{{a.machine}} ·”
+- “Inbox navigation bar”
+- “Filter by computer”
+- “All computers”
+- “Settings”
 - “Main navigation”
 - “2 items need you”
 - “2”
@@ -224,4 +244,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2”
 - “Mute”
 - “M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20”
+- “All computers”
+- “vps-tokyo (Offline)”
 - “Actions for Publish Relay Worker”

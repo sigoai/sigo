@@ -1,0 +1,130 @@
+// Page Header description (SIGO-658, design decision 0126): a declarative, platform-neutral description of a
+// page's native navigation bar. Pages build one and hand it to a stack host (`PageStack` for tab roots,
+// `MobileScreenStack` entries for pushed details); the host maps it to react-native-screens
+// `ScreenStackHeaderConfig` (`native-header-config.tsx`). Pages never render an in-content JS header bar.
+//
+// Platform mapping summary:
+// - iOS: items become native `UIBarButtonItem`s (`headerLeft/RightBarButtonItems`), menus become `UIMenu`
+//   with checkmarks; iOS 26+ uses a transparent bar so Liquid Glass and the `automatic` scroll edge effect
+//   show through; iOS < 26 uses the system opaque bar.
+// - Android: the same items render as JS buttons / ChoiceSheet menus inside the Material 3 top app bar
+//   (`ScreenStackHeaderLeft/RightView`), and `scrolled` switches the bar to its elevated state.
+import type { ReactNode } from "react";
+
+import type { IconName } from "../ui/foundation/iconName.ts";
+
+interface PageHeaderItemBase {
+  /** Screen-reader label; also the device-automation anchor for native iOS bar items (which have no testID). */
+  readonly accessibilityLabel: string;
+  /** Text label (e.g. `Done`, or the current computer name on the Inbox filter pill). */
+  readonly title?: string;
+  /** Glyph; iOS maps it to an SF Symbol via `ICON_SF_SYMBOLS`, Android renders the Ionicons glyph. */
+  readonly icon?: IconName;
+  /** Test anchor for the Android JS fallback; iOS native bar items cannot carry testIDs. */
+  readonly testID?: string;
+  readonly disabled?: boolean;
+}
+
+/** Bar button that runs an action. */
+export interface PageHeaderButton extends PageHeaderItemBase {
+  readonly kind: "button";
+  readonly onPress: () => void;
+  /** `done` renders the bold confirm style (e.g. Settings sheet `Done`). Defaults to `plain`. */
+  readonly variant?: "plain" | "done";
+}
+
+/** One row of a header menu. */
+export interface PageHeaderMenuAction {
+  readonly title: string;
+  readonly onPress: () => void;
+  /** Checked state for selection menus; omit for plain command rows. */
+  readonly checked?: boolean;
+  readonly destructive?: boolean;
+  readonly testID?: string;
+}
+
+/** Bar button that opens a native menu (iOS `UIMenu`; Android ChoiceSheet fallback). */
+export interface PageHeaderMenu extends PageHeaderItemBase {
+  readonly kind: "menu";
+  /** Menu title shown above the rows (e.g. `Filter by computer`). */
+  readonly menuTitle?: string;
+  readonly actions: readonly PageHeaderMenuAction[];
+}
+
+export type PageHeaderItem = PageHeaderButton | PageHeaderMenu;
+
+/** System navigation bar search field (iOS `UISearchController`; Android toolbar search action). */
+export interface PageHeaderSearch {
+  readonly placeholder: string;
+  readonly onChangeText: (text: string) => void;
+  /** iOS Cancel button / Android search close: the page should clear its query and restore the list. */
+  readonly onCancel?: () => void;
+  /** iOS: collapse the field together with the large title while scrolling. Defaults to true. */
+  readonly hideWhenScrolling?: boolean;
+}
+
+export interface PageHeader {
+  /** Bar title; also the automatic back title of the next pushed page. */
+  readonly title: string;
+  /**
+   * `large` for root tab pages: iOS large title that collapses into the inline bar title while scrolling.
+   * `standard` (default) for pushed details. Android always uses the M3 small top app bar.
+   */
+  readonly titleMode?: "large" | "standard";
+  /** Leading items (after the system back button on pushed pages). */
+  readonly left?: readonly PageHeaderItem[];
+  /** Trailing items, in visual order from the leading edge. */
+  readonly right?: readonly PageHeaderItem[];
+  /** Overrides the system back title; defaults to the previous page's title. */
+  readonly backTitle?: string;
+  readonly hideBackButton?: boolean;
+  /** Custom title view replacing the text title (title + subtitle, progress dots, Bot name capsule). */
+  readonly titleView?: ReactNode;
+  readonly search?: PageHeaderSearch;
+  /**
+   * True (default): content scrolls under the bar and the page's main ScrollView must set
+   * `contentInsetAdjustmentBehavior="automatic"`. False: content is laid out below the bar
+   * (measured layouts such as the terminal viewport that must not resize under the bar).
+   */
+  readonly contentBehindBar?: boolean;
+  /**
+   * Temporarily hides the bar while keeping `title` as the next page's back title (e.g. Terminal in landscape with
+   * the keyboard up). Only toggle it on pushed pages: in modal stacks a visibility change remounts the content.
+   */
+  readonly hidden?: boolean;
+  /** Android: content is scrolled past the top, so the top app bar shows its elevated state. See `usePageScrolled`. */
+  readonly scrolled?: boolean;
+}
+
+/** Back to a named source page: the title shown next to the chevron and the action that goes there. */
+export interface BackAction {
+  readonly title: string;
+  readonly onPress: () => void;
+}
+
+/**
+ * Leading back item for pages the system back button cannot serve: a modal hosting a single-item `PageStack` (Queue,
+ * Bot decision; orchestrator decision 2) has no previous page, and in-tab back (Spaces `My computers`) stays inside
+ * one stack item. Shows a chevron plus the source title and keeps the board's screen-reader label `Back to <source>`.
+ */
+export function backItem(back: BackAction, testID?: string): PageHeaderButton {
+  return {
+    kind: "button",
+    icon: "chevron-back",
+    title: back.title,
+    accessibilityLabel: `Back to ${back.title}`,
+    onPress: back.onPress,
+    ...(testID !== undefined && { testID }),
+  };
+}
+
+/** Trailing Settings gear of the root tab pages (Inbox, Spaces) that opens the Settings sheet. */
+export function settingsHeaderItem(onPress: () => void, testID: string): PageHeaderButton {
+  return {
+    kind: "button",
+    icon: "settings-outline",
+    accessibilityLabel: "Settings",
+    onPress,
+    testID,
+  };
+}

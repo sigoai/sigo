@@ -5,6 +5,9 @@ import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
+import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
+import { publishInto } from "./page-header/testing.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import { terminalDrafts } from "./terminal-drafts.ts";
 
@@ -110,12 +113,37 @@ function screen() {
       reference={reference}
       draftTarget={defaultDraftTarget}
       active
-      header={null}
       onTerminal={vi.fn()}
       onInbox={vi.fn()}
     />,
   );
 }
+
+test("declares the Terminal native bar description to the stack host while mounted (SIGO-661)", async () => {
+  const published: (PageHeaderPatch | undefined)[] = [];
+  const header: PageHeader = {
+    title: "claude",
+    contentBehindBar: false,
+    titleView: "Chat · sigo · MacBook",
+  };
+  const renderer = await render(
+    <PageHeaderSlotProvider slots={publishInto(published)}>
+      <TerminalChat
+        environment={{} as EnvironmentConnection}
+        reference={reference}
+        draftTarget={defaultDraftTarget}
+        active
+        pageHeader={header}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />
+    </PageHeaderSlotProvider>,
+  );
+  expect(published.at(-1)).toBe(header);
+  await act(async () => renderer.unmount());
+  // Unmounting (switching to the terminal view or popping) hands the bar back to the host's fallback.
+  expect(published.at(-1)).toBeUndefined();
+});
 
 test("agent-reported Claude Code has a Chat source, Codex only with Sigo's Chat hook", () => {
   expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true }, false)).toBe(true);
@@ -312,7 +340,6 @@ test("offers Stop only while the agent works; when core saw no stop it says so a
       reference={reference}
       draftTarget={defaultDraftTarget}
       active
-      header={null}
       onTerminal={onTerminal}
       onInbox={vi.fn()}
     />,
@@ -346,7 +373,6 @@ test("shows a bridge agent's settings and commands, and says why a setting did n
       reference={reference}
       draftTarget={defaultDraftTarget}
       active
-      header={null}
       onTerminal={vi.fn()}
       onInbox={vi.fn()}
     />,
@@ -392,7 +418,6 @@ test("preserves Chat draft per terminal across unmount/remount, keeps Terminal v
         reference={reference}
         draftTarget={firstTarget}
         active
-        header={null}
         onTerminal={vi.fn()}
         onInbox={vi.fn()}
       />,
@@ -410,7 +435,6 @@ test("preserves Chat draft per terminal across unmount/remount, keeps Terminal v
         reference={other}
         draftTarget={secondTarget}
         active
-        header={null}
         onTerminal={vi.fn()}
         onInbox={vi.fn()}
       />,
@@ -426,7 +450,6 @@ test("preserves Chat draft per terminal across unmount/remount, keeps Terminal v
         reference={reference}
         draftTarget={firstTarget}
         active
-        header={null}
         onTerminal={vi.fn()}
         onInbox={vi.fn()}
       />,

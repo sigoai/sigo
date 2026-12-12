@@ -22,7 +22,12 @@ export interface TerminalToolsMenuProps {
   readonly testID?: string | undefined;
 }
 
-export function TerminalToolsMenu({
+/**
+ * More menu state: the Terminal tools sheet and the copy feedback. The phone opens it from the native bar's `More`
+ * item (`open`); iPad and the compact landscape row use the in-content `TerminalToolsMenu` trigger. Render `sheet`
+ * once in the screen content.
+ */
+export function useTerminalTools({
   address,
   coreId,
   href,
@@ -58,26 +63,20 @@ export function TerminalToolsMenu({
     else copy(href);
   }
 
-  async function open() {
+  async function present() {
     const outcome = await sheet.present();
     if (outcome.status === "confirmed") run(outcome.value);
   }
 
-  return (
-    <>
-      <View style={styles.tools}>
-        {copyFailed ? (
-          <Tag tone="destructive">Copy failed</Tag>
-        ) : (
-          copied && <Tag tone="success">Copied</Tag>
-        )}
-        <GlassIconButton
-          name="ellipsis-horizontal"
-          accessibilityLabel="More"
-          onPress={() => void open()}
-          testID={`${testID}-button`}
-        />
-      </View>
+  return {
+    testID,
+    open: () => void present(),
+    feedback: copyFailed ? (
+      <Tag tone="destructive">Copy failed</Tag>
+    ) : copied ? (
+      <Tag tone="success">Copied</Tag>
+    ) : null,
+    sheet: (
       <Sheet controller={sheet} testID={`${testID}-sheet`}>
         <ChoiceSheet<TerminalToolKey>
           title="Terminal"
@@ -87,7 +86,24 @@ export function TerminalToolsMenu({
           footer={footer}
         />
       </Sheet>
-    </>
+    ),
+  };
+}
+
+export type TerminalTools = ReturnType<typeof useTerminalTools>;
+
+/** In-content More trigger (iPad header, compact landscape row): copy feedback + glass `More` button. */
+export function TerminalToolsMenu({ tools }: { readonly tools: TerminalTools }) {
+  return (
+    <View style={styles.tools}>
+      {tools.feedback}
+      <GlassIconButton
+        name="ellipsis-horizontal"
+        accessibilityLabel="More"
+        onPress={tools.open}
+        testID={`${tools.testID}-button`}
+      />
+    </View>
   );
 }
 
