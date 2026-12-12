@@ -10,42 +10,32 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { z } from "zod";
+
 import { sha256 } from "../src/ghostty-toolchain.ts";
 
-/**
- * wasm.json: wasm digest for a release (GitHub Release tag) and the build input identity used to compile it.
- * Produced and published by `.github/workflows/terminal-vt-wasm.yml`; updated locally via `node scripts/build.ts --update`.
- */
-export interface WasmManifest {
-  readonly buildInputsSha256: string;
-  readonly release: string;
-  readonly sha256: string;
-}
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const wasmManifest: z.ZodObject<{
+  buildInputsSha256: z.ZodString;
+  release: z.ZodString;
+  sha256: z.ZodString;
+}> = z.object({
+  buildInputsSha256: digest,
+  release: z.string(),
+  sha256: digest,
+});
 
-const HEX64 = /^[0-9a-f]{64}$/;
+/** wasm.json records a release tag and SHA-256 digests for its build inputs and artifact. */
+export type WasmManifest = z.infer<typeof wasmManifest>;
 
 export function readManifest(root: string): WasmManifest {
-  const raw: unknown = JSON.parse(readFileSync(join(root, "wasm.json"), "utf8"));
-  if (
-    typeof raw !== "object" ||
-    raw === null ||
-    !("release" in raw && typeof raw.release === "string") ||
-    !(
-      "buildInputsSha256" in raw &&
-      typeof raw.buildInputsSha256 === "string" &&
-      HEX64.test(raw.buildInputsSha256)
-    ) ||
-    !("sha256" in raw && typeof raw.sha256 === "string" && HEX64.test(raw.sha256))
-  ) {
+  const parsed = wasmManifest.safeParse(JSON.parse(readFileSync(join(root, "wasm.json"), "utf8")));
+  if (!parsed.success) {
     throw new Error(
       "wasm.json requires the release tag and SHA-256 digests for the build inputs and artifact.",
     );
   }
-  return {
-    release: raw.release,
-    buildInputsSha256: raw.buildInputsSha256,
-    sha256: raw.sha256,
-  };
+  return parsed.data;
 }
 
 export function writeManifest(root: string, manifest: WasmManifest): void {

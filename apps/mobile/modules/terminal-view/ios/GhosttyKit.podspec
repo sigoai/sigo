@@ -1,6 +1,6 @@
-# Vendored from https://github.com/Lakr233/libghostty-spm (MIT) — see ios/vendor/README.md.
-# Re-exports the libghostty C API from the pre-built XCFramework, which
-# scripts/download-xcframework.mjs fetches (checksum-pinned) at install time.
+# Originally vendored from https://github.com/Lakr233/libghostty-spm (MIT).
+# This pod consumes the locally prepared GhosttyKit.xcframework.
+# See ../README.md and apps/mobile/scripts/prepare-ghostty.mjs.
 Pod::Spec.new do |s|
   s.name    = 'GhosttyKit'
   s.version = '1.2.11'

@@ -19,7 +19,7 @@ import android.widget.TextView
  * Key row shown above the soft keyboard, mirroring the iOS input accessory
  * bar: the same default key set (esc/tab/ctrl/alt, arrows, shell symbols,
  * paste) as 36dp circular buttons. Ctrl/Alt are sticky with the iOS
- * three-state cycle — tap arms them for the next key, a quick double tap
+ * three-state cycle. A tap arms them for the next key. A quick double tap
  * locks them (bottom indicator) until tapped again.
  */
 internal class TerminalAccessoryBar(context: Context) : HorizontalScrollView(context) {
