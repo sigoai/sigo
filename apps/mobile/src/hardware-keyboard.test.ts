@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createHardwareKeyboardSignal, type HardwareKeyboardSource } from "./hardware-keyboard.ts";
+import type { HardwareKeyboardModule } from "../modules/hardware-keyboard/index.ts";
+import { createHardwareKeyboardSignal } from "./hardware-keyboard.ts";
 
 function fakeNative(connected: boolean) {
   let listener: ((event: unknown) => void) | undefined;
   const remove = vi.fn(() => {
     listener = undefined;
   });
-  const native: HardwareKeyboardSource = {
+  const native: HardwareKeyboardModule = {
     isConnected: () => connected,
     addListener: (_name, next) => {
       listener = next;

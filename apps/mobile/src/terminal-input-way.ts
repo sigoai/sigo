@@ -2,8 +2,7 @@ import { createKeyedStore, type KeyedStore } from "@sigo/state";
 import { useKeyedStore, type RemoteAccessScope } from "@sigo/state/react";
 import { useEffect, useEffectEvent } from "react";
 
-import type { TerminalInputPane } from "./storage/terminal-input-storage.ts";
-import { terminalInputPane, type TerminalDraftTarget } from "./terminal-drafts.ts";
+import type { TerminalDraftTarget } from "./terminal-drafts.ts";
 import {
   INITIAL_INPUT_WAY_STATE,
   reduceInputWay,
@@ -11,6 +10,12 @@ import {
   type InputWayState,
   type TerminalInputWay,
 } from "./terminal-input-way-machine.ts";
+import {
+  inputPaneKey,
+  normalizeScope,
+  terminalInputPane,
+  type TerminalInputPane,
+} from "./terminal-pane-key.ts";
 
 // Which way of typing a phone terminal pane uses (SIGO-717, decisions 0128 section 3 and 0129 section 5): the
 // Message box by default, Direct typing after a manual switch, in a full-screen program, or with a hardware
@@ -31,20 +36,14 @@ export interface TerminalInputWayStore {
   observe(target: TerminalDraftTarget, observation: InputWayObservation): void;
   /** Drops the pane's state (pane closed). */
   forget(target: TerminalDraftTarget): void;
-  /** Panes in `scope` with remembered state. */
+  /** Panes in `scope` (in any written form of its Service origin) with remembered state. */
   panes(scope: RemoteAccessScope): TerminalInputPane[];
-  /** Calls `listener` whenever this pane's way changes. */
-  subscribe(target: TerminalDraftTarget, listener: () => void): () => void;
   /** Remembered state by pane key, for keyed React subscriptions. */
   readonly byPane: Pick<KeyedStore<string, InputWayState>, "get" | "subscribe">;
 }
 
-function paneKey(pane: TerminalInputPane): string {
-  return JSON.stringify([pane.scope.origin, pane.scope.environmentId, pane.coreId, pane.address]);
-}
-
 function keyOf(target: TerminalDraftTarget): string {
-  return paneKey(terminalInputPane(target));
+  return inputPaneKey(terminalInputPane(target));
 }
 
 export function createTerminalInputWayStore(): TerminalInputWayStore {
@@ -53,7 +52,7 @@ export function createTerminalInputWayStore(): TerminalInputWayStore {
 
   function apply(target: TerminalDraftTarget, event: InputWayEvent) {
     const pane = terminalInputPane(target);
-    const key = paneKey(pane);
+    const key = inputPaneKey(pane);
     const current = states.get(key) ?? INITIAL_INPUT_WAY_STATE;
     const next = reduceInputWay(current, event);
     if (next === current) return;
@@ -77,13 +76,10 @@ export function createTerminalInputWayStore(): TerminalInputWayStore {
       states.delete(key);
     },
     panes(scope) {
+      const { origin, environmentId } = normalizeScope(scope);
       return [...panes.values()].filter(
-        (pane) =>
-          pane.scope.origin === scope.origin && pane.scope.environmentId === scope.environmentId,
+        (pane) => pane.scope.origin === origin && pane.scope.environmentId === environmentId,
       );
-    },
-    subscribe(target, listener) {
-      return states.subscribe(keyOf(target), () => listener());
     },
     byPane: states,
   };

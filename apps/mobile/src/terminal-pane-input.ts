@@ -9,6 +9,7 @@ import {
 import { terminalDrafts, type TerminalDraftStore } from "./terminal-drafts.ts";
 import { terminalHistory, type TerminalHistoryStore } from "./terminal-history.ts";
 import { terminalInputWays, type TerminalInputWayStore } from "./terminal-input-way.ts";
+import { inputPaneKey, normalizeScope, terminalInputTarget } from "./terminal-pane-key.ts";
 
 // A pane is closed once a fresh directory lists its core without it (SIGO-716): its stored draft and send history
 // go with it, and so does its remembered way of typing (SIGO-717). A core that is missing or still reconciling (`stale` / `syncing`) proves nothing, so its panes stay.
@@ -35,7 +36,7 @@ export function closedPanes(
  * `directory` shows closed.
  */
 export function forgetClosedPanes(
-  scope: RemoteAccessScope,
+  written: RemoteAccessScope,
   directory: EnvironmentDirectory,
   stores: {
     storage: Pick<TerminalInputStorage, "listPanes">;
@@ -49,6 +50,7 @@ export function forgetClosedPanes(
     inputWays: terminalInputWays,
   },
 ): void {
+  const scope = normalizeScope(written);
   let stored: readonly TerminalInputPane[] = [];
   try {
     stored = stores.storage.listPanes(scope);
@@ -57,17 +59,9 @@ export function forgetClosedPanes(
   }
   const panes = new Map<string, TerminalInputPane>();
   for (const pane of [...stored, ...stores.inputWays.panes(scope)])
-    panes.set(JSON.stringify([pane.scope, pane.coreId, pane.address]), pane);
+    panes.set(inputPaneKey(pane), pane);
   for (const pane of closedPanes(directory, [...panes.values()])) {
-    const target = {
-      serviceOrigin: pane.scope.origin,
-      environmentId: pane.scope.environmentId,
-      reference: {
-        environmentId: directory.environmentId,
-        coreId: pane.coreId,
-        address: pane.address,
-      },
-    };
+    const target = terminalInputTarget(pane);
     stores.drafts.clearTerminal(target);
     stores.history.forget(target);
     stores.inputWays.forget(target);

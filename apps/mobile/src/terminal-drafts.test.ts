@@ -1,4 +1,6 @@
 import { createAccessScopeCoordinator } from "@sigo/state/react";
+import { act, createElement, Fragment } from "react";
+import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -183,6 +185,50 @@ describe("createTerminalDraftStore", () => {
     expect(restarted.get(sent, "terminal")).toBe("");
     expect(restarted.get(closed, "terminal")).toBe("");
     expect(kv.getAllKeys()).toEqual([]);
+  });
+
+  it("restores the stored draft for a newly shown message box without updating other boxes during render", () => {
+    const kv = memoryKv();
+    const persistence = createTerminalInputStorage(kv);
+    const term = target("https://a.test", "env-1", "t1");
+    const store = createTerminalDraftStore({ persistence });
+    const shown = new Map<string, string>();
+    function Box({ id }: { id: string }) {
+      const [draft] = store.useDraft(term, "terminal");
+      shown.set(id, draft);
+      return null;
+    }
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const root = createRoot();
+    try {
+      act(() => root.render(createElement(Box, { id: "first" })));
+      // The device copy changes behind the store (as after a restart), so the next reader restores it.
+      persistence.saveDraft(
+        {
+          scope: { origin: "https://a.test", environmentId: "env-1" },
+          coreId: "core-1",
+          address: "t1",
+        },
+        "restored",
+      );
+      act(() => store.clearAll());
+      act(() =>
+        root.render(
+          createElement(
+            Fragment,
+            null,
+            createElement(Box, { key: "first", id: "first" }),
+            createElement(Box, { key: "second", id: "second" }),
+          ),
+        ),
+      );
+      expect(shown.get("second")).toBe("restored");
+      expect(shown.get("first")).toBe("restored");
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+      errors.mockRestore();
+    }
   });
 
   it("does not restore a stored draft while its scope is closed", async () => {

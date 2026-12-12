@@ -111,4 +111,24 @@ describe("forgetClosedPanes", () => {
     expect(inputWays.get(target("core-1", "t3"))).toBe("messageBox");
     expect(inputWays.get(target("core-1", "t1"))).toBe("directTyping");
   });
+
+  it("forgets a closed pane's way of typing when the scope names its Service in another form, with nothing stored", () => {
+    const { inputWays, stores } = setup();
+    const written = " https://A.test/ ";
+    const closed: TerminalDraftTarget = {
+      serviceOrigin: written,
+      environmentId: scope.environmentId,
+      reference: { environmentId: scope.environmentId, coreId: "core-1", address: "t3" },
+    };
+    inputWays.choose(closed, "directTyping");
+
+    forgetClosedPanes(
+      { origin: written, environmentId: scope.environmentId },
+      directory([{ coreId: "core-1", addresses: ["t1"] }]),
+      stores,
+    );
+
+    expect(inputWays.get(closed)).toBe("messageBox");
+    expect(inputWays.get(target("core-1", "t3"))).toBe("messageBox");
+  });
 });
