@@ -1,130 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import { startLocalService } from "./account-fixture.ts";
-import { cleanUp, startCore } from "./core-fixture.ts";
-import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import { coreRpc, seedSinglePaneSpace } from "./core-fixture.ts";
+import { withComputers } from "./remote-computer-fixture.ts";
 
-const catalog = z.object({
-  computers: z.array(z.object({ id: z.string(), online: z.boolean(), local: z.boolean() })),
-});
 const devices = z.object({
   pending: z.array(z.object({ deviceId: z.string(), code: z.string() })),
   devices: z.array(z.object({ id: z.string() })),
 });
-
-type Run = (env: NodeJS.ProcessEnv, ...args: string[]) => ReturnType<typeof runSigoCapture>;
-interface Computers {
-  from: NodeJS.ProcessEnv;
-  to: NodeJS.ProcessEnv;
-  id: string;
-  run: Run;
-  runNew: Run;
-  restartSource(env?: NodeJS.ProcessEnv): Promise<void>;
-  restartDestination(env?: NodeJS.ProcessEnv): Promise<void>;
-}
-
-async function withComputers(check: (fixture: Computers) => Promise<void>) {
-  const root = mkdtempSync("/tmp/sigo-remote-");
-  const { service } = await startLocalService({ webOrigin: "https://web.example.test" });
-  let source: ReturnType<typeof runHostDaemon> | undefined;
-  let destination: ReturnType<typeof runHostDaemon> | undefined;
-  let core: Awaited<ReturnType<typeof startCore>> | undefined;
-  try {
-    const account = await createTestAccount(await service.d1());
-    const issued = await service.fetch("/api/auth/personal-access-token/create", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${account.sessionToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ name: "Remote Computer acceptance", expiresInDays: 30 }),
-    });
-    expect(issued.status).toBe(200);
-    const { token } = createdPersonalAccessTokenSchema.parse(await issued.json());
-    core = await startCore(join(root, "core"), "remote-computer-probe");
-    const settings = (name: string) => {
-      const home = join(root, name);
-      mkdirSync(home, { mode: 0o700 });
-      return {
-        PATH: process.env.PATH,
-        HOME: home,
-        HC_SOCKET: core?.socketPath,
-        SIGO_CORE_SOCKETS: "[]",
-        SIGO_STATE_DIR: join(home, "state"),
-        SIGO_SERVICE_ORIGIN: service.origin.origin,
-        SIGO_PORT: "0",
-      };
-    };
-    const from = settings("source");
-    const to = settings("destination");
-    for (const env of [from, to]) {
-      const link = runSigoCapture({ ...env, SIGO_TOKEN: token }, ["computer", "link", "--json"]);
-      expect(link.code, link.output).toBe(0);
-    }
-    source = runHostDaemon(from, 15_000);
-    destination = runHostDaemon(to, 15_000);
-    await Promise.all([source.origin, destination.origin]);
-    const run = (env: NodeJS.ProcessEnv, ...args: string[]) =>
-      runSigoCapture({ ...env, SIGO_TOKEN: token }, [...args, "--json"]);
-    const runNew = (env: NodeJS.ProcessEnv, ...args: string[]) =>
-      runSigoCapture(
-        { ...env, SIGO_TOKEN: token },
-        [...args, "--json"],
-        "",
-        process.env.SIGO_TEST_CLI_UPDATE,
-      );
-    expect(run(to, "device", "approval", "on").code).toBe(0);
-    let id = "";
-    await expect
-      .poll(() => {
-        const listed = catalog.parse(JSON.parse(run(to, "computer", "list").stdout));
-        const local = listed.computers.find((item) => item.local);
-        id = local?.id ?? "";
-        return local?.online;
-      })
-      .toBe(true);
-
-    await check({
-      from,
-      to,
-      id,
-      run,
-      runNew,
-      async restartSource(env = from) {
-        await source?.stop();
-        source = runHostDaemon(env, 15_000);
-        await source.origin;
-      },
-      async restartDestination(env = to) {
-        await destination?.stop();
-        destination = runHostDaemon(env, 15_000);
-        await destination.origin;
-        await expect
-          .poll(
-            () =>
-              catalog
-                .parse(JSON.parse(run(to, "computer", "list").stdout))
-                .computers.find((item) => item.local)?.online,
-          )
-          .toBe(true);
-      },
-    });
-  } finally {
-    await cleanUp(
-      () => source?.stop(),
-      () => destination?.stop(),
-      () => core?.stop(),
-      () => service.dispose(),
-      () => rmSync(root, { recursive: true, force: true }),
-    );
-  }
-}
 
 test("compiled Computers share one approval over Relay and revocation fences the next request", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
@@ -200,5 +83,69 @@ test("remote Computer admits signed update only when both daemon gates are enabl
         version: "1.1.0",
         updateAvailable: false,
       });
+  });
+});
+
+test("compiled Terminal and Space commands read the approved Computer's own core", async () => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
+  test.setTimeout(120_000);
+  await withComputers(async ({ from, to, id, sourceSocket, destinationSocket, run }) => {
+    await seedSinglePaneSpace(sourceSocket);
+    await seedSinglePaneSpace(destinationSocket);
+    const pending = run(from, "terminal", "list", "--computer", id);
+    expect(pending.code, pending.output).toBe(6);
+    const partial = run(from, "terminal", "list");
+    expect(partial.code, partial.output).toBe(0);
+    expect(JSON.parse(partial.stdout)).toMatchObject({
+      terminals: expect.arrayContaining([expect.objectContaining({ name: "source-terminal" })]),
+      issues: [
+        expect.objectContaining({
+          computerId: id,
+          error: expect.objectContaining({ code: "approval_required" }),
+        }),
+      ],
+    });
+    const { pending: approvals } = devices.parse(JSON.parse(run(to, "device", "list").stdout));
+    expect(approvals).toHaveLength(1);
+    expect(run(to, "device", "approve", approvals[0]!.deviceId, "--yes").code).toBe(0);
+
+    const listed = run(from, "terminal", "list");
+    expect(listed.code, listed.output).toBe(0);
+    const { terminals } = z
+      .object({
+        terminals: z.array(
+          z.object({ selector: z.string(), name: z.string(), address: z.string() }),
+        ),
+      })
+      .parse(JSON.parse(listed.stdout));
+    expect(terminals).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "source-terminal", address: "t7" }),
+        expect.objectContaining({ name: "destination-terminal", address: "t7" }),
+      ]),
+    );
+    const target = terminals.find(({ name }) => name === "destination-terminal")!;
+    const screen = await coreRpc(destinationSocket, "terminal.read", { terminal: "t7", lines: 0 });
+    const { text } = z.object({ text: z.string() }).parse(screen.result);
+    // Use the Account credential for the Relay read when the isolated CLI has no stored login.
+    const json = run(from, "terminal", "view", target.selector);
+    expect(json.code, json.output).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject({ type: "terminal_view", text });
+    const spaces = run(from, "space", "list", "--computer", id);
+    expect(spaces.code, spaces.output).toBe(0);
+    const { spaces: remoteSpaces } = z
+      .object({
+        spaces: z.array(z.object({ id: z.string(), targetId: z.string() })),
+      })
+      .parse(JSON.parse(spaces.stdout));
+    const remoteSpace = remoteSpaces.find(({ id: spaceId }) => spaceId === "probe-space");
+    expect(remoteSpace).toBeDefined();
+    const opened = run(from, "space", "open", `${id}/probe-space`, "--print");
+    expect(opened.code, opened.output).toBe(0);
+    const url = new URL(z.object({ url: z.string() }).parse(JSON.parse(opened.stdout)).url);
+    expect(url.origin).toBe("https://sigo.sh");
+    expect(url.pathname).toBe(`/computers/${id}`);
+    expect(url.searchParams.get("space")).toBe("probe-space");
+    expect(url.searchParams.get("core")).toBe(remoteSpace?.targetId);
   });
 });

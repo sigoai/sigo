@@ -125,6 +125,8 @@ function attachOptions(
 /** Session entrypoint for a reachable core: directory snapshot, documents, Observing attach, and Take control. */
 export interface CoreSession {
   readonly coreId: string;
+  /** Socket of a daemon-discovered local core, never a Machine target. */
+  readonly socketPath?: string;
   /** Name advertised by the local core during handshake, used to resolve parent terminal references for remote subagents. */
   readonly coreName?: string | undefined;
   /** Display name (socket filename for local core, target name for `hc machine`). */
@@ -872,6 +874,7 @@ function localSession(
 ): CoreSession {
   return {
     coreId,
+    socketPath: path,
     ...(coreName && { coreName }),
     name: coreDisplayName(path),
     ...(status && { status }),

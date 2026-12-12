@@ -4,8 +4,12 @@ import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { loadEnvironmentId, markAccountLinkUnlinked } from "@sigo/environment/server";
 import {
   NativeRemoteComputerUnavailable,
+  NativeWorkbenchUnavailable,
   requestNativeRemoteComputer,
-  type RemoteComputerCommand,
+  type RemoteComputerAction,
+  type RemoteComputerRouting,
+  type RemoteComputerRejection,
+  type RemoteComputerResult,
   type RemoteComputerError,
 } from "@sigo/host-daemon/protocol-client";
 import { environmentRenameSchema } from "@sigo/relay/contract";
@@ -30,7 +34,7 @@ function accountFailure(error: unknown): never {
   );
 }
 
-async function computerCatalog(context: CliContext) {
+export async function computerCatalog(context: CliContext): Promise<ComputerCatalog> {
   const { api, service, account, credential } = await resolveAccount(context);
   const link = checkLocalAccount(context, service, account.id);
   const localId = link ? loadEnvironmentId(context.stateDirectory) : undefined;
@@ -58,14 +62,32 @@ async function computerCatalog(context: CliContext) {
   };
 }
 
-type ComputerCatalog = Awaited<ReturnType<typeof computerCatalog>>;
+export interface ComputerCatalog {
+  api: Awaited<ReturnType<typeof resolveAccount>>["api"];
+  service: URL;
+  credential: Awaited<ReturnType<typeof resolveAccount>>["credential"];
+  link: ReturnType<typeof checkLocalAccount>;
+  quota: number;
+  entries: {
+    generation: string | undefined;
+    computer: {
+      id: string;
+      name: string;
+      local: boolean;
+      online: boolean;
+      latencyMs: number | null;
+      linkedAt: string;
+      lastSeenAt: string | null;
+    };
+  }[];
+}
 type Computer = ComputerCatalog["entries"][number]["computer"];
 
-async function selectComputer(
+export async function selectComputer(
   { entries }: ComputerCatalog,
   ref: string | undefined,
   command: string,
-) {
+): Promise<ComputerCatalog["entries"][number]> {
   const local = entries.find(({ computer }) => computer.local);
   const selector = ref ?? (local && referencePart(local.computer.id, /[%:/]/gu));
   const { computerId } = await requireReference({
@@ -295,34 +317,52 @@ function reportRemoteFailure(code: RemoteComputerError, id: string): never {
   }
 }
 
-async function remoteComputer(
-  context: CliContext,
+export function requireRemoteRouting(
   catalog: ComputerCatalog,
   selected: ComputerCatalog["entries"][number],
-  action: RemoteComputerCommand["action"],
-) {
-  const {
-    computer: { id },
-    generation,
-  } = selected;
+): RemoteComputerRouting {
   if (!catalog.link)
     throw new CliFailure(
       "account_mismatch",
       "Link this Computer to the account before connecting to another Computer.",
       "sigo computer link",
     );
+  return {
+    service: catalog.service.origin,
+    id: selected.computer.id,
+    generation: requireGeneration(selected.generation),
+    bearer: catalog.credential.bearer,
+  };
+}
+
+export function rejectRemoteComputer(reply: RemoteComputerRejection, id: string): never {
+  if (reply.kind === "error") reportRemoteFailure(reply.code, id);
+  throw new CliFailure(
+    "approval_required",
+    `Approve this Computer on the selected Computer. Verification code ${reply.code}.`,
+    `In the selected Computer's Devices settings or sigo device list, check the verification code and approve this Computer. Then run sigo computer connect ${id}.`,
+  );
+}
+
+export async function remoteComputer(
+  context: CliContext,
+  catalog: ComputerCatalog,
+  selected: ComputerCatalog["entries"][number],
+  action: RemoteComputerAction,
+): Promise<Exclude<RemoteComputerResult, RemoteComputerRejection>> {
+  const routing = requireRemoteRouting(catalog, selected);
   const reply = await requestNativeRemoteComputer(
     context.stateDirectory,
     environmentHello(context.runtime.release?.version ?? cli.version),
-    {
-      action,
-      service: catalog.service.origin,
-      id,
-      generation: requireGeneration(generation),
-      bearer: catalog.credential.bearer,
-    },
+    { ...action, ...routing },
     AbortSignal.timeout(16_000),
   ).catch((error: unknown) => {
+    if (error instanceof NativeWorkbenchUnavailable)
+      throw new CliFailure(
+        "failed",
+        "The local Computer service does not support Terminal and Space reads.",
+        "Update Sigo and restart the local Computer service.",
+      );
     if (
       error instanceof EnvironmentUpdateRequired ||
       error instanceof NativeRemoteComputerUnavailable
@@ -340,13 +380,7 @@ async function remoteComputer(
       "sigo status",
     );
   });
-  if (reply.kind === "error") reportRemoteFailure(reply.code, id);
-  if (reply.kind === "pending")
-    throw new CliFailure(
-      "approval_required",
-      `Approve this Computer on the selected Computer. Verification code ${reply.code}.`,
-      `In the selected Computer's Devices settings or sigo device list, check the verification code and approve this Computer. Then run sigo computer connect ${id}.`,
-    );
+  if (reply.kind === "error" || reply.kind === "pending") rejectRemoteComputer(reply, routing.id);
   return reply;
 }
 
@@ -363,7 +397,7 @@ export async function connectComputer(
       "Select another Computer to connect over Relay.",
       "sigo computer list",
     );
-  const reply = await remoteComputer(context, catalog, selected, "connect");
+  const reply = await remoteComputer(context, catalog, selected, { action: "connect" });
   if (reply.kind !== "connected") throw new Error("Unexpected Computer connection reply.");
   const remote = runtimeVersionSchema.safeParse(reply.version);
   const local = runtimeVersionSchema.safeParse(context.runtime.release?.version ?? cli.version);
@@ -390,7 +424,7 @@ export async function updateComputer(
   const selected = await selectComputer(catalog, ref, "sigo computer update");
   if (selected.computer.local)
     throw new CliFailure("usage", "Update this Computer with sigo update.", "sigo update");
-  const reply = await remoteComputer(context, catalog, selected, "update");
+  const reply = await remoteComputer(context, catalog, selected, { action: "update" });
   if (reply.kind !== "update_started") throw new Error("Unexpected Computer update reply.");
   const { id } = selected.computer;
   await context.output.result(
@@ -404,7 +438,7 @@ export async function readRemoteDevices(context: CliContext, ref: string | undef
   const catalog = await computerCatalog(context);
   const selected = await selectComputer(catalog, ref, "sigo device list");
   if (selected.computer.local) return;
-  const reply = await remoteComputer(context, catalog, selected, "devices");
+  const reply = await remoteComputer(context, catalog, selected, { action: "devices" });
   if (reply.kind !== "devices") throw new Error("Unexpected Computer device list.");
   return reply.state;
 }

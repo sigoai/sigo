@@ -97,6 +97,12 @@ import { z } from "zod";
 
 import type { MaybeAsync } from "./access-authority.ts";
 import type { AgentLimitsReader } from "./agent-limits.ts";
+import {
+  CLI_WORKBENCH_CATALOG_PATH,
+  CLI_WORKBENCH_SCREEN_PATH,
+  cliWorkbenchOperationSchema,
+} from "./cli-workbench-contract.ts";
+import { readCliWorkbench } from "./cli-workbench.ts";
 import { handleEnvironmentStream } from "./environment-stream.ts";
 import { InboxReplay } from "./inbox-replay.ts";
 import type { LayoutSubscription, LayoutWatchHub } from "./layout-watch.ts";
@@ -590,6 +596,9 @@ export async function handleWorkbenchApi(
   if (request.method !== "POST") return reject(405, "method_not_allowed", { Allow: "POST" });
 
   switch (request.path) {
+    case CLI_WORKBENCH_CATALOG_PATH:
+    case CLI_WORKBENCH_SCREEN_PATH:
+      return cliWorkbench(request, options, access);
     case "/api/terminals":
       return listDirectory(request, options, access);
     case ENVIRONMENT_STREAM_PATH:
@@ -616,6 +625,51 @@ export async function handleWorkbenchApi(
       return finishedScreen(request, options, access);
     default:
       return reject(404, "not_found");
+  }
+}
+
+async function cliWorkbench(
+  request: WorkbenchRequest,
+  { coreSessions, environmentId }: WorkbenchOptions,
+  access: WorkbenchAccess,
+): Promise<Response> {
+  if (!access.active()) return reject(401, "session_required");
+  const body = await request.json();
+  const catalog = request.path === CLI_WORKBENCH_CATALOG_PATH;
+  if (await access.authorize(catalog ? "layout-read" : "observe", body))
+    return reject(403, "invalid_proof");
+  const operation = cliWorkbenchOperationSchema.safeParse(
+    catalog
+      ? { kind: "catalog" }
+      : {
+          kind: "screen",
+          reference:
+            typeof body === "object" && body && "reference" in body ? body.reference : undefined,
+        },
+  );
+  if (!operation.success) return reject(400, "invalid_request");
+  const controller = new AbortController();
+  const unwatch = access.watch(controller);
+  const signal = AbortSignal.any([
+    controller.signal,
+    AbortSignal.timeout(10_000),
+    ...(request.signal ? [request.signal] : []),
+  ]);
+  try {
+    const result = await readCliWorkbench(
+      coreSessions,
+      environmentId,
+      operation.data,
+      signal,
+      false,
+    );
+    if (!access.active() || controller.signal.aborted) return reject(401, "session_required");
+    return send(200, result);
+  } catch {
+    if (!access.active() || controller.signal.aborted) return reject(401, "session_required");
+    return reject(503, "core_unavailable");
+  } finally {
+    unwatch();
   }
 }
 

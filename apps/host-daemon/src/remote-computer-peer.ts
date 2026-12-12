@@ -28,6 +28,14 @@ import { requestThroughRelay, type RelayTunnelTarget } from "@sigo/relay/client"
 import { WebSocket } from "ws";
 
 import {
+  CLI_WORKBENCH_CATALOG_PATH,
+  CLI_WORKBENCH_FEATURE,
+  CLI_WORKBENCH_SCREEN_PATH,
+  cliWorkbenchReplySchema,
+  type CliWorkbenchOperation,
+  type CliWorkbenchReply,
+} from "./cli-workbench-contract.ts";
+import {
   REMOTE_RUNTIME_UPDATE_FEATURE,
   REMOTE_RUNTIME_UPDATE_PATH,
   type RemoteComputerError,
@@ -208,7 +216,10 @@ export class RemoteComputerPeer {
   }
 
   async hello(version: string, session: string): Promise<EnvironmentHelloReply> {
-    const hello = { ...environmentHello(version), features: [REMOTE_RUNTIME_UPDATE_FEATURE] };
+    const hello = {
+      ...environmentHello(version),
+      features: [REMOTE_RUNTIME_UPDATE_FEATURE, CLI_WORKBENCH_FEATURE],
+    };
     const reply = await this.#request(ENVIRONMENT_HELLO_PATH, hello, session);
     if (reply.status === 404 || reply.status === 405)
       throw new RemoteComputerFailure("update_daemon");
@@ -220,6 +231,21 @@ export class RemoteComputerPeer {
       if (!(error instanceof EnvironmentUpdateRequired)) throw error;
     }
     return parsed;
+  }
+
+  async workbench(session: string, operation: CliWorkbenchOperation): Promise<CliWorkbenchReply> {
+    const catalog = operation.kind === "catalog";
+    const proof = await this.#proof(catalog ? "layout-read" : "observe", session);
+    if (!proof) throw new RemoteComputerFailure("device_revoked");
+    const reply = await this.#request(
+      catalog ? CLI_WORKBENCH_CATALOG_PATH : CLI_WORKBENCH_SCREEN_PATH,
+      { ...proof, ...(!catalog && { reference: operation.reference }) },
+      session,
+    );
+    if (reply.status === 401 || reply.status === 403)
+      throw new RemoteComputerFailure("device_revoked");
+    if (reply.status !== 200) throw new RemoteComputerFailure("failed");
+    return cliWorkbenchReplySchema.parse(reply.body);
   }
 
   async update(

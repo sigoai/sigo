@@ -9,6 +9,7 @@ import type { EnvironmentHelloReply } from "@sigo/environment/contract";
 import { loadAccountLink } from "@sigo/environment/server";
 import { z } from "zod";
 
+import { CLI_WORKBENCH_FEATURE } from "./cli-workbench-contract.ts";
 import {
   REMOTE_RUNTIME_UPDATE_FEATURE,
   type RemoteComputerCommand,
@@ -271,6 +272,11 @@ export function createRemoteComputers(options: RemoteComputersOptions): RemoteCo
         if (command.action === "devices") return { kind: "devices", state };
         if (command.action === "connect")
           return { kind: "connected", version: hello.daemon.appVersion };
+        if (command.action === "workbench") {
+          if (!hello.daemon.features.includes(CLI_WORKBENCH_FEATURE))
+            return { kind: "error", code: "update_daemon" };
+          return { kind: "workbench", data: await peer.workbench(session, command.operation) };
+        }
         if (!hello.daemon.features.includes(REMOTE_RUNTIME_UPDATE_FEATURE))
           return { kind: "error", code: "update_unavailable" };
         await peer.update(session, target.generation, source);

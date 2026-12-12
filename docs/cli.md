@@ -24,6 +24,14 @@ Use `sigo computer connect <computer>` to connect to another Computer linked to 
 
 Use `sigo computer update <computer>` to request a signed runtime update. Both Host daemon processes must have `SIGO_ALLOW_REMOTE_WRITES=1` in their own environment. The request confirms admission and `sigo computer connect <computer>` reports the active version. If the target has an older build without a signed remote updater, run `sigo update` on that Computer.
 
+## Terminals and Spaces
+
+Run `sigo terminal list` or `sigo space list` to browse the local Computer and linked Computers, including their Remote machines. Use `--computer <name-or-id>` to limit the list. Local reads work without an Account link. Remote reads require the same Account and follow the selected Computer's device approval policy. When a list can load only some Computers, it shows the available rows and reports the remaining failures on stderr or in the JSON `issues` array.
+
+Pass a reference from the list to `sigo terminal view <reference>` to print exactly the current screen returned by core. The command leaves the terminal's size and control unchanged. Use `sigo space open <reference>` to open the selected Space in the browser or add `--print` to print its URL. For a remote Space, browser sign-in and device trust follow the normal Web workbench flow.
+
+A Terminal reference uses `computer[:target]/space/tab.pane` and a Space reference uses `computer[:target]/space`. Use names, IDs, or unique prefixes, and percent-encode delimiters inside names. The CLI can infer omitted parts from the current pane or exact Git checkout. Terminals without a Pane still appear in the list with a selectable reference.
+
 ## Manage the Host daemon
 
 The Host daemon supports macOS and Linux. `sigo daemon install` registers and starts a per-user service through launchd on macOS or `systemd --user` on Linux. The registration starts automatically at sign-in. On Linux, enable linger with `loginctl enable-linger "$USER"` where the Host daemon needs to start at boot and survive sign-out.

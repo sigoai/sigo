@@ -18,6 +18,11 @@ import type {
   HostDaemonHolder,
 } from "@sigo/environment/contract";
 
+import {
+  cliWorkbenchOperationSchema,
+  type CliWorkbenchOperation,
+  type CliWorkbenchReply,
+} from "./cli-workbench-contract.ts";
 import { readJson, reject, send } from "./http-io.ts";
 import { readDaemonVersionAt } from "./protocol-client.ts";
 import {
@@ -69,6 +74,10 @@ export interface StreamsSupervisorOptions {
   readonly protocol: EnvironmentHello;
   readonly holder: HostDaemonHolder;
   readonly diagnostics?: () => Promise<HostDaemonDiagnostics>;
+  readonly ownerWorkbench?: (
+    operation: CliWorkbenchOperation,
+    signal: AbortSignal,
+  ) => Promise<CliWorkbenchReply>;
   readonly remoteComputer?: (command: RemoteComputerCommand) => Promise<RemoteComputerResult>;
   readonly ownerDevice: (
     command: OwnerDeviceCommand,
@@ -87,6 +96,7 @@ export function createStreamsSupervisor({
   diagnostics,
   ownerDevice,
   remoteComputer,
+  ownerWorkbench,
   log,
 }: StreamsSupervisorOptions): StreamsSupervisor {
   const lifetime = new AbortController();
@@ -236,6 +246,7 @@ export function createStreamsSupervisor({
           diagnostics: diagnostics !== undefined,
           ownerDevice: true,
           remoteComputer: remoteComputer !== undefined,
+          ownerWorkbench: ownerWorkbench !== undefined,
         },
       },
       signal: lifetime.signal,
@@ -325,6 +336,20 @@ export function createStreamsSupervisor({
               send(res, 200, await remoteComputer(command.data));
             })
             .catch(() => reject(res, 503, "remote_computer_unavailable"));
+          return;
+        }
+        if (req.url === "/owner-workbench" && ownerWorkbench) {
+          const controller = new AbortController();
+          res.once("close", () => controller.abort());
+          void readJson(req, MAX_WORKBENCH_BODY_BYTES)
+            .then(async (body) => {
+              if ((req.destroyed && !req.complete) || res.destroyed) return;
+              const operation = cliWorkbenchOperationSchema.safeParse(body);
+              if (!operation.success) return reject(res, 400, "invalid_request");
+              const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+              send(res, 200, await ownerWorkbench(operation.data, signal));
+            })
+            .catch(() => reject(res, 503, "core_unavailable"));
           return;
         }
         if (req.url === "/owner-device") {

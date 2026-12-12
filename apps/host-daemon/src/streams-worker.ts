@@ -7,6 +7,7 @@ import { environmentHello, hostDaemonDiagnosticsSchema } from "@sigo/environment
 import { WebSocket } from "ws";
 import { z } from "zod";
 
+import { cliWorkbenchReplySchema } from "./cli-workbench-contract.ts";
 import { reject, send } from "./http-io.ts";
 import {
   ensurePrivateSocketDirectory,
@@ -67,6 +68,12 @@ export async function runStreamsWorker(
                 command,
                 AbortSignal.timeout(15_000),
               ),
+            )
+        : undefined,
+      ownerWorkbench: config.ownerWorkbench
+        ? async (command, signal) =>
+            cliWorkbenchReplySchema.parse(
+              await requestWorkerJson(config.bridgePath, "/owner-workbench", command, signal),
             )
         : undefined,
       ownerDevice: config.ownerDevice
