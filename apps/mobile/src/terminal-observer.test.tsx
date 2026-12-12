@@ -2675,6 +2675,29 @@ describe("one input surface: message box and direct typing (SIGO-717)", () => {
     await close();
   });
 
+  it("IME composition in direct typing neither sends nor takes control until the text is committed (SIGO-721)", async () => {
+    const { native, switchWay, close } = await observePhone();
+    await switchWay();
+    // The native view keeps composing text to itself: focusing and composing fire no input event.
+    expect(native().props.readOnly).toBe(false);
+    await flush();
+    expect(channel.take).not.toHaveBeenCalled();
+    expect(channel.input).not.toHaveBeenCalled();
+
+    // The IME commits the candidate: one input event with its UTF-8 bytes takes control and sends them.
+    const committed = new TextEncoder().encode("你好");
+    act(() =>
+      native().props.onInput({ nativeEvent: { data: Buffer.from(committed).toString("base64") } }),
+    );
+    await flush();
+    await flush();
+    expect(channel.take).toHaveBeenCalledTimes(1);
+    expect(
+      channel.input.mock.calls.map(([epoch, bytes]) => [epoch, Array.from(bytes as Uint8Array)]),
+    ).toEqual([[2, [0xe4, 0xbd, 0xa0, 0xe5, 0xa5, 0xbd]]]);
+    await close();
+  });
+
   it("key bar keys go to the terminal while the message box holds a draft, and leave the draft alone", async () => {
     const { composer, keyBar, close } = await observePhone();
     act(() => (keyBar().props.onKeys as (bytes: number[]) => void)([0x09]));
