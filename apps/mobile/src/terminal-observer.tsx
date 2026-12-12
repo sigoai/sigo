@@ -47,6 +47,7 @@ import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useElevations } from "./platform/theme/elevation.ts";
+import { useTerminalPalette } from "./platform/theme/useTerminalPalette.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import {
   MAX_TERMINAL_FONT_SIZE,
@@ -221,7 +222,12 @@ const NativeTerminal = requireNativeView<{
   readOnly: boolean;
   allowTerminalReplies: boolean;
   style: StyleProp<ViewStyle>;
-  theme: { background: string; foreground: string; cursorColor: string };
+  theme: {
+    background: string;
+    foreground: string;
+    cursorColor: string;
+    palette?: readonly string[];
+  };
   ref: Ref<TerminalSurface>;
   onResize: (event: { nativeEvent: GridMetrics }) => void;
   onTextSelection: (event: { nativeEvent: { text: string } }) => void;
@@ -337,6 +343,7 @@ export function TerminalObserver({
   const [viewport, setViewport] = useState(initialViewport);
   const [observedGrid, setObservedGrid] = useState<GridMetrics>();
   const fontSize = useStore(terminalFontSizeStore, (value) => value);
+  const terminalColors = useTerminalPalette();
   const [previewFontSize, setPreviewFontSize] = useState<number>();
   const pinch = useRef<{ start: number; current: number }>(undefined);
   const [observerFrame, setObserverFrame] = useState<ObserverFrame>();
@@ -1248,7 +1255,7 @@ export function TerminalObserver({
       >
         {headerHidden ? (
           // Landscape + keyboard hides the native bar while keeping "More" so screen text, history, and copy stay reachable.
-          <View style={[styles.compactHeader, { backgroundColor: colors.surfaceTerminal }]}>
+          <View style={[styles.compactHeader, { backgroundColor: terminalColors.background }]}>
             <TerminalToolsMenu tools={tools} />
           </View>
         ) : (
@@ -1324,7 +1331,7 @@ export function TerminalObserver({
         {/* Fixed key: conditional sibling banners/alerts must not cause React to remount the native terminal and lose the last frame. */}
         <View key="terminal-frame" style={styles.terminalFrame}>
           <GestureDetector gesture={fontGesture}>
-            <View style={[styles.terminalPane, { backgroundColor: colors.surfaceTerminal }]}>
+            <View style={[styles.terminalPane, { backgroundColor: terminalColors.background }]}>
               <TerminalViewportScroll
                 grid={
                   !displayedFlow &&
@@ -1358,11 +1365,12 @@ export function TerminalObserver({
                       // Core answers terminal queries on behalf of mobile clients.
                       allowTerminalReplies={false}
                       onInput={({ nativeEvent }) => sendKeys(nativeEvent.data)}
-                      // Terminal palette follows theme via terminal-* tokens so dark/light switches recolor the native view in place.
+                      // Terminal palette follows the device-local terminal scheme (or active appearance when set to "theme").
                       theme={{
-                        background: colors.surfaceTerminal,
-                        foreground: colors.fgTerminal,
-                        cursorColor: colors.fgTerminal,
+                        background: terminalColors.background,
+                        foreground: terminalColors.foreground,
+                        cursorColor: terminalColors.foreground,
+                        palette: terminalColors.ansi,
                       }}
                       style={[
                         viewport,
@@ -1403,8 +1411,8 @@ export function TerminalObserver({
                   cellHeight={observedGrid.cellHeight * fontScale}
                   fontPoints={Math.min(baseFontPoints, observedGrid.cellWidth / 0.6) * fontScale}
                   visibleRows={preferredGrid.rows}
-                  background={colors.surfaceTerminal}
-                  foreground={colors.fgTerminal}
+                  background={terminalColors.background}
+                  foreground={terminalColors.foreground}
                   onReadText={(text) => {
                     clipboard.current?.cancel();
                     setScreenText(text);
@@ -1421,8 +1429,11 @@ export function TerminalObserver({
                 // Native terminal is a Metal surface: do not apply opacity to its container (prevents rendering); dim with a matching translucent scrim.
                 <View
                   pointerEvents="none"
-                  style={[StyleSheet.absoluteFill, styles.frameScrim]}
-                  className="bg-surface-terminal"
+                  style={[
+                    StyleSheet.absoluteFill,
+                    styles.frameScrim,
+                    { backgroundColor: terminalColors.background },
+                  ]}
                 />
               )}
               {previewFontSize !== undefined && (
@@ -1451,8 +1462,8 @@ export function TerminalObserver({
               accessibilityRole="progressbar"
               accessibilityLiveRegion="polite"
               accessibilityState={{ busy: true }}
-              style={StyleSheet.absoluteFill}
-              className="items-center justify-center gap-4 bg-surface-terminal"
+              style={[StyleSheet.absoluteFill, { backgroundColor: terminalColors.background }]}
+              className="items-center justify-center gap-4"
             >
               <BrandLoadingMark size="centered" active={active && visible} />
               <Text className="text-body text-fg-muted">{loadingLabel}</Text>
@@ -1463,7 +1474,7 @@ export function TerminalObserver({
               style={[
                 StyleSheet.absoluteFill,
                 styles.emptyFrame,
-                { backgroundColor: colors.surfaceTerminal },
+                { backgroundColor: terminalColors.background },
               ]}
             >
               <StatePanel
@@ -1527,7 +1538,7 @@ export function TerminalObserver({
             stopLabel="Stop"
             autoCapitalize="none"
             autoCorrect={false}
-            fadeColor={colors.surfaceTerminal}
+            fadeColor={terminalColors.background}
             keysExpanded={keysExpanded}
             {...(!sendDisabled &&
               visible &&

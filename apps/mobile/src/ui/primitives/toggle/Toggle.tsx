@@ -1,8 +1,7 @@
-// Toggle switch for boolean preference / setting items.
-// iOS and Android share the same JS-drawn control (Sigo does not use Berth's @expo/ui SwiftUI branch; platform-native controls are tracked in SIGO-20).
-// On state = primary track + primary-foreground thumb; Off state = switchTrackOff track + switchThumbOff thumb.
+// Toggle switch for boolean preference / setting items (Android and tests).
+// iOS resolves to `Toggle.ios.tsx`, which renders the native UIKit UISwitch (Liquid Glass 63x28 capsule on iOS 26+, haptics, drag-to-toggle).
+// On state = fillSwitchOn track + fillSwitchThumb thumb; Off state = fillSwitchOff track + fillSwitchThumb thumb.
 // Tap-triggered state A->B uses Reanimated 4 CSS transitions; colors go in style rather than className.
-// Drag-to-toggle is not supported.
 //
 // Accessibility: purely graphical control with no child text, so it uses role `switch` + `accessibilityState.checked`,
 // with the accessible name supplied by the caller (the setting row's title text and switch are siblings, not auto-associated).
@@ -19,10 +18,10 @@ const TRACK_WIDTH = 40;
 const TRACK_HEIGHT = 24;
 const TRACK_PADDING = 2;
 const THUMB_SIZE = 20;
-/** Thumb width while pressed (iOS switch thumb stretches by roughly 1/3 on press). */
+/** Thumb width while pressed (switch thumb stretches by roughly 1/3 on press). */
 const THUMB_PRESSED_WIDTH = 26;
 
-interface ToggleProps {
+export interface ToggleProps {
   on: boolean;
   onChange: (next: boolean) => void;
   /** Accessible name -- required because the control has no child text; otherwise screen readers only announce "switch". */
@@ -64,7 +63,7 @@ export function Toggle({ on, onChange, accessibilityLabel, disabled, testID }: T
           width: TRACK_WIDTH,
           height: TRACK_HEIGHT,
           padding: TRACK_PADDING,
-          backgroundColor: on ? colors.fillPrimary : colors.fillSwitchOff,
+          backgroundColor: on ? colors.fillSwitchOn : colors.fillSwitchOff,
           transitionProperty: "backgroundColor",
           ...transition,
         }}
@@ -76,7 +75,7 @@ export function Toggle({ on, onChange, accessibilityLabel, disabled, testID }: T
           style={{
             height: THUMB_SIZE,
             width: thumbWidth,
-            backgroundColor: on ? colors.fgOnPrimary : colors.fillSwitchThumb,
+            backgroundColor: colors.fillSwitchThumb,
             transform: [{ translateX: thumbOffset }],
             transitionProperty: ["width", "transform", "backgroundColor"],
             ...transition,

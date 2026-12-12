@@ -43,7 +43,7 @@ function GalleryApp({
   if (!fontsReady) return null;
   return (
     <GestureHandlerRootView style={styles.root}>
-      <ThemeProvider>
+      <ThemeProvider ignorePreference>
         <SafeAreaProvider>
           <SheetPresenceProvider>
             {capture === undefined ? (

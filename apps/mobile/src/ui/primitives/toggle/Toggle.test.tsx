@@ -13,8 +13,9 @@ vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({
     fillPrimary: "#PRIMARY",
     fgOnPrimary: "#ON_PRIMARY",
+    fillSwitchOn: "#TRACK_ON",
     fillSwitchOff: "#TRACK_OFF",
-    fillSwitchThumb: "#THUMB_OFF",
+    fillSwitchThumb: "#THUMB_WHITE",
   }),
 }));
 
@@ -59,19 +60,25 @@ describe("Toggle", () => {
 
   it("滑块 testID 带开合态后缀，颜色跟 token", async () => {
     const onRenderer = render(true).renderer;
+    const onTrack = onRenderer.container.queryAll((element) => element.type === "AnimatedView")[0]
+      ?.props.style as { backgroundColor: string };
+    expect(onTrack.backgroundColor).toBe("#TRACK_ON");
     const onThumb = findByTestId(onRenderer.container, "pref-confirm-on").props.style as {
       backgroundColor: string;
       width: number;
     };
-    expect(onThumb.backgroundColor).toBe("#ON_PRIMARY");
+    expect(onThumb.backgroundColor).toBe("#THUMB_WHITE");
     expect(onThumb.width).toBe(20);
     await act(async () => onRenderer.unmount());
 
     const offRenderer = render(false).renderer;
+    const offTrack = offRenderer.container.queryAll((element) => element.type === "AnimatedView")[0]
+      ?.props.style as { backgroundColor: string };
+    expect(offTrack.backgroundColor).toBe("#TRACK_OFF");
     const offThumb = findByTestId(offRenderer.container, "pref-confirm-off").props.style as {
       backgroundColor: string;
     };
-    expect(offThumb.backgroundColor).toBe("#THUMB_OFF");
+    expect(offThumb.backgroundColor).toBe("#THUMB_WHITE");
     await act(async () => offRenderer.unmount());
   });
 

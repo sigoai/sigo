@@ -1,3 +1,4 @@
+import { TERMINAL_SCHEME_NAMES, type TerminalScheme } from "@sigo/design-tokens";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import { createPersistedStore, type PersistedStore, type SyncKeyValueStorage } from "@sigo/state";
 import type { TerminalReference } from "@sigo/terminals/contract";
@@ -62,6 +63,27 @@ export const botPreferencesStore = createPersistedStore({
   schema: botPreferencesSchema,
   storage: sqlite,
   defaultValue: { muted: [], pinned: [] },
+  register: true,
+});
+
+export const APPEARANCE_PREFERENCES = ["system", "light", "dark"] as const;
+export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
+
+/** Device-local app appearance preference (`System` follows OS light/dark mode). */
+export const appearancePreferenceStore = createPersistedStore<AppearancePreference>({
+  key: { name: "sigo.appearance", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.enum(APPEARANCE_PREFERENCES),
+  storage: sqlite,
+  defaultValue: "system",
+  register: true,
+});
+
+/** Device-local terminal color scheme (`theme` follows active app appearance). */
+export const terminalSchemeStore = createPersistedStore<TerminalScheme>({
+  key: { name: "sigo.terminal-scheme", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.enum(TERMINAL_SCHEME_NAMES),
+  storage: sqlite,
+  defaultValue: "theme",
   register: true,
 });
 

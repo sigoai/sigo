@@ -1,3 +1,4 @@
+import type { TerminalScheme } from "@sigo/design-tokens";
 import { useStore } from "@sigo/state/react";
 import { QUICK_REPLY_KEYS } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
@@ -13,7 +14,12 @@ import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { syncPushPreference } from "../push-notifications.ts";
-import { terminalFontSizeStore } from "../storage/preferences-storage.ts";
+import {
+  appearancePreferenceStore,
+  terminalFontSizeStore,
+  terminalSchemeStore,
+  type AppearancePreference,
+} from "../storage/preferences-storage.ts";
 import {
   Callout,
   FormScrollView,
@@ -27,31 +33,71 @@ import { openNotificationSettings, useNotificationStatus } from "./notification-
 import { setPreference, usePreferences } from "./preferences.ts";
 import { flushPreferencePending, markPreferencePending } from "./push-preference-sync.ts";
 
-// Settings screen follows the IOSSettings board on iOS and Android (design decision 0126, SIGO-662).
+// Settings screen follows the IOSSettings board on iOS and Android (design decisions 0061 & 0126).
 // iOS: a system form sheet hosting a single-item native stack with a large "Settings" title and a native trailing
 // "Done"; swiping the sheet down also dismisses it. Android: a full-screen modal with the M3 top app bar and "Done";
 // hardware back dismisses it ahead of the navigation shell. The owner keeps the open state and mounts this only
 // while Settings is open.
-// See design README for board deviations (LAN direct connect, key bar customization, dictation, lock-screen preview toggle, icon background).
+// See docs/design/manifest.json for board exceptions (Plan/Models/LAN direct/Dictation/Key bar subpage not built yet;
+// Needs you opens system notification settings per ADR-0007).
 
 const fontSizeOptions = [10, 11, 12, 13, 14, 16, 18, 20, 24];
 
-function TerminalFontSetting() {
+const appearanceOptions: readonly { value: AppearancePreference; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+const terminalSchemeOptions: readonly { value: TerminalScheme; label: string }[] = [
+  { value: "theme", label: "Follow appearance" },
+  { value: "sigo", label: "Sigo" },
+  { value: "contrast", label: "High contrast" },
+  { value: "paper", label: "Paper" },
+];
+
+type BadgeTone = "accent" | "subtle" | "orange" | "done" | "violet";
+
+function LookSettings() {
+  const appearance = useStore(appearancePreferenceStore, (value) => value);
+  const terminalScheme = useStore(terminalSchemeStore, (value) => value);
   const size = useStore(terminalFontSizeStore, (value) => value);
   const sizes = [...new Set([...fontSizeOptions, size])].sort((left, right) => left - right);
   return (
     <SettingsGroup
       caption="Look"
-      footer="Pinch the terminal to change the font size on this phone."
+      footer="Pinch the terminal to change the font size. Only this phone changes; the computer keeps its own size."
     >
       <SettingsRow
+        label="Appearance"
+        leading={<RowIcon name="contrast-outline" tone="accent" />}
+        menu={{
+          title: "Appearance",
+          options: appearanceOptions,
+          value: appearance,
+          onSelect: (value) => appearancePreferenceStore.setState(value),
+          testID: "settings-appearance",
+        }}
+      />
+      <SettingsRow
+        label="Terminal theme"
+        leading={<RowIcon name="terminal-outline" tone="subtle" />}
+        menu={{
+          title: "Terminal theme",
+          options: terminalSchemeOptions,
+          value: terminalScheme,
+          onSelect: (value) => terminalSchemeStore.setState(value),
+          testID: "settings-terminal-theme",
+        }}
+      />
+      <SettingsRow
         label="Font"
-        sub="JetBrains Mono"
-        leading={<RowIcon name="reader-outline" />}
+        leading={<RowIcon name="text-outline" tone="subtle" />}
         menu={{
           title: "Terminal font size",
           options: sizes.map((points) => ({ value: String(points), label: `${points} pt` })),
           value: String(size),
+          displayValue: `JetBrains Mono · ${size} pt`,
           onSelect: (value) => terminalFontSizeStore.setState(Number(value)),
           testID: "settings-terminal-font",
         }}
@@ -69,11 +115,27 @@ function computerSub(computer: Computer, inbox: ComputerInbox | undefined, now: 
   return `${status} · ${count === 1 ? "1 terminal" : `${count} terminals`}`;
 }
 
-function RowIcon({ name }: { name: IconName }) {
+function RowIcon({ name, tone }: { name: IconName; tone: BadgeTone }) {
+  const colors = useThemeColors();
+  const backgroundColor = {
+    accent: colors.accent,
+    subtle: colors.fgSubtle,
+    orange: colors.labelOrange,
+    done: colors.statusDone,
+    violet: colors.labelViolet,
+  }[tone];
+  return (
+    <View style={[styles.rowIcon, { backgroundColor }]}>
+      <Icon accessible={false} name={name} size={18} color={colors.fillSwitchThumb} />
+    </View>
+  );
+}
+
+function AccountBadge() {
   const colors = useThemeColors();
   return (
-    <View style={[styles.rowIcon, { backgroundColor: colors.fillRegular }]}>
-      <Icon accessible={false} name={name} size={18} color={colors.fg} />
+    <View style={[styles.accountBadge, { backgroundColor: colors.accentDim }]}>
+      <View style={[styles.accountDot, { backgroundColor: colors.accent }]} />
     </View>
   );
 }
@@ -174,14 +236,14 @@ export function SettingsScreen({
           testID="settings"
           style={styles.screen}
           className="bg-surface-grouped"
-          contentContainerClassName="p-4 gap-6"
+          contentContainerClassName="px-4 py-4 gap-5"
           {...scrollProps}
         >
           <SettingsGroup caption="Account">
             <SettingsRow
               label={account.name}
               sub={`${account.email} · ${official ? "official server" : `custom server ${service.host}`}`}
-              leading={<RowIcon name="person-circle-outline" />}
+              leading={<AccountBadge />}
               chevron
               accessibilityRole="button"
               onPress={onOpenAccount}
@@ -217,12 +279,12 @@ export function SettingsScreen({
               <SettingsRow label={computers ? "No computers yet" : "Loading computers…"} />
             )}
           </SettingsGroup>
-          <TerminalFontSetting />
+          <LookSettings />
           <SettingsGroup caption="Notifications">
             <SettingsRow
               label="Needs you"
               sub={notificationStatus ?? "Checking system notification settings…"}
-              leading={<RowIcon name="notifications-outline" />}
+              leading={<RowIcon name="notifications-outline" tone="orange" />}
               chevron
               accessibilityRole="button"
               accessibilityLabel={`Needs you, ${notificationStatus ?? ""}, open system notification settings`}
@@ -232,7 +294,7 @@ export function SettingsScreen({
             <SettingsRow
               label="Done"
               sub="Notify only when away from computer"
-              leading={<RowIcon name="checkmark-circle-outline" />}
+              leading={<RowIcon name="checkmark-circle-outline" tone="done" />}
               control={
                 <Toggle
                   on={preferences.doneOnlyWhenAway}
@@ -252,7 +314,7 @@ export function SettingsScreen({
           <SettingsGroup caption="Input">
             <SettingsRow
               label="Key bar"
-              leading={<RowIcon name="keypad-outline" />}
+              leading={<RowIcon name="keypad-outline" tone="violet" />}
               value={`${QUICK_REPLY_KEYS.length} keys`}
             />
           </SettingsGroup>
@@ -271,6 +333,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  accountBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  accountDot: { width: 12, height: 12, borderRadius: 999 },
   dotBox: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   dot: { width: 9, height: 9, borderRadius: 999 },
 });

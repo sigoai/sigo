@@ -95,7 +95,7 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `fill-segment-on` | `#2A2A32` | `#FFFFFF` | `#2A2A32` | `#FFFFFF` | `#2A2A32` | `#FFFFFF` | Flat selected thumb of any segmented control or capsule tab track (tab bar, Terminal \| Chat, settings segments); never paired with a shadow (decision 0059). | Not for text or borders. |
 | `fill-chip` | → `surface-card` | → `surface-card` | `#2C2C2E` | `#FFFFFF` | → `surface-modal` | → `surface-modal` | Solid key inside a filled track: selected segment. | Not for text or borders. |
 | `fill-switch-off` | `rgba(255,255,255,0.16)` | `rgba(0,0,0,0.14)` | `rgba(120,120,128,0.36)` | `rgba(120,120,128,0.16)` | `#34353B` | `#E3E1EA` | Switch track when off. | Not for text or borders. |
-| `fill-switch-on` | → `accent` | → `accent` | → `accent` | → `accent` | → `accent` | → `accent` | Switch track when on. Follows the accent. | Not for text or borders. |
+| `fill-switch-on` | → `accent` | → `accent` | → `status-done` | → `status-done` | → `accent` | → `accent` | Switch track when on. Follows system green (status-done) on iOS (IOSSettings board / HIG) and accent on Web and Android. | Not for text or borders. |
 | `fill-switch-thumb` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | White thumb of system controls, white in every scheme. | Not for text or borders. |
 
 ## Role palettes `accent` / `status-*` / `danger` / `tile-*` (15)

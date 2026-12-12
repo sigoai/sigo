@@ -2963,9 +2963,8 @@
           "state": {
             "scroll": "top"
           },
-          "what": "Look contains the JetBrains Mono font size control",
-          "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
-          "ticket": "SIGO-617"
+          "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono, and Account omits Plan and Models until billing and model management ship",
+          "reason": "The mobile terminal renders with bundled JetBrains Mono; IOSPaywall and DeskModels are not started yet so no dead entries are shown"
         }
       ],
       "legacyDeviations": [
@@ -2987,11 +2986,6 @@
         {
           "what": "'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done",
           "reason": "The custom page has no board; dictation is handled by the system keyboard",
-          "ticket": "SIGO-93"
-        },
-        {
-          "what": "The row leading icon background uses neutral fill2 with a foreground icon color, not the board's orange / green / purple / red / blue blocks; switches use the component library Toggle (on state primary color)",
-          "reason": "There is no matching semantic token; blue also only means 'in progress'",
           "ticket": "SIGO-93"
         },
         {
@@ -3017,9 +3011,8 @@
           "state": {
             "scroll": "top"
           },
-          "what": "Look contains the JetBrains Mono font size control",
-          "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
-          "ticket": "SIGO-617"
+          "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono, and Account omits Plan and Models until billing and model management ship",
+          "reason": "The mobile terminal renders with bundled JetBrains Mono; IOSPaywall and DeskModels are not started yet so no dead entries are shown"
         }
       ],
       "legacyDeviations": [
@@ -3041,11 +3034,6 @@
         {
           "what": "'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done",
           "reason": "The custom page has no board; dictation is handled by the system keyboard",
-          "ticket": "SIGO-93"
-        },
-        {
-          "what": "The row leading icon background uses neutral fill2 with a foreground icon color, not the board's orange / green / purple / red / blue blocks; switches use the component library Toggle (on state primary color)",
-          "reason": "There is no matching semantic token; blue also only means 'in progress'",
           "ticket": "SIGO-93"
         },
         {

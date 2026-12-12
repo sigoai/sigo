@@ -37,9 +37,13 @@ vi.mock("../platform/theme/themeState.ts", () => ({
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({
     fillRegular: "#000",
+    fillSwitchThumb: "#fff",
     fg: "#000",
     accent: "#55f",
+    accentDim: "#224",
     statusDone: "#0f0",
+    labelOrange: "#f90",
+    labelViolet: "#95f",
     fgSubtle: "#888",
     surfaceCanvas: "#fff",
     surfaceCard: "#f2f2f7",
@@ -70,7 +74,11 @@ vi.mock("../ui/index.ts", () => ({
 }));
 
 import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing.ts";
-import { terminalFontSizeStore } from "../storage/preferences-storage.ts";
+import {
+  appearancePreferenceStore,
+  terminalFontSizeStore,
+  terminalSchemeStore,
+} from "../storage/preferences-storage.ts";
 import { SettingsScreen } from "./settings-screen.tsx";
 
 function screen(onDone: () => void) {
@@ -181,17 +189,37 @@ describe("SettingsScreen hardware back", () => {
   });
 });
 
-it("shows the saved font size in Look and saves a new size", () => {
+it("shows and updates Appearance, Terminal theme, and Font in Look", () => {
+  appearancePreferenceStore.setState("system");
+  terminalSchemeStore.setState("theme");
   terminalFontSizeStore.setState(26);
   const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
   act(() => renderer.render(screen(vi.fn())));
-  const row = () => renderer.container.queryAll(({ props }) => props.label === "Font")[0];
-  expect(row()?.props.menu.value).toBe("26");
-  expect(row()?.props.menu.options).toContainEqual({ label: "26 pt", value: "26" });
 
-  act(() => row()?.props.menu.onSelect("16"));
-  expect(row()?.props.menu.value).toBe("16");
+  const row = (label: string) =>
+    renderer.container.queryAll(({ props }) => props.label === label)[0];
+
+  expect(row("Appearance")?.props.menu.value).toBe("system");
+  act(() => row("Appearance")?.props.menu.onSelect("light"));
+  expect(row("Appearance")?.props.menu.value).toBe("light");
+  expect(appearancePreferenceStore.getState()).toBe("light");
+
+  expect(row("Terminal theme")?.props.menu.value).toBe("theme");
+  act(() => row("Terminal theme")?.props.menu.onSelect("contrast"));
+  expect(row("Terminal theme")?.props.menu.value).toBe("contrast");
+  expect(terminalSchemeStore.getState()).toBe("contrast");
+
+  expect(row("Font")?.props.menu.value).toBe("26");
+  expect(row("Font")?.props.menu.displayValue).toBe("JetBrains Mono · 26 pt");
+  expect(row("Font")?.props.menu.options).toContainEqual({ label: "26 pt", value: "26" });
+
+  act(() => row("Font")?.props.menu.onSelect("16"));
+  expect(row("Font")?.props.menu.value).toBe("16");
+  expect(row("Font")?.props.menu.displayValue).toBe("JetBrains Mono · 16 pt");
   expect(terminalFontSizeStore.getState()).toBe(16);
+
   act(() => renderer.unmount());
+  appearancePreferenceStore.clear();
+  terminalSchemeStore.clear();
   terminalFontSizeStore.clear();
 });
