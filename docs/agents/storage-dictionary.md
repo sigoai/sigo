@@ -99,7 +99,7 @@ The system keychain service `sh.sigo.cli` stores a JSON record with `kind` (`ses
 
 ## Document storage
 
-The WorkspaceStore `document_items` table holds the Document UUID, title, optional parent Document, derived Markdown snapshot, and creation and update timestamps. The live body stays in its CollabRoom. The CLI opens a detached edit with a transient encoded Yjs base, writes only the editable Markdown to an owner-only temporary editor file, and removes the file when the editor finishes. The Service does not persist a separate detached draft. Accepted block changes share the existing CollabRoom update log and revision lifecycle.
+The WorkspaceStore `document_items` table holds the Document UUID, title, optional parent Document, derived Markdown snapshot, and creation and update timestamps. The live body stays in its CollabRoom. The CLI opens a detached edit with a transient encoded Yjs base, writes only the editable Markdown to an owner-only temporary editor file, and removes the file when the editor finishes. A room-local key in `collab_meta` authenticates each editor base for its Workspace, room, and Account across room restarts. The key is erased with the room. The Service does not persist a separate detached draft. Accepted block changes share the existing CollabRoom update log and revision lifecycle.
 
 ## `workspace-replica.sqlite`
 

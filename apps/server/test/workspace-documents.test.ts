@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
 import { expect, it } from "vitest";
 import { z } from "zod";
@@ -18,7 +22,8 @@ function workerFetch(service: TestService): typeof fetch {
 }
 
 it("merges detached Document edits to different blocks and rejects a stale same-block edit", async () => {
-  const service = await startService();
+  const persistRoot = mkdtempSync(join(tmpdir(), "sigo-document-room-"));
+  const service = await startService({ persistRoot });
   try {
     const owner = await createTestAccount(await service.d1());
     const auth = {
@@ -59,6 +64,8 @@ it("merges detached Document edits to different blocks and rejects a stale same-
       });
     expect((await save((await read()).base, "Alpha\n\nBeta")).status).toBe(200);
     const original = await read();
+    await service.restart();
+    expect((await read()).markdown).toBe("Alpha\n\nBeta");
     const tampered = (original.base.startsWith("A") ? "B" : "A") + original.base.slice(1);
     expect((await save(tampered, "Unverified write")).status).toBe(400);
     expect((await save(original.base, "Live Alpha\n\nBeta")).status).toBe(200);
@@ -80,5 +87,6 @@ it("merges detached Document edits to different blocks and rejects a stale same-
     ).toBe(404);
   } finally {
     await service.dispose();
+    rmSync(persistRoot, { recursive: true, force: true });
   }
 });

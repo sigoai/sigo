@@ -41,6 +41,16 @@ const WS_READY_STATE_CONNECTING = 0;
 const WS_READY_STATE_OPEN = 1;
 const COLLAB_HANDOFF_HEADER = "x-sigo-collab-handoff";
 
+function documentEditScope(
+  identity: CollabRoomIdentity,
+  accountId: string,
+  state: string,
+): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(
+    JSON.stringify([identity.workspaceId, identity.roomId, accountId, state]),
+  );
+}
+
 export type CollabMemberRole = "owner" | "member" | "guest";
 
 export type CollabAdmissionResult =
@@ -644,7 +654,7 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     const signature = await crypto.subtle.sign(
       "HMAC",
       await this.documentEditKey(),
-      new TextEncoder().encode(`${accountId}:${state}`),
+      documentEditScope(identity, accountId, state),
     );
     return { base: `${state}.${toBase64UrlEncoded(new Uint8Array(signature))}`, markdown };
   }
@@ -682,7 +692,7 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
         "HMAC",
         await this.documentEditKey(),
         fromBase64UrlEncoded(signature),
-        new TextEncoder().encode(`${accountId}:${state}`),
+        documentEditScope(identity, accountId, state),
       ))
     )
       return invalid;
