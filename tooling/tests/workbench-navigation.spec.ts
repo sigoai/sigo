@@ -129,7 +129,10 @@ test("Web 保留浏览器切标签键，命令面板选中实际末尾标签", a
     await expect(missing).toHaveAttribute("aria-disabled", "true");
     await expect(missing).toContainText("No tab at this position");
     await page.screenshot({ path: join(evidenceDir("SIGO-237"), "web-missing-tab.png") });
+    // Esc clears the query first, then closes the palette (ADR-0065).
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toBeHidden();
     await (await searchAction(page, "Select last tab")).click();
     await expect(tab(page, "末尾")).toHaveAttribute("aria-selected", "true");
     const destination = paneByTitle(page, "nav-last").getByRole("region", {
@@ -239,7 +242,8 @@ test("macOS 原生方向键与末尾标签交接输入，无目标序号停用 @
     await expect.poll(async () => (await right()).keys).toBe("42");
     await nativeKey(app, "P", ["meta", "shift"]);
     const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByPlaceholder("Search or run a command").fill("Previous pane");
+    // Cmd+Shift+P opens the Commands Scope (ADR-0065), whose field asks for Commands only.
+    await palette.getByPlaceholder("Search Commands").fill("Previous pane");
     await palette.getByRole("option", { name: /^Previous pane/ }).click();
     await expect(
       paneByTitle(page, "nav-left").getByRole("textbox", { name: "Terminal input" }),
