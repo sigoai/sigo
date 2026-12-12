@@ -10,6 +10,7 @@ import { z } from "zod";
 import { readAgentRecords } from "./cli-agent-stream.ts";
 import { cliWorkbenchReplySchema } from "./cli-workbench-contract.ts";
 import { reject, send } from "./http-io.ts";
+import { CLI_TERMINAL_ATTACH_PATH, type NativeCaller } from "./native-caller.ts";
 import {
   ensurePrivateSocketDirectory,
   verifyPrivateEnvironmentSocket,
@@ -61,27 +62,37 @@ export async function runStreamsWorker(
               ),
             )
         : undefined,
+      ownerAttach: config.ownerAttach
+        ? (front, caller) => relayNativeAttach(front, config.bridgePath, caller)
+        : undefined,
       remoteComputer: config.remoteComputer
-        ? async (command) =>
+        ? async (command, caller) =>
             remoteComputerResultSchema.parse(
               await requestWorkerJson(
                 config.bridgePath,
                 "/remote-computer",
-                command,
+                { command, caller },
                 AbortSignal.timeout(15_000),
               ),
             )
         : undefined,
       ownerWorkbench: config.ownerWorkbench
-        ? async (command, signal) =>
+        ? async (command, signal, caller) =>
             cliWorkbenchReplySchema.parse(
-              await requestWorkerJson(config.bridgePath, "/owner-workbench", command, signal),
+              await requestWorkerJson(
+                config.bridgePath,
+                "/owner-workbench",
+                { command, caller },
+                signal,
+              ),
             )
         : undefined,
       agentCommand: config.agentCommand
-        ? async function* (body, signal) {
-            const reply = await workerRequest(config.bridgePath, "/cli-agent", { body, signal })
-              .response;
+        ? async function* (command, signal, caller) {
+            const reply = await workerRequest(config.bridgePath, "/cli-agent", {
+              body: { command, caller },
+              signal,
+            }).response;
             if (reply.statusCode !== 200) {
               reply.destroy();
               throw new Error("Agent command bridge unavailable.");
@@ -90,12 +101,12 @@ export async function runStreamsWorker(
           }
         : undefined,
       ownerDevice: config.ownerDevice
-        ? async (command) =>
+        ? async (command, caller) =>
             ownerDeviceResultSchema.parse(
               await requestWorkerJson(
                 config.bridgePath,
                 "/owner-device",
-                command,
+                { command, caller },
                 AbortSignal.timeout(1250),
               ),
             )
@@ -197,4 +208,39 @@ function tunnel(
     });
     socket.resume();
   });
+}
+
+function relayNativeAttach(front: WebSocket, bridgePath: string, caller: NativeCaller) {
+  const peer = new WebSocket(`ws+unix://${bridgePath}:${CLI_TERMINAL_ATTACH_PATH}`, {
+    headers: { "x-native-caller": Buffer.from(JSON.stringify(caller)).toString("base64url") },
+    perMessageDeflate: false,
+    maxPayload: 128 * 1024,
+    handshakeTimeout: 1_000,
+  });
+  front.pause();
+  const stop = () => {
+    peer.terminate();
+    front.terminate();
+  };
+  peer.on("error", stop);
+  front.on("error", stop);
+  peer.once("close", (code, reason) => {
+    if (code === 1006) front.terminate();
+    else front.close(code, reason);
+  });
+  front.once("close", () => peer.terminate());
+  peer.once("open", () => front.resume());
+  for (const [from, to] of [
+    [front, peer],
+    [peer, front],
+  ] as const) {
+    from.on("message", (data, binary) => {
+      if (to.readyState !== WebSocket.OPEN || to.bufferedAmount > 256 * 1024) return stop();
+      from.pause();
+      to.send(data, { binary }, (error) => {
+        if (error) stop();
+        else from.resume();
+      });
+    });
+  }
 }

@@ -1,48 +1,40 @@
 import { randomBytes } from "node:crypto";
 import { lstatSync, readlinkSync, renameSync, symlinkSync, unlinkSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import type { IncomingMessage } from "node:http";
+import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer, type IncomingMessage } from "node:http";
 import { createConnection } from "node:net";
 import { basename, dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 
-import {
-  ownerDeviceCommandSchema,
-  type OwnerDeviceCommand,
-  type OwnerDeviceResult,
-} from "@sigo/access/contract";
-import type {
-  EnvironmentHello,
-  HostDaemonDiagnostics,
-  HostDaemonHolder,
-} from "@sigo/environment/contract";
+import { ownerDeviceCommandSchema } from "@sigo/access/contract";
+import type { EnvironmentHello, HostDaemonHolder } from "@sigo/environment/contract";
+import { WebSocketServer } from "ws";
 
 import { agentCallSchema, agentCallTimeout } from "./cli-agent-contract.ts";
-import type { AgentProcedure } from "./cli-agent-remote.ts";
 import { writeAgentRecords } from "./cli-agent-stream.ts";
-import {
-  cliWorkbenchOperationSchema,
-  type CliWorkbenchOperation,
-  type CliWorkbenchReply,
-} from "./cli-workbench-contract.ts";
+import { cliWorkbenchOperationSchema } from "./cli-workbench-contract.ts";
 import { readJson, reject, send } from "./http-io.ts";
+import {
+  CLI_TERMINAL_ATTACH_PATH,
+  nativeCallEnvelope,
+  nativeCallerSchema,
+  type NativeCaller,
+} from "./native-caller.ts";
+import { privatePeerHttp } from "./peer-http.ts";
 import { readDaemonVersionAt } from "./protocol-client.ts";
 import {
   ensurePrivateSocketDirectory,
   environmentSocketPath,
   isSocketGeneration,
 } from "./protocol-socket-path.ts";
-import {
-  remoteComputerCommandSchema,
-  type RemoteComputerCommand,
-  type RemoteComputerResult,
-} from "./remote-computer-contract.ts";
+import type { NativeProcedures } from "./protocol-socket.ts";
+import { remoteComputerCommandSchema } from "./remote-computer-contract.ts";
 import type { StreamChannelRegistration, StreamTransport } from "./stream-socket.ts";
 import { acceptWebSocket, refuseUpgrade, upgradeRefusal } from "./websocket-server.ts";
 import { MAX_WORKBENCH_BODY_BYTES, type WorkbenchAccess } from "./workbench.ts";
 import { prepareWorker, type WorkerProcess } from "./worker-process.ts";
-import { listenPrivateWorkerSocket, type WorkerConfig } from "./worker-transport.ts";
+import type { WorkerConfig } from "./worker-transport.ts";
 
 interface StreamAdmission {
   readonly channel: StreamChannelRegistration;
@@ -72,20 +64,11 @@ export interface StreamsSupervisor {
   stop(): Promise<void>;
 }
 
-export interface StreamsSupervisorOptions {
+export interface StreamsSupervisorOptions extends NativeProcedures {
   readonly config: WorkerConfig;
   readonly protocol: EnvironmentHello;
   readonly holder: HostDaemonHolder;
-  readonly diagnostics?: () => Promise<HostDaemonDiagnostics>;
-  readonly ownerWorkbench?: (
-    operation: CliWorkbenchOperation,
-    signal: AbortSignal,
-  ) => Promise<CliWorkbenchReply>;
-  readonly agentCommand?: AgentProcedure;
-  readonly remoteComputer?: (command: RemoteComputerCommand) => Promise<RemoteComputerResult>;
-  readonly ownerDevice: (
-    command: OwnerDeviceCommand,
-  ) => OwnerDeviceResult | Promise<OwnerDeviceResult>;
+  readonly ownerDevice: NonNullable<NativeProcedures["ownerDevice"]>;
   readonly log: (message: string) => void;
 }
 
@@ -99,6 +82,7 @@ export function createStreamsSupervisor({
   holder,
   diagnostics,
   ownerDevice,
+  ownerAttach,
   agentCommand,
   remoteComputer,
   ownerWorkbench,
@@ -113,11 +97,48 @@ export function createStreamsSupervisor({
   const retirement = new Set<Promise<void>>();
   let active: Generation | undefined;
   let bridgeDirectory: string | undefined;
-  let bridge: Awaited<ReturnType<typeof listenPrivateWorkerSocket>> | undefined;
+  let bridge: Awaited<ReturnType<typeof privatePeerHttp>> | undefined;
+  const attaches = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: 128 * 1024,
+  });
+
+  function activeWorker(request: IncomingMessage): Generation | undefined {
+    const generation = active;
+    const peer = bridge?.caller(request.socket);
+    return generation &&
+      !generation.process.signal.aborted &&
+      peer?.pid === generation.process.pid &&
+      peer.uid === process.geteuid?.()
+      ? generation
+      : undefined;
+  }
   let restarting: Promise<void> | undefined;
   let publishedPath: string | undefined;
 
   function bridgeUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
+    if (request.url === CLI_TERMINAL_ATTACH_PATH && ownerAttach) {
+      const generation = activeWorker(request);
+      if (!generation) return refuseUpgrade(socket, 403, "stream_unavailable");
+      let caller: NativeCaller;
+      try {
+        const encoded = request.headers["x-native-caller"];
+        if (typeof encoded !== "string" || encoded.length > 256) throw new Error();
+        caller = nativeCallerSchema.parse(
+          JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")),
+        );
+      } catch {
+        return refuseUpgrade(socket, 400, "invalid_upgrade");
+      }
+      attaches.handleUpgrade(request, socket, head, (peer) => {
+        const close = () => peer.terminate();
+        generation.sockets.add(close);
+        peer.once("close", () => generation.sockets.delete(close));
+        ownerAttach(peer, caller);
+      });
+      return;
+    }
     const id = request.url?.slice(1) ?? "";
     const admission = pending.get(id);
     if (!admission || upgradeRefusal(request))
@@ -250,6 +271,7 @@ export function createStreamsSupervisor({
           holder,
           diagnostics: diagnostics !== undefined,
           ownerDevice: true,
+          ownerAttach: ownerAttach !== undefined,
           agentCommand: agentCommand !== undefined,
           remoteComputer: remoteComputer !== undefined,
           ownerWorkbench: ownerWorkbench !== undefined,
@@ -331,7 +353,10 @@ export function createStreamsSupervisor({
       await mkdir(nativeDirectory, { recursive: true, mode: 0o700 });
       ensurePrivateSocketDirectory(nativeDirectory);
       bridgeDirectory = await mkdtemp("/tmp/sigo-stream-");
-      bridge = await listenPrivateWorkerSocket(join(bridgeDirectory, "bridge.sock"), (req, res) => {
+      const bridgePath = join(bridgeDirectory, "bridge.sock");
+      const http = createServer({ requestTimeout: 15_000, headersTimeout: 5_000 }, (req, res) => {
+        const generation = activeWorker(req);
+        if (!generation) return reject(res, 403, "worker_unavailable");
         if (req.method !== "POST") return reject(res, 404, "not_found");
         if (req.url === "/cli-agent" && agentCommand) {
           const closed = new AbortController();
@@ -339,14 +364,18 @@ export function createStreamsSupervisor({
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {
               if (res.destroyed) return;
-              const call = agentCallSchema.safeParse(body);
+              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
+              const call = nativeCallEnvelope(agentCallSchema).safeParse(body);
               if (!call.success) return reject(res, 400, "invalid_request");
               const signal = AbortSignal.any([
                 closed.signal,
                 lifetime.signal,
-                AbortSignal.timeout(agentCallTimeout(call.data)),
+                AbortSignal.timeout(agentCallTimeout(call.data.command)),
               ]);
-              await writeAgentRecords(res, agentCommand(call.data, signal));
+              await writeAgentRecords(
+                res,
+                agentCommand(call.data.command, signal, call.data.caller),
+              );
             })
             .catch(() => {
               if (res.headersSent) res.destroy();
@@ -358,9 +387,10 @@ export function createStreamsSupervisor({
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {
               if ((req.destroyed && !req.complete) || res.destroyed) return;
-              const command = remoteComputerCommandSchema.safeParse(body);
+              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
+              const command = nativeCallEnvelope(remoteComputerCommandSchema).safeParse(body);
               if (!command.success) return reject(res, 400, "invalid_request");
-              send(res, 200, await remoteComputer(command.data));
+              send(res, 200, await remoteComputer(command.data.command, command.data.caller));
             })
             .catch(() => reject(res, 503, "remote_computer_unavailable"));
           return;
@@ -371,10 +401,15 @@ export function createStreamsSupervisor({
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {
               if ((req.destroyed && !req.complete) || res.destroyed) return;
-              const operation = cliWorkbenchOperationSchema.safeParse(body);
+              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
+              const operation = nativeCallEnvelope(cliWorkbenchOperationSchema).safeParse(body);
               if (!operation.success) return reject(res, 400, "invalid_request");
               const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
-              send(res, 200, await ownerWorkbench(operation.data, signal));
+              send(
+                res,
+                200,
+                await ownerWorkbench(operation.data.command, signal, operation.data.caller),
+              );
             })
             .catch(() => reject(res, 503, "core_unavailable"));
           return;
@@ -383,9 +418,10 @@ export function createStreamsSupervisor({
           void readJson(req, MAX_WORKBENCH_BODY_BYTES)
             .then(async (body) => {
               if ((req.destroyed && !req.complete) || res.destroyed) return;
-              const command = ownerDeviceCommandSchema.safeParse(body);
+              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
+              const command = nativeCallEnvelope(ownerDeviceCommandSchema).safeParse(body);
               if (!command.success) return reject(res, 400, "invalid_request");
-              send(res, 200, await ownerDevice(command.data));
+              send(res, 200, await ownerDevice(command.data.command, command.data.caller));
             })
             .catch(() => reject(res, 503, "access_unavailable"));
           return;
@@ -396,7 +432,10 @@ export function createStreamsSupervisor({
           () => reject(res, 503, "diagnostics_unavailable"),
         );
       });
-      bridge.on("upgrade", bridgeUpgrade);
+      http.on("upgrade", bridgeUpgrade);
+      bridge = await privatePeerHttp(http, bridgePath);
+      await bridge.start();
+      await chmod(bridgePath, 0o600);
       const candidate = await prepare(executable);
       try {
         candidate.promote();
@@ -417,13 +456,8 @@ export function createStreamsSupervisor({
           if (!missing(error)) log(String(error));
         }
       }
-      if (bridge) {
-        const server = bridge;
-        await new Promise<void>((resolve) => {
-          server.close(() => resolve());
-          server.closeAllConnections();
-        });
-      }
+      await new Promise<void>((resolve) => attaches.close(() => resolve()));
+      await bridge?.stop();
       if (bridgeDirectory) await rm(bridgeDirectory, { recursive: true, force: true });
     },
   };
