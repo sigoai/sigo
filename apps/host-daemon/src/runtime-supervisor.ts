@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { PreviewProxyRequest, PreviewProxyResponse } from "@sigo/cloud-environments/contract";
 import type { BotPushSource } from "@sigo/notifications/server";
 
+import { AccessUnavailable } from "./access-authority.ts";
+import type { AccessSupervisor, PreparedAccess } from "./access-supervisor.ts";
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
 import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
 import { reject } from "./http-io.ts";
@@ -17,9 +19,11 @@ import type { PreparedStreams, StreamsSupervisor } from "./streams-supervisor.ts
 import { MAX_WORKBENCH_BODY_BYTES } from "./workbench.ts";
 import { prepareWorker, type WorkerProcess } from "./worker-process.ts";
 import { requestWorkerJson, workerRequest, type WorkerConfig } from "./worker-transport.ts";
+import { createReplicaSupervisor } from "./workspace-replica-supervisor.ts";
 
 export interface RuntimeSupervisorOptions {
   readonly executable: string;
+  readonly replica?: boolean;
   readonly currentExecutable?: () => Promise<string | undefined>;
   readonly watchCurrent?: boolean;
 }
@@ -63,6 +67,7 @@ export function createRuntimeSupervisor(
   config: WorkerConfig,
   log: (message: string) => void,
   streams: StreamsSupervisor,
+  access: Pick<AccessSupervisor, "prepareUpgrade">,
 ): RuntimeSupervisor {
   const shutdown = new AbortController();
   let active: RuntimeWorker | undefined;
@@ -86,6 +91,42 @@ export function createRuntimeSupervisor(
     });
     operations = running.catch(() => undefined);
     return running;
+  }
+
+  const replica = options.replica
+    ? createReplicaSupervisor({
+        config,
+        signal: shutdown.signal,
+        log,
+        onExit(process) {
+          void enqueue(async () => {
+            await process.stop();
+            while (!shutdown.signal.aborted) {
+              if (replica?.current) return;
+              await delay(250, undefined, { signal: shutdown.signal });
+              try {
+                await startReplica(executable);
+                return;
+              } catch {
+                log("Replica worker restart failed; retrying.");
+                await delay(750, undefined, { signal: shutdown.signal });
+              }
+            }
+          }).catch(() => undefined);
+        },
+      })
+    : undefined;
+
+  async function startReplica(file: string) {
+    if (!replica) return;
+    const candidate = await replica.prepare(file);
+    try {
+      await candidate.activate();
+      replica.publish(candidate);
+    } catch (error) {
+      await candidate.stop();
+      throw error;
+    }
   }
 
   function worker() {
@@ -188,9 +229,15 @@ export function createRuntimeSupervisor(
     const previous = active;
     const target = await options.currentExecutable?.();
     if (!previous || !target || target === executable || target === rejectedExecutable) return;
-    log("Checking the candidate Runtime and Streams workers.");
+    const roles = replica
+      ? "Runtime, Streams, Access, and Replica"
+      : "Runtime, Streams, and Access";
+    log(`Checking the candidate ${roles} workers.`);
     let candidate: RuntimeWorker | undefined;
     let candidateStreams: PreparedStreams | undefined;
+    let candidateAccess: PreparedAccess | undefined;
+    let candidateReplica: WorkerProcess | undefined;
+    const previousReplica = replica?.current;
     let transferring = false;
     try {
       candidate = await prepare(target);
@@ -199,33 +246,60 @@ export function createRuntimeSupervisor(
           "The Runtime schema changed and requires a new installed service executable.",
         );
       candidateStreams = await streams.prepare(target);
+      candidateAccess = await access.prepareUpgrade(target);
+      candidateReplica = await replica?.prepare(target);
       transferring = true;
-      // Stop admission while the old generation drains. It still owns the store until quiesce acknowledges.
+      // Stop admission while the old generation drains. The old workers retain their stores until quiesce acknowledges.
       active = undefined;
       await previous.process.quiesce();
+      await previousReplica?.quiesce();
       await candidate.process.activate();
+      await candidateReplica?.activate();
+      await candidateAccess.activate();
+      candidateAccess.assertReady();
+      candidate.process.signal.throwIfAborted();
+      candidateReplica?.signal.throwIfAborted();
       candidateStreams.promote();
+      candidateAccess.publish();
       publish(candidate);
+      if (candidateReplica) replica?.publish(candidateReplica);
       rejectedExecutable = undefined;
     } catch (error) {
-      rejectedExecutable = target;
-      await candidate?.process.stop();
-      await candidateStreams?.dispose();
+      if (!(error instanceof AccessUnavailable)) rejectedExecutable = target;
+      for (const result of await Promise.allSettled([
+        candidate?.process.stop(),
+        candidateStreams?.dispose(),
+        candidateAccess?.rollback(),
+        candidateReplica?.stop(),
+      ])) {
+        if (result.status === "rejected") log(String(result.reason));
+      }
       log(
         `Runtime worker upgrade rolled back: ${error instanceof Error ? error.message : String(error)}`,
       );
       if (!transferring) return;
-      try {
-        await previous.process.activate();
-        publish(previous);
-      } catch {
-        await previous.process.stop();
-        await startWorker(executable);
-      }
+      await Promise.all([
+        previous.process
+          .activate()
+          .then(() => publish(previous))
+          .catch(async () => {
+            await previous.process.stop();
+            await startWorker(executable);
+          }),
+        previousReplica?.signal.aborted
+          ? undefined
+          : previousReplica?.activate().catch(() => previousReplica.stop()),
+      ]);
       return;
     }
-    log("Promoted the candidate Runtime and Streams workers.");
-    await previous.process.stop().catch((error: unknown) => log(String(error)));
+    log(`Promoted the candidate ${roles} workers.`);
+    for (const result of await Promise.allSettled([
+      previous.process.stop(),
+      candidateAccess?.retire(),
+      previousReplica?.stop(),
+    ])) {
+      if (result.status === "rejected") log(String(result.reason));
+    }
   }
 
   async function forward(
@@ -334,6 +408,7 @@ export function createRuntimeSupervisor(
       await enqueue(async () => {
         await streams.start(executable);
         await startWorker(executable);
+        await startReplica(executable);
       });
       if (options.watchCurrent) {
         await upgrade();
@@ -346,8 +421,7 @@ export function createRuntimeSupervisor(
       shutdown.abort();
       clearInterval(watch);
       await operations;
-      await active?.process.stop();
-      await streams.stop();
+      await Promise.all([active?.process.stop(), streams.stop(), replica?.stop()]);
     },
   };
 }

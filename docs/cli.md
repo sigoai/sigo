@@ -12,7 +12,7 @@ Run `sigo --help` to see the commands, or `sigo COMMAND --help` for arguments an
 
 On Linux without Secret Service, Sigo reports when it saves a credential in a mode-0600 plaintext file under a private state directory. Other processes under your OS user, administrators, and backups may read the file. If no browser is available on the machine, use `sigo login --no-browser` with a browser that can reach the printed loopback address, such as through SSH local port forwarding. The Device code flow can link a headless Computer from a phone without forwarding a port.
 
-`sigo logout` clears the stored CLI credential. The Computer keeps its account link. If the signed-in account and the Computer link differ, sign in with the linked account or use `sigo unlink` to remove the local link by confirming a Device code for that account.
+`sigo logout` clears the stored CLI credential and its local Workspace replica, including the default Workspace. The Computer keeps its account link. If the signed-in account and the Computer link differ, sign in with the linked account or use `sigo unlink` to remove the local link by confirming a Device code for that account.
 
 ## Computers and devices
 
@@ -29,6 +29,14 @@ Use `sigo daemon start`, `stop`, `restart`, `status`, and `logs` to manage an in
 The install selects a Service and a canonical state directory from `SIGO_SERVICE_ORIGIN` and `SIGO_STATE_DIR`. They default to `https://api.sigo.sh` and `~/.sigo`. Use the same values for later management commands. Use separate state directories to keep multiple Host daemons running. Relative paths or symlink aliases to the same state directory identify the same daemon for a given Service. The service uses the Computer's saved core selection or finds local core sockets when it starts in the user session.
 
 The standalone executable lives at `~/.sigo/runtime/versions/<version>/sigo`. The channel-independent shim at `apps/cli/shim/sigo` executes the version selected by the `~/.sigo/runtime/current` symlink. Runtime installation and recovery use `sigo update` from a trusted installer. Development can use the build output directly with `sigo daemon run`. See [SIGO-697](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for the signed store writer and [SIGO-692](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for supervisor-managed version selection. An installed service starts its pinned executable, so changing `current` alone affects new shim invocations. During development you can rebind a test service to a different staged runtime by uninstalling it and installing it again.
+
+## Read Workspaces and Tasks
+
+Run `sigo workspace list` to see your Workspaces and roles. Save a default with `sigo workspace use PAY` and read its details with `sigo workspace view`. Use a key, name, unique prefix, or ID to select a Workspace. The `--workspace` flag takes precedence over `SIGO_WORKSPACE`, which takes precedence over the saved default.
+
+Run the Host daemon with the same state directory. Once synchronization completes, Workspace commands read its SQLite replica and report when the data last synchronized. The replica remains available offline, including after restarting the daemon. The daemon first verifies a process-supplied `SIGO_TOKEN` online and keeps its identity in memory until it stops. Guest output indicates that the role can view Workspace content.
+
+Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a Task using its current Workspace key. Filter the list with `--status`, `--priority`, `--owner` (an Account ID, `me`, or `unassigned`), or `--search`. Task reads show data freshness for the Workspace and work offline after the first Task sync.
 
 ## Diagnose this computer
 

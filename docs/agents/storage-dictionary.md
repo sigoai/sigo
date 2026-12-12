@@ -94,7 +94,13 @@ Four modules (`environment-identity.ts`, `relay-identity.ts`, `account-link.ts`,
 
 ### CLI account credential
 
-The system keychain service `sh.sigo.cli` stores a JSON record with `kind` (`session` or `personal_access_token`) `bearer`, and `accountId`. The item name is the SHA-256 digest of the canonical state directory, a NUL separator, and the Service origin. It is written by explicit account login and deleted by `sigo logout`. The headless Linux fallback stores the same record in `$SIGO_STATE_DIR/cli-credentials/<sha256-of-service-origin>.json` only when Secret Service is unavailable. The state directory and credential directory are owner-only and the file mode is 0600. The file is replaced atomically. `SIGO_TOKEN` is process-only.
+The system keychain service `sh.sigo.cli` stores a JSON record with `kind` (`session` or `personal_access_token`), `bearer`, `accountId`, and an optional random `receiptId` generated at sign-in. The item name is the SHA-256 digest of the canonical state directory, a NUL separator, and the Service origin. It is written by explicit account login and deleted by `sigo logout`. The headless Linux fallback stores the same record in `$SIGO_STATE_DIR/cli-credentials/<sha256-of-service-origin>.json` only when Secret Service is unavailable. The state directory and credential directory are owner-only and the file mode is 0600. The file is replaced atomically. `SIGO_TOKEN` is process-only.
+
+## `workspace-replica.sqlite`
+
+The Host daemon stores the Workspace replica under `$SIGO_STATE_DIR` with WAL and foreign keys enabled. The owner-only state directory protects cached Workspace data. The database contains no Bearer credentials. Rows are keyed by the canonical Service origin and Account ID, with the selected Workspace ID and last successful catalog refresh in `replica_scopes` and membership metadata in `replica_workspaces`. Each cached membership has a `replica_sync` row with its last applied Service sequence and sync time. `replica_entities` stores Task and status projections from WorkspaceStore, with an index on the Task number. A replacement snapshot and its sequence are committed together. Removing a membership cascades to its cursor and entities.
+
+Logout deletes the Account and Service scope in one transaction. `replica_revoked_receipts` stores sign-in receipt IDs that can no longer recreate a purged scope. SQLite secure deletion and a WAL checkpoint remove prior data from active database files. The daemon accepts local requests only over a private Unix socket.
 
 ## `notifications.sqlite`
 

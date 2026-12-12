@@ -5,6 +5,12 @@ import {
   trustedDeviceSchema,
 } from "@sigo/access/contract";
 import { coreReportSchema, hostDaemonHolderSchema } from "@sigo/environment/contract";
+import {
+  replicaTaskListRowSchema,
+  workspaceReplicaAge,
+} from "@sigo/host-daemon/workspace-replica-contract";
+import { taskRowSchema, taskStatusRowSchema } from "@sigo/tasks/contract";
+import { workspaceSchema } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 const account = z.strictObject({ id: z.string(), name: z.string(), email: z.string() });
@@ -92,6 +98,41 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     account,
     service: z.url(),
     source: z.enum(["stored", "environment"]),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("workspace_list"),
+    workspaces: z.array(workspaceSchema),
+    defaultId: z.string().nullable(),
+    cache: workspaceReplicaAge,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("workspace_view"),
+    workspace: workspaceSchema,
+    cache: workspaceReplicaAge,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("workspace_use"),
+    workspace: workspaceSchema,
+    cache: workspaceReplicaAge,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("task_list"),
+    workspace: workspaceSchema,
+    tasks: z.array(replicaTaskListRowSchema),
+    statuses: z.array(taskStatusRowSchema),
+    cache: workspaceReplicaAge,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("task_view"),
+    workspace: workspaceSchema,
+    task: taskRowSchema,
+    status: taskStatusRowSchema.nullable(),
+    cache: workspaceReplicaAge,
   }),
   z.strictObject({ ...envelope, type: z.literal("logout") }),
   z.strictObject({ ...envelope, type: z.literal("computer_link"), account }),

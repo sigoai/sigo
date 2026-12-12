@@ -13,7 +13,7 @@ import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { openDeviceRecords, openRecordsChannel, type RecordsChannel } from "./records-channel.ts";
-import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
+import { activeWorkerPids, stageWorkerRelease } from "./worker-upgrade-fixture.ts";
 
 test("a crashed runtime worker restarts independently of the Computer service", async () => {
   const home = mkdtempSync(join(tmpdir(), "sigo-workers-"));
@@ -346,6 +346,112 @@ test("Access recovery discards old proofs and resumes Relay output without movin
   } finally {
     remote?.close();
     local?.close();
+    resumed?.close();
+    await cleanUp(
+      () => linked?.dispose(),
+      () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("Access promotion rolls back a refused activation and resumes the trusted terminal on success", async ({
+  browser,
+}) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
+  const root = mkdtempSync("/tmp/sigo-access-upgrade-");
+  const core = await startCore(join(root, "core"), "access-upgrade-probe");
+  let linked: LinkedEnvironment | undefined;
+  let remote: RecordsChannel | undefined;
+  let resumed: RecordsChannel | undefined;
+  try {
+    linked = await startLinkedEnvironment({
+      browser,
+      root,
+      coreSocket: core.socketPath,
+      env: { SIGO_DAEMON_MANAGED: "1" },
+    });
+    const { hostDaemon, target } = linked;
+    const origin = await hostDaemon.origin;
+    const owner = await localOwnerFetch(join(root, "state"), origin);
+    const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
+    const coreId = directory.cores[0]?.coreId;
+    if (!coreId) throw new Error("Missing isolated core.");
+    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const device = await createDevice();
+    const session = await linked.trust(device);
+    remote = (await openDeviceRecords(target, device, session)).channel;
+    if (!remote) throw new Error("Missing Relay terminal channel.");
+    const initial = remote;
+    initial.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+    await expect.poll(() => initial.output(1).toString()).toContain("KEYS[]");
+    const started = initial.records.find((record) => record.kind === "resume_started");
+    if (!started) throw new Error("Missing Relay terminal cursor.");
+    const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
+    const [baseline] = accessPids();
+    expect(baseline).toBeDefined();
+    const relayPids = activeWorkerPids(hostDaemon.output(), "Relay");
+    const corePid = (await core.probe()).pid;
+    const compatibleProof = await proveDevice(target, device, "observe", session);
+    stageWorkerRelease(root, "legacy-access", "missing-storage");
+    await expect.poll(hostDaemon.output).toContain("The Access schema changed");
+    expect(accessPids()).toEqual([baseline]);
+    const stillTrusted = await openDeviceRecords(target, null, session, compatibleProof);
+    expect(stillTrusted.channel).toBeDefined();
+    stillTrusted.channel?.close();
+
+    const beforeFailure = await proveDevice(target, device, "observe", session);
+    stageWorkerRelease(root, "access-fault", "activation-fails");
+    await expect
+      .poll(hostDaemon.output)
+      .toContain("Runtime worker upgrade rolled back: Worker /activate failed (503).");
+    await expect.poll(accessPids).toEqual([baseline, baseline]);
+    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toHaveLength(1);
+    expect((await openDeviceRecords(target, null, session, beforeFailure)).status).toBe(502);
+    await coreRpc(core.socketPath, "terminal.send", {
+      terminal: "t7",
+      text: "f",
+      force: true,
+      wait: false,
+    });
+    await expect.poll(() => initial.output(1).toString()).toContain("KEYS[660d]");
+    const beforeSuccess = await proveDevice(target, device, "observe", session);
+
+    const disconnect = initial.closed;
+    stageWorkerRelease(root, "access-ready");
+    await expect.poll(accessPids).toHaveLength(3);
+    expect(accessPids().at(-1)).not.toBe(baseline);
+    await disconnect;
+    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual(relayPids);
+    expect((await openDeviceRecords(target, null, session, beforeSuccess)).status).toBe(502);
+    const cursor = { id: started.id, offset: initial.output(1).length };
+    await coreRpc(core.socketPath, "terminal.send", {
+      terminal: "t7",
+      text: "s",
+      force: true,
+      wait: false,
+    });
+    resumed = (await openDeviceRecords(target, device, session)).channel;
+    if (!resumed) throw new Error("Could not resume using the persisted trusted session.");
+    const after = resumed;
+    after.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
+    await expect.poll(() => after.output(1).toString()).toContain("KEYS[660d730d]");
+    expect(after.records).toContainEqual({
+      kind: "resume_started",
+      mountId: 1,
+      ...cursor,
+      snapshot: false,
+    });
+    expect(
+      after
+        .output(1)
+        .toString()
+        .match(/KEYS\[660d730d\]/g),
+    ).toHaveLength(1);
+    expect(after.output(1).toString()).not.toContain("KEYS[660d]");
+    expect((await core.probe()).pid).toBe(corePid);
+  } finally {
+    remote?.close();
     resumed?.close();
     await cleanUp(
       () => linked?.dispose(),

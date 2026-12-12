@@ -21,9 +21,14 @@ const accountCredentialFields = {
 const credentialSchema = z.strictObject({
   ...accountCredentialFields,
   accountId: z.string().min(1),
+  receiptId: z.uuid().optional(),
 });
 export type StoredAccountCredential = z.infer<typeof credentialSchema>;
 export type AccountCredential = Pick<StoredAccountCredential, "kind" | "bearer">;
+
+export function credentialReceipt(credential: StoredAccountCredential): string {
+  return credential.receiptId ?? "legacy";
+}
 
 const keychainService = "sh.sigo.cli";
 const fallbackWarning =
@@ -107,7 +112,10 @@ function parseCredential(value: string | null): StoredAccountCredential | undefi
   }
 }
 
-export async function accountCredentialStore(context: CliContext, service: URL) {
+export async function accountCredentialStore(
+  context: Pick<CliContext, "runtime" | "stateDirectory"> & Partial<Pick<CliContext, "output">>,
+  service: URL,
+) {
   const { accountKeychain } = context.runtime;
   if (!accountKeychain) {
     throw new CliFailure(
@@ -162,7 +170,7 @@ export async function accountCredentialStore(context: CliContext, service: URL) 
         if (!(await fallbackDirectory(true)))
           throw new Error("Credential directory unavailable.", { cause: error });
         await writePrivateFile(path, value);
-        context.output.progress(fallbackWarning);
+        context.output?.progress(fallbackWarning);
         return;
       }
       await removeFallback();

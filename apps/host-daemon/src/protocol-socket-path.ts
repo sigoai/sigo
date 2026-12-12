@@ -3,11 +3,12 @@ import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 /** Keep the endpoint within the shorter macOS sun_path limit even for deeply nested state directories. */
-export function environmentSocketPath(stateDirectory: string): string {
+export function environmentSocketPath(stateDirectory: string, purpose?: string): string {
   if (!process.getuid) throw new Error("The Computer service requires Unix domain sockets.");
   const directory = `/tmp/sigo-${process.getuid()}`;
-  const hash = createHash("sha256").update(realpathSync(stateDirectory)).digest("hex");
-  return join(directory, `${hash}.sock`);
+  const identity = createHash("sha256").update(realpathSync(stateDirectory));
+  if (purpose) identity.update("\0").update(purpose);
+  return join(directory, `${identity.digest("hex")}.sock`);
 }
 
 export class UnsafeNativeSocket extends Error {

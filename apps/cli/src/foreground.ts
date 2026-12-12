@@ -80,6 +80,7 @@ export async function foreground(context: CliContext): Promise<void> {
       ...(runtime.compiledExecutable && {
         workers: {
           executable: runtime.compiledExecutable,
+          replica: true,
           currentExecutable: () => currentRuntime(homedir()).catch(() => undefined),
           watchCurrent: process.env.SIGO_DAEMON_MANAGED === "1",
         },
