@@ -1,11 +1,13 @@
 import { isCancel, select } from "@clack/prompts";
+import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import {
   isWorkspaceReplicaOffline,
   requestWorkspaceReplica,
 } from "@sigo/host-daemon/workspace-replica-client";
 import type {
-  WorkspaceReplicaRead,
-  WorkspaceReplicaReply,
+  ReplicaMutation,
+  ReplicaMutationReply,
+  WorkspaceOperation,
 } from "@sigo/host-daemon/workspace-replica-contract";
 import type { Workspace } from "@sigo/workspaces/contract";
 import stringWidth from "string-width";
@@ -14,26 +16,36 @@ import { accountService } from "./account-session.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
+import { readWorkspaceHttp, type WorkspaceReply } from "./workspace-http.ts";
 import { preferredWorkspace } from "./workspace-reference.ts";
 
 export type WorkspaceFlags = { workspace: string | undefined };
-export type Catalog = Extract<WorkspaceReplicaReply, { type: "catalog" }>;
+export type Catalog = Extract<WorkspaceReply, { type: "catalog" }>;
 
-export async function replicaRequest(context: CliContext, action: WorkspaceReplicaRead) {
+export async function workspaceRequest(context: CliContext, action: WorkspaceOperation) {
   const service = accountService();
   const token = process.env.SIGO_TOKEN;
-  const reply = await requestWorkspaceReplica(context.stateDirectory, {
+  const reply: WorkspaceReply = await requestWorkspaceReplica(context.stateDirectory, {
     ...action,
     service: service.origin,
     ...(token !== undefined && { token }),
-  }).catch((error: unknown) => {
+  }).catch(async (error: unknown) => {
     if (isWorkspaceReplicaOffline(error)) {
+      if (!(await readInstanceHolder(context.stateDirectory)))
+        return readWorkspaceHttp(context, action);
       throw new CliFailure(
         "computer_offline",
-        "Start the Computer service to read your Workspace replica.",
-        "sigo daemon run",
+        "The Workspace replica is unavailable. Wait for the Computer service and retry.",
+        "sigo daemon status",
       );
     }
+    if (action.action === "mutate")
+      throw new CliFailure(
+        "failed",
+        "Could not confirm the local Workspace write. Check current data before retrying.",
+        "sigo task list",
+        action.mutation.mutationId,
+      );
     throw new CliFailure("failed", "Could not read the local Workspace replica.", "sigo status");
   });
   if (reply.type === "error") {
@@ -49,8 +61,29 @@ export async function replicaRequest(context: CliContext, action: WorkspaceRepli
   return reply;
 }
 
+export async function submitWorkspaceMutation(
+  context: CliContext,
+  workspaceId: string,
+  mutation: ReplicaMutation,
+  { wait }: { readonly wait: boolean },
+): Promise<ReplicaMutationReply> {
+  const reply = await workspaceRequest(context, {
+    action: "mutate",
+    id: workspaceId,
+    mutation,
+    wait,
+  });
+  if (reply.type === "mutation" && reply.mutationId === mutation.mutationId) return reply;
+  throw new CliFailure(
+    "failed",
+    "Could not confirm the Workspace write.",
+    "sigo task list",
+    mutation.mutationId,
+  );
+}
+
 export async function readCatalog(context: CliContext): Promise<Catalog> {
-  const catalog = await replicaRequest(context, { action: "catalog" });
+  const catalog = await workspaceRequest(context, { action: "catalog" });
   if (catalog.type !== "catalog")
     throw new CliFailure("failed", "Could not read your Workspaces.", "sigo workspace list");
   return catalog;
@@ -122,8 +155,9 @@ export function workspaceSelector(catalog: Catalog, flags: WorkspaceFlags) {
   });
 }
 
-export function cacheText({ syncedAt, ageMs }: Catalog["cache"]) {
-  return `Local replica as of ${new Date(syncedAt).toISOString()} (${Math.floor(ageMs / 1000)}s ago).`;
+export function cacheText(cache: Catalog["cache"]) {
+  if (!cache) return "Live data from the Service.";
+  return `Local replica as of ${new Date(cache.syncedAt).toISOString()} (${Math.floor(cache.ageMs / 1000)}s ago).`;
 }
 
 export function workspaceRoleText(entry: Workspace) {
@@ -176,7 +210,7 @@ export async function workspaceUse(context: CliContext, flags: WorkspaceFlags, s
     catalog,
     selector ?? workspaceSelector(catalog, flags),
   );
-  await replicaRequest(context, { action: "select", id: workspace.id });
+  await workspaceRequest(context, { action: "select", id: workspace.id });
   await context.output.result(
     { type: "workspace_use", workspace, cache: catalog.cache },
     `Default Workspace is ${displayName(workspace)} (${workspace.key}).\n${workspaceRoleText(workspace)}\n\nsigo workspace view`,

@@ -9,7 +9,7 @@ import {
   replicaTaskListRowSchema,
   workspaceReplicaAge,
 } from "@sigo/host-daemon/workspace-replica-contract";
-import { taskRowSchema, taskStatusRowSchema } from "@sigo/tasks/contract";
+import { taskCommentSchema, taskRowSchema, taskStatusRowSchema } from "@sigo/tasks/contract";
 import { workspaceSchema } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
@@ -104,19 +104,19 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     type: z.literal("workspace_list"),
     workspaces: z.array(workspaceSchema),
     defaultId: z.string().nullable(),
-    cache: workspaceReplicaAge,
+    cache: workspaceReplicaAge.nullable(),
   }),
   z.strictObject({
     ...envelope,
     type: z.literal("workspace_view"),
     workspace: workspaceSchema,
-    cache: workspaceReplicaAge,
+    cache: workspaceReplicaAge.nullable(),
   }),
   z.strictObject({
     ...envelope,
     type: z.literal("workspace_use"),
     workspace: workspaceSchema,
-    cache: workspaceReplicaAge,
+    cache: workspaceReplicaAge.nullable(),
   }),
   z.strictObject({
     ...envelope,
@@ -124,7 +124,7 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     workspace: workspaceSchema,
     tasks: z.array(replicaTaskListRowSchema),
     statuses: z.array(taskStatusRowSchema),
-    cache: workspaceReplicaAge,
+    cache: workspaceReplicaAge.nullable(),
   }),
   z.strictObject({
     ...envelope,
@@ -132,7 +132,18 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     workspace: workspaceSchema,
     task: taskRowSchema,
     status: taskStatusRowSchema.nullable(),
-    cache: workspaceReplicaAge,
+    comments: z.array(taskCommentSchema).optional(),
+    cache: workspaceReplicaAge.nullable(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("task_write"),
+    operation: z.enum(["create", "edit", "close", "comment"]),
+    id: z.string(),
+    mutationId: z.uuid(),
+    queued: z.boolean(),
+    task: taskRowSchema.optional(),
+    comment: taskCommentSchema.optional(),
   }),
   z.strictObject({ ...envelope, type: z.literal("logout") }),
   z.strictObject({ ...envelope, type: z.literal("computer_link"), account }),

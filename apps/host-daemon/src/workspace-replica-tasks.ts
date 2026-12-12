@@ -1,12 +1,16 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
+  TASK_COMMENTS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   TASKS_COLLECTION,
   formatTaskIdentifier,
-  queryTasks,
+  createTaskResultSchema,
+  selectTaskRows,
   taskRowSchema,
+  taskCommentSchema,
   taskStatusRowSchema,
   type TaskRow,
+  type TaskComment,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { Workspace } from "@sigo/workspaces/contract";
@@ -14,10 +18,11 @@ import { z } from "zod";
 
 import {
   replicaTaskListRowSchema,
-  type ReplicaTaskFilters,
   type ReplicaTasksRead,
   type WorkspaceReplicaRead,
 } from "./workspace-replica-contract.ts";
+import { optimisticTaskComments, optimisticTaskRows } from "./workspace-replica-optimistic.ts";
+import { mutationOverlay } from "./workspace-replica-outbox.ts";
 
 export const taskProjectionMigration = {
   version: 2,
@@ -48,12 +53,15 @@ export const taskProjectionMigration = {
   `,
 };
 
-type TaskCollection = typeof TASKS_COLLECTION | typeof TASK_STATUSES_COLLECTION;
+type TaskCollection =
+  | typeof TASKS_COLLECTION
+  | typeof TASK_STATUSES_COLLECTION
+  | typeof TASK_COMMENTS_COLLECTION;
 export type ReplicaEntity = {
   readonly collection: TaskCollection;
   readonly id: string;
   readonly number: number | null;
-  readonly data: TaskRow | TaskStatusRow;
+  readonly data: TaskRow | TaskStatusRow | TaskComment;
 };
 
 export type ReplicaChange =
@@ -69,10 +77,18 @@ export function readReplicaEntity(collection: string, value: unknown): ReplicaEn
     const data = taskStatusRowSchema.parse(value);
     return { collection, id: data.id, number: null, data };
   }
+  if (collection === TASK_COMMENTS_COLLECTION) {
+    const data = taskCommentSchema.parse(value);
+    return { collection, id: data.id, number: null, data };
+  }
 }
 
 export function isTaskCollection(collection: string): collection is TaskCollection {
-  return collection === TASKS_COLLECTION || collection === TASK_STATUSES_COLLECTION;
+  return (
+    collection === TASKS_COLLECTION ||
+    collection === TASK_STATUSES_COLLECTION ||
+    collection === TASK_COMMENTS_COLLECTION
+  );
 }
 
 const syncRow = z.object({ seq: z.number().int(), synced_at: z.number().int() });
@@ -158,44 +174,20 @@ function replicaTask(workspace: Workspace, raw: unknown): TaskRow {
   };
 }
 
-function selectTasks(
-  tasks: TaskRow[],
-  statuses: TaskStatusRow[],
-  filters: ReplicaTaskFilters,
-  accountId: string,
-) {
-  const status = filters.status?.toLowerCase();
-  const statusIds = status
-    ? statuses
-        .filter((entry) => entry.id.toLowerCase() === status || entry.name.toLowerCase() === status)
-        .map((entry) => entry.id)
-    : undefined;
-  if (statusIds?.length === 0) return [];
-  const owner = filters.owner === "me" ? accountId : filters.owner;
-  const result = queryTasks({
-    tasks,
-    statuses,
-    filters: {
-      statusIds,
-      priorities: filters.priority ? [filters.priority] : undefined,
-      ownerIds: owner === undefined ? undefined : [owner === "unassigned" ? null : owner],
-    },
-    search: filters.search,
-  });
-  return result.groups.flatMap((group) =>
-    group.tasks.map((task) => replicaTaskListRowSchema.parse(task)),
-  );
-}
-
 export function readProjectedTasks(
   tx: SqliteExecutor,
   scope: string,
   accountId: string,
   workspace: Workspace,
-  syncedAt: number,
+  checkpoint: { readonly seq: number; readonly synced_at: number },
   input: Extract<WorkspaceReplicaRead, { action: "task_list" | "task_view" }>,
 ): ReplicaTasksRead | undefined {
-  const cache = { syncedAt, ageMs: Math.max(0, Date.now() - syncedAt) };
+  const cache = {
+    syncedAt: checkpoint.synced_at,
+    ageMs: Math.max(0, Date.now() - checkpoint.synced_at),
+  };
+  const overlay =
+    workspace.role === "guest" ? [] : mutationOverlay(tx, scope, workspace.id, checkpoint.seq);
   const statuses = tx
     .all(
       "SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ?",
@@ -205,21 +197,46 @@ export function readProjectedTasks(
     )
     .map((raw) => taskStatusRowSchema.parse(dataRow.parse(raw).data));
   if (input.action === "task_view") {
+    const column = input.taskId === undefined ? "number" : "id";
     const raw = tx.get(
-      "SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ? AND number = ?",
+      `SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ? AND ${column} = ?`,
       scope,
       workspace.id,
       TASKS_COLLECTION,
-      input.number,
+      input.taskId ?? input.number ?? null,
     );
-    if (!raw) return;
-    const task = replicaTask(workspace, raw);
-    if (task.deletedAt !== null) return;
+    const base = raw && replicaTask(workspace, raw);
+    const targetId =
+      base?.id ??
+      input.taskId ??
+      overlay.find((entry) => {
+        const match = createTaskResultSchema.safeParse(entry.result);
+        return match.success && match.data.task.number === input.number;
+      })?.mutation.payload.id;
+    if (!targetId) return;
+    const task = optimisticTaskRows(
+      base ? [base] : [],
+      statuses,
+      overlay.filter((entry) => entry.mutation.payload.id === targetId),
+      accountId,
+    )[0];
+    if (!task || task.deletedAt !== null) return;
+    const comments = tx
+      .all(
+        `SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ?
+       AND json_extract(data, '$.taskId') = ? ORDER BY json_extract(data, '$.createdAt'), id`,
+        scope,
+        workspace.id,
+        TASK_COMMENTS_COLLECTION,
+        task.id,
+      )
+      .map((row) => taskCommentSchema.parse(dataRow.parse(row).data));
     return {
       type: "task_view",
       workspace,
       task,
       status: statuses.find((item) => item.id === task.statusId) ?? null,
+      comments: optimisticTaskComments(comments, overlay, task.id, accountId),
       cache,
     };
   }
@@ -234,7 +251,12 @@ export function readProjectedTasks(
   return {
     type: "task_list",
     workspace,
-    tasks: selectTasks(tasks, statuses, input.filters, accountId),
+    tasks: selectTaskRows(
+      optimisticTaskRows(tasks, statuses, overlay, accountId),
+      statuses,
+      input.filters,
+      accountId,
+    ).map((task) => replicaTaskListRowSchema.parse(task)),
     statuses,
     cache,
   };
