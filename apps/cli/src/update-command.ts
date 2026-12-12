@@ -1,6 +1,5 @@
-import { link, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { environmentHello, type HostDaemonHolder } from "@sigo/environment/contract";
@@ -8,8 +7,9 @@ import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import { readNativeDaemonVersion } from "@sigo/host-daemon/protocol-client";
 
+import { installCommandShim } from "./command-shim.ts";
 import type { CliContext } from "./context.ts";
-import { missing } from "./daemon-registration.ts";
+import { refreshInactiveDaemonDefinition } from "./daemon-service.ts";
 import { CliFailure } from "./output.ts";
 import { compareRuntimeVersions, runtimeVersionSchema } from "./runtime-manifest.ts";
 import { verifyRuntimeSignature } from "./runtime-store.ts";
@@ -103,33 +103,6 @@ export async function updateOlderLocalDaemon(context: CliContext) {
   await updateLocalRuntime(context);
 }
 
-export async function installCommandShim(contents: string, directory: string): Promise<string> {
-  if (!isAbsolute(directory) || /\p{Cc}/u.test(directory))
-    throw new Error("Choose an absolute path for the Sigo command.");
-  await mkdir(directory, { recursive: true, mode: 0o755 });
-  const target = join(directory, "sigo");
-  const existing = await lstat(target).then(
-    (info) => info,
-    (error: unknown) => {
-      if (!missing(error)) throw error;
-    },
-  );
-  if (existing) {
-    if (existing.isFile() && (await readFile(target, "utf8")) === contents) return target;
-    throw new Error("A different command already exists at the selected path.");
-  }
-  const temporary = await mkdtemp(join(directory, ".sigo-install-"));
-  try {
-    const staging = join(temporary, "sigo");
-    await writeFile(staging, contents, { mode: 0o755 });
-    // Publish without replacing an entry created by another installer.
-    await link(staging, target);
-  } finally {
-    await rm(temporary, { recursive: true, force: true });
-  }
-  return target;
-}
-
 async function bootstrapLocalRuntime(context: CliContext) {
   const { compiledExecutable, release } = context.runtime;
   if (!compiledExecutable || !release)
@@ -175,6 +148,15 @@ export async function updateCommand(
   const result = flags.bootstrap
     ? await bootstrapLocalRuntime(context)
     : await updateLocalRuntime(context);
+  if (!flags.bootstrap && !result.active && shim) {
+    try {
+      await refreshInactiveDaemonDefinition(context.stateDirectory, shim);
+    } catch {
+      context.output.progress(
+        "Could not refresh the registered service. Use sigo daemon start to check it.",
+      );
+    }
+  }
   let commandPath: string | undefined;
   if (flags.installCommand && shim) {
     try {

@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { refreshInactiveDaemonDefinition } from "../../apps/cli/src/daemon-service.ts";
 import { hasVersionedDefinition, writeDefinition } from "../../apps/cli/src/service-manager.ts";
 import { compiledSigo, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
@@ -275,11 +276,9 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
     expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
     const firstRegistration = registeredService(first, a.label);
     expect(readFileSync(firstRegistration.definition, "utf8")).toContain(launcher);
-    if (process.platform === "linux") {
-      // Exercise migration from a definition installed by the previous CLI.
-      await writeDefinition(firstRegistration, executable);
-      expect(await hasVersionedDefinition(firstRegistration)).toBe(true);
-    }
+    // Exercise migration from a definition installed by the previous CLI.
+    await writeDefinition(firstRegistration, executable);
+    expect(await hasVersionedDefinition(firstRegistration)).toBe(true);
     const upgraded = join(store, "versions", "0.0.0-upgraded", "sigo");
     mkdirSync(dirname(upgraded), { recursive: true, mode: 0o700 });
     copyFileSync(executable, upgraded);
@@ -287,12 +286,27 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
     symlinkSync("versions/0.0.0-upgraded", join(store, "next"));
     renameSync(join(store, "next"), join(store, "current"));
 
+    // The signed updater runs this reconciliation after selecting current for a stopped service.
+    const previousHome = process.env.HOME;
+    const previousOrigin = process.env.SIGO_SERVICE_ORIGIN;
+    try {
+      process.env.HOME = home;
+      process.env.SIGO_SERVICE_ORIGIN = serviceOrigin;
+      await refreshInactiveDaemonDefinition(first, readFileSync(shim, "utf8"));
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
+      if (previousOrigin === undefined) delete process.env.SIGO_SERVICE_ORIGIN;
+      else process.env.SIGO_SERVICE_ORIGIN = previousOrigin;
+    }
+    expect(await hasVersionedDefinition(firstRegistration)).toBe(false);
+    expect(service(first, "status")).toMatchObject({ state: "stopped", pid: null });
+    expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
     service(first, "start");
     const restartedPid = await processFor(first);
     expect(
       execFileSync("ps", ["-p", String(restartedPid), "-o", "command="], { encoding: "utf8" }),
     ).toContain(upgraded);
-    expect(await hasVersionedDefinition(firstRegistration)).toBe(false);
     expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
 
     service(first, "restart");

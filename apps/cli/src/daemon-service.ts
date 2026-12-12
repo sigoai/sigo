@@ -1,8 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { installCommandShim } from "./command-shim.ts";
 import type { CliContext } from "./context.ts";
-import { daemonRegistration, hasDefinition, withRegistrationLock } from "./daemon-registration.ts";
+import {
+  daemonRegistration,
+  hasDefinition,
+  withRegistrationLock,
+  type DaemonRegistration,
+} from "./daemon-registration.ts";
 import { CliFailure } from "./output.ts";
 import { currentRuntime, runtimeStore, verifyRuntimeSignature } from "./runtime-store.ts";
 import {
@@ -11,7 +17,6 @@ import {
   serviceManager,
   writeDefinition,
 } from "./service-manager.ts";
-import { installCommandShim } from "./update-command.ts";
 
 export type DaemonAction =
   | "install"
@@ -30,6 +35,26 @@ const messages = {
   stopping: "The Host daemon service is stopping.",
   failed: "The Host daemon service failed. Use sigo daemon logs.",
 };
+
+function installDaemonLauncher(registration: DaemonRegistration, shim: string) {
+  return installCommandShim(shim, join(runtimeStore(registration.home), "daemon"));
+}
+
+/** Refresh the boot definition after the updater selects a signed runtime without a live holder. */
+export async function refreshInactiveDaemonDefinition(
+  stateDirectory: string,
+  shim: string,
+): Promise<void> {
+  const registration = await daemonRegistration(stateDirectory);
+  if (!(await hasDefinition(registration))) return;
+  await withRegistrationLock(registration, async () => {
+    if (!(await hasDefinition(registration)) || !(await hasVersionedDefinition(registration)))
+      return;
+    const launcher = await installDaemonLauncher(registration, shim);
+    await writeDefinition(registration, launcher);
+    await serviceManager(registration).reloadDefinition?.();
+  });
+}
 
 export async function manageDaemon(context: CliContext, action: DaemonAction): Promise<void> {
   const { output, stateDirectory } = context;
@@ -73,10 +98,7 @@ export async function manageDaemon(context: CliContext, action: DaemonAction): P
         const shim =
           context.runtime.release?.shim ??
           (await readFile(new URL("../shim/sigo", import.meta.url), "utf8"));
-        const launcher = await installCommandShim(
-          shim,
-          join(runtimeStore(registration.home), "daemon"),
-        );
+        const launcher = await installDaemonLauncher(registration, shim);
         if (migrate) await manager.stop();
         await writeDefinition(registration, launcher);
         if (action === "restart") {
