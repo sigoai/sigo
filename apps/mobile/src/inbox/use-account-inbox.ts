@@ -66,6 +66,7 @@ export function useAccountInbox(
   }, [feed, computers]);
   const inboxes = useInbox(feed);
   useEffect(() => {
+    // Replace the array so Zustand preserves its iterable shape.
     accountInboxesStore.setState(inboxes, true);
     return () => {
       accountInboxesStore.setState([], true);
