@@ -91,6 +91,10 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
           kind: "applied",
           policy: "approve",
         });
+        await expect(peer.ownerDevice({ action: "policy", policy: "trust" })).resolves.toEqual({
+          kind: "error",
+          code: "caller_identity_unavailable",
+        });
         await expect(peer.ownerDevice({ action: "list" })).resolves.toMatchObject({
           kind: "devices",
           state: { policy: "approve" },

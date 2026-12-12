@@ -600,9 +600,10 @@ async function runHostDaemon(
     command: OwnerDeviceCommand,
     caller: NativeCaller,
   ): Promise<OwnerDeviceResult> {
-    if (command.action === "list") return access.runOwnerDeviceCommand(command);
+    if (command.action === "list" || (command.action === "policy" && command.policy === "approve"))
+      return access.runOwnerDeviceCommand(command);
     const labels = {
-      policy: "Change device approval policy",
+      policy: "Allow new devices automatically",
       approve: "Approve new device",
       confirm: "Confirm device",
       deny: "Decline new device",
@@ -611,10 +612,14 @@ async function runHostDaemon(
     };
     const state = await access.ownerDevices();
     const deviceId = "deviceId" in command ? command.deviceId : undefined;
-    const target = deviceId
+    const name = deviceId
       ? (state.devices.find(({ id }) => id === deviceId)?.name ??
-        state.approvals.find((entry) => entry.deviceId === deviceId)?.name ??
-        deviceId)
+        state.approvals.find((entry) => entry.deviceId === deviceId)?.name)
+      : undefined;
+    const target = deviceId
+      ? name
+        ? `${name} (${deviceId.slice(0, 8)})`
+        : deviceId
       : environmentName();
     return operationApprovals.run(
       caller,

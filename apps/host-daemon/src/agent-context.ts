@@ -75,8 +75,7 @@ function classifyLineage(
   if (!foregroundPid || createdAt === null) return UNKNOWN;
   const root = processes.find(({ pid }) => pid === rootPid);
   if (!root) return UNKNOWN;
-  if (process.platform === "darwin" && Math.abs(Number(root.started) / 1_000 - createdAt) > 10_000)
-    return UNKNOWN;
+  if (Math.abs(root.startedAt - createdAt) > 10_000) return UNKNOWN;
   const foreground = read(foregroundPid);
   if (
     !foreground ||

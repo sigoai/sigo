@@ -22,6 +22,7 @@ export interface WorkerConfig {
   streams?:
     | {
         bridgePath: string;
+        nativeCaller?: boolean | undefined;
         nativePath: string;
         diagnostics?: boolean | undefined;
         agentCommand?: boolean | undefined;
@@ -43,6 +44,7 @@ export const workerConfigSchema: z.ZodType<WorkerConfig> = z.object({
   streams: z
     .object({
       bridgePath: z.string(),
+      nativeCaller: z.boolean().optional(),
       nativePath: z.string(),
       diagnostics: z.boolean().optional(),
       agentCommand: z.boolean().optional(),

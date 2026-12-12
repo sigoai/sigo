@@ -24,7 +24,7 @@ export async function runOwnerDeviceCommand(
   await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
   assertPrivateStateDirectory(stateDirectory);
   const instance = await runWithOfflineInstanceLock(stateDirectory, () => {
-    if (command.action !== "list")
+    if (command.action !== "list" && !(command.action === "policy" && command.policy === "approve"))
       throw new CliFailure(
         "computer_offline",
         "Changing device access requires the Computer service.",

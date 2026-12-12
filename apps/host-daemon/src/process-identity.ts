@@ -2,6 +2,7 @@
 /// <reference path="./bun-ffi.d.ts" />
 
 import { readFileSync, statSync } from "node:fs";
+import { uptime } from "node:os";
 
 export interface ProcessIdentity {
   pid: number;
@@ -9,6 +10,7 @@ export interface ProcessIdentity {
   group: number;
   uid: number;
   started: string;
+  startedAt: number;
 }
 
 export type ProcessReader = (pid: number) => ProcessIdentity | undefined;
@@ -36,7 +38,9 @@ function linuxProcess(pid: number): ProcessIdentity | undefined {
       statSync(path).ino !== directory.ino
     )
       return;
-    return { pid, parent, group, uid: directory.uid, started };
+    // procfs reports process start in USER_HZ ticks (100 Hz on Linux arm64 and x64).
+    const startedAt = Date.now() - uptime() * 1_000 + Number(started) * 10;
+    return { pid, parent, group, uid: directory.uid, started, startedAt };
   } catch {
     return;
   }
@@ -70,6 +74,7 @@ async function loadProcessReader(): Promise<ProcessReader | undefined> {
       group: view.getUint32(100, true),
       uid: view.getUint32(20, true),
       started: String(started),
+      startedAt: Number(started) / 1_000,
     };
   };
 }

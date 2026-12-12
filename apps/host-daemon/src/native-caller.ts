@@ -25,3 +25,20 @@ export function nativeCallEnvelope<T extends z.ZodType>(
 ): z.ZodObject<{ caller: typeof nativeCallerSchema; command: T }> {
   return z.strictObject({ caller: nativeCallerSchema, command });
 }
+
+/** An older active Streams worker may forward reads without caller evidence. */
+export function readNativeCall<T extends z.ZodType>(
+  schema: T,
+  body: unknown,
+  legacyAllowed: (command: z.output<T>) => boolean,
+): { caller: NativeCaller; command: z.output<T> } | undefined {
+  const envelope = nativeCallEnvelope(z.unknown()).safeParse(body);
+  if (envelope.success) {
+    const command = schema.safeParse(envelope.data.command);
+    return command.success ? { caller: envelope.data.caller, command: command.data } : undefined;
+  }
+  const legacy = schema.safeParse(body);
+  return legacy.success && legacyAllowed(legacy.data)
+    ? { caller: null, command: legacy.data }
+    : undefined;
+}

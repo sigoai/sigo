@@ -88,7 +88,7 @@ export class OperationApprovals {
   }
 
   snapshot(): OperationApproval[] {
-    return Array.from(this.#records.values(), ({ view }) => view).reverse();
+    return Array.from(this.#records.values(), ({ view }) => view).toReversed();
   }
 
   attach(inbox: InboxSource): InboxSource {
@@ -100,7 +100,7 @@ export class OperationApprovals {
         return {
           ...current,
           inbox: { ...(current?.inbox ?? { entries: [], fallback: null }), approvals },
-          resolve: current?.resolve ?? (() => ({ status: "core_unavailable" })),
+          resolve: (target) => current?.resolve(target) ?? { status: "core_unavailable" },
         };
       },
       subscribe: (callback) => {

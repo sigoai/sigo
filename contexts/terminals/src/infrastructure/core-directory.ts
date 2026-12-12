@@ -91,6 +91,9 @@ export async function readCallerPanes(
   const panes = await Promise.all(
     local.map(async (target) => {
       const directory = callerPaneSchema.parse(await target.readDirectory(signal));
+      if (directory.some((item) => item.state === "live" && item.reported && !item.pid))
+        throw new Error("Local Core is missing a reported pane process.");
+
       return directory.flatMap((item) =>
         item.state === "live" && item.pid
           ? [

@@ -57,6 +57,7 @@ interface ConnectionContext {
 }
 
 export interface NativeProcedures {
+  legacyBridge?: boolean;
   terminalWrite?:
     | ((
         call: TerminalWriteCall,
@@ -233,7 +234,7 @@ export async function startProtocolSocketAt(
   const features = [
     ...new Set([
       ...daemon.features,
-      NATIVE_OPERATION_APPROVAL_FEATURE,
+      ...(!procedures.legacyBridge ? [NATIVE_OPERATION_APPROVAL_FEATURE] : []),
       ...(procedures.terminalWrite ? [CLI_TERMINAL_WRITE_FEATURE] : []),
       ...(procedures.agentCommand ? [CLI_AGENT_FEATURE] : []),
       ...(procedures.diagnostics ? [HOST_DAEMON_DIAGNOSTICS_FEATURE] : []),

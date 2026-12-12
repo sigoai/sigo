@@ -7,6 +7,7 @@ import { environmentHello, hostDaemonDiagnosticsSchema } from "@sigo/environment
 import { WebSocket } from "ws";
 import { z } from "zod";
 
+import { isAgentWrite } from "./cli-agent-contract.ts";
 import { readAgentRecords } from "./cli-agent-stream.ts";
 import { terminalWriteResultSchema } from "./cli-terminal-write-contract.ts";
 import { cliWorkbenchReplySchema } from "./cli-workbench-contract.ts";
@@ -47,11 +48,15 @@ export async function runStreamsWorker(
   verifyPrivateEnvironmentSocket(config.bridgePath);
   const fronts = new Set<Duplex>();
   let active = false;
+  const legacyBridge = !config.nativeCaller;
+  const payload = (command: unknown, caller: NativeCaller) =>
+    legacyBridge ? command : { command, caller };
   const stopNative = await startProtocolSocketAt(
     config.nativePath,
     environmentHello(version),
     config.holder,
     {
+      legacyBridge,
       diagnostics: config.diagnostics
         ? async () =>
             hostDaemonDiagnosticsSchema.parse(
@@ -69,7 +74,7 @@ export async function runStreamsWorker(
               await requestWorkerJson(
                 config.bridgePath,
                 "/terminal-write",
-                { command, caller },
+                payload(command, caller),
                 signal,
               ),
             )
@@ -78,15 +83,18 @@ export async function runStreamsWorker(
         ? (front, caller) => relayNativeAttach(front, config.bridgePath, caller)
         : undefined,
       remoteComputer: config.remoteComputer
-        ? async (command, caller) =>
-            remoteComputerResultSchema.parse(
+        ? async (command, caller) => {
+            if (legacyBridge && command.action === "update")
+              return { kind: "error", code: "caller_identity_unavailable" };
+            return remoteComputerResultSchema.parse(
               await requestWorkerJson(
                 config.bridgePath,
                 "/remote-computer",
-                { command, caller },
+                payload(command, caller),
                 AbortSignal.timeout(15_000),
               ),
-            )
+            );
+          }
         : undefined,
       ownerWorkbench: config.ownerWorkbench
         ? async (command, signal, caller) =>
@@ -94,15 +102,19 @@ export async function runStreamsWorker(
               await requestWorkerJson(
                 config.bridgePath,
                 "/owner-workbench",
-                { command, caller },
+                payload(command, caller),
                 signal,
               ),
             )
         : undefined,
       agentCommand: config.agentCommand
         ? async function* (command, signal, caller) {
+            if (legacyBridge && isAgentWrite(command.operation)) {
+              yield { kind: "error", code: "caller_identity_unavailable" };
+              return;
+            }
             const reply = await workerRequest(config.bridgePath, "/cli-agent", {
-              body: { command, caller },
+              body: payload(command, caller),
               signal,
             }).response;
             if (reply.statusCode !== 200) {
@@ -113,15 +125,18 @@ export async function runStreamsWorker(
           }
         : undefined,
       ownerDevice: config.ownerDevice
-        ? async (command, caller) =>
-            ownerDeviceResultSchema.parse(
+        ? async (command, caller) => {
+            if (legacyBridge && command.action !== "list")
+              return { kind: "error", code: "caller_identity_unavailable" };
+            return ownerDeviceResultSchema.parse(
               await requestWorkerJson(
                 config.bridgePath,
                 "/owner-device",
-                { command, caller },
-                AbortSignal.timeout(1250),
+                payload(command, caller),
+                AbortSignal.timeout(5_000),
               ),
-            )
+            );
+          }
         : undefined,
     },
   );

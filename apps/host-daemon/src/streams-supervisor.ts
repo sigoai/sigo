@@ -11,7 +11,7 @@ import { ownerDeviceCommandSchema } from "@sigo/access/contract";
 import type { EnvironmentHello, HostDaemonHolder } from "@sigo/environment/contract";
 import { WebSocketServer } from "ws";
 
-import { agentCallSchema, agentCallTimeout } from "./cli-agent-contract.ts";
+import { agentCallSchema, agentCallTimeout, isAgentWrite } from "./cli-agent-contract.ts";
 import { writeAgentRecords } from "./cli-agent-stream.ts";
 import {
   terminalWriteCallSchema,
@@ -23,9 +23,11 @@ import {
   CLI_TERMINAL_ATTACH_PATH,
   nativeCallEnvelope,
   nativeCallerSchema,
+  readNativeCall,
   type NativeCaller,
 } from "./native-caller.ts";
 import { privatePeerHttp } from "./peer-http.ts";
+import { hostProcessReader } from "./process-identity.ts";
 import { readDaemonVersionAt } from "./protocol-client.ts";
 import {
   ensurePrivateSocketDirectory,
@@ -51,6 +53,7 @@ interface Generation {
   readonly process: WorkerProcess;
   readonly appVersion: string;
   readonly nativePath: string;
+  readonly started: string | undefined;
   readonly sockets: Set<() => void>;
 }
 
@@ -115,7 +118,8 @@ export function createStreamsSupervisor({
     return generation &&
       !generation.process.signal.aborted &&
       peer?.pid === generation.process.pid &&
-      peer.uid === process.geteuid?.()
+      peer.uid === process.geteuid?.() &&
+      peer.started === generation.started
       ? generation
       : undefined;
   }
@@ -272,6 +276,7 @@ export function createStreamsSupervisor({
         ...config,
         streams: {
           bridgePath: join(bridgeDirectory, "bridge.sock"),
+          nativeCaller: true,
           nativePath,
           holder,
           diagnostics: diagnostics !== undefined,
@@ -289,6 +294,7 @@ export function createStreamsSupervisor({
     let candidate: Generation = {
       process,
       nativePath,
+      started: (await hostProcessReader())?.(process.pid)?.started,
       sockets: new Set(),
       appVersion: protocol.appVersion,
     };
@@ -371,17 +377,18 @@ export function createStreamsSupervisor({
             .then(async (body) => {
               if (res.destroyed) return;
               if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
-              const call = nativeCallEnvelope(agentCallSchema).safeParse(body);
-              if (!call.success) return reject(res, 400, "invalid_request");
+              const call = readNativeCall(
+                agentCallSchema,
+                body,
+                (legacy) => !isAgentWrite(legacy.operation),
+              );
+              if (!call) return reject(res, 400, "invalid_request");
               const signal = AbortSignal.any([
                 closed.signal,
                 lifetime.signal,
-                AbortSignal.timeout(agentCallTimeout(call.data.command)),
+                AbortSignal.timeout(agentCallTimeout(call.command)),
               ]);
-              await writeAgentRecords(
-                res,
-                agentCommand(call.data.command, signal, call.data.caller),
-              );
+              await writeAgentRecords(res, agentCommand(call.command, signal, call.caller));
             })
             .catch(() => {
               if (res.headersSent) res.destroy();
@@ -394,9 +401,13 @@ export function createStreamsSupervisor({
             .then(async (body) => {
               if ((req.destroyed && !req.complete) || res.destroyed) return;
               if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
-              const command = nativeCallEnvelope(remoteComputerCommandSchema).safeParse(body);
-              if (!command.success) return reject(res, 400, "invalid_request");
-              send(res, 200, await remoteComputer(command.data.command, command.data.caller));
+              const command = readNativeCall(
+                remoteComputerCommandSchema,
+                body,
+                ({ action }) => action !== "update",
+              );
+              if (!command) return reject(res, 400, "invalid_request");
+              send(res, 200, await remoteComputer(command.command, command.caller));
             })
             .catch(() => reject(res, 503, "remote_computer_unavailable"));
           return;
@@ -408,14 +419,10 @@ export function createStreamsSupervisor({
             .then(async (body) => {
               if ((req.destroyed && !req.complete) || res.destroyed) return;
               if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
-              const operation = nativeCallEnvelope(cliWorkbenchOperationSchema).safeParse(body);
-              if (!operation.success) return reject(res, 400, "invalid_request");
+              const operation = readNativeCall(cliWorkbenchOperationSchema, body, () => true);
+              if (!operation) return reject(res, 400, "invalid_request");
               const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
-              send(
-                res,
-                200,
-                await ownerWorkbench(operation.data.command, signal, operation.data.caller),
-              );
+              send(res, 200, await ownerWorkbench(operation.command, signal, operation.caller));
             })
             .catch(() => reject(res, 503, "core_unavailable"));
           return;
@@ -444,9 +451,13 @@ export function createStreamsSupervisor({
             .then(async (body) => {
               if ((req.destroyed && !req.complete) || res.destroyed) return;
               if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
-              const command = nativeCallEnvelope(ownerDeviceCommandSchema).safeParse(body);
-              if (!command.success) return reject(res, 400, "invalid_request");
-              send(res, 200, await ownerDevice(command.data.command, command.data.caller));
+              const command = readNativeCall(
+                ownerDeviceCommandSchema,
+                body,
+                ({ action }) => action === "list",
+              );
+              if (!command) return reject(res, 400, "invalid_request");
+              send(res, 200, await ownerDevice(command.command, command.caller));
             })
             .catch(() => reject(res, 503, "access_unavailable"));
           return;
