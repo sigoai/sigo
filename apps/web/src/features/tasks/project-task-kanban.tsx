@@ -5,7 +5,7 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskStatusPicker } from "./task-pickers.tsx";
@@ -24,6 +24,7 @@ export function ProjectTaskKanban({
   readonly onChangeStatus: (task: TaskRow, statusId: string) => void;
 }) {
   const [showClosed, setShowClosed] = useState(false);
+  const draggedTaskId = useRef<string | null>(null);
   const tasksByStatus = new Map<string, TaskRow[]>();
   for (const group of groups) {
     for (const task of group.tasks) {
@@ -48,6 +49,21 @@ export function ProjectTaskKanban({
           <section
             key={status.id}
             aria-label={status.name}
+            onDragOver={(event) => {
+              if (canMutate && draggedTaskId.current !== null) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+              }
+            }}
+            onDrop={(event) => {
+              if (!canMutate || draggedTaskId.current === null) return;
+              event.preventDefault();
+              const task = groups
+                .find(({ tasks }) => tasks.some(({ id }) => id === draggedTaskId.current))
+                ?.tasks.find(({ id }) => id === draggedTaskId.current);
+              draggedTaskId.current = null;
+              if (task) onChangeStatus(task, status.id);
+            }}
             className="flex min-h-0 w-60 flex-none flex-col rounded-row bg-fill-faint"
           >
             <h2 className="m-0 flex flex-none items-center gap-2 px-3 py-2 text-body font-semibold text-fg">
@@ -61,6 +77,16 @@ export function ProjectTaskKanban({
               {tasks.map((task) => (
                 <article
                   key={task.id}
+                  draggable={canMutate}
+                  onDragStart={(event) => {
+                    if (!canMutate) return;
+                    draggedTaskId.current = task.id;
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", task.identifier ?? task.title);
+                  }}
+                  onDragEnd={() => {
+                    draggedTaskId.current = null;
+                  }}
                   className="ring-hairline flex items-start gap-1.5 rounded-row bg-surface-card p-2 text-fg ring-line-hair"
                 >
                   <button

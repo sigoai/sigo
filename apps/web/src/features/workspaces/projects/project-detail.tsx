@@ -322,7 +322,11 @@ export function ProjectDetail({
             <div className="flex flex-none items-center gap-1.5">
               <ProjectDetailActions project={project} />
               {tab === "tasks" && (
-                <Button size="small" onClick={() => openNewTask(undefined, project.id)}>
+                <Button
+                  size="small"
+                  variant="accent"
+                  onClick={() => openNewTask(undefined, project.id)}
+                >
                   <Plus aria-hidden="true" className="size-3" />
                   New Task
                 </Button>

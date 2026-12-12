@@ -9,7 +9,7 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { useFilteredWorkspaceTasks, useWorkspaceTasks } from "@sigo/tasks/headless";
-import type { WorkspaceProject } from "@sigo/workspaces/contract";
+import { sortWorkspaceProjects, type WorkspaceProject } from "@sigo/workspaces/contract";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -263,9 +263,7 @@ function TaskListLoaded({
   const [grouping, setGrouping] = useState<TaskGrouping>("status");
   const [layout, setLayout] = useState<TaskLayout>("list");
   const { items: projectRows } = useWorkspaceProjects(session);
-  const projects = projectRows
-    .filter(isActiveProject)
-    .toSorted((a, b) => a.name.localeCompare(b.name));
+  const projects = sortWorkspaceProjects(projectRows.filter(isActiveProject));
   const projectsById = new Map(projects.map((project) => [project.id, project]));
   const filterId =
     taskProjectFilterId && projectsById.has(taskProjectFilterId) ? taskProjectFilterId : undefined;

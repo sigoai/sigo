@@ -690,7 +690,8 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
       kind: "project_changed",
       fromValue: previousProjectId,
       toValue: nextProjectId,
-      note: null,
+      note:
+        nextProjectId !== null ? (readActiveProject(ctx.tx, nextProjectId)?.name ?? null) : null,
     });
   }
   if (nextParentTaskId !== existing.parent_task_id) {

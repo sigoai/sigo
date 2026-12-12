@@ -4,15 +4,17 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
   CREATE_PROJECT_MUTATION,
   workspaceSchema,
 } from "../../contexts/workspaces/src/contract.ts";
-import { signInAs, startLocalService } from "./account-fixture.ts";
+import { signInAs, startAccountSite, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
 test.use({
@@ -147,6 +149,11 @@ test("Task membership, filters, and creation in a Project", async ({ page }) => 
     await expect(page.getByRole("region", { name: "In progress", exact: true })).toContainText(
       "Fix Safari pay click",
     );
+    const planColumn = page.getByRole("region", { name: "Planned", exact: true });
+    const feeCard = planColumn.getByRole("article").filter({ hasText: "Check fees" });
+    const inProgressColumn = page.getByRole("region", { name: "In progress", exact: true });
+    await feeCard.dragTo(inProgressColumn);
+    await expect(inProgressColumn).toContainText("Check fees");
     await page.getByRole("radio", { name: "List" }).click();
 
     await page.getByRole("button", { name: "New Task", exact: true }).click();
@@ -191,6 +198,64 @@ test("Task membership, filters, and creation in a Project", async ({ page }) => 
   } finally {
     await service?.dispose();
     await local?.dispose();
+    await core.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Project Tasks and scoped capture in Electron @desktop", async () => {
+  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
+  test.setTimeout(90_000);
+  const root = mkdtempSync("/tmp/sigo-desktop-task-projects-");
+  const core = await startCore(join(root, "core"), "desktop-task-projects");
+  const github = fakeGitHub();
+  let site: Awaited<ReturnType<typeof startAccountSite>> | undefined;
+  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  try {
+    site = await startAccountSite({ github });
+    app = await launchDesktop(root, site.service.origin, { env: { HC_SOCKET: core.socketPath } });
+    const page = await app.firstWindow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await signInDesktop(app, page, site.service, github);
+    const href = new URL(page.url());
+    href.searchParams.delete("settings");
+    href.searchParams.set("workspaces", "open");
+    await page.goto(href.href);
+    await page.getByRole("button", { name: "New Workspace", exact: true }).click();
+    const workspaceDialog = page.getByRole("dialog", { name: "New Workspace" });
+    await workspaceDialog.getByRole("textbox", { name: /name/i }).fill("Payments");
+    await workspaceDialog.getByRole("button", { name: "Create Workspace" }).click();
+    await page.getByRole("tab", { name: "Projects", exact: true }).click();
+    await page.getByRole("button", { name: "New Project" }).click();
+    const projectDialog = page.getByRole("dialog", { name: "New Project" });
+    await projectDialog.getByRole("textbox", { name: "Project name" }).fill("Payments v2");
+    await projectDialog.getByRole("button", { name: "Create Project" }).click();
+
+    await page.getByRole("tab", { name: /^Tasks \d/ }).click();
+    await page.getByRole("button", { name: "New Task", exact: true }).click();
+    const taskDialog = page.getByRole("dialog", { name: "New Task" });
+    await expect(taskDialog.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
+    await recordDesignShot(page, {
+      board: "DeskNewTask",
+      state: { platform: "desktop", state: "project" },
+      theme: "light",
+    });
+    await taskDialog.getByRole("textbox", { name: "Title" }).fill("Route card payments");
+    await taskDialog.getByRole("button", { name: /Create Task/ }).click();
+    await expect(page.getByRole("link", { name: /Route card payments/ })).toBeVisible();
+    await recordDesignShot(page, {
+      board: "DeskProjectDetail",
+      state: { platform: "desktop", state: "tasks", width: "wide" },
+      theme: "light",
+    });
+    await page.getByRole("radio", { name: "Kanban" }).click();
+    await expect(page.getByRole("region", { name: "Planned", exact: true })).toContainText(
+      "Route card payments",
+    );
+  } finally {
+    await app?.close();
+    await site?.dispose();
     await core.stop();
     rmSync(root, { recursive: true, force: true });
   }
