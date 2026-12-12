@@ -418,9 +418,10 @@ export class LocalVtStream {
     this.#input.settlePastes();
     const plan = this.#policy.ended(reason, ports.viewer.visible);
     if (plan.kind === "clear") {
-      // End this session's screen. Only loss of device trust retires the Environment.
+      // An ended session clears its screen and needs an explicit retry with the new session.
+      // Loss of device trust retires the Environment instead.
       this.#clearScreen();
-      ports.setStatus("closed");
+      ports.setStatus(plan.revoked ? "closed" : "error");
       if (plan.revoked) ports.remote?.revoked?.();
       ports.viewer.disconnect();
       return;
@@ -451,7 +452,7 @@ export class LocalVtStream {
 
   /** Retry an interrupted mount without disposing its displayed frame. */
   retry(): boolean {
-    if (!this.#reconnecting || this.#parts.ports.signal.aborted) return false;
+    if (this.#released || !this.#reconnecting || this.#parts.ports.signal.aborted) return false;
     if (this.#mount) this.detach();
     this.attach();
     return true;

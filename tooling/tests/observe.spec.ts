@@ -17,11 +17,7 @@ import {
   startCore,
 } from "./core-fixture.ts";
 import { environmentRequest } from "./environment-client.ts";
-import {
-  retryUntilRecovered,
-  startLinkedEnvironment,
-  type LinkedEnvironment,
-} from "./linked-environment.ts";
+import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { openDeviceRecords } from "./records-channel.ts";
 import {
@@ -450,7 +446,7 @@ test("直接在终端里输入：中文候选回车和 Web 退出键不进终端
   }
 });
 
-test("经中继：电脑失联时调暗并给「重试」，恢复后再输入即重新接管；会话被结束后「重新连接终端」点一次就回来", async ({
+test("Relay interruption recovers automatically and ending the session allows Terminal reconnect", async ({
   page,
   browser,
 }) => {
@@ -471,16 +467,21 @@ test("经中继：电脑失联时调暗并给「重试」，恢复后再输入�
     await output.press("Enter");
     await page.keyboard.type("a");
     await expect.poll(screen).toContain("KEYS[61]");
+    const before = await core.probe();
 
-    // Computer unreachable (SIGO-110): screen stays visible and dimmed with a "Retry" bar at the bottom; clicking "Retry" after recovery resumes observation.
     await linked.hostDaemon.stop();
-    const lostBar = page.locator('[data-slot="pane-lost-bar"]');
-    await expect(lostBar).toBeVisible({ timeout: 30_000 });
+    const transport = page.locator(
+      '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',
+    );
+    await expect(transport).toBeVisible({ timeout: 30_000 });
+    await expect(transport).toHaveText(/^Reconnecting/u);
+    await expect(output.locator("canvas")).toHaveCount(1);
+    await expect(page.locator('[data-slot="pane-lost-bar"]')).toHaveCount(0);
     await expect(reconnect).toHaveCount(0);
 
     await linked.restartHostDaemon();
     core.update("d");
-    await retryUntilRecovered(lostBar, lostBar.getByRole("button", { name: "Retry" }));
+    await expect(transport).toHaveCount(0, { timeout: 45_000 });
     await expect.poll(screen).toContain("KEYS[6164]");
     expect((await core.probe()).keys).toBe("6164");
     if (core.monitor) {
@@ -489,19 +490,55 @@ test("经中继：电脑失联时调暗并给「重试」，恢复后再输入�
       console.log("真实断线探针", after);
     }
 
-    // First keypress after resuming observation: takes control first, then delivers input.
+    // Wait for fresh output on the recovered transport before entering input mode.
+    await expect(page.getByRole("button", { name: "Scratch", exact: true })).toBeEnabled({
+      timeout: 20_000,
+    });
+    core.update("r");
+    await expect.poll(screen).toContain("KEYS[616472]");
+    await expect(output).not.toHaveAttribute("data-recovery-gated", "true", { timeout: 15_000 });
     await output.press("Enter");
-    await page.keyboard.type("q");
-    await expect.poll(screen).toContain("KEYS[616471]");
+    const input = output.getByRole("textbox", { name: "Terminal input" });
+    await expect(input).toBeFocused();
+    await input.press("q");
+    await expect.poll(screen).toContain("KEYS[61647271]");
 
-    // End the access session from outside the page; the browser reconnects with its device key to resume observing, and typing takes control again.
-    const session = (await pageAccessSession(page)) ?? null;
+    // End the access session from outside the page. The browser must replace it and keep the original PTY.
+    const session = await pageAccessSession(page);
+    expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect((await environmentRequest(linked.target, "/api/logout", {}, session)).status).toBe(200);
-    // When disconnected, show no control prompt other than "Reconnect terminal" until actually reconnected. After stream drop, the page reconnects via Relay for a new session;
-    // clicking Reconnect before that finishes must wait for reconnection and succeed on the first click (SIGO-97 B12: previously the first click failed with 401).
-    await reconnect.click();
-    await expect(reconnect).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.locator("canvas")).toHaveCount(1);
+    await expect
+      .poll(
+        async () => {
+          const current = await pageAccessSession(page);
+          return current && current !== session ? current : undefined;
+        },
+        { timeout: 30_000 },
+      )
+      .toMatch(/^[A-Za-z0-9_-]{43}$/);
+    await expect(transport).toHaveCount(0, { timeout: 45_000 });
+    await expect(page.getByRole("button", { name: "Scratch", exact: true })).toBeEnabled({
+      timeout: 20_000,
+    });
+    const retry = page
+      .locator('[data-slot="workbench-connection-banner"][data-scope="pane_stream"]')
+      .getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible({ timeout: 15_000 });
+    await expect(output.locator("canvas")).toHaveCount(0);
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    await expect(output.locator("canvas")).toHaveCount(1, { timeout: 15_000 });
+    core.update("s");
+    await expect.poll(screen).toContain("KEYS[6164727173]");
+    await expect(output).not.toHaveAttribute("data-recovery-gated", "true", { timeout: 15_000 });
+    await output.press("Enter");
+    await expect(input).toBeFocused();
+    await input.press("z");
+    await expect.poll(screen).toContain("KEYS[61647271737a]");
+    expect(await core.probe()).toMatchObject({
+      keys: "61647271737a",
+      ...(before.pid && { pid: before.pid }),
+    });
   } finally {
     await linked?.dispose();
     try {
@@ -1335,10 +1372,14 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
     let offline: Awaited<ReturnType<typeof readProbe>> | undefined;
     const pane = page.locator('[data-layout-pane="probe-pane"]');
     const canvas = pane.getByRole("region", { name: "Terminal screen" }).locator("canvas");
-    const lostBar = pane.locator('[data-slot="pane-lost-bar"]');
+    const transport = page.locator(
+      '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',
+    );
     await service.restart(async () => {
-      // Relay down: computer unreachable (SIGO-110); screen stays visible and dimmed with a "Retry" bar at the bottom.
-      await expect(lostBar).toBeVisible({ timeout: 30_000 });
+      await expect(transport).toBeVisible({ timeout: 30_000 });
+      await expect(transport).toHaveText(/^Reconnecting/u);
+      await expect(canvas).toHaveCount(1);
+      await expect(page.locator('[data-slot="pane-lost-bar"]')).toHaveCount(0);
       // Both browsers disconnect while Relay is down, while core keeps running normally.
       core?.update("z");
       offline = core?.monitor ? await readProbe(core.monitor) : undefined;
@@ -1350,9 +1391,8 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
     await expect
       .poll(async () => (await environments())[0]?.online, { timeout: 15_000 })
       .toBe(true);
-    await retryUntilRecovered(lostBar, lostBar.getByRole("button", { name: "Retry" }), async () => {
-      expect(await remoteScreen(canvas)).toContain("KEYS[610d7a]");
-    });
+    await expect(transport).toHaveCount(0, { timeout: 45_000 });
+    await expect.poll(() => remoteScreen(canvas)).toContain("KEYS[610d7a]");
     await expect(page.getByRole("button", { name: "Take control", exact: true })).toHaveCount(0);
     await expect(page.locator('[data-slot="pane-grid"]')).toBeVisible();
     // After recovery, same process and no replayed keys; reconnecting pane re-takes dimensions (ADR-0016), so grid is not compared.
