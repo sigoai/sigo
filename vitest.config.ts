@@ -34,6 +34,7 @@ export default defineConfig({
       "packages/collab/vitest.config.ts",
       "packages/design-tokens/vitest.config.ts",
       "packages/hc-rpc/vitest.config.ts",
+      "packages/commands/vitest.config.ts",
       "packages/keymap/vitest.config.ts",
       "packages/sqlite-store/vitest.config.ts",
       "packages/state/vitest.config.ts",
