@@ -386,4 +386,9 @@ export function readTerminalLink(search: string):
 export * from "./image-paste-contract.ts";
 
 export * from "./file-upload-contract.ts";
-export * from "./palette-items.ts";
+export {
+  OPEN_TERMINAL_COMMAND,
+  OPEN_TERMINAL_RIGHT_PANE_COMMAND,
+  terminalPaletteItems,
+  type TerminalPaletteSnapshot,
+} from "./palette-items.ts";
