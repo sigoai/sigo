@@ -13,6 +13,11 @@ vi.mock("react-native", () => ({
   View: "View",
 }));
 
+// InboxScreen hosts its native bar in PageStack (SIGO-658), which reads safe-area insets.
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({
     accent: "#4F57D9",
@@ -58,10 +63,6 @@ vi.mock("./inbox-bot-rows.tsx", () => ({
 
 vi.mock("./inbox-handoff.tsx", () => ({
   HandoffCard: "HandoffCard",
-}));
-
-vi.mock("./inbox-header.tsx", () => ({
-  InboxHeader: "InboxHeader",
 }));
 
 vi.mock("./quick-reply.tsx", () => ({

@@ -17,13 +17,12 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="{{rootStyle}}">
-  <div style="height: 54px"></div>
-  <div style="height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
-    <button type="button" aria-label="New Bot" style="{{plusBtn}}">
-      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-    </button>
-  </div>
-  <h1 style="{{titleStyle}}">Bots</h1>
+  <!-- Decision 0126: the scroll content runs under the pinned native navigation bar; on iOS the large title is the first row of the content -->
+  <div style="{{scrollContent}}">
+  <div style="{{barSpacer}}"></div>
+  <sc-if value="{{isIos}}" hint-placeholder-val="{{ true }}">
+    <h1 style="{{titleStyle}}">Bots</h1>
+  </sc-if>
 
   <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
     <div style="padding: 40px 32px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
@@ -57,6 +56,24 @@ body{margin:0}
     </ul>
   </sc-if>
 
+  </div>
+
+  <!-- iOS: system scroll edge effect (automatic) once content is under the bar; illustrative only, never a custom bar background -->
+  <sc-if value="{{edgeOn}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="{{edgeEffect}}"></div>
+  </sc-if>
+
+  <!-- Native navigation bar (decision 0126): iOS pinned transparent bar with a large title that collapses inline; Android Material 3 top app bar, elevated once scrolled -->
+  <header aria-label="Bots navigation bar" style="{{barStyle}}">
+    <sc-if value="{{barTitle}}" hint-placeholder-val="{{ false }}">
+      <span style="{{barTitleStyle}}">Bots</span>
+    </sc-if>
+    <span style="flex: 1"></span>
+    <button type="button" aria-label="New Bot" style="{{plusBtn}}">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
+    </button>
+  </header>
+
   <nav aria-label="Main navigation" style="{{navStyle}}">
     <div style="{{tabBar}}">
       <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
@@ -79,12 +96,14 @@ body{margin:0}
   </nav>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"bots":{"editor":"enum","options":["empty","populated","localOffline","quotaExhausted"],"default":"populated"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"bots":{"editor":"enum","options":["empty","populated","localOffline","quotaExhausted"],"default":"populated"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const ios = (this.props.platform ?? 'ios') === 'ios';
     const mode = this.props.bots ?? 'populated';
+    // Native pinned navigation bar (decision 0126): top = at rest; scrolled = content under the bar (iOS large title collapsed inline, Android bar elevated)
+    const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
     // Bot avatar: same algorithm and seed as DeskShell, so the same Bot shows the same halftone dot circle on phone and computer
     const botDots = (seed, n) => {
       const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
@@ -145,6 +164,17 @@ class Component extends DCLogic {
     };
     return {
       themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), isIos: ios,
+      scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-' + (ios ? 96 : 64) + 'px);' : ''),
+      barSpacer: 'height: ' + (ios ? 106 : 104) + 'px;',
+      edgeOn: ios && scrolled,
+      edgeEffect: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 130px; pointer-events: none; background: linear-gradient(var(--surface-grouped) 62%, transparent);',
+      barStyle: ios
+        ? 'position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; padding: 0 16px;'
+        : 'position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: 64px; padding: 40px 4px 0 16px; display: flex; align-items: center; gap: 4px; background: ' + (scrolled ? 'var(--surface-card)' : 'var(--surface-canvas)') + ';',
+      barTitle: !ios || scrolled,
+      barTitleStyle: ios
+        ? 'position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; line-height: 22px; font-weight: 600;'
+        : 'font-size: 22px; line-height: 28px; font-weight: 400;',
       rootStyle: 'position: relative; width: 390px; height: 844px; overflow: hidden; background: ' + (ios ? 'var(--surface-grouped)' : 'var(--surface-canvas)') + '; color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : "Roboto, Inter, system-ui, sans-serif") + '; -webkit-font-smoothing: antialiased;',
       plusBtn: 'width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; color: var(--fg); ' + (ios ? glass + ';' : 'border: 0; background: transparent;'),
       titleStyle: 'margin: 0; padding: 6px 20px 12px; font-size: ' + (ios ? 34 : 28) + 'px; line-height: ' + (ios ? 41 : 36) + 'px; font-weight: ' + (ios ? 700 : 400) + ';',

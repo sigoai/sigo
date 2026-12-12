@@ -110,13 +110,13 @@ describe("useMobileBack", () => {
     act(() => renderer.unmount());
   });
 
-  it("does not re-register on stack changes so later-mounted Settings and Space detail handlers keep priority", () => {
+  it("does not re-register on stack changes so later-mounted Space detail handlers keep priority", () => {
     const onPop = vi.fn();
     const renderer = createRoot();
     act(() => renderer.render(<Probe canPop={false} onPop={onPop} />));
     expect(handlers).toHaveLength(1);
 
-    // Simulate later-mounted Settings / Space detail screens registering their own back handlers.
+    // Simulate a later-mounted Space detail screen registering their own back handlers.
     const childBack = vi.fn(() => true);
     const child = { handler: childBack, active: true };
     handlers.push(child);

@@ -1,4 +1,5 @@
 import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
+import { useStore } from "@sigo/state/react";
 import type {
   InboxEntry,
   InboxMarkAction,
@@ -6,13 +7,17 @@ import type {
   TerminalReference,
 } from "@sigo/terminals/contract";
 import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { markInboxEntry } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
+import { usePageHeader } from "../page-header/page-header-slot.tsx";
+import { PageStack } from "../page-header/page-stack.tsx";
+import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
+import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import {
   Button,
@@ -25,8 +30,9 @@ import {
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerUnreachable } from "./computer-unreachable.tsx";
 import { BotInboxSections } from "./inbox-bot-rows.tsx";
+import { inboxFilterStore } from "./inbox-filter-store.ts";
 import { HandoffCard } from "./inbox-handoff.tsx";
-import { InboxHeader } from "./inbox-header.tsx";
+import { InboxFilterChips, inboxPageHeader } from "./inbox-header.tsx";
 import { InboxPushRegistration } from "./inbox-push-registration.tsx";
 import type { RowContext } from "./inbox-rows.tsx";
 import { InboxSections } from "./inbox-sections.tsx";
@@ -47,8 +53,13 @@ import { useVerification, type InboxVerification } from "./use-inbox-verificatio
 export { useVerification, type InboxVerification } from "./use-inbox-verification.ts";
 
 // Mobile Inbox tab (IOSInbox / AndroidInbox): online entries merge by agent state, offline entries show pre-disconnect state grouped by computer;
-// top header filters by computer. Tapping a notification or blocked entry first verifies with that computer that the request is still active before opening the terminal.
+// the pinned native bar (phone tab, or the iPad sidebar column bar, decision 0126) filters by computer. Tapping a notification or blocked entry first verifies with that computer that the request is still active before opening the terminal.
 // Read and snooze marks live on each computer (Inbox marks) and stay consistent across Trusted devices; this view sends marks and receives updates over the Inbox stream.
+
+/** Chooses the Inbox Computer filter (kept across narrow <-> split remounts). */
+function setFilter(next: ComputerFilter) {
+  inboxFilterStore.setState(next, true);
+}
 
 function sameTerminal(a: TerminalReference, b: TerminalReference) {
   return a.environmentId === b.environmentId && a.coreId === b.coreId && a.address === b.address;
@@ -104,6 +115,7 @@ export function InboxScreen({
   initialVerification,
   selected,
   sidebar = false,
+  sidebarLeading,
   onInlineReply,
   openTerminal,
   showInSpaces,
@@ -128,6 +140,11 @@ export function InboxScreen({
   /** Highlighted entry in the wide-window sidebar (terminal currently viewed in the right pane). */
   selected?: TerminalReference | undefined;
   sidebar?: boolean;
+  /**
+   * iPad sidebar sections shown above the Inbox (Bots). They scroll inside the Inbox ScrollView so it stays the first
+   * scroll view of the column, which the native bar tracks to collapse its large title.
+   */
+  sidebarLeading?: ReactNode;
   /** When provided (wide windows), long-press Quick reply opens inline in the right pane instead of a modal sheet. */
   onInlineReply?: ((reply: InlineQuickReply) => void) | undefined;
   /** `title`: known terminal title when tapping an entry; `place`: actual working directory and computer name for header subtitle. */
@@ -153,7 +170,9 @@ export function InboxScreen({
   workspaceHandlers?: WorkspaceInboxHandlers | undefined;
 }) {
   const tabInset = useHomeTabBottomInset();
-  const [chosen, setFilter] = useState<ComputerFilter>({ kind: "all" });
+  const platform = useMobilePlatform();
+  const { scrolled, scrollProps } = usePageScrolled();
+  const chosen = useStore(inboxFilterStore, (current) => current);
   /** Open Quick reply: triggered by long-pressing a Needs you entry or from a notification (entry is the current one for that terminal). */
   const [replying, setReplying] = useState<{ entry: InboxEntry; request: InboxRequest }>();
   /** Notification wants to open Quick reply; wait for that computer's Inbox to arrive before finding the entry. */
@@ -317,19 +336,28 @@ export function InboxScreen({
   const onConfirmDevice = computersState?.onConfirmDevice;
   const showNoComputerGuide =
     showEmpty && inboxes.length === 0 && accountName !== undefined && onConfirmDevice !== undefined;
-  return (
+  const header = inboxPageHeader({
+    inboxes,
+    filter,
+    onFilter: setFilter,
+    onSettings,
+    platform,
+    scrolled,
+  });
+  // iPad sidebar: refine the column bar the shell pins over the sidebar (SIGO-663) with the same items as the phone.
+  usePageHeader(sidebar ? header : undefined);
+  const content = (
     <>
       <ScrollView
         {...(showNoComputerGuide && { className: "bg-surface-grouped" })}
-        contentContainerStyle={{ paddingBottom: tabInset + 24 }}
+        {...scrollProps}
+        contentContainerStyle={{ paddingBottom: (sidebar ? tabInset : 0) + 24 }}
         testID="inbox-screen"
       >
-        <InboxHeader
-          inboxes={inboxes}
-          filter={filter}
-          onFilter={setFilter}
-          onSettings={onSettings}
-        />
+        {platform === "android" && (
+          <InboxFilterChips inboxes={inboxes} filter={filter} onFilter={setFilter} />
+        )}
+        {sidebar && sidebarLeading}
         {handoff && (
           <HandoffCard
             handoff={handoff.handoff}
@@ -485,6 +513,8 @@ export function InboxScreen({
       )}
     </>
   );
+  if (sidebar) return content;
+  return <PageStack header={header}>{content}</PageStack>;
 }
 
 function Degraded({

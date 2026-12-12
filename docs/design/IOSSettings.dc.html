@@ -17,12 +17,14 @@ a{color:var(--accent)}a:hover{opacity:.8}
 .t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--surface-glass:rgba(250,250,252,.78);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--accent:#4F57D9;--status-done:#248A3D;--fill-switch-off:rgba(120,120,128,.16);--danger:#D70015;--accent-dim:rgba(139,147,255,.22)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <div style="height: 54px"></div>
-  <div style="height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
-    <button type="button" style="height: 44px; padding: 0 18px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--accent); font: inherit; font-size: 17px; font-weight: 600">Done</button>
-  </div>
-  <h1 style="margin: 0; padding: 6px 20px 2px; font-size: 34px; line-height: 41px; font-weight: 700">Settings</h1>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <!-- Decision 0126: Settings is a native formSheet over Inbox; the presenting screen recedes behind the system dimming -->
+  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: var(--fill-scrim)"></div>
+  <section role="dialog" aria-modal="true" aria-label="Settings" style="position: absolute; left: 0; right: 0; top: 62px; bottom: 0; overflow: hidden; border-radius: 38px 38px 0 0; background: var(--surface-canvas)">
+  <span aria-hidden="true" style="position: absolute; left: 50%; top: 6px; z-index: 4; width: 36px; height: 5px; margin-left: -18px; border-radius: 999px; background: var(--fill-key-active)"></span>
+  <div style="{{scrollContent}}">
+  <div style="height: 60px"></div>
+  <h1 style="margin: 0; padding: 0 20px 2px; font-size: 34px; line-height: 41px; font-weight: 700">Settings</h1>
 
   <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
     <section style="padding: 0 16px">
@@ -66,9 +68,24 @@ a{color:var(--accent)}a:hover{opacity:.8}
       </sc-if>
     </section>
   </sc-for>
+  </div>
+
+  <!-- System scroll edge effect (automatic) once content is under the bar; illustrative only, never a custom bar background -->
+  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 96px; pointer-events: none; background: linear-gradient(var(--surface-canvas) 62%, transparent)"></div>
+  </sc-if>
+
+  <!-- Sheet navigation bar (decision 0126): pinned and transparent; trailing native Done dismisses the sheet; swipe down also dismisses -->
+  <header aria-label="Settings navigation bar" style="position: absolute; left: 0; right: 0; top: 8px; z-index: 3; height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
+    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
+      <span style="position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; line-height: 22px; font-weight: 600">Settings</span>
+    </sc-if>
+    <button type="button" aria-label="Done" style="height: 44px; padding: 0 18px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--accent); font: inherit; font-size: 17px; font-weight: 600">Done</button>
+  </header>
+  </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -126,7 +143,10 @@ class Component extends DCLogic {
         icon('mic', '#FF3B30', 'Dictation', 'Apple on-device')
       ])}
     ];
-    return { themeClass: theme === 'light' ? 't-light' : 't-dark', groups };
+    // Native sheet navigation bar (decision 0126): top = large title at rest; scrolled = title collapsed inline, rows under the bar
+    const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
+    return { themeClass: theme === 'light' ? 't-light' : 't-dark', groups, scrolled,
+      scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-120px);' : '') };
   }
 }
 </script>

@@ -24,11 +24,18 @@ vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 // Real NativeTabs container depends on native screens; component unit tests keep only the public boundary, while visuals and navigation are verified on simulator.
 vi.mock("expo-router", () => ({ ExpoRoot: "ExpoRoot" }));
 vi.mock("../ui/patterns/home-tab-bar/route-context.js", () => ({ homeTabRoutes: vi.fn() }));
+// Native header subviews (SIGO-658) are host strings too: they only appear inside `headerConfig.children`, so tests
+// assert them as element props (see `src/page-header/testing.ts`). Add any newly imported screens export here.
 vi.mock("react-native-screens", () => ({
   Screen: "Screen",
   ScreenStack: "ScreenStack",
   ScreenStackHeaderConfig: "ScreenStackHeaderConfig",
+  ScreenStackHeaderCenterView: "ScreenStackHeaderCenterView",
+  ScreenStackHeaderLeftView: "ScreenStackHeaderLeftView",
+  ScreenStackHeaderRightView: "ScreenStackHeaderRightView",
+  ScreenStackHeaderSearchBarView: "ScreenStackHeaderSearchBarView",
   ScreenStackItem: "ScreenStackItem",
+  SearchBar: "SearchBar",
 }));
 
 // test-renderer 1.1's reconciler does not support React 19.3 useEffectEvent yet; polyfill it
