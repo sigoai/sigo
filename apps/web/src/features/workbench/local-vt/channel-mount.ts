@@ -89,6 +89,7 @@ export class ChannelMount {
   readonly #uplink: MountUplink<Tracked>;
   /** Pane is visible (foreground tab or workbench scene slot); in background tabs, local terminal leases are suspended and owner is none. */
   #visible: boolean;
+  #sentVisible: boolean | undefined;
   #cursor: TerminalResumeCursor | undefined;
   #disconnected = false;
   #resumed = false;
@@ -167,9 +168,11 @@ export class ChannelMount {
 
   /** Opt in after the peer advertises support, keeping old peers on the original mount record. */
   prepareMount(record: Extract<UpstreamRecord, { kind: "mount" }>): UpstreamRecord {
+    this.#sentVisible = this.#visible;
+    const mount = { ...record, visible: this.#visible };
     return (this.#ports.revision() ?? 0) >= TERMINAL_RECORDS_RESUME_VERSION
-      ? { ...record, resume: this.#cursor ? { cursor: this.#cursor } : {} }
-      : record;
+      ? { ...mount, resume: this.#cursor ? { cursor: this.#cursor } : {} }
+      : mount;
   }
 
   disconnect(): boolean {
@@ -277,7 +280,13 @@ export class ChannelMount {
       this.#reconnectInput.reject();
     }
     if (this.#disconnected && !this.#resumed) return;
-    this.#ports.send({ kind: "visibility", mountId: this.id, visible });
+    this.#sendVisibility();
+  }
+
+  #sendVisibility() {
+    if (this.#sentVisible === this.#visible) return;
+    this.#sentVisible = this.#visible;
+    this.#ports.send({ kind: "visibility", mountId: this.id, visible: this.#visible });
   }
 
   /** PTY size reported by core. */
@@ -291,7 +300,11 @@ export class ChannelMount {
   control(record: ControlRecord) {
     this.#owner = record.owner;
     const answer = this.#uplink.control(record);
-    if (this.#disconnected) this.#recoverInput(record, answer);
+    if (this.#disconnected) {
+      // A pane can change visibility after its replacement mount was sent. Sync before any take.
+      this.#sendVisibility();
+      this.#recoverInput(record, answer);
+    }
 
     if (answer?.latest) {
       this.#stopTakeTimer();

@@ -611,6 +611,52 @@ test("a held file upload and its final paste never move to a new lease", () => {
   ]);
 });
 
+test.each([true, false])("uses latest mount visibility %s when reconnect transmits", (visible) => {
+  const { mount, sent } = setup({ revision: 5 });
+  mount.size(80, 24);
+  mount.resumeStarted({ id: "old", offset: 0, snapshot: true });
+  mount.setVisible(!visible);
+  expect(mount.disconnect()).toBe(true);
+  mount.open();
+  const queued = sent.at(-1);
+  if (queued?.kind !== "mount") throw new Error("Missing queued mount");
+  expect(queued.visible).toBe(!visible);
+
+  mount.setVisible(visible);
+  expect(mount.prepareMount(queued)).toMatchObject({ visible });
+});
+
+test.each([true, false])(
+  "synchronizes replacement visibility %s before another take",
+  (visible) => {
+    const { mount, sent, control, inputs, posted } = setup({ revision: 5 });
+    mount.size(80, 24);
+    mount.resumeStarted({ id: "old", offset: 0, snapshot: true });
+    mount.setVisible(!visible);
+    expect(mount.disconnect()).toBe(true);
+    mount.open();
+    const queued = sent.at(-1);
+    if (queued?.kind !== "mount") throw new Error("Missing queued mount");
+    expect(mount.prepareMount(queued)).toMatchObject({ visible: !visible });
+
+    mount.setVisible(visible);
+    expect(sent.at(-1)).toBe(queued);
+    mount.resumeStarted({ id: "new", offset: 0, snapshot: true });
+    control("none", 1);
+    expect(sent.at(-1)).toEqual({ kind: "visibility", mountId: 7, visible });
+
+    if (visible) {
+      mount.take(1, { cols: 80, rows: 24 });
+      mount.input(bytes("R"));
+      mount.input(bytes("3"));
+    }
+    expect(inputs()).toEqual([]);
+    if (visible) control("self", 2, { takeId: 1, take: "taken" });
+    expect(inputs()).toEqual(visible ? ["2:R", "2:3"] : []);
+    expect(posted).not.toContainEqual(expect.objectContaining({ t: "unsent" }));
+  },
+);
+
 test("reconnect writes disconnected keys in order only after guarded control is confirmed", () => {
   const { mount, sent, control, inputs } = setup({ revision: 5 });
   mount.size(80, 24);
