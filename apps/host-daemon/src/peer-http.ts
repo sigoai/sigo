@@ -1,3 +1,5 @@
+/// <reference path="./bun-ffi.d.ts" />
+
 import { fstatSync } from "node:fs";
 import type { Server as HttpServer } from "node:http";
 import { createServer, type Socket } from "node:net";

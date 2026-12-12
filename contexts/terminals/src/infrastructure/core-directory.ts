@@ -55,6 +55,61 @@ const coreTerminalSchema = z.object({
   finished_ms: z.number().int().nonnegative().nullish(),
 });
 
+const callerPaneSchema = z
+  .array(
+    z.object({
+      address: z.string(),
+      state: z.enum(["live", "finished"]),
+      pid: z.number().int().positive().nullish(),
+      created_ms: z.number().int().nonnegative().optional(),
+      reported: z.boolean().default(false),
+      foreground: z.object({ pid: z.number().int().positive().nullish() }).nullish(),
+      status: z.object({ app: z.string().optional(), state: z.string().optional() }).nullish(),
+    }),
+  )
+  .max(4096);
+
+export interface CallerPane {
+  readonly terminal: TerminalReference;
+  readonly rootPid: number;
+  readonly foregroundPid: number | null;
+  readonly reported: boolean;
+  readonly agent: string | null;
+  readonly createdAt: number | null;
+}
+
+/** Read local core facts for guarded process attribution; no Machine target process IDs. */
+export async function readCallerPanes(
+  sessions: CoreSessions,
+  environmentId: string,
+  signal: AbortSignal,
+): Promise<CallerPane[]> {
+  const local = (await sessions.list(signal)).filter(
+    (target) => target.socketPath && !target.machine,
+  );
+  if (!local.length) throw new Error("No local core is available.");
+  const panes = await Promise.all(
+    local.map(async (target) => {
+      const directory = callerPaneSchema.parse(await target.readDirectory(signal));
+      return directory.flatMap((item) =>
+        item.state === "live" && item.pid
+          ? [
+              {
+                terminal: { environmentId, coreId: target.coreId, address: item.address },
+                rootPid: item.pid,
+                foregroundPid: item.foreground?.pid ?? null,
+                reported: item.reported,
+                agent: item.status?.state ? (item.status.app ?? null) : null,
+                createdAt: item.created_ms ?? null,
+              },
+            ]
+          : [],
+      );
+    }),
+  );
+  return panes.flat();
+}
+
 const coreTerminalListSchema = z.object({
   terminals: z.array(coreTerminalSchema).optional(),
 });

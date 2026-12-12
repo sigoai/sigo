@@ -1,3 +1,5 @@
+/// <reference path="./bun-ffi.d.ts" />
+
 import { readFileSync, statSync } from "node:fs";
 
 export interface ProcessIdentity {
