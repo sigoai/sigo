@@ -1,0 +1,182 @@
+import ExpoModulesCore
+import GhosttyTerminal
+import UIKit
+
+// Ghostty-backed terminal view. The JS side owns transport and session
+// lifecycle; this view only renders bytes pushed via `write` and reports
+// user input / grid resizes back through events.
+private final class ObserveTerminalView: TerminalView {
+  var readOnly = false {
+    didSet {
+      if readOnly { resignFirstResponder() }
+      gestureRecognizers?.filter { $0 is UIPinchGestureRecognizer }
+        .forEach { $0.isEnabled = !readOnly }
+    }
+  }
+
+  override var canBecomeFirstResponder: Bool {
+    !readOnly && super.canBecomeFirstResponder
+  }
+}
+
+class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate {
+  private let terminalView = ObserveTerminalView(frame: .zero)
+  var readOnly: Bool {
+    get { terminalView.readOnly }
+    set {
+      terminalView.readOnly = newValue
+      terminalView.delegate = newValue ? self : nil
+    }
+  }
+  private var session: InMemoryTerminalSession?
+  var allowTerminalReplies = false {
+    didSet {
+      session?.setTerminalReplies(allowTerminalReplies)
+    }
+  }
+
+  /// Base font size in points (nil → ghostty's default, 14). Changing it on a
+  /// mounted view rebuilds the surface, which resets the grid — set it before
+  /// mounting. Pinch-to-zoom steps from this value.
+  var fontSize: Float? {
+    didSet {
+      guard fontSize != oldValue, let session else { return }
+      terminalView.configuration = TerminalSurfaceOptions(
+        backend: .inMemory(session),
+        fontSize: fontSize
+      )
+    }
+  }
+
+  /// Theme colors, applied through the shared controller's ghostty config —
+  /// on iOS the theme is app-wide (every terminal view of the controller),
+  /// unlike Android's per-view application. Colors accept ghostty config
+  /// syntax; nil clears back to the defaults.
+  func applyTheme(_ theme: TerminalThemeRecord?) {
+    var config = TerminalConfiguration().windowPaddingX(0).windowPaddingY(0)
+    if let theme {
+      if let value = theme.background { config = config.background(value) }
+      if let value = theme.foreground { config = config.foreground(value) }
+      if let value = theme.cursorColor { config = config.cursorColor(value) }
+      if let value = theme.selectionBackground { config = config.selectionBackground(value) }
+      if let value = theme.selectionForeground { config = config.selectionForeground(value) }
+      if let palette = theme.palette {
+        for (index, color) in palette.enumerated() where index < 256 {
+          if let color { config = config.palette(index, color: color) }
+        }
+      }
+    }
+    _ = TerminalController.shared.setTheme(TerminalTheme(light: config, dark: config))
+  }
+
+  let onInput = EventDispatcher()
+  let onResize = EventDispatcher()
+  let onTextSelection = EventDispatcher()
+  let onTerminalModes = EventDispatcher()
+  private var reportedInputModes: UInt32?
+
+  /// Report screen and input mode changes after each write. The first report
+  /// after mount is always sent, so the host learns the state of a replay.
+  private func reportInputModes(_ modes: UInt32?) {
+    guard let modes, modes != reportedInputModes else { return }
+    reportedInputModes = modes
+    onTerminalModes([
+      "alternateScreen": modes & 1 != 0,
+      "bracketedPaste": modes & 2 != 0,
+      "applicationCursorKeys": modes & 4 != 0,
+      "kittyKeyboardFlags": Int((modes >> 8) & 0xff),
+    ])
+  }
+
+  func terminalDidRequestTextSelection(_ request: TerminalTextSelectionRequest) {
+    onTextSelection(["text": request.text])
+  }
+
+  func viewportText() -> String {
+    session?.readViewportText() ?? ""
+  }
+
+  func readObserverSnapshot(completion: @escaping @Sendable (String?) -> Void) {
+    guard let session else {
+      completion(nil)
+      return
+    }
+    session.readObserverSnapshot(completion: completion)
+  }
+
+  func focusObservedInput() -> Bool {
+    terminalView.becomeFirstResponder()
+  }
+
+  // Launch with `-SigoTerminalDebugLog YES` to enable IME and input diagnostics.
+  // View NSLog output with `log stream --predicate 'eventMessage CONTAINS "[GhosttyTerminal]"'`.
+  private static let debugLogSetup: Void = {
+    guard UserDefaults.standard.bool(forKey: "SigoTerminalDebugLog") else { return }
+    TerminalDebugLog.categories = [.ime, .input]
+    TerminalDebugLog.sink = { message in NSLog("%@", message) }
+    TerminalDebugLog.isEnabled = true
+  }()
+
+  required init(appContext: AppContext? = nil) {
+    _ = Self.debugLogSetup
+    super.init(appContext: appContext)
+    clipsToBounds = true
+
+    let session = InMemoryTerminalSession(
+      write: { [weak self] data in
+        DispatchQueue.main.async { [weak self] in
+          guard let self, !self.readOnly else { return }
+          self.onInput([
+            "data": data.base64EncodedString(),
+            "text": String(decoding: data, as: UTF8.self),
+          ])
+        }
+      },
+      resize: { [weak self] viewport in
+        DispatchQueue.main.async { [weak self] in
+          guard let self else { return }
+          let scale = self.terminalView.contentScaleFactor
+          self.onResize([
+            "cols": viewport.columns, "rows": viewport.rows,
+            "cellWidth": CGFloat(viewport.cellWidthPixels) / scale,
+            "cellHeight": CGFloat(viewport.cellHeightPixels) / scale,
+            "pixel": 1 / scale,
+          ])
+        }
+      }
+    )
+    self.session = session
+    // Without a controller the coordinator never builds a surface
+    // ("surface rebuild skipped: missing controller").
+    terminalView.controller = TerminalController.shared
+    terminalView.configuration = TerminalSurfaceOptions(backend: .inMemory(session))
+    terminalView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addSubview(terminalView)
+  }
+
+  /// Feed PTY output (terminal.output on the wire) into the grid.
+  func write(_ data: Data, completion: @escaping @Sendable () -> Void) {
+    guard let session else {
+      completion()
+      return
+    }
+    session.setTerminalReplies(allowTerminalReplies)
+    session.receive(data)
+    session.readInputModes { [weak self] modes in
+      DispatchQueue.main.async { [weak self] in
+        self?.reportInputModes(modes)
+        completion()
+      }
+    }
+  }
+
+  /// Feed PTY output as UTF-8 text, for string-based wires.
+  func write(_ text: String) {
+    session?.receive(text)
+  }
+
+  /// Mark the underlying PTY as exited (terminal.exit on the wire).
+  func finish(exitCode: UInt32) {
+    session?.finish(exitCode: exitCode, runtimeMilliseconds: 0)
+  }
+}

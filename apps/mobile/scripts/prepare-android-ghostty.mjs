@@ -87,8 +87,7 @@ export async function prepareAndroidGhostty(packageRoot) {
   if (
     existsSync(stampFile) &&
     readFileSync(stampFile, "utf8").trim() === stamp &&
-    vendorFiles.every((name) => existsSync(join(vendor, name))) &&
-    existsSync(join(vendor, "fonts", "SymbolsNerdFontMono-Regular.ttf"))
+    vendorFiles.every((name) => existsSync(join(vendor, name)))
   ) {
     return;
   }
@@ -98,8 +97,7 @@ export async function prepareAndroidGhostty(packageRoot) {
   const output = join(cache, stamp);
   if (!existsSync(output)) await buildLibraries(output, pin);
 
-  // Retain the font assets from the npm package's pinned vendor bundle.
-  run(process.execPath, [join(packageRoot, "scripts", "download-android-libs.mjs")]);
+  mkdirSync(vendor, { recursive: true });
   rmSync(stampFile, { force: true });
   rmSync(join(vendor, "include"), { recursive: true, force: true });
   for (const name of vendorFiles) {
