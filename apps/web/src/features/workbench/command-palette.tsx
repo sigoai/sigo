@@ -1,13 +1,11 @@
 import {
   advanceQuickSwitch,
   alternateOpenAction,
-  authorizeOwners,
   escapeHint,
   itemActions,
   itemRefKey,
   itemScope,
   itemsInScope,
-  mergePaletteItems,
   orderSpacesScope,
   paletteHome,
   paletteSections,
@@ -39,8 +37,6 @@ import {
 } from "../../ui/index.ts";
 import { AddPhoneDialog } from "../devices/desktop-add-phone.tsx";
 import { computerClient } from "../environment/environment-api.ts";
-import { useTaskPaletteSource, useTaskSearchSource } from "../tasks/index.ts";
-import { useCachedWorkspaceMembershipList } from "../workspaces/workspaces-api.ts";
 import { newSpaceTarget, newSpaceUnavailableReason } from "./command-palette.ts";
 import { visibleComputers, type Computer } from "./computers.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
@@ -50,11 +46,7 @@ import { actionPanelChord, chordLabel, pressMatchesChord } from "./palette-chord
 import { usePaletteFavorites } from "./palette-favorites.ts";
 import { withTabShortcuts } from "./palette-inside.ts";
 import { isNavigation, usePaletteItemHandlers } from "./palette-item-handlers.ts";
-import {
-  commandPaletteItems,
-  useComputerPaletteItems,
-  type ComputerPaletteSource,
-} from "./palette-items.ts";
+import { commandPaletteItems, type ComputerPaletteSource } from "./palette-items.ts";
 import { recordPaletteChoice, usePaletteMemory } from "./palette-memory-storage.ts";
 import {
   flushPaletteVisit,
@@ -74,6 +66,7 @@ import {
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
 import { useNow } from "./use-now.ts";
 import { usePaletteSearch } from "./use-palette-search.ts";
+import { usePaletteSources } from "./use-palette-sources.ts";
 import { useSpacesQuickSwitch } from "./use-spaces-quick-switch.ts";
 import { WORKBENCH_COMMANDS } from "./workbench-commands.ts";
 import { useWorkbench } from "./workbench-context.ts";
@@ -81,9 +74,9 @@ import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 // Command palette (ADR-0065, DeskPalette, decision 0130), shared by the sidebar Search trigger and its shortcut.
-// Typing shows one Results list ranked across kinds (Spaces, terminals, Bots, Tasks, Commands); each row ends with its kind.
-// Items are projected by their owning contexts from the snapshots of every authorized computer and the open Workspace;
-// the sidebar computer filter only lifts that computer's items. Opening the palette starts no request.
+// Typing shows one Results list ranked across kinds; each row ends with its kind. Items come from `usePaletteSources`
+// (projections owned by their contexts), so a new item kind needs no change here; the sidebar computer filter only
+// lifts that computer's items. Opening the palette starts no request.
 // Rows run their item's Commands from the registry: Enter the primary Command, Cmd+Enter (Ctrl+Enter on Windows/Linux)
 // the alternate open only while it has a place, and Cmd+K (Ctrl+K) opens the selected item's action panel (SIGO-741).
 
@@ -157,12 +150,10 @@ export function CommandPalette({
   >(undefined);
   const visible = visibleComputers(computers, filter);
   const filtered = visible.length !== computers.length;
-  const sources = useComputerPaletteItems(computers, open);
-  const tasks = useTaskPaletteSource();
-  const memberships = useCachedWorkspaceMembershipList();
-  // Tasks of Workspaces not open here, searched while typing (SIGO-742); opening the palette sends nothing.
-  const taskSearch = useTaskSearchSource({
+  // Items of every kind come from their owning contexts' projections; the palette knows no item kind (ADR-0065).
+  const sources = usePaletteSources({
     open,
+    computers,
     query,
     scope,
     accountId: account?.accountId,
@@ -195,23 +186,14 @@ export function CommandPalette({
     },
     items: usePaletteItemHandlers({
       closeForNavigation,
-      routeKey: (taskId) => tasks.routeKey(taskId) ?? taskSearch.routeKey(taskId),
+      routeKey: sources.routeKey,
     }),
   });
   const actions = new Map<string, PresentedAction>(
     commands.actions.map((action) => [action.id, action]),
   );
-  const items = open
-    ? mergePaletteItems(
-        [...sources.items, ...tasks.items, ...commandPaletteItems(commands.actions)],
-        taskSearch.items,
-      )
-    : [];
-  const isOwnerAuthorized = authorizeOwners({
-    environmentIds: sources.environmentIds,
-    // Until the Workspace list is cached, the search response (checked by the service) vouches for its Workspaces.
-    workspaceIds: memberships ?? taskSearch.workspaceIds,
-  });
+  const items = open ? [...sources.items, ...commandPaletteItems(commands.actions)] : [];
+  const { isOwnerAuthorized } = sources;
   // Empty root palette: Recent, Needs you, Favorites (DeskPalette `empty`); a query or a Scope shows Results.
   const home =
     open && !scope && query.trim() === ""
@@ -224,7 +206,7 @@ export function CommandPalette({
     isOwnerAuthorized,
     memory,
     boostEnvironmentId: filtered ? visible[0]?.environmentId : undefined,
-    boostWorkspaceId: tasks.workspaceId,
+    boostWorkspaceId: sources.boostWorkspaceId,
   };
   // Inside a Space (`Tab` on a Space, DeskPalette `inside`): its terminals grouped by tab; the chip names the Space.
   const container = scope?.kind === "inside" ? scope.container : undefined;

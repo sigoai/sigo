@@ -82,6 +82,8 @@ const WORKSPACE_CONSUMERS = [
   /^packages\/commands\/src\/palette-results\.ts$/,
   // Palette Favorites drop a departed Workspace's entries; item handlers open Tasks by Workspace (SIGO-741).
   /^apps\/web\/src\/features\/workbench\/palette-(?:favorites|item-handlers)\.ts$/,
+  // The palette source hook authorizes Workspace items by membership (SIGO-739).
+  /^apps\/web\/src\/features\/workbench\/use-palette-sources\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
   /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,
   /^apps\/mobile\/src\/inbox\//,
