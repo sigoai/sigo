@@ -304,9 +304,7 @@ test("选中即复制设置可访问且刷新保留", async ({ page }) => {
       await expect
         .poll(() => page.locator("html").evaluate((element) => element.classList.contains("dark")))
         .toBe(colorScheme === "dark");
-      // Buttons use `transition-all`: the theme switch and the palette button leaving its disabled 50% opacity both fade colors,
-      // and axe reading a half-faded color reports false contrast failures. Audit the settled dialog.
-      await expect(dialog.getByRole("button", { name: "Open command palette" })).toBeEnabled();
+      // Wait for theme transitions to settle before axe checks color contrast.
       await dialog.evaluate((element) =>
         Promise.all(
           element

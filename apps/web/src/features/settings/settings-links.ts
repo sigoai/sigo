@@ -66,11 +66,10 @@ export function settingsLink(section: SettingsSection, replace = false) {
 }
 
 /** Closes the settings dialog by removing `settings` while staying on the current page. */
-export function closeSettingsLink(replace = false) {
+export function closeSettingsLink() {
   return {
     to: ".",
     state: true,
-    ...(replace && { replace: true }),
     search: ({ settings: _closed, ...rest }: Record<string, unknown>) => rest,
   } as const;
 }

@@ -1558,7 +1558,7 @@
           "ticket": "SIGO-143"
         },
         {
-          "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states. Navigation provides a button back to the command palette",
+          "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
         },
@@ -1599,7 +1599,7 @@
           "ticket": "SIGO-143"
         },
         {
-          "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states. Navigation provides a button back to the command palette",
+          "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
         },
@@ -3406,6 +3406,30 @@
           "ticket": "SIGO-301"
         }
       ]
+    },
+    {
+      "board": "TerminalViewport",
+      "state": {
+        "state": "alternate"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
+    },
+    {
+      "board": "TerminalViewport",
+      "state": {
+        "state": "alternate"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "e2e:tooling/tests/terminal-viewport.spec.ts#extends an alternate screen background through the viewport edges and restores the shell surface",
+      "status": "implemented"
     },
     {
       "board": "TerminalKeyboardAccess",

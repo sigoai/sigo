@@ -153,6 +153,7 @@ export class WebSurface {
     radiusBl: number,
     scaleX: number,
     scaleY: number,
+    alternateScreen: boolean,
   ): void;
   /** Define (or replace) vector icon `id` for native pane chrome (SIGO-529). */
   defineIcon(id: number, icon: import("./contract.ts").SurfaceIcon): void;

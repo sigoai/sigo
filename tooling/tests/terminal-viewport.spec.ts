@@ -13,7 +13,9 @@ import {
   seedSinglePaneSpace,
   startCore,
 } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { decodePng } from "./png-pixels.ts";
 import { takeFromOtherViewer, watchControl, type RecordsChannel } from "./records-channel.ts";
 
 test.setTimeout(90_000);
@@ -26,6 +28,81 @@ async function open(local: LocalEnvironment, page: Page) {
     page.getByRole("region", { name: "Terminal screen" }).locator("canvas"),
   ).toBeVisible();
 }
+
+test("extends an alternate screen background through the viewport edges and restores the shell surface", async ({
+  page,
+}) => {
+  test.skip(
+    Boolean(process.env.SIGO_TEST_HC),
+    "Requires deterministic VT output from the fixture.",
+  );
+  const root = mkdtempSync("/tmp/sigo-vp-edge-");
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let local: LocalEnvironment | undefined;
+  try {
+    core = await startCore(join(root, "core"), "viewport-probe");
+    await seedSinglePaneSpace(core.socketPath);
+    const { writeOutput } = core;
+    if (!writeOutput) throw new Error("Expected a core fixture that accepts VT output.");
+    local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+    const screen = await captureScreen(page);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await open(local, page);
+    await page.getByRole("textbox", { name: "Terminal input" }).fill("z");
+    await expect.poll(screen).toContain("KEYS[7a]");
+
+    const viewport = page.getByRole("region", { name: "Terminal screen" });
+    const edgePixels = async () => {
+      const { width, height, at } = decodePng(await viewport.screenshot({ scale: "css" }));
+      const x = Math.floor(width / 2);
+      const y = Math.floor(height / 2);
+      return [at(x, 3), at(3, y), at(width - 4, y), at(x, height - 4)];
+    };
+    const shell = await edgePixels();
+    const blue = Array.from({ length: 4 }, () => [40, 44, 52]);
+    const probe = core.probe;
+    const paint = ([cols, rows]: [number, number], label: string) =>
+      "\x1b[48;2;40;44;52m" +
+      Array.from({ length: rows }, (_, i) => `\x1b[${i + 1};1H${" ".repeat(cols)}`).join("") +
+      `\x1b[H${label}\x1b[0m`;
+    const { grid } = await probe();
+    writeOutput("\x1b[?1049h" + paint(grid, "ALT BACKGROUND"));
+    await expect.poll(screen).toContain("ALT BACKGROUND");
+    await expect.poll(edgePixels).toEqual(blue);
+    await recordDesignShot(viewport, {
+      board: "TerminalViewport",
+      state: { state: "alternate" },
+      theme: "dark",
+    });
+
+    const size = page.viewportSize();
+    if (!size) throw new Error("Expected a browser viewport.");
+    await page.setViewportSize({ ...size, width: size.width - 83, height: size.height - 57 });
+    await expect.poll(async () => (await probe()).grid).not.toEqual(grid);
+    const resized = (await probe()).grid;
+    await expect(page.getByLabel(`${resized[0]} columns, ${resized[1]} rows`)).toBeVisible();
+    await expect.poll(screen).toContain("KEYS[7a]");
+    writeOutput(paint(resized, "RESIZED BACKGROUND"));
+    await expect.poll(screen).toContain("RESIZED BACKGROUND");
+    await expect.poll(edgePixels).toEqual(blue);
+
+    writeOutput("\x1b[2J\x1b[H\x1b[48;2;105;82;77m \x1b[0mMIXED EDGE");
+    await expect.poll(screen).toContain("MIXED EDGE");
+    await expect.poll(edgePixels).toEqual(shell);
+
+    writeOutput(paint(resized, "ALT BACKGROUND"));
+    await expect.poll(edgePixels).toEqual(blue);
+    writeOutput("\x1b[?1049l");
+    await expect.poll(screen).toContain("KEYS[7a]");
+    await expect.poll(edgePixels).toEqual(shell);
+  } finally {
+    await cleanUp(
+      () => local?.dispose(),
+      () => core?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
 
 test("单一滚动区域连续回看历史，新输出保留阅读位置，回到最新后恢复跟随", async ({ page }) => {
   test.skip(

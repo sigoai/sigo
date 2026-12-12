@@ -9,6 +9,8 @@ component: apps/web/src/features/workbench/terminal-observer.tsx#TerminalObserve
 
 The terminal card body fills the card edge to edge (`surface-terminal` clipped by `PaneCard`'s `radius-panel`, decision 0055) with a single native scroll container where scrollback history and the live screen share one vertical axis while rendering only one viewport canvas. By default it uses the configured font size and pans horizontally if wider than the pane. `Fit screen` locks the scale captured on click (press again to re-fit, or choose `Original size` to restore). Display controls are floating capsule buttons (`surface-float` + `elevation-rest` + 0.5px `line-hair`) overlaid in the bottom-right corner without reducing terminal height. Rules are documented in design decision 0040.
 
+On the alternate screen, the renderer extends a program background shared by at least two thirds of the perimeter cells through the viewport padding and any space beyond the last complete cell. The board illustrates one program color using `surface-float`. The pane surface is the fallback for mixed edges and the main screen.
+
 ## History anchoring on the active controller
 
 When new output appends to history, the viewport stays anchored on the history lines the user is reading. Resizing columns while reading history triggers `HISTORY_RESET` from the host, which reflows soft wraps, recomputes physical line numbers, and clears old mirror caches. Before reflow, the viewport records a text snippet from the first visible non-empty history line. If that snippet uniquely matches a loaded history page after reflow, it returns to the same viewport row; if unmatched, duplicated, or split across wrapped lines, the viewport preserves an approximate vertical position by line height. The current protocol has no cross-reflow paragraph ID or intra-paragraph offset, so blank or repeated lines cannot be uniquely matched by text.
@@ -21,13 +23,13 @@ Desktop and Web share one implementation; native mobile terminals are outside th
 
 ## States
 
-- `state`: latest / history / fit / original / fullscreen
+- `state`: latest / history / fit / original / fullscreen / alternate
 
 ## Props mapping
 
-| Board   | Code                                                                             |
-| ------- | -------------------------------------------------------------------------------- |
-| `state` | Combined local state of scrollback position, viewport scale, and fullscreen mode |
+| Board   | Code                                                                                 |
+| ------- | ------------------------------------------------------------------------------------ |
+| `state` | Scrollback position, viewport scale, fullscreen mode, and the active terminal screen |
 
 ## Tokens
 
