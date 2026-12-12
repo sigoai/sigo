@@ -73,6 +73,7 @@ import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts
 import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
 import { terminalHistory, useTerminalHistoryRecall } from "./terminal-history.ts";
 import { useTerminalInputWay } from "./terminal-input-way.ts";
+import { useKeyboardFitGrid } from "./terminal-keyboard-fit.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
 import { encodeTerminalMessage } from "./terminal-message-encoder.ts";
@@ -394,6 +395,13 @@ export function TerminalObserver({
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
   /** Latest native modes for async send paths that outlive the render that started them (image paste). */
   const latestModes = useRef<TerminalModes>(DEFAULT_TERMINAL_MODES);
+  /** PTY size to request: `preferredGrid` fits the frame now; the keyboard does not resize the normal screen. */
+  const { grid: ptyGrid, keyboardUp } = useKeyboardFitGrid(
+    preferredGrid,
+    terminalModes.alternateScreen,
+  );
+  /** Frame height, for bottom-aligning a PTY taller than the space left above the keyboard. */
+  const [frameHeight, setFrameHeight] = useState(0);
   /** Arrival timestamp of the latest real frame; frozen on disconnect as the displayed "Last frame" time without placeholder values. */
   const lastFrameAtRef = useRef<number>(undefined);
   const [lastFrameAt, setLastFrameAt] = useState<number>();
@@ -649,7 +657,7 @@ export function TerminalObserver({
       setOperationError("Terminal is not connected yet. Please try again shortly.");
       return false;
     }
-    if (!preferredGrid) {
+    if (!ptyGrid) {
       setOperationError("Terminal view is not ready yet. Please try again shortly.");
       return false;
     }
@@ -658,11 +666,11 @@ export function TerminalObserver({
     if (showOperation) setOperation("take");
     setOperationError("");
     try {
-      const control = await connection.channel.take(preferredGrid);
+      const control = await connection.channel.take(ptyGrid);
       if (viewer.current !== connection || connection.signal.aborted) return false;
       connection.control = control;
       connection.heldEpoch = control.epoch;
-      connection.targetGrid = preferredGrid;
+      connection.targetGrid = ptyGrid;
       connection.inputHeld = true;
       syncControl(connection);
       return true;
@@ -778,10 +786,10 @@ export function TerminalObserver({
   });
 
   useEffect(() => {
-    if (!controlling || !preferredGrid || operation) return;
-    const timer = setTimeout(() => resizeToFit(preferredGrid), 150);
+    if (!controlling || !ptyGrid || operation) return;
+    const timer = setTimeout(() => resizeToFit(ptyGrid), 150);
     return () => clearTimeout(timer);
-  }, [controlling, preferredGrid, operation]);
+  }, [controlling, ptyGrid, operation]);
 
   useEffect(() => {
     if (otherInput && AppState.currentState === "active")
@@ -1392,6 +1400,7 @@ export function TerminalObserver({
                 }
                 onLayout={({ nativeEvent }) => {
                   bounds.current = nativeEvent.layout;
+                  setFrameHeight(nativeEvent.layout.height);
                   measureGrid();
                 }}
                 covered={displayedFlow !== undefined}
@@ -1405,6 +1414,11 @@ export function TerminalObserver({
                     style={{
                       width: viewport.width * fontScale,
                       height: viewport.height * fontScale,
+                      // Keyboard up (decision 0128 section 7): bottom-align so the cursor row and the last lines stay
+                      // visible above the input rows.
+                      ...(keyboardUp && {
+                        marginTop: Math.min(0, frameHeight - viewport.height * fontScale),
+                      }),
                     }}
                   >
                     <NativeTerminal
