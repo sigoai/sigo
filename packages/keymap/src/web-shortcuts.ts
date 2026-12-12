@@ -71,10 +71,12 @@ export function webShortcutChord(
     return webChords[id][apple ? 0 : 1] || undefined;
 }
 
+/** The Web default Command for a press; `browser` drops defaults that browser keeps (Firefox's Ctrl+Shift+K). */
 export function matchWebShortcut(
   event: WebKey,
   apple: boolean,
   mapped?: string,
+  browser?: WebKeyboardHost["browser"],
 ): ShortcutId | undefined {
   if (
     event.ctrlKey &&
@@ -104,7 +106,7 @@ export function matchWebShortcut(
       "terminal-search",
       "command-palette",
     ] as const
-  ).find((id) => webShortcutChord(id, apple) === chord);
+  ).find((id) => webShortcutChord(id, apple, browser) === chord);
 }
 
 /** When the browser receives these chords, the page neither intercepts them nor forwards them to the PTY. */

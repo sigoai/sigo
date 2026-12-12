@@ -98,6 +98,9 @@ describe("终端焦点键与浏览器保留键", () => {
     expect(webShortcutChord("command-palette", true, "firefox")).toBe("Meta+KeyK");
     expect(matchWebShortcut(mac, true)).toBe("command-palette");
     expect(matchWebShortcut(pc, false)).toBe("command-palette");
+    expect(matchWebShortcut(pc, false, undefined, "chromium")).toBe("command-palette");
+    expect(matchWebShortcut(pc, false, undefined, "firefox")).toBeUndefined();
+    expect(matchWebShortcut(mac, true, undefined, "firefox")).toBe("command-palette");
     expect(isWebHostKey(mac, true, { browser: "chromium", platform: "macos" })).toBe(false);
     expect(isWebHostKey(pc, false, chrome)).toBe(false);
     expect(isWebHostKey(pc, false, firefox)).toBe(true);

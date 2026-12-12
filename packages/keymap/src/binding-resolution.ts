@@ -538,6 +538,7 @@ function matchesBinding(
         press,
         environment.apple ?? environment.platform === "macos",
         environment.layout?.get(press.code),
+        environment.browser,
       ) === binding.action
     );
   const desktopDefault = environment.host === "desktop" && binding.origin === "default";
