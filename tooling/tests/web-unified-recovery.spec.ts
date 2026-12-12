@@ -192,8 +192,10 @@ test("本机浏览器：统一环境投影流无周期轮询、目录落后窗�
       .toBe(1);
 
     // 3. Induce directory lag (close only the core event stream channel): panes continue updating screen and exchanging exact input with no global disconnect banner.
-    const closedEvents = proxy.closeEventStreams();
+    expect(proxy.stats().eventChannelsPerConnection).toEqual([1, 1]);
+    const closedEvents = proxy.closeEventStreams("doc.get");
     expect(closedEvents).toBe(1);
+    expect(proxy.stats().eventChannelsPerConnection).toEqual([1]);
     await expect(page.locator('[data-slot="desktop-core-lost"]')).toHaveCount(0);
     await expect(
       page.locator('[data-slot="workbench-connection-banner"][data-scope="client_transport"]'),
