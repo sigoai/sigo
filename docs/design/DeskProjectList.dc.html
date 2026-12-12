@@ -26,7 +26,7 @@ body{margin:0}
 
   <!-- Shared Workspace top bar (decisions 0076 / 0123) with Projects selected; its primary button reads New Project -->
   <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="projects" menu="closed" workspace="payments" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="projects" menu="closed" workspace="payments" guest="{{guest}}" hint-size="100%,900px"></dc-import>
   </div>
 
   <!-- Workspace card (decision 0070): the Projects list -->
@@ -40,10 +40,12 @@ body{margin:0}
           <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">No Projects in Payments yet</h2>
           <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">Projects group Tasks toward one goal. Give a Project a brief and its repositories, and Bots start with both.</p>
         </div>
+        <sc-if value="{{canCreate}}" hint-placeholder-val="{{ true }}">
         <button type="button" style="height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
           New Project
         </button>
+        </sc-if>
       </div>
     </sc-if>
 
@@ -61,22 +63,29 @@ body{margin:0}
         </div>
       </header>
 
-      <!-- Rows grouped by Project status (decision 0123): In progress, Planned, Paused, then Closed (Completed and Canceled) folded -->
-      <div role="list" aria-label="Projects" style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px 12px; overflow: hidden">
-        <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+      <!-- Rows grouped by Project status (decision 0123): In progress, Planned, Backlog, Paused, then Closed (Completed and Canceled) folded -->
+      <div role="list" aria-label="Projects" style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px 12px; overflow: auto">
+        <sc-for list="{{groups}}" as="g" hint-placeholder-count="5">
           <section aria-label="{{g.aria}}" style="display: flex; flex-direction: column">
-            <div style="height: 32px; display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 0 12px; border-radius: var(--radius-row); background: var(--fill-faint)">
-              <sc-if value="{{g.foldable}}" hint-placeholder-val="{{ false }}">
+            <sc-if value="{{g.foldable}}" hint-placeholder-val="{{ false }}">
+              <button type="button" aria-expanded="{{g.expanded}}" style="{{closedHeader}}">
                 <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{g.arrowStyle}}"><path d="M6 3.5l4.5 4.5L6 12.5"></path></svg>
-              </sc-if>
-              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none">
-                <circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{g.glyph.ring}}" stroke-dasharray="{{g.glyph.dash}}"></circle>
-                <path d="{{g.glyph.pie}}" style="{{g.glyph.pieStyle}}"></path>
-                <path d="{{g.glyph.mark}}" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="{{g.glyph.markStyle}}"></path>
-              </svg>
-              <span style="font-size: 12.5px; font-weight: 600">{{g.name}}</span>
-              <span style="font-size: 12px; color: var(--fg-subtle)">{{g.count}}</span>
-            </div>
+                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="7" fill="var(--status-done)"></circle><path d="M5.2 8.3l1.9 1.9 3.7-4.1" fill="none" stroke="var(--surface-card)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                <span>{{g.name}}</span>
+                <span style="font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{g.count}}</span>
+              </button>
+            </sc-if>
+            <sc-if value="{{g.openGroup}}" hint-placeholder-val="{{ true }}">
+              <h2 style="{{groupHeader}}">
+                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none">
+                  <circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{g.glyph.ring}}" stroke-dasharray="{{g.glyph.dash}}"></circle>
+                  <path d="{{g.glyph.pie}}" style="{{g.glyph.pieStyle}}"></path>
+                  <path d="{{g.glyph.mark}}" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="{{g.glyph.markStyle}}"></path>
+                </svg>
+                <span>{{g.name}}</span>
+                <span style="font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{g.count}}</span>
+              </h2>
+            </sc-if>
             <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
               <a href="#" role="listitem" aria-label="{{r.aria}}" style="{{r.rowStyle}}">
                 <span aria-hidden="true" style="{{r.iconTile}}">
@@ -103,13 +112,14 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","closed","empty"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","closed","empty","guest"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const state = this.props.state ?? 'list';
     const isEmpty = state === 'empty';
     const closedOpen = state === 'closed';
+    const guest = state === 'guest';
 
     // Pie slice from 12 o'clock and status glyphs, same shapes as the Task status glyphs (decision 0071)
     const pie = (frac, r) => {
@@ -120,9 +130,9 @@ class Component extends DCLogic {
     };
     const glyph = (cat, color, frac) => ({
       ring: 'stroke: ' + color + ';', dash: 'none',
-      pie: cat === 'started' ? pie(frac, 3.5) : cat === 'closed' ? pie(1, 7) : '',
+      pie: cat === 'started' ? pie(frac, 3.5) : '',
       pieStyle: 'fill: ' + color + ';',
-      mark: cat === 'closed' ? 'M5.2 8.3l1.9 1.9 3.7-4.1' : cat === 'paused' ? 'M6.6 5.8v4.4M9.4 5.8v4.4' : '',
+      mark: cat === 'paused' ? 'M6.6 5.8v4.4M9.4 5.8v4.4' : '',
       markStyle: 'stroke: ' + (cat === 'paused' ? color : 'var(--surface-card)') + ';'
     });
 
@@ -137,11 +147,12 @@ class Component extends DCLogic {
     };
     // Board day is Thu Dec 11 2026; an open Project whose target date has passed shows it in the danger color
     const P = [
-      { group: 'progress', name: 'Payments v2', summary: 'Move card checkout to the new ledger and 3DS2', icon: 'card', tone: 1, lead: 'Z', date: 'Dec 19', done: 12, total: 18 },
       { group: 'progress', name: 'Instant payouts', summary: 'Same-day payouts for verified merchants', icon: 'bolt', tone: 3, lead: 'M', date: 'Dec 5', overdue: true, done: 7, total: 9 },
+      { group: 'progress', name: 'Payments v2', summary: 'Move card checkout to the new ledger and 3DS2', icon: 'card', tone: 1, lead: 'Z', date: 'Dec 19', done: 12, total: 18 },
       { group: 'progress', name: 'Fraud rules engine', summary: 'Let risk analysts write rules without a deploy', icon: 'shield', tone: 4, lead: 'L', date: 'Jan 16', done: 3, total: 14 },
       { group: 'planned', name: 'Multi-currency wallets', summary: 'Hold balances in EUR, GBP and JPY', icon: 'globe', tone: 2, lead: 'Z', date: 'Feb 27', done: 0, total: 6 },
       { group: 'planned', name: 'Invoice PDFs', summary: '', icon: 'receipt', tone: 4, lead: 'M', date: '', done: 0, total: 2 },
+      { group: 'backlog', name: 'Receipt attachments', summary: 'Attach itemized receipts to payouts', icon: 'receipt', tone: 2, lead: '', date: '', done: 0, total: 3 },
       { group: 'paused', name: 'Merchant onboarding revamp', summary: 'Waiting on the new KYC vendor contract', icon: 'flag', tone: 2, lead: 'L', date: 'Mar 13', done: 4, total: 11 },
       { group: 'closed', name: 'Apple Pay', summary: 'Completed Nov 28', icon: 'card', tone: 1, lead: 'Z', date: 'Nov 28', done: 10, total: 10 },
       { group: 'closed', name: 'Legacy ledger export', summary: 'Canceled Nov 3', icon: 'receipt', tone: 3, lead: 'M', date: '', done: 1, total: 4, canceled: true }
@@ -149,22 +160,24 @@ class Component extends DCLogic {
     const G = [
       ['progress', 'In progress', glyph('started', 'var(--status-active)', 0.5)],
       ['planned', 'Planned', glyph('unstarted', 'var(--fg-subtle)')],
+      ['backlog', 'Backlog', { ...glyph('unstarted', 'var(--fg-subtle)'), dash: '1.4 1.1' }],
       ['paused', 'Paused', glyph('paused', 'var(--status-attention)')],
-      ['closed', 'Closed', glyph('closed', 'var(--status-done)')]
+      ['closed', 'Closed', null]
     ];
     const C = 2 * Math.PI * 6;
+    const header = 'height: 32px; display: flex; align-items: center; gap: 8px; margin: 6px 0 0; padding: 0 12px; border: 0; border-radius: var(--radius-row); background: var(--fill-faint); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 600;';
     const groups = G.map(([key, name, g]) => {
       const all = P.filter((p) => p.group === key);
       const foldable = key === 'closed';
       const shown = foldable && !closedOpen ? [] : all;
-      return { name, count: String(all.length), glyph: g, foldable, aria: name + ', ' + all.length + ' Projects' + (foldable && !closedOpen ? ', collapsed' : ''),
+      return { name, count: String(all.length), glyph: g, foldable, openGroup: !foldable, expanded: String(closedOpen), aria: name + ', ' + all.length + ' Projects' + (foldable && !closedOpen ? ', collapsed' : ''),
         arrowStyle: 'flex: none; color: var(--fg-subtle);' + (closedOpen ? ' transform: rotate(90deg);' : ''),
         rows: shown.map((p) => {
           const frac = p.total ? p.done / p.total : 0;
           const pct = Math.round(frac * 100) + '%';
           const closed = key === 'closed';
           return {
-            name: p.name, summary: p.summary, lead: p.lead, date: p.date || 'No date', pct, tasks: String(p.total),
+            name: p.name, summary: p.summary, lead: p.lead || '\u2013', date: p.date || 'No date', pct, tasks: String(p.total),
             aria: p.name + ', ' + name + ', ' + pct + ' done' + (p.date ? ', target ' + p.date : '') + (p.overdue ? ', overdue' : ''),
             iconPath: ICON[p.icon],
             iconTile: 'width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--tile-' + p.tone + '); color: var(--fg-on-tile-' + p.tone + ');' + (closed ? ' opacity: .55;' : ''),
@@ -180,7 +193,8 @@ class Component extends DCLogic {
 
     return {
       theme, platform: this.props.platform ?? 'desktop', themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      isEmpty, hasRows: !isEmpty, groups,
+      groupHeader: header, closedHeader: header + 'width: 100%;',
+      guest, canCreate: !guest, isEmpty, hasRows: !isEmpty, groups,
       openCount: String(P.filter((p) => p.group !== 'closed').length),
       captionRow: 'display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--fg-subtle);'
     };
