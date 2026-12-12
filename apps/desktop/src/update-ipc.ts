@@ -16,6 +16,11 @@ export const updateChannels = {
   dismissVersion: "desktop-updates-dismiss-version",
   openReleaseNotes: "desktop-updates-open-release-notes",
   openDownloadPage: "desktop-updates-open-download-page",
+  resumeTab: "desktop-updates-resume-tab",
+  resumeFrame: "desktop-updates-resume-frame",
+  frameShown: "desktop-updates-frame-shown",
+  takeCompletion: "desktop-updates-take-completion",
+  openInstalledReleaseNotes: "desktop-updates-open-installed-release-notes",
   changed: "desktop-updates-changed",
 } as const;
 

@@ -1,11 +1,13 @@
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { z } from "zod";
 
 import { Button } from "../../ui/index.ts";
 import { toast } from "../../ui/sonner.tsx";
 import { resolvePrimaryDesktopUpdateAction } from "./desktop-update-action.ts";
 import type { DesktopUpdateSnapshot } from "./desktop-workbench.ts";
+import { useDesktopBridge } from "./use-desktop-bridge.ts";
 import {
   useDesktopUpdates,
   useDismissDesktopUpdateVersion,
@@ -17,6 +19,47 @@ import {
 
 /** Stable Sonner toast id so optional Desktop update prompts never duplicate. */
 export const DESKTOP_UPDATE_TOAST_ID = "desktop-update-available";
+
+const completedUpdateSchema = z.object({
+  version: z
+    .string()
+    .max(256)
+    .regex(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/),
+  hasReleaseNotes: z.boolean(),
+});
+
+declare global {
+  interface Window {
+    sigoDesktopUpdateResumed?: Promise<void>;
+  }
+}
+
+/** Report the installed release after the restored Workbench is visible. */
+export function DesktopUpdateCompletion() {
+  const updates = useDesktopBridge()?.updates;
+  useEffect(() => {
+    if (!updates?.takeCompletion) return;
+    void Promise.resolve(window.sigoDesktopUpdateResumed)
+      .then(() => updates.takeCompletion?.())
+      .then((raw) => {
+        const completed = completedUpdateSchema.safeParse(raw);
+        if (!completed.success) return;
+        const { version, hasReleaseNotes } = completed.data;
+        toast.success(`Updated to ${version}`, {
+          id: "desktop-update-completed",
+          ...(hasReleaseNotes &&
+            updates.openInstalledReleaseNotes && {
+              action: {
+                label: "Release notes",
+                onClick: () => void updates.openInstalledReleaseNotes?.().catch(() => undefined),
+              },
+            }),
+        });
+      })
+      .catch(() => undefined);
+  }, [updates]);
+  return null;
+}
 
 interface ActiveUpdateToast {
   readonly key: string;

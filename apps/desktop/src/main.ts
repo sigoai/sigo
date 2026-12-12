@@ -78,9 +78,16 @@ import {
   terminalRecordsChannels,
 } from "./terminal-records.ts";
 import { managedTrayStatus, SigoTray, trayStatus, trayUpdateAction } from "./tray.ts";
+import { DesktopUpdateHandoff } from "./update-handoff.ts";
 import { resolveUpdateOrigin } from "./update-manifest.ts";
+import { captureUpdateWindow, fitRestoredWindow } from "./update-window.ts";
 import { createElectronUpdaterAdapter } from "./updater-adapter.ts";
-import { DesktopUpdates, resolveStartupCheckDelayMs, updateChannels } from "./updates.ts";
+import {
+  DesktopUpdates,
+  resolveAppVersion,
+  resolveStartupCheckDelayMs,
+  updateChannels,
+} from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
 import { grantsWorkbenchPermission } from "./workbench-permissions.ts";
@@ -89,6 +96,8 @@ import { refuse, serveWorkbenchApi } from "./workbench-protocol.ts";
 const scheme = DESKTOP_WORKBENCH_SCHEME;
 const host = DESKTOP_WORKBENCH_HOST;
 const workbenchUrl = `${scheme}://${host}/`;
+const UPDATE_IDLE_SECONDS = 15 * 60;
+const UPDATE_IDLE_POLL_MS = 5_000;
 const accountChannels = {
   state: "account-state",
   signIn: "account-sign-in",
@@ -894,6 +903,16 @@ async function start() {
 
   let syncUpdateMenu: (() => void) | undefined;
   const resolvedUpdateOrigin = resolveUpdateOrigin(process.env.SIGO_UPDATES_URL);
+  const updateHandoff = new DesktopUpdateHandoff(
+    app.getPath("userData"),
+    resolveAppVersion(app.getVersion(), app.isPackaged),
+    isWorkbench,
+  );
+  let resumeTab: string | undefined;
+  let resumeFrame:
+    | { readonly png: Uint8Array; readonly tab: string | undefined; readonly show: () => void }
+    | undefined;
+  let installedReleaseNotes: string | undefined;
   const desktopUpdates = new DesktopUpdates({
     userData: app.getPath("userData"),
     appVersion: app.getVersion(),
@@ -901,6 +920,10 @@ async function start() {
     adapter: createElectronUpdaterAdapter({
       allowUnpackaged: !app.isPackaged && resolvedUpdateOrigin?.isOverride === true,
     }),
+    async prepareInstall(update, relaunch) {
+      const captured = relaunch && window && (await captureUpdateWindow(window.view, isWorkbench));
+      return updateHandoff.prepare(update, captured || undefined);
+    },
     quitForUpdate: async (install) => {
       try {
         return await quitGuard.quitForUpdate(install);
@@ -914,9 +937,27 @@ async function start() {
     onChange: (snapshot) => {
       syncUpdateMenu?.();
       window?.view.webContents.send(updateChannels.changed, snapshot);
+      if (
+        snapshot.status === "downloaded" &&
+        !snapshot.installFailed &&
+        !BrowserWindow.getAllWindows().length
+      )
+        queueMicrotask(trySilentUpdate);
     },
   });
   updates = desktopUpdates;
+  function trySilentUpdate() {
+    if (!desktopUpdates.hasDownloadedUpdate()) return;
+    const relaunch = BrowserWindow.getAllWindows().length > 0;
+    void desktopUpdates.installSilently(relaunch, () =>
+      relaunch
+        ? window !== undefined &&
+          BrowserWindow.getAllWindows().length === 1 &&
+          powerMonitor.getSystemIdleTime() >= UPDATE_IDLE_SECONDS
+        : BrowserWindow.getAllWindows().length === 0,
+    );
+  }
+  const idleUpdateTimer = setInterval(trySilentUpdate, UPDATE_IDLE_POLL_MS);
   function syncTrayUpdate() {
     tray?.setUpdateAction(
       trayUpdateAction(desktopUpdates.state(), {
@@ -996,6 +1037,35 @@ async function start() {
     assertWorkbench(event);
     return desktopUpdates.openDownloadPage();
   });
+  ipcMain.on(updateChannels.resumeTab, (event) => {
+    try {
+      assertWorkbench(event);
+      const tab = resumeTab;
+      resumeTab = undefined;
+      event.returnValue = tab ?? null;
+    } catch {
+      event.returnValue = null;
+    }
+  });
+  ipcMain.handle(updateChannels.resumeFrame, (event) => {
+    assertWorkbench(event);
+    return resumeFrame && { png: resumeFrame.png, tab: resumeFrame.tab };
+  });
+  ipcMain.handle(updateChannels.frameShown, (event) => {
+    assertWorkbench(event);
+    resumeFrame?.show();
+  });
+  ipcMain.handle(updateChannels.takeCompletion, (event) => {
+    assertWorkbench(event);
+    const completed = updateHandoff.takeCompletion();
+    if (!completed) return undefined;
+    installedReleaseNotes = completed.releaseNotesUrl;
+    return { version: completed.version, hasReleaseNotes: installedReleaseNotes !== undefined };
+  });
+  ipcMain.handle(updateChannels.openInstalledReleaseNotes, (event) => {
+    assertWorkbench(event);
+    if (installedReleaseNotes) return shell.openExternal(installedReleaseNotes);
+  });
   ipcMain.handle(shortcutChannels.snapshot, (event, raw: unknown) => {
     assertWorkbench(event);
     shortcutMenu.sync(raw);
@@ -1010,15 +1080,26 @@ async function start() {
   });
 
   function openWindow(initialUrl = workbenchUrl) {
-    const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const pending = updateHandoff.takeWindow();
+    const openedOffline = managedHost?.intentionallyOffline ?? false;
+    const restored = !openedOffline && initialUrl === workbenchUrl ? pending : undefined;
+    const { workArea } = restored
+      ? screen.getDisplayMatching(restored.bounds)
+      : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const width = Math.min(1280, workArea.width);
     const height = Math.min(900, workArea.height);
+    const bounds = restored
+      ? fitRestoredWindow(restored.bounds, workArea)
+      : {
+          width,
+          height,
+          x: workArea.x + Math.floor((workArea.width - width) / 2),
+          y: workArea.y + Math.floor((workArea.height - height) / 2),
+        };
     const view = new BrowserWindow({
       title: "Sigo",
-      width,
-      height,
-      x: workArea.x + Math.floor((workArea.width - width) / 2),
-      y: workArea.y + Math.floor((workArea.height - height) / 2),
+      ...bounds,
+      ...(restored?.frame && { show: false }),
       // MainCards board: no system title bar; traffic lights sit centered on the 44px title bar line (decision 0084).
       ...(process.platform === "darwin" && {
         titleBarStyle: "hiddenInset" as const,
@@ -1033,6 +1114,7 @@ async function start() {
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
+        ...(restored?.frame && { backgroundThrottling: false }),
       },
     });
     quitGuard.watch(view);
@@ -1046,6 +1128,28 @@ async function start() {
       terminalClipboard,
       screenshotRequests: new Map(),
     };
+    resumeTab = restored?.tab;
+    let revealTimer: ReturnType<typeof setTimeout> | undefined;
+    const restoreWindowMode = () => {
+      if (restored?.maximized) view.maximize();
+      if (restored?.fullScreen) view.setFullScreen(true);
+    };
+    if (restored?.frame) {
+      const show = () => {
+        if (view.isDestroyed() || !resumeFrame) return;
+        resumeFrame = undefined;
+        clearTimeout(revealTimer);
+        view.show();
+        restoreWindowMode();
+        view.webContents.setBackgroundThrottling(true);
+      };
+      resumeFrame = {
+        png: Uint8Array.from(Buffer.from(restored.frame, "base64")),
+        tab: restored.tab,
+        show,
+      };
+      revealTimer = setTimeout(show, 8_000);
+    } else restoreWindowMode();
     view.on("blur", terminalClipboard.invalidate);
     view.webContents.on("did-start-navigation", (details) => {
       if (details.isMainFrame && !details.isSameDocument) terminalClipboard.invalidate();
@@ -1065,6 +1169,9 @@ async function start() {
     view.once("closed", () => {
       lifetime.abort();
       window = undefined;
+      clearTimeout(revealTimer);
+      resumeFrame = undefined;
+      resumeTab = undefined;
       // No focused Terminal once the window is closed.
       hostRequest("/api/handoff/focus", { terminal: null, since: Date.now() }).catch(
         (error: unknown) => console.error(error),
@@ -1072,8 +1179,9 @@ async function start() {
     });
     // The first managed startup may wait for an old Desktop or for signature checks before there
     // is a Local owner endpoint. Load the workbench once that endpoint can actually serve it.
-    const openedOffline = managedHost?.intentionallyOffline ?? false;
-    const windowUrl = openedOffline ? new URL("/?settings=general", workbenchUrl).href : initialUrl;
+    const windowUrl = openedOffline
+      ? new URL("/?settings=general", workbenchUrl).href
+      : (restored?.url ?? initialUrl);
     void (
       openedOffline
         ? Promise.resolve()
@@ -1093,6 +1201,7 @@ async function start() {
 
   function showWindow() {
     if (quitGuard.restartingForUpdate) return;
+    if (resumeFrame) return;
     if (!window) {
       openWindow();
       return;
@@ -1118,8 +1227,8 @@ async function start() {
     const link = findDeepLink(argv);
     if (link) receiveDeepLink(link);
   });
-  // Closing all windows does not quit: Host daemon stays online. Users on all platforms can reopen the window or quit from the tray (macOS menu bar), and macOS users can also reopen from the Dock.
-  app.on("window-all-closed", () => undefined);
+  // Stay in the tray, or apply an already downloaded update without opening a new window.
+  app.on("window-all-closed", trySilentUpdate);
   // Account state may take a moment from the Account service; initialize the tray as restarting, then refresh immediately with the actual status.
   tray = new SigoTray(
     { kind: "restarting" },
@@ -1135,6 +1244,7 @@ async function start() {
     managedHost?.detach();
     stopPresence();
     stopUpdateScheduler();
+    clearInterval(idleUpdateTimer);
     powerMonitor.off("resume", onPowerResume);
     quitGuard.dispose();
   });

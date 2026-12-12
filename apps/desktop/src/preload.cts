@@ -160,6 +160,14 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
       electron.ipcRenderer.invoke("desktop-updates-open-release-notes"),
     openDownloadPage: (): Promise<void> =>
       electron.ipcRenderer.invoke("desktop-updates-open-download-page"),
+    resumeTab: (): unknown => electron.ipcRenderer.sendSync("desktop-updates-resume-tab"),
+    resumeFrame: (): Promise<unknown> =>
+      electron.ipcRenderer.invoke("desktop-updates-resume-frame"),
+    frameShown: (): Promise<void> => electron.ipcRenderer.invoke("desktop-updates-frame-shown"),
+    takeCompletion: (): Promise<unknown> =>
+      electron.ipcRenderer.invoke("desktop-updates-take-completion"),
+    openInstalledReleaseNotes: (): Promise<void> =>
+      electron.ipcRenderer.invoke("desktop-updates-open-installed-release-notes"),
     onChange: (listener: (snapshot: unknown) => void): (() => void) => {
       const notify = (_event: unknown, snapshot: unknown) => listener(snapshot);
       electron.ipcRenderer.on("desktop-updates-changed", notify);

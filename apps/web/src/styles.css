@@ -4,6 +4,7 @@
 @import "@sigo/design-tokens/theme.css";
 @import "tw-animate-css";
 @import "./ui/styles/base.css";
+@import "./ui/styles/sonner.css";
 @import "./ui/styles/reduced-motion.css";
 @import "./features/files/file-peek.css";
 @import "./features/files/file-pane.css";
@@ -1338,4 +1339,13 @@ body:has(> [data-slot="desktop-update-restarting"])
   .workbench-files-rail {
     width: auto;
   }
+}
+#desktop-update-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  background: var(--surface-canvas);
 }

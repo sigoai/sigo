@@ -197,6 +197,7 @@ export class LocalVtStream {
 
   /** Detach stream (unmounted by policy or disconnected on remote environment): retain last frame and clear takeover state. */
   detach(): void {
+    this.#parts.ports.viewport()?.removeAttribute("data-update-frame-ready");
     const current = this.#mount;
     this.#mount = undefined;
     this.#mountAbort?.abort();
@@ -218,6 +219,7 @@ export class LocalVtStream {
   reportReady(): void {
     if (!this.#firstScreen || !this.#parts.ports.viewer.terminal) return;
     if (!this.#attention.settlePrepared()) return;
+    this.#parts.ports.viewport()?.setAttribute("data-update-frame-ready", "");
     if (this.#reconnecting) {
       this.#reconnecting = false;
       const { ports } = this.#parts;
