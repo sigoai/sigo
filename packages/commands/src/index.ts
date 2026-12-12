@@ -146,3 +146,10 @@ export {
   type QuickSwitchPhase,
   type QuickSwitchStep,
 } from "./quick-switch.ts";
+
+// SIGO-743: rows inside a container Scope, grouped by section (a Space's tabs).
+export {
+  paletteSections,
+  type PaletteSection,
+  type PaletteSectionGroup,
+} from "./palette-sections.ts";

@@ -563,11 +563,12 @@ test("browser: Scope chips lock by name and Tab, by > @ #, and go back with Esc 
     await expect(chip("Tasks")).toHaveCount(0);
     await expect(search).toBeFocused();
 
-    // With nothing deeper, Tab keeps normal focus movement and the query stays.
-    await search.fill("sig");
+    // With nothing deeper (a terminal is selected, not a Space), Tab keeps normal focus movement and the query stays.
+    await search.fill("palette-shell");
+    await expect(palette.getByRole("option").first()).toHaveAttribute("data-kind", "terminal");
     await search.press("Tab");
     await expect(search).not.toBeFocused();
-    await expect(search).toHaveValue("sig");
+    await expect(search).toHaveValue("palette-shell");
     await expect(palette.getByRole("button", { name: /Remove .* scope/ })).toHaveCount(0);
 
     // The Search Commands row locks the Commands Scope in place instead of reopening the palette.
@@ -827,6 +828,208 @@ test("browser: Cmd+K opens the selected item's action panel with searchable acti
         return JSON.stringify(doc.value.spaces.find(({ id }) => id === "sp-web")?.tabs[0]?.root);
       })
       .toContain(agent);
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("browser: Tab on a Space goes inside to its terminals by tab, Enter focuses one, Cmd+Enter opens it beside, and Esc steps back (SIGO-743)", async ({
+  page,
+}) => {
+  test.skip(!hc, "requires an isolated real hc");
+  test.setTimeout(150_000);
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+  const root = mkdtempSync("/tmp/sigo-palette-inside-");
+  const socket = join(root, "hc.sock");
+  const { core, start, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    const dev = (
+      JSON.parse(
+        core(
+          "run",
+          "--bg",
+          "--no-parent",
+          "--no-notify",
+          "--name",
+          "palette-dev",
+          "/bin/sleep",
+          "120",
+        ),
+      ) as { address: string }
+    ).address;
+    const block = (id: string, terminal: string) => ({ id, type: "block", content: { terminal } });
+    // `sigo` has two tabs (DeskPalette `inside`): `main` holds the agent and `web` holds palette-dev.
+    await writeSpaces(socket, [
+      {
+        id: "sp-sigo",
+        name: "sigo",
+        folder: "",
+        tabs: [
+          {
+            id: "tb-main",
+            name: "main",
+            root: { id: "r-main", type: "row", children: [block("p-agent", agent)] },
+          },
+          {
+            id: "tb-web",
+            name: "web",
+            root: { id: "r-web", type: "row", children: [block("p-dev", dev)] },
+          },
+        ],
+      },
+      space("sp-other", "Other Space", shell),
+    ]);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(local.href);
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    await expect(sidebar.getByRole("button", { name: "Other Space" })).toBeVisible({
+      timeout: 20_000,
+    });
+    // Show Other Space so the main area has a focused pane on this core (a right-pane target).
+    const opener = await openPalette(page);
+    await opener.getByRole("combobox").fill("Other Space");
+    await opener.getByRole("combobox").press("Enter");
+    const current = sidebar.locator('[data-slot="space-row"][aria-pressed="true"]');
+    await expect(current).toContainText("Other Space", { timeout: 20_000 });
+    await expect(
+      page.locator('[data-scene-role="active"] [data-slot="pane-card"][data-focused="true"]'),
+    ).toBeVisible({ timeout: 20_000 });
+
+    const palette = await openPalette(page);
+    const search = palette.getByRole("combobox");
+    const footer = palette.locator('[data-slot="palette-footer"]');
+    const leave = palette.getByRole("button", { name: "Leave sigo" });
+    const options = palette.getByRole("option");
+    const enterSigo = async () => {
+      await search.fill("sigo");
+      await expect(options.first()).toContainText("sigo");
+      await expect(options.first()).toHaveAttribute("data-kind", "space");
+      await search.press("Tab");
+      await expect(leave).toBeVisible();
+    };
+
+    // Tab on the selected Space goes inside: the Space is the chip, rows are its terminals grouped by tab.
+    await enterSigo();
+    await expect(leave).toHaveText("sigo");
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(search).toHaveAttribute("placeholder", "Search in sigo");
+    await expect(palette.locator("[cmdk-group-heading]")).toHaveText([
+      "Tab 1 · main",
+      "Tab 2 · web",
+    ]);
+    await expect(options).toHaveCount(2);
+    await expect(options.nth(0)).toContainText("palette-agent");
+    await expect(options.nth(1)).toContainText("palette-dev");
+    await expect(palette.locator("[data-kind]:not([data-kind=terminal])")).toHaveCount(0);
+    await expect(palette.locator('[data-slot="palette-kind"]')).toHaveCount(0);
+    await expect(options.nth(0)).toHaveAttribute("aria-selected", "true");
+    // Select tab shortcuts act on the current Space only, so another Space's tabs show none.
+    await expect(palette.locator('[data-slot="command-shortcut"]')).toHaveCount(0);
+    await expect(footer).toContainText("↵ Open");
+    await expect(footer).toContainText(
+      `${process.platform === "darwin" ? "⌘↵" : "Ctrl+↵"} Open in right pane`,
+    );
+    await expect(footer).toContainText("esc Back");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(leave).toBeVisible();
+      await page.screenshot({
+        path: join(process.env.SIGO_EVIDENCE_DIR ?? root, `web-palette-inside-${colorScheme}.png`),
+      });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+
+    // A query searches inside the Space only; Esc clears it, goes back one level, then closes.
+    await search.fill("dev");
+    await expect(options).toHaveCount(1);
+    await expect(options.first()).toContainText("palette-dev");
+    await expect(palette.locator("[cmdk-group-heading]")).toHaveText(["Tab 2 · web"]);
+    await expect(footer).toContainText("esc Clear");
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(leave).toBeVisible();
+    await search.press("Escape");
+    await expect(leave).toHaveCount(0);
+    await expect(palette).toBeVisible();
+    await expect(search).toHaveAttribute("placeholder", "Search or run a command");
+    await expect(footer).toContainText("esc Close");
+    await search.press("Escape");
+    await expect(palette).toBeHidden();
+
+    // Going inside from the Spaces Scope comes back to the Spaces chip; the chip button also leaves the Space.
+    const again = await openPalette(page);
+    await again.getByRole("combobox").fill("Spaces");
+    await again.getByRole("combobox").press("Tab");
+    await expect(again.getByRole("button", { name: "Remove Spaces scope" })).toBeVisible();
+    await enterSigo();
+    await expect(again.getByRole("button", { name: "Remove Spaces scope" })).toHaveCount(0);
+    await search.press("Escape");
+    await expect(leave).toHaveCount(0);
+    await expect(again.getByRole("button", { name: "Remove Spaces scope" })).toBeVisible();
+    await search.fill("sigo");
+    await search.press("Tab");
+    await leave.click();
+    await expect(again.getByRole("button", { name: "Remove Spaces scope" })).toBeVisible();
+    await expect(search).toBeFocused();
+    await search.press("Escape");
+    await search.press("Escape");
+    await expect(palette).toBeHidden();
+
+    // Cmd+Enter on a terminal inside opens it in the right pane beside the focused pane of Other Space.
+    await openPalette(page);
+    await enterSigo();
+    await page.keyboard.press(`${mod}+Enter`);
+    await expect(palette).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const doc = (await layoutRpc(socket, "doc.get")).result as {
+          value: { spaces: { id: string; tabs: { root: object }[] }[] };
+        };
+        return JSON.stringify(doc.value.spaces.find(({ id }) => id === "sp-other")?.tabs[0]?.root);
+      })
+      .toContain(agent);
+
+    // Enter on a terminal inside focuses it: its Space shows with that terminal's pane focused.
+    await openPalette(page);
+    await enterSigo();
+    await search.press("ArrowDown");
+    await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+    await search.press("Enter");
+    await expect(palette).toHaveCount(0);
+    await expect(current).toContainText("sigo", { timeout: 20_000 });
+    await expect(
+      page.locator(
+        '[data-scene-role="active"] [data-layout-pane="p-dev"] [data-slot="pane-card"][data-focused="true"]',
+      ),
+    ).toBeVisible({ timeout: 20_000 });
+
+    // Tab rows show the effective Select tab shortcut. The browser keeps Cmd/Ctrl+digits, so Web has none to show
+    // even inside the current Space (the Desktop spec covers `⌘1`).
+    await openPalette(page);
+    await search.fill("Select tab 1");
+    await expect(options.first()).toContainText("Select tab 1");
+    await expect(options.first().locator('[data-slot="command-shortcut"]')).toHaveText("Unbound");
+    await search.fill("");
+    await enterSigo();
+    await expect(palette.locator('[data-slot="command-shortcut"]')).toHaveCount(0);
+    await search.press("Escape");
+    await search.press("Escape");
+    await expect(palette).toBeHidden();
   } finally {
     try {
       await local?.dispose();
@@ -1256,6 +1459,104 @@ test("desktop: opens command palette with platform shortcut and restores focus t
       { timeout: 20_000 },
     );
     console.log("桌面命令面板", { agent, shell, url: page.url() });
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("desktop: Tab on the current Space goes inside with Select tab shortcuts on its tabs, and Esc steps back (SIGO-743) @desktop", async () => {
+  test.skip(
+    process.env.SIGO_TEST_DESKTOP !== "1" || !hc,
+    "requires a graphical session that can run Electron and an isolated hc",
+  );
+  test.setTimeout(120_000);
+  const apple = process.platform === "darwin";
+  const root = mkdtempSync("/tmp/sigo-palette-desk-inside-");
+  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+  const socket = join(root, "herdr-core", "default.sock");
+  const { start, stop } = isolatedCore(root, socket);
+  let started = false;
+  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    const block = (id: string, terminal: string) => ({ id, type: "block", content: { terminal } });
+    await writeSpaces(socket, [
+      {
+        id: "sp-sigo",
+        name: "sigo",
+        folder: "",
+        tabs: [
+          {
+            id: "tb-main",
+            name: "main",
+            root: { id: "r-main", type: "row", children: [block("p-agent", agent)] },
+          },
+          {
+            id: "tb-web",
+            name: "web",
+            root: { id: "r-web", type: "row", children: [block("p-shell", shell)] },
+          },
+        ],
+      },
+    ]);
+    app = await launchDesktop(root);
+    const page = await app.firstWindow({ timeout: 10_000 });
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    await sidebar.getByRole("button", { name: "sigo" }).click({ timeout: 20_000 });
+    await expect(sidebar.locator('[data-slot="space-row"][aria-pressed="true"]')).toContainText(
+      "sigo",
+    );
+    await expect(page.getByRole("region", { name: "Terminal screen" }).first()).toBeVisible({
+      timeout: 20_000,
+    });
+
+    await nativeKey(app, "K", apple ? ["meta"] : ["control", "shift"]);
+    const palette = paletteOf(page);
+    const search = palette.getByRole("combobox");
+    await expect(search).toBeFocused();
+    await search.fill("sigo");
+    await expect(palette.getByRole("option").first()).toHaveAttribute("data-kind", "space");
+    await nativeKey(app, "Tab");
+    const leave = palette.getByRole("button", { name: "Leave sigo" });
+    await expect(leave).toBeVisible();
+    await expect(palette.locator("[cmdk-group-heading]")).toHaveText([
+      "Tab 1 · main",
+      "Tab 2 · web",
+    ]);
+    // Inside the current Space each tab's first row shows its effective Select tab shortcut.
+    await expect(palette.locator('[data-slot="command-shortcut"]')).toHaveText(
+      apple
+        ? ["⌘1", "⌘2"]
+        : process.platform === "win32"
+          ? ["Ctrl+Shift+1", "Ctrl+Shift+2"]
+          : ["Alt+1", "Alt+2"],
+    );
+    await expect(palette.locator('[data-slot="palette-footer"]')).toContainText("esc Back");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(leave).toBeVisible();
+      await page.screenshot({
+        path: join(
+          process.env.SIGO_EVIDENCE_DIR ?? root,
+          `desktop-palette-inside-${colorScheme}.png`,
+        ),
+      });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    await nativeKey(app, "Escape");
+    await expect(leave).toHaveCount(0);
+    await expect(palette).toBeVisible();
+    await nativeKey(app, "Escape");
+    await expect(palette).toBeHidden();
   } finally {
     try {
       await app?.close();

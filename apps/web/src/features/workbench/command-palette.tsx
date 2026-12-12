@@ -4,10 +4,12 @@ import {
   authorizeOwners,
   escapeHint,
   itemActions,
+  itemRefKey,
   itemScope,
   itemsInScope,
   orderSpacesScope,
   paletteHome,
+  paletteSections,
   rankPaletteItems,
   scopeKey,
   scopeLabel,
@@ -44,6 +46,7 @@ import { focusedTerminalCwd, useFocusedTerminal } from "./focused-terminal.ts";
 import { PaletteActionPanel } from "./palette-action-panel.tsx";
 import { actionPanelChord, chordLabel, pressMatchesChord } from "./palette-chords.ts";
 import { usePaletteFavorites } from "./palette-favorites.ts";
+import { withTabShortcuts } from "./palette-inside.ts";
 import { isNavigation, usePaletteItemHandlers } from "./palette-item-handlers.ts";
 import {
   commandPaletteItems,
@@ -195,21 +198,41 @@ export function CommandPalette({
     open && !scope && query.trim() === ""
       ? paletteHome(items, { memory, favorites, current, isOwnerAuthorized })
       : undefined;
-  const ranked = home
-    ? home.groups.flatMap((group) => group.results)
-    : open
-      ? rankPaletteItems(itemsInScope(items, scope), {
-          query,
-          scope: scopeKey(scope),
-          now,
-          isOwnerAuthorized,
-          memory,
-          boostEnvironmentId: filtered ? visible[0]?.environmentId : undefined,
-          boostWorkspaceId: tasks.workspaceId,
-        })
-      : [];
+  const rankOptions = {
+    query,
+    scope: scopeKey(scope),
+    now,
+    isOwnerAuthorized,
+    memory,
+    boostEnvironmentId: filtered ? visible[0]?.environmentId : undefined,
+    boostWorkspaceId: tasks.workspaceId,
+  };
+  // Inside a Space (`Tab` on a Space, DeskPalette `inside`): its terminals grouped by tab; the chip names the Space.
+  const container = scope?.kind === "inside" ? scope.container : undefined;
+  const containerKey = container && itemRefKey(container);
+  const containerTitle = containerKey
+    ? (items.find((item) => itemRefKey(item.ref) === containerKey)?.title ?? "Space")
+    : "";
+  const inside =
+    open && container
+      ? paletteSections(
+          withTabShortcuts(
+            sources.inside(container) ?? [],
+            containerKey === current,
+            (tab) => actions.get(`select-tab-${tab}`)?.bindings[0],
+          ),
+          rankOptions,
+        )
+      : undefined;
   // Spaces Scope on every platform: previous Space first, current Space last and labelled `Current` (SIGO-748).
   const inSpaces = scope?.kind === "items" && scope.itemKind === "space";
+  const ranked = home
+    ? home.groups.flatMap((group) => group.results)
+    : inside
+      ? inside.flatMap((group) => group.results)
+      : open
+        ? rankPaletteItems(itemsInScope(items, scope), rankOptions)
+        : [];
   const results = inSpaces
     ? orderSpacesScope(ranked, { query, memory, current, isOwnerAuthorized })
     : ranked;
@@ -447,7 +470,7 @@ export function CommandPalette({
               return;
             }
             // Esc leaves the action panel, then clears the query, then goes back one Scope, and only then closes (ADR-0065).
-            const action = search.keyAction(event, !!actionTarget);
+            const action = search.keyAction(event, !!actionTarget, selectedResult?.item);
             if (!action || !search.runKey(action)) return;
             event.preventDefault();
             if (action.kind === "close-actions") focusSearch();
@@ -483,7 +506,11 @@ export function CommandPalette({
               }
               // Esc reaches the dialog's onEscapeKeyDown first; Tab and Backspace go through the palette key grammar here.
               if (event.key === "Escape" || event.target !== inputRef.current) return;
-              const action = search.keyAction(event.nativeEvent, !!actionTarget);
+              const action = search.keyAction(
+                event.nativeEvent,
+                !!actionTarget,
+                selectedResult?.item,
+              );
               if (action && search.runKey(action)) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -497,13 +524,14 @@ export function CommandPalette({
                 moved.current = false;
                 search.changeQuery(next);
               }}
-              placeholder={scope ? scopePlaceholder(scope) : searchPrompt}
+              placeholder={scope ? scopePlaceholder(scope, containerTitle) : searchPrompt}
               aria-label={searchPrompt}
               autoFocus
               leading={
                 scope && (
                   <ScopeChip
-                    label={scopeLabel(scope)}
+                    label={scopeLabel(scope, containerTitle)}
+                    inside={scope.kind === "inside"}
                     onRemove={() => {
                       search.back();
                       inputRef.current?.focus();
@@ -526,7 +554,19 @@ export function CommandPalette({
                   ))}
                 </CommandGroup>
               ))}
-              {!home && results.length > 0 && (
+              {inside?.map((group) => (
+                <CommandGroup key={group.label} heading={group.label}>
+                  {group.results.map((result, index) => (
+                    <PaletteResultRow
+                      key={result.id}
+                      result={index === 0 ? withShortcut(result, group.shortcut) : result}
+                      showKind={false}
+                      onSelect={() => choose(result)}
+                    />
+                  ))}
+                </CommandGroup>
+              ))}
+              {!home && !inside && results.length > 0 && (
                 <CommandGroup
                   heading={scope ? scopeLabel(scope) : query.trim() ? "Results" : undefined}
                 >
@@ -616,12 +656,21 @@ export function CommandPalette({
   );
 }
 
-/** Scope chip left of the query (DeskPalette `spaces`); removing it goes back one Scope. */
-function ScopeChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+/** Scope chip left of the query (DeskPalette `spaces`, `inside`); removing it goes back one Scope. */
+function ScopeChip({
+  label,
+  inside,
+  onRemove,
+}: {
+  label: string;
+  /** The chip names a Space the palette went inside: removing it leaves that Space. */
+  inside: boolean;
+  onRemove: () => void;
+}) {
   return (
     <button
       type="button"
-      aria-label={`Remove ${label} scope`}
+      aria-label={inside ? `Leave ${label}` : `Remove ${label} scope`}
       data-slot="palette-scope-chip"
       tabIndex={-1}
       onClick={onRemove}
@@ -635,4 +684,14 @@ function ScopeChip({ label, onRemove }: { label: string; onRemove: () => void })
 function botOf(result: PaletteResult, lookup: ComputerPaletteSource["bot"]) {
   const { ref } = result.item;
   return ref.kind === "bot" ? lookup(ref.environmentId, ref.botId) : undefined;
+}
+
+/** The first row of a tab section shows the tab's shortcut (DeskPalette `inside`: `⌘1` on Tab 1). */
+function withShortcut(
+  result: PaletteResult,
+  shortcut: readonly string[] | undefined,
+): PaletteResult {
+  if (!shortcut) return result;
+  const { item } = result;
+  return { ...result, item: { ...item, accessories: { ...item.accessories, shortcut } } };
 }
