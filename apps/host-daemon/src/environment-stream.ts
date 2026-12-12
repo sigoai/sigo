@@ -68,7 +68,7 @@ export async function handleEnvironmentStream(
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
   const body = await request.json();
-  const authError = access.authorize("directory", body);
+  const authError = await access.authorize("directory", body);
   if (authError) return reject(authError === "invalid_request" ? 400 : 403, authError);
   if (!projection) return reject(503, "core_unavailable");
 

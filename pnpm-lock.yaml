@@ -574,6 +574,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@orpc/server':
+        specifier: 1.17.3
+        version: 1.17.3(ws@8.23.0)
       '@sigo/accounts':
         specifier: workspace:*
         version: link:../../contexts/accounts
@@ -589,6 +592,9 @@ importers:
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
+      '@sigo/tasks':
+        specifier: workspace:*
+        version: link:../../contexts/tasks
       '@sigo/workspaces':
         specifier: workspace:*
         version: link:../../contexts/workspaces
@@ -1278,6 +1284,28 @@ importers:
         specifier: 19.3.0
         version: 19.3.0
 
+  contexts/tasks:
+    dependencies:
+      '@sigo/sqlite-store':
+        specifier: workspace:*
+        version: link:../../packages/sqlite-store
+      '@sigo/workspaces':
+        specifier: workspace:*
+        version: link:../workspaces
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+
   contexts/terminals:
     dependencies:
       '@sigo/environment':
@@ -1317,9 +1345,18 @@ importers:
       '@orpc/zod':
         specifier: 1.17.3
         version: 1.17.3(@orpc/contract@1.17.3)(@orpc/server@1.17.3(ws@8.23.0))(ws@8.23.0)(zod@4.6.7)
+      '@sigo/sqlite-store':
+        specifier: workspace:*
+        version: link:../../packages/sqlite-store
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
+      '@tanstack/db':
+        specifier: 1.0.0-rc.1.6
+        version: 1.0.0-rc.1.6(typescript@7.0.2)
+      '@tanstack/react-db':
+        specifier: 1.0.0-rc.1.6
+        version: 1.0.0-rc.1.6(react@19.3.0)(typescript@7.0.2)
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@cloudflare/workers-types@5.20260730.1)(expo-sqlite@58.0.18(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0))(kysely@0.29.9)
@@ -5796,12 +5833,37 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
+  '@tanstack/db-ivm@1.0.0-rc.1.4':
+    resolution: {integrity: sha512-PXBT6DEf2/kzjK98EDvazqpNHdd6/j8Li9IJ44iEB8gSMfldKX+IjhqvrwHiU2Inc+Q8o9ZJVxu4FTT23cbY0g==}
+    peerDependencies:
+      typescript: '>=4.7'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  '@tanstack/db@1.0.0-rc.1.6':
+    resolution: {integrity: sha512-2cA5+/+AKBJmyt3nsVipp+BBPBtxJD5fh3sAwBUlgo0c4k7ZvHf8IP/DPLnx4/mHGNjFS39gKrrfVARnFIF+cw==}
+    peerDependencies:
+      typescript: '>=4.7'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   '@tanstack/history@1.162.5':
     resolution: {integrity: sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA==}
     engines: {node: '>=20.19'}
 
+  '@tanstack/pacer-lite@0.3.0':
+    resolution: {integrity: sha512-+YeHKWX5Zd1Irga2smwAolGtzOcf8VVYhM2QI5XEA5TN58iKKufTjhvrbTCEgLLglR1ynHMGVT/l4m5PkwOdaw==}
+    engines: {node: '>=20'}
+
   '@tanstack/query-core@5.108.3':
     resolution: {integrity: sha512-Lh8fyLDlHOdZXfUB+G1M5bKxfQ1Y0/mfydFP+pMjFKweAU4OUiC4MyIBTcW7Ck+Iwt6K3/pzvADrJi2Dc1lwuQ==}
+
+  '@tanstack/react-db@1.0.0-rc.1.6':
+    resolution: {integrity: sha512-HxdZKJfbgp/5GAvUkJq+LdY+4pAz9XEjiBy2Mk2sk5is+GT5/iOYxSJJ6go+isPj6kkLR8/zXUrcCp1or+fYoA==}
+    peerDependencies:
+      react: '>=18.0.0'
 
   '@tanstack/react-query@5.108.3':
     resolution: {integrity: sha512-dd9eDuqr6hvoTycO+wwuIgdA10S9gRA5EYsJCByhiATp/Xy0D51XgJUCRYJONgKs3URKApbBfNl8mgAe5wI0+Q==}
@@ -7909,6 +7971,10 @@ packages:
   formdata-polyfill@4.0.10:
     resolution: {integrity: sha512-buewHzMvYL29jdeQTVILecSaZKnt/RJWjoZCF5OW60Z67/GmSLBkOFM7qh1PI3zFNtJbaZL5eQu1vLfazOwj4g==}
     engines: {node: '>=12.20.0'}
+
+  fractional-indexing@3.4.0:
+    resolution: {integrity: sha512-8J3glhz2rrpKG6KmI7wmJo3zH1VjeOpN+vTJSw1fOyO+Viqq3zX6/5NGh6oaZB2qIAYdOYuu5Dz9xp4faOO0Pg==}
+    engines: {node: ^14.13.1 || >=16.0.0}
 
   framer-motion@14.14.0:
     resolution: {integrity: sha512-fidRX0VzkZdA9OovFiBSzJtt9/jLcJpna78Z+KCqQQZIWoIpN3tOhEXAhhAw/FObUUh+o3Y18yx1F4BP0mVJ8Q==}
@@ -15372,9 +15438,32 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
 
+  '@tanstack/db-ivm@1.0.0-rc.1.4(typescript@7.0.2)':
+    dependencies:
+      fractional-indexing: 3.4.0
+    optionalDependencies:
+      typescript: 7.0.2
+
+  '@tanstack/db@1.0.0-rc.1.6(typescript@7.0.2)':
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      '@tanstack/db-ivm': 1.0.0-rc.1.4(typescript@7.0.2)
+      '@tanstack/pacer-lite': 0.3.0
+    optionalDependencies:
+      typescript: 7.0.2
+
   '@tanstack/history@1.162.5': {}
 
+  '@tanstack/pacer-lite@0.3.0': {}
+
   '@tanstack/query-core@5.108.3': {}
+
+  '@tanstack/react-db@1.0.0-rc.1.6(react@19.3.0)(typescript@7.0.2)':
+    dependencies:
+      '@tanstack/db': 1.0.0-rc.1.6(typescript@7.0.2)
+      react: 19.3.0
+    transitivePeerDependencies:
+      - typescript
 
   '@tanstack/react-query@5.108.3(@types/react@19.3.0)(react@19.3.0)':
     dependencies:
@@ -18250,6 +18339,8 @@ snapshots:
   formdata-polyfill@4.0.10:
     dependencies:
       fetch-blob: 3.2.0
+
+  fractional-indexing@3.4.0: {}
 
   framer-motion@14.14.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:

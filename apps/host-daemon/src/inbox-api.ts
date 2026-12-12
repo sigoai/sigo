@@ -47,6 +47,7 @@ async function quickReply(
   device: {
     holder: ControlHolder;
     active: () => boolean;
+    watchSession?: (controller: AbortController) => () => void;
     replied: (request: InboxRequest) => void;
   },
 ): Promise<void> {
@@ -55,9 +56,11 @@ async function quickReply(
   if (!(reply ?? preview)?.success) return reject(response, 400, "invalid_request");
   const controller = new AbortController();
   const unwatch = watchCore(controller);
+  const unwatchSession = device.watchSession?.(controller);
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(QUICK_REPLY_TIMEOUT_MS)]);
   const context = { coreSessions, environmentId, control: terminalControl };
   try {
+    if (!device.active()) return reject(response, 401, "session_required");
     // Record that this device is replying first: once core state changes after sending, the push loop withdraws alerts, and this device should not receive "handled elsewhere".
     // If the Request is already stale, it receives the local stale notice and also needs no withdrawal alert.
     if (reply?.success) device.replied(reply.data.request);
@@ -78,6 +81,7 @@ async function quickReply(
     if (result === "core_unavailable") return reject(response, 503, result);
     return send(response, 200, result);
   } finally {
+    unwatchSession?.();
     unwatch();
   }
 }
@@ -155,8 +159,8 @@ type DeviceInboxHandler = (
   body: unknown,
 ) => Promise<void>;
 
-/** Shared guard for Trusted device Inbox and push registration: requires a session and device proof, authorizing the notification device by purpose. */
-function deviceInbox(purpose: "inbox" | "push-register", run: DeviceInboxHandler): DeviceHandler {
+/** Trusted device Inbox routes require a current session and a fresh Inbox proof. */
+function deviceInbox(run: DeviceInboxHandler): DeviceHandler {
   return async (context) => {
     const { request, response, options, session } = context;
     if (!session || !options.access.hasSession(session))
@@ -164,44 +168,46 @@ function deviceInbox(purpose: "inbox" | "push-register", run: DeviceInboxHandler
     const body = await readJson(request);
     const proof = proofSchema.safeParse(body);
     if (!proof.success) return reject(response, 400, "invalid_request");
-    const device = options.access.authorizeNotificationDevice(purpose, session, proof.data);
-    if (!device) return reject(response, 403, "invalid_proof");
+    const device = await options.access.authorizeNotificationDevice("inbox", session, proof.data);
+    if (!device || !options.access.hasSession(session))
+      return reject(response, 403, "invalid_proof");
     return run({ ...context, session }, device, body);
   };
 }
 
-const devicePushRegister = deviceInbox(
-  "push-register",
-  async ({ response, options }, device, body) => {
-    const registration = pushRegistrationForGatewaySchema.safeParse(body);
-    if (!registration.success) return reject(response, 400, "invalid_request");
-    options.notifications.register(device, registration.data);
-    return send(response, 200, { registered: true });
-  },
-);
+const devicePushRegister: DeviceHandler = async ({ request, response, options, session }) => {
+  if (!session || !options.access.hasSession(session))
+    return reject(response, 401, "session_required");
+  const body = await readJson(request);
+  const proof = proofSchema.safeParse(body);
+  const registration = pushRegistrationForGatewaySchema.safeParse(body);
+  if (!proof.success || !registration.success) return reject(response, 400, "invalid_request");
+  if (!(await options.registerPush(session, proof.data, registration.data)))
+    return reject(response, 403, "invalid_proof");
+  return send(response, 200, { registered: true });
+};
 
-const deviceInboxList = deviceInbox("inbox", async ({ response, options }) => {
+const deviceInboxList = deviceInbox(async ({ response, options }) => {
   const projected = options.inbox.current();
   if (!projected) return reject(response, 503, "core_unavailable");
   return send(response, 200, projected.inbox);
 });
 
-const deviceMark = deviceInbox("inbox", async ({ response, options, session }, _device, body) =>
+const deviceMark = deviceInbox(async ({ response, options, session }, _device, body) =>
   applyInboxMark(response, options, body, () => options.access.hasSession(session)),
 );
 
-const deviceQuickReply = deviceInbox(
-  "inbox",
-  async ({ response, options, session, path }, device, body) =>
-    quickReply(path, response, options, body, {
-      holder: { kind: "device", name: options.access.sessionDeviceName(session) ?? null },
-      active: () => options.access.hasSession(session),
-      // This device is replying: mark its received alert as read so it will not receive "handled elsewhere" afterward.
-      replied: (answered) => options.notifications.recordReplied(device, answered),
-    }),
+const deviceQuickReply = deviceInbox(async ({ response, options, session, path }, device, body) =>
+  quickReply(path, response, options, body, {
+    holder: { kind: "device", name: options.access.sessionDeviceName(session) ?? null },
+    active: () => options.access.hasSession(session),
+    watchSession: (controller) => options.access.watchAccessSession(session, controller),
+    // This device is replying: mark its received alert as read so it will not receive "handled elsewhere" afterward.
+    replied: (answered) => options.notifications.recordReplied(device, answered),
+  }),
 );
 
-const deviceStream = deviceInbox("inbox", async ({ response, options, session }, _device, body) => {
+const deviceStream = deviceInbox(async ({ response, options, session }, _device, body) => {
   const request = inboxResumeRequestSchema.safeParse(body);
   if (!request.success) return reject(response, 400, "invalid_request");
   return writeResponse(
@@ -225,7 +231,7 @@ const deviceStream = deviceInbox("inbox", async ({ response, options, session },
   );
 });
 
-const deviceOpen = deviceInbox("inbox", async ({ response, options, session }, device, body) => {
+const deviceOpen = deviceInbox(async ({ response, options, session }, device, body) => {
   const { notifications, coreSessions, environmentId, access } = options;
   const target = inboxTargetSchema.safeParse(body);
   if (!target.success) return reject(response, 400, "invalid_request");

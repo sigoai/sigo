@@ -297,6 +297,43 @@ export const ownerPolicySchema: z.ZodObject<{ policy: typeof accessPolicySchema 
   policy: accessPolicySchema,
 });
 
+export type OwnerDeviceAction = "approve" | "confirm" | "deny" | "restore" | "revoke";
+export type OwnerDeviceCommand =
+  | { action: "list" }
+  | { action: "policy"; policy: AccessPolicy }
+  | { action: "approve"; deviceId: string; approval: Pick<PendingApproval, "code" | "expiresAt"> }
+  | { action: Exclude<OwnerDeviceAction, "approve">; deviceId: string };
+
+export const ownerDeviceCommandSchema: z.ZodType<OwnerDeviceCommand> = z.discriminatedUnion(
+  "action",
+  [
+    z.strictObject({ action: z.literal("list") }),
+    z.strictObject({ action: z.literal("policy"), policy: accessPolicySchema }),
+    z.strictObject({
+      action: z.literal("approve"),
+      deviceId: deviceIdSchema,
+      approval: pendingApprovalSchema.pick({ code: true, expiresAt: true }).strict(),
+    }),
+    z.strictObject({
+      action: z.enum(["confirm", "deny", "restore", "revoke"]),
+      deviceId: deviceIdSchema,
+    }),
+  ],
+);
+
+export type OwnerDeviceResult =
+  | { kind: "devices"; state: OwnerDevices }
+  | { kind: "applied"; policy: AccessPolicy }
+  | { kind: "missing" };
+
+export const ownerDeviceResultSchema: z.ZodType<OwnerDeviceResult> = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("devices"), state: ownerDevicesSchema }),
+  z.strictObject({ kind: z.literal("applied"), policy: accessPolicySchema }),
+  z.strictObject({ kind: z.literal("missing") }),
+]);
+
+export { matchDevicePrefix, MIN_DEVICE_PREFIX } from "./application/device-prefix.ts";
+
 /**
  * `/api/access/tickets/issue`: AddDeviceTicket issued locally by the Environment, together with the
  * Environment identity embedded in the QR code (environmentId, Environment public key fingerprint)

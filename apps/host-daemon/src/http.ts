@@ -11,17 +11,11 @@ import {
   type ApiRoute,
   type OwnerCaller,
 } from "./api-context.ts";
-import { BOT_MIGRATION_AND_SNAPSHOT_ROUTES } from "./bot-migration-api.ts";
-import { BOT_ROUTES } from "./bots-api.ts";
-import { BOT_DELIVERY_ROUTES, LIVE_PREVIEW_ROUTES } from "./bots-delivery-api.ts";
-import { CONNECTOR_ROUTES } from "./connectors-api.ts";
+import { BOT_ROUTE_GROUPS } from "./bot-runtime-routes.ts";
 import { DEVICE_ROUTES, deviceAccess } from "./device-api.ts";
 import { readJson, reject, send, workbenchRequest, writeResponse } from "./http-io.ts";
 import { INBOX_ROUTES } from "./inbox-api.ts";
-import { MODEL_ACCESS_ROUTES } from "./model-access-api.ts";
 import { OWNER_ROUTES } from "./owner-api.ts";
-import { ROUTINE_ROUTES } from "./routines-api.ts";
-import { SKILL_ROUTES } from "./skills-api.ts";
 import { handleWorkbenchApi, MAX_WORKBENCH_BODY_BYTES } from "./workbench.ts";
 
 export type { ApiCaller, ApiOptions, LocalRuntime } from "./api-context.ts";
@@ -42,8 +36,6 @@ interface RouteGroup {
   readonly needs: readonly LazySubsystem[];
 }
 
-const BOT_RUNTIME: readonly LazySubsystem[] = ["botRuntime"];
-
 /**
  * Route tables, the single source for both dispatch and lazy subsystem needs: Local owner endpoints, Trusted device
  * onboarding and Access, Inbox and push registration, then Bot runtime routes.
@@ -52,14 +44,7 @@ const ROUTE_GROUPS: readonly RouteGroup[] = [
   { routes: OWNER_ROUTES, needs: [] },
   { routes: DEVICE_ROUTES, needs: [] },
   { routes: INBOX_ROUTES, needs: [] },
-  { routes: BOT_ROUTES, needs: BOT_RUNTIME },
-  { routes: BOT_DELIVERY_ROUTES, needs: BOT_RUNTIME },
-  { routes: LIVE_PREVIEW_ROUTES, needs: ["botRuntime", "livePreview"] },
-  { routes: BOT_MIGRATION_AND_SNAPSHOT_ROUTES, needs: BOT_RUNTIME },
-  { routes: SKILL_ROUTES, needs: BOT_RUNTIME },
-  { routes: CONNECTOR_ROUTES, needs: BOT_RUNTIME },
-  { routes: MODEL_ACCESS_ROUTES, needs: BOT_RUNTIME },
-  { routes: ROUTINE_ROUTES, needs: BOT_RUNTIME },
+  ...BOT_ROUTE_GROUPS,
 ];
 
 const API_ROUTES: ReadonlyMap<string, ApiRoute> = new Map(

@@ -212,7 +212,7 @@ export async function unlink(context: CliContext, { yes }: { yes: boolean }): Pr
     case "unlinked":
       await output.result(
         { type: "unlink" },
-        "This computer is unlinked. Run sigo devices to manage trusted devices.",
+        "This computer is unlinked. Run sigo device list to manage trusted devices.",
       );
       return;
     case "wrong_account":

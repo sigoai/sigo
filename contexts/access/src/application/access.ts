@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import type {
   AccessPolicy,
   ApprovalStatus,
@@ -5,6 +7,9 @@ import type {
   DeviceProof,
   GrantRedemption,
   GrantRejection,
+  OwnerDeviceCommand,
+  OwnerDeviceResult,
+  OwnerDevices,
   PendingApproval,
   ProofPurpose,
   TrustedDevice,
@@ -273,8 +278,11 @@ export class Access {
   }
 
   /** Approve locally with the same transaction semantics as a TrustedDevice approval. */
-  approveLocal(deviceId: string): boolean {
-    return this.#store.approve(deviceId);
+  approveLocal(deviceId: string, expected?: Pick<PendingApproval, "code" | "expiresAt">): boolean {
+    if (!expected) return this.#store.approve(deviceId);
+    const pending = this.#store.pendingApprovalLink(deviceId);
+    if (pending?.code !== expected.code || pending.expiresAt !== expected.expiresAt) return false;
+    return this.#store.approve(deviceId, pending.sessionDigest);
   }
 
   /** Deny locally: marks the request denied and records the device in the revocation table. */
@@ -316,11 +324,32 @@ export class Access {
   }
 
   authorizeNotificationDevice(
-    purpose: "inbox" | "push-register",
+    purpose: "inbox",
     accessSession: string,
     proof: DeviceProof,
   ): string | undefined {
     return this.#authorizeSession(purpose, accessSession, proof);
+  }
+
+  registerNotificationDevice(
+    session: string,
+    proof: DeviceProof,
+    write: (database: DatabaseSync, device: string) => void,
+  ): boolean {
+    return this.#store.writeNotificationRegistration((database) => {
+      const device = this.#authorizeSession("push-register", session, proof);
+      if (!device) return false;
+      write(database, device);
+      return true;
+    });
+  }
+
+  pruneNotificationRegistrations(
+    prune: (database: DatabaseSync, trusted: Set<string>) => void,
+  ): void {
+    this.#store.writeNotificationRegistration((database) =>
+      prune(database, new Set(this.#store.trustedDeviceIds())),
+    );
   }
 
   trustedDeviceIds(): string[] {
@@ -366,6 +395,44 @@ export class Access {
     return this.#store
       .devices()
       .map((device) => Object.assign(device, { online: online.has(device.id) }));
+  }
+
+  ownerDevices(): OwnerDevices {
+    return {
+      policy: this.policy(),
+      approvals: this.pendingApprovals(),
+      devices: this.listDevices(),
+      revoked: this.revokedDevices(),
+    };
+  }
+
+  runOwnerDeviceCommand(command: OwnerDeviceCommand): OwnerDeviceResult {
+    switch (command.action) {
+      case "list":
+        return { kind: "devices", state: this.ownerDevices() };
+      case "policy":
+        this.setLocalPolicy(command.policy);
+        return { kind: "applied", policy: command.policy };
+      case "approve":
+        return this.#ownerDeviceResult(this.approveLocal(command.deviceId, command.approval));
+      case "confirm":
+        return this.#ownerDeviceResult(this.confirmLocalDevice(command.deviceId));
+      case "deny":
+        return this.#ownerDeviceResult(this.denyLocal(command.deviceId));
+      case "restore":
+        return this.#ownerDeviceResult(this.restoreLocalDevice(command.deviceId));
+      case "revoke":
+        return this.#ownerDeviceResult(this.revokeKnownLocalDevice(command.deviceId));
+    }
+  }
+
+  #ownerDeviceResult(applied: boolean): OwnerDeviceResult {
+    return applied ? { kind: "applied", policy: this.policy() } : { kind: "missing" };
+  }
+
+  /** Local owner actions target an existing device. */
+  revokeKnownLocalDevice(deviceId: string): boolean {
+    return this.trustedDeviceIds().includes(deviceId) && this.revokeLocalDevice(deviceId);
   }
 
   /** Look up a device locally (`sigo devices`) by ID prefix (at least MIN_DEVICE_PREFIX characters). */

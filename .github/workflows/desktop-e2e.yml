@@ -76,6 +76,13 @@ jobs:
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-resize.json"
           xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-resize
           jq -e '.stats | .skipped == 0 and .expected == 1' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - name: Verify managed Host daemon continuity after Desktop quit
+        env:
+          SIGO_TEST_DESKTOP: "1"
+        run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-managed.json"
+          xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-managed
+          jq -e '.stats | .skipped == 0 and .expected == 1' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - if: inputs.release-wasm
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -91,6 +98,7 @@ jobs:
             test-results/
             ${{ runner.temp }}/sigo-desktop-switch.json
             ${{ runner.temp }}/sigo-desktop-resize.json
+            ${{ runner.temp }}/sigo-desktop-managed.json
             ${{ runner.temp }}/sigo-image-paste-web.json
             ${{ runner.temp }}/sigo-image-paste-desktop.json
           if-no-files-found: ignore

@@ -1136,19 +1136,22 @@ test("受信设备出示 observe 证明才能打开；撤权时已开通道立�
   try {
     const workbench = deviceWorkbenchAccess(device.access, device.session);
     // Missing proof, wrong proof, or missing session: none can open.
-    expect(channels.authorize(workbench, undefined)).toBe("invalid_request");
+    expect(await channels.authorize(workbench, undefined)).toBe("invalid_request");
     const other = generateKeyPairSync("ec", { namedCurve: "P-256" });
     const forged = signedProof(
       "observe",
       device.access.issueChallenge("observe", device.session) ?? "",
       other,
     );
-    expect(channels.authorize(workbench, forged)).toBe("invalid_proof");
+    expect(await channels.authorize(workbench, forged)).toBe("invalid_proof");
     expect(
-      channels.authorize(deviceWorkbenchAccess(device.access, undefined), device.observeProof()),
+      await channels.authorize(
+        deviceWorkbenchAccess(device.access, undefined),
+        device.observeProof(),
+      ),
     ).toBe("session_required");
 
-    expect(channels.authorize(workbench, device.observeProof())).toBeUndefined();
+    expect(await channels.authorize(workbench, device.observeProof())).toBeUndefined();
     const client = peer();
     const channel = channels.open(workbench, client.transport);
     send(channel, { kind: "mount", mountId: 1, visible: true, reference: reference("t1") });
@@ -1159,7 +1162,7 @@ test("受信设备出示 observe 证明才能打开；撤权时已开通道立�
     expect(client.records.at(-1)).toEqual({ kind: "end", reason: "access_revoked" });
     await expect.poll(() => released).toEqual(["t1"]);
     // After revocation, presenting a proof with the same session still cannot open.
-    expect(channels.authorize(workbench, undefined)).toBe("session_required");
+    expect(await channels.authorize(workbench, undefined)).toBe("session_required");
   } finally {
     device.access.close();
   }
@@ -1175,7 +1178,7 @@ test("另一个进程（sigo devices revoke）撤销设备：已开通道靠文�
   vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
   try {
     const workbench = deviceWorkbenchAccess(device.access, device.session);
-    expect(channels.authorize(workbench, device.observeProof())).toBeUndefined();
+    expect(await channels.authorize(workbench, device.observeProof())).toBeUndefined();
     const client = peer();
     const channel = channels.open(workbench, client.transport);
     send(channel, { kind: "mount", mountId: 1, visible: true, reference: reference("t1") });

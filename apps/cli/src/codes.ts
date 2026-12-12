@@ -6,4 +6,5 @@ export const exitCodes = {
   account_mismatch: 4,
   computer_offline: 5,
   approval_required: 6,
+  remote_write_disabled: 7,
 } as const;

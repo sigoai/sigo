@@ -95,7 +95,7 @@ async function startLocalStreamServer(channels: readonly StreamChannelRegistrati
   let origin!: URL;
 
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    handleStreamUpgrade(request, socket, head, channels, {
+    void handleStreamUpgrade(request, socket, head, channels, {
       api: {
         // Only local owner and trusted-device stub are exercised here; Access itself is verified separately.
         access: {

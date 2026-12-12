@@ -18,7 +18,7 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
-import { runHostDaemon, runDevices, runLogin } from "./host-daemon-fixture.ts";
+import { runHostDaemon, runDevices, runLogin, runSigoCapture } from "./host-daemon-fixture.ts";
 
 // Seam 2: real Host daemon (linked to account via `sigo login`) + isolated core (real core when SIGO_TEST_HC is set, otherwise protocol fixture)
 // + local Worker. Once the environment enables "New-device approval", account-signed grants only yield PendingApproval:
@@ -200,7 +200,7 @@ test("trusted Web enables new-device approval; cloud-signed grant only yields pe
   expect(denied.code, denied.output).toBe(0);
 });
 
-test("verification codes match on both sides; sigo devices approve creates TrustedDevice and AccessSession atomically", async () => {
+test("verification codes match on both sides and device approval requires confirmation", async () => {
   const phone = await createDevice();
   const { reply, challenge, nonce } = await requestAccess(phone, {
     name: "Pixel 8",
@@ -241,9 +241,23 @@ test("verification codes match on both sides; sigo devices approve creates Trust
       .status,
   ).toBe(401);
 
-  const approved = runDevices(env, "approve", shortId(listed.output, "Pixel 8").slice(0, 8));
+  const deviceId = shortId(listed.output, "Pixel 8");
+  const runDevice = (...args: string[]) => runSigoCapture(env, ["device", ...args, "--json"]);
+  const blocked = runDevice("approve", deviceId);
+  expect(blocked.code).toBe(2);
+  expect(JSON.parse(blocked.stdout)).toMatchObject({
+    schemaVersion: 1,
+    error: { code: "usage", next: expect.stringMatching(/sigo device approve .+ --yes$/u) },
+  });
+  expect((await approvalStatus(session)).body).toMatchObject({ state: "pending" });
+  const approved = runDevice("approve", deviceId, "--yes");
   expect(approved.code, approved.output).toBe(0);
-  expect(approved.output).toContain("Approved Pixel 8");
+  expect(JSON.parse(approved.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "device_action",
+    action: "approve",
+    deviceId: expect.stringContaining(deviceId),
+  });
 
   expect((await approvalStatus(session)).body).toEqual({ state: "approved" });
   const devices = await environmentRequest(
@@ -268,6 +282,24 @@ test("verification codes match on both sides; sigo devices approve creates Trust
   await expect(banner).toHaveCount(0, { timeout: 15_000 });
   // Approved devices no longer appear in the pending request list and cannot be approved a second time.
   expect(runDevices(env, "approve", shortId(listed.output, "Pixel 8")).code).toBe(1);
+  const blockedRevoke = runDevice("revoke", deviceId);
+  expect(blockedRevoke.code).toBe(2);
+  expect(JSON.parse(blockedRevoke.stdout)).toMatchObject({ error: { code: "usage" } });
+  expect(
+    (await environmentRequest(target, "/api/connect", await proveDevice(target, phone, "connect")))
+      .status,
+  ).toBe(200);
+  const revoked = runDevice("revoke", deviceId, "--yes");
+  expect(revoked.code, revoked.output).toBe(0);
+  expect(JSON.parse(revoked.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "device_action",
+    action: "revoke",
+    deviceId: expect.stringContaining(deviceId),
+  });
+  expect(
+    (await environmentRequest(target, "/api/challenge", { purpose: "devices" }, session)).status,
+  ).toBe(401);
 });
 
 test("攻击者无法预先撞码：grant 挑战要先交设备承诺，看到挑战后换设备钥或随机数都被拒", async () => {

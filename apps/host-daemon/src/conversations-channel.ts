@@ -20,6 +20,7 @@ import { CODEX_CHAT_LABEL, type TerminalReference } from "@sigo/terminals/contra
 import type { TerminalControl } from "@sigo/terminals/server";
 import { z } from "zod";
 
+import type { MaybeAsync } from "./access-authority.ts";
 import {
   authorizeObserveUpgrade,
   lostChannelReason,
@@ -79,7 +80,7 @@ export class ConversationsChannels {
   authorize(
     access: WorkbenchAccess,
     proof: unknown,
-  ): "session_required" | "invalid_request" | "invalid_proof" | undefined {
+  ): MaybeAsync<"session_required" | "invalid_request" | "invalid_proof" | undefined> {
     return authorizeObserveUpgrade(access, proof);
   }
 
@@ -135,6 +136,7 @@ export class ConversationsChannels {
         if (agent) return agent(type, bytes);
         const core = await this.#options.coreSessions.find(reference.coreId, signal);
         if (!core?.putFile) return "unavailable";
+        if (!access.mayControl()) return "forbidden";
         const name = `sigo-chat.${terminalImageExtensions[type]}`;
         const file = await core.putFile(reference.address, name, bytes, signal);
         const path = file && terminalImagePathArgument(file.path, file.foreground);

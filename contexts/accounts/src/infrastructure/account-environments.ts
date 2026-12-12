@@ -1,6 +1,7 @@
 import {
   ACCOUNT_ENVIRONMENTS_PATH,
   environmentLinkRequestSchema,
+  environmentRenameSchema,
   readAccountEnvironmentPath,
   readEnvironmentLinkETag,
   type AccountEnvironments,
@@ -12,6 +13,7 @@ import {
   finishEnvironmentUnlink,
   linkEnvironment,
   listAccountEnvironments,
+  renameEnvironment,
   verifyEnvironmentLinkProof,
   type RelayDatabase,
 } from "@sigo/relay/server";
@@ -52,8 +54,8 @@ export async function handleAccountEnvironments(
   const headers = cors.headers(request);
   if (request.method === "OPTIONS")
     return cors.preflight(request, {
-      methods: id ? "DELETE" : "GET",
-      headers: id ? "Authorization, If-Match" : "Authorization",
+      methods: id ? "DELETE, PATCH" : "GET",
+      headers: id ? "Authorization, Content-Type, If-Match" : "Authorization",
     });
   if (!(await accounts.consumeRateLimit(request, ENVIRONMENTS_RATE_LIMIT))) {
     return Response.json(
@@ -64,7 +66,11 @@ export async function handleAccountEnvironments(
       },
     );
   }
-  if (id ? request.method !== "DELETE" : request.method !== "GET" && request.method !== "POST")
+  if (
+    id
+      ? request.method !== "DELETE" && request.method !== "PATCH"
+      : request.method !== "GET" && request.method !== "POST"
+  )
     return new Response(null, { status: 405, headers });
 
   const authorization = request.headers.get("Authorization");
@@ -78,6 +84,16 @@ export async function handleAccountEnvironments(
   if (id) {
     const generation = readEnvironmentLinkETag(request.headers.get("If-Match"));
     if (!generation) return failure({ error: "link_precondition_required" }, 428, headers);
+    if (request.method === "PATCH") {
+      const rename = environmentRenameSchema.safeParse(await readJsonBody(request, MAX_BODY));
+      if (!rename.success) return failure({ error: "invalid_request" }, 400, headers);
+      const changed = await renameEnvironment(db, accountId, id, generation, rename.data.name);
+      if (!changed) return failure({ error: "link_changed" }, 412, headers);
+      return new Response(null, {
+        status: 204,
+        headers: { ...headers, "Cache-Control": "no-store" },
+      });
+    }
     const result = await beginEnvironmentUnlink(db, accountId, id, generation);
     if (result === "replaced") return failure({ error: "link_changed" }, 412, headers);
     if (result === "disconnect") {

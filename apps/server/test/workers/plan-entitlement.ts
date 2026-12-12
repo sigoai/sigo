@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { handleApiRequest, sweepApi, type ApiEnv, type RelayControlPort } from "../../src/api.ts";
 
-export { CloudEnvironmentDO } from "../../src/api.ts";
+export { CloudEnvironmentDO, WorkspaceStore } from "../../src/api.ts";
 
 // Test-only Worker entry: the official API Worker with a plan-based `WorkspaceEntitlement` (Free by default, switchable
 // per account or globally to Pro/Max via `/__test/plan`) plus the recording `EmailSender`, so Seam 1 API tests verify

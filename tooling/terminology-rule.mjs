@@ -41,9 +41,11 @@ const IDENTIFIER_SCOPE = /^(?:apps\/[^/]+\/src\/|contexts\/[^/]+\/src\/|packages
 /** Shared-container code: `workspace` identifiers are expected here and `space` identifiers are not. */
 const WORKSPACE_HOME = [
   /^contexts\/workspaces\//,
+  /^contexts\/tasks\//,
   /^apps\/web\/src\/features\/workspaces\//,
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api\.ts$/,
+  /^apps\/server\/src\/workspace-store\.ts$/,
 ];
 
 /**
@@ -55,7 +57,8 @@ const WORKSPACE_CONSUMERS = [
   /^contexts\/accounts\/src\/(?:client|contract)\.ts$/,
   /^contexts\/accounts\/src\/infrastructure\/auth\.ts$/,
   /^contexts\/notifications\/src\//,
-  /^apps\/server\/src\/(?:api|schema)\.ts$/,
+  /^apps\/server\/src\/(?:api|index|schema)\.ts$/,
+  /^apps\/self-host\/src\/index\.ts$/,
   /^apps\/desktop\/src\/(?:deep-links|main)\.ts$/,
   /^apps\/cli\/src\/(?:app|contract|account|foreground|workspace-.+)\.ts$/,
   /^apps\/host-daemon\/src\/workspace-replica(?:-.+)?\.ts$/,

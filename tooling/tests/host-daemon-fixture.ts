@@ -41,8 +41,13 @@ export function runSigoCapture(env: NodeJS.ProcessEnv, args: readonly string[], 
 }
 
 /** Run `sigo daemon run` and wait for it to print its local listening origin. */
-export function runHostDaemon(env: NodeJS.ProcessEnv, startupTimeoutMs?: number, json = false) {
-  const child = spawn(compiledSigo(), ["daemon", "run", ...(json ? ["--json"] : [])], {
+export function runHostDaemon(
+  env: NodeJS.ProcessEnv,
+  startupTimeoutMs?: number,
+  json = false,
+  executable = compiledSigo(),
+) {
+  const child = spawn(executable, ["daemon", "run", ...(json ? ["--json"] : [])], {
     env,
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -139,10 +144,13 @@ export function runStatus(env: NodeJS.ProcessEnv) {
   return runSigo(env, "status");
 }
 
-/** Run `sigo devices ...`. */
+/** Run `sigo device ...`. */
 export function runDevices(env: NodeJS.ProcessEnv, ...args: string[]) {
   const [action, setting] = args;
-  const destructive =
-    action === "revoke" || action === "deny" || (action === "approval" && setting === "off");
-  return runSigo(env, "devices", ...args, ...(destructive ? ["--yes"] : []));
+  const requiresConfirmation =
+    action === "approve" ||
+    action === "revoke" ||
+    action === "deny" ||
+    (action === "approval" && setting === "off");
+  return runSigo(env, "device", ...args, ...(requiresConfirmation ? ["--yes"] : []));
 }

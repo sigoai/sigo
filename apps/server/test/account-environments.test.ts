@@ -60,6 +60,44 @@ describe("账号下的环境", () => {
     assert.equal((await list(service, owner)).environments[0]?.id, computer.id);
   });
 
+  test("rename is scoped to the Account and cannot rename a replacement link", async () => {
+    service = await startService();
+    const db = await service.d1();
+    const owner = await createTestAccount(db);
+    const other = await createTestAccount(db);
+    const computer = createEnvironment();
+    assert.equal((await link(service, owner, computer)).status, 200);
+    const tag = await readLinkTag(service, owner, computer.id);
+    const patch = (account: TestAccount, name: string, ifMatch?: string) =>
+      service!.fetch(`${PATH}/${computer.id}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${account.sessionToken}`,
+          "Content-Type": "application/json",
+          ...(ifMatch && { "If-Match": ifMatch }),
+        },
+        body: JSON.stringify({ name }),
+      });
+
+    assert.equal((await patch(owner, "Studio")).status, 428);
+    assert.equal((await patch(other, "Other Account", tag)).status, 412);
+    assert.equal((await patch(owner, "Invalid\nname", tag)).status, 400);
+    assert.equal((await patch(owner, "Studio", tag)).status, 204);
+    assert.equal((await list(service, owner)).environments[0]?.name, "Studio");
+    assert.equal(
+      (
+        await service.fetch(`${PATH}/${computer.id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${owner.sessionToken}`, "If-Match": tag },
+        })
+      ).status,
+      204,
+    );
+    assert.equal((await link(service, owner, computer)).status, 200);
+    assert.equal((await patch(owner, "Old Computer", tag)).status, 412);
+    assert.equal((await list(service, owner)).environments[0]?.name, "vps-tokyo");
+  });
+
   test("unlink requires Bearer authentication even with a valid browser session cookie", async () => {
     service = await startService();
     const owner = await createTestAccount(await service.d1());

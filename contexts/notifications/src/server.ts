@@ -47,6 +47,7 @@ import {
 } from "./gateway-credentials.ts";
 import type { InboxProjectionOrigin, InboxSource } from "./inbox-marks.ts";
 import { PushGatewayClient, type PushGatewayConfig } from "./push-gateway-client.ts";
+import { pruneUntrustedRegistrations, writePushRegistration } from "./push-registration-writer.ts";
 
 export {
   InboxMarks,
@@ -55,6 +56,7 @@ export {
   type InboxProjectionOrigin,
   type InboxSource,
 } from "./inbox-marks.ts";
+export { pruneUntrustedRegistrations, writePushRegistration } from "./push-registration-writer.ts";
 export type { PushGatewayConfig } from "./push-gateway-client.ts";
 
 /**
@@ -68,6 +70,8 @@ export interface NotificationsOptions {
   expoOrigin?: string | undefined;
   expoAccessToken?: string | undefined;
   gateway?: PushGatewayConfig | undefined;
+  /** Access startup reconciles orphaned registrations inside its attached transaction. */
+  accessPrunesRegistrations?: boolean;
 }
 
 /** Single Bot DecisionCard alert candidate produced by the host environment (Host daemon). */
@@ -443,6 +447,7 @@ export class Notifications {
   readonly #gateway: PushGatewayClient | undefined;
   /** Official gateway credentials attached by phones signed in to a self-hosted service; unused when calling Expo directly. */
   readonly #credentials: GatewayCredentials | undefined;
+  readonly #accessPrunesRegistrations: boolean;
   /** Wakes the push loop on projection changes, new registrations, device revocations, or pending deliveries. */
   #wake = new AbortController();
   /** Baseline of known historical states synced via initial/reconnect/missed snapshots: never re-sent as new alerts (SIGO-261). */
@@ -452,6 +457,7 @@ export class Notifications {
 
   constructor(directory: string, options: NotificationsOptions = {}) {
     this.#accessToken = options.expoAccessToken;
+    this.#accessPrunesRegistrations = options.accessPrunesRegistrations ?? false;
     this.#gateway = options.gateway && new PushGatewayClient(options.gateway);
     this.#provider = new URL(options.expoOrigin ?? "https://exp.host");
     if (
@@ -517,37 +523,8 @@ export class Notifications {
   }
 
   register(device: string, registration: PushRegistrationForGatewayInput): void {
-    this.#db
-      .prepare(
-        `
-      INSERT INTO registrations (device, registration, key, token, platform, registered_at,
-        done_only_when_away)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(device) DO UPDATE SET registration=excluded.registration, key=excluded.key,
-        token=excluded.token, platform=excluded.platform,
-        done_only_when_away=excluded.done_only_when_away,
-        registered_at=CASE WHEN registered_at = 0 THEN excluded.registered_at ELSE registered_at END
-    `,
-      )
-      .run(
-        device,
-        registration.registration,
-        registration.encryptionKey,
-        registration.token,
-        registration.platform,
-        Date.now(),
-        (registration.doneOnlyWhenAway ?? true) ? 1 : 0,
-      );
-    if (registration.liveActivity)
-      this.#db
-        .prepare(
-          `INSERT INTO live_activity_keys (device, installation, key) VALUES (?, ?, ?)
-           ON CONFLICT(device) DO UPDATE SET installation=excluded.installation, key=excluded.key`,
-        )
-        .run(device, registration.liveActivity.installation, registration.liveActivity.displayKey);
-    else this.#db.prepare("DELETE FROM live_activity_keys WHERE device = ?").run(device);
-    this.#credentials?.remember(device, registration.registration, registration.gatewayCredential);
-    this.#wake.abort();
+    writePushRegistration(this.#db, "main", device, registration, this.#credentials !== undefined);
+    this.sync();
   }
 
   revoke(device: string): void {
@@ -667,11 +644,7 @@ export class Notifications {
     signal: AbortSignal,
   ): Promise<boolean> {
     const trusted = new Set(trustedDeviceIds());
-    const devices = this.#db.prepare("SELECT device FROM registrations").all();
-    for (const { device } of devices) {
-      if (typeof device === "string" && !trusted.has(device))
-        this.#db.prepare("DELETE FROM registrations WHERE device = ?").run(device);
-    }
+    if (!this.#accessPrunesRegistrations) pruneUntrustedRegistrations(this.#db, "main", trusted);
     await this.#syncGateway(trusted, signal);
     await this.#credentials?.sync((device) => {
       if (!trusted.has(device)) return;
@@ -684,6 +657,7 @@ export class Notifications {
       // Gateway temporarily unavailable: retry on next pass.
       this.#liveActivity = undefined;
     });
+    const devices = this.#db.prepare("SELECT device FROM registrations").all();
     if (!devices.some(({ device }) => typeof device === "string" && trusted.has(device)))
       return false;
     await this.#checkReceipts(signal);

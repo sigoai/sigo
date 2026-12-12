@@ -157,6 +157,24 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
     expect(service(first, "status")).toMatchObject({ installed: false, state: "not_installed" });
     const a = service(first, "install");
     const originalPid = await processFor(first);
+    const doctor = runSigoCapture({ ...env, SIGO_STATE_DIR: first }, [
+      "doctor",
+      "--offline",
+      "--json",
+    ]);
+    expect(JSON.parse(doctor.stdout)).toMatchObject({
+      type: "doctor",
+      checks: expect.arrayContaining([
+        expect.objectContaining({
+          id: "daemon_registration",
+          status: "pass",
+          code: "registered_running",
+        }),
+        ...(process.platform === "linux"
+          ? [expect.objectContaining({ id: "linger", status: "pass", code: "enabled" })]
+          : []),
+      ]),
+    });
     if (process.platform === "darwin") {
       const definition = join(env.HOME, "Library", "LaunchAgents", `${a.label}.plist`);
       expect(

@@ -1,29 +1,48 @@
-import { chmod, lstat, mkdir, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, readlink, unlink } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
 
 import { implement, ORPCError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/ws";
+import type { OwnerDeviceCommand, OwnerDeviceResult } from "@sigo/access/contract";
 import {
   ENVIRONMENT_HELLO_MAX_BYTES,
   ENVIRONMENT_RPC_PATH,
-  environmentRpcContract,
+  HOST_DAEMON_DIAGNOSTICS_FEATURE,
+  OWNER_DEVICE_COMMAND_FEATURE,
   type EnvironmentHello,
   type EnvironmentProtocol,
+  type HostDaemonDiagnostics,
   type HostDaemonHolder,
 } from "@sigo/environment/contract";
 import { WebSocketServer } from "ws";
 
+import { nativeProtocolContract } from "./native-protocol-contract.ts";
 import { replyToHello } from "./protocol-http.ts";
-import { ensurePrivateSocketDirectory, environmentSocketPath } from "./protocol-socket-path.ts";
+import {
+  ensurePrivateSocketDirectory,
+  environmentSocketPath,
+  isSocketGeneration,
+} from "./protocol-socket-path.ts";
 
 interface ConnectionContext {
   helloReceived: boolean;
   protocol?: EnvironmentProtocol;
 }
 
-function nativeHandler(daemon: EnvironmentHello, holder: HostDaemonHolder) {
-  const rpc = implement(environmentRpcContract).$context<ConnectionContext>();
+interface NativeProcedures {
+  diagnostics?: (() => Promise<HostDaemonDiagnostics>) | undefined;
+  ownerDevice?:
+    | ((command: OwnerDeviceCommand) => OwnerDeviceResult | Promise<OwnerDeviceResult>)
+    | undefined;
+}
+
+function nativeHandler(
+  daemon: EnvironmentHello,
+  holder: HostDaemonHolder,
+  { diagnostics, ownerDevice }: NativeProcedures,
+) {
+  const rpc = implement(nativeProtocolContract).$context<ConnectionContext>();
   return new RPCHandler(
     rpc.router({
       hello: rpc.hello.handler(({ input, context }) => {
@@ -41,6 +60,20 @@ function nativeHandler(daemon: EnvironmentHello, holder: HostDaemonHolder) {
           });
         return holder;
       }),
+      diagnostics: rpc.diagnostics.handler(({ context }) => {
+        if (!diagnostics || !context.protocol?.features.includes(HOST_DAEMON_DIAGNOSTICS_FEATURE))
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Negotiate Host daemon diagnostics first.",
+          });
+        return diagnostics();
+      }),
+      ownerDevice: rpc.ownerDevice.handler(({ input, context }) => {
+        if (!ownerDevice || !context.protocol?.features.includes(OWNER_DEVICE_COMMAND_FEATURE))
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Negotiate Local owner device management first.",
+          });
+        return ownerDevice(input);
+      }),
     }),
   );
 }
@@ -57,7 +90,9 @@ async function preparePath(path: string) {
     if (!missing(error)) throw error;
   });
   if (!previous) return;
-  if (!previous.isSocket() || previous.uid !== process.getuid?.())
+  const owned = previous.uid === process.getuid?.();
+  const wasGeneration = previous.isSymbolicLink() && isSocketGeneration(path, await readlink(path));
+  if (!owned || (!previous.isSocket() && !wasGeneration))
     throw new Error("The Computer service endpoint must be an owned socket.");
   // The daemon holds this state directory's instance lock, so the prior endpoint is stale.
   await unlink(path);
@@ -67,8 +102,17 @@ export async function startProtocolSocket(
   stateDirectory: string,
   daemon: EnvironmentHello,
   holder: HostDaemonHolder,
+  procedures: NativeProcedures = {},
 ): Promise<() => Promise<void>> {
-  const path = environmentSocketPath(stateDirectory);
+  return startProtocolSocketAt(environmentSocketPath(stateDirectory), daemon, holder, procedures);
+}
+
+export async function startProtocolSocketAt(
+  path: string,
+  daemon: EnvironmentHello,
+  holder: HostDaemonHolder,
+  procedures: NativeProcedures = {},
+): Promise<() => Promise<void>> {
   await preparePath(path);
   const server = createServer((_request, response) => response.writeHead(404).end());
   const connections = new WebSocketServer({
@@ -76,7 +120,14 @@ export async function startProtocolSocket(
     perMessageDeflate: false,
     maxPayload: ENVIRONMENT_HELLO_MAX_BYTES,
   });
-  const handler = nativeHandler(daemon, holder);
+  const features = [
+    ...new Set([
+      ...daemon.features,
+      ...(procedures.diagnostics ? [HOST_DAEMON_DIAGNOSTICS_FEATURE] : []),
+      ...(procedures.ownerDevice ? [OWNER_DEVICE_COMMAND_FEATURE] : []),
+    ]),
+  ];
+  const handler = nativeHandler({ ...daemon, features }, holder, procedures);
   let ready = false;
   server.on("upgrade", (request, socket, head) => {
     if (!ready || request.url !== ENVIRONMENT_RPC_PATH) {

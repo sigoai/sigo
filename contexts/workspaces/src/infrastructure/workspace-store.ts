@@ -95,6 +95,7 @@ async function createWorkspaceOnce(
         key: sql`${workspace.key}`.as("key"),
         color: sql`${workspace.color}`.as("color"),
         version: sql`1`.as("version"),
+        rosterVersion: sql`1`.as("roster_version"),
         createdAt: sql`${now}`.as("created_at"),
         updatedAt: sql`${now}`.as("updated_at"),
         deletedAt: sql`null`.as("deleted_at"),
@@ -203,6 +204,7 @@ async function updateWorkspaceOnce(
         membersCanInvite: update.membersCanInvite,
       }),
       version: sql`${workspaces.version} + 1`,
+      ...(key !== undefined && { rosterVersion: sql`${workspaces.rosterVersion} + 1` }),
       updatedAt: now,
     })
     .where(guard)

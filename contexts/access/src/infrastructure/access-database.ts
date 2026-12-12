@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -50,6 +50,33 @@ const IDENTIFIER = /^[a-z_]+$/;
 
 /** Access database filename in the state directory (WAL, journal, and sibling files share this prefix). */
 export const ACCESS_DATABASE_FILE = "access.sqlite";
+
+/** Count persisted devices without migrating the database or opening a second writer. */
+export function readTrustedDeviceCount(directory: string): number {
+  const path = join(directory, ACCESS_DATABASE_FILE);
+  if (!existsSync(path)) return 0;
+  assertPrivateStateDirectory(directory);
+  using database = new DatabaseSync(path, { readOnly: true, timeout: 100 });
+  if (
+    !database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'devices'").get()
+  )
+    return 0;
+  const count = database.prepare("SELECT count(*) AS count FROM devices").get()?.count;
+  if (typeof count !== "number") throw new Error("Could not count trusted devices.");
+  return count;
+}
+
+/** Validate existing trust state before handing ownership of the state directory to a new host. */
+export function validateStoredDeviceTrust(directory: string): boolean {
+  const path = join(directory, ACCESS_DATABASE_FILE);
+  if (!existsSync(path)) return false;
+  using database = new DatabaseSync(path, { readOnly: true });
+  if (database.prepare("PRAGMA quick_check(1)").get()?.quick_check !== "ok")
+    throw new Error("The existing device trust store could not be validated.");
+  if (!database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' LIMIT 1").get())
+    return false;
+  return database.prepare("SELECT 1 FROM devices LIMIT 1").get() !== undefined;
+}
 
 /** Open (creating and migrating as needed) access.sqlite in the state directory and attach cascading databases for revocation. */
 export function openAccessDatabase(

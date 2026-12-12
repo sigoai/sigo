@@ -20,7 +20,9 @@ import {
   type UpstreamRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { stageWorkerRelease } from "./worker-upgrade-fixture.ts";
 
 // SIGO-284: Host daemon local binary WebSocket data channel (ADR-0028). `sigo start` launches a real Host daemon,
 // and Node opens `/api/terminal/records` as Local owner to assert wire records and external PTY results:
@@ -105,6 +107,7 @@ async function openChannel(origin: string, cookie: string) {
   });
   return {
     records,
+    disconnected: () => once(socket, "close"),
     send(...upstream: UpstreamRecord[]) {
       socket.send(encodeTerminalRecords(upstream));
     },
@@ -497,6 +500,118 @@ test("Web keeps the previous terminal frame and delivers keys typed during a tra
   } finally {
     await cleanUp(
       () => proxy?.close(),
+      () => local?.dispose(),
+      () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("compiled worker promotion resumes a live terminal without a reconnect notice", async ({
+  page,
+}) => {
+  test.skip(!hc, "Requires SIGO_TEST_HC and the isolated PTY probe.");
+  const root = mkdtempSync("/tmp/sigo-live-workers-");
+  const core = await startCore(join(root, "core"), "live-worker-probe");
+  let local: LocalEnvironment | undefined;
+  try {
+    await seedSinglePaneSpace(core.socketPath);
+    local = await startLocalEnvironment({
+      root,
+      coreSocket: core.socketPath,
+      env: { SIGO_DAEMON_MANAGED: "1" },
+    });
+    const { hostDaemon, origin, environmentId, env } = local;
+    const pid = hostDaemon.pid;
+    if (!pid) throw new Error("Missing supervisor PID.");
+    const { coreId } = await coreDirectory(local);
+    const cookie = await ownerCookie(local);
+    const reference = { coreId, environmentId, address: "t7" };
+    const initial = await openChannel(origin, cookie);
+    initial.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+    await expect.poll(() => initial.output(1).toString()).toContain("KEYS[]");
+    const started = initial.records.find((record) => record.kind === "resume_started");
+    if (!started) throw new Error("Missing stream cursor.");
+
+    const screen = await captureScreen(page);
+    await local.signIn(page);
+    await page.goto(local.href);
+    await page.getByRole("link", { name: "live-worker-probe" }).click();
+    await expect.poll(screen).toContain("KEYS[]");
+    await page.evaluate(() => {
+      const notices: string[] = [];
+      Reflect.set(globalThis, "workerUpgradeNotices", notices);
+      new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            const text = node.textContent ?? "";
+            if (/Reconnecting|Connection lost/i.test(text)) notices.push(text);
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const before = await core.probe();
+
+    stageWorkerRelease(root, "broken", false);
+    await expect.poll(hostDaemon.output).toContain("Runtime worker upgrade rolled back:");
+    expect(hostDaemon.output().match(/Streams worker active/g)).toHaveLength(1);
+    expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(1);
+
+    stageWorkerRelease(root, "candidate");
+    const disconnect = initial.disconnected();
+    await disconnect;
+    const interruptedAt = performance.now();
+    const cursor = { id: started.id, offset: initial.output(1).length };
+    await coreRpc(core.socketPath, "terminal.send", {
+      terminal: "t7",
+      text: "m",
+      force: true,
+      wait: false,
+    });
+    const resumed = await openChannel(origin, cookie);
+    resumed.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
+    await expect
+      .poll(() => resumed.output(1).toString(), { intervals: [20], timeout: 2_000 })
+      .toContain("KEYS[6d0d]");
+    expect(resumed.records).toContainEqual({
+      kind: "resume_started",
+      mountId: 1,
+      ...cursor,
+      snapshot: false,
+    });
+    expect(
+      resumed
+        .output(1)
+        .toString()
+        .match(/KEYS\[6d0d\]/g),
+    ).toHaveLength(1);
+    expect(resumed.output(1).toString()).not.toContain("KEYS[]");
+    await expect.poll(screen, { intervals: [20], timeout: 2_000 }).toContain("KEYS[6d0d]");
+    const elapsed = performance.now() - interruptedAt;
+    expect(elapsed).toBeLessThan(2_000);
+
+    const viewport = page.getByRole("region", { name: "Terminal screen" });
+    await viewport.press("Enter");
+    await page.keyboard.type("ab");
+    await expect.poll(async () => (await core.probe()).keys).toBe("6d0d6162");
+    const after = await core.probe();
+    expect(after.pid).toBe(before.pid);
+    expect(after.grid).toEqual(before.grid);
+    expect(await page.evaluate(() => Reflect.get(globalThis, "workerUpgradeNotices"))).toEqual([]);
+    expect(hostDaemon.output().match(/Streams worker active/g)).toHaveLength(2);
+    expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(2);
+    expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${pid}`);
+    await resumed.close();
+    await test.info().attach("worker-promotion", {
+      body: JSON.stringify({
+        reconnectMs: Math.round(elapsed),
+        terminalPid: after.pid,
+        supervisorPid: pid,
+      }),
+      contentType: "application/json",
+    });
+  } finally {
+    await cleanUp(
       () => local?.dispose(),
       () => core.stop(),
       () => rmSync(root, { recursive: true, force: true }),

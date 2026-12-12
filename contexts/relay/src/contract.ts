@@ -195,6 +195,17 @@ export const environmentLinkRequestSchema: z.ZodObject<{
   // base64url of a 64-byte P1363 signature.
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
 });
+/** Request body for renaming an existing EnvironmentLink by its generation. */
+export const environmentRenameSchema: z.ZodObject<{ name: z.ZodString }> = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_ENVIRONMENT_NAME)
+    // oxlint-disable-next-line no-control-regex -- names are displayed in the terminal
+    .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),
+});
+
 export type EnvironmentLinkRequest = z.infer<typeof environmentLinkRequestSchema>;
 
 /** Registration succeeded: 200 `{ environmentId }`. */

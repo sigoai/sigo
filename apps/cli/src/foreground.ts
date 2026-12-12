@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 
 import { LOCAL_TOKEN_TTL_MS } from "@sigo/access/server";
@@ -9,6 +10,7 @@ import { z } from "zod";
 import cli from "../package.json" with { type: "json" };
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
+import { currentRuntime } from "./runtime-store.ts";
 import { startLocalWorkspaceWorker } from "./workspace-replica-worker.ts";
 
 const next = "sigo daemon run";
@@ -76,6 +78,14 @@ export async function foreground(context: CliContext): Promise<void> {
     if (shutdown.signal.aborted) return;
     const result = await startHostDaemon({
       host: "cli",
+      ...(runtime.compiledExecutable && {
+        workers: {
+          executable: runtime.compiledExecutable,
+          currentExecutable: () => currentRuntime(homedir()).catch(() => undefined),
+          watchCurrent: process.env.SIGO_DAEMON_MANAGED === "1",
+        },
+      }),
+      adoptDesktopState: process.env.SIGO_DAEMON_MANAGED === "1",
       appVersion: cli.version,
       stateDirectory,
       chatBridgeCommand: runtime.chatCommand,
@@ -101,6 +111,10 @@ export async function foreground(context: CliContext): Promise<void> {
       );
 
     const { hostDaemon } = result;
+    const upgrade = () => {
+      void hostDaemon.upgradeWorkers?.().catch((error: unknown) => output.progress(String(error)));
+    };
+    process.on("SIGHUP", upgrade);
     const reportReady = async () => {
       if (shutdown.signal.aborted) return;
       if (process.env.SIGO_DAEMON_MANAGED === "1") {
@@ -129,6 +143,7 @@ export async function foreground(context: CliContext): Promise<void> {
         await replica?.stop();
       }
     } finally {
+      process.off("SIGHUP", upgrade);
       await hostDaemon.stop();
     }
   } finally {

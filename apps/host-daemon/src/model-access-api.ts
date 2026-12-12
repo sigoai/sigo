@@ -12,7 +12,8 @@ import {
 } from "@sigo/model-access/contract";
 import { ModelAccessError } from "@sigo/model-access/server";
 
-import type { ApiOptions, ApiRoute } from "./api-context.ts";
+import type { BotRuntimeApiOptions } from "./api-context.ts";
+import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { SignInCoreUnavailable } from "./coding-plan-sign-in.ts";
 import { reject, send } from "./http-io.ts";
@@ -34,17 +35,17 @@ function modelRoute(
   action: (
     request: IncomingMessage,
     response: ServerResponse,
-    options: ApiOptions,
+    options: BotRuntimeApiOptions,
     body: unknown,
   ) => Promise<void>,
-): ApiRoute {
+): BotScopeRoute {
   return createBotScopeRoute((request, response, options, body) =>
     action(request, response, options, body),
   );
 }
 
 /** Host daemon API routes for `@sigo/model-access` (`/api/models/*`). */
-export const MODEL_ACCESS_ROUTES: Readonly<Record<string, ApiRoute>> = {
+export const MODEL_ACCESS_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [MODEL_ACCESS_API_PATHS.overview]: modelRoute(async (_req, res, options, body) => {
     const parsed = modelAccessOverviewRequestSchema.safeParse(body ?? {});
     if (!parsed.success) return reject(res, 400, "invalid_request");

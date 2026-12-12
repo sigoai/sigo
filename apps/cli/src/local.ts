@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import {
-  Access,
+  readTrustedDeviceCount,
   issueLocalOwnerToken,
   LOCAL_TOKEN_TTL_MS,
   localWorkbenchUrl,
@@ -24,16 +24,6 @@ function localLink(directory: string): AccountLinkState {
   if (!link) return { kind: "not_linked" };
   if (link.unlinkedAt) return { kind: "unlinked", link: { ...link, unlinkedAt: link.unlinkedAt } };
   return { kind: "linked", link };
-}
-
-function readTrustedDevices(stateDirectory: string): number {
-  if (!existsSync(join(stateDirectory, "access.sqlite"))) return 0;
-  const access = new Access(stateDirectory);
-  try {
-    return access.trustedDeviceIds().length;
-  } finally {
-    access.close();
-  }
 }
 
 async function localStatus(context: CliContext, live: boolean): Promise<void> {
@@ -74,7 +64,7 @@ async function localStatus(context: CliContext, live: boolean): Promise<void> {
     : live
       ? await checkAccountLink(stateDirectory)
       : localLink(stateDirectory);
-  const trustedDevices = readTrustedDevices(stateDirectory);
+  const trustedDevices = readTrustedDeviceCount(stateDirectory);
   const service = state.kind === "not_linked" ? null : state.link.service;
   const data = { holder, link: state.kind, service, trustedDevices };
   const daemonText = holder
