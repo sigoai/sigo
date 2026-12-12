@@ -6204,8 +6204,19 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "platform": "desktop" },
+          "what": "The exact Project link renders its overview header, summary, and stored metadata in the Workspace card",
+          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Full Project navigation, activity, and editing belong to the Project UI milestone.",
+          "ticket": "SIGO-708"
+        }
+      ]
     },
     {
       "board": "DeskNewProject",
@@ -6236,8 +6247,19 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+      },
+      "fixture": "e2e:tooling/tests/cli-web-links.spec.ts#compiled Web links open the exact Workspace, Task, Document, and Project without a linked Computer",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "platform": "web" },
+          "what": "The exact Project link renders its overview header, summary, and stored metadata in the Workspace card",
+          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Full Project navigation, activity, and editing belong to the Project UI milestone.",
+          "ticket": "SIGO-708"
+        }
+      ]
     },
     {
       "board": "DeskNewProject",
@@ -6256,8 +6278,19 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "platform": "desktop" },
+          "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
+          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
+          "ticket": "SIGO-708"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -6266,8 +6299,19 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+      },
+      "fixture": "e2e:tooling/tests/cli-web-links.spec.ts#compiled Web links open the exact Workspace, Task, Document, and Project without a linked Computer",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "platform": "web" },
+          "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
+          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
+          "ticket": "SIGO-708"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDesigns",

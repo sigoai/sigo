@@ -3,7 +3,10 @@ import { getRouteApi } from "@tanstack/react-router";
 
 import { accountSessionQuery } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
+import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { selectedService } from "../account/service-choice.ts";
+import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
+import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { MyComputersPage } from "./my-computers-page.tsx";
 
 // Page for the `/` route: browser "My computers" (Desktop redirects to the Local workbench in the route guard).
@@ -17,8 +20,22 @@ export function ComputersHome() {
 }
 
 function SignedInHome({ service }: { service: URL }) {
+  const search = route.useSearch();
   const session = useSuspenseQuery(accountSessionQuery(service)).data;
   // Brief moment right after sign-out where the session is cleared before navigating to the login page.
   if (!session) return null;
+  if (search.workspaces) {
+    return (
+      <main className="absolute inset-0 m-0 flex max-w-none flex-col p-0">
+        <BrowserAccountServiceContext value={service}>
+          <WorkspacesView
+            requested={search.workspaces}
+            settings={search.workspaceSettings}
+            resource={linkedWorkspaceResource(search)}
+          />
+        </BrowserAccountServiceContext>
+      </main>
+    );
+  }
   return <MyComputersPage service={service} name={session.user.name} image={session.user.image} />;
 }

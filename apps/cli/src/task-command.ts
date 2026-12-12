@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
+import { openWorkspaceWeb, type WebFlags } from "./resource-web.ts";
 import {
   cacheText,
   readCatalog,
@@ -136,9 +137,22 @@ export async function readTaskReference(
   return result;
 }
 
-export async function taskView(context: CliContext, flags: WorkspaceFlags, selector: string) {
+export async function taskView(
+  context: CliContext,
+  flags: WorkspaceFlags & WebFlags,
+  selector: string,
+) {
   const result = await readTaskReference(context, flags, selector);
   const { task, status } = result;
+  if (flags.web) {
+    if (!task.identifier)
+      throw new CliFailure(
+        "failed",
+        "The Service has not assigned the Task a number yet.",
+        "sigo task list",
+      );
+    return openWorkspaceWeb(context, result.workspace.id, { kind: "task", id: task.identifier });
+  }
   const description = task.descriptionMarkdown.split("\n").map(display).join("\n");
   const comments = (result.comments ?? []).map((comment) =>
     comment.body.split("\n").map(display).join("\n"),

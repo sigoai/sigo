@@ -47,6 +47,7 @@ import {
 } from "./protocol-socket-path.ts";
 import {
   REMOTE_COMPUTER_FEATURE,
+  remoteComputerCommandSchema,
   remoteComputerResultSchema,
   isRemoteComputerWrite,
   type RemoteComputerCommand,
@@ -116,6 +117,11 @@ export async function readDaemonVersionAt(
   return { appVersion, holder };
 }
 
+export { agentCallSchema } from "./cli-agent-contract.ts";
+export { cliWorkbenchOperationSchema } from "./cli-workbench-contract.ts";
+export { agentOperationSchema } from "./cli-agent-contract.ts";
+export { remoteComputerActionSchema } from "./remote-computer-contract.ts";
+
 export type {
   RemoteComputerAction,
   RemoteComputerCommand,
@@ -166,6 +172,7 @@ export function requestNativeRemoteComputer(
   command: RemoteComputerCommand,
   signal: AbortSignal,
 ): Promise<RemoteComputerResult> {
+  const input = remoteComputerCommandSchema.parse(command);
   return withNativeClient(
     environmentSocketPath(stateDirectory),
     signal,
@@ -194,13 +201,14 @@ export function requestNativeRemoteComputer(
         throw new NativeRemoteComputerUnavailable();
       if (command.action === "workbench" && !protocol.features.includes(CLI_WORKBENCH_FEATURE))
         throw new NativeWorkbenchUnavailable();
-      return remoteComputerResultSchema.parse(await client.remoteComputer(command, { signal }));
+      return remoteComputerResultSchema.parse(await client.remoteComputer(input, { signal }));
     },
   );
 }
 
 export {
   TERMINAL_WRITE_TIMEOUT_MS,
+  terminalWriteCallSchema,
   terminalWriteOperationSchema,
   type TerminalWriteCall,
   type TerminalWriteError,
@@ -323,6 +331,33 @@ export function requestNativeOwnerDevice(
     },
   );
 }
+
+export function readNativeDaemonDiagnostics(
+  stateDirectory: string,
+  hello: EnvironmentHello,
+  signal: AbortSignal,
+): Promise<HostDaemonDiagnostics> {
+  return withNativeClient(
+    environmentSocketPath(stateDirectory),
+    signal,
+    ENVIRONMENT_HELLO_MAX_BYTES,
+    async (client) => {
+      const descriptor = {
+        ...hello,
+        features: [...new Set([...hello.features, HOST_DAEMON_DIAGNOSTICS_FEATURE])],
+      };
+      const protocol = acceptEnvironmentHello(
+        descriptor,
+        await client.hello(descriptor, { signal }),
+      );
+      if (!protocol.features.includes(HOST_DAEMON_DIAGNOSTICS_FEATURE))
+        throw new NativeDiagnosticsUnavailable();
+      return hostDaemonDiagnosticsSchema.parse(await client.diagnostics(undefined, { signal }));
+    },
+  );
+}
+
+export class NativeDiagnosticsUnavailable extends Error {}
 
 async function requestNativeStatus(
   path: string,

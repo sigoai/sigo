@@ -5,10 +5,18 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { coreRpc, readProbe } from "./core-fixture.ts";
+import { runSigoCapture } from "./host-daemon-fixture.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
 
 const terminals = z.object({
-  terminals: z.array(z.object({ selector: z.string(), name: z.string() })),
+  terminals: z.array(
+    z.object({
+      selector: z.string(),
+      name: z.string(),
+      address: z.string(),
+      targetId: z.string(),
+    }),
+  ),
 });
 
 test("compiled terminal exec preserves argv, cwd, output and a nonzero command exit", async () => {
@@ -80,6 +88,7 @@ test("compiled remote Terminal writes check both computers and deliver only the 
       sourceSocket,
       destinationSocket,
       run,
+      clientEnv,
       runAsync,
       restartSource,
       restartDestination,
@@ -121,8 +130,26 @@ test("compiled remote Terminal writes check both computers and deliver only the 
           "sigo-probe",
           text,
         );
+      const raw = () =>
+        runSigoCapture(
+          clientEnv(from),
+          ["--json", "api", "terminalWrite"],
+          JSON.stringify({
+            scope: "remote",
+            computer: id,
+            operation: {
+              action: "exec",
+              reference: {
+                environmentId: id,
+                coreId: terminal!.targetId,
+                address: terminal!.address,
+              },
+              argv: ["/bin/sh", "-c", 'printf "%s\n" "$1"; pwd -P; exit 37', "sigo-probe", text],
+            },
+          }),
+        );
       const expectDisabled = () => {
-        for (const result of [send(), exec()]) {
+        for (const result of [send(), exec(), raw()]) {
           expect(result.code, result.output).toBe(7);
           expect(JSON.parse(result.stdout)).toMatchObject({
             type: "error",
@@ -157,6 +184,23 @@ test("compiled remote Terminal writes check both computers and deliver only the 
         stderr: "",
         exitCode: 37,
       });
+
+      const rawExecuted = raw();
+      expect(rawExecuted.code, rawExecuted.output).toBe(37);
+      const rawResult = z
+        .object({
+          type: z.literal("api_result"),
+          procedure: z.literal("terminalWrite"),
+          result: z.object({
+            kind: z.literal("executed"),
+            stdout: z.base64(),
+            exitCode: z.literal(37),
+          }),
+        })
+        .parse(JSON.parse(rawExecuted.stdout));
+      expect(Buffer.from(rawResult.result.stdout, "base64").toString("utf8")).toMatch(
+        /^输入：繁體字　かな🙂\n.*\/dst\n$/u,
+      );
 
       expect((await probe(destinationSocket)).keys).toBe(
         original + Buffer.from(text, "utf8").toString("hex"),

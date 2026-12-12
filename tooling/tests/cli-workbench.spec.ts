@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -174,6 +174,41 @@ test("compiled Local owner commands work without an Account and route a real Rem
       (await coreRpc(local.socketPath, "terminal.read", { terminal: localAddress, lines: 0 }))
         .result,
     ).text;
+    if (process.platform === "darwin" || process.platform === "linux") {
+      const opener = join(root, process.platform === "darwin" ? "open" : "xdg-open");
+      const launch = join(root, "browser-url");
+      writeFileSync(opener, '#!/bin/sh\nprintf "%s" "$1" > "$SIGO_TEST_BROWSER_URL"\n', {
+        mode: 0o700,
+      });
+      const browserEnv = {
+        ...env,
+        PATH: root + ":" + env.PATH,
+        SIGO_TEST_BROWSER_URL: launch,
+      };
+      const target = rows.find(({ title }) => title === "ABCD");
+      const opened = runSigoCapture(browserEnv, [
+        "terminal",
+        "view",
+        target!.selector,
+        "--web",
+        "--json",
+      ]);
+      expect(opened.code, opened.output).toBe(0);
+      const link = z
+        .object({ type: z.literal("web_open"), url: z.url() })
+        .parse(JSON.parse(opened.stdout));
+      const url = new URL(link.url);
+      expect(url.origin).toBe(origin);
+      expect(url.pathname).toMatch(new RegExp("/terminals/[^/]+/" + localAddress + "$"));
+      expect(url.searchParams.has("token")).toBe(false);
+      expect(url.hash).toBe("");
+      const handoff = new URL(readFileSync(launch, "utf8"));
+      expect(handoff.search).toBe(url.search);
+      expect(handoff.hash).toMatch(/^#local-owner=/);
+      await page.goto(handoff.href);
+      await expect(page.locator('[data-scene-space="chosen"]:not([hidden])')).toBeVisible();
+      await expect(page).not.toHaveURL(/local-owner=/);
+    }
     const inherited = {
       ...env,
       HC_TERMINAL_SOCKET: local.socketPath,

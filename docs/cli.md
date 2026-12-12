@@ -102,6 +102,32 @@ Run `sigo doctor` to check Host daemon registration and responsiveness, core rea
 
 `sigo doctor --json` emits one `doctor` record with a `checks` array. Each entry has an `id`, a reason `code`, a `message`, and a `status` of `pass`, `fail`, or `skip`. Failed and skipped checks include a copyable `next` command. Any failed check gives exit status 1. Skipped checks alone leave the exit status at 0.
 
+## Call a native procedure
+
+`sigo api <procedure>` uses the running local Host daemon's private Unix socket. Provide a single UTF-8 JSON value on standard input, up to 64 KiB. For `status` and `diagnostics`, leave input empty. Remote procedures take a Computer selector and use the signed-in Account and the resolved Computer link from the normal CLI catalog.
+
+| Procedure               | Input                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `status`, `diagnostics` | Empty                                                                                                                              |
+| `ownerWorkbench`        | `{"kind":"catalog"}` or `{"kind":"screen","reference":{...}}`                                                                      |
+| `ownerDevice`           | An owner device command, such as `{"action":"list"}`                                                                               |
+| `remoteComputer`        | `{"computer":"Studio","command":{"action":"connect"}}`                                                                             |
+| `agentCommand`          | `{"scope":"owner","operation":{"action":"list"}}`. For remote operations use `"scope":"remote"` and include `"computer":"Studio"`. |
+
+```sh
+sigo api status --json
+printf '%s\n' '{"kind":"catalog"}' | sigo api ownerWorkbench --json
+printf '%s\n' '{"scope":"owner","operation":{"action":"list"}}' | sigo api agentCommand --json
+```
+
+Every result and Agent stream record is validated against its procedure contract before writing JSON to stdout. Each output record has `schemaVersion: 1`, `type: "api_result"`, `procedure`, and `result`. Agent streams return one record per line. Use `--json` to receive errors as structured records on stdout. Operations that require CLI confirmation accept `--yes`. The Host daemon still applies its usual authorization and Inbox approval to the exact operation. Review approval Requests in Inbox.
+
+## Open a resource in Web
+
+Add `--web` to `computer view`, `terminal view`, `space open`, `agent view`, `workspace view`, `task view`, `document view`, or `project view`. The CLI opens the resolved Computer, Space, Terminal, or Workspace resource in your default browser. For example, use `sigo task view PAY-41 --web` or `sigo document view "Field guide" --web`. The browser uses its own session on the same Service. Local Computer links use the local workbench owner handoff. Workspace Documents and Projects open in their browser readers.
+
+With `--json` the command emits a `web_open` record with the resource URL. Computer and Workspace selection follow the ordinary command's reference rules, including failure on ambiguous selections.
+
 ## Output contract
 
 Every command, including help, accepts `--json`. Standard output then contains an object with `schemaVersion: 1` and a `type` discriminator. See the [published JSON Schema](./cli-output.schema.json). Generate it from the Zod contract with `pnpm --filter @sigo/cli schema:generate`.

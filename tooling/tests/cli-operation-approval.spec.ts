@@ -16,13 +16,13 @@ import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixtu
 import { localOwnerFetch } from "./local-environment.ts";
 
 const probe = String.raw`
-import json, os, subprocess, sys, time
-mode, output, *command = sys.argv[1:]
+import json, subprocess, sys, time
+mode, output, body, *command = sys.argv[1:]
 if mode == 'agent':
     print('\x1b]7501;state=working:app=claude-code\x1b\\', end='', flush=True)
 line = sys.stdin.readline()
 if line:
-    child = subprocess.run(command, capture_output=True, text=True)
+    child = subprocess.run(command, input=body, capture_output=True, text=True)
     with open(output, 'w') as f:
         json.dump(dict(code=child.returncode, stdout=child.stdout, stderr=child.stderr), f)
 time.sleep(20)
@@ -79,7 +79,7 @@ test("real native callers require one human decision only in Agent context", asy
         timeout: 10_000,
       });
     }
-    async function inPane(mode: "shell" | "agent", ...command: string[]) {
+    async function invokePane(mode: "shell" | "agent", input: string, command: string[]) {
       const receipt = join(root, `receipt-${mode}-${command.length}.json`);
       const { address } = terminalSchema.parse(
         JSON.parse(
@@ -94,6 +94,7 @@ test("real native callers require one human decision only in Agent context", asy
             probe,
             mode,
             receipt,
+            input,
             "/usr/bin/env",
             `SIGO_STATE_DIR=${stateDirectory}`,
             ...command,
@@ -120,6 +121,7 @@ test("real native callers require one human decision only in Agent context", asy
       return result;
     }
 
+    const inPane = (mode: "shell" | "agent", ...command: string[]) => invokePane(mode, "", command);
     const command = [compiledSigo(), "device", "approval", "on", "--yes", "--json"];
     const ordinaryPane = await inPane("shell", ...command);
     expect(ordinaryPane.code, ordinaryPane.stderr + ordinaryPane.stdout).toBe(0);
@@ -192,6 +194,31 @@ test("real native callers require one human decision only in Agent context", asy
     });
     expect(operationApprovalSchema.parse(await declined.json()).state).toBe("declined");
     expect(policy()).toBe("approve");
+
+    const raw = await invokePane("agent", '{"action":"policy","policy":"trust"}', [
+      compiledSigo(),
+      "api",
+      "ownerDevice",
+      "--yes",
+      "--json",
+    ]);
+    expect(raw.code, raw.stderr + raw.stdout).toBe(6);
+    const rawId = cliApproval.parse(JSON.parse(raw.stdout)).error.requestId;
+    expect(policy()).toBe("approve");
+    expect(await approvalInbox()).toContainEqual(
+      expect.objectContaining({
+        id: rawId,
+        agent: "claude-code",
+        state: "pending",
+        action: "Allow new devices automatically",
+      }),
+    );
+    const approved = await observer(OPERATION_APPROVAL_PATH, {
+      requestId: rawId,
+      decision: "approve",
+    });
+    expect(operationApprovalSchema.parse(await approved.json()).state).toBe("approved");
+    expect(policy()).toBe("trust");
   } finally {
     await cleanUp(
       () => daemon?.stop(),

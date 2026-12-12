@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 
 import { AccountSessionExpired } from "@sigo/accounts/client";
-import { environmentHello } from "@sigo/environment/contract";
+import { computerBrowserPath, environmentHello } from "@sigo/environment/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { loadEnvironmentId, markAccountLinkUnlinked } from "@sigo/environment/server";
 import { runWithOfflineInstanceLock } from "@sigo/host-daemon/instance-lock";
@@ -26,6 +26,7 @@ import { CliFailure } from "./output.ts";
 import { confirmChange } from "./prompt.ts";
 import { requireReference } from "./reference-command.ts";
 import { referenceControlCharacters, referencePart } from "./reference-grammar.ts";
+import { openResourceWeb, type WebFlags } from "./resource-web.ts";
 import { compareRuntimeVersions, runtimeVersionSchema } from "./runtime-manifest.ts";
 import { table } from "./table.ts";
 
@@ -140,14 +141,17 @@ export async function listComputers(context: CliContext): Promise<void> {
 
 export async function viewComputer(
   context: CliContext,
-  _flags: Record<string, never>,
+  { web }: WebFlags,
   ref?: string,
 ): Promise<void> {
-  const { computer } = await selectComputer(
-    await computerCatalog(context),
-    ref,
-    "sigo computer view",
-  );
+  const catalog = await computerCatalog(context);
+  const { computer } = await selectComputer(catalog, ref, "sigo computer view");
+  if (web)
+    return openResourceWeb(context, {
+      path: computerBrowserPath(computer.id),
+      service: catalog.service,
+      localOwner: computer.local,
+    });
   await context.output.result(
     { type: "computer_view", computer },
     [

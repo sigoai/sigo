@@ -23,6 +23,7 @@ import { resolveAccount } from "./account-session.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
+import { openWorkspaceWeb, type WebFlags } from "./resource-web.ts";
 import {
   cacheText,
   readCatalog,
@@ -88,7 +89,11 @@ export async function documentList(context: CliContext, flags: WorkspaceFlags) {
   );
 }
 
-export async function documentView(context: CliContext, flags: WorkspaceFlags, selector: string) {
+export async function documentView(
+  context: CliContext,
+  flags: WorkspaceFlags & WebFlags,
+  selector: string,
+) {
   const workspace = await selectedWorkspace(context, flags);
   const list = await listDocuments(context, workspace.id);
   const { id } = chooseDocument(list.documents, selector);
@@ -99,6 +104,8 @@ export async function documentView(context: CliContext, flags: WorkspaceFlags, s
   });
   if (result.type !== "document_view")
     throw new CliFailure("failed", "Could not read the Document.", "sigo document list");
+  if (flags.web)
+    return openWorkspaceWeb(context, result.workspace.id, { kind: "page", id: result.document.id });
   const markdown = process.stdout.isTTY
     ? result.document.markdown
         .split("\n")

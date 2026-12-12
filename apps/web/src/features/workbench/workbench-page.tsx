@@ -79,6 +79,7 @@ import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
 import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
+import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { computerSpaces } from "./computer-spaces.ts";
 import { WorkbenchConnectionBanner } from "./connection-banners.tsx";
@@ -592,15 +593,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
             <WorkspacesView
               requested={search.workspaces}
               settings={search.workspaceSettings}
-              resource={
-                search.task
-                  ? { kind: "task", id: search.task }
-                  : search.page
-                    ? { kind: "page", id: search.page }
-                    : search.design
-                      ? { kind: "design", id: search.design }
-                      : undefined
-              }
+              resource={linkedWorkspaceResource(search)}
             />
           )}
           {legacyEntry && <Outlet />}

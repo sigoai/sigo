@@ -4221,6 +4221,88 @@
       },
       "required": ["schemaVersion", "type", "state"],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "api_result"
+        },
+        "procedure": {
+          "type": "string",
+          "enum": [
+            "status",
+            "diagnostics",
+            "ownerWorkbench",
+            "ownerDevice",
+            "remoteComputer",
+            "agentCommand",
+            "terminalWrite"
+          ]
+        },
+        "result": {
+          "$ref": "#/$defs/__schema0"
+        }
+      },
+      "required": ["schemaVersion", "type", "procedure", "result"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "web_open"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": ["schemaVersion", "type", "url"],
+      "additionalProperties": false
     }
-  ]
+  ],
+  "$defs": {
+    "__schema0": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema0"
+          }
+        }
+      ]
+    }
+  }
 }

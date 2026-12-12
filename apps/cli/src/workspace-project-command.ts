@@ -15,6 +15,7 @@ import {
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
+import { openWorkspaceWeb, type WebFlags } from "./resource-web.ts";
 import {
   cacheText,
   readCatalog,
@@ -83,9 +84,15 @@ export async function projectList(context: CliContext, flags: WorkspaceFlags) {
   );
 }
 
-export async function projectView(context: CliContext, flags: WorkspaceFlags, selector: string) {
+export async function projectView(
+  context: CliContext,
+  flags: WorkspaceFlags & WebFlags,
+  selector: string,
+) {
   const result = await readProject(context, flags, selector);
   const { project } = result;
+  if (flags.web)
+    return openWorkspaceWeb(context, result.workspace.id, { kind: "project", id: project.id });
   await context.output.result(
     result,
     [

@@ -1,8 +1,10 @@
+import { createContext, use } from "react";
+
 import { desktopProxyFetch } from "../desktop/desktop-proxy-fetch.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
-import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts";
+import { WorkbenchContext } from "../workbench/workbench-context.ts";
 import { readAccountBearerToken } from "./account-api.ts";
 import { useBrowserAccountSession } from "./account-session.ts";
 
@@ -26,8 +28,16 @@ export type AccountSignIn =
   | { kind: "pending" }
   | { kind: "signed_in"; credential?: "personal_access_token" | undefined };
 
+export const BrowserAccountServiceContext = createContext<URL | undefined>(undefined);
+
+export function useAccountScope(): { host: boolean; service: URL | undefined } {
+  const workbench = use(WorkbenchContext);
+  const service = use(BrowserAccountServiceContext);
+  return workbench ?? { host: false, service };
+}
+
 export function useAccountSignIn(): AccountSignIn {
-  const { host, service } = useWorkbench();
+  const { host, service } = useAccountScope();
   const desktopAccount = useDesktopAccount();
   const browserSession = useBrowserAccountSession(host ? undefined : service);
   if (!service) return { kind: "signed_out" };
@@ -53,7 +63,7 @@ function browserBearerFetch(token: string): (request: Request) => Promise<Respon
 }
 
 function resolveTransport(
-  { host, service }: Workbench,
+  { host, service }: ReturnType<typeof useAccountScope>,
   cloud: DesktopWorkbench["cloud"],
 ): AccountTransport | undefined {
   if (!service) return undefined;
@@ -65,8 +75,8 @@ function resolveTransport(
 
 /** Transport for the signed-in Account on the workbench Service, or undefined while signed out or still loading. */
 export function useAccountTransport(): AccountTransport | undefined {
-  const workbench = useWorkbench();
+  const scope = useAccountScope();
   const bridge = useDesktopBridge();
   const signIn = useAccountSignIn();
-  return signIn.kind === "signed_in" ? resolveTransport(workbench, bridge?.cloud) : undefined;
+  return signIn.kind === "signed_in" ? resolveTransport(scope, bridge?.cloud) : undefined;
 }

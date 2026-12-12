@@ -1,6 +1,7 @@
+import { COMPUTER_BROWSER_ROUTE, spaceBrowserSearch } from "@sigo/environment/contract";
 import { z } from "zod";
 
-import { WORKSPACE_SETTINGS_PAGES } from "../workspaces/workspaces-links.ts";
+import { workspaceBrowserSearchSchema } from "../workspaces/workspaces-links.ts";
 
 // Search schema and in-app links for the Environment workbench `/computers/$environmentId`. Sidebar Space selection, Inbox, Cmd+K,
 // and My computers all pass route params from here to router `Link` / `navigate`, while root retainSearchParams preserves `service`.
@@ -24,15 +25,11 @@ export const searchId = z
 export const workbenchSearchSchema = z.object({
   space: searchId,
   core: searchId,
-  workspaces: searchId,
-  workspaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
-  task: searchId,
-  page: searchId,
-  design: searchId,
+  ...workspaceBrowserSearchSchema.shape,
 });
 export type WorkbenchSearch = z.infer<typeof workbenchSearchSchema>;
 
-const WORKBENCH = "/computers/$environmentId" as const;
+const WORKBENCH = COMPUTER_BROWSER_ROUTE;
 
 /** Workbench for a computer (sidebar picks the first Space if omitted); Settings back button preserves the prior Space. */
 export function workbenchLink(
@@ -51,5 +48,5 @@ export function workbenchLink(
 
 /** Specific Space on a computer. */
 export function spaceLink(environmentId: string, coreId: string, spaceId: string) {
-  return { to: WORKBENCH, params: { environmentId }, search: { core: coreId, space: spaceId } };
+  return { to: WORKBENCH, params: { environmentId }, search: spaceBrowserSearch(coreId, spaceId) };
 }

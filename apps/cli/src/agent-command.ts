@@ -1,4 +1,4 @@
-import { environmentHello } from "@sigo/environment/contract";
+import { environmentHello, terminalBrowserPath } from "@sigo/environment/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import {
   MAX_AGENT_WAIT_MS,
@@ -19,6 +19,7 @@ import { CliFailure } from "./output.ts";
 import { confirmChange } from "./prompt.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
 import type { ReferenceComputer } from "./reference.ts";
+import { openResourceWeb, type WebFlags } from "./resource-web.ts";
 import { table } from "./table.ts";
 import {
   readWorkbenchCatalog,
@@ -65,7 +66,7 @@ function entryKey(entry: CliAgentEntry): string {
   return keyOf(environmentId, coreId, address);
 }
 
-function agentFailure(record: Extract<AgentRecord, { kind: "agent_error" }>): CliFailure {
+export function agentFailure(record: Extract<AgentRecord, { kind: "agent_error" }>): CliFailure {
   switch (record.code) {
     case "core_unavailable":
       return new CliFailure("computer_offline", "The agent's core is unavailable.", "sigo status");
@@ -348,10 +349,18 @@ export async function inbox(context: CliContext, flags: ComputerFlags): Promise<
 
 export async function viewAgent(
   context: CliContext,
-  flags: ComputerFlags,
+  flags: ComputerFlags & WebFlags,
   selector?: string,
 ): Promise<void> {
-  const { row } = await chooseAgent(context, flags, "sigo agent view", selector);
+  const { row, catalog, entry } = await chooseAgent(context, flags, "sigo agent view", selector);
+  if (flags.web)
+    return openResourceWeb(context, {
+      path: terminalBrowserPath(entry.reference),
+      service: catalog.account?.service,
+      localOwner: catalog.computers.some(
+        (computer) => computer.id === row.computerId && computer.local,
+      ),
+    });
   await context.output.result(
     { type: "agent_view", agent: row },
     [

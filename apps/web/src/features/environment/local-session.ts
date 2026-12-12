@@ -3,9 +3,10 @@
 // Initial open carries a one-time token: exchanged at startup via same-origin `/api/local/session` for an HttpOnly
 // cookie, then stripped from the address bar via `history.replaceState`. Only called at the startup entry point.
 
+import { LOCAL_OWNER_FRAGMENT_PARAM } from "@sigo/access/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
 
-import { takeSearchParam } from "../account/page-location.ts";
+import { takeHashParam, takeSearchParam } from "../account/page-location.ts";
 
 const MARK = "sigo-local-environment";
 /** Service used by this computer written into the shell by Host daemon (linked Account Service or explicitly configured Relay); omitted if none. */
@@ -35,7 +36,8 @@ export function readLocalServiceMark(): URL | undefined {
  */
 export async function redeemLocalToken(): Promise<void> {
   if (readLocalEnvironmentMark() === undefined) return;
-  const token = takeSearchParam("token");
+  const legacy = takeSearchParam("token");
+  const token = takeHashParam(LOCAL_OWNER_FRAGMENT_PARAM) ?? legacy;
   if (token === null) return;
   await fetch("/api/local/session", {
     method: "POST",

@@ -63,11 +63,20 @@ const reply = z.strictObject({
   input: quickReplyInputSchema,
 });
 const stop = z.strictObject({ action: z.literal("stop"), agent: inboxEntryIdentitySchema });
-const operation = z.discriminatedUnion("action", [list, wait, reply, stop]);
+export const agentOperationSchema: z.ZodType<AgentOperation> = z.discriminatedUnion("action", [
+  list,
+  wait,
+  reply,
+  stop,
+]);
 
 export const agentCallSchema: z.ZodType<AgentCall> = z.discriminatedUnion("scope", [
-  z.strictObject({ scope: z.literal("owner"), operation }),
-  z.strictObject({ scope: z.literal("remote"), target: remoteComputerRoutingSchema, operation }),
+  z.strictObject({ scope: z.literal("owner"), operation: agentOperationSchema }),
+  z.strictObject({
+    scope: z.literal("remote"),
+    target: remoteComputerRoutingSchema,
+    operation: agentOperationSchema,
+  }),
 ]);
 
 interface LinkIdentity {

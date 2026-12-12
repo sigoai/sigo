@@ -21,6 +21,16 @@ import { z } from "zod";
 import { agentRowSchema } from "./agent-output.ts";
 import { spaceRowSchema, terminalRowSchema } from "./workbench-output.ts";
 
+export const apiProcedureSchema = z.enum([
+  "status",
+  "diagnostics",
+  "ownerWorkbench",
+  "ownerDevice",
+  "remoteComputer",
+  "agentCommand",
+  "terminalWrite",
+]);
+
 const account = z.strictObject({ id: z.string(), name: z.string(), email: z.string() });
 
 const envelope = { schemaVersion: z.literal(1) };
@@ -361,6 +371,13 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     message: z.string().optional(),
     requestId: z.string().optional(),
   }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("api_result"),
+    procedure: apiProcedureSchema,
+    result: z.json(),
+  }),
+  z.strictObject({ ...envelope, type: z.literal("web_open"), url: z.url() }),
 ]);
 export type CliOutput = z.infer<typeof cliOutputSchema>;
 type WithoutVersion<T> = T extends unknown ? Omit<T, "schemaVersion"> : never;

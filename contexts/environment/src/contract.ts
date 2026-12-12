@@ -661,3 +661,11 @@ export {
   type EnvironmentUpdateAction,
   type HostDaemonDiagnostics,
 } from "./protocol.ts";
+
+export {
+  COMPUTER_BROWSER_ROUTE,
+  TERMINAL_BROWSER_ROUTE,
+  computerBrowserPath,
+  terminalBrowserPath,
+  spaceBrowserSearch,
+} from "./workbench-browser-links.ts";

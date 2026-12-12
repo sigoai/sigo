@@ -1918,3 +1918,5 @@ export {
   type UpdateProjectInput,
   type WorkspaceProject,
 } from "./project-contract.ts";
+
+export { workspaceBrowserSearch, type WorkspaceBrowserResource } from "./browser-links.ts";

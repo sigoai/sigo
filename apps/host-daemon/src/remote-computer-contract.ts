@@ -61,19 +61,37 @@ export const remoteComputerRoutingSchema: z.ZodObject<{
     .regex(/^[\x21-\x7e]+$/),
 });
 
+const remoteComputerSimpleAction = z.strictObject({
+  action: z.enum(["connect", "devices", "update"]),
+});
+const remoteComputerWorkbenchAction = z.strictObject({
+  action: z.literal("workbench"),
+  operation: cliWorkbenchOperationSchema,
+});
+
+const remoteComputerRenameAction = z.strictObject({
+  action: z.literal("rename"),
+  name: environmentRenameSchema.shape.name,
+});
+const remoteComputerUnlinkAction = z.strictObject({ action: z.literal("unlink") });
+
+export const remoteComputerActionSchema: z.ZodType<RemoteComputerAction> = z.discriminatedUnion(
+  "action",
+  [
+    remoteComputerSimpleAction,
+    remoteComputerWorkbenchAction,
+    remoteComputerRenameAction,
+    remoteComputerUnlinkAction,
+  ],
+);
+
 export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> = z.discriminatedUnion(
   "action",
   [
-    remoteComputerRoutingSchema.extend({ action: z.enum(["connect", "devices", "update"]) }),
-    remoteComputerRoutingSchema.extend({
-      action: z.literal("workbench"),
-      operation: cliWorkbenchOperationSchema,
-    }),
-    remoteComputerRoutingSchema.extend({
-      action: z.literal("rename"),
-      name: environmentRenameSchema.shape.name,
-    }),
-    remoteComputerRoutingSchema.extend({ action: z.literal("unlink") }),
+    remoteComputerSimpleAction.extend(remoteComputerRoutingSchema.shape),
+    remoteComputerWorkbenchAction.extend(remoteComputerRoutingSchema.shape),
+    remoteComputerRenameAction.extend(remoteComputerRoutingSchema.shape),
+    remoteComputerUnlinkAction.extend(remoteComputerRoutingSchema.shape),
   ],
 );
 

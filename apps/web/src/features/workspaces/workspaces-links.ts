@@ -1,3 +1,6 @@
+import { workspaceBrowserSearch, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
+import { z } from "zod";
+
 // The shared Workspaces view (ADR-0033, decision 0069) opens over the workbench main area through the `workspaces` search param,
 // so the sidebar and the open computer stay mounted. `?workspaces=open` shows the first Workspace; `?workspaces=<id>` a given one.
 // Kept apart from `space`, which names the local Space in the workbench. `workspaceSettings` opens the Workspace
@@ -16,9 +19,35 @@ function withoutWorkspaceSettings(previous: Record<string, unknown>): Record<str
     task: _task,
     page: _page,
     design: _design,
+    project: _project,
     ...rest
   } = previous;
   return rest;
+}
+
+const workspaceSearchId = z
+  .preprocess(
+    (value) => (typeof value === "number" || typeof value === "boolean" ? String(value) : value),
+    z.string().min(1).max(256),
+  )
+  .optional()
+  .catch(undefined);
+
+export const workspaceBrowserSearchSchema = z.object({
+  workspaces: workspaceSearchId,
+  workspaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
+  task: workspaceSearchId,
+  page: workspaceSearchId,
+  project: workspaceSearchId,
+  design: workspaceSearchId,
+});
+
+export function linkedWorkspaceResource(
+  search: z.infer<typeof workspaceBrowserSearchSchema>,
+): WorkspaceBrowserResource | undefined {
+  const entry = (["task", "page", "project", "design"] as const).find((kind) => search[kind]);
+  const id = entry && search[entry];
+  return entry && id ? { kind: entry, id } : undefined;
 }
 
 /** Opens the Workspaces view on the current page, optionally on one Workspace; switching Workspaces closes Workspace settings. */
@@ -54,8 +83,7 @@ export function taskLink(workspaceId: string, taskKey: string) {
     to: ".",
     search: (previous: Record<string, unknown>) => ({
       ...withoutWorkspaceSettings(previous),
-      workspaces: workspaceId,
-      task: taskKey,
+      ...workspaceBrowserSearch(workspaceId, { kind: "task", id: taskKey }),
     }),
   } as const;
 }

@@ -21,7 +21,7 @@ import {
 } from "./workbench-catalog.ts";
 import type { TerminalRow } from "./workbench-output.ts";
 
-function terminalFailure(code: TerminalWriteError): CliFailure {
+export function terminalFailure(code: TerminalWriteError): CliFailure {
   switch (code) {
     case "terminal_unavailable":
     case "core_unavailable":

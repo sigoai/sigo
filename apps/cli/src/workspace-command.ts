@@ -16,6 +16,7 @@ import { accountService } from "./account-session.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
+import { openWorkspaceWeb, type WebFlags } from "./resource-web.ts";
 import { readWorkspaceHttp, type WorkspaceReply } from "./workspace-http.ts";
 import { preferredWorkspace } from "./workspace-reference.ts";
 
@@ -190,13 +191,18 @@ export async function workspaceList(context: CliContext): Promise<void> {
   );
 }
 
-export async function workspaceView(context: CliContext, flags: WorkspaceFlags, selector?: string) {
+export async function workspaceView(
+  context: CliContext,
+  flags: WorkspaceFlags & WebFlags,
+  selector?: string,
+) {
   const catalog = await readCatalog(context);
   const workspace = await selectWorkspace(
     context,
     catalog,
     selector ?? workspaceSelector(catalog, flags),
   );
+  if (flags.web) return openWorkspaceWeb(context, workspace.id);
   await context.output.result(
     { type: "workspace_view", workspace, cache: catalog.cache },
     `${displayName(workspace)} (${workspace.key})\n${workspaceRoleText(workspace)}\n${cacheText(catalog.cache)}\n\nsigo workspace list`,

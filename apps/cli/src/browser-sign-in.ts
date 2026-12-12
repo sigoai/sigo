@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -10,6 +9,7 @@ import {
   decodePkceAuthorizationCode,
 } from "@sigo/accounts/contract";
 
+import { launchBrowser } from "./browser-launcher.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 
@@ -32,17 +32,6 @@ const scriptHash = createHash("sha256")
     callbackPage.slice(callbackPage.indexOf("<script>") + 8, callbackPage.indexOf("</script>")),
   )
   .digest("base64");
-
-async function launchBrowser(url: string): Promise<boolean> {
-  if (process.platform !== "darwin" && process.platform !== "linux") return false;
-  const command = process.platform === "darwin" ? "open" : "xdg-open";
-  const processResult = spawn(command, [url], {
-    stdio: "ignore",
-    signal: AbortSignal.timeout(5000),
-  });
-  const [code] = await once(processResult, "exit").catch(() => [1]);
-  return code === 0;
-}
 
 async function readCallback(request: IncomingMessage, state: string) {
   let body = "";

@@ -364,3 +364,6 @@ export type IssuedTicket = z.infer<typeof issuedTicketSchema>;
 
 /** Request body for `/api/access/tickets/status` and `/api/access/tickets/cancel`. */
 export const ownerTicketSchema: z.ZodObject<{ ticket: z.ZodString }> = z.object({ ticket: token });
+
+/** Local owner handoff supplied to the browser without sending it in the resource request. */
+export const LOCAL_OWNER_FRAGMENT_PARAM = "local-owner";

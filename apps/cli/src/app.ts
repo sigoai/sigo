@@ -20,6 +20,7 @@ import type { AgentReplyFlags, AgentWaitFlags } from "./agent-command.ts";
 import type { CliContext, CliRuntime } from "./context.ts";
 import type { DaemonAction } from "./daemon-service.ts";
 import { CliFailure, CliOutputWriter } from "./output.ts";
+import type { WebFlags } from "./resource-web.ts";
 import type { TaskFlags } from "./task-command.ts";
 import type { WorkspaceFlags } from "./workspace-command.ts";
 import type { DocumentCreateFlags, DocumentEditFlags } from "./workspace-document-command.ts";
@@ -63,6 +64,11 @@ const yes = {
   kind: "boolean",
   default: false,
   brief: "Confirm this operation when prompted or running without a terminal.",
+} as const;
+const web = {
+  kind: "boolean",
+  default: false,
+  brief: "Open the selected resource in a browser.",
 } as const;
 const foreground = command<NoFlags>(
   "Start the Host daemon in the foreground.",
@@ -168,10 +174,10 @@ const workspace = buildRouteMap({
       () => import("./workspace-command.ts").then((module) => module.workspaceUse),
       { flags: { workspace: workspaceFlag }, positional: workspaceTarget },
     ),
-    view: command<{ workspace: string | undefined }, [string?]>(
+    view: command<WorkspaceFlags & WebFlags, [string?]>(
       "Show Workspace details from the local replica.",
       () => import("./workspace-command.ts").then((module) => module.workspaceView),
-      { flags: { workspace: workspaceFlag }, positional: workspaceTarget },
+      { flags: { workspace: workspaceFlag, web }, positional: workspaceTarget },
     ),
   },
 });
@@ -209,11 +215,11 @@ const task = buildRouteMap({
         },
       },
     ),
-    view: command<WorkspaceFlags, [string]>(
+    view: command<WorkspaceFlags & WebFlags, [string]>(
       "Show a Task by its number, such as PAY-41.",
       () => import("./task-command.ts").then((module) => module.taskView),
       {
-        flags: { workspace: workspaceFlag },
+        flags: { workspace: workspaceFlag, web },
         positional: {
           kind: "tuple",
           parameters: [taskArgument],
@@ -271,10 +277,10 @@ const document = buildRouteMap({
       () => import("./workspace-document-command.ts").then((module) => module.documentList),
       { flags: { workspace: workspaceFlag } },
     ),
-    view: command<WorkspaceFlags, [string]>(
+    view: command<WorkspaceFlags & WebFlags, [string]>(
       "Print a Document as Markdown.",
       () => import("./workspace-document-command.ts").then((module) => module.documentView),
-      { flags: { workspace: workspaceFlag }, positional: documentTarget },
+      { flags: { workspace: workspaceFlag, web }, positional: documentTarget },
     ),
     create: command<DocumentCreateFlags, [string]>(
       "Create an empty Document.",
@@ -329,11 +335,11 @@ const project = buildRouteMap({
       () => import("./workspace-project-command.ts").then((module) => module.projectList),
       { flags: { workspace: workspaceFlag } },
     ),
-    view: command<WorkspaceFlags, [string]>(
+    view: command<WorkspaceFlags & WebFlags, [string]>(
       "Show a Project by name or ID.",
       () => import("./workspace-project-command.ts").then((module) => module.projectView),
       {
-        flags: { workspace: workspaceFlag },
+        flags: { workspace: workspaceFlag, web },
         positional: { kind: "tuple", parameters: [projectArgument] },
       },
     ),
@@ -384,11 +390,11 @@ const terminal = buildRouteMap({
         },
       },
     ),
-    view: command<NoFlags, [string?]>(
+    view: command<WebFlags, [string?]>(
       "Print the current Terminal screen.",
       () => import("./workbench-command.ts").then((module) => module.viewTerminal),
       {
-        flags: {},
+        flags: { web },
         positional: {
           kind: "tuple",
           parameters: [
@@ -449,11 +455,12 @@ const space = buildRouteMap({
       () => import("./workbench-command.ts").then((module) => module.listSpaces),
       { flags: { computer: computerFlag } },
     ),
-    open: command<{ print: boolean }, [string?]>(
+    open: command<{ print: boolean } & WebFlags, [string?]>(
       "Open a Space in the workbench.",
       () => import("./workbench-command.ts").then((module) => module.openSpace),
       {
         flags: {
+          web,
           print: {
             kind: "boolean",
             default: false,
@@ -489,11 +496,11 @@ const agent = buildRouteMap({
       () => import("./agent-command.ts").then((module) => module.listAgents),
       { flags: { computer: computerFlag } },
     ),
-    view: command<{ computer: string | undefined }, [string?]>(
+    view: command<{ computer: string | undefined } & WebFlags, [string?]>(
       "Show an agent's state and current Request.",
       () => import("./agent-command.ts").then((module) => module.viewAgent),
       {
-        flags: { computer: computerFlag },
+        flags: { computer: computerFlag, web },
         positional: { kind: "tuple", parameters: [agentArgument] },
       },
     ),
@@ -553,6 +560,21 @@ const root = buildRouteMap({
     hideRoute: { start: true, unlink: true, overview: true },
   },
   routes: {
+    api: command<{ yes: boolean }, [string]>(
+      "Call a typed native procedure with JSON input on stdin.",
+      () => import("./api-command.ts").then((module) => module.callApi),
+      {
+        flags: { yes },
+        positional: {
+          kind: "tuple",
+          parameters: [
+            textFlag(
+              "status, diagnostics, ownerWorkbench, ownerDevice, remoteComputer, agentCommand, or terminalWrite.",
+            ),
+          ],
+        },
+      },
+    ),
     login: command<{ token: string | undefined; tokenStdin: boolean; noBrowser: boolean }>(
       "Sign in to your Sigo account.",
       () => import("./account.ts").then((module) => module.login),
@@ -597,11 +619,11 @@ const root = buildRouteMap({
           () => import("./computers.ts").then((module) => module.listComputers),
           { flags: {} },
         ),
-        view: command<NoFlags, [string?]>(
+        view: command<WebFlags, [string?]>(
           "Show the account link and online status of a Computer.",
           () => import("./computers.ts").then((module) => module.viewComputer),
           {
-            flags: {},
+            flags: { web },
             positional: {
               kind: "tuple",
               parameters: [computerArgument],
@@ -828,7 +850,9 @@ export async function runCli(args: readonly string[], runtime: CliRuntime): Prom
   ) {
     const message = acceptsToken
       ? "Invalid sign-in arguments. Use --token with a value or on its own to read stdin."
-      : errors.trim();
+      : inputs[0] === "api"
+        ? "Invalid API arguments. Pipe a JSON value to sigo api <procedure>."
+        : errors.trim();
     return output.failure({ code: "usage", message, next: "sigo --help" });
   } else if (typeof streams.exitCode !== "number" || streams.exitCode < 0) {
     return output.failure({

@@ -1,7 +1,15 @@
+import { officialWebOriginForService } from "@sigo/accounts/contract";
+import {
+  computerBrowserPath,
+  spaceBrowserSearch,
+  terminalBrowserPath,
+} from "@sigo/environment/contract";
+
 import type { CliContext } from "./context.ts";
 import { openInBrowser, readLocalWorkbenchUrl } from "./local.ts";
 import { CliFailure } from "./output.ts";
 import { referenceControlCharacters } from "./reference-grammar.ts";
+import { openResourceWeb, type WebFlags } from "./resource-web.ts";
 import { table } from "./table.ts";
 import {
   readWorkbenchCatalog,
@@ -53,7 +61,7 @@ export async function listTerminals(context: CliContext, { computer }: ListFlags
 
 export async function viewTerminal(
   context: CliContext,
-  _flags: Record<string, never>,
+  { web }: WebFlags,
   selector?: string,
 ): Promise<void> {
   const command = "sigo terminal view";
@@ -70,9 +78,18 @@ export async function viewTerminal(
   );
   if (!targetId || !terminalAddress || !terminal)
     throw unavailableWorkbench({ kind: "unavailable", reason: "terminal_unavailable" });
+  const reference = { environmentId: computerId, coreId: targetId, address: terminalAddress };
+  if (web)
+    return openResourceWeb(context, {
+      path: terminalBrowserPath(reference),
+      service: catalog.account?.service,
+      localOwner: catalog.computers.some(
+        (computer) => computer.id === computerId && computer.local,
+      ),
+    });
   const reply = await requestWorkbench(context, catalog, computerId, {
     kind: "screen",
-    reference: { environmentId: computerId, coreId: targetId, address: terminalAddress },
+    reference,
   });
   if (reply.kind === "unavailable") throw unavailableWorkbench(reply);
   if (reply.kind !== "screen") throw new Error("Unexpected Computer screen reply.");
@@ -105,23 +122,14 @@ export async function listSpaces(context: CliContext, { computer }: ListFlags): 
   );
 }
 
-function browserOriginForService(service: string | undefined): URL | undefined {
-  switch (service) {
-    case "https://api.sigo.sh":
-      return new URL("https://sigo.sh");
-    case "https://api.staging.sigo.sh":
-      return new URL("https://staging.sigo.sh");
-    default:
-      return undefined;
-  }
-}
-
 export async function openSpace(
   context: CliContext,
-  { print }: { print: boolean },
+  { print, web }: { print: boolean } & WebFlags,
   selector?: string,
 ): Promise<void> {
   const command = "sigo space open";
+  if (web && print)
+    throw new CliFailure("usage", "Choose either --web or --print.", "sigo space open --help");
   const catalog = await readWorkbenchCatalog(context, { selector, kind: "space", command });
   const { computerId, targetId, spaceId } = await requireWorkbenchReference(
     catalog,
@@ -135,14 +143,17 @@ export async function openSpace(
   if (!space || !targetId || !spaceId)
     throw new CliFailure("failed", "The selected Space is unavailable.", "sigo space list");
   const local = catalog.computers.some((computer) => computer.id === computerId && computer.local);
-  const service = catalog.account?.service.origin;
-  const officialOrigin = local ? undefined : browserOriginForService(service);
-  const url =
-    officialOrigin ?? (await readLocalWorkbenchUrl(context.stateDirectory, { owner: local }));
-  url.pathname = `/computers/${encodeURIComponent(computerId)}`;
-  url.searchParams.set("core", targetId);
-  url.searchParams.set("space", spaceId);
-  if (!local && service) url.searchParams.set("service", service);
+  const service = catalog.account?.service;
+  const path = computerBrowserPath(computerId);
+  const search = spaceBrowserSearch(targetId, spaceId);
+  if (web) return openResourceWeb(context, { path, search, service, localOwner: local });
+  const officialOrigin = !local && service && officialWebOriginForService(service.origin);
+  const origin =
+    officialOrigin || (await readLocalWorkbenchUrl(context.stateDirectory, { owner: local }));
+  const url = new URL(origin);
+  url.pathname = path;
+  for (const [key, value] of Object.entries(search)) url.searchParams.set(key, value);
+  if (!local && service) url.searchParams.set("service", service.origin);
   await context.output.result({ type: "space_open", space, url: url.href }, url.href);
   if (!print) openInBrowser(url);
 }

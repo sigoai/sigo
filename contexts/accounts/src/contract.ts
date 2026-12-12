@@ -819,3 +819,5 @@ export const personalAccessTokenSessionSchema: z.ZodObject<{
   personalAccessToken: z.object({ id: z.string(), expiresAt: z.number().int().nullable() }),
 });
 export type PersonalAccessTokenSession = z.infer<typeof personalAccessTokenSessionSchema>;
+
+export { officialWebOriginForService } from "./official-web-origin.ts";
