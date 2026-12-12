@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · This computer</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet><style>body{margin:0}</style></helmet>
+<section class="{{themeClass}}" aria-labelledby="computer-title" style="box-sizing:border-box;width:100%;height:100%;background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans);display:flex;flex-direction:column;gap:8px">
+  <h2 id="computer-title" style="margin:0 0 0 12px;font-size:12px;line-height:15px;font-weight:600;color:var(--fg-subtle)">This computer</h2>
+  <div style="border-radius:var(--radius-card);background:var(--fill-regular);overflow:hidden">
+    <div style="{{row}}">
+      <div><div style="font-weight:500">{{label}}</div><div style="{{detail}}">{{description}}</div></div>
+      <sc-if value="{{hasAction}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{button}}">{{action}}</button></sc-if>
+    </div>
+    <sc-if value="{{canRemove}}" hint-placeholder-val="{{ true }}">
+      <div style="{{row}};margin-left:16px;padding-left:0;border-top:.5px solid var(--line-hair)">
+        <div><div style="font-weight:500">Remove Sigo from this computer</div><div style="{{detail}}">Stops the computer service and removes its system registration.</div></div>
+        <button type="button" style="{{button}}">Remove Sigo...</button>
+      </div>
+    </sc-if>
+  </div>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","offline","starting","attention","removed"],"default":"running"},"$preview":{"width":615,"height":141}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const { theme, state } = this.props;
+    const [label, description, action] = {
+      running: ["Computer service is running", "Sigo stays running on this computer after you quit the app.", "Go offline"],
+      offline: ["Computer offline", "Other devices cannot connect until you go online.", "Go online"],
+      starting: ["Starting computer service", "Other devices can connect once the service is ready.", ""],
+      attention: ["Computer service needs attention", "Try again to restore access from your other devices.", "Go online"],
+      removed: ["Computer service removed", "The background service and its system registration were removed.", "Go online"],
+    }[state];
+    return {
+      themeClass: theme === "light" ? "sd-light" : "sd-dark",
+      label, description, action, hasAction: action !== "", canRemove: state !== "removed",
+      row: "box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;padding:12px 16px",
+      detail: "margin-top:1px;font-size:12px;line-height:16px;color:var(--fg-muted)",
+      button: "flex:none;min-height:26px;border:0;border-radius:var(--radius-capsule);padding:0 10px;background:var(--fill-regular);color:var(--fg);font:500 12px/18px var(--font-sans)",
+    };
+  }
+}
+</script>
+</body>
+</html>

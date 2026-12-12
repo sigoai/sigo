@@ -31,6 +31,8 @@ export interface LaunchOptions {
   args?: readonly string[];
   /** Override or add isolated environment variables (e.g., core env with GIT_*). */
   env?: Record<string, string | undefined>;
+  /** Override startup allowance for a test that provisions native services or a packaged runtime. */
+  launchTimeoutMs?: number;
 }
 
 /**
@@ -40,7 +42,7 @@ export interface LaunchOptions {
 export async function launchDesktop(
   root: string,
   service?: URL,
-  { args = [], env = {} }: LaunchOptions = {},
+  { args = [], env = {}, launchTimeoutMs }: LaunchOptions = {},
 ) {
   const isolated = Object.fromEntries(
     Object.entries({
@@ -99,7 +101,7 @@ export async function launchDesktop(
         ...args,
       ],
       env: isolated,
-      timeout: intelUnderRosetta ? 90_000 : installedDesktop ? 30_000 : 10_000,
+      timeout: launchTimeoutMs ?? (intelUnderRosetta ? 90_000 : installedDesktop ? 30_000 : 10_000),
     });
   } catch (error: unknown) {
     if (daemon) await daemon.stop();
