@@ -49,7 +49,7 @@ export function cliAgentProcedure(
   }: {
     approvals: OperationApprovals;
     allowWrites: boolean;
-    needsMachineAdmission(reference: TerminalReference, signal: AbortSignal): Promise<boolean>;
+    needsMachineAdmission: (reference: TerminalReference, signal: AbortSignal) => Promise<boolean>;
   },
 ): AgentProcedure {
   return async function* handle(call, signal, caller) {
