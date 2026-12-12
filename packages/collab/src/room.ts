@@ -1,4 +1,5 @@
 import { openDurableObjectSqliteStore, type DurableObjectSqliteStorage } from "@sigo/sqlite-store";
+import { fromBase64UrlEncoded, toBase64UrlEncoded } from "lib0/buffer";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import type { Connection, ConnectionContext, WSMessage } from "partyserver";
@@ -7,6 +8,7 @@ import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 import { z } from "zod";
 
+import { buildDocumentBlockUpdate, documentEditorMarkdown } from "./document-edit.ts";
 import {
   COLLAB_MAX_STATE_BYTES,
   COLLAB_REVISION_IDLE_MS,
@@ -14,6 +16,9 @@ import {
   COLLAB_SNAPSHOT_DEBOUNCE_MS,
   parseCollabRoomId,
   parseCollabRoomObjectName,
+  saveDocumentEditInputSchema,
+  type SaveDocumentEditInput,
+  type SaveDocumentEditResult,
   type CollabBodyKind,
   type CollabEntityType,
   type CollabRevisionDetail,
@@ -445,7 +450,10 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     if (!pending.snapshotDirty) return;
     const identity = this.resolveIdentity();
     if (!identity) return;
-    const markdown = yDocToMarkdown(this.document);
+    const markdown =
+      identity.entityType === "document"
+        ? documentEditorMarkdown(this.document)
+        : yDocToMarkdown(this.document);
     await this.writeMarkdownSnapshot(identity, markdown);
     this.collabStorage.markSnapshotFlushed(now);
   }
@@ -456,7 +464,10 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     await this.flushMarkdownSnapshotIfDirty(now);
     const consumed = this.collabStorage.consumePendingRevision(now);
     if (!consumed) return false;
-    const markdown = yDocToMarkdown(this.document);
+    const markdown =
+      identity.entityType === "document"
+        ? documentEditorMarkdown(this.document)
+        : yDocToMarkdown(this.document);
     await this.recordRevision(identity, {
       markdown,
       editorAccountIds: consumed.editors,
@@ -608,6 +619,107 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
       editorAccountIds: [input.actorAccountId],
     });
     return { ok: true, revision, markdown: canonicalMarkdown };
+  }
+
+  private documentEditKey(): Promise<CryptoKey> {
+    const raw = fromBase64UrlEncoded(this.collabStorage.documentEditKey());
+    return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, [
+      "sign",
+      "verify",
+    ]);
+  }
+
+  /** Returns the live detached editor base, including the opaque Yjs block anchors. */
+  async readDocumentEdit(accountId: string): Promise<{ base: string; markdown: string } | null> {
+    await this.__unsafe_ensureInitialized();
+    const identity = this.resolveIdentity();
+    if (identity?.entityType !== "document") return null;
+    const admission = await this.admitMember(identity, accountId);
+    if (!admission.allowed || this.purged) return null;
+    await this.registerRoomWithWorkspace(identity);
+    const currentAdmission = await this.admitMember(identity, accountId);
+    if (!currentAdmission.allowed || this.purged) return null;
+    const state = toBase64UrlEncoded(Y.encodeStateAsUpdate(this.document));
+    const markdown = documentEditorMarkdown(this.document);
+    const signature = await crypto.subtle.sign(
+      "HMAC",
+      await this.documentEditKey(),
+      new TextEncoder().encode(`${accountId}:${state}`),
+    );
+    return { base: `${state}.${toBase64UrlEncoded(new Uint8Array(signature))}`, markdown };
+  }
+
+  /** Checks and applies the detached edit without yielding between live comparison and append. */
+  async saveDocumentEdit(
+    accountId: string,
+    input: SaveDocumentEditInput,
+  ): Promise<SaveDocumentEditResult> {
+    const parsed = saveDocumentEditInputSchema.safeParse(input);
+    const invalid = {
+      kind: "error",
+      code: "invalid_edit",
+      message: "Invalid or overly large Document edit.",
+    } as const;
+    if (!parsed.success) return invalid;
+    await this.__unsafe_ensureInitialized();
+    const identity = this.resolveIdentity();
+    const missing = {
+      kind: "error",
+      code: "not_found",
+      message: "Document room not found.",
+    } as const;
+    if (identity?.entityType !== "document") return missing;
+    const admitted = await this.admitMember(identity, accountId);
+    if (!admitted.allowed || this.purged) return missing;
+    if (admitted.role === "guest")
+      return { kind: "error", code: "read_only", message: "Guests have read-only access." };
+    await this.registerRoomWithWorkspace(identity);
+    const [state, signature] = parsed.data.base.split(".");
+    if (
+      !state ||
+      !signature ||
+      !(await crypto.subtle.verify(
+        "HMAC",
+        await this.documentEditKey(),
+        fromBase64UrlEncoded(signature),
+        new TextEncoder().encode(`${accountId}:${state}`),
+      ))
+    )
+      return invalid;
+    const admission = await this.admitMember(identity, accountId);
+    if (!admission.allowed || this.purged) return missing;
+    if (admission.role === "guest") {
+      return { kind: "error", code: "read_only", message: "Guests have read-only access." };
+    }
+
+    let result: ReturnType<typeof buildDocumentBlockUpdate>;
+    try {
+      const base = fromBase64UrlEncoded(state);
+      if (base.byteLength > this.maxStateBytes()) return invalid;
+      result = buildDocumentBlockUpdate(
+        this.document,
+        base,
+        parsed.data.markdown,
+        parsed.data.decisions,
+      );
+    } catch {
+      return invalid;
+    }
+    if (result.kind === "conflict") return result;
+    if (result.kind === "updated") {
+      if (result.mergedBytes > this.maxStateBytes()) {
+        return {
+          kind: "error",
+          code: "size_limit_exceeded",
+          message: "Document exceeds the collaboration size limit.",
+        };
+      }
+      const now = this.now();
+      this.collabStorage.appendUpdate({ update: result.update, actorAccountId: accountId, now });
+      Y.applyUpdate(this.document, result.update, "document-editor");
+      void this.scheduleAlarmForPendingWork(now);
+    }
+    return { kind: "saved", markdown: documentEditorMarkdown(this.document) };
   }
 
   /** Reports whether this room currently has persisted Yjs state in SQLite. */

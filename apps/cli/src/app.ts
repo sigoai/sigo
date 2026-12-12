@@ -21,6 +21,7 @@ import type { DaemonAction } from "./daemon-service.ts";
 import { CliFailure, CliOutputWriter } from "./output.ts";
 import type { TaskFlags } from "./task-command.ts";
 import type { WorkspaceFlags } from "./workspace-command.ts";
+import type { DocumentCreateFlags, DocumentEditFlags } from "./workspace-document-command.ts";
 import type { TaskFields, TaskWriteFlags } from "./workspace-task-write.ts";
 
 type NoFlags = Record<string, never>;
@@ -255,6 +256,56 @@ const task = buildRouteMap({
   },
 });
 
+const documentArgument = {
+  ...textFlag("Document ID or unique title."),
+  placeholder: "document",
+} as const;
+const documentTarget = { kind: "tuple", parameters: [documentArgument] } as const;
+const document = buildRouteMap({
+  docs: { brief: "Read and edit Workspace Documents." },
+  routes: {
+    list: command<WorkspaceFlags>(
+      "List Documents in a Workspace.",
+      () => import("./workspace-document-command.ts").then((module) => module.documentList),
+      { flags: { workspace: workspaceFlag } },
+    ),
+    view: command<WorkspaceFlags, [string]>(
+      "Print a Document as Markdown.",
+      () => import("./workspace-document-command.ts").then((module) => module.documentView),
+      { flags: { workspace: workspaceFlag }, positional: documentTarget },
+    ),
+    create: command<DocumentCreateFlags, [string]>(
+      "Create an empty Document.",
+      () => import("./workspace-document-command.ts").then((module) => module.documentCreate),
+      {
+        flags: {
+          ...taskWriteFlags,
+          parent: { ...textFlag("Parent Document ID or unique title."), optional: true },
+        },
+        positional: {
+          kind: "tuple",
+          parameters: [{ ...textFlag("Document title."), placeholder: "title" }],
+        },
+      },
+    ),
+    edit: command<DocumentEditFlags, [string]>(
+      "Edit the Document in your editor or read Markdown from standard input.",
+      () => import("./workspace-document-command.ts").then((module) => module.documentEdit),
+      {
+        flags: {
+          workspace: workspaceFlag,
+          stdin: {
+            kind: "boolean",
+            default: false,
+            brief: "Read the Markdown from standard input.",
+          },
+        },
+        positional: documentTarget,
+      },
+    ),
+  },
+});
+
 const root = buildRouteMap({
   docs: {
     brief: "Sigo CLI",
@@ -289,6 +340,7 @@ const root = buildRouteMap({
     ),
     workspace,
     task,
+    document,
     computer: buildRouteMap({
       docs: { brief: "Manage Computers linked to your account." },
       routes: {

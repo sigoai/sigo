@@ -13,9 +13,11 @@ import {
   type RateLimitRule,
 } from "@sigo/accounts/server";
 import {
+  DOCUMENT_EDIT_REQUEST_MAX_BYTES,
   formatCollabRoomObjectName,
   parseCollabRoomId,
   readCollabRoomRoute,
+  saveDocumentEditInputSchema,
   type CollabRoomRouteMatch,
 } from "@sigo/collab/schema";
 import { renderWorkspaceInvitationEmail, type EmailSender } from "@sigo/notifications/email";
@@ -362,6 +364,33 @@ async function handleResolveTaskApi(
   return notFound();
 }
 
+async function readDocumentEditBody(request: Request): Promise<unknown> {
+  const reader = request.body?.getReader();
+  if (!reader) return;
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+  let length = 0;
+  const parts: string[] = [];
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > DOCUMENT_EDIT_REQUEST_MAX_BYTES) {
+        await reader.cancel();
+        return;
+      }
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+    parts.push(decoder.decode());
+    return JSON.parse(parts.join(""));
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return undefined;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function handleCollabRoomApi(
   request: Request,
   route: CollabRoomRouteMatch,
@@ -426,6 +455,38 @@ async function handleCollabRoomApi(
   );
   if (!admission.allowed) {
     return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
+  }
+
+  if (route.mode === "document" && parsedRoom.entityType === "document") {
+    const room = collabRooms.getByName(objectName);
+    const respond = (value: unknown, status: number) =>
+      cors.apply(
+        request,
+        Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
+      );
+    if (request.method === "GET") {
+      const snapshot = await room.readDocumentEdit(accountId);
+      return snapshot ? respond(snapshot, 200) : respond({ error: "not_found" }, 404);
+    }
+    if (request.method === "POST") {
+      if (admission.role === "guest") return respond({ error: "guest_read_only" }, 403);
+      const parsed = saveDocumentEditInputSchema.safeParse(await readDocumentEditBody(request));
+      if (!parsed.success) return respond({ error: "invalid_edit" }, 400);
+      const result = await room.saveDocumentEdit(accountId, parsed.data);
+      if (result.kind === "saved") return respond(result, 200);
+      if (result.kind === "conflict") return respond(result, 409);
+      const statuses = {
+        not_found: 404,
+        read_only: 403,
+        invalid_edit: 400,
+        size_limit_exceeded: 413,
+      };
+      return respond(result, statuses[result.code]);
+    }
+  }
+
+  if (parsedRoom.entityType === "document") {
+    return cors.apply(request, new Response(null, { status: 405 }));
   }
 
   if (route.mode === "list_revisions" && request.method === "GET") {

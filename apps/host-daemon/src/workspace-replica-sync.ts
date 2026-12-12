@@ -12,13 +12,13 @@ import {
   type WorkspaceSyncContract,
 } from "@sigo/workspaces/contract";
 
-import type { WorkspaceReplicaScope, WorkspaceReplicaStore } from "./workspace-replica-store.ts";
 import {
-  isTaskCollection,
+  isReplicaCollection,
   readReplicaEntity,
   type ReplicaChange,
   type ReplicaEntity,
-} from "./workspace-replica-tasks.ts";
+} from "./workspace-replica-entities.ts";
+import type { WorkspaceReplicaScope, WorkspaceReplicaStore } from "./workspace-replica-store.ts";
 
 interface ReplicaSyncOptions {
   readonly store: WorkspaceReplicaStore;
@@ -41,7 +41,7 @@ type Snapshot = {
 class SequenceGap extends Error {}
 
 function projectedChange(change: WorkspaceChangeRecord): ReplicaChange | undefined {
-  if (!isTaskCollection(change.collection)) return;
+  if (!isReplicaCollection(change.collection)) return;
   if (change.op === "delete")
     return { collection: change.collection, op: "delete", id: change.entityId };
   const entity = readReplicaEntity(change.collection, change.payload);

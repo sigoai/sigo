@@ -293,8 +293,8 @@ export async function startWorkspaceReplica(
             message: "That Workspace is unavailable in the replica.",
           };
     }
-    if (input.action === "task_list" || input.action === "task_view") {
-      return store.readTasks(credential, input);
+    if (input.action !== "catalog") {
+      return store.readContent(credential, input);
     }
     return (
       store.catalog(credential) ?? {

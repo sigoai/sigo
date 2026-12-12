@@ -49,12 +49,15 @@ export const COLLAB_SNAPSHOT_DEBOUNCE_MS: number = 2_000;
 /** Revision body size above which markdown is stored in R2 under `workspaces/<id>/revisions/`. */
 export const COLLAB_REVISION_R2_THRESHOLD_BYTES: number = 32 * 1024;
 
-export const collabEntityTypeSchema: z.ZodEnum<{ task: "task" }> = z.enum(["task"]);
+export const collabEntityTypeSchema: z.ZodEnum<{ task: "task"; document: "document" }> = z.enum([
+  "task",
+  "document",
+]);
 export type CollabEntityType = z.infer<typeof collabEntityTypeSchema>;
 
-export const collabBodyKindSchema: z.ZodEnum<{ description: "description" }> = z.enum([
-  "description",
-]);
+export const collabBodyKindSchema: z.ZodEnum<{ description: "description"; body: "body" }> = z.enum(
+  ["description", "body"],
+);
 export type CollabBodyKind = z.infer<typeof collabBodyKindSchema>;
 
 export interface ParsedCollabRoomId {
@@ -72,7 +75,7 @@ export type CollabRoomRouteMatch =
   | {
       readonly workspaceId: string;
       readonly roomId: string;
-      readonly mode: "ws";
+      readonly mode: "ws" | "document";
     }
   | {
       readonly workspaceId: string;
@@ -187,15 +190,16 @@ export function formatCollabRoomObjectName(workspaceId: string, roomId: string):
 
 /** Parses a `CollabRoom` room ID into its entity type, body kind, and entity ID. */
 export function parseCollabRoomId(roomId: string): ParsedCollabRoomId | null {
-  const prefix = "task-description:";
-  if (!roomId.startsWith(prefix)) return null;
-  const entityId = roomId.slice(prefix.length);
-  if (!entityId || entityId.includes("/")) return null;
-  return {
-    entityType: "task",
-    bodyKind: "description",
-    entityId,
-  };
+  const colon = roomId.indexOf(":");
+  const prefix = roomId.slice(0, colon);
+  const entityId = roomId.slice(colon + 1);
+  if (colon < 0 || !entityId || entityId.includes("/")) return null;
+  if (prefix === "task-description")
+    return { entityType: "task", bodyKind: "description", entityId };
+  if (prefix === "document-body" && z.uuid().safeParse(entityId).success) {
+    return { entityType: "document", bodyKind: "body", entityId };
+  }
+  return null;
 }
 
 /** Parses a `CollabRoom` DO object name (`<workspaceId>/<roomId>`). */
@@ -251,6 +255,8 @@ export function readCollabRoomRoute(pathname: string): CollabRoomRouteMatch | un
   if (parts.length === 3) {
     return { workspaceId, roomId, mode: "ws" };
   }
+  if (parts.length === 4 && parts[3] === "document")
+    return { workspaceId, roomId, mode: "document" };
   if (parts.length === 4 && parts[3] === "revisions") {
     return { workspaceId, roomId, mode: "list_revisions" };
   }
@@ -457,3 +463,13 @@ export function yjsStateToMarkdown(
     doc.destroy();
   }
 }
+
+export {
+  DOCUMENT_EDIT_REQUEST_MAX_BYTES,
+  documentEditPath,
+  documentEditSnapshotSchema,
+  saveDocumentEditInputSchema,
+  saveDocumentEditResultSchema,
+  type SaveDocumentEditInput,
+  type SaveDocumentEditResult,
+} from "./document-contract.ts";

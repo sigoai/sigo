@@ -10,7 +10,11 @@ import {
   workspaceReplicaAge,
 } from "@sigo/host-daemon/workspace-replica-contract";
 import { taskCommentSchema, taskRowSchema, taskStatusRowSchema } from "@sigo/tasks/contract";
-import { workspaceSchema } from "@sigo/workspaces/contract";
+import {
+  workspaceDocumentListItemSchema,
+  workspaceDocumentSchema,
+  workspaceSchema,
+} from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 const account = z.strictObject({ id: z.string(), name: z.string(), email: z.string() });
@@ -68,6 +72,7 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
         "computer_offline",
         "approval_required",
         "remote_write_disabled",
+        "document_conflict",
       ]),
       message: z.string(),
       next: z.string(),
@@ -144,6 +149,34 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     queued: z.boolean(),
     task: taskRowSchema.optional(),
     comment: taskCommentSchema.optional(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("document_list"),
+    workspace: workspaceSchema,
+    documents: z.array(workspaceDocumentListItemSchema),
+    cache: workspaceReplicaAge.nullable(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("document_view"),
+    workspace: workspaceSchema,
+    document: workspaceDocumentSchema,
+    cache: workspaceReplicaAge.nullable(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("document_create"),
+    id: z.uuid(),
+    mutationId: z.uuid(),
+    queued: z.boolean(),
+    document: workspaceDocumentSchema.optional(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("document_edit"),
+    id: z.uuid(),
+    markdown: z.string(),
   }),
   z.strictObject({ ...envelope, type: z.literal("logout") }),
   z.strictObject({ ...envelope, type: z.literal("computer_link"), account }),

@@ -16,12 +16,17 @@ import {
 } from "@sigo/tasks/contract";
 import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
 import {
+  GET_DOCUMENT_QUERY,
+  LIST_DOCUMENTS_QUERY,
   WORKSPACES_PATH,
+  workspaceDocumentListItemSchema,
+  workspaceDocumentSchema,
   workspaceListSchema,
   workspaceMutateOutputSchema,
   workspacePullOutputSchema,
   type Workspace,
 } from "@sigo/workspaces/contract";
+import { z } from "zod";
 
 import { resolveAccount } from "./account-session.ts";
 import type { CliContext } from "./context.ts";
@@ -156,6 +161,30 @@ export async function readWorkspaceHttp(
         mutationId: response.mutationId,
         queued: false,
         result: response.result,
+      };
+    }
+    if (action.action === "document_list" || action.action === "document_view") {
+      const { result } = await workspaceHttpClient(account, workspace.id).query(
+        action.action === "document_list"
+          ? { type: LIST_DOCUMENTS_QUERY, payload: null }
+          : { type: GET_DOCUMENT_QUERY, payload: action.documentId },
+        { signal: AbortSignal.timeout(5000) },
+      );
+      if (action.action === "document_list") {
+        return {
+          type: "document_list",
+          workspace,
+          documents: z.array(workspaceDocumentListItemSchema).parse(result),
+          cache: null,
+        };
+      }
+      if (result === null)
+        throw new CliFailure("usage", "No Document matches that reference.", "sigo document list");
+      return {
+        type: "document_view",
+        workspace,
+        document: workspaceDocumentSchema.parse(result),
+        cache: null,
       };
     }
     return await readLiveTasks(account, workspace, action);

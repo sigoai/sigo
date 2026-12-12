@@ -1882,3 +1882,17 @@ export {
   type WorkspaceSyncInput,
   type WorkspaceSyncRouteMatch,
 } from "./sync-contract.ts";
+
+export {
+  CREATE_DOCUMENT_MUTATION,
+  DOCUMENTS_COLLECTION,
+  GET_DOCUMENT_QUERY,
+  LIST_DOCUMENTS_QUERY,
+  createDocumentInputSchema,
+  createDocumentResultSchema,
+  workspaceDocumentSchema,
+  workspaceDocumentListItemSchema,
+  type CreateDocumentInput,
+  type WorkspaceDocument,
+  type WorkspaceDocumentListItem,
+} from "./document-contract.ts";
