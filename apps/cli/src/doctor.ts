@@ -196,6 +196,7 @@ function relayCheck(relay: HostDaemonDiagnostics["relay"]): DoctorCheck {
 async function nativeChecks(
   directory: string,
   registration: DoctorCheck,
+  cliVersion: string,
 ): Promise<[DoctorCheck, DoctorCheck, DoctorCheck, DoctorCheck, DoctorCheck]> {
   const startCommand =
     registration.code === "service_stopped"
@@ -237,13 +238,13 @@ async function nativeChecks(
   try {
     const status = await readNativeDaemonStatus(
       directory,
-      environmentHello(cli.version),
+      environmentHello(cliVersion),
       AbortSignal.timeout(timeoutMs),
       { diagnostics: true },
     );
     const daemon = pass("daemon", "running", "The Host daemon responded on its native socket.");
     const version =
-      status.appVersion === cli.version
+      status.appVersion === cliVersion
         ? pass(
             "version",
             "compatible",
@@ -367,7 +368,13 @@ export async function doctor(
   const [[account, link], [daemon, core, relay, permissions, version], linger, registered] =
     await Promise.all([
       accountChecks(context, offline),
-      registration.then((check) => nativeChecks(context.stateDirectory, check)),
+      registration.then((check) =>
+        nativeChecks(
+          context.stateDirectory,
+          check,
+          context.runtime.release?.version ?? cli.version,
+        ),
+      ),
       lingerCheck(),
       registration,
     ]);

@@ -2538,6 +2538,33 @@
         },
         "type": {
           "type": "string",
+          "const": "runtime_update"
+        },
+        "version": {
+          "type": "string"
+        },
+        "changed": {
+          "type": "boolean"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "commandPath": {
+          "type": "string"
+        }
+      },
+      "required": ["schemaVersion", "type", "version", "changed", "active"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
           "const": "chat_output"
         },
         "text": {

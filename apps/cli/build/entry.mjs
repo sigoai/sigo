@@ -4,9 +4,10 @@ import { join } from "node:path";
 
 import { maybeRunHostWorker } from "@sigo/host-daemon/worker";
 import { openBunSqliteStore } from "@sigo/sqlite-store/bun";
+import release from "sigo:release";
+import shim from "sigo:shim" with { type: "text" };
 import archive from "sigo:workbench" with { type: "file" };
 
-import cli from "../package.json" with { type: "json" };
 import { runCli } from "../src/app.ts";
 import { startLocalWorkspaceWorker } from "../src/workspace-replica-worker.ts";
 
@@ -27,6 +28,7 @@ const args = process.argv.slice(2);
 const runtime = {
   accountKeychain: Bun.secrets,
   compiledExecutable: process.execPath,
+  release: { ...release, shim },
   chatCommand: [process.execPath, "chat"],
   openBotStore: openBunSqliteStore,
   stageWorkbench,
@@ -34,7 +36,7 @@ const runtime = {
 if (
   await maybeRunHostWorker(args, {
     openBotStore: runtime.openBotStore,
-    version: cli.version,
+    version: release.version,
     startReplica: (stateDirectory) => startLocalWorkspaceWorker({ stateDirectory, runtime }),
   })
 )

@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { writeDefinition } from "../../apps/cli/src/service-manager.ts";
 import { compiledSigo, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
 const serviceOutput = z.object({
@@ -94,28 +96,49 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
   );
   test.setTimeout(90_000);
 
-  const root = mkdtempSync(join("/tmp", "sigo-svc-"));
+  const root = realpathSync(mkdtempSync(join("/tmp", "sigo-svc-")));
   const first = join(root, "a & %$");
   const second = join(root, "b");
   const alias = join(root, "alias");
-  const store = join(homedir(), ".sigo", "runtime");
+  const home = process.platform === "darwin" ? join(root, "home") : homedir();
+  const store = join(home, ".sigo", "runtime");
   const release = join(store, "versions", "0.0.0-ci");
   const executable = join(release, "sigo");
+  const serviceOrigin = "http://127.0.0.1:1";
   const env = {
     PATH: process.env.PATH,
-    HOME: homedir(),
+    HOME: home,
+    SIGO_SERVICE_ORIGIN: serviceOrigin,
     DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
     XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
   };
-  const service = (state: string, action: string, serviceOrigin?: string) => {
+  const service = (state: string, action: string, overrideOrigin = serviceOrigin) => {
     const result = runSigoCapture(
-      { ...env, SIGO_STATE_DIR: state, SIGO_SERVICE_ORIGIN: serviceOrigin },
+      { ...env, SIGO_STATE_DIR: state, SIGO_SERVICE_ORIGIN: overrideOrigin },
       ["daemon", action, "--json"],
     );
     expect(result.code, result.output).toBe(0);
     const output: unknown = JSON.parse(result.stdout);
     return serviceOutput.parse(output);
   };
+  const prepareLaunchAgent = (directory: string, label: string) =>
+    writeDefinition(
+      {
+        home,
+        stateDirectory: directory,
+        label,
+        definition: join(home, "Library", "LaunchAgents", `${label}.plist`),
+        logFile: join(directory, "logs", `${label}.log`),
+        manager: "launchd",
+        environment: {
+          HOME: home,
+          SIGO_STATE_DIR: directory,
+          SIGO_SERVICE_ORIGIN: serviceOrigin,
+          SIGO_DAEMON_MANAGED: "1",
+        },
+      },
+      executable,
+    );
   const processFor = async (directory: string) => {
     await expect
       .poll(() => runSigo({ ...env, SIGO_STATE_DIR: directory }, "status").output, {
@@ -154,7 +177,23 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
       execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", executable]);
     symlinkSync("versions/0.0.0-ci", join(store, "current"));
 
-    expect(service(first, "status")).toMatchObject({ installed: false, state: "not_installed" });
+    const initial = service(first, "status");
+    expect(initial).toMatchObject({ installed: false, state: "not_installed" });
+    if (process.platform === "darwin") {
+      const rejected = runSigoCapture({ ...env, SIGO_STATE_DIR: first }, [
+        "daemon",
+        "install",
+        "--json",
+      ]);
+      expect(rejected.code, rejected.output).toBe(1);
+      expect(JSON.parse(rejected.stdout)).toMatchObject({
+        type: "error",
+        error: { code: "failed", next: "sigo update" },
+      });
+      expect(service(first, "status").installed).toBe(false);
+      // The native lifecycle fixture uses an ad hoc executable. Release CI checks the signed install path.
+      await prepareLaunchAgent(first, initial.label);
+    }
     const a = service(first, "install");
     const originalPid = await processFor(first);
     const doctor = runSigoCapture({ ...env, SIGO_STATE_DIR: first }, [
@@ -208,12 +247,17 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
       state: "not_installed",
       label: expect.not.stringMatching(a.label),
     });
+    if (process.platform === "darwin") {
+      await prepareLaunchAgent(second, service(second, "status").label);
+    }
     const b = service(second, "install");
     const otherPid = await processFor(second);
     expect(a.label).not.toBe(b.label);
     expect(originalPid).not.toBe(otherPid);
 
-    await expect.poll(() => service(first, "logs").text).toMatch(/core \(/);
+    await expect
+      .poll(() => service(first, "logs").text)
+      .toMatch(/Listening at http:\/\/127\.0\.0\.1:\d+/);
     expect(service(first, "logs").text).not.toContain("open within");
 
     expect(service(alias, "stop")).toMatchObject({ installed: true, state: "stopped" });
@@ -237,6 +281,23 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
       state: "not_installed",
     });
     await gone(otherPid);
+  } catch (error: unknown) {
+    for (const [name, directory] of [
+      ["first", first],
+      ["second", second],
+    ] as const) {
+      const status = runSigoCapture({ ...env, SIGO_STATE_DIR: directory }, [
+        "daemon",
+        "status",
+        "--json",
+      ]);
+      const logs = runSigoCapture({ ...env, SIGO_STATE_DIR: directory }, ["daemon", "logs"]);
+      await test.info().attach(`${name}-native-service`, {
+        body: `${status.output}\n${logs.output}`,
+        contentType: "text/plain",
+      });
+    }
+    throw error;
   } finally {
     if (ownsFixture) {
       try {

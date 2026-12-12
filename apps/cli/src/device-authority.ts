@@ -13,12 +13,14 @@ import { PUSH_REGISTRATION_CASCADE } from "@sigo/notifications/server";
 import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
 
 import cli from "../package.json" with { type: "json" };
+import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 
 export async function runOwnerDeviceCommand(
-  stateDirectory: string,
+  context: CliContext,
   command: OwnerDeviceCommand,
 ): Promise<OwnerDeviceResult> {
+  const { stateDirectory, runtime } = context;
   await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
   assertPrivateStateDirectory(stateDirectory);
   const instance = await runWithOfflineInstanceLock(stateDirectory, () => {
@@ -34,10 +36,12 @@ export async function runOwnerDeviceCommand(
     }
   });
   if (instance.kind === "offline") return instance.value;
+  if (runtime.release?.key)
+    await (await import("./update-command.ts")).updateOlderLocalDaemon(context);
   try {
     return await requestNativeOwnerDevice(
       stateDirectory,
-      environmentHello(cli.version),
+      environmentHello(runtime.release?.version ?? cli.version),
       command,
       AbortSignal.timeout(2500),
     );

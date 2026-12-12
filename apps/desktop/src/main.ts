@@ -18,6 +18,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   ipcMain,
   powerMonitor,
   protocol,
@@ -44,6 +45,11 @@ import {
   createTerminalClipboard,
   terminalClipboardMode,
 } from "./clipboard-files.ts";
+import {
+  changeComputerService,
+  computerServiceActionSchema,
+  computerServicePreferences,
+} from "./computer-service.ts";
 import { parseWorkspaceJoinDeepLink, workspaceJoinWorkbenchUrl } from "./deep-links.ts";
 import { watchPresence } from "./desktop-presence.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
@@ -55,7 +61,7 @@ import {
 } from "./host-daemon-client.ts";
 import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
 import { HostDaemonManager } from "./host-daemon-manager.ts";
-import { installHostDaemon } from "./install-host-daemon.ts";
+import { installHostDaemon, installSigoCommand } from "./install-host-daemon.ts";
 import { openLocalFileInEditor, revealLocalFileInFolder } from "./local-file-actions.ts";
 import { launchedAtLogin, LoginItem } from "./login-item.ts";
 import { ManagedHostDaemon } from "./managed-host-daemon.ts";
@@ -71,7 +77,7 @@ import {
   TerminalRecords,
   terminalRecordsChannels,
 } from "./terminal-records.ts";
-import { SigoTray, trayStatus, trayUpdateAction } from "./tray.ts";
+import { managedTrayStatus, SigoTray, trayStatus, trayUpdateAction } from "./tray.ts";
 import { resolveUpdateOrigin } from "./update-manifest.ts";
 import { createElectronUpdaterAdapter } from "./updater-adapter.ts";
 import { DesktopUpdates, resolveStartupCheckDelayMs, updateChannels } from "./updates.ts";
@@ -240,6 +246,9 @@ async function start() {
   if (agent && !agentAccount) return;
   const stateDirectory = process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
   const hostDaemonRestartDelayMs = testRestartDelay("SIGO_TEST_HOST_DAEMON_RESTART_MS");
+  let offlineAssets = false;
+  // Cached per active Account Service so CSP matches its discovered Relay origin.
+  let assets: Promise<WorkbenchAssets> | undefined;
 
   // Current workbench window; declared early because host state callbacks may fire synchronously before a window opens.
   let window:
@@ -258,9 +267,21 @@ async function start() {
   async function refreshTray() {
     if (!tray) return;
     const revision = ++trayRevision;
+    const computer = managedHost?.computerService;
+    const immediate = managedTrayStatus(computer);
+    if (immediate) {
+      tray.show(immediate, computer);
+      return;
+    }
+    if (computer) tray.show(tray.status, computer);
     try {
-      const status = trayStatus(hostDaemon.state, await account.state());
-      if (revision === trayRevision) tray.show(status);
+      const accountState = await account.state();
+      if (revision !== trayRevision) return;
+      const status =
+        computer && accountState.kind === "signed_in" && accountState.link !== "linked"
+          ? { kind: "attention" as const }
+          : trayStatus(hostDaemon.state, accountState);
+      tray.show(status, computer);
     } catch (error: unknown) {
       console.error(error);
     }
@@ -276,11 +297,33 @@ async function start() {
   const attachToForeground =
     !dev && !app.isPackaged && process.env.SIGO_DESKTOP_DAEMON_MODE === "external";
   const managed = hasBundledRuntime || attachToForeground;
+  const installedRuntime = join(homedir(), ".sigo", "runtime", "current", "sigo");
+  const controlExecutable = hasBundledRuntime
+    ? bundledRuntime
+    : attachToForeground && existsSync(installedRuntime)
+      ? installedRuntime
+      : undefined;
+  const computerPreferences = controlExecutable
+    ? await computerServicePreferences(app.getPath("userData"), stateDirectory)
+    : undefined;
+  const installManagedService = (signal: AbortSignal) =>
+    hasBundledRuntime
+      ? installHostDaemon({
+          executable: bundledRuntime,
+          stateDirectory,
+          service: officialService(),
+          signal,
+        })
+      : Promise.resolve();
   const probe = (signal: AbortSignal) =>
     findServingHostDaemon(stateDirectory, signal, app.getVersion());
   function onHostDaemonChange() {
     window?.view.webContents.send(hostDaemonChangedChannel, hostDaemon.serving);
     void refreshTray();
+    if (hostDaemon.serving && offlineAssets) {
+      offlineAssets = false;
+      assets = undefined;
+    }
     if (hostDaemon.serving && presence) reportPresence(presence);
   }
   const legacy = managed
@@ -296,16 +339,37 @@ async function start() {
     ? new ManagedHostDaemon({
         probe,
         readHolder: () => readInstanceHolder(stateDirectory),
-        install: (signal) =>
-          hasBundledRuntime
-            ? installHostDaemon({
-                executable: bundledRuntime,
-                stateDirectory,
-                service: officialService(),
-                signal,
-              })
-            : Promise.resolve(),
+        install: installManagedService,
         onChange: onHostDaemonChange,
+        ...(controlExecutable &&
+          computerPreferences && {
+            controls: {
+              ...computerPreferences,
+              async command(action, signal) {
+                if (action === "uninstall") {
+                  loginItem.set(false);
+                  window?.view.webContents.send(loginItemChannels.changed);
+                }
+                await changeComputerService({
+                  executable: controlExecutable,
+                  stateDirectory,
+                  service: officialService(),
+                  action,
+                  signal,
+                });
+              },
+              ...(!hasBundledRuntime && {
+                start: (signal) =>
+                  changeComputerService({
+                    executable: controlExecutable,
+                    stateDirectory,
+                    service: officialService(),
+                    action: "start",
+                    signal,
+                  }),
+              }),
+            },
+          }),
       })
     : undefined;
   const hostDaemon = managedHost ?? legacy!;
@@ -365,9 +429,6 @@ async function start() {
     beforeNormalQuit: () => updates?.applyDownloadedUpdateOnQuit() ?? false,
   });
 
-  // Static assets are served directly from the web build output directory by the protocol handler (ADR-0011).
-  // Cached per active Account Service so CSP `connect-src` matches its discovered Relay WebSocket origin; reset when switching servers.
-  let assets: Promise<WorkbenchAssets> | undefined;
   let switchingService = false;
 
   // Launch-at-login toggle: follows Account state unless overridden by the user (on at sign-in, off at sign-out).
@@ -418,18 +479,20 @@ async function start() {
   // The id is fetched from Host daemon when first serving a page (waiting until Host daemon is serving), then remains constant.
   function workbenchAssets() {
     if (assets) return assets;
+    const offline = managedHost?.intentionallyOffline ?? false;
+    offlineAssets = offline;
     const built: Promise<WorkbenchAssets> = Promise.all([
-      environment.local(),
-      discoveredRelay(),
+      offline ? undefined : environment.local(),
+      offline ? undefined : discoveredRelay(),
     ]).then(
-      ([{ id }, relay]) => {
+      ([local, relay]) => {
         // Discovery failed: serve this page without a Relay source and read discovery again for the next page load.
-        if (account.service && !relay && assets === built) assets = undefined;
+        if (!offline && account.service && !relay && assets === built) assets = undefined;
         return new WorkbenchAssets(
           dirname(fileURLToPath(import.meta.resolve("@sigo/web/assets"))),
           {
             ...(relay && { relay }),
-            environmentId: id,
+            ...(local && { environmentId: local.id }),
           },
         );
       },
@@ -493,6 +556,7 @@ async function start() {
       }
     }
     // Local APIs are forwarded to Host daemon (ADR-0011, ADR-0014); other Environments are opened by the renderer via Relay.
+    if (managedHost?.intentionallyOffline) return refuse(503);
     return serveWorkbenchApi(request, current);
   });
 
@@ -810,6 +874,15 @@ async function start() {
     assertWorkbench(event);
     return processLog.entries();
   });
+  ipcMain.handle("computer-service-state", (event) => {
+    assertWorkbench(event);
+    return managedHost?.computerService ?? null;
+  });
+  ipcMain.handle("computer-service-action", (event, raw: unknown) => {
+    assertWorkbench(event);
+    const action = computerServiceActionSchema.safeParse(raw);
+    return action.success ? (managedHost?.change(action.data) ?? false) : false;
+  });
   ipcMain.handle(loginItemChannels.state, (event) => {
     assertWorkbench(event);
     return loginItem.state();
@@ -853,7 +926,33 @@ async function start() {
       }),
     );
   }
-  const shortcutMenu = createDesktopShortcutMenu({ updateItem: desktopUpdates.menuItem() });
+  const shortcutMenu = createDesktopShortcutMenu({
+    updateItem: desktopUpdates.menuItem(),
+    ...(hasBundledRuntime && {
+      installCommand: () => {
+        void installSigoCommand({
+          executable: bundledRuntime,
+          stateDirectory,
+          service: officialService(),
+          signal: AbortSignal.timeout(90_000),
+        })
+          .then(
+            () =>
+              dialog.showMessageBox({
+                message: "Installed the sigo command",
+                detail: "Run sigo from a shell with ~/.local/bin on PATH.",
+              }),
+            () =>
+              dialog.showMessageBox({
+                type: "error",
+                message: "Could not install the sigo command",
+                detail: "Check that ~/.local/bin is writable and has no other command named sigo.",
+              }),
+          )
+          .catch((error: unknown) => console.error(error));
+      },
+    }),
+  });
   syncUpdateMenu = () => {
     shortcutMenu.setUpdateItem(desktopUpdates.menuItem());
     syncTrayUpdate();
@@ -973,8 +1072,20 @@ async function start() {
     });
     // The first managed startup may wait for an old Desktop or for signature checks before there
     // is a Local owner endpoint. Load the workbench once that endpoint can actually serve it.
-    void (managedHost?.whenServing(lifetime.signal) ?? Promise.resolve())
-      .then(() => view.loadURL(initialUrl))
+    const openedOffline = managedHost?.intentionallyOffline ?? false;
+    const windowUrl = openedOffline ? new URL("/?settings=general", workbenchUrl).href : initialUrl;
+    void (
+      openedOffline
+        ? Promise.resolve()
+        : (managedHost?.whenServing(lifetime.signal) ?? Promise.resolve())
+    )
+      .then(() => view.loadURL(windowUrl))
+      .then(async () => {
+        if (openedOffline) {
+          await managedHost?.whenServing(lifetime.signal);
+          if (!lifetime.signal.aborted) view.reload();
+        }
+      })
       .catch((error: unknown) => {
         if (!lifetime.signal.aborted) console.error(error);
       });
@@ -1015,6 +1126,7 @@ async function start() {
     {
       open: showWindow,
       quit: () => app.quit(),
+      ...(managedHost && { computer: (action) => void managedHost.change(action) }),
     },
   );
   syncTrayUpdate();

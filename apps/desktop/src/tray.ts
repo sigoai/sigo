@@ -8,7 +8,17 @@ import {
 import { Menu, nativeImage, Tray, type NativeImage } from "electron";
 
 import type { DesktopAccountState } from "./account.ts";
+import type { ComputerServiceAction } from "./computer-service.ts";
+import type { ManagedHostDaemon } from "./managed-host-daemon.ts";
 import type { DesktopUpdateSnapshot } from "./updates.ts";
+
+type ComputerService = ManagedHostDaemon["computerService"];
+
+interface TrayActions {
+  open: () => void;
+  quit: () => void;
+  computer?: (action: Exclude<ComputerServiceAction, "uninstall">) => void;
+}
 
 /** Dynamic update menu entry rendered directly below "Open Sigo" when an update is actionable. */
 export interface TrayUpdateAction {
@@ -55,8 +65,24 @@ export function trayUpdateAction(
  * is running without an Account link (no Account service configured, link failed, or quota full).
  */
 export type TrayStatus =
-  | { kind: "online" | "local_only" | "signed_out" | "restarting" | "stopped" }
+  | {
+      kind:
+        | "online"
+        | "local_only"
+        | "signed_out"
+        | "restarting"
+        | "stopped"
+        | "offline"
+        | "starting"
+        | "attention"
+        | "removed";
+    }
   | { kind: "external"; holder: HostDaemonHolder };
+
+export function managedTrayStatus(computer: ComputerService): TrayStatus | undefined {
+  if (!computer || computer.status === "running") return;
+  return { kind: computer.status };
+}
 
 /** Derives tray status from HostDaemonManager state and desktop Account state. External holder or restarting takes precedence over Account state. */
 export function trayStatus(host: HostDaemonState, account: DesktopAccountState): TrayStatus {
@@ -94,6 +120,14 @@ function statusLabel(status: TrayStatus): string {
       return "Restarting computer service";
     case "stopped":
       return "Computer service stopped";
+    case "offline":
+      return "Offline";
+    case "starting":
+      return "Starting computer service";
+    case "attention":
+      return "Computer service needs attention";
+    case "removed":
+      return "Computer service removed";
     case "external":
       return describeHostDaemonHolder(status.holder).headline;
   }
@@ -146,12 +180,14 @@ function trayIcon(): NativeImage {
  */
 export class SigoTray {
   readonly #tray: Tray;
-  readonly #actions: { open: () => void; quit: () => void };
+  readonly #actions: TrayActions;
   #status: TrayStatus;
   #label: string;
   #updateAction: TrayUpdateAction | undefined;
+  #computerAction: "start" | "stop" | undefined;
+  #computerBusy = false;
 
-  constructor(status: TrayStatus, actions: { open: () => void; quit: () => void }) {
+  constructor(status: TrayStatus, actions: TrayActions) {
     this.#tray = new Tray(trayIcon());
     this.#actions = actions;
     this.#status = status;
@@ -166,11 +202,21 @@ export class SigoTray {
     return this.#status;
   }
 
-  show(status: TrayStatus): void {
+  show(status: TrayStatus, computer?: ComputerService): void {
     this.#status = status;
     const label = statusLabel(status);
-    if (label === this.#label) return;
+    const action =
+      computer && computer.status !== "starting"
+        ? computer.serving
+          ? "stop"
+          : "start"
+        : undefined;
+    const busy = computer?.busy ?? false;
+    if (label === this.#label && action === this.#computerAction && busy === this.#computerBusy)
+      return;
     this.#label = label;
+    this.#computerAction = action;
+    this.#computerBusy = busy;
     this.#render();
   }
 
@@ -183,6 +229,7 @@ export class SigoTray {
   }
 
   #render() {
+    const computerAction = this.#computerAction;
     this.#tray.setToolTip(`Sigo · ${this.#label}`);
     this.#tray.setContextMenu(
       Menu.buildFromTemplate([
@@ -193,6 +240,15 @@ export class SigoTray {
               {
                 label: this.#updateAction.label,
                 click: () => this.#updateAction?.click(),
+              },
+            ]
+          : []),
+        ...(computerAction && this.#actions.computer
+          ? [
+              {
+                label: computerAction === "stop" ? "Go offline" : "Go online",
+                enabled: !this.#computerBusy,
+                click: () => this.#actions.computer?.(computerAction),
               },
             ]
           : []),

@@ -60,7 +60,7 @@ function pendingRow(request: PendingApproval, now: number): string[] {
 }
 
 async function deviceState(context: CliContext): Promise<OwnerDevices> {
-  const reply = await runOwnerDeviceCommand(context.stateDirectory, { action: "list" });
+  const reply = await runOwnerDeviceCommand(context, { action: "list" });
   if (reply.kind !== "devices")
     throw new Error("The Computer service returned an unexpected device listing.");
   return reply.state;
@@ -117,7 +117,7 @@ export async function changePolicy(
       "Allow new devices to connect without approval?",
       "sigo device approval off",
     );
-  const reply = await runOwnerDeviceCommand(context.stateDirectory, { action: "policy", policy });
+  const reply = await runOwnerDeviceCommand(context, { action: "policy", policy });
   if (reply.kind !== "applied")
     throw new Error("The Computer service did not apply the device policy.");
   await context.output.result(
@@ -203,7 +203,7 @@ async function applyChange(
     command = { action, deviceId: id, approval };
   } else command = { action, deviceId: id };
 
-  const reply = await runOwnerDeviceCommand(context.stateDirectory, command);
+  const reply = await runOwnerDeviceCommand(context, command);
   if (reply.kind !== "applied") {
     throw new CliFailure(
       "failed",
