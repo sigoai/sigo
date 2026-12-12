@@ -9,6 +9,10 @@ import { ownerDeviceCommandSchema, ownerDeviceResultSchema } from "@sigo/access/
 import { environmentRpcContract } from "@sigo/environment/contract";
 
 import { agentCallSchema, agentRecordSchema, type AgentRecord } from "./cli-agent-contract.ts";
+import {
+  terminalWriteCallSchema,
+  terminalWriteResultSchema,
+} from "./cli-terminal-write-contract.ts";
 import { cliWorkbenchOperationSchema, cliWorkbenchReplySchema } from "./cli-workbench-contract.ts";
 import {
   remoteComputerCommandSchema,
@@ -34,6 +38,12 @@ type NativeProtocolContract = typeof environmentRpcContract & {
     ErrorMap,
     Meta
   >;
+  terminalWrite: ContractProcedure<
+    typeof terminalWriteCallSchema,
+    typeof terminalWriteResultSchema,
+    ErrorMap,
+    Meta
+  >;
   ownerDevice: ContractProcedure<
     typeof ownerDeviceCommandSchema,
     typeof ownerDeviceResultSchema,
@@ -50,5 +60,6 @@ export const nativeProtocolContract: NativeProtocolContract = {
     .output(remoteComputerResultSchema),
   ownerWorkbench: oc.errors({}).input(cliWorkbenchOperationSchema).output(cliWorkbenchReplySchema),
   agentCommand: oc.errors({}).input(agentCallSchema).output(eventIterator(agentRecordSchema)),
+  terminalWrite: oc.errors({}).input(terminalWriteCallSchema).output(terminalWriteResultSchema),
   ownerDevice: oc.errors({}).input(ownerDeviceCommandSchema).output(ownerDeviceResultSchema),
 };
