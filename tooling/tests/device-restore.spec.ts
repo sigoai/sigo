@@ -127,13 +127,17 @@ test("撤销后账号代签被拒；本机 restore 解除后可再经账号接�
   expect(listed.output).toContain("Revoked or denied (1)");
   expect(listed.output).toMatch(new RegExp(`^\\s+${id}\\s+Revoked `, "m"));
 
-  expect(runDevices(linked.env, "restore", "ffffffff").code).toBe(1);
+  const missing = await runDevicesAsync(linked.env, "restore", "ffffffff");
+  expect(missing.code, missing.output).toBe(1);
+  expect(missing.output).toContain("No revoked device matching");
   const restored = await runDevicesAsync(linked.env, "restore", id.slice(0, 8));
   expect(restored.code, restored.output).toBe(0);
   expect(restored.output).toContain(`Restored ${id}`);
   expect(runDevices(linked.env).output).not.toContain("Revoked or denied");
   // Revocation record was already deleted; restoring again finds nothing.
-  expect(runDevices(linked.env, "restore", id).code).toBe(1);
+  const repeated = await runDevicesAsync(linked.env, "restore", id);
+  expect(repeated.code, repeated.output).toBe(1);
+  expect(repeated.output).toContain("No revoked device matching");
 
   const rejoined = await requestAccess(phone);
   expect(rejoined.status).toBe(200);

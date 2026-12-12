@@ -297,7 +297,9 @@ test("verification codes match on both sides and device approval requires confir
   ).toBe(200);
   await expect(banner).toHaveCount(0, { timeout: 15_000 });
   // Approved devices no longer appear in the pending request list and cannot be approved a second time.
-  expect(runDevices(env, "approve", shortId(listed.output, "Pixel 8")).code).toBe(1);
+  const repeated = await runDevicesAsync(env, "approve", shortId(listed.output, "Pixel 8"));
+  expect(repeated.code, repeated.output).toBe(1);
+  expect(repeated.output).toContain("No pending device matching");
   const blockedRevoke = await runDevice("revoke", deviceId);
   expect(blockedRevoke.code).toBe(2);
   expect(JSON.parse(blockedRevoke.stdout)).toMatchObject({ error: { code: "usage" } });
@@ -396,8 +398,9 @@ test("核对码 10 分钟过期：过期后无法批准，重新请求换新码"
   expireApprovals();
   expect((await approvalStatus(first.reply.session ?? null)).body).toEqual({ state: "expired" });
   expect(runDevices(env).output).not.toContain("iPad Air");
-  const late = runDevices(env, "approve", id);
-  expect(late.code).toBe(1);
+  const late = await runDevicesAsync(env, "approve", id);
+  expect(late.code, late.output).toBe(1);
+  expect(late.output).toContain("No pending device matching");
   expect(
     (await environmentRequest(target, "/api/connect", await proveDevice(target, tablet, "connect")))
       .status,

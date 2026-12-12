@@ -15,7 +15,7 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
-import { runHostDaemon, runDevices, runLogin } from "./host-daemon-fixture.ts";
+import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
 
 // Seam 2: Real Host daemon (linked to account via `sigo login`) + isolated core (real core when SIGO_TEST_HC is set, else protocol fixture)
 // + local Worker. After a new device joins via an account-delegated grant, both the local environment and trusted Web see "new device connected";
@@ -229,12 +229,14 @@ test("sigo devices lists, confirms, and revokes devices; revoking disconnects br
     if (!latest?.[1] || !first?.[1] || browsers.length !== 2) throw new Error(listed.output);
     expect(latest[0]).toContain("New device, unconfirmed");
 
-    const confirmed = runDevices(env, "confirm", first[1]);
+    const confirmed = await runDevicesAsync(env, "confirm", first[1]);
     expect(confirmed.code, confirmed.output).toBe(0);
     expect(runDevices(env).output).not.toMatch(new RegExp(`${first[1]}.*New device, unconfirmed`));
 
-    expect(runDevices(env, "revoke", "ffffffff").code).toBe(1);
-    const revoked = runDevices(env, "revoke", latest[1].slice(0, 8));
+    const missing = await runDevicesAsync(env, "revoke", "ffffffff");
+    expect(missing.code, missing.output).toBe(1);
+    expect(missing.output).toContain("No device matching");
+    const revoked = await runDevicesAsync(env, "revoke", latest[1].slice(0, 8));
     expect(revoked.code, revoked.output).toBe(0);
     expect(revoked.output).toContain("Revoked");
     await expect(other.locator("canvas")).toHaveCount(0, { timeout: 5_000 });

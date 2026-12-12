@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { expect, test, type Locator, type Page, type Worker } from "@playwright/test";
 
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
-import { runDevices } from "./host-daemon-fixture.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
 import { localMounts } from "./local-environment.ts";
 import { decodePng } from "./png-pixels.ts";
@@ -629,7 +629,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
     const device = /^\s*([0-9a-f]{12})\s/m.exec(listed.output)?.[1];
     expect(device, listed.output).toBeTruthy();
     const commandAt = Date.now();
-    const revoked = runDevices(linked.env, "revoke", device!);
+    const revoked = await runDevicesAsync(linked.env, "revoke", device!);
     // CLI process startup takes a few hundred ms; revoke commits before exit, so measure from exit to Host daemon push clearing the screen.
     const revokedAt = Date.now();
     expect(revoked.code, revoked.output).toBe(0);

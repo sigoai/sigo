@@ -159,8 +159,8 @@ function deviceArguments(args: string[]) {
   return ["device", ...args, ...(requiresConfirmation ? ["--yes"] : [])];
 }
 
-/** Run `sigo device ...`. */
-export function runDevices(env: NodeJS.ProcessEnv, ...args: string[]) {
+/** Read devices or enable approvals without invoking privileged caller classification. */
+export function runDevices(env: NodeJS.ProcessEnv, ...args: [] | ["approval", "on"]) {
   return runSigo(env, ...deviceArguments(args));
 }
 

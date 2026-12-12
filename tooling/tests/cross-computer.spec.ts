@@ -26,7 +26,7 @@ import {
   randomToken,
   type TestDevice,
 } from "./environment-client.ts";
-import { runHostDaemon, runDevices, runLogin } from "./host-daemon-fixture.ts";
+import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
 import { kitten, kittyProbe, magentaArea, magentaPng } from "./kitty-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -439,7 +439,7 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
     await unchanged();
 
     // Revoke the Trusted device on that computer: its existing session is invalidated and subsequent creates are rejected.
-    expect(runDevices(env, "revoke", deviceId(env, "MacBook Pro")).code).toBe(0);
+    expect((await runDevicesAsync(env, "revoke", deviceId(env, "MacBook Pro"))).code).toBe(0);
     const revoked = await edit(
       trusted,
       session,
@@ -784,7 +784,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       for (const [, id] of listed.output.matchAll(
         /^\s*([0-9a-f]{12})\s.*New device, unconfirmed$/gm,
       )) {
-        if (id) expect(runDevices(remote.env, "confirm", id).code).toBe(0);
+        if (id) expect((await runDevicesAsync(remote.env, "confirm", id)).code).toBe(0);
       }
       const initial = await readProbe(targetSocket);
       const before = await referenceFrame(window);
@@ -1349,7 +1349,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       await selectionFrames.dispose();
       const id = /^\s*([0-9a-f]{12})\s/m.exec(runDevices(remote.env).output)?.[1];
       if (!id) throw new Error("隔离目标没有登记测试浏览器");
-      expect(runDevices(remote.env, "revoke", id).code).toBe(0);
+      expect((await runDevicesAsync(remote.env, "revoke", id)).code).toBe(0);
       await expect(page.getByRole("region", { name: "Terminal screen" })).toHaveCount(0, {
         timeout: 20_000,
       });
@@ -1368,7 +1368,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     for (const [, id] of runDevices(remote.env).output.matchAll(
       /^\s*([0-9a-f]{12})\s.*New device, unconfirmed$/gm,
     ))
-      if (id) expect(runDevices(remote.env, "confirm", id).code).toBe(0);
+      if (id) expect((await runDevicesAsync(remote.env, "confirm", id)).code).toBe(0);
     const beta = spaceRow(page.locator('[data-slot="sidebar-spaces"]'), "beta");
     await expect(beta).toBeVisible({ timeout: 30_000 });
     await beta.click();
@@ -1443,7 +1443,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     const taken = await readProbe(remoteSocket);
     const id = /^\s*([0-9a-f]{12})\s/m.exec(runDevices(remote.env).output)?.[1];
     if (!id) throw new Error("隔离目标没有登记测试浏览器");
-    expect(runDevices(remote.env, "revoke", id).code).toBe(0);
+    expect((await runDevicesAsync(remote.env, "revoke", id)).code).toBe(0);
     // Revocation immediately closes this computer's data channel, invalidating its background-mounted first screen.
     await expect.poll(mounts, { timeout: 20_000 }).toMatchObject({ ready: false });
     await expect(target).toHaveCount(0);
@@ -1485,7 +1485,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await gate.wait();
     const id = /^\s*([0-9a-f]{12})\s/m.exec(runDevices(remote.env).output)?.[1];
     if (!id) throw new Error("隔离目标没有登记测试浏览器");
-    expect(runDevices(remote.env, "revoke", id).code).toBe(0);
+    expect((await runDevicesAsync(remote.env, "revoke", id)).code).toBe(0);
     await gate.release();
     await expect(page.getByRole("alert").filter({ hasText: "Retry" })).toBeVisible({
       timeout: 20_000,
@@ -1754,14 +1754,14 @@ test.describe("桌面汇总账号下的电脑", () => {
     // That computer revokes this device: next directory read is rejected, group header shows "Unable to access" with "Retry".
     const desktopDevice = listedDevice();
     expect(desktopDevice).toBeDefined();
-    expect(runDevices(remote.env, "revoke", desktopDevice!).code).toBe(0);
+    expect((await runDevicesAsync(remote.env, "revoke", desktopDevice!)).code).toBe(0);
     await expect(dot).toHaveAttribute("title", "Unable to access", { timeout: 45_000 });
     const refused = tokyo.locator('[data-slot="computer-refused"]');
     await expect(refused).toContainText("This computer refused access");
     await window.screenshot({ path: join(evidence, "remote-refused.png") });
 
     // That computer restores this device: after rejection, the header stops polling on its own and stays "Unable to access" (does not auto-recover on the 10s poll)...
-    expect(runDevices(remote.env, "restore", desktopDevice!).code).toBe(0);
+    expect((await runDevicesAsync(remote.env, "restore", desktopDevice!)).code).toBe(0);
     await window.waitForTimeout(12_000);
     await expect(dot).toHaveAttribute("title", "Unable to access");
     // ...clicking "Retry" re-reads the directory, reconnects, and returns to Online.
@@ -1928,7 +1928,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       )
       .toBeDefined();
     if (!pending) throw new Error("Missing matching remote approval.");
-    const approved = runDevices(remote.env, "approve", pending);
+    const approved = await runDevicesAsync(remote.env, "approve", pending);
     expect(approved.code, approved.output).toBe(0);
     await expect(tokyo.locator('[data-slot="status-dot"]').first()).toHaveAttribute(
       "title",

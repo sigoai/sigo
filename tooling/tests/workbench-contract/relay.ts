@@ -9,6 +9,7 @@ export const relayDevice: WorkbenchTransport = {
   name: "中继",
   identity: "受信设备",
   proofRequired: true,
+  coreEventSessions: 2,
   multiClient: true,
   deviations: {},
   async start({ root, core, browser }) {

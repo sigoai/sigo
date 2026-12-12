@@ -17,6 +17,7 @@ export const desktopProtocol: WorkbenchTransport = {
   name: "桌面协议",
   identity: "本机主人",
   proofRequired: false,
+  coreEventSessions: 1,
   multiClient: true,
   deviations: {},
   async start({ root, core }) {

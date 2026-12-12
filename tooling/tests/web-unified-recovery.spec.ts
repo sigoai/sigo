@@ -33,7 +33,7 @@ import {
   environmentStream,
   proveDevice,
 } from "./environment-client.ts";
-import { runDevices } from "./host-daemon-fixture.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { waitForScene } from "./scene-fixture.ts";
@@ -637,7 +637,7 @@ test("撤销 Access 会话后立即结束 /api/environment/stream 订阅，客�
         .filter((id): id is string => Boolean(id));
       expect(deviceIds.length).toBeGreaterThanOrEqual(2);
       for (const id of deviceIds) {
-        const revoked = runDevices(linked.env, "revoke", id);
+        const revoked = await runDevicesAsync(linked.env, "revoke", id);
         expect(revoked.code, revoked.output).toBe(0);
       }
 

@@ -18,7 +18,7 @@ import {
   type TestFilesChannel,
 } from "./files-channel.ts";
 import { createFilesRepoFixture, type FilesRepoFixture } from "./files-repo-fixture.ts";
-import { runDevices } from "./host-daemon-fixture.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
@@ -421,7 +421,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
         if (!deviceMatch?.[1])
           throw new Error(`Expected trusted device in output: ${listed.output}`);
 
-        const revoked = runDevices(linked.env, "revoke", deviceMatch[1]);
+        const revoked = await runDevicesAsync(linked.env, "revoke", deviceMatch[1]);
         expect(revoked.code, revoked.output).toBe(0);
         const endReason = await opened.channel.ended;
         expect(endReason).toBe("access_revoked");

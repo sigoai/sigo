@@ -41,7 +41,7 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
-import { runDevices } from "./host-daemon-fixture.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { openDeviceRecords, type RecordsChannel } from "./records-channel.ts";
 
@@ -436,7 +436,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     expect(listed.code, listed.output).toBe(0);
     const match = /^\s*([0-9a-f]{12})\s+Mobile SIGO-263\b/m.exec(listed.output);
     expect(match?.[1], listed.output).toBeTruthy();
-    const revoked = runDevices(linked.env, "revoke", match![1]!);
+    const revoked = await runDevicesAsync(linked.env, "revoke", match![1]!);
     expect(revoked.code, revoked.output).toBe(0);
 
     await expect.poll(() => client?.getState().status, { timeout: 15_000 }).toBe("refused");
