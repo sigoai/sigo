@@ -21,6 +21,7 @@ export const purposeSchema: z.ZodEnum<{
   "runtime-update": "runtime-update";
   "cli-agent-read": "cli-agent-read";
   "cli-agent-write": "cli-agent-write";
+  "cli-terminal-write": "cli-terminal-write";
   devices: "devices";
   confirm: "confirm";
   revoke: "revoke";
@@ -41,6 +42,7 @@ export const purposeSchema: z.ZodEnum<{
   "runtime-update",
   "cli-agent-read",
   "cli-agent-write",
+  "cli-terminal-write",
   "devices",
   "confirm",
   "revoke",
