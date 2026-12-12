@@ -27,6 +27,27 @@ test("bare sigo shows the local computer and common commands", () => {
   expect(result.output).toContain("sigo daemon run");
 });
 
+test("completion remains available with no account, cache, or Service", () => {
+  const offline = { ...env, SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1" };
+  expect(runSigoCapture(offline, ["__complete", "bash", "computer", "view", ""])).toMatchObject({
+    code: 0,
+    stdout: "",
+    stderr: "",
+  });
+  for (const shell of ["bash", "zsh", "fish"]) {
+    const script = runSigoCapture(offline, ["completion", shell]);
+    expect(script.code).toBe(0);
+    expect(script.stdout).toContain("__complete");
+    const json = runSigoCapture(offline, ["completion", shell, "--json"]);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      schemaVersion: 1,
+      type: "completion",
+      shell,
+      script: script.stdout,
+    });
+  }
+});
+
 test("help and usage errors use the JSON contract on stdout", () => {
   const help = runSigoCapture(env, ["--help", "--json"]);
   expect(help.code).toBe(0);

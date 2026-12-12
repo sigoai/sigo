@@ -65,7 +65,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/server\/src\/(?:api|index|schema)\.ts$/,
   /^apps\/self-host\/src\/index\.ts$/,
   /^apps\/desktop\/src\/(?:deep-links|main)\.ts$/,
-  /^apps\/cli\/src\/(?:app|contract|account|foreground|task-command|workspace-.+)\.ts$/,
+  /^apps\/cli\/src\/(?:app|contract|account|completion|foreground|task-command|workspace-.+)\.ts$/,
   /^apps\/host-daemon\/src\/workspace-replica(?:-.+)?\.ts$/,
   /^apps\/web\/src\/routes\/join\.\$token\.tsx$/,
   /^apps\/web\/src\/features\/inbox\//,

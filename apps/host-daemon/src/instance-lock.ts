@@ -203,6 +203,7 @@ export async function runWithOfflineInstanceLock<T>(
 /** Current holder, or undefined if no Host daemon is running. Read-only; does not acquire the lock. */
 export async function readInstanceHolder(
   stateDirectory: string,
+  { waitForHolder = true }: { waitForHolder?: boolean } = {},
 ): Promise<HostDaemonHolder | undefined> {
   if (!existsSync(join(stateDirectory, LOCK_FILE))) return;
   const database = open(stateDirectory);
@@ -217,6 +218,7 @@ export async function readInstanceHolder(
       }
       const result = heldBy(database);
       if (result.kind === "held") return result.holder;
+      if (!waitForHolder) return;
       await sleep(RETRY_MS);
     }
     throw new Error(

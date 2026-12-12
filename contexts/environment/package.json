@@ -24,6 +24,11 @@
       "types": "./src/server.ts",
       "import": "./dist/server.js"
     },
+    "./account-link-snapshot": {
+      "@sigo/source": "./src/infrastructure/account-link-snapshot.ts",
+      "types": "./src/infrastructure/account-link-snapshot.ts",
+      "import": "./dist/infrastructure/account-link-snapshot.js"
+    },
     "./headless": {
       "@sigo/source": "./src/headless/index.ts",
       "types": "./src/headless/index.ts",

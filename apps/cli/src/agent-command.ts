@@ -13,6 +13,7 @@ import { NativeAgentUnavailable, requestNativeAgent } from "@sigo/host-daemon/pr
 
 import cli from "../package.json" with { type: "json" };
 import type { AgentRow } from "./agent-output.ts";
+import { saveRemoteAgentNames, type CachedRemoteAgent } from "./completion-cache.ts";
 import { rejectRemoteComputer, requireRemoteRouting } from "./computers.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
@@ -218,6 +219,7 @@ async function loadAgents(
     selector,
   });
   const entries = new Map<string, CliAgentEntry>();
+  const completedComputers = new Set<string>();
   const successes = await Promise.all(
     catalog.computers.map(async (computer) => {
       if (!computer.snapshot) return false;
@@ -234,6 +236,7 @@ async function loadAgents(
         );
         if (result.kind !== "listed") throw new Error("Unexpected Agent list result.");
         for (const entry of found) entries.set(entryKey(entry), entry);
+        completedComputers.add(computer.id);
         return true;
       } catch (error: unknown) {
         const failure =
@@ -281,6 +284,22 @@ async function loadAgents(
     });
   }
   catalog.catalog = agentCatalog(catalog.catalog, entries);
+  const scope = catalog.account?.completionScope;
+  if (scope) {
+    for (const computer of catalog.computers) {
+      const generation = computer.entry?.generation;
+      if (computer.local || !generation || !completedComputers.has(computer.id)) continue;
+      const names: CachedRemoteAgent[] = [];
+      for (const { row } of selected.values()) {
+        if (row.computerId === computer.id) names.push({ name: row.name, selector: row.selector });
+      }
+      try {
+        saveRemoteAgentNames(context.stateDirectory, scope, computer.id, generation, names);
+      } catch {
+        // The authenticated command still succeeds if its offline snapshot cannot be written.
+      }
+    }
+  }
   return { catalog, selected };
 }
 

@@ -2,9 +2,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { z } from "zod";
 
+import {
+  clearCompletionScope,
+  publishCompletionScope,
+  readCompletionScope,
+} from "./completion-cache.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 
@@ -124,6 +131,7 @@ export async function accountCredentialStore(
       "sigo --help",
     );
   }
+  const keychain: AccountKeychain = accountKeychain;
   const state = resolve(context.stateDirectory);
   const canonical = await realpath(state).catch((error: unknown) => {
     if (!missing(error)) throw error;
@@ -150,38 +158,100 @@ export async function accountCredentialStore(
     if (stat && (await fallbackDirectory(false))) await remove(path);
   }
 
-  return {
-    async read(): Promise<StoredAccountCredential | undefined> {
-      let value: string | null;
+  function publishScope(credential: StoredAccountCredential): void {
+    try {
+      publishCompletionScope(state, {
+        service: service.origin,
+        accountId: credential.accountId,
+        receiptId: credentialReceipt(credential),
+      });
+    } catch {
+      // Credentials remain usable when the optional offline catalog cannot be written.
+    }
+  }
+
+  async function read(): Promise<StoredAccountCredential | undefined> {
+    let value: string | null;
+    try {
+      value = await keychain.get(key);
+    } catch (error) {
+      if (!secretServiceUnavailable(error)) throw error;
+      value = (await fallbackDirectory(false)) ? await readPrivateFile(path) : null;
+    }
+    return parseCredential(value);
+  }
+
+  async function update<T>(operation: () => Promise<T>): Promise<T> {
+    await mkdir(state, { mode: 0o700, recursive: true });
+    const info = await lstat(state);
+    // Only private state can carry an offline catalog.
+    if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)
+      return operation();
+    using lock = new DatabaseSync(join(state, "cli-credentials.lock"), { timeout: 0 });
+    const deadline = performance.now() + 2000;
+    for (;;) {
       try {
-        value = await accountKeychain.get(key);
-      } catch (error) {
-        if (!secretServiceUnavailable(error)) throw error;
-        value = (await fallbackDirectory(false)) ? await readPrivateFile(path) : null;
+        lock.exec("BEGIN IMMEDIATE");
+        break;
+      } catch (error: unknown) {
+        if (
+          !(error instanceof Error) ||
+          !("errcode" in error) ||
+          error.errcode !== 5 ||
+          performance.now() >= deadline
+        )
+          throw error;
+        await delay(25);
       }
-      return parseCredential(value);
+    }
+    return await operation();
+  }
+
+  return {
+    async read() {
+      const credential = await read();
+      if (
+        credential &&
+        !readCompletionScope(state, service.origin) &&
+        process.env.SIGO_TOKEN === undefined
+      ) {
+        // Backfill the local receipt for credentials stored by an earlier CLI.
+        await update(async () => {
+          const current = await read();
+          if (current) publishScope(current);
+        }).catch(() => undefined);
+      }
+      return credential;
     },
     async write(credential: StoredAccountCredential): Promise<void> {
-      const value = JSON.stringify(credential);
-      try {
-        await accountKeychain.set({ ...key, value });
-      } catch (error) {
-        if (!secretServiceUnavailable(error)) throw error;
-        if (!(await fallbackDirectory(true)))
-          throw new Error("Credential directory unavailable.", { cause: error });
-        await writePrivateFile(path, value);
-        context.output?.progress(fallbackWarning);
-        return;
-      }
-      await removeFallback();
+      await update(async () => {
+        const value = JSON.stringify(credential);
+        clearCompletionScope(state, service.origin);
+        try {
+          await keychain.set({ ...key, value });
+        } catch (error) {
+          if (!secretServiceUnavailable(error)) throw error;
+          if (!(await fallbackDirectory(true)))
+            throw new Error("Credential directory unavailable.", { cause: error });
+          await writePrivateFile(path, value);
+          context.output?.progress(fallbackWarning);
+          publishScope(credential);
+          return;
+        }
+        await removeFallback();
+        publishScope(credential);
+      });
     },
     async clear(): Promise<void> {
-      try {
-        await accountKeychain.delete(key);
-      } catch (error) {
-        if (!secretServiceUnavailable(error)) throw error;
-      }
-      await removeFallback();
+      await update(async () => {
+        clearCompletionScope(state, service.origin);
+        try {
+          await keychain.delete(key);
+        } catch (error) {
+          if (!secretServiceUnavailable(error)) throw error;
+        }
+        await removeFallback();
+      });
     },
   };
 }

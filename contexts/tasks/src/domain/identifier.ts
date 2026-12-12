@@ -1,5 +1,7 @@
 // Task identifier formatting, parsing, and branch-name slug generation (ADR-0045, Decision 0072).
 
+export const TASKS_COLLECTION = "tasks";
+
 const TASK_IDENTIFIER_PATTERN = /^([A-Za-z]{2,5})-([1-9]\d*)$/;
 const MAX_BRANCH_SLUG_LENGTH = 48;
 

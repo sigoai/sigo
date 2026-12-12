@@ -96,6 +96,12 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     error: cliErrorSchema,
   }),
   z.strictObject({ ...envelope, type: z.literal("help"), text: z.string() }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("completion"),
+    shell: z.enum(["bash", "zsh", "fish"]),
+    script: z.string(),
+  }),
   z.strictObject({ ...envelope, type: z.literal("status"), ...status }),
   z.strictObject({
     ...envelope,
@@ -107,6 +113,8 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     type: z.literal("overview"),
     ...status,
     cacheAgeMs: z.number().int().nonnegative().nullable(),
+    cacheUpdatedAt: z.iso.datetime().nullable().optional(),
+    needsYou: z.array(z.string()).nullable().optional(),
   }),
   z.strictObject({
     ...envelope,

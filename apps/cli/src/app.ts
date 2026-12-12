@@ -1,6 +1,3 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
-
 import {
   buildApplication,
   buildCommand,
@@ -17,6 +14,8 @@ import {
 } from "@stricli/core";
 
 import type { AgentReplyFlags, AgentWaitFlags } from "./agent-command.ts";
+import { completionShells, type CompletionShell } from "./completion-scripts.ts";
+import { cliStateDirectory } from "./completion.ts";
 import type { CliContext, CliRuntime } from "./context.ts";
 import type { DaemonAction } from "./daemon-service.ts";
 import { CliFailure, CliOutputWriter } from "./output.ts";
@@ -653,6 +652,17 @@ const root = buildRouteMap({
         },
       },
     ),
+    completion: command<NoFlags, [CompletionShell]>(
+      "Print a shell completion script.",
+      () => import("./completion-scripts.ts").then((module) => module.installCompletion),
+      {
+        flags: {},
+        positional: {
+          kind: "tuple",
+          parameters: [{ parse: buildChoiceParser(completionShells), brief: "Shell name." }],
+        },
+      },
+    ),
     overview: command<NoFlags>(
       "Show the local computer using cached state.",
       () => import("./local.ts").then((module) => module.overview),
@@ -760,7 +770,7 @@ export async function runCli(args: readonly string[], runtime: CliRuntime): Prom
   await run(app, inputs, {
     process: streams,
     output,
-    stateDirectory: process.env.SIGO_STATE_DIR || join(homedir(), ".sigo"),
+    stateDirectory: cliStateDirectory(),
     runtime,
   });
   if (streams.exitCode === ExitCode.Success && help) {

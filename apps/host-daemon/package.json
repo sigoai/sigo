@@ -14,6 +14,11 @@
       "types": "./src/worker-entry.ts",
       "import": "./dist/worker-entry.js"
     },
+    "./worker-argument": {
+      "@sigo/source": "./src/worker-argument.ts",
+      "types": "./src/worker-argument.ts",
+      "import": "./dist/worker-argument.js"
+    },
     "./web-assets": {
       "@sigo/source": "./src/web-assets.ts",
       "types": "./src/web-assets.ts",
@@ -28,6 +33,16 @@
       "@sigo/source": "./src/notices.ts",
       "types": "./src/notices.ts",
       "import": "./dist/notices.js"
+    },
+    "./cli-cache": {
+      "@sigo/source": "./src/cli-cache.ts",
+      "types": "./src/cli-cache.ts",
+      "import": "./dist/cli-cache.js"
+    },
+    "./cli-task-cache": {
+      "@sigo/source": "./src/workspace-replica-completion.ts",
+      "types": "./src/workspace-replica-completion.ts",
+      "import": "./dist/workspace-replica-completion.js"
     },
     "./cli-agent-contract": {
       "@sigo/source": "./src/cli-agent-contract.ts",

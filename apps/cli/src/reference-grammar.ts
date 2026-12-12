@@ -88,6 +88,8 @@ export function parseReference(selector: string, kind: ResourceKind): ReferenceP
 // Preserve Unicode names while escaping the delimiters used at each level.
 export function referencePart(value: string, delimiters: RegExp): string {
   return value
-    .replaceAll(delimiters, encodeURIComponent)
+    .replaceAll(delimiters, (character) =>
+      character === "." ? "%2E" : encodeURIComponent(character),
+    )
     .replaceAll(referenceControlCharacters, encodeURIComponent);
 }

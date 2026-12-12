@@ -16,7 +16,13 @@ import { environmentRenameSchema } from "@sigo/relay/contract";
 
 import cli from "../package.json" with { type: "json" };
 import { checkLocalAccount, resolveAccount } from "./account-session.ts";
+import {
+  removeRemoteAgentNames,
+  saveCompletionComputers,
+  type CompletionScope,
+} from "./completion-cache.ts";
 import type { CliContext } from "./context.ts";
+import { credentialReceipt } from "./credential-store.ts";
 import { CliFailure } from "./output.ts";
 import { confirmChange } from "./prompt.ts";
 import { requireReference } from "./reference-command.ts";
@@ -35,14 +41,40 @@ function accountFailure(error: unknown): never {
 }
 
 export async function computerCatalog(context: CliContext): Promise<ComputerCatalog> {
-  const { api, service, account, credential } = await resolveAccount(context);
+  const { api, service, account, credential, source } = await resolveAccount(context);
   const link = checkLocalAccount(context, service, account.id);
   const localId = link ? loadEnvironmentId(context.stateDirectory) : undefined;
   const { quota, environments } = await api.readEnvironments().catch(accountFailure);
+  const completionScope =
+    source === "stored" && "accountId" in credential
+      ? {
+          service: service.origin,
+          accountId: account.id,
+          receiptId: credentialReceipt(credential),
+          ...(link && { localLinkAt: link.linkedAt.getTime() }),
+        }
+      : undefined;
+  if (completionScope) {
+    try {
+      saveCompletionComputers(
+        context.stateDirectory,
+        completionScope,
+        environments.map(({ id, name, generation }) => ({
+          id,
+          name,
+          generation,
+          local: id === localId,
+        })),
+      );
+    } catch {
+      // The live catalog still works if its private offline snapshot cannot be written.
+    }
+  }
   return {
     api,
     service,
     credential,
+    completionScope,
     link,
     quota,
     entries: environments.map(
@@ -66,6 +98,7 @@ export interface ComputerCatalog {
   api: Awaited<ReturnType<typeof resolveAccount>>["api"];
   service: URL;
   credential: Awaited<ReturnType<typeof resolveAccount>>["credential"];
+  completionScope: CompletionScope | undefined;
   link: ReturnType<typeof checkLocalAccount>;
   quota: number;
   entries: {
@@ -380,6 +413,23 @@ export async function remoteComputer(
       "sigo status",
     );
   });
+  if (
+    reply.kind === "pending" ||
+    (reply.kind === "error" && (reply.code === "device_revoked" || reply.code === "link_changed"))
+  ) {
+    if (catalog.completionScope) {
+      try {
+        removeRemoteAgentNames(
+          context.stateDirectory,
+          catalog.completionScope,
+          routing.id,
+          routing.generation,
+        );
+      } catch {
+        // Still report the authoritative Access result if the old cache cannot be removed.
+      }
+    }
+  }
   if (reply.kind === "error" || reply.kind === "pending") rejectRemoteComputer(reply, routing.id);
   return reply;
 }

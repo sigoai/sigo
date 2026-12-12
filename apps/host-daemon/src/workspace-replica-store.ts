@@ -35,26 +35,21 @@ import {
 } from "./workspace-replica-outbox.ts";
 import { readProjectedProjects } from "./workspace-replica-projects.ts";
 import {
+  replicaDatabaseFile,
+  workspaceScopeKey,
+  type WorkspaceReplicaScope,
+} from "./workspace-replica-scope.ts";
+import {
   readProjectedTasks,
   readTaskCheckpoint,
   taskProjectionMigration,
   writeTaskCheckpoint,
 } from "./workspace-replica-tasks.ts";
 
+export { workspaceScopeKey, type WorkspaceReplicaScope } from "./workspace-replica-scope.ts";
+
 export type OpenReplicaStore = typeof openNodeSqliteStore;
 type WorkspaceCatalog = Extract<WorkspaceReplicaReply, { type: "catalog" }>;
-
-export interface WorkspaceReplicaScope {
-  readonly service: string;
-  readonly accountId: string;
-  readonly receiptId?: string;
-}
-
-export function workspaceScopeKey({ service, accountId }: WorkspaceReplicaScope): string {
-  return JSON.stringify([service, accountId]);
-}
-
-const dbFileName = "workspace-replica.sqlite";
 
 const schema = {
   namespace: "workspace_replica",
@@ -215,7 +210,7 @@ export function openWorkspaceReplicaStore(
   stateDirectory: string,
   openStore: OpenReplicaStore = openNodeSqliteStore,
 ): WorkspaceReplicaStore {
-  const db = openStore(join(stateDirectory, dbFileName), { privateDir: true });
+  const db = openStore(join(stateDirectory, replicaDatabaseFile), { privateDir: true });
   try {
     db.exec("PRAGMA secure_delete = ON");
     db.transaction(() => runNamespaceMigrations(db, [schema]));
@@ -453,7 +448,7 @@ export function forgetStoppedWorkspaceReplica(
   scope: WorkspaceReplicaScope,
   openStore?: OpenReplicaStore,
 ): void {
-  if (!existsSync(join(stateDirectory, dbFileName))) return;
+  if (!existsSync(join(stateDirectory, replicaDatabaseFile))) return;
   const store = openWorkspaceReplicaStore(stateDirectory, openStore);
   try {
     store.forget(scope);
