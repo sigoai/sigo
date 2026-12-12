@@ -36,6 +36,8 @@ export interface PreparedRelay {
   retire(): Promise<void>;
 }
 
+export class RelayUnavailable extends Error {}
+
 export interface RelaySupervisor {
   start(): Promise<void>;
   refresh(): void;
@@ -156,23 +158,25 @@ export function createRelaySupervisor(options: RelaySupervisorOptions): RelaySup
   async function prepare(executable: string): Promise<PreparedRelay | undefined> {
     await transition;
     lifetime.signal.throwIfAborted();
-    if (!active) throw new Error("The Relay worker is restarting.");
+    if (!active) throw new RelayUnavailable("The Relay worker is restarting.");
     const previous: RelayProcess = active;
     if (previous.worker.executable === executable) return;
     const revision = configuration;
-    const candidate = await spawn(executable);
+    function assertServing() {
+      lifetime.signal.throwIfAborted();
+      if (active !== previous || previous.worker.signal.aborted || configuration !== revision)
+        throw new RelayUnavailable("The serving Relay generation changed during preparation.");
+    }
+    const candidate = await spawn(executable).catch((error: unknown) => {
+      assertServing();
+      throw error;
+    });
     const { worker } = candidate;
     let committed = false;
     function assertCurrent() {
-      lifetime.signal.throwIfAborted();
-      if (
-        active !== previous ||
-        previous.worker.signal.aborted ||
-        worker.signal.aborted ||
-        configuration !== revision ||
-        candidate.overflow
-      )
-        throw new Error("The Relay generation changed during preparation.");
+      assertServing();
+      worker.signal.throwIfAborted();
+      if (candidate.overflow) throw new Error("The candidate Relay control buffer filled.");
     }
     try {
       await worker.activate({ ...options.activation(), standby: true });
@@ -189,18 +193,27 @@ export function createRelaySupervisor(options: RelaySupervisorOptions): RelaySup
         return;
       }
     } catch (error) {
-      await worker.stop();
+      try {
+        assertServing();
+      } finally {
+        await worker.stop();
+      }
       throw error;
     }
     return {
       async commit() {
         assertCurrent();
-        await requestWorkerJson(
-          worker.path,
-          "/commit",
-          undefined,
-          AbortSignal.any([lifetime.signal, worker.signal, AbortSignal.timeout(5_000)]),
-        );
+        try {
+          await requestWorkerJson(
+            worker.path,
+            "/commit",
+            undefined,
+            AbortSignal.any([lifetime.signal, worker.signal, AbortSignal.timeout(5_000)]),
+          );
+        } catch (error) {
+          assertServing();
+          throw error;
+        }
         assertCurrent();
         committed = true;
       },

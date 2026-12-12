@@ -10,7 +10,7 @@ import type { AccessSupervisor, PreparedAccess } from "./access-supervisor.ts";
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
 import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
 import { reject } from "./http-io.ts";
-import type { PreparedRelay, RelaySupervisor } from "./relay-supervisor.ts";
+import { RelayUnavailable, type PreparedRelay, type RelaySupervisor } from "./relay-supervisor.ts";
 import {
   runtimeEventSchema,
   runtimePreviewReplySchema,
@@ -273,7 +273,8 @@ export function createRuntimeSupervisor(
       candidateRelay?.publish();
       rejectedExecutable = undefined;
     } catch (error) {
-      if (!(error instanceof AccessUnavailable)) rejectedExecutable = target;
+      if (!(error instanceof AccessUnavailable || error instanceof RelayUnavailable))
+        rejectedExecutable = target;
       for (const result of await Promise.allSettled([
         candidate?.process.stop(),
         candidateStreams?.dispose(),

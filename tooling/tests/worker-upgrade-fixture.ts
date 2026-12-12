@@ -15,14 +15,31 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 export function stageWorkerRelease(
   home: string,
   version: string,
-  healthy: boolean | "missing-storage" | "activation-fails" | "replica-missing-storage" = true,
+  healthy:
+    | boolean
+    | "missing-storage"
+    | "activation-fails"
+    | "replica-missing-storage"
+    | "relay-preparation-paused" = true,
 ): void {
   const runtime = join(home, ".sigo", "runtime");
   const release = join(runtime, "versions", version);
   mkdirSync(release, { recursive: true, mode: 0o700 });
   const binary = join(release, "sigo");
-  if (typeof healthy === "string") {
-    const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  if (healthy === "relay-preparation-paused") {
+    const paused = quote(join(home, "relay-preparation-paused"));
+    const proceed = quote(join(home, "relay-preparation-proceed"));
+    writeFileSync(
+      binary,
+      `#!/bin/sh
+if [ "$2" = relay ] && mkdir ${paused} 2>/dev/null; then
+  while [ ! -f ${proceed} ]; do sleep 0.05; done
+fi
+exec ${quote(compiledSigo())} "$@"
+`,
+    );
+  } else if (typeof healthy === "string") {
     const fixture = fileURLToPath(new URL("./access-upgrade-fixture.ts", import.meta.url));
     const role = healthy === "replica-missing-storage" ? "replica" : "access";
     const failure = healthy === "replica-missing-storage" ? "missing-storage" : healthy;

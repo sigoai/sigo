@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -521,6 +521,45 @@ test("a Service with legacy Relay keeps the old registration during local worker
     await expect.poll(hostDaemon.output).toContain("Keeping the current Relay worker.");
     await expect.poll(runtimePids).toHaveLength(2);
     expect(relayPids()).toEqual(oldPids);
+    expect(
+      (await environmentRequest(target, "/api/challenge", { purpose: "connect" })).status,
+    ).toBe(200);
+  } finally {
+    await cleanUp(
+      () => linked?.dispose(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("a release remains eligible when the serving Relay exits during preparation", async ({
+  browser,
+}) => {
+  const root = mkdtempSync("/tmp/sigo-relay-race-");
+  let linked: LinkedEnvironment | undefined;
+  try {
+    linked = await startLinkedEnvironment({
+      browser,
+      root,
+      coreSocket: join(root, "absent-core.sock"),
+      env: { SIGO_DAEMON_MANAGED: "1" },
+    });
+    const { hostDaemon, target } = linked;
+    const relayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
+    const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
+    const [servingRelay] = relayPids();
+    if (!servingRelay) throw new Error("Missing serving Relay PID.");
+
+    stageWorkerRelease(root, "relay-generation-race", "relay-preparation-paused");
+    await expect.poll(() => existsSync(join(root, "relay-preparation-paused"))).toBe(true);
+    process.kill(servingRelay, "SIGKILL");
+    await expect.poll(hostDaemon.output).toContain("Relay worker exited");
+    writeFileSync(join(root, "relay-preparation-proceed"), "");
+
+    await expect.poll(hostDaemon.output).toContain("Relay generation changed during preparation.");
+    await expect.poll(relayPids).toHaveLength(3);
+    await expect.poll(runtimePids).toHaveLength(2);
+    expect(new Set(relayPids()).size).toBe(3);
     expect(
       (await environmentRequest(target, "/api/challenge", { purpose: "connect" })).status,
     ).toBe(200);
