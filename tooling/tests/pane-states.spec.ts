@@ -17,9 +17,8 @@ import { openWorkbenchTerminal } from "./scene-fixture.ts";
 // - Process exited: probe exits with code 1 in an isolated real core and the Pane shows the exit code; after "Rerun", the new process has a different PID
 //   (read via `hc get`, independent of UI), and the layout Pane points to the new Terminal (read directly from core's herdr-app doc).
 //   Runs on Local workbench (Local owner, ADR-0014); Desktop shares the Host daemon API and is not duplicated here.
-// - Remote computer unreachable: open the computer via Relay, stop Host daemon, and verify the Pane keeps the dimmed last frame (text on xterm canvas) with an unreachable bar;
-//   restart Host daemon and click "Retry" to recover and reconnect to the same process. Because restarting Local workbench's Host daemon rotates local credentials
-//   (requiring a fresh `sigo open`), the unreachable bar is only meaningful over Relay and is tested there.
+// - Remote Computer unreachable: the Pane preserves its last frame while the workbench reconnects.
+//   Restarting the Host daemon resumes the same process and applies new output without a manual retry.
 // Take-control banners are verified alongside the takeover flow in control-holder.spec.
 
 const hc = process.env.SIGO_TEST_HC;
@@ -193,7 +192,10 @@ test("local workbench: pane shows exit code 1 after program exits and Rerun star
   }
 });
 
-test("经中继：远端电脑失联时保留调暗的最后一帧，「重试」后恢复", async ({ page, browser }) => {
+test("a Relay outage preserves the last Terminal frame and resumes the same process automatically", async ({
+  page,
+  browser,
+}) => {
   test.setTimeout(150_000);
   const root = mkdtempSync("/tmp/sigo-pane-lost-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -207,7 +209,7 @@ test("经中继：远端电脑失联时保留调暗的最后一帧，「重试�
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(linked.remoteHref);
     await linked.confirmDevices(page);
-    // Open the pinned probe from the sidebar to verify the pane-specific unreachable bar.
+    // Open the pinned probe from the sidebar before interrupting the Computer transport.
     await openWorkbenchTerminal(
       page,
       page.getByRole("link", { name: "lost-probe", exact: true }),
@@ -218,34 +220,30 @@ test("经中继：远端电脑失联时保留调暗的最后一帧，「重试�
     core.update("a");
     await expect.poll(readScreen).toContain("KEYS[61]");
 
+    const before = await core.probe();
     await linked.hostDaemon.stop();
-    const bar = page.locator('[data-slot="pane-lost-bar"]');
-    await expect(bar).toContainText(
-      /(just went unreachable|unreachable for \d+ min) · this is the view from before it went offline; the agent keeps running/,
-      {
-        timeout: 30_000,
-      },
+    const transport = page.locator(
+      '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',
     );
-    // Last frame remains (text on canvas unchanged) and dims; disconnect banner and "Reconnect terminal" do not appear.
+    await expect(transport).toBeVisible({ timeout: 30_000 });
+    await expect(transport).toHaveText(/^Reconnecting/u);
     await expect.poll(readScreen).toContain("KEYS[61]");
-    await expect(viewport).toHaveAttribute("data-lost", "true");
+    await expect(page.locator('[data-slot="pane-lost-bar"]')).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Reconnect terminal" })).toHaveCount(0);
     await expect(page.getByText("Could not reach this computer")).toHaveCount(0);
     const evidence = process.env.SIGO_EVIDENCE_DIR ?? root;
     await page.screenshot({ path: join(evidence, "computer-lost.png") });
 
-    // Clicking "Retry" while computer is still offline: remains unreachable, screen stays visible.
-    await bar.getByRole("button", { name: "Retry" }).click();
-    await expect(bar).toBeVisible();
-    await expect.poll(readScreen).toContain("KEYS[61]");
-
     await linked.restartHostDaemon();
     core.update("b");
-    await retryUntilRecovered(bar, bar.getByRole("button", { name: "Retry" }));
-    await expect(viewport).not.toHaveAttribute("data-lost");
+    await expect(transport).toHaveCount(0, { timeout: 45_000 });
     await expect(page.locator('[data-slot="pane-grid"]')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("button", { name: "Take control", exact: true })).toHaveCount(0);
     await expect.poll(readScreen, { timeout: 20_000 }).toContain("KEYS[6162]");
+    expect(await core.probe()).toMatchObject({
+      keys: "6162",
+      ...(before.pid && { pid: before.pid }),
+    });
   } finally {
     await linked?.dispose();
     try {

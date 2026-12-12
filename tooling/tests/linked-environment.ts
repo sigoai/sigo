@@ -12,7 +12,7 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
-import { runHostDaemon, runDevices, runLogin } from "./host-daemon-fixture.ts";
+import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
 import { signInLocalOwner } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
@@ -227,7 +227,7 @@ export async function startLinkedEnvironment(
           /^\s*([0-9a-f]{12})\s.*New device, unconfirmed$/gm,
         )) {
           if (!id) continue;
-          const confirmed = runDevices(env, "confirm", id);
+          const confirmed = await runDevicesAsync(env, "confirm", id);
           expect(confirmed.code, confirmed.output).toBe(0);
         }
         for (const page of pages)
