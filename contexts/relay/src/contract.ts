@@ -93,14 +93,22 @@ export function relayEnvironmentPath(id: string) {
 export const RELAY_CHALLENGE = "challenge ";
 export const RELAY_PROOF = "proof ";
 export const RELAY_READY = "ready";
+export const RELAY_STANDBY_CHALLENGE = "standby-challenge ";
+export const RELAY_STANDBY_READY = "standby-ready";
+export const RELAY_STANDBY_COMMIT = "standby-commit";
 export const RELAY_LATENCY = "latency ";
 /** Upper bound for reported latency; anything higher is treated as an invalid frame. */
 export const MAX_RELAY_LATENCY_MS = 60_000;
 
 /** Challenge signature payload: ECDSA P-256, SHA-256, P1363. Binds the environment and Relay-issued nonce so signatures cannot be reused across environments or replayed. */
 // Keep the v1 proof domain byte-for-byte for existing daemons and self-hosted Relay.
-export function hostDaemonChallengeMessage(environmentId: string, nonce: string): string {
-  return `Sigo relay v1 companion\0${environmentId}\0${nonce}`;
+export function hostDaemonChallengeMessage(
+  environmentId: string,
+  nonce: string,
+  standby = false,
+): string {
+  const audience = standby ? "companion-standby" : "companion";
+  return `Sigo relay v1 ${audience}\0${environmentId}\0${nonce}`;
 }
 
 // ---- Environment-signed HTTP requests: when Host daemon calls a service directly without going through the Relay (e.g. push gateway), it signs the request with the environment private key. ----

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign as signMessage } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { encodeEnvironmentKey } from "@sigo/relay-tunnel";
 import { exportJWK, SignJWT, type JWTPayload } from "jose";
 import { Miniflare } from "miniflare";
 import { afterEach, describe, test } from "vitest";
@@ -74,13 +75,13 @@ interface D1Like {
   prepare(query: string): { bind(...values: unknown[]): { run(): Promise<unknown> } };
 }
 
-async function linkEnvironment(db: D1Like, accountId: string) {
+async function linkEnvironment(db: D1Like, accountId: string, publicKey = "A".repeat(87)) {
   const environmentId = randomUUID();
   await db
     .prepare(
       "INSERT INTO environment_links (environment_id, account_id, public_key, name, linked_at) VALUES (?, ?, ?, ?, ?)",
     )
-    .bind(environmentId, accountId, "A".repeat(87), "vps", Date.now())
+    .bind(environmentId, accountId, publicKey, "vps", Date.now())
     .run();
   return environmentId;
 }
@@ -96,6 +97,37 @@ async function upgrade(worker: Miniflare, path: string, token: string, origin = 
   response.webSocket?.accept();
   response.webSocket?.close();
   return response.status;
+}
+
+async function connect(worker: Miniflare, path: string, protocols = PROTOCOL) {
+  const response = await worker.dispatchFetch(new URL(path, RELAY).href, {
+    headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": protocols, Origin: WEB },
+  });
+  assert.equal(response.status, 101);
+  assert.ok(response.webSocket);
+  return response.webSocket;
+}
+
+function nextMessage(socket: Awaited<ReturnType<typeof connect>>) {
+  return new Promise<string | ArrayBuffer>((resolve) => {
+    socket.addEventListener(
+      "message",
+      ({ data }) => resolve(data instanceof Uint8Array ? Uint8Array.from(data).buffer : data),
+      { once: true },
+    );
+  });
+}
+
+function sendAndRead(socket: Awaited<ReturnType<typeof connect>>, data: string | ArrayBuffer) {
+  const reply = nextMessage(socket);
+  socket.send(data);
+  return reply;
+}
+
+function nextClose(socket: Awaited<ReturnType<typeof connect>>) {
+  return new Promise<number>((resolve) => {
+    socket.addEventListener("close", ({ code }) => resolve(code), { once: true });
+  });
 }
 
 describe("Relay Worker", () => {
@@ -162,5 +194,93 @@ describe("Relay Worker", () => {
       exp: Math.floor(Date.now() / 1_000) + 900,
     });
     assert.equal(await upgrade(worker, `/v1/environments/${environmentId}/browser`, token), 401);
+  });
+
+  test("keeps the existing tunnel through standby, cutover and rollback", async () => {
+    const { worker, db } = await startRelay();
+    const owner = randomUUID();
+    const sign = await publishSigningKey(db);
+    const token = await sign({
+      iss: SERVICE,
+      aud: SERVICE,
+      sub: owner,
+      exp: Math.floor(Date.now() / 1_000) + 900,
+    });
+    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-65);
+    const key = encodeEnvironmentKey(Uint8Array.from(raw).buffer);
+    const environmentId = await linkEnvironment(db, owner, key);
+    const path = `/v1/environments/${environmentId}`;
+
+    async function register(standby: boolean) {
+      const role = standby ? "companion-standby" : "companion";
+      const prefix = standby ? "standby-challenge " : "challenge ";
+      const connection = await connect(worker, `${path}/${role}?key=${key}`);
+      const challenge = nextMessage(connection);
+      connection.accept();
+      const received = await challenge;
+      assert.ok(typeof received === "string");
+      assert.ok(received.startsWith(prefix));
+      const payload = `Sigo relay v1 ${role}\0${environmentId}\0${received.slice(prefix.length)}`;
+      const proof = signMessage("sha256", Buffer.from(payload), {
+        key: privateKey,
+        dsaEncoding: "ieee-p1363",
+      });
+      assert.equal(
+        await sendAndRead(connection, `proof ${proof.toString("base64url")}`),
+        standby ? "standby-ready" : "ready",
+      );
+      return connection;
+    }
+
+    async function openTunnel(registration: Awaited<ReturnType<typeof register>>) {
+      const incoming = nextMessage(registration);
+      const browser = await connect(worker, `${path}/browser`, `${PROTOCOL}, ${token}`);
+      browser.accept();
+      const id = await incoming;
+      assert.ok(typeof id === "string");
+      assert.match(id, /^[0-9a-f-]{36}$/);
+      const tunnel = await connect(worker, `${path}/tunnel/${id}`);
+      tunnel.accept();
+      return { browser, tunnel };
+    }
+
+    async function exchanges(connection: Awaited<ReturnType<typeof openTunnel>>) {
+      const received = nextMessage(connection.tunnel);
+      connection.browser.send(Uint8Array.of(1, 2).buffer);
+      const bytes = await received;
+      assert.ok(bytes instanceof ArrayBuffer);
+      assert.deepEqual([...new Uint8Array(bytes)], [1, 2]);
+    }
+
+    const old = await register(false);
+    const live = await openTunnel(old);
+    const hostileStandby = await register(true);
+    const refused = nextClose(hostileStandby);
+    hostileStandby.send("latency 1");
+    assert.equal(await refused, 1008);
+    await exchanges(live);
+
+    const candidate = await register(true);
+    await exchanges(live);
+    const duringStandby = await openTunnel(old);
+    await exchanges(duringStandby);
+    assert.equal(await sendAndRead(candidate, "standby-commit"), "ready");
+    const afterCommit = await openTunnel(candidate);
+    await exchanges(afterCommit);
+    await exchanges(live);
+    const closed = nextClose(candidate);
+    candidate.close();
+    await closed;
+    const afterRollback = await openTunnel(old);
+    await exchanges(afterRollback);
+    await exchanges(live);
+
+    const stale = await register(true);
+    const replacement = await register(false);
+    const staleClosed = nextClose(stale);
+    stale.send("standby-commit");
+    assert.equal(await staleClosed, 1008);
+    await exchanges(await openTunnel(replacement));
   });
 });

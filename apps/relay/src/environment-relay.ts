@@ -22,6 +22,9 @@ import {
   RELAY_PROOF,
   RELAY_PROTOCOL,
   RELAY_READY,
+  RELAY_STANDBY_CHALLENGE,
+  RELAY_STANDBY_COMMIT,
+  RELAY_STANDBY_READY,
   type EnvironmentStatus,
 } from "@sigo/relay/contract";
 import { findEnvironmentLinkState, verifyHostDaemonChallenge } from "@sigo/relay/server";
@@ -38,7 +41,15 @@ export const ENVIRONMENT_LINK_HEADER = "X-Sigo-Environment-Link";
 
 /** Connections that do not answer the challenge within this deadline are closed. */
 const PROOF_TIMEOUT_MS = 10_000;
+const STANDBY_TIMEOUT_MS = 30_000;
 const LAST_SEEN_KEY = "lastSeenAt";
+
+const hostDaemonConnection = z.object({
+  environmentId: z.string().optional(),
+  linkGeneration: z.string().optional(),
+  generation: z.string(),
+  latencyMs: z.number(),
+});
 
 // WebSocket attachments persist across hibernation; narrow them with the schema on wakeup instead of asserting.
 const connectionSchema = z.discriminatedUnion("role", [
@@ -49,14 +60,22 @@ const connectionSchema = z.discriminatedUnion("role", [
     publicKey: z.string(),
     nonce: z.string(),
     challengedAt: z.number(),
+    standby: z.literal(true).optional(),
   }),
-  z.object({
+  hostDaemonConnection.extend({
     // Keep the legacy role so hibernating sockets can wake after a Relay deployment.
     role: z.literal("companion"),
-    environmentId: z.string().optional(),
-    linkGeneration: z.string().optional(),
-    generation: z.string(),
+    previousGeneration: z.string().optional(),
+  }),
+  hostDaemonConnection.extend({ role: z.literal("draining") }),
+  z.object({
+    role: z.literal("standby"),
+    environmentId: z.string(),
+    publicKey: z.string(),
+    linkGeneration: z.string(),
+    previousGeneration: z.string().nullable(),
     latencyMs: z.number(),
+    expiresAt: z.number(),
   }),
   z.object({
     role: z.enum(["browser", "tunnel"]),
@@ -112,6 +131,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     {
       readonly resolve: (value: PreviewProxyResponse | null) => void;
       readonly timer: ReturnType<typeof setTimeout>;
+      readonly socket: WebSocket;
     }
   >();
 
@@ -355,7 +375,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         this.pendingPreviews.delete(requestId);
         resolve(null);
       }, 15_000);
-      this.pendingPreviews.set(requestId, { resolve, timer });
+      this.pendingPreviews.set(requestId, { resolve, timer, socket: hostDaemon[0] });
       try {
         hostDaemon[0].send(RELAY_PREVIEW_REQUEST + JSON.stringify(payload));
       } catch {
@@ -383,9 +403,20 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     }
     const linkGeneration = link.generation;
 
-    if (route.role === "companion") {
+    if (route.role === "companion" || route.role === "companion-standby") {
       const publicKey = new URL(request.url).searchParams.get("key");
       if (!isEnvironmentKey(publicKey) || publicKey !== link.publicKey)
+        return new Response(null, { status: 409 });
+      const standby = route.role === "companion-standby";
+      if (
+        standby &&
+        this.connections().some(
+          ([, connection]) =>
+            connection.role === "standby" ||
+            connection.role === "draining" ||
+            (connection.role === "pending" && connection.standby),
+        )
+      )
         return new Response(null, { status: 409 });
       const nonce = randomNonce();
       const { server, response } = this.upgrade({
@@ -395,8 +426,9 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         publicKey,
         nonce,
         challengedAt: Date.now(),
+        ...(standby && { standby: true }),
       });
-      server.send(RELAY_CHALLENGE + nonce);
+      server.send((standby ? RELAY_STANDBY_CHALLENGE : RELAY_CHALLENGE) + nonce);
       if ((await this.ctx.storage.getAlarm()) === null)
         await this.ctx.storage.setAlarm(Date.now() + PROOF_TIMEOUT_MS);
       return response;
@@ -433,10 +465,21 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       .getWebSockets(tunnelId)
       .filter((socket) => socket.readyState === WebSocket.OPEN);
     const waiting = sockets[0] ? connectionOf(sockets[0]) : undefined;
-    if (sockets.length !== 1 || waiting?.role !== "browser" || waiting.generation !== generation)
+    if (
+      sockets.length !== 1 ||
+      waiting?.role !== "browser" ||
+      !matchesLinkGeneration(waiting.linkGeneration, linkGeneration) ||
+      (waiting.generation !== generation &&
+        !this.connections().some(
+          ([, connection]) =>
+            connection.role === "draining" && connection.generation === waiting.generation,
+        ))
+    )
       return new Response(null, { status: 404 });
-    return this.upgrade({ role: "tunnel", generation, linkGeneration, tunnelId }, [tunnelId])
-      .response;
+    return this.upgrade(
+      { role: "tunnel", generation: waiting.generation, linkGeneration, tunnelId },
+      [tunnelId],
+    ).response;
   }
 
   async webSocketMessage(socket: WebSocket, message: ArrayBuffer | string) {
@@ -445,6 +488,33 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       await this.answer(socket, connection, message);
       return;
     }
+    if (connection.role === "standby") {
+      await this.commitStandby(socket, connection, message);
+      return;
+    }
+    if (
+      (connection.role === "companion" || connection.role === "draining") &&
+      typeof message === "string" &&
+      message.startsWith(RELAY_PREVIEW_RESPONSE)
+    ) {
+      const rawJson = message.slice(RELAY_PREVIEW_RESPONSE.length);
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawJson);
+      } catch {
+        return;
+      }
+      const parsed = previewProxyResponseSchema.safeParse(parsedJson);
+      if (!parsed.success) return;
+      const pending = this.pendingPreviews.get(parsed.data.requestId);
+      if (pending?.socket !== socket) return;
+      clearTimeout(pending.timer);
+      this.pendingPreviews.delete(parsed.data.requestId);
+      pending.resolve(parsed.data);
+      return;
+    }
+    // A retiring connector still owns previously assigned requests and tunnels. It receives no new work.
+    if (connection.role === "draining") return;
     if (connection.role === "companion") {
       if (typeof message === "string" && message.startsWith(RELAY_WEBHOOK_ACK)) {
         const deliveryId = message.slice(RELAY_WEBHOOK_ACK.length).trim();
@@ -461,23 +531,6 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         await this.withHostDaemonMailbox(socket, connection, (environmentId, link) =>
           this.deliverPendingToHostDaemon(socket, environmentId, link.accountId, link.generation),
         );
-        return;
-      }
-      if (typeof message === "string" && message.startsWith(RELAY_PREVIEW_RESPONSE)) {
-        const rawJson = message.slice(RELAY_PREVIEW_RESPONSE.length);
-        let parsedJson: unknown;
-        try {
-          parsedJson = JSON.parse(rawJson);
-        } catch {
-          return;
-        }
-        const parsed = previewProxyResponseSchema.safeParse(parsedJson);
-        if (!parsed.success) return;
-        const pending = this.pendingPreviews.get(parsed.data.requestId);
-        if (!pending) return;
-        clearTimeout(pending.timer);
-        this.pendingPreviews.delete(parsed.data.requestId);
-        pending.resolve(parsed.data);
         return;
       }
       const latency =
@@ -543,6 +596,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         publicKey: connection.publicKey,
         nonce: connection.nonce,
         proof: message.slice(RELAY_PROOF.length),
+        standby: connection.standby,
       }));
     if (!proven) {
       socket.close(1008, "Invalid environment proof");
@@ -553,26 +607,42 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         openDatabase(this.env.DB),
         connection.environmentId,
       );
-      if (socket.readyState !== WebSocket.OPEN) return;
+      if (socket.readyState !== WebSocket.OPEN || connectionOf(socket).role !== "pending") return;
       if (
         !link ||
         link.unlinking ||
         link.publicKey !== connection.publicKey ||
+        Date.now() - connection.challengedAt >= PROOF_TIMEOUT_MS ||
         !matchesLinkGeneration(connection.linkGeneration, link.generation)
       ) {
         socket.close(1008, "Computer unlinked");
         return;
       }
-      // A newly connected Host daemon supersedes the old connection and its tunnels.
+      const now = Date.now();
+      const latencyMs = now - connection.challengedAt;
+      if (connection.standby) {
+        socket.serializeAttachment({
+          role: "standby",
+          environmentId: connection.environmentId,
+          publicKey: connection.publicKey,
+          linkGeneration: link.generation,
+          previousGeneration: this.hostDaemon()?.[1].generation ?? null,
+          latencyMs,
+          expiresAt: now + STANDBY_TIMEOUT_MS,
+        } satisfies Connection);
+        socket.send(RELAY_STANDBY_READY);
+        return;
+      }
+      // An ordinary reconnect supersedes the old connections and their tunnels.
       for (const [other, previous] of this.connections())
-        if (other !== socket && previous.role === "companion")
+        if (other !== socket && (previous.role === "companion" || previous.role === "draining"))
           this.closeHostDaemon(other, previous);
       socket.serializeAttachment({
         role: "companion",
         environmentId: connection.environmentId,
         generation: crypto.randomUUID(),
         linkGeneration: link.generation,
-        latencyMs: Date.now() - connection.challengedAt,
+        latencyMs,
       } satisfies Connection);
       socket.send(RELAY_READY);
       await this.ctx.storage.put(LAST_SEEN_KEY, Date.now());
@@ -585,9 +655,52 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     });
   }
 
+  private async commitStandby(
+    socket: WebSocket,
+    connection: Extract<Connection, { role: "standby" }>,
+    message: ArrayBuffer | string,
+  ) {
+    if (message !== RELAY_STANDBY_COMMIT) {
+      socket.close(1008, "Invalid standby frame");
+      return;
+    }
+    await this.withAdmissionGate(async () => {
+      const link = await this.activeMailboxLink(
+        connection.environmentId,
+        undefined,
+        connection.linkGeneration,
+      );
+      if (socket.readyState !== WebSocket.OPEN || connectionOf(socket).role !== "standby") return;
+      const previous = this.hostDaemon();
+      if (
+        !link ||
+        link.publicKey !== connection.publicKey ||
+        Date.now() >= connection.expiresAt ||
+        (previous?.[1].generation ?? null) !== connection.previousGeneration
+      ) {
+        socket.close(1008, "Standby registration expired");
+        return;
+      }
+      // A failed send must leave the serving registration unchanged. Nothing can interleave
+      // between acknowledging the candidate and switching the attachments inside the gate.
+      socket.send(RELAY_READY);
+      if (previous) previous[0].serializeAttachment({ ...previous[1], role: "draining" });
+      socket.serializeAttachment({
+        role: "companion",
+        environmentId: connection.environmentId,
+        generation: crypto.randomUUID(),
+        linkGeneration: link.generation,
+        latencyMs: connection.latencyMs,
+        ...(previous && { previousGeneration: previous[1].generation }),
+      } satisfies Connection);
+      await this.ctx.storage.put(LAST_SEEN_KEY, Date.now());
+      // The published worker requests a mailbox drain when its local Runtime has taken ownership.
+    });
+  }
+
   private closeHostDaemon(
     socket: WebSocket,
-    connection: Extract<Connection, { role: "companion" }>,
+    connection: Extract<Connection, { role: "companion" | "draining" }>,
   ) {
     socket.close(1012, "Host daemon reconnected");
     this.closeGeneration(connection.generation, socket);
@@ -595,19 +708,22 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
 
   private closeGeneration(generation: string, except: WebSocket) {
     for (const [peer, connection] of this.connections())
-      if (peer !== except && connection.role !== "pending" && connection.generation === generation)
+      if (peer !== except && "generation" in connection && connection.generation === generation)
         peer.close(1000, "Relay connection closed");
   }
 
   async alarm() {
-    let pending = false;
+    let nextExpiry = Infinity;
     for (const [socket, connection] of this.connections()) {
-      if (connection.role !== "pending") continue;
-      if (Date.now() - connection.challengedAt >= PROOF_TIMEOUT_MS)
-        socket.close(1008, "Environment proof timeout");
-      else pending = true;
+      if (connection.role !== "pending" && connection.role !== "standby") continue;
+      const expiresAt =
+        connection.role === "pending"
+          ? connection.challengedAt + PROOF_TIMEOUT_MS
+          : connection.expiresAt;
+      if (Date.now() >= expiresAt) socket.close(1008, "Relay registration expired");
+      else nextExpiry = Math.min(nextExpiry, expiresAt);
     }
-    if (pending) await this.ctx.storage.setAlarm(Date.now() + PROOF_TIMEOUT_MS);
+    if (Number.isFinite(nextExpiry)) await this.ctx.storage.setAlarm(nextExpiry);
   }
 
   async webSocketClose(socket: WebSocket) {
@@ -622,11 +738,41 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
 
   private async release(socket: WebSocket) {
     const connection = connectionOf(socket);
-    if (connection.role === "pending") return;
-    if (connection.role === "companion") {
+    if (connection.role === "pending" || connection.role === "standby") return;
+    if (connection.role === "draining") {
       this.closeGeneration(connection.generation, socket);
-      // Record last seen timestamp; if superseded by a new connection, status still reports online from the new connection.
-      await this.ctx.storage.put(LAST_SEEN_KEY, Date.now());
+      return;
+    }
+    if (connection.role === "companion") {
+      await this.withAdmissionGate(async () => {
+        this.closeGeneration(connection.generation, socket);
+        if (connection.previousGeneration && connection.environmentId && !this.hostDaemon()) {
+          const link = await this.activeMailboxLink(
+            connection.environmentId,
+            undefined,
+            connection.linkGeneration,
+          );
+          const previous = this.connections().find(
+            ([, peer]) =>
+              peer.role === "draining" && peer.generation === connection.previousGeneration,
+          );
+          if (
+            link &&
+            previous &&
+            matchesLinkGeneration(previous[1].linkGeneration, link.generation)
+          ) {
+            previous[0].serializeAttachment({ ...previous[1], role: "companion" });
+            await this.deliverPendingToHostDaemon(
+              previous[0],
+              connection.environmentId,
+              link.accountId,
+              link.generation,
+            );
+          }
+        }
+        // If another registration took over, status still reports it as online.
+        await this.ctx.storage.put(LAST_SEEN_KEY, Date.now());
+      });
       return;
     }
     for (const peer of this.ctx.getWebSockets(connection.tunnelId))
