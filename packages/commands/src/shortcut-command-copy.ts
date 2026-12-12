@@ -7,8 +7,9 @@ import {
 } from "@sigo/keymap";
 import type { DesktopMenu } from "@sigo/keymap/desktop-contract";
 
-// Copy of the shortcut-backed Workbench Commands (ADR-0065). It moved here from `@sigo/keymap` (SIGO-737), which now
-// only binds keys to Command ids; the registry in workbench-commands.ts is the one reader.
+// Presentation of the shortcut-backed Workbench Commands (ADR-0065): titles, targets, conditions, binding scope labels,
+// and native menu placement. It moved out of `@sigo/keymap` (SIGO-737), which now only binds keys to Command ids, and
+// lives in this React-free package so every client presents a Command the same way.
 
 const BINDING_SCOPE_LABELS: Readonly<Record<ShortcutScope, string>> = {
   workbench: "Workbench",

@@ -10,6 +10,8 @@ import {
   type ItemKind,
   type ItemRef,
   type ItemRefOf,
+  SHORTCUT_COMMAND_COPY,
+  sidebarCommandTitle,
 } from "@sigo/commands";
 import { OPEN_COMPUTER_COMMAND } from "@sigo/environment/contract";
 import {
@@ -31,7 +33,6 @@ import {
 } from "@sigo/workspaces/contract";
 
 import { OPEN_SETTINGS_PAGE_COMMAND } from "../settings/settings-links.ts";
-import { SHORTCUT_COMMAND_COPY, sidebarCommandTitle } from "./shortcut-command-copy.ts";
 
 /** State of the one handler registered for a shortcut-backed Command in the active Workbench. */
 export interface CommandHandlerState {

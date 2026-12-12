@@ -1,4 +1,5 @@
 import { shouldShowPlanBadge } from "@sigo/cloud-environments/headless";
+import { sidebarCommandTitle } from "@sigo/commands";
 import { useStore } from "@sigo/state/react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { Layers, PanelLeft, Plus, Search, Settings } from "lucide-react";
@@ -13,7 +14,6 @@ import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { workspacesLink } from "../workspaces/workspaces-links.ts";
 import { rememberSidebarCollapsed } from "./chrome-preferences.ts";
 import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
-import { sidebarCommandTitle } from "./shortcut-command-copy.ts";
 import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";

@@ -1,3 +1,4 @@
+import { desktopMenuOf } from "@sigo/commands";
 import {
   DESKTOP_COMMAND_IDS,
   desktopLayoutCharacter,
@@ -20,7 +21,6 @@ import {
   semanticCharacter,
   subscribeKeyboardLayout,
 } from "./keyboard-layout.ts";
-import { desktopMenuOf } from "./shortcut-command-copy.ts";
 
 export function desktopPlatform(userAgent: string): DesktopPlatform {
   if (/Macintosh/.test(userAgent)) return "macos";

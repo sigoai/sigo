@@ -163,3 +163,11 @@ export {
   type PaletteSection,
   type PaletteSectionGroup,
 } from "./palette-sections.ts";
+
+// Presentation of the shortcut-backed Workbench Commands (SIGO-737).
+export {
+  bindingScopeLabel,
+  desktopMenuOf,
+  SHORTCUT_COMMAND_COPY,
+  sidebarCommandTitle,
+} from "./shortcut-command-copy.ts";

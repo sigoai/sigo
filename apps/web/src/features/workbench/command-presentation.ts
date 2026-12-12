@@ -1,4 +1,4 @@
-import type { CommandRegistry } from "@sigo/commands";
+import { bindingScopeLabel, type CommandRegistry } from "@sigo/commands";
 import {
   isShortcutId,
   isTerminalEditShortcut,
@@ -12,7 +12,6 @@ import {
   type ShortcutId,
 } from "@sigo/keymap";
 
-import { bindingScopeLabel } from "./shortcut-command-copy.ts";
 import { bindingIssueLabel, type ShortcutConfiguration } from "./shortcut-configuration.ts";
 import { commandTitle, type WorkbenchCommandContext } from "./workbench-commands.ts";
 

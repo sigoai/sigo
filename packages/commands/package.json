@@ -17,6 +17,7 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@sigo/keymap": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {
