@@ -208,7 +208,7 @@ export class LocalVtAttention {
   }
 
   #take(mount: LocalMount, target: TerminalGrid) {
-    if (this.#ports.inputOnly) this.#requested = target;
+    this.#requested = this.#ports.inputOnly ? target : undefined;
     this.#sent.push(target);
     this.#takingId = mount.take(target.cols, target.rows);
   }
