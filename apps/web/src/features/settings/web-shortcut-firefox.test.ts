@@ -16,10 +16,10 @@ const ctrlShiftK = {
   metaKey: false,
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => vi.restoreAllMocks());
 
 function settingsIn(userAgent: string) {
-  vi.stubGlobal("navigator", { ...navigator, userAgent });
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
   return createShortcutConfiguration(false, [], []);
 }
 
