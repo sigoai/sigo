@@ -7,7 +7,7 @@ date: 2026-12-12
 
 # 0128 Mobile terminal input: message box first, direct typing when the terminal needs it
 
-> 2026-12-12, decided by the owner. Replaces the "Terminal page input" section of [0060](./0060-mobile-inbox-density-and-terminal-input.md). Board: [`IOSTerminal`](../IOSTerminal.dc.html) (`input`, `composer`), [`IOSCompose`](../IOSCompose.dc.html) (full height).
+> 2026-12-12, decided by the owner. Replaces the "Terminal page input" section of [0060](./0060-mobile-inbox-density-and-terminal-input.md). Board: [`IOSTerminal`](../IOSTerminal.dc.html) (`input`, `composer`), [`IOSCompose`](../IOSCompose.dc.html) (full height). Refined for the iOS and Android implementation by [0129](./0129-mobile-terminal-input-implementation.md).
 
 ## Background
 
