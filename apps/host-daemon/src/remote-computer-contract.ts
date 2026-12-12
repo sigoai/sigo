@@ -22,7 +22,12 @@ export interface RemoteComputerCommand extends RemoteComputerRouting {
   action: "connect" | "devices" | "update";
 }
 
-export const remoteComputerRoutingSchema = z.strictObject({
+export const remoteComputerRoutingSchema: z.ZodObject<{
+  service: z.ZodString;
+  id: z.ZodString;
+  generation: z.ZodString;
+  bearer: z.ZodString;
+}> = z.strictObject({
   service: z
     .string()
     .max(512)
