@@ -5352,6 +5352,28 @@
     {
       "board": "DeskTaskDetail",
       "state": {
+        "state": "project|project-menu|sub-task",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "project|project-menu|sub-task",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
         "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
         "platform": "desktop",
         "width": "wide"
@@ -5535,6 +5557,28 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
+        "state": "project-filter|project-group",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "project-filter|project-group",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
         "state": "mine|all|empty",
         "platform": "desktop"
       },
@@ -5706,6 +5750,26 @@
           "ticket": "SIGO-647"
         }
       ]
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "project",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "project",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskNewTask",
@@ -6220,9 +6284,39 @@
       ]
     },
     {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "projects",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true",
+        "platform": "desktop",
+        "offline": "false",
+        "guest": "true"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "projects",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true",
+        "platform": "web",
+        "offline": "false",
+        "guest": "true"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskProjectList",
       "state": {
-        "state": "list|closed|empty",
+        "state": "list|closed|empty|guest",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -6232,8 +6326,7 @@
     {
       "board": "DeskProjectDetail",
       "state": {
-        "tab": "overview|tasks|documents",
-        "done": "true|false",
+        "state": "overview",
         "width": "wide|narrow",
         "platform": "desktop"
       },
@@ -6253,9 +6346,20 @@
       ]
     },
     {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "tasks|documents|all-done|all-done-member|deleted|guest",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskNewProject",
       "state": {
-        "state": "blank|filled|repositories",
+        "state": "default|filled|appearance-picker|repository-suggestions",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -6265,7 +6369,7 @@
     {
       "board": "DeskProjectList",
       "state": {
-        "state": "list|closed|empty",
+        "state": "list|closed|empty|guest",
         "platform": "web"
       },
       "platform": "web",
@@ -6275,8 +6379,7 @@
     {
       "board": "DeskProjectDetail",
       "state": {
-        "tab": "overview|tasks|documents",
-        "done": "true|false",
+        "state": "overview",
         "width": "wide|narrow",
         "platform": "web"
       },
@@ -6296,9 +6399,20 @@
       ]
     },
     {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "tasks|documents|all-done|all-done-member|deleted|guest",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskNewProject",
       "state": {
-        "state": "blank|filled|repositories",
+        "state": "default|filled|appearance-picker|repository-suggestions",
         "platform": "web"
       },
       "platform": "web",

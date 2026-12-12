@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:82193e11094841d0`
+- Source hash: `sha256:6420ee5db9b65188`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,12 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | blank / filled / create-more / draft-restored | "filled" |
+| `state` | enum | blank / filled / create-more / draft-restored / project | "filled" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| state=project, platform=desktop | desktop | not-started | 0 |
+| state=project, platform=web | web | not-started | 0 |
 | state=blank / filled, platform=desktop | desktop | partial | 1 |
 | state=blank / filled, platform=web | web | partial | 1 |
 | state=create-more / draft-restored, platform=desktop | desktop | partial | 1 |
@@ -32,6 +34,10 @@ State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export
 
 | State | Theme | File |
 | --- | --- | --- |
+| platform=desktop, state=project | dark | `DeskNewTask/platform-desktop__state-project.dark.png` |
+| platform=desktop, state=project | light | `DeskNewTask/platform-desktop__state-project.light.png` |
+| platform=web, state=project | dark | `DeskNewTask/platform-web__state-project.dark.png` |
+| platform=web, state=project | light | `DeskNewTask/platform-web__state-project.light.png` |
 | platform=desktop, state=blank | dark | `DeskNewTask/platform-desktop__state-blank.dark.png` |
 | platform=desktop, state=blank | light | `DeskNewTask/platform-desktop__state-blank.light.png` |
 | platform=desktop, state=filled | dark | `DeskNewTask/platform-desktop__state-filled.dark.png` |
@@ -79,6 +85,10 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“Status: Planned” type=“button”
       - svg
       - “Planned”
+    - if `{{showProject}}`
+      - button aria-label=“Project: Payments v2” type=“button”
+        - svg
+        - “Payments v2”
     - button aria-label=“Priority: {{priorityText}}” type=“button”
       - if `{{hasPriority}}`
         - svg
@@ -127,6 +137,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Properties”
 - “Status: Planned”
 - “Planned”
+- “Project: Payments v2”
+- “Payments v2”
 - “Priority: {{priorityText}}”
 - “Owner: Unassigned”
 - “Unassigned”
