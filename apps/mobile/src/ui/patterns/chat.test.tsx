@@ -353,6 +353,43 @@ describe("ChatComposer", () => {
     expect(onSend).toHaveBeenCalledTimes(1);
   });
 
+  it("terminal text settings turn off autocorrect, spell check and smart punctuation, and Return never sends", () => {
+    const onSend = vi.fn();
+    const renderer = render(
+      <ChatComposer
+        testID="composer"
+        value="中文"
+        onChangeText={vi.fn()}
+        placeholder="Reply"
+        onSend={onSend}
+        onStop={vi.fn()}
+        busy={false}
+        ready
+        sendLabel="Send"
+        stopLabel="Stop"
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        smartPunctuation={false}
+      />,
+    );
+    const input = byTestID(renderer, "composer-input");
+    expect(input.props).toMatchObject({
+      autoCapitalize: "none",
+      autoCorrect: false,
+      spellCheck: false,
+      smartInsertDelete: false,
+      multiline: true,
+    });
+    // Return inserts a newline or commits marked IME text; only the Send button sends.
+    expect(input.props.onSubmitEditing).toBeUndefined();
+    expect(input.props.submitBehavior).toBeUndefined();
+    // IME and dictation need a plain text keyboard.
+    expect(input.props.keyboardType).toBeUndefined();
+    expect(input.props.secureTextEntry).toBeUndefined();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it("终端按键入口展开态可见；发送中发送键转圈并禁止重复发送", () => {
     const onToggleKeys = vi.fn();
     const onSend = vi.fn();
