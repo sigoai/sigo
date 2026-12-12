@@ -1400,7 +1400,8 @@ async function runHostDaemon(
     origin = new URL(`http://127.0.0.1:${port}`);
     if (runtimeSupervisor) await runtimeSupervisor.start();
     else if (!lazyBotRuntime) await loadBotRuntime();
-    if (!streamsSupervisor)
+    // The native CLI Unix domain socket endpoint is POSIX-only; Windows Desktop uses loopback HTTP and MessagePort.
+    if (!streamsSupervisor && typeof process.getuid === "function")
       stopProtocolSocket = await startProtocolSocket(stateDirectory, protocol, lock.holder, {
         diagnostics: readDiagnostics,
         ownerDevice,

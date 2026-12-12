@@ -164,6 +164,40 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
   }
 });
 
+test("Host daemon starts loopback HTTP without a Unix protocol socket when process.getuid is unavailable", async () => {
+  const directory = await mkdtemp("/tmp/sigo-no-getuid-");
+  const descriptor = Object.getOwnPropertyDescriptor(process, "getuid");
+  try {
+    Object.defineProperty(process, "getuid", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    const result = await startHostDaemon({
+      host: "desktop",
+      appVersion: "2.0.0",
+      stateDirectory: directory,
+      port: 0,
+      coreSockets: [join(directory, "missing-core.sock")],
+    });
+    if (result.kind !== "started") throw new Error("Expected a newly started Host daemon.");
+    try {
+      expect(result.hostDaemon.port).toBeGreaterThan(0);
+      expect(new URL(result.hostDaemon.localWorkbenchUrl()).origin).toBe(
+        `http://127.0.0.1:${result.hostDaemon.port}`,
+      );
+      expect(() => environmentSocketPath(directory)).toThrow(
+        "The Computer service requires Unix domain sockets.",
+      );
+    } finally {
+      await result.hostDaemon.stop();
+    }
+  } finally {
+    if (descriptor) Object.defineProperty(process, "getuid", descriptor);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 async function withPeer(
   path: string,
   perform: (peer: ContractRouterClient<typeof nativeProtocolContract>) => Promise<void>,
