@@ -1,6 +1,5 @@
 import {
   TASK_PRIORITY_LABELS,
-  formatTaskBranchName,
   type TaskEvent,
   type TaskPriority,
   type TaskRow,
@@ -25,6 +24,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
+import { pageHrefOr } from "../account/page-location.ts";
 import { TaskActivityTimeline } from "./task-activity-timeline.tsx";
 import { TaskDescriptionSection } from "./task-description-section.tsx";
 import {
@@ -73,9 +73,13 @@ export interface TaskDetailViewProps {
   readonly initialMenuOpen?: boolean | undefined;
   /** SIGO-655 seam: swap in collaborative Tiptap 3 + Yjs description editor. */
   readonly renderDescription?: ((props: TaskDetailDescriptionSlotProps) => ReactNode) | undefined;
-  /** SIGO-655 seam: right-hand Description history panel toggled from More actions. */
+  /** SIGO-655 seam: Description history panel toggled from More actions (right column on wide, stacked on narrow). */
   readonly renderHistoryPanel?:
-    | ((props: { readonly task: TaskRow; readonly onClose: () => void }) => ReactNode)
+    | ((props: {
+        readonly task: TaskRow;
+        readonly isNarrow: boolean;
+        readonly onClose: () => void;
+      }) => ReactNode)
     | undefined;
   /** Optional callback fired when Description history opens or closes. */
   readonly onHistoryOpenChange?: ((open: boolean) => void) | undefined;
@@ -289,7 +293,7 @@ export function TaskDetailView({
     handleChangeStatus(canceledStatus.id);
   }
 
-  function copyWithConfirmedNumber(kind: "link" | "id" | "branch") {
+  function copyWithConfirmedNumber(kind: "link" | "id") {
     copyAbortRef.current?.abort();
     const controller = new AbortController();
     copyAbortRef.current = controller;
@@ -302,13 +306,9 @@ export function TaskDetailView({
         if (kind === "id") {
           text = confirmed.identifier;
           toastText = `Copied ${confirmed.identifier}`;
-        } else if (kind === "branch") {
-          text = formatTaskBranchName(confirmed.workspaceKey, confirmed.number, task.title);
-          toastText = `Copied ${text}`;
         } else {
-          const href =
-            typeof window !== "undefined" ? window.location.href : "https://app.sigo.sh/";
-          text = buildTaskShareUrl(href, workspace.id, confirmed.identifier);
+          const href = pageHrefOr("https://sigo.sh/");
+          text = buildTaskShareUrl(href, workspace.id, confirmed.identifier, { serviceOrigin });
           toastText = `Copied link to ${confirmed.identifier}`;
         }
         await copyTextToClipboard(text);
@@ -338,11 +338,6 @@ export function TaskDetailView({
     if (mod && !event.shiftKey && !event.altKey && event.key === ".") {
       event.preventDefault();
       copyWithConfirmedNumber("id");
-      return;
-    }
-    if (mod && event.shiftKey && !event.altKey && (event.key === "." || event.key === ">")) {
-      event.preventDefault();
-      copyWithConfirmedNumber("branch");
       return;
     }
 
@@ -391,7 +386,6 @@ export function TaskDetailView({
 
   const copyLinkHint = isAppleTaskKeyboard ? "\u2318\u21E7," : "Ctrl+Shift+,";
   const copyIdHint = isAppleTaskKeyboard ? "\u2318." : "Ctrl+.";
-  const copyBranchHint = isAppleTaskKeyboard ? "\u2318\u21E7." : "Ctrl+Shift+.";
   const deleteHint = isAppleTaskKeyboard ? "\u2318\u232B" : "Ctrl+Bksp";
 
   const createdEventActorName = eventsOverride?.find((ev) => ev.kind === "created")?.actorName;
@@ -466,10 +460,6 @@ export function TaskDetailView({
               <span>Copy ID</span>
               <DropdownMenuShortcut>{copyIdHint}</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => copyWithConfirmedNumber("branch")}>
-              <span>Copy branch name</span>
-              <DropdownMenuShortcut>{copyBranchHint}</DropdownMenuShortcut>
-            </DropdownMenuItem>
             {(renderHistoryPanel !== undefined || canMutate) && <DropdownMenuSeparator />}
             {renderHistoryPanel !== undefined && (
               <DropdownMenuItem onSelect={() => updateHistoryOpen(!historyOpen)}>
@@ -492,7 +482,15 @@ export function TaskDetailView({
       </header>
 
       {/* Main split body: left column (Title + narrow chips + Description + Activity), right Properties/History column */}
-      <div className="flex min-h-0 flex-1">
+      <div className={isNarrow ? "flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1"}>
+        {isNarrow &&
+          historyOpen &&
+          renderHistoryPanel?.({
+            task,
+            isNarrow: true,
+            onClose: () => updateHistoryOpen(false),
+          })}
+
         <section
           aria-label="Task"
           className="flex min-w-0 flex-1 justify-center overflow-y-auto px-10 pt-2 pb-16"
@@ -568,6 +566,7 @@ export function TaskDetailView({
           (historyOpen && renderHistoryPanel ? (
             renderHistoryPanel({
               task,
+              isNarrow: false,
               onClose: () => updateHistoryOpen(false),
             })
           ) : (

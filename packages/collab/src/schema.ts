@@ -189,6 +189,7 @@ export const collabRevisionSummarySchema: z.ZodObject<{
   revisionNumber: z.ZodNumber;
   byteLength: z.ZodNumber;
   editorAccountIds: z.ZodArray<z.ZodString>;
+  editorNames: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
   createdAt: z.ZodNumber;
 }> = z.object({
   id: z.string().min(1),
@@ -198,6 +199,7 @@ export const collabRevisionSummarySchema: z.ZodObject<{
   revisionNumber: z.number().int().positive(),
   byteLength: z.number().int().nonnegative(),
   editorAccountIds: z.array(z.string()),
+  editorNames: z.record(z.string(), z.string()).optional(),
   createdAt: z.number().int(),
 });
 export type CollabRevisionSummary = z.infer<typeof collabRevisionSummarySchema>;
@@ -210,6 +212,7 @@ export const collabRevisionDetailSchema: z.ZodObject<{
   revisionNumber: z.ZodNumber;
   byteLength: z.ZodNumber;
   editorAccountIds: z.ZodArray<z.ZodString>;
+  editorNames: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
   createdAt: z.ZodNumber;
   markdown: z.ZodString;
 }> = collabRevisionSummarySchema.extend({

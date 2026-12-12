@@ -18,6 +18,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TaskDeletedView } from "./task-deleted-view.tsx";
+import { buildTaskShareUrl } from "./task-detail-helpers.ts";
 import { TaskDetailView, type TaskDetailViewProps } from "./task-detail-view.tsx";
 import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
 
@@ -470,12 +471,112 @@ describe("TaskDetailView", () => {
     fireEvent.keyDown(window, { key: "s" });
     expect(screen.queryByRole("menu")).toBeNull();
 
-    // More actions only exposes copy items, no Delete Task / Cancel Task.
+    // More actions only exposes copy items (no Copy branch name, Delete Task, or Cancel Task).
     await user.click(screen.getByRole("button", { name: "More actions" }));
     expect(screen.getByRole("menuitem", { name: /Copy link/ })).toBeVisible();
     expect(screen.getByRole("menuitem", { name: /Copy ID/ })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: /Copy branch name/ })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /Delete Task/ })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /Cancel Task/ })).toBeNull();
+  });
+
+  it("renders Description history panel on narrow viewports and excludes Copy branch name from More actions", async () => {
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click" });
+    const session = await createSeededSession({ tasks: [task] });
+    sessions.push(session);
+    const user = userEvent.setup();
+
+    renderDetail({
+      session,
+      task,
+      forceNarrow: true,
+      eventsOverride: [],
+      renderHistoryPanel: ({ isNarrow, onClose }) => (
+        <aside aria-label="Description history" data-narrow={String(isNarrow)}>
+          <h2>Description history</h2>
+          <button type="button" onClick={onClose}>
+            Close description history
+          </button>
+        </aside>
+      ),
+    });
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.queryByRole("menuitem", { name: /Copy branch name/ })).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "Show description history" }));
+
+    const historyPanel = screen.getByRole("complementary", { name: "Description history" });
+    expect(historyPanel).toBeVisible();
+    expect(historyPanel).toHaveAttribute("data-narrow", "true");
+
+    await user.click(screen.getByRole("button", { name: "Close description history" }));
+    expect(screen.queryByRole("complementary", { name: "Description history" })).toBeNull();
+  });
+
+  it("preserves departed assignee display name with Former member badge on owner_changed Activity events", async () => {
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", ownerId: null });
+    const session = await createSeededSession({ tasks: [task] });
+    sessions.push(session);
+
+    const events: TaskEvent[] = [
+      {
+        id: "ev-assign-departed",
+        taskId: "t-41",
+        kind: "owner_changed",
+        actorAccountId: "acc-zio",
+        actorName: "Zio",
+        fromValue: null,
+        toValue: "acc-departed",
+        nextOwnerName: "Leen",
+        note: null,
+        createdAt: NOW - 60_000,
+      },
+    ];
+
+    renderDetail({ session, task, eventsOverride: events });
+
+    const activity = screen.getByRole("region", { name: "Activity" });
+    expect(activity).toHaveTextContent("Zio");
+    expect(activity).toHaveTextContent("assigned to Leen");
+    expect(activity).toHaveTextContent("Former member");
+  });
+
+  it("rewrites Desktop sigo-local:// Copy link URLs to shareable Web URLs while preserving Web origins", () => {
+    expect(
+      buildTaskShareUrl("sigo-local://workbench/?workspaces=ws-pay", "ws-pay", "PAY-41", {
+        serviceOrigin: "https://api.sigo.sh",
+      }),
+    ).toBe("https://sigo.sh/?workspaces=ws-pay&task=PAY-41");
+
+    expect(
+      buildTaskShareUrl("sigo-local://workbench/", "ws-pay", "PAY-41", {
+        serviceOrigin: "https://api.staging.sigo.sh",
+      }),
+    ).toBe("https://staging.sigo.sh/?workspaces=ws-pay&task=PAY-41");
+
+    expect(
+      buildTaskShareUrl("sigo-local://workbench/", "ws-pay", "PAY-41", {
+        serviceOrigin: "https://sigo.selfhost.example",
+      }),
+    ).toBe("https://sigo.selfhost.example/?workspaces=ws-pay&task=PAY-41");
+
+    expect(
+      buildTaskShareUrl("sigo-local://workbench/", "ws-pay", "PAY-41", {
+        serviceOrigin: "https://api.custom.example",
+        webOrigin: "https://web.custom.example",
+      }),
+    ).toBe(
+      "https://web.custom.example/?service=https%3A%2F%2Fapi.custom.example&workspaces=ws-pay&task=PAY-41",
+    );
+
+    expect(
+      buildTaskShareUrl(
+        "https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh&page=doc",
+        "ws-pay",
+        "PAY-41",
+        { serviceOrigin: "https://api.sigo.sh" },
+      ),
+    ).toBe("https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh&workspaces=ws-pay&task=PAY-41");
   });
 
   it("exposes clean renderDescription and renderHistoryPanel seams for SIGO-655", async () => {

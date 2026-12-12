@@ -18,10 +18,9 @@ import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
-import { z } from "zod";
 
 import { LimitNotice } from "../../ui/index.ts";
-import { readAccountBearerToken } from "../account/account-api.ts";
+import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
@@ -90,8 +89,6 @@ export function WorkspacesView({
     />
   );
 }
-
-const desktopCredentialSchema = z.union([z.string().min(1), z.null()]);
 
 function SignedInWorkspacesView({
   api,
@@ -184,16 +181,7 @@ function SignedInWorkspacesView({
 
     void resolveTaskByIdentifier({
       serviceOrigin: service.origin,
-      getToken: async () => {
-        if (bridge) {
-          const credential = desktopCredentialSchema.parse(await bridge.relay.credential());
-          if (!credential) throw new Error("Account session is signed out.");
-          return credential;
-        }
-        const token = readAccountBearerToken(service);
-        if (!token) throw new Error("Account session is signed out.");
-        return token;
-      },
+      getToken: createAccountTokenProvider(service, bridge),
       identifier: targetIdentifier,
       workspaceId: requested,
     })

@@ -290,6 +290,7 @@ See the [Client Persisted Store Registry](#client-persisted-store-registry) for 
 - `sigo:new-task-draft:v1:<encoded serviceOrigin>:<encoded workspaceId>` → JSON New Task form draft (`title`, `description`, `statusId`, `priority`, `ownerId`, `dueDate`; Zod-validated in `apps/web/src/features/tasks/task-draft-storage.ts`); cleared on create, `Discard`, member removal, or sign-out/account switch (`webAccess`).
 - `sigo:workspace-sync-index:v1:<encoded serviceOrigin>` → JSON list of Workspace IDs whose IndexedDB sync replicas were opened under that Service origin (`task-draft-storage.ts`); consumed and cleared by `webAccess` on sign-out/account switch to guarantee replica erasure even when `indexedDB.databases()` is unavailable.
 - `sigo:workspaces-cache:v1:<encoded serviceOrigin>` → JSON cached non-secret Workspace summaries (`Workspace[]`, Zod-validated in `task-draft-storage.ts`); lets cached Workspace reloads paint Tasks immediately from IndexedDB with zero skeleton even offline; entry removed on member removal/departure and cleared on sign-out/account switch (`webAccess`).
+- `sigo:pending-new-task-collab:v1:<encoded serviceOrigin>:<encoded workspaceId>` → JSON list of Task IDs (`string[]`, Zod-validated in `task-draft-storage.ts`) whose locally created offline New Task Yjs documents in `sigo-collab-docs` must be uploaded to `CollabRoom` once the Task is confirmed online (survives page reloads); entry removed on upload/rejection and cleared on member removal or sign-out/account switch (`webAccess`).
 
 ### `sessionStorage` (tab-scoped)
 

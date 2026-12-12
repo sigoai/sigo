@@ -6,7 +6,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
 import {
@@ -63,12 +63,12 @@ export function TaskRichDescriptionInput({
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
 
   const canUpload = Boolean(workspaceId && serviceOrigin && getToken);
-  const onChangeStable = useEffectEvent((next: string) => onChange(next));
-  const getTokenStable = useEffectEvent(() =>
-    getToken ? getToken() : Promise.reject(new Error("Upload unavailable")),
-  );
 
-  const startImageUploads = useEffectEvent((files: readonly File[]) => {
+  function resolveToken(): Promise<string> {
+    return getToken ? getToken() : Promise.reject(new Error("Upload unavailable"));
+  }
+
+  function startImageUploads(files: readonly File[]) {
     if (!canUpload || !workspaceId || files.length === 0) return;
     for (const file of files) {
       if (validateAttachmentFile(file)) continue;
@@ -80,7 +80,7 @@ export function TaskRichDescriptionInput({
         serviceOrigin,
         workspaceId,
         file,
-        getToken: () => getTokenStable(),
+        getToken: () => editorCallbacksRef.current.resolveToken(),
         onProgress: (percent) => {
           setUploads((prev) =>
             prev.map((item) => (item.id === uploadId ? { ...item, percent } : item)),
@@ -101,20 +101,22 @@ export function TaskRichDescriptionInput({
           setUploads((prev) => prev.filter((item) => item.id !== uploadId));
         });
     }
-  });
+  }
 
-  const handleSelectSlashItem = useEffectEvent(
-    (editor: Editor, command: ActiveSlashCommand, item: SlashBlockItem) => {
-      setSlashCommand(null);
-      setSlashSelectedIndex(0);
-      slashStateRef.current = null;
-      applySlashBlockItem(editor, command, item.id, () => {
-        fileInputRef.current?.click();
-      });
-    },
-  );
+  function handleSelectSlashItem(
+    editor: Editor,
+    command: ActiveSlashCommand,
+    item: SlashBlockItem,
+  ) {
+    setSlashCommand(null);
+    setSlashSelectedIndex(0);
+    slashStateRef.current = null;
+    applySlashBlockItem(editor, command, item.id, () => {
+      fileInputRef.current?.click();
+    });
+  }
 
-  const syncSlashMenu = useEffectEvent((editor: Editor) => {
+  function syncSlashMenu(editor: Editor) {
     const found = findActiveSlashCommand(editor);
     if (!found) {
       setSlashCommand(null);
@@ -134,6 +136,24 @@ export function TaskRichDescriptionInput({
     slashStateRef.current = { command: found, items, selectedIndex: nextIndex };
     setSlashCommand(found);
     setSlashSelectedIndex(nextIndex);
+  }
+
+  const editorCallbacksRef = useRef({
+    onChange,
+    resolveToken,
+    startImageUploads,
+    handleSelectSlashItem,
+    syncSlashMenu,
+  });
+
+  useEffect(() => {
+    editorCallbacksRef.current = {
+      onChange,
+      resolveToken,
+      startImageUploads,
+      handleSelectSlashItem,
+      syncSlashMenu,
+    };
   });
 
   const editor = useEditor({
@@ -142,7 +162,7 @@ export function TaskRichDescriptionInput({
     extensions: [
       ...withAuthenticatedCollabImages(createCollabExtensions(), {
         serviceOrigin,
-        getToken: getToken ? () => getTokenStable() : undefined,
+        getToken,
       }),
       Placeholder.configure({
         placeholder,
@@ -177,7 +197,7 @@ export function TaskRichDescriptionInput({
           event.preventDefault();
           const chosen = items[selectedIndex];
           if (chosen && editorRef.current) {
-            handleSelectSlashItem(editorRef.current, command, chosen);
+            editorCallbacksRef.current.handleSelectSlashItem(editorRef.current, command, chosen);
           }
           return true;
         }
@@ -196,7 +216,7 @@ export function TaskRichDescriptionInput({
           : [];
         if (files.length > 0) {
           event.preventDefault();
-          startImageUploads(files);
+          editorCallbacksRef.current.startImageUploads(files);
           return true;
         }
         return false;
@@ -205,11 +225,11 @@ export function TaskRichDescriptionInput({
     onUpdate({ editor: currentEditor }) {
       const markdown = proseMirrorJsonToMarkdown(currentEditor.getJSON());
       lastEmittedRef.current = markdown;
-      onChangeStable(markdown);
-      syncSlashMenu(currentEditor);
+      editorCallbacksRef.current.onChange(markdown);
+      editorCallbacksRef.current.syncSlashMenu(currentEditor);
     },
     onSelectionUpdate({ editor: currentEditor }) {
-      syncSlashMenu(currentEditor);
+      editorCallbacksRef.current.syncSlashMenu(currentEditor);
     },
   });
 

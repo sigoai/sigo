@@ -35,7 +35,7 @@ export interface ConfirmedTaskNumber {
 
 /**
  * Waits until a newly created Task's pending number (`PAY-...`) has been assigned by `WorkspaceStore`
- * before `Copy link` / `Copy ID` / `Copy branch name` writes to the clipboard (Decision 0124).
+ * before `Copy link` / `Copy ID` writes to the clipboard (Decision 0124).
  */
 export function waitForConfirmedTaskNumber(
   session: WorkspaceSyncSession,
@@ -100,13 +100,50 @@ export function waitForConfirmedTaskNumber(
   });
 }
 
-/** Builds a canonical `?workspaces=<id>&task=<KEY-N>` share URL while preserving `?service=...`. */
+function shareableWebOriginForService(serviceOrigin: string | undefined): string {
+  if (!serviceOrigin) return "https://sigo.sh";
+  try {
+    const parsed = new URL(serviceOrigin);
+    if (parsed.origin === "https://api.sigo.sh") return "https://sigo.sh";
+    if (parsed.origin === "https://api.staging.sigo.sh") return "https://staging.sigo.sh";
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.origin;
+  } catch {
+    // Malformed serviceOrigin falls back to the official Sigo Web origin.
+  }
+  return "https://sigo.sh";
+}
+
+/**
+ * Builds a canonical `?workspaces=<id>&task=<KEY-N>` share URL while preserving `?service=...`.
+ * On Desktop (`sigo-local://workbench/...`), rewrites the base to the shareable Web origin so copied
+ * links open cleanly in browsers and on teammates' machines instead of leaking `sigo-local://`.
+ */
 export function buildTaskShareUrl(
   currentHref: string,
   workspaceId: string,
   identifier: string,
+  options?: {
+    readonly serviceOrigin?: string | undefined;
+    readonly webOrigin?: string | undefined;
+  },
 ): string {
-  const url = new URL(currentHref);
+  const current = new URL(currentHref);
+  const isHttpWeb = current.protocol === "http:" || current.protocol === "https:";
+  const url = isHttpWeb
+    ? current
+    : new URL("/", options?.webOrigin || shareableWebOriginForService(options?.serviceOrigin));
+
+  if (!isHttpWeb && options?.serviceOrigin) {
+    const isDefaultServiceForOrigin =
+      (url.origin === "https://sigo.sh" && options.serviceOrigin === "https://api.sigo.sh") ||
+      (url.origin === "https://staging.sigo.sh" &&
+        options.serviceOrigin === "https://api.staging.sigo.sh") ||
+      url.origin === options.serviceOrigin;
+    if (!isDefaultServiceForOrigin) {
+      url.searchParams.set("service", options.serviceOrigin);
+    }
+  }
+
   url.searchParams.set("workspaces", workspaceId);
   url.searchParams.set("task", identifier);
   url.searchParams.delete("workspaceSettings");

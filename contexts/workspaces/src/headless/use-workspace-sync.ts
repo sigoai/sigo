@@ -1,5 +1,5 @@
 import { useStore } from "@sigo/state/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   isWorkspaceSyncCollectionReady,
@@ -72,18 +72,8 @@ export function useWorkspaceSyncCollection<T extends Record<string, unknown>>(
   session: WorkspaceSyncSession,
   descriptor: WorkspaceSyncCollectionDescriptor<T>,
 ): UseWorkspaceSyncCollectionResult<T> {
-  const { collection, store } = useMemo(() => {
-    const nextCollection = session.getCollection(descriptor);
-    return {
-      collection: nextCollection,
-      store: {
-        subscribe: (listener: () => void) => nextCollection.subscribe(listener),
-        getState: () => nextCollection.list(),
-        getInitialState: () => nextCollection.list(),
-      },
-    };
-  }, [session, descriptor]);
-  const items = useStore(store, (state) => state);
+  const collection = session.getCollection(descriptor);
+  const items = useStore(collection, (state) => state);
   return {
     items,
     isReady: isWorkspaceSyncCollectionReady(collection),

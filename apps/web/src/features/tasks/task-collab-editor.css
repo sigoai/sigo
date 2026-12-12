@@ -3,15 +3,15 @@
 .sigo-collab-editor .ProseMirror {
   outline: none;
   color: var(--fg);
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--text-body-lg);
+  line-height: var(--text-body-lg--line-height);
   min-height: 44px;
   word-wrap: break-word;
 }
 
 .sigo-collab-editor[data-compact="true"] .ProseMirror {
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
   min-height: 96px;
 }
 
@@ -34,16 +34,16 @@
 
 .sigo-collab-editor .ProseMirror h1 {
   margin: 0;
-  font-size: 20px;
-  line-height: 28px;
+  font-size: var(--text-headline);
+  line-height: var(--text-headline--line-height);
   font-weight: 600;
   color: var(--fg);
 }
 
 .sigo-collab-editor .ProseMirror h2 {
   margin: 0;
-  font-size: 16px;
-  line-height: 24px;
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
   font-weight: 600;
   color: var(--fg);
 }
@@ -53,8 +53,8 @@
 .sigo-collab-editor .ProseMirror h5,
 .sigo-collab-editor .ProseMirror h6 {
   margin: 0;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--text-body-lg);
+  line-height: var(--text-body-lg--line-height);
   font-weight: 600;
   color: var(--fg);
 }
@@ -120,8 +120,8 @@
   display: grid;
   place-items: center;
   transition:
-    background 120ms ease,
-    border 120ms ease;
+    background var(--duration-fast) var(--ease-standard),
+    border var(--duration-fast) var(--ease-standard);
 }
 
 .sigo-collab-editor
@@ -185,7 +185,7 @@
   background: var(--fill-regular);
   padding: 1px 5px;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--fg);
 }
 
@@ -197,8 +197,8 @@
   background: var(--fill-faint);
   box-shadow: inset 0 0 0 1px var(--line-hair);
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: var(--text-label);
+  line-height: var(--text-body-sm--line-height);
   color: var(--fg);
 }
 
@@ -242,8 +242,8 @@
   background: var(--collab-caret-color, var(--label-violet));
   color: var(--fg-on-accent);
   font-family: var(--font-sans);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
   font-weight: 600;
   font-style: normal;
   white-space: nowrap;

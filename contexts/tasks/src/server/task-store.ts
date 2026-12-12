@@ -99,6 +99,8 @@ const storedEventRowSchema = z.object({
   actor_name: z.string().nullable(),
   from_value: z.string().nullable(),
   to_value: z.string().nullable(),
+  previous_owner_name: z.string().nullable().optional(),
+  next_owner_name: z.string().nullable().optional(),
   note: z.string().nullable(),
   created_at: z.number().int(),
 });
@@ -226,6 +228,10 @@ function toTaskEvent(raw: Record<string, unknown>): TaskEvent {
     actorName: row.actor_name,
     fromValue: row.from_value,
     toValue: row.to_value,
+    ...(row.previous_owner_name !== undefined &&
+      row.previous_owner_name !== null && { previousOwnerName: row.previous_owner_name }),
+    ...(row.next_owner_name !== undefined &&
+      row.next_owner_name !== null && { nextOwnerName: row.next_owner_name }),
     note: row.note,
     createdAt: row.created_at,
   };
@@ -275,13 +281,17 @@ function recordTaskEvent(
     readonly actorName: string | null;
     readonly fromValue: string | null;
     readonly toValue: string | null;
+    readonly previousOwnerName?: string | null | undefined;
+    readonly nextOwnerName?: string | null | undefined;
     readonly note: string | null;
     readonly createdAt: number;
   },
 ): void {
   tx.run(
-    `INSERT INTO task_events (id, task_id, kind, actor_account_id, actor_name, from_value, to_value, note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO task_events (
+       id, task_id, kind, actor_account_id, actor_name,
+       from_value, to_value, previous_owner_name, next_owner_name, note, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     uuidv7(event.createdAt),
     event.taskId,
     event.kind,
@@ -289,6 +299,8 @@ function recordTaskEvent(
     event.actorName,
     event.fromValue,
     event.toValue,
+    event.previousOwnerName ?? null,
+    event.nextOwnerName ?? null,
     event.note,
     event.createdAt,
   );
@@ -523,6 +535,8 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     readonly kind: TaskEventKind;
     readonly fromValue: string | null;
     readonly toValue: string | null;
+    readonly previousOwnerName?: string | null | undefined;
+    readonly nextOwnerName?: string | null | undefined;
     readonly note: string | null;
   }> = [];
 
@@ -552,10 +566,16 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     });
   }
   if (nextOwnerId !== existing.owner_id) {
+    const previousOwnerName = existing.owner_id
+      ? (ctx.getMember(existing.owner_id)?.name ?? null)
+      : null;
+    const nextOwnerName = nextOwnerId ? (ctx.getMember(nextOwnerId)?.name ?? null) : null;
     events.push({
       kind: "owner_changed",
       fromValue: existing.owner_id,
       toValue: nextOwnerId,
+      previousOwnerName,
+      nextOwnerName,
       note: null,
     });
   }
@@ -612,6 +632,8 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
       actorName: ctx.actorName,
       fromValue: ev.fromValue,
       toValue: ev.toValue,
+      previousOwnerName: ev.previousOwnerName ?? null,
+      nextOwnerName: ev.nextOwnerName ?? null,
       note: ev.note,
       createdAt: ctx.now,
     });
@@ -801,7 +823,8 @@ function handleListEventsQuery(
     throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
   }
   const rows = ctx.store.all(
-    `SELECT id, task_id, kind, actor_account_id, actor_name, from_value, to_value, note, created_at
+    `SELECT id, task_id, kind, actor_account_id, actor_name, from_value, to_value,
+            previous_owner_name, next_owner_name, note, created_at
      FROM task_events
      WHERE task_id = ?
      ORDER BY created_at ASC, rowid ASC`,
@@ -1040,6 +1063,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
               actorName: null,
               fromValue: event.accountId,
               toValue: null,
+              previousOwnerName: event.previousName,
+              nextOwnerName: null,
               note,
               createdAt: txCtx.now,
             });

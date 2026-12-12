@@ -69,5 +69,13 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         CREATE INDEX task_events_task_created_idx ON task_events (task_id, created_at, id);
       `,
     },
+    {
+      version: 3,
+      name: "add_task_event_owner_names",
+      sql: `
+        ALTER TABLE task_events ADD COLUMN previous_owner_name TEXT;
+        ALTER TABLE task_events ADD COLUMN next_owner_name TEXT;
+      `,
+    },
   ],
 };

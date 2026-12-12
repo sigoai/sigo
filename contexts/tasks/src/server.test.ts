@@ -318,6 +318,34 @@ describe("createTasksWorkspaceModule", () => {
         },
         { kind: "owner_changed", actor: "Mei", from: null, to: "member-1", note: null },
       ]);
+
+      const ownerChanged = events.find((e) => e.kind === "owner_changed");
+      expect(ownerChanged?.nextOwnerName).toBe("Leen");
+      expect(ownerChanged?.previousOwnerName).toBeUndefined();
+
+      // Reassigning from Leen to Mei captures both previousOwnerName and nextOwnerName.
+      h.advanceMs(1_000);
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-reassign",
+        type: UPDATE_TASK_MUTATION,
+        payload: { id: "task-1", ownerId: "owner-1" },
+      });
+      const updatedEvents = listTaskEventsResultSchema.parse(
+        await h.kernel.query({
+          accountId: "owner-1",
+          type: LIST_TASK_EVENTS_QUERY,
+          payload: { taskId: "task-1" },
+        }),
+      ).events;
+      const reassignEvent = updatedEvents.at(-1);
+      expect(reassignEvent).toMatchObject({
+        kind: "owner_changed",
+        fromValue: "member-1",
+        toValue: "owner-1",
+        previousOwnerName: "Leen",
+        nextOwnerName: "Mei",
+      });
     } finally {
       h.store.close();
     }

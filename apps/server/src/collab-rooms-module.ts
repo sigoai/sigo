@@ -52,7 +52,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
     migrations: COLLAB_REVISIONS_MIGRATIONS,
     hooks: {
       async onMemberRemoved(ctx, event) {
-        const rooms = ctx.rooms.list();
+        const rooms = ctx.rooms.list({ openOnly: true });
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
@@ -63,7 +63,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
       },
 
       async onMemberRoleChanged(ctx, event) {
-        const rooms = ctx.rooms.list();
+        const rooms = ctx.rooms.list({ openOnly: true });
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
@@ -77,6 +77,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         const rooms = ctx.rooms.list({
           entityType: event.entityType,
           entityId: event.entityId,
+          openOnly: true,
         });
         await Promise.allSettled(
           rooms.map((room) =>
@@ -107,7 +108,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
       },
 
       async onWorkspaceDeleted(ctx) {
-        const rooms = ctx.rooms.list();
+        const rooms = ctx.rooms.list({ openOnly: true });
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms

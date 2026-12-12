@@ -76,6 +76,9 @@ export interface WorkspaceSyncCollectionDescriptor<
   readonly getKey: (item: T) => string;
   readonly readTyped?: ((item: Record<string, unknown>) => T | undefined) | undefined;
   readonly rememberTyped?: ((item: T) => void) | undefined;
+  readonly getCachedFacade?:
+    | ((owner: object, create: () => WorkspaceSyncCollection<T>) => WorkspaceSyncCollection<T>)
+    | undefined;
 }
 
 /** Creates a typed, runtime-validated collection descriptor for `openWorkspaceSyncSession` and `getCollection`. */
@@ -88,6 +91,7 @@ export function defineWorkspaceCollection<T extends Record<string, unknown>>(con
 }): WorkspaceSyncCollectionDescriptor<T> {
   const { fastParse } = config;
   const validatedItems = new WeakMap<Record<string, unknown>, T>();
+  const facadesByOwner = new WeakMap<object, WorkspaceSyncCollection<T>>();
   return {
     name: config.name,
     schema: config.schema,
@@ -99,6 +103,13 @@ export function defineWorkspaceCollection<T extends Record<string, unknown>>(con
     readTyped: (item) => validatedItems.get(item),
     rememberTyped: (item) => {
       validatedItems.set(item, item);
+    },
+    getCachedFacade: (owner, create) => {
+      const existing = facadesByOwner.get(owner);
+      if (existing) return existing;
+      const next = create();
+      facadesByOwner.set(owner, next);
+      return next;
     },
     parseEntry: (raw: unknown) => {
       if (fastParse) {
@@ -121,6 +132,8 @@ export interface WorkspaceSyncCollection<T extends Record<string, unknown>> {
   get(id: string): T | undefined;
   has(id: string): boolean;
   list(): readonly T[];
+  getState(): readonly T[];
+  getInitialState(): readonly T[];
   readonly size: number;
   subscribe(listener: () => void): () => void;
   applyOptimisticUpsert(mutationId: string, item: T): void;
@@ -349,6 +362,8 @@ function createTypedFacade<T extends Record<string, unknown>>(
     },
     has: (id) => state.effectiveRows.has(id),
     list: readValidatedList,
+    getState: readValidatedList,
+    getInitialState: readValidatedList,
     get size() {
       return state.effectiveRows.size;
     },
@@ -1633,7 +1648,10 @@ export function openWorkspaceSyncSession(
         entry = createInternalCollection(workspaceId, descriptor);
         collectionsByName.set(descriptor.name, entry);
       }
-      return createTypedFacade(entry, descriptor);
+      const target = entry;
+      return descriptor.getCachedFacade
+        ? descriptor.getCachedFacade(target, () => createTypedFacade(target, descriptor))
+        : createTypedFacade(target, descriptor);
     },
     async mutate(input: WorkspaceClientMutateInput): Promise<WorkspaceMutateOutput> {
       if (closed || revoked) {

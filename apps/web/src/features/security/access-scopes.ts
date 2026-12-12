@@ -24,8 +24,10 @@ import { readRemoteRefusal, RemoteAccessRefused } from "../environment/remote-re
 import { getBrowserFilesSnapshotCache } from "../files/files-snapshot-idb.ts";
 import {
   clearAllNewTaskDrafts,
+  clearAllPendingNewTaskCollabIds,
   clearCachedWorkspaces,
   clearNewTaskDraft,
+  clearPendingNewTaskCollabIds,
   removeCachedWorkspace,
   takeSyncedWorkspaceIds,
 } from "../tasks/task-draft-storage.ts";
@@ -73,6 +75,7 @@ async function eraseFilesSnapshots(scope: AccessScopeCleanup) {
 async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<void> {
   if (scope.kind !== "service") return;
   clearAllNewTaskDrafts(scope.origin);
+  clearAllPendingNewTaskCollabIds(scope.origin);
   clearCachedWorkspaces(scope.origin);
   const trackedIds = takeSyncedWorkspaceIds(scope.origin);
   const dbNames = new Set<string>();
@@ -106,6 +109,7 @@ export async function eraseWorkspaceTaskStorage(
   workspaceId: string,
 ): Promise<void> {
   clearNewTaskDraft(serviceOrigin, workspaceId);
+  clearPendingNewTaskCollabIds(serviceOrigin, workspaceId);
   removeCachedWorkspace(serviceOrigin, workspaceId);
   await Promise.allSettled([
     deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId }),

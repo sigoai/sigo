@@ -798,6 +798,7 @@ export interface CollabRevisionApiOptions {
   readonly roomId: string;
   readonly getToken: () => string | null | Promise<string | null>;
   readonly fetch?: typeof globalThis.fetch | undefined;
+  readonly signal?: AbortSignal | undefined;
 }
 
 const revisionsListResponseSchema = z.object({
@@ -824,6 +825,7 @@ export async function listCollabRevisions(
     {
       method: "GET",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+      ...(options.signal !== undefined && { signal: options.signal }),
     },
   );
   if (!response.ok) {
@@ -843,6 +845,7 @@ export async function getCollabRevision(
     {
       method: "GET",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+      ...(options.signal !== undefined && { signal: options.signal }),
     },
   );
   if (!response.ok) {
@@ -862,6 +865,7 @@ export async function restoreCollabRevision(
     {
       method: "POST",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+      ...(options.signal !== undefined && { signal: options.signal }),
     },
   );
   if (!response.ok) {
@@ -890,15 +894,31 @@ interface MinimalDomDocument {
   createElement(tag: string): MinimalDomElement;
 }
 
+const DEFAULT_CARET_COLOR = "var(--label-violet)";
+const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const SAFE_TOKEN_COLOR_RE =
+  /^var\(--(?:accent|label-(?:gray|red|orange|yellow|green|teal|blue|violet))\)$/;
+
+/**
+ * Strictly validates an untrusted remote awareness color before placing it into CSS properties or inline style strings.
+ * Permits only safe `#rgb`/`#rrggbb` hex values and known design-token variables (`var(--label-*)`, `var(--accent)`),
+ * failing closed to `var(--label-violet)` on any other input.
+ */
+export function sanitizeCollabCaretColor(raw: unknown): string {
+  if (typeof raw !== "string") return DEFAULT_CARET_COLOR;
+  const trimmed = raw.trim();
+  if (SAFE_HEX_COLOR_RE.test(trimmed) || SAFE_TOKEN_COLOR_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return DEFAULT_CARET_COLOR;
+}
+
 function defaultRenderCaret(
   user: Record<string, unknown>,
 ): ReturnType<CollaborationCaretOptions["render"]> {
   const doc = Reflect.get(globalThis, "document") as MinimalDomDocument;
   const name = typeof user["name"] === "string" ? user["name"].trim() : "";
-  const color =
-    typeof user["color"] === "string" && user["color"].trim().length > 0
-      ? user["color"]
-      : "var(--label-violet)";
+  const color = sanitizeCollabCaretColor(user["color"]);
 
   const cursor = doc.createElement("span");
   cursor.className = "sigo-collab-caret";
@@ -916,10 +936,7 @@ function defaultRenderCaret(
 }
 
 function defaultRenderSelection(user: Record<string, unknown>): DecorationAttrs {
-  const color =
-    typeof user["color"] === "string" && user["color"].trim().length > 0
-      ? user["color"]
-      : "var(--label-violet)";
+  const color = sanitizeCollabCaretColor(user["color"]);
   return {
     nodeName: "span",
     class: "sigo-collab-selection",
@@ -938,7 +955,7 @@ export function createCollabBindingExtensions(
   const caretUser = options.user
     ? {
         name: options.user.name,
-        color: options.user.color ?? "var(--label-violet)",
+        color: sanitizeCollabCaretColor(options.user.color),
         ...(options.user.accountId !== undefined && { accountId: options.user.accountId }),
       }
     : {};

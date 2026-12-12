@@ -39,9 +39,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { z } from "zod";
 
-import { readAccountBearerToken } from "../account/account-api.ts";
+import { createAccountTokenProvider } from "../account/account-credential.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
@@ -49,7 +48,14 @@ import {
   clearActiveWorkspaceTasksBridge,
   setActiveWorkspaceTasksBridge,
 } from "./active-workspace-tasks-bridge.ts";
-import { clearNewTaskDraft, rememberSyncedWorkspaceId } from "./task-draft-storage.ts";
+import {
+  addPendingNewTaskCollabId,
+  clearNewTaskDraft,
+  clearPendingNewTaskCollabIds,
+  readPendingNewTaskCollabIds,
+  rememberSyncedWorkspaceId,
+  removePendingNewTaskCollabId,
+} from "./task-draft-storage.ts";
 import {
   createTaskUndoStack,
   isEditableShortcutTarget,
@@ -60,8 +66,6 @@ import {
 // Workspace-scoped sync session, offline status, per-window Task Undo stack, and non-blocking
 // feedback toasts shared by the Workspace top bar, Task list (SIGO-653), Task detail (SIGO-654),
 // and `Cmd+K` Task search (SIGO-655).
-
-const desktopCredentialSchema = z.union([z.string().min(1), z.null()]);
 
 export interface TaskToastNotice {
   readonly id: number;
@@ -118,9 +122,97 @@ export interface WorkspaceTasksContextValue {
 const WorkspaceTasksContext = createContext<WorkspaceTasksContextValue | null>(null);
 
 const TOAST_AUTO_DISMISS_MS = 7_000;
-const COLLAB_PREFETCH_MAX_OPEN_TASKS = 40;
+export const COLLAB_PREFETCH_BATCH_SIZE = 20;
 const COLLAB_PREFETCH_CONCURRENCY = 2;
 const COLLAB_PREFETCH_TIMEOUT_MS = 5_000;
+const COLLAB_PREFETCH_IDLE_DELAY_MS = 600;
+const COLLAB_PREFETCH_LARGE_WORKSPACE_DELAY_MS = 2_500;
+const COLLAB_PREFETCH_LARGE_WORKSPACE_THRESHOLD = 100;
+
+/**
+ * Selects up to `batchLimit` open Task rooms for idle background Yjs prefetching without ever
+ * hard-disabling prefetch on Workspaces with >40 open Tasks or doing an O(n log n) full sort
+ * on 10,000-Task Workspaces. Picks the most recently updated unhandled open Tasks in one O(n) pass.
+ */
+export function selectOpenTaskRoomsForPrefetch(
+  openTasks: readonly Pick<TaskRow, "id" | "updatedAt">[],
+  handledRooms: ReadonlySet<string>,
+  batchLimit: number = COLLAB_PREFETCH_BATCH_SIZE,
+): string[] {
+  if (batchLimit <= 0 || openTasks.length === 0) return [];
+  const top: Array<{ readonly roomId: string; readonly updatedAt: number }> = [];
+
+  for (const task of openTasks) {
+    const roomId = formatTaskDescriptionRoomId(task.id);
+    if (handledRooms.has(roomId)) continue;
+
+    if (top.length < batchLimit) {
+      top.push({ roomId, updatedAt: task.updatedAt });
+      // Keep `top` sorted descending by `updatedAt` (small bounded array, <= 20 elements).
+      for (let i = top.length - 1; i > 0; i -= 1) {
+        if (top[i]!.updatedAt > top[i - 1]!.updatedAt) {
+          const tmp = top[i - 1]!;
+          top[i - 1] = top[i]!;
+          top[i] = tmp;
+        } else {
+          break;
+        }
+      }
+      continue;
+    }
+
+    const lowest = top[top.length - 1]!;
+    if (task.updatedAt <= lowest.updatedAt) continue;
+    top[top.length - 1] = { roomId, updatedAt: task.updatedAt };
+    for (let i = top.length - 1; i > 0; i -= 1) {
+      if (top[i]!.updatedAt > top[i - 1]!.updatedAt) {
+        const tmp = top[i - 1]!;
+        top[i - 1] = top[i]!;
+        top[i] = tmp;
+      } else {
+        break;
+      }
+    }
+  }
+
+  return top.map((entry) => entry.roomId);
+}
+
+function scheduleIdleWork(callback: () => void, delayMs: number): () => void {
+  let idleHandle: number | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const ric =
+    typeof window !== "undefined"
+      ? (
+          window as unknown as {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+            cancelIdleCallback?: (id: number) => void;
+          }
+        ).requestIdleCallback
+      : undefined;
+  const cic =
+    typeof window !== "undefined"
+      ? (
+          window as unknown as {
+            cancelIdleCallback?: (id: number) => void;
+          }
+        ).cancelIdleCallback
+      : undefined;
+
+  const timer = setTimeout(() => {
+    if (typeof ric === "function") {
+      idleHandle = ric(callback, { timeout: 1_500 });
+    } else {
+      idleTimer = setTimeout(callback, 0);
+    }
+  }, delayMs);
+
+  return () => {
+    clearTimeout(timer);
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    if (idleHandle !== null && typeof cic === "function") cic(idleHandle);
+  };
+}
 
 async function syncOneCollabRoom(options: {
   readonly workspaceId: string;
@@ -203,16 +295,7 @@ function createSyncTokenProvider(
   service: URL,
   bridge: DesktopWorkbench | undefined,
 ): () => Promise<string> {
-  return async () => {
-    if (bridge) {
-      const credential = desktopCredentialSchema.parse(await bridge.relay.credential());
-      if (!credential) throw new Error("Account session is signed out.");
-      return credential;
-    }
-    const token = readAccountBearerToken(service);
-    if (!token) throw new Error("Account session is signed out.");
-    return token;
-  };
+  return createAccountTokenProvider(service, bridge);
 }
 
 export interface WorkspaceTasksSyncProviderProps {
@@ -352,7 +435,7 @@ function ActiveWorkspaceTasksSyncProvider({
   const pendingNewTaskCollabIdsRef = useRef(new Set<string>());
   const [collabSyncTrigger, setCollabSyncTrigger] = useState(0);
 
-  const showToast = useEffectEvent((notice: Omit<TaskToastNotice, "id">) => {
+  function showToast(notice: Omit<TaskToastNotice, "id">): void {
     if (toastTimerRef.current !== null) {
       clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
@@ -366,18 +449,19 @@ function ActiveWorkspaceTasksSyncProvider({
         store.setState({ toastNotice: null });
       }
     }, TOAST_AUTO_DISMISS_MS);
-  });
+  }
 
-  const dismissToast = useEffectEvent(() => {
+  function dismissToast(): void {
     if (toastTimerRef.current !== null) {
       clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
     }
     store.setState({ toastNotice: null });
-  });
+  }
 
   const handleRevoked = useEffectEvent((revokedWorkspaceId: string, reason: string) => {
     clearNewTaskDraft(serviceOrigin, revokedWorkspaceId);
+    clearPendingNewTaskCollabIds(serviceOrigin, revokedWorkspaceId);
     void clearWorkspaceCollabStorage(revokedWorkspaceId);
     onAccessRevoked?.(reason);
   });
@@ -656,19 +740,13 @@ function ActiveWorkspaceTasksSyncProvider({
     });
   }
 
-  const showInfoToast = useEffectEvent((message: string) => {
+  function showInfoToast(message: string): void {
     showToast({
       kind: "info",
       message,
       undoable: false,
     });
-  });
-
-  const openNewTaskFromBridge = useEffectEvent((initialTitle?: string) => {
-    if (!canMutate) return;
-    setNewTaskInitialTitle(initialTitle);
-    setNewTaskOpenState(true);
-  });
+  }
 
   useEffect(() => {
     if (!workspace || !session) return;
@@ -676,14 +754,18 @@ function ActiveWorkspaceTasksSyncProvider({
       workspace,
       session,
       canMutate,
-      openNewTask: (initialTitle) => openNewTaskFromBridge(initialTitle),
+      openNewTask: (initialTitle) => {
+        if (!canMutate) return;
+        setNewTaskInitialTitle(initialTitle);
+        setNewTaskOpenState(true);
+      },
     });
     return () => {
       clearActiveWorkspaceTasksBridge(session);
     };
   }, [workspace, session, canMutate]);
 
-  const undoLast = useEffectEvent(() => {
+  function undoLast(): void {
     if (!canMutate || !session) return;
     const entry = undoStackRef.current.pop();
     if (!entry) return;
@@ -696,6 +778,10 @@ function ActiveWorkspaceTasksSyncProvider({
       id: entry.taskId,
       optimisticTask: entry.deletedTask,
     }).catch(() => undefined);
+  }
+
+  const handleUndoShortcut = useEffectEvent(() => {
+    undoLast();
   });
 
   // Per-window `Cmd+Z` / `Ctrl+Z` undoes the last Task change when focus is outside editable inputs / Yjs editors.
@@ -708,7 +794,7 @@ function ActiveWorkspaceTasksSyncProvider({
       if (isEditableShortcutTarget(event.target)) return;
       if (undoStackRef.current.size() === 0) return;
       event.preventDefault();
-      undoLast();
+      handleUndoShortcut();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -720,43 +806,49 @@ function ActiveWorkspaceTasksSyncProvider({
     activeCollabRoomsRef.current.clear();
   }, [workspaceId]);
 
-  const getAuthToken = useEffectEvent(async (): Promise<string> => {
+  async function getAuthToken(): Promise<string> {
     if (!service) return "";
     return createSyncTokenProvider(service, bridge)();
-  });
+  }
 
-  const setCollabRoomActive = useEffectEvent((roomId: string, active: boolean) => {
+  const getAuthTokenForEffect = useEffectEvent(() => getAuthToken());
+
+  function setCollabRoomActive(roomId: string, active: boolean): void {
     if (active) {
       activeCollabRoomsRef.current.add(roomId);
       prefetchedCollabRoomsRef.current.add(roomId);
     } else {
       activeCollabRoomsRef.current.delete(roomId);
     }
-  });
+  }
 
-  const queueNewTaskCollabSync = useEffectEvent(
-    async (
-      taskId: string,
-      descriptionMarkdown: string,
-      confirmed: Promise<TaskRow>,
-    ): Promise<void> => {
-      if (!workspace || descriptionMarkdown.trim().length === 0) return;
-      const roomId = formatTaskDescriptionRoomId(taskId);
-      const saved = await persistLocalCollabMarkdown(workspace.id, roomId, descriptionMarkdown);
-      if (!saved) return;
-      pendingNewTaskCollabIdsRef.current.add(taskId);
-      setCollabSyncTrigger((n) => n + 1);
-      void confirmed
-        .then(() => {
-          setCollabSyncTrigger((n) => n + 1);
-        })
-        .catch(() => {
-          pendingNewTaskCollabIdsRef.current.delete(taskId);
-        });
-    },
-  );
+  async function queueNewTaskCollabSync(
+    taskId: string,
+    descriptionMarkdown: string,
+    confirmed: Promise<TaskRow>,
+  ): Promise<void> {
+    if (!workspace || descriptionMarkdown.trim().length === 0) return;
+    const roomId = formatTaskDescriptionRoomId(taskId);
+    const saved = await persistLocalCollabMarkdown(workspace.id, roomId, descriptionMarkdown);
+    if (!saved) return;
+    pendingNewTaskCollabIdsRef.current.add(taskId);
+    if (serviceOrigin) {
+      addPendingNewTaskCollabId(serviceOrigin, workspace.id, taskId);
+    }
+    setCollabSyncTrigger((n) => n + 1);
+    void confirmed
+      .then(() => {
+        setCollabSyncTrigger((n) => n + 1);
+      })
+      .catch(() => {
+        pendingNewTaskCollabIdsRef.current.delete(taskId);
+        if (serviceOrigin) {
+          removePendingNewTaskCollabId(serviceOrigin, workspace.id, taskId);
+        }
+      });
+  }
 
-  // Background prefetch of open Tasks' Yjs state + push of locally-created New Task Yjs docs (ADR-0060).
+  // Background push of persisted offline New Task Yjs docs + bounded idle batch prefetch of open Tasks (ADR-0060).
   useEffect(() => {
     if (
       !workspaceId ||
@@ -772,36 +864,43 @@ function ActiveWorkspaceTasksSyncProvider({
     const controller = new AbortController();
     const activeWorkspaceId = workspaceId;
     const activeServiceOrigin = service.origin;
+    let cancelIdlePrefetch: (() => void) | null = null;
 
-    async function runCollabPrefetch(): Promise<void> {
+    async function drainPendingNewTaskUploads(): Promise<void> {
+      // 1. Always prioritize pushing locally-created New Task Yjs docs (persisted across reloads in localStorage),
+      // even though they already exist in IndexedDB (`hasLocalCollabDocument === true`).
+      // O(1) fast path when there are no pending uploads so 10k-Task initial/cached loads do zero work here.
+      const persistedPendingIds = readPendingNewTaskCollabIds(
+        activeServiceOrigin,
+        activeWorkspaceId,
+      );
+      if (pendingNewTaskCollabIdsRef.current.size === 0 && persistedPendingIds.length === 0) {
+        return;
+      }
+
       const tasksCollection = session!.getCollection(tasksCollectionDescriptor);
-      const statusesCollection = session!.getCollection(taskStatusesCollectionDescriptor);
+      const combinedPendingIds = new Set<string>([
+        ...pendingNewTaskCollabIdsRef.current,
+        ...persistedPendingIds,
+      ]);
 
-      const closedStatusIds = new Set<string>();
-      for (const status of statusesCollection.list()) {
-        if (status.category === "completed" || status.category === "canceled") {
-          closedStatusIds.add(status.id);
-        }
-      }
-
-      const confirmedTaskIds = new Set<string>();
-      const openTasks: TaskRow[] = [];
-      for (const task of tasksCollection.list()) {
-        if (task.deletedAt !== null || task.number === null) continue;
-        confirmedTaskIds.add(task.id);
-        if (!closedStatusIds.has(task.statusId)) {
-          openTasks.push(task);
-        }
-      }
-
-      // 1. Prioritize pushing client-created New Task Yjs docs once WorkspaceStore confirmed the Task.
       const pendingUploadRooms: { readonly taskId: string; readonly roomId: string }[] = [];
-      for (const pendingTaskId of pendingNewTaskCollabIdsRef.current) {
-        if (!confirmedTaskIds.has(pendingTaskId)) continue;
+      for (const pendingTaskId of combinedPendingIds) {
+        const task = tasksCollection.get(pendingTaskId);
+        if (!task) {
+          if (session!.getPendingCount() === 0) {
+            // Task no longer exists after full sync (deleted/rejected before reload); drop stale queue entry.
+            pendingNewTaskCollabIdsRef.current.delete(pendingTaskId);
+            removePendingNewTaskCollabId(activeServiceOrigin, activeWorkspaceId, pendingTaskId);
+          }
+          continue;
+        }
+        if (task.deletedAt !== null || task.number === null) continue;
         const roomId = formatTaskDescriptionRoomId(pendingTaskId);
         if (activeCollabRoomsRef.current.has(roomId)) {
-          // Active editor is already syncing this room directly.
+          // Active editor is currently online & syncing this room directly.
           pendingNewTaskCollabIdsRef.current.delete(pendingTaskId);
+          removePendingNewTaskCollabId(activeServiceOrigin, activeWorkspaceId, pendingTaskId);
           continue;
         }
         pendingUploadRooms.push({ taskId: pendingTaskId, roomId });
@@ -813,29 +912,48 @@ function ActiveWorkspaceTasksSyncProvider({
           workspaceId: activeWorkspaceId,
           roomId: item.roomId,
           serviceOrigin: activeServiceOrigin,
-          getToken: () => getAuthToken(),
+          getToken: () => getAuthTokenForEffect(),
           signal: controller.signal,
         });
         if (ok) {
           pendingNewTaskCollabIdsRef.current.delete(item.taskId);
+          removePendingNewTaskCollabId(activeServiceOrigin, activeWorkspaceId, item.taskId);
           prefetchedCollabRoomsRef.current.add(item.roomId);
         }
       }
+    }
 
-      // 2. Background prefetch open Tasks (capped to protect large-Workspace perf budgets).
-      if (openTasks.length > COLLAB_PREFETCH_MAX_OPEN_TASKS) return;
+    async function runIdleOpenTaskBatchPrefetch(): Promise<void> {
+      if (controller.signal.aborted) return;
+      const tasksCollection = session!.getCollection(tasksCollectionDescriptor);
+      const statusesCollection = session!.getCollection(taskStatusesCollectionDescriptor);
 
-      const roomsToPrefetch: string[] = [];
-      for (const task of openTasks) {
-        const roomId = formatTaskDescriptionRoomId(task.id);
-        if (
-          activeCollabRoomsRef.current.has(roomId) ||
-          prefetchedCollabRoomsRef.current.has(roomId)
-        ) {
-          continue;
+      const closedStatusIds = new Set<string>();
+      for (const status of statusesCollection.list()) {
+        if (status.category === "completed" || status.category === "canceled") {
+          closedStatusIds.add(status.id);
         }
-        roomsToPrefetch.push(roomId);
       }
+
+      const openTasks: TaskRow[] = [];
+      for (const task of tasksCollection.list()) {
+        if (task.deletedAt !== null || task.number === null) continue;
+        if (!closedStatusIds.has(task.statusId)) {
+          openTasks.push(task);
+        }
+      }
+      if (openTasks.length === 0) return;
+
+      const handled = new Set<string>([
+        ...activeCollabRoomsRef.current,
+        ...prefetchedCollabRoomsRef.current,
+      ]);
+      const roomsToPrefetch = selectOpenTaskRoomsForPrefetch(
+        openTasks,
+        handled,
+        COLLAB_PREFETCH_BATCH_SIZE,
+      );
+      if (roomsToPrefetch.length === 0) return;
 
       let cursor = 0;
       async function worker(): Promise<void> {
@@ -853,7 +971,7 @@ function ActiveWorkspaceTasksSyncProvider({
             workspaceId: activeWorkspaceId,
             roomId,
             serviceOrigin: activeServiceOrigin,
-            getToken: () => getAuthToken(),
+            getToken: () => getAuthTokenForEffect(),
             signal: controller.signal,
           });
           if (ok) {
@@ -867,11 +985,23 @@ function ActiveWorkspaceTasksSyncProvider({
     }
 
     const timer = setTimeout(() => {
-      void runCollabPrefetch();
+      void drainPendingNewTaskUploads().then(() => {
+        if (controller.signal.aborted) return;
+        const taskCount = session.getCollection(tasksCollectionDescriptor).size;
+        if (taskCount === 0) return;
+        const idleDelay =
+          taskCount >= COLLAB_PREFETCH_LARGE_WORKSPACE_THRESHOLD
+            ? COLLAB_PREFETCH_LARGE_WORKSPACE_DELAY_MS
+            : COLLAB_PREFETCH_IDLE_DELAY_MS;
+        cancelIdlePrefetch = scheduleIdleWork(() => {
+          void runIdleOpenTaskBatchPrefetch();
+        }, idleDelay);
+      });
     }, 150);
 
     return () => {
       clearTimeout(timer);
+      cancelIdlePrefetch?.();
       controller.abort();
     };
   }, [

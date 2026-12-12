@@ -895,10 +895,18 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
     if (!rev1) return;
     expect(rev1.revisionNumber).toBe(1);
     expect([...rev1.editorAccountIds].sort()).toEqual([alice.accountId, bob.accountId].sort());
+    expect(rev1.editorNames).toEqual({
+      [alice.accountId]: "Alice",
+      [bob.accountId]: "Bob",
+    });
 
     const rev1Detail = await getCollabRevision({ ...revApiOpts, revisionId: rev1.id });
     expect(rev1Detail.markdown).toContain("Version one by Alice");
     expect(rev1Detail.markdown).toContain("Version one by Bob");
+    expect(rev1Detail.editorNames).toEqual({
+      [alice.accountId]: "Alice",
+      [bob.accountId]: "Bob",
+    });
 
     // 3. Reconnect and edit while STAYING connected -> idle DO alarm closes Description revision #2!
     const errorsA: CollabSessionError[] = [];
@@ -1030,6 +1038,214 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
         .toContain("Edited through wired bodyAdapter");
     } finally {
       await prodRoom.destroy();
+      syncSession.close();
+    }
+  });
+
+  it("tracks open rooms so closed/idle rooms are not woken on member removal or role change, while still purged on delete, and pre-checks D1 before instantiating DOs", async () => {
+    const service = await startService({ collabHost: true });
+    activeService = service;
+    const d1 = await service.d1();
+
+    const owner = await createTestAccount(d1, { name: "Owner", email: "owner-open@example.com" });
+    const member = await createTestAccount(d1, {
+      name: "Departing",
+      email: "member-open@example.com",
+    });
+    const workspace = await createWorkspaceViaApi(service, owner.sessionToken, {
+      name: "OpenTracking",
+      key: "OPN",
+    });
+    await joinMemberViaInviteLink(
+      service,
+      owner.sessionToken,
+      member.sessionToken,
+      workspace.id,
+      "member",
+    );
+
+    // 1. D1 pre-check: forged/nonexistent workspaceId on WS, revision HTTP, and attachment routes
+    // returns 404 immediately WITHOUT instantiating WorkspaceStore or CollabRoom DOs.
+    const forgedWorkspaceId = "ws-forged-does-not-exist";
+    const forgedRoomId = formatTaskDescriptionRoomId("task-forged-1");
+    const forgedWsRes = await service.dispatchApi(collabRoomPath(forgedWorkspaceId, forgedRoomId), {
+      headers: {
+        Upgrade: "websocket",
+        "Sec-WebSocket-Protocol": `${COLLAB_ROOM_PROTOCOL}, ${owner.sessionToken}`,
+      },
+    });
+    expect(forgedWsRes.status).toBe(404);
+
+    const forgedListRes = await service.fetch(
+      `${collabRoomPath(forgedWorkspaceId, forgedRoomId)}/revisions`,
+      { headers: { Authorization: `Bearer ${owner.sessionToken}` } },
+    );
+    expect(forgedListRes.status).toBe(404);
+
+    const forgedGetRes = await service.fetch(
+      `${collabRoomPath(forgedWorkspaceId, forgedRoomId)}/revisions/rev-1`,
+      { headers: { Authorization: `Bearer ${owner.sessionToken}` } },
+    );
+    expect(forgedGetRes.status).toBe(404);
+
+    const forgedRestoreRes = await service.fetch(
+      `${collabRoomPath(forgedWorkspaceId, forgedRoomId)}/revisions/rev-1/restore`,
+      { method: "POST", headers: { Authorization: `Bearer ${owner.sessionToken}` } },
+    );
+    expect(forgedRestoreRes.status).toBe(404);
+
+    const forgedAttachRes = await service.dispatchApi(
+      `/v1/workspaces/${forgedWorkspaceId}/attachments`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${owner.sessionToken}`,
+          "Content-Type": "image/png",
+        },
+        body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      },
+    );
+    expect(forgedAttachRes.status).toBe(404);
+
+    const lookupsAfterForged = (await (await service.fetch("/__test/do-lookups")).json()) as {
+      workspaceStore: string[];
+      collabRoom: string[];
+    };
+    expect(lookupsAfterForged.workspaceStore).not.toContain(forgedWorkspaceId);
+    expect(
+      lookupsAfterForged.collabRoom.some((name) => name.startsWith(`${forgedWorkspaceId}/`)),
+    ).toBe(false);
+
+    // 2. Open-room tracking: create two tasks, open both, close taskClosed, leave taskOpen connected.
+    const syncSession = openWorkspaceSyncSession({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => owner.sessionToken,
+      collections: [testTasksCollection],
+      connectWebSocket: createMiniflareSyncConnector(service),
+      fetch: createMiniflareFetch(service),
+    });
+    await syncSession.ready;
+
+    const closedTaskId = "task-idle-room";
+    const openTaskId = "task-open-room";
+    const closedRoomId = formatTaskDescriptionRoomId(closedTaskId);
+    const openRoomId = formatTaskDescriptionRoomId(openTaskId);
+
+    await syncSession.mutate({
+      mutationId: "create-idle",
+      type: "collab_test.create",
+      payload: { id: closedTaskId, title: "Idle room task" },
+    });
+    await syncSession.mutate({
+      mutationId: "create-open",
+      type: "collab_test.create",
+      payload: { id: openTaskId, title: "Open room task" },
+    });
+
+    const closedClient = openCollabDocument({
+      workspaceId: workspace.id,
+      roomId: closedRoomId,
+      serviceOrigin: service.origin.origin,
+      getToken: () => member.sessionToken,
+      persistence: false,
+      connectWebSocket: createMiniflareCollabConnector(service),
+    });
+    await closedClient.synced;
+    closedClient.appendParagraph("Written before going idle");
+    await expect.poll(() => roomHasStoredState(service, workspace.id, closedRoomId)).toBe(true);
+    await closedClient.destroy();
+
+    // Wait for ws_rooms to reflect closedRoomId is no longer open.
+    await expect
+      .poll(async () => {
+        const res = await service.fetch(
+          `/__test/list-rooms?workspaceId=${encodeURIComponent(workspace.id)}&openOnly=1`,
+        );
+        const body = (await res.json()) as { rooms: Array<{ roomId: string }> };
+        return body.rooms.map((r) => r.roomId);
+      })
+      .toEqual([]);
+
+    const openClient = openCollabDocument({
+      workspaceId: workspace.id,
+      roomId: openRoomId,
+      serviceOrigin: service.origin.origin,
+      getToken: () => member.sessionToken,
+      persistence: false,
+      connectWebSocket: createMiniflareCollabConnector(service),
+    });
+    try {
+      await openClient.synced;
+
+      await expect
+        .poll(async () => {
+          const res = await service.fetch(
+            `/__test/list-rooms?workspaceId=${encodeURIComponent(workspace.id)}&openOnly=1`,
+          );
+          const body = (await res.json()) as { rooms: Array<{ roomId: string }> };
+          return body.rooms.map((r) => r.roomId);
+        })
+        .toEqual([openRoomId]);
+
+      const readRpcCount = async (roomId: string): Promise<number> => {
+        const res = await service.fetch(
+          `/__test/room-rpc-count?workspaceId=${encodeURIComponent(workspace.id)}&roomId=${encodeURIComponent(roomId)}`,
+        );
+        return ((await res.json()) as { count: number }).count;
+      };
+
+      // Demote member -> guest: ONLY openRoomId receives updateMemberRole; closedRoomId is untouched (count stays 0).
+      const roleRes = await service.fetch(
+        `/v1/workspaces/${workspace.id}/members/${member.accountId}/role`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${owner.sessionToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ role: "guest" }),
+        },
+      );
+      expect(roleRes.status).toBe(200);
+      await expect.poll(() => openClient.isReadOnly()).toBe(true);
+      expect(await readRpcCount(openRoomId)).toBe(1);
+      expect(await readRpcCount(closedRoomId)).toBe(0);
+
+      // Remove member: ONLY openRoomId receives disconnectMember; closedRoomId is STILL untouched (count stays 0).
+      const removeRes = await service.fetch(
+        `/v1/workspaces/${workspace.id}/members/${member.accountId}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${owner.sessionToken}` },
+        },
+      );
+      expect(removeRes.status).toBe(200);
+      await expect.poll(() => openClient.getStatus()).toBe("revoked");
+      expect(await readRpcCount(openRoomId)).toBe(2);
+      expect(await readRpcCount(closedRoomId)).toBe(0);
+
+      // Even after the member departed, the closed revision on closedRoomId still preserves their display name!
+      const closedRevs = await listCollabRevisions({
+        serviceOrigin: service.origin.origin,
+        workspaceId: workspace.id,
+        roomId: closedRoomId,
+        getToken: () => owner.sessionToken,
+        fetch: createMiniflareFetch(service),
+      });
+      expect(closedRevs).toHaveLength(1);
+      expect(closedRevs[0]?.editorNames).toEqual({ [member.accountId]: "Departing" });
+
+      // Purge the closed task -> closedRoomId IS still purged because onEntityPurged queries ALL registered rooms!
+      expect(await roomHasStoredState(service, workspace.id, closedRoomId)).toBe(true);
+      await syncSession.mutate({
+        mutationId: "purge-idle",
+        type: "collab_test.purge",
+        payload: { id: closedTaskId },
+      });
+      expect(await roomHasStoredState(service, workspace.id, closedRoomId)).toBe(false);
+    } finally {
+      await openClient.destroy();
       syncSession.close();
     }
   });

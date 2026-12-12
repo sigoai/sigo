@@ -256,6 +256,42 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
     const formerMeta = formatRevisionAuthors(["acc-departed"], MEMBERS, "acc-leen");
     expect(formerMeta.hasFormerMember).toBe(true);
 
+    // Departed editor with persisted editorNames renders "<Name> · Former member" and uses their initial.
+    const namedFormerMeta = formatRevisionAuthors(["acc-departed"], MEMBERS, "acc-leen", {
+      "acc-departed": "Alex",
+    });
+    expect(namedFormerMeta).toEqual({
+      label: "Alex \u00B7 Former member",
+      firstLetter: "A",
+      hasFormerMember: true,
+    });
+
+    // Stacked layout renders cleanly for narrow viewports with preserved departed editor name.
+    cleanup();
+    render(
+      <TaskDescriptionHistoryPanel
+        taskId={SAMPLE_TASK.id}
+        revisions={[
+          {
+            ...revisions[1]!,
+            editorNames: { "acc-departed": "Alex" },
+          },
+        ]}
+        loading={false}
+        error={null}
+        selectedRevisionId={null}
+        members={MEMBERS}
+        currentAccountId="acc-leen"
+        now={now}
+        stacked
+        onSelectRevision={onSelect}
+        onClose={onClose}
+      />,
+    );
+    const stackedPanel = screen.getByRole("complementary", { name: "Description history" });
+    expect(stackedPanel).toHaveAttribute("data-layout", "stacked");
+    expect(stackedPanel).toHaveTextContent("Alex \u00B7 Former member");
+
     // Guest history preview hides Restore this version button.
     cleanup();
     const detail: CollabRevisionDetail = {

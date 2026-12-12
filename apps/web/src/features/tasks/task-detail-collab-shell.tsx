@@ -1,12 +1,9 @@
 import { getCollabRevision, listCollabRevisions, restoreCollabRevision } from "@sigo/collab/client";
-import {
-  formatTaskDescriptionRoomId,
-  type CollabRevisionDetail,
-  type CollabRevisionSummary,
-} from "@sigo/collab/schema";
+import { formatTaskDescriptionRoomId, type CollabRevisionSummary } from "@sigo/collab/schema";
 import type { TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 import {
   TaskCollabDescriptionEditor,
@@ -21,6 +18,8 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Connects `TaskDetailView`'s `renderDescription` and `renderHistoryPanel` seams to
 // `TaskCollabDescriptionEditor` and `TaskDescriptionHistoryPanel` (SIGO-655).
+// Uses React Query (`useQuery` / `useMutation`) for revision list, detail, and restore so task-switch
+// requests cancel automatically via `AbortSignal` without manual `try/finally` state machines.
 
 export interface TaskDetailCollabShellProps extends Omit<
   TaskDetailViewProps,
@@ -29,8 +28,39 @@ export interface TaskDetailCollabShellProps extends Omit<
   readonly task: TaskRow;
 }
 
+function revisionsListQueryKey(serviceOrigin: string, workspaceId: string, roomId: string) {
+  return [
+    "service",
+    serviceOrigin,
+    "workspaces",
+    workspaceId,
+    "collab-rooms",
+    roomId,
+    "revisions",
+  ] as const;
+}
+
+function revisionDetailQueryKey(
+  serviceOrigin: string,
+  workspaceId: string,
+  roomId: string,
+  revisionId: string | null,
+) {
+  return [
+    "service",
+    serviceOrigin,
+    "workspaces",
+    workspaceId,
+    "collab-rooms",
+    roomId,
+    "revisions",
+    revisionId,
+  ] as const;
+}
+
 export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
   const { task, now: fixedNow } = props;
+  const queryClient = useQueryClient();
   const {
     workspace,
     serviceOrigin,
@@ -57,22 +87,15 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
 
   const roomId = formatTaskDescriptionRoomId(task.id);
 
-  const [revisions, setRevisions] = useState<readonly CollabRevisionSummary[]>([]);
-  const [loadingRevisions, setLoadingRevisions] = useState(false);
-  const [revisionsError, setRevisionsError] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(null);
-  const [previewRevision, setPreviewRevision] = useState<CollabRevisionDetail | null>(null);
-  const [restoring, setRestoring] = useState(false);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [trackedTaskId, setTrackedTaskId] = useState(task.id);
 
   if (task.id !== trackedTaskId) {
     setTrackedTaskId(task.id);
-    setRevisions([]);
-    setRevisionsError(null);
+    setHistoryOpen(false);
     setSelectedRevisionId(null);
-    setPreviewRevision(null);
-    setRestoring(false);
   }
 
   useEffect(() => {
@@ -81,95 +104,110 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
     return () => clearInterval(timer);
   }, [fixedNow]);
 
-  const loadRevisions = useEffectEvent(async () => {
-    if (!serviceOrigin) return;
-    setLoadingRevisions(true);
-    setRevisionsError(null);
-    try {
-      const next = await listCollabRevisions({
+  const listQueryKey = revisionsListQueryKey(serviceOrigin, workspace.id, roomId);
+  const revisionsQuery = useQuery({
+    queryKey: listQueryKey,
+    queryFn: ({ signal }) =>
+      listCollabRevisions({
         serviceOrigin,
         workspaceId: workspace.id,
         roomId,
         getToken: getAuthToken,
-      });
-      setRevisions(next);
-    } catch (error: unknown) {
-      setRevisionsError(
-        error instanceof Error ? error.message : "Could not load description history.",
-      );
-    } finally {
-      setLoadingRevisions(false);
-    }
+        signal,
+      }),
+    enabled: historyOpen && Boolean(serviceOrigin),
+    retry: false,
   });
 
-  async function handleSelectRevision(revision: CollabRevisionSummary) {
-    setSelectedRevisionId(revision.id);
-    try {
-      const detail = await getCollabRevision({
+  const detailQuery = useQuery({
+    queryKey: revisionDetailQueryKey(serviceOrigin, workspace.id, roomId, selectedRevisionId),
+    queryFn: ({ signal }) =>
+      getCollabRevision({
         serviceOrigin,
         workspaceId: workspace.id,
         roomId,
-        revisionId: revision.id,
+        revisionId: selectedRevisionId!,
         getToken: getAuthToken,
-      });
-      setPreviewRevision(detail);
-    } catch (error: unknown) {
-      showInfoToast(
-        error instanceof Error ? error.message : "Could not load that description revision.",
-      );
-    }
-  }
+        signal,
+      }),
+    enabled: historyOpen && Boolean(serviceOrigin) && selectedRevisionId !== null,
+    retry: false,
+  });
 
-  async function handleRestoreRevision(onCloseHistory: () => void) {
-    if (!previewRevision || !canMutate || restoring) return;
-    setRestoring(true);
-    try {
-      const restored = await restoreCollabRevision({
+  const restoreMutation = useMutation({
+    mutationFn: (input: { readonly revisionId: string; readonly onCloseHistory: () => void }) =>
+      restoreCollabRevision({
         serviceOrigin,
         workspaceId: workspace.id,
         roomId,
-        revisionId: previewRevision.id,
+        revisionId: input.revisionId,
         getToken: getAuthToken,
-      });
-      setPreviewRevision(null);
+      }),
+    onSuccess: (restored, variables) => {
       setSelectedRevisionId(null);
-      await loadRevisions();
-      onCloseHistory();
+      setHistoryOpen(false);
+      variables.onCloseHistory();
+      void queryClient.invalidateQueries({ queryKey: listQueryKey });
       showInfoToast(`Restored description as revision ${String(restored.revision.revisionNumber)}`);
-    } catch (error: unknown) {
+    },
+    onError: (error: unknown) => {
       showInfoToast(
         error instanceof Error ? error.message : "Could not restore description revision.",
       );
-    } finally {
-      setRestoring(false);
-    }
-  }
+    },
+  });
+
+  const revisions = revisionsQuery.data ?? [];
+  const revisionsError = revisionsQuery.isError
+    ? revisionsQuery.error instanceof Error
+      ? revisionsQuery.error.message
+      : "Could not load description history."
+    : detailQuery.isError
+      ? detailQuery.error instanceof Error
+        ? detailQuery.error.message
+        : "Could not load that description revision."
+      : null;
+  const previewRevision = selectedRevisionId !== null ? (detailQuery.data ?? null) : null;
 
   const now = fixedNow ?? clockNow;
   const latestRevisionId = revisions[0]?.id ?? null;
 
   function handleHistoryOpenChange(nextOpen: boolean) {
+    setHistoryOpen(nextOpen);
     if (nextOpen) {
-      void loadRevisions();
+      void queryClient.invalidateQueries({ queryKey: listQueryKey });
     } else {
       setSelectedRevisionId(null);
-      setPreviewRevision(null);
     }
+  }
+
+  function handleSelectRevision(revision: CollabRevisionSummary) {
+    setSelectedRevisionId(revision.id);
+  }
+
+  function handleRestoreRevision(onCloseHistory: () => void) {
+    if (!previewRevision || !canMutate || restoreMutation.isPending) return;
+    restoreMutation.mutate({ revisionId: previewRevision.id, onCloseHistory });
   }
 
   return (
     <TaskDetailView
       {...props}
       onHistoryOpenChange={handleHistoryOpenChange}
-      renderDescription={({ task: slotTask, readOnly, historyOpen, onCloseHistory }) => {
+      renderDescription={({
+        task: slotTask,
+        readOnly,
+        historyOpen: slotHistoryOpen,
+        onCloseHistory,
+      }) => {
         const activePreview: TaskDescriptionHistoryPreview | null =
-          historyOpen && previewRevision
+          slotHistoryOpen && previewRevision
             ? {
                 revision: previewRevision,
                 ...buildRevisionPreviewMeta(previewRevision, members, currentAccountId),
                 isCurrent: previewRevision.id === latestRevisionId,
-                restoring,
-                onRestore: () => void handleRestoreRevision(onCloseHistory),
+                restoring: restoreMutation.isPending,
+                onRestore: () => handleRestoreRevision(onCloseHistory),
               }
             : null;
 
@@ -188,19 +226,23 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
           />
         );
       }}
-      renderHistoryPanel={({ task: slotTask, onClose }) => (
+      renderHistoryPanel={({ task: slotTask, isNarrow, onClose }) => (
         <TaskDescriptionHistoryPanel
           taskId={slotTask.id}
           revisions={revisions}
-          loading={loadingRevisions}
+          loading={revisionsQuery.isPending || revisionsQuery.isFetching}
           error={revisionsError}
           selectedRevisionId={selectedRevisionId}
           members={members}
           currentAccountId={currentAccountId}
           now={now}
-          onSelectRevision={(rev) => void handleSelectRevision(rev)}
+          stacked={isNarrow}
+          onSelectRevision={handleSelectRevision}
           onClose={onClose}
-          onRetry={() => void loadRevisions()}
+          onRetry={() => {
+            if (revisionsQuery.isError) void revisionsQuery.refetch();
+            if (detailQuery.isError) void detailQuery.refetch();
+          }}
         />
       )}
     />

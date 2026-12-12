@@ -42,6 +42,7 @@ export type CollabAdmissionResult =
   | {
       readonly allowed: true;
       readonly role: CollabMemberRole;
+      readonly displayName?: string | null | undefined;
       readonly seedMarkdown: string | null;
     }
   | {
@@ -72,6 +73,7 @@ export type RestoreCollabRevisionResult =
 const collabConnectionStateSchema = z.object({
   accountId: z.string().min(1),
   role: z.enum(["owner", "member", "guest"]),
+  displayName: z.string().min(1).nullable().optional(),
   clientSessionId: z.string().min(1).optional(),
 });
 
@@ -161,6 +163,9 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
   /** Records this room in `WorkspaceStore`'s `ws_rooms` registry. */
   protected abstract registerRoomWithWorkspace(identity: CollabRoomIdentity): Promise<void>;
 
+  /** Updates this room's open/closed connection state in `WorkspaceStore`'s `ws_rooms` registry (ADR-0060). */
+  protected abstract setRoomOpenState(identity: CollabRoomIdentity, open: boolean): Promise<void>;
+
   /** Writes the derived markdown snapshot back to `WorkspaceStore`. */
   protected abstract writeMarkdownSnapshot(
     identity: CollabRoomIdentity,
@@ -170,7 +175,11 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
   /** Appends a closed Description revision to `WorkspaceStore` (+ R2 when oversized). */
   protected abstract recordRevision(
     identity: CollabRoomIdentity,
-    input: { readonly markdown: string; readonly editorAccountIds: readonly string[] },
+    input: {
+      readonly markdown: string;
+      readonly editorAccountIds: readonly string[];
+      readonly editorNames?: Readonly<Record<string, string>> | undefined;
+    },
   ): Promise<CollabRevisionSummary>;
 
   /** Reads a historical Description revision (including R2 overflow) for restore. */
@@ -251,9 +260,11 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
       rawClientSessionId && rawClientSessionId.length <= 128 ? rawClientSessionId : undefined;
 
     const handoffId = crypto.randomUUID();
+    const displayName = admission.displayName?.trim() || null;
     this.pendingHandoffs.set(handoffId, {
       accountId,
       role: admission.role,
+      ...(displayName !== null && { displayName }),
       ...(clientSessionId !== undefined && { clientSessionId }),
     });
     const headers = new Headers(request.headers);
@@ -261,16 +272,15 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
 
     try {
       const response = await super.fetch(new Request(request, { headers }));
-      if (
-        response.status === 101 &&
-        response.webSocket &&
-        hasSubprotocol(request, COLLAB_ROOM_PROTOCOL)
-      ) {
-        return new Response(null, {
-          status: 101,
-          webSocket: response.webSocket,
-          headers: { "Sec-WebSocket-Protocol": COLLAB_ROOM_PROTOCOL },
-        });
+      if (response.status === 101 && response.webSocket) {
+        await this.setRoomOpenState(identity, true);
+        if (hasSubprotocol(request, COLLAB_ROOM_PROTOCOL)) {
+          return new Response(null, {
+            status: 101,
+            webSocket: response.webSocket,
+            headers: { "Sec-WebSocket-Protocol": COLLAB_ROOM_PROTOCOL },
+          });
+        }
       }
       return response;
     } finally {
@@ -313,6 +323,7 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
       ...(typeof prev === "object" && prev !== null ? prev : {}),
       accountId: handoff.accountId,
       role: handoff.role,
+      ...(handoff.displayName !== undefined && { displayName: handoff.displayName }),
       ...(handoff.clientSessionId !== undefined && { clientSessionId: handoff.clientSessionId }),
     }));
     // Close any stale half-open socket left behind when the same client session reconnected after a network drop.
@@ -406,6 +417,7 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     this.collabStorage.appendUpdate({
       update,
       actorAccountId: state?.accountId ?? null,
+      actorName: state?.displayName ?? null,
       now,
     });
     void this.scheduleAlarmForPendingWork(now);
@@ -489,6 +501,7 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     await this.recordRevision(identity, {
       markdown,
       editorAccountIds: consumed.editors,
+      editorNames: consumed.editorNames,
     });
     return true;
   }
@@ -508,6 +521,10 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     await this.flushMarkdownSnapshotIfDirty(now);
     await this.closePendingRevision(now);
     await this.ctx.storage.deleteAlarm();
+    const identity = this.resolveIdentity();
+    if (identity) {
+      await this.setRoomOpenState(identity, false);
+    }
   }
 
   /** Closes every open socket belonging to `accountId` (invoked by `WorkspaceStore` on member removal). */
@@ -570,6 +587,10 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
       await this.closePendingRevision(now);
       await this.ctx.storage.deleteAlarm();
     }
+    const identity = this.resolveIdentity();
+    if (identity) {
+      await this.setRoomOpenState(identity, false);
+    }
     return closed;
   }
 
@@ -596,6 +617,7 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
   async restoreRevision(input: {
     readonly revisionId: string;
     readonly actorAccountId: string;
+    readonly actorName?: string | null | undefined;
   }): Promise<RestoreCollabRevisionResult> {
     await this.__unsafe_ensureInitialized();
     const identity = this.resolveIdentity();
@@ -622,6 +644,7 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     this.collabStorage.appendUpdate({
       update: replacement.update,
       actorAccountId: input.actorAccountId,
+      actorName: input.actorName ?? null,
       now,
     });
     Y.applyUpdate(this.document, replacement.update, "collab-restore");
@@ -632,9 +655,11 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     this.collabStorage.markSnapshotFlushed(now);
     // Clear pending dirty flag and immediately record a new revision entry (preserving all prior revisions).
     this.collabStorage.consumePendingRevision(now);
+    const trimmedActorName = input.actorName?.trim();
     const revision = await this.recordRevision(identity, {
       markdown: canonicalMarkdown,
       editorAccountIds: [input.actorAccountId],
+      ...(trimmedActorName ? { editorNames: { [input.actorAccountId]: trimmedActorName } } : {}),
     });
     return { ok: true, revision, markdown: canonicalMarkdown };
   }

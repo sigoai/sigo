@@ -52,6 +52,7 @@ interface FormattedActivityLine {
   readonly actorLetter: string;
   readonly isFormerMember: boolean;
   readonly actionText: string;
+  readonly targetFormerMember?: boolean | undefined;
 }
 
 function formatActivityLine(
@@ -94,14 +95,17 @@ function formatActivityLine(
 
   const statusLabel = (id: string | null): string =>
     id === null ? "None" : (options.statusNames.get(id) ?? id);
-  const memberLabel = (id: string | null): string => {
+  const memberLabel = (id: string | null, fallbackName?: string | null): string => {
     if (id === null) return "Unassigned";
     const name = options.memberNames.get(id);
     if (name) return name;
+    const savedName = fallbackName?.trim();
+    if (savedName) return savedName;
     return options.hasRoster ? "Former member" : id;
   };
 
   let actionText: string;
+  let targetFormerMember = false;
   switch (event.kind) {
     case "created":
       actionText = "created the Task";
@@ -121,12 +125,17 @@ function formatActivityLine(
       actionText = `set priority to ${label}`;
       break;
     }
-    case "owner_changed":
-      actionText =
-        event.toValue === null
-          ? "cleared the Task owner"
-          : `assigned to ${memberLabel(event.toValue)}`;
+    case "owner_changed": {
+      if (event.toValue === null) {
+        actionText = "cleared the Task owner";
+      } else {
+        const isDepartedAssignee = options.hasRoster && !options.activeMemberIds.has(event.toValue);
+        const assigneeName = memberLabel(event.toValue, event.nextOwnerName);
+        actionText = `assigned to ${assigneeName}`;
+        targetFormerMember = isDepartedAssignee && Boolean(event.nextOwnerName?.trim());
+      }
       break;
+    }
     case "due_date_changed":
       actionText =
         event.toValue === null
@@ -155,6 +164,7 @@ function formatActivityLine(
     actorLetter,
     isFormerMember,
     actionText,
+    ...(targetFormerMember && { targetFormerMember: true }),
   };
 }
 
@@ -212,6 +222,14 @@ function ActivityEventRow({
           </span>
         )}{" "}
         <span>{line.actionText}</span>
+        {line.targetFormerMember && (
+          <span
+            data-slot="former-member-label"
+            className="ml-1.5 inline-flex items-center rounded-capsule bg-fill-regular px-1.5 py-0 text-caption font-normal text-fg-subtle"
+          >
+            Former member
+          </span>
+        )}
       </span>
       <span className="flex-none text-label leading-5 text-fg-subtle tabular-nums">
         {formatTaskUpdatedTime(event.createdAt, now)}

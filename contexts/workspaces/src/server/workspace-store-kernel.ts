@@ -108,6 +108,14 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
         ALTER TABLE ws_mutations ADD COLUMN changes_json TEXT NOT NULL DEFAULT '[]';
       `,
     },
+    {
+      version: 4,
+      name: "add_ws_rooms_is_open",
+      sql: `
+        ALTER TABLE ws_rooms ADD COLUMN is_open INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX ws_rooms_open_idx ON ws_rooms (is_open);
+      `,
+    },
   ],
 };
 
@@ -143,6 +151,7 @@ export interface WorkspaceRoomRecord {
   readonly roomId: string;
   readonly entityType: string;
   readonly entityId: string;
+  readonly isOpen: boolean;
   readonly createdAt: number;
 }
 
@@ -151,11 +160,14 @@ export interface WorkspaceRoomRegistry {
     readonly roomId: string;
     readonly entityType: string;
     readonly entityId: string;
+    readonly isOpen?: boolean | undefined;
   }): void;
+  setOpen(roomId: string, open: boolean): void;
   unregister(roomId: string): void;
   list(filter?: {
     readonly entityType?: string;
     readonly entityId?: string;
+    readonly openOnly?: boolean;
   }): WorkspaceRoomRecord[];
 }
 
@@ -367,6 +379,7 @@ const roomRowSchema = z.object({
   room_id: z.string(),
   entity_type: z.string(),
   entity_id: z.string(),
+  is_open: z.number().int(),
   created_at: z.number().int(),
 });
 const alarmRowSchema = z.object({
@@ -581,17 +594,39 @@ export class WorkspaceStoreKernel {
     }
 
     this.roomsRegistry = {
-      register: ({ roomId, entityType, entityId }) => {
+      register: ({ roomId, entityType, entityId, isOpen }) => {
         this.ensureMigrated();
+        if (isOpen !== undefined) {
+          this.store.run(
+            `INSERT INTO ws_rooms (room_id, entity_type, entity_id, is_open, created_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(room_id) DO UPDATE SET
+               entity_type = excluded.entity_type,
+               entity_id = excluded.entity_id,
+               is_open = excluded.is_open`,
+            roomId,
+            entityType,
+            entityId,
+            isOpen ? 1 : 0,
+            this.now(),
+          );
+          return;
+        }
         this.store.run(
-          `INSERT INTO ws_rooms (room_id, entity_type, entity_id, created_at)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(room_id) DO UPDATE SET entity_type = excluded.entity_type, entity_id = excluded.entity_id`,
+          `INSERT INTO ws_rooms (room_id, entity_type, entity_id, is_open, created_at)
+           VALUES (?, ?, ?, 0, ?)
+           ON CONFLICT(room_id) DO UPDATE SET
+             entity_type = excluded.entity_type,
+             entity_id = excluded.entity_id`,
           roomId,
           entityType,
           entityId,
           this.now(),
         );
+      },
+      setOpen: (roomId, open) => {
+        this.ensureMigrated();
+        this.store.run("UPDATE ws_rooms SET is_open = ? WHERE room_id = ?", open ? 1 : 0, roomId);
       },
       unregister: (roomId) => {
         this.ensureMigrated();
@@ -599,29 +634,31 @@ export class WorkspaceStoreKernel {
       },
       list: (filter) => {
         this.ensureMigrated();
-        let rawRows;
-        if (filter?.entityType !== undefined && filter.entityId !== undefined) {
-          rawRows = this.store.all(
-            "SELECT room_id, entity_type, entity_id, created_at FROM ws_rooms WHERE entity_type = ? AND entity_id = ? ORDER BY created_at ASC",
-            filter.entityType,
-            filter.entityId,
-          );
-        } else if (filter?.entityType !== undefined) {
-          rawRows = this.store.all(
-            "SELECT room_id, entity_type, entity_id, created_at FROM ws_rooms WHERE entity_type = ? ORDER BY created_at ASC",
-            filter.entityType,
-          );
-        } else {
-          rawRows = this.store.all(
-            "SELECT room_id, entity_type, entity_id, created_at FROM ws_rooms ORDER BY created_at ASC",
-          );
+        const clauses: string[] = [];
+        const bindings: string[] = [];
+        if (filter?.entityType !== undefined) {
+          clauses.push("entity_type = ?");
+          bindings.push(filter.entityType);
         }
+        if (filter?.entityId !== undefined) {
+          clauses.push("entity_id = ?");
+          bindings.push(filter.entityId);
+        }
+        if (filter?.openOnly === true) {
+          clauses.push("is_open = 1");
+        }
+        const whereSql = clauses.length > 0 ? ` WHERE ${clauses.join(" AND ")}` : "";
+        const rawRows = this.store.all(
+          `SELECT room_id, entity_type, entity_id, is_open, created_at FROM ws_rooms${whereSql} ORDER BY created_at ASC`,
+          ...bindings,
+        );
         return rawRows.map((raw) => {
           const parsed = roomRowSchema.parse(raw);
           return {
             roomId: parsed.room_id,
             entityType: parsed.entity_type,
             entityId: parsed.entity_id,
+            isOpen: parsed.is_open === 1,
             createdAt: parsed.created_at,
           };
         });
@@ -662,8 +699,13 @@ export class WorkspaceStoreKernel {
     readonly roomId: string;
     readonly entityType: string;
     readonly entityId: string;
+    readonly isOpen?: boolean | undefined;
   }): void {
     this.roomsRegistry.register(input);
+  }
+
+  setRoomOpen(roomId: string, open: boolean): void {
+    this.roomsRegistry.setOpen(roomId, open);
   }
 
   unregisterRoom(roomId: string): void {
@@ -673,6 +715,7 @@ export class WorkspaceStoreKernel {
   listRooms(filter?: {
     readonly entityType?: string;
     readonly entityId?: string;
+    readonly openOnly?: boolean;
   }): WorkspaceRoomRecord[] {
     return this.roomsRegistry.list(filter);
   }
@@ -698,14 +741,23 @@ export class WorkspaceStoreKernel {
   }
 
   getMemberRole(accountId: string): WorkspaceRole | null {
+    return this.getMemberInfo(accountId)?.role ?? null;
+  }
+
+  getMemberInfo(accountId: string): WorkspaceRosterMemberInfo | null {
     this.ensureMigrated();
     if (readMeta(this.store, "deleted_at") !== undefined) return null;
     const raw = this.store.get(
-      "SELECT account_id, role FROM ws_roster WHERE account_id = ?",
+      "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ?",
       accountId,
     );
     if (!raw) return null;
-    return rosterRowSchema.parse(raw).role;
+    const parsed = rosterRowSchema.parse(raw);
+    return {
+      accountId: parsed.account_id,
+      role: parsed.role,
+      name: parsed.display_name ?? null,
+    };
   }
 
   /** Reads entity existence, deletion state, and optional markdown seed through the registered body adapter. */

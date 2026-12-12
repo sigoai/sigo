@@ -453,13 +453,9 @@ function CollabTiptapSurface({
     readonly left: number;
   }>({ top: 32, left: 0 });
 
-  const readCurrentReadOnly = useEffectEvent(() => readOnly);
-  const readCurrentOffline = useEffectEvent(() => isOffline);
-  const getTokenStable = useEffectEvent(() => getToken());
-
-  const startImageUploads = useEffectEvent((files: readonly File[]) => {
-    if (readCurrentReadOnly() || files.length === 0) return;
-    if (readCurrentOffline()) {
+  function startImageUploads(files: readonly File[]) {
+    if (readOnly || files.length === 0) return;
+    if (isOffline) {
       setUploadError("Images can only be uploaded while online.");
       return;
     }
@@ -481,7 +477,7 @@ function CollabTiptapSurface({
         serviceOrigin,
         workspaceId,
         file,
-        getToken: () => getTokenStable(),
+        getToken: () => editorCallbacksRef.current.getToken(),
         onProgress: (percent) => {
           setUploads((prev) =>
             prev.map((item) => (item.id === uploadId ? { ...item, percent } : item)),
@@ -503,21 +499,23 @@ function CollabTiptapSurface({
           setUploadError(error instanceof Error ? error.message : "Image upload failed.");
         });
     }
-  });
+  }
 
-  const handleSelectSlashItem = useEffectEvent(
-    (editor: Editor, command: ActiveSlashCommand, item: SlashBlockItem) => {
-      setSlashCommand(null);
-      setSlashSelectedIndex(0);
-      slashStateRef.current = null;
-      applySlashBlockItem(editor, command, item.id, () => {
-        fileInputRef.current?.click();
-      });
-    },
-  );
+  function handleSelectSlashItem(
+    editor: Editor,
+    command: ActiveSlashCommand,
+    item: SlashBlockItem,
+  ) {
+    setSlashCommand(null);
+    setSlashSelectedIndex(0);
+    slashStateRef.current = null;
+    applySlashBlockItem(editor, command, item.id, () => {
+      fileInputRef.current?.click();
+    });
+  }
 
-  const syncSlashMenu = useEffectEvent((editor: Editor) => {
-    if (readCurrentReadOnly()) {
+  function syncSlashMenu(editor: Editor) {
+    if (readOnly) {
       setSlashCommand(null);
       slashStateRef.current = null;
       return;
@@ -542,11 +540,11 @@ function CollabTiptapSurface({
     setSlashCommand(found);
     setSlashSelectedIndex(nextIndex);
     setSlashPosition(measureSlashMenuPosition(editor, containerRef.current, found.to));
-  });
+  }
 
-  const handleEditorKeyDown = useEffectEvent((event: KeyboardEvent): boolean => {
+  function handleEditorKeyDown(event: KeyboardEvent): boolean {
     const activeSlash = slashStateRef.current;
-    if (!activeSlash || readCurrentReadOnly()) return false;
+    if (!activeSlash || readOnly) return false;
     const { items, selectedIndex, command } = activeSlash;
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -577,20 +575,20 @@ function CollabTiptapSurface({
       return true;
     }
     return false;
-  });
+  }
 
-  const handleEditorTextInput = useEffectEvent((text: string): boolean => {
-    if (readCurrentReadOnly()) return true;
+  function handleEditorTextInput(text: string): boolean {
+    if (readOnly) return true;
     const addedBytes = textEncoder.encode(text).byteLength;
     if (session.getStateByteLength() + addedBytes > COLLAB_MAX_STATE_BYTES) {
       onSizeLimitWarningChange(SIZE_LIMIT_WARNING);
       return true;
     }
     return false;
-  });
+  }
 
-  const handleEditorPaste = useEffectEvent((event: ClipboardEvent): boolean => {
-    if (readCurrentReadOnly()) return true;
+  function handleEditorPaste(event: ClipboardEvent): boolean {
+    if (readOnly) return true;
     const imageFiles = extractImageFiles(event.clipboardData);
     if (imageFiles.length > 0) {
       event.preventDefault();
@@ -607,10 +605,10 @@ function CollabTiptapSurface({
       }
     }
     return false;
-  });
+  }
 
-  const handleEditorDrop = useEffectEvent((event: DragEvent): boolean => {
-    if (readCurrentReadOnly()) return true;
+  function handleEditorDrop(event: DragEvent): boolean {
+    if (readOnly) return true;
     const imageFiles = extractImageFiles(event.dataTransfer);
     if (imageFiles.length > 0) {
       event.preventDefault();
@@ -618,13 +616,27 @@ function CollabTiptapSurface({
       return true;
     }
     return false;
+  }
+
+  const editorCallbacksRef = useRef({
+    getToken,
+    syncSlashMenu,
+    handleEditorKeyDown,
+    handleEditorTextInput,
+    handleEditorPaste,
+    handleEditorDrop,
   });
 
-  const getPlaceholderText = useEffectEvent(() =>
-    readCurrentReadOnly()
-      ? "No description yet."
-      : "Add description... type / for blocks or - [ ] for a checklist",
-  );
+  useEffect(() => {
+    editorCallbacksRef.current = {
+      getToken,
+      syncSlashMenu,
+      handleEditorKeyDown,
+      handleEditorTextInput,
+      handleEditorPaste,
+      handleEditorDrop,
+    };
+  });
 
   // Monitor Yjs state byte length so client-side size cap warning stays accurate even offline.
   useEffect(() => {
@@ -638,20 +650,24 @@ function CollabTiptapSurface({
     });
   }, [onSizeLimitWarningChange, session]);
 
+  const placeholderText = readOnly
+    ? "No description yet."
+    : "Add description... type / for blocks or - [ ] for a checklist";
+
   const editor = useEditor({
     editable: !readOnly,
     immediatelyRender: false,
     extensions: [
       ...withAuthenticatedCollabImages(createCollabExtensions(), {
         serviceOrigin,
-        getToken: () => getTokenStable(),
+        getToken,
       }),
       ...createCollabBindingExtensions({
         session,
         user: awarenessUser,
       }),
       Placeholder.configure({
-        placeholder: () => getPlaceholderText(),
+        placeholder: placeholderText,
       }),
     ],
     editorProps: {
@@ -661,16 +677,17 @@ function CollabTiptapSurface({
         "aria-label": "Description",
         "data-slot": "task-description-editor",
       },
-      handleKeyDown: (_view, event) => handleEditorKeyDown(event),
-      handleTextInput: (_view, _from, _to, text) => handleEditorTextInput(text),
-      handlePaste: (_view, event) => handleEditorPaste(event),
-      handleDrop: (_view, event) => handleEditorDrop(event),
+      handleKeyDown: (_view, event) => editorCallbacksRef.current.handleEditorKeyDown(event),
+      handleTextInput: (_view, _from, _to, text) =>
+        editorCallbacksRef.current.handleEditorTextInput(text),
+      handlePaste: (_view, event) => editorCallbacksRef.current.handleEditorPaste(event),
+      handleDrop: (_view, event) => editorCallbacksRef.current.handleEditorDrop(event),
     },
     onUpdate({ editor: currentEditor }) {
-      syncSlashMenu(currentEditor);
+      editorCallbacksRef.current.syncSlashMenu(currentEditor);
     },
     onSelectionUpdate({ editor: currentEditor }) {
-      syncSlashMenu(currentEditor);
+      editorCallbacksRef.current.syncSlashMenu(currentEditor);
     },
   });
 

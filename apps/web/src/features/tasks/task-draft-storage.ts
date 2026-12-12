@@ -13,6 +13,7 @@ import { z } from "zod";
 export const NEW_TASK_DRAFT_STORAGE_PREFIX = "sigo:new-task-draft:v1:";
 export const WORKSPACE_SYNC_REGISTRY_PREFIX = "sigo:workspace-sync-index:v1:";
 export const WORKSPACES_CACHE_STORAGE_PREFIX = "sigo:workspaces-cache:v1:";
+export const PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX = "sigo:pending-new-task-collab:v1:";
 
 const cachedWorkspaceListSchema = z.array(workspaceSchema);
 
@@ -188,6 +189,90 @@ export function removeCachedWorkspace(serviceOrigin: string, workspaceId: string
 export function clearCachedWorkspaces(serviceOrigin: string): void {
   try {
     localStorage.removeItem(workspacesCacheKey(serviceOrigin));
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+export function pendingNewTaskCollabKey(serviceOrigin: string, workspaceId: string): string {
+  return `${PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}`;
+}
+
+/** Reads Task IDs whose locally created New Task Yjs descriptions have not yet uploaded to `CollabRoom`. */
+export function readPendingNewTaskCollabIds(serviceOrigin: string, workspaceId: string): string[] {
+  try {
+    const raw = localStorage.getItem(pendingNewTaskCollabKey(serviceOrigin, workspaceId));
+    if (!raw) return [];
+    const parsedJson: unknown = JSON.parse(raw);
+    const parsed = workspaceIdListSchema.safeParse(parsedJson);
+    return parsed.success ? [...new Set(parsed.data)] : [];
+  } catch {
+    // Storage disabled or corrupt JSON: treat as empty queue.
+    return [];
+  }
+}
+
+/** Persists a newly created Task ID whose local Yjs description must be uploaded once online. */
+export function addPendingNewTaskCollabId(
+  serviceOrigin: string,
+  workspaceId: string,
+  taskId: string,
+): void {
+  try {
+    const ids = new Set(readPendingNewTaskCollabIds(serviceOrigin, workspaceId));
+    if (ids.has(taskId)) return;
+    ids.add(taskId);
+    localStorage.setItem(
+      pendingNewTaskCollabKey(serviceOrigin, workspaceId),
+      JSON.stringify([...ids]),
+    );
+  } catch {
+    // Storage unavailable or quota exceeded; in-memory queue still runs for this session.
+  }
+}
+
+/** Removes a Task ID from the persisted pending New Task Yjs upload queue once uploaded or rejected. */
+export function removePendingNewTaskCollabId(
+  serviceOrigin: string,
+  workspaceId: string,
+  taskId: string,
+): void {
+  try {
+    const key = pendingNewTaskCollabKey(serviceOrigin, workspaceId);
+    const remaining = readPendingNewTaskCollabIds(serviceOrigin, workspaceId).filter(
+      (id) => id !== taskId,
+    );
+    if (remaining.length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(remaining));
+    }
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+/** Clears the persisted pending New Task Yjs upload queue for a single Workspace. */
+export function clearPendingNewTaskCollabIds(serviceOrigin: string, workspaceId: string): void {
+  try {
+    localStorage.removeItem(pendingNewTaskCollabKey(serviceOrigin, workspaceId));
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+/** Clears all persisted pending New Task Yjs upload queues under `serviceOrigin` on sign-out/switch. */
+export function clearAllPendingNewTaskCollabIds(serviceOrigin: string): void {
+  const prefix = `${PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:`;
+  try {
+    const keysToRemove: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix)) keysToRemove.push(key);
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
   } catch {
     // Storage unavailable.
   }

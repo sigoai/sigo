@@ -18,11 +18,12 @@ export interface FormattedRevisionAuthors {
   readonly hasFormerMember: boolean;
 }
 
-/** Formats revision editor account IDs against the active Workspace roster, flagging departed editors. */
+/** Formats revision editor account IDs against the active Workspace roster, preserving departed editors' names. */
 export function formatRevisionAuthors(
   editorAccountIds: readonly string[],
   members: readonly WorkspaceMember[],
   currentAccountId: string | null,
+  editorNames?: Readonly<Record<string, string>>,
 ): FormattedRevisionAuthors {
   if (editorAccountIds.length === 0) {
     return { label: "System", firstLetter: "S", hasFormerMember: false };
@@ -35,22 +36,29 @@ export function formatRevisionAuthors(
   const hasRoster = members.length > 0;
 
   let hasFormerMember = false;
+  let firstDisplayName: string | undefined;
   const names: string[] = [];
   for (const accountId of editorAccountIds) {
     const member = memberById.get(accountId);
     if (member) {
+      if (firstDisplayName === undefined) firstDisplayName = member.name;
       names.push(member.you || accountId === currentAccountId ? "You" : member.name);
     } else {
       if (hasRoster) hasFormerMember = true;
-      names.push("Former member");
+      const savedName = editorNames?.[accountId]?.trim();
+      if (savedName) {
+        if (firstDisplayName === undefined) firstDisplayName = savedName;
+        names.push(`${savedName} \u00B7 Former member`);
+      } else {
+        names.push("Former member");
+      }
     }
   }
 
   const uniqueNames = [...new Set(names)];
   const label = uniqueNames.join(", ");
-  const firstMember = editorAccountIds[0] ? memberById.get(editorAccountIds[0]) : undefined;
   const firstLetter =
-    (firstMember?.name ?? uniqueNames[0] ?? "?").trim().slice(0, 1).toLocaleUpperCase() || "?";
+    (firstDisplayName ?? uniqueNames[0] ?? "?").trim().slice(0, 1).toLocaleUpperCase() || "?";
 
   return { label, firstLetter, hasFormerMember };
 }
@@ -87,6 +95,8 @@ export interface TaskDescriptionHistoryPanelProps {
   readonly members: readonly WorkspaceMember[];
   readonly currentAccountId: string | null;
   readonly now: number;
+  /** Stacked full-width layout for narrow viewports (instead of the wide right-hand column). */
+  readonly stacked?: boolean | undefined;
   readonly onSelectRevision: (revision: CollabRevisionSummary) => void;
   readonly onClose: () => void;
   readonly onRetry?: (() => void) | undefined;
@@ -101,6 +111,7 @@ export function TaskDescriptionHistoryPanel({
   members,
   currentAccountId,
   now,
+  stacked = false,
   onSelectRevision,
   onClose,
   onRetry,
@@ -113,7 +124,12 @@ export function TaskDescriptionHistoryPanel({
       aria-label="Description history"
       data-slot="task-description-history"
       data-room-id={roomId}
-      className="flex w-74 flex-none flex-col border-l border-line-hair bg-surface-card"
+      data-layout={stacked ? "stacked" : "side"}
+      className={
+        stacked
+          ? "flex max-h-64 w-full flex-none flex-col border-b border-line-hair bg-surface-card"
+          : "flex w-74 flex-none flex-col border-l border-line-hair bg-surface-card"
+      }
     >
       <div className="flex h-11 flex-none items-center gap-2 pr-2 pl-4">
         <h2 className="m-0 flex-1 text-body-lg leading-5 font-semibold text-fg">
@@ -166,6 +182,7 @@ export function TaskDescriptionHistoryPanel({
               revision.editorAccountIds,
               members,
               currentAccountId,
+              revision.editorNames,
             );
             const when = formatRevisionTimestamp(revision.createdAt, now);
 
@@ -226,7 +243,12 @@ export function buildRevisionPreviewMeta(
   members: readonly WorkspaceMember[],
   currentAccountId: string | null,
 ): { readonly authorsLabel: string; readonly dateLabel: string } {
-  const authors = formatRevisionAuthors(revision.editorAccountIds, members, currentAccountId);
+  const authors = formatRevisionAuthors(
+    revision.editorAccountIds,
+    members,
+    currentAccountId,
+    revision.editorNames,
+  );
   return {
     authorsLabel: authors.label,
     dateLabel: formatTaskDetailDate(revision.createdAt),

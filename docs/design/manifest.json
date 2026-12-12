@@ -4700,7 +4700,7 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Copy branch name, Show description history, Cancel Task, Delete Task). Post-v1 sections (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -4726,7 +4726,7 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Copy branch name, Show description history, Cancel Task, Delete Task). Post-v1 sections (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
           "ticket": "SIGO-647"
         }

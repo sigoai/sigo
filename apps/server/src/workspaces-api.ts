@@ -1,9 +1,4 @@
 import {
-  DESKTOP_WORKBENCH_ORIGIN,
-  isAllowedWebOrigin,
-  MOBILE_APP_ORIGIN,
-} from "@sigo/accounts/contract";
-import {
   accountAcceptsRegistration,
   readAccountProfiles,
   readAccountProfilesByEmails,
@@ -14,6 +9,7 @@ import {
 } from "@sigo/accounts/server";
 import {
   COLLAB_ATTACHMENT_MAX_BYTES,
+  COLLAB_ROOM_PROTOCOL,
   formatCollabRoomObjectName,
   isAllowedCollabAttachmentMimeType,
   parseCollabRoomId,
@@ -45,6 +41,12 @@ import {
 
 import type { CollabRoom } from "./collab-room.ts";
 import type { Database } from "./database.ts";
+import {
+  authenticateWorkspaceToken,
+  isAllowedWorkspaceOrigin,
+  readBearerToken,
+  readWebSocketCredential,
+} from "./workspace-auth.ts";
 import {
   createWorkspaceStorePort,
   WORKSPACE_STORE_HEADER_ACCOUNT_ID,
@@ -158,56 +160,6 @@ function workspaceTransferPushSender(
   };
 }
 
-function bearerToken(request: Request): string | undefined {
-  const header = request.headers.get("Authorization");
-  if (!header) return undefined;
-  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
-  return match?.[1];
-}
-
-const B64U_TOKEN_PREFIX = "b64u.";
-
-function decodeWebSocketSubprotocolToken(raw: string): string | undefined {
-  if (!raw.startsWith(B64U_TOKEN_PREFIX)) return raw;
-  const encoded = raw.slice(B64U_TOKEN_PREFIX.length);
-  if (encoded.length === 0 || !/^[A-Za-z0-9_-]+$/.test(encoded)) return undefined;
-  try {
-    const padded =
-      encoded.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (encoded.length % 4)) % 4);
-    const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
-  } catch {
-    return undefined;
-  }
-}
-
-function webSocketCredential(request: Request): string | undefined {
-  const fromHeader = bearerToken(request);
-  if (fromHeader) return fromHeader;
-  const raw = request.headers.get("Sec-WebSocket-Protocol");
-  if (!raw) return undefined;
-  const protocols = raw.split(",").map((entry) => entry.trim());
-  if (protocols.length === 2 && protocols[0] === WORKSPACE_SYNC_PROTOCOL && protocols[1]) {
-    return decodeWebSocketSubprotocolToken(protocols[1]);
-  }
-  return undefined;
-}
-
-async function authenticateSyncToken(
-  accounts: AccountService,
-  token: string,
-): Promise<string | undefined> {
-  const sessionAccount = await accounts.authenticate({
-    headers: new Headers({ Authorization: `Bearer ${token}` }),
-  });
-  if (sessionAccount) return sessionAccount;
-  return accounts.verifyAccountToken(token);
-}
-
 function rpcErrorResponse(
   code: "UNAUTHORIZED" | "NOT_FOUND",
   status: 401 | 404,
@@ -236,18 +188,12 @@ async function handleWorkspaceSyncApi(
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response(null, { status: 426 });
     }
-    const origin = request.headers.get("Origin");
-    if (
-      origin !== null &&
-      !isAllowedWebOrigin(config.webOrigin, origin) &&
-      origin !== MOBILE_APP_ORIGIN &&
-      origin !== DESKTOP_WORKBENCH_ORIGIN
-    ) {
+    if (!isAllowedWorkspaceOrigin(config.webOrigin, request.headers.get("Origin"))) {
       return new Response(null, { status: 403 });
     }
-    const token = webSocketCredential(request);
+    const token = readWebSocketCredential(request, WORKSPACE_SYNC_PROTOCOL);
     if (!token) return new Response(null, { status: 401 });
-    const accountId = await authenticateSyncToken(accounts, token);
+    const accountId = await authenticateWorkspaceToken(accounts, token);
     if (!accountId) return new Response(null, { status: 401 });
 
     // Non-members and deleted/nonexistent Workspaces get the exact same 404 response without instantiating a DO.
@@ -279,8 +225,8 @@ async function handleWorkspaceSyncApi(
       },
     );
   }
-  const token = bearerToken(request);
-  const accountId = token ? await authenticateSyncToken(accounts, token) : undefined;
+  const token = readBearerToken(request);
+  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
   if (!accountId) {
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
   }
@@ -328,8 +274,8 @@ async function handleResolveTaskApi(
       },
     );
   }
-  const token = bearerToken(request);
-  const accountId = token ? await authenticateSyncToken(accounts, token) : undefined;
+  const token = readBearerToken(request);
+  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
   if (!accountId) {
     return cors.apply(
       request,
@@ -395,6 +341,7 @@ async function handleCollabRoomApi(
   request: Request,
   route: CollabRoomRouteMatch,
   deps: {
+    db: Database;
     accounts: AccountService;
     config: AccountServiceConfig;
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
@@ -402,7 +349,7 @@ async function handleCollabRoomApi(
   },
   cors: WebCors,
 ): Promise<Response> {
-  const { accounts, config, workspaceStore, collabRooms } = deps;
+  const { db, accounts, config, workspaceStore, collabRooms } = deps;
   const parsedRoom = parseCollabRoomId(route.roomId);
   if (!parsedRoom) {
     return route.mode === "ws"
@@ -416,16 +363,26 @@ async function handleCollabRoomApi(
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response(null, { status: 426 });
     }
-    const origin = request.headers.get("Origin");
-    if (
-      origin !== null &&
-      !isAllowedWebOrigin(config.webOrigin, origin) &&
-      origin !== MOBILE_APP_ORIGIN &&
-      origin !== DESKTOP_WORKBENCH_ORIGIN
-    ) {
+    if (!isAllowedWorkspaceOrigin(config.webOrigin, request.headers.get("Origin"))) {
       return new Response(null, { status: 403 });
     }
-    // ADR-0060: CollabRoom verifies the Account session itself and asks WorkspaceStore for role & body state.
+    const token = readWebSocketCredential(request, COLLAB_ROOM_PROTOCOL);
+    if (!token) return new Response(null, { status: 401 });
+    const accountId = await authenticateWorkspaceToken(accounts, token);
+    if (!accountId) return new Response(null, { status: 401 });
+
+    // Pre-check D1 existence & active membership BEFORE instantiating any DO so forged workspaceIds
+    // never allocate Durable Object SQLite storage (SIGO-647 #15, SIGO-651).
+    const snapshot = await readWorkspaceRosterSnapshot(db, route.workspaceId);
+    if (
+      !snapshot ||
+      snapshot.deletedAt !== null ||
+      !snapshot.members.some((member) => member.accountId === accountId)
+    ) {
+      return new Response(null, { status: 404 });
+    }
+
+    // ADR-0060: CollabRoom still verifies the Account session itself and asks WorkspaceStore for role & body state.
     return collabRooms.getByName(objectName).fetch(request);
   }
 
@@ -439,10 +396,20 @@ async function handleCollabRoomApi(
     );
   }
 
-  const token = bearerToken(request);
-  const accountId = token ? await authenticateSyncToken(accounts, token) : undefined;
+  const token = readBearerToken(request);
+  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
   if (!accountId) {
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
+  }
+
+  // Pre-check D1 existence & active membership before touching WorkspaceStore / CollabRoom DOs.
+  const snapshot = await readWorkspaceRosterSnapshot(db, route.workspaceId);
+  if (
+    !snapshot ||
+    snapshot.deletedAt !== null ||
+    !snapshot.members.some((member) => member.accountId === accountId)
+  ) {
+    return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
   }
 
   const store = workspaceStore.getByName(route.workspaceId);
@@ -493,6 +460,7 @@ async function handleCollabRoomApi(
     const restored = await collabRooms.getByName(objectName).restoreRevision({
       revisionId: route.revisionId,
       actorAccountId: accountId,
+      ...(admission.displayName !== undefined && { actorName: admission.displayName }),
     });
     if (!restored.ok) {
       const status =
@@ -679,8 +647,8 @@ async function handleWorkspaceAttachmentApi(
     );
   }
 
-  const token = bearerToken(request);
-  const accountId = token ? await authenticateSyncToken(accounts, token) : undefined;
+  const token = readBearerToken(request);
+  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
   if (!accountId) {
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
   }
@@ -807,7 +775,7 @@ export async function handleWorkspacesApi(
     return handleCollabRoomApi(
       request,
       roomRoute,
-      { accounts, config, workspaceStore, collabRooms },
+      { db, accounts, config, workspaceStore, collabRooms },
       cors,
     );
   }

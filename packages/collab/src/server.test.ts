@@ -50,7 +50,12 @@ describe("@sigo/collab/server", () => {
 
         // Simulate two sequential updates arriving from two editors before any compaction.
         const update1 = markdownToYjsState("# Draft\n\nFirst paragraph");
-        storage.appendUpdate({ update: update1, actorAccountId: "acct-alice", now: 1_000 });
+        storage.appendUpdate({
+          update: update1,
+          actorAccountId: "acct-alice",
+          actorName: "Alice",
+          now: 1_000,
+        });
         Y.applyUpdate(liveDoc, update1);
 
         const replaceRes = buildReplaceDocumentUpdate(
@@ -60,6 +65,7 @@ describe("@sigo/collab/server", () => {
         storage.appendUpdate({
           update: replaceRes.update,
           actorAccountId: "acct-bob",
+          actorName: "Bob",
           now: 2_000,
         });
         Y.applyUpdate(liveDoc, replaceRes.update);
@@ -71,6 +77,10 @@ describe("@sigo/collab/server", () => {
         expect(loadedBeforeCompact.latestSeq).toBe(2);
         expect(loadedBeforeCompact.revisionDirty).toBe(true);
         expect(loadedBeforeCompact.revisionEditors).toEqual(["acct-alice", "acct-bob"]);
+        expect(loadedBeforeCompact.revisionEditorNames).toEqual({
+          "acct-alice": "Alice",
+          "acct-bob": "Bob",
+        });
         expect(yjsStateToMarkdown(Y.encodeStateAsUpdate(afterEvictionDoc))).toContain(
           "Second paragraph",
         );
@@ -96,9 +106,12 @@ describe("@sigo/collab/server", () => {
           "Third paragraph",
         );
 
-        // Consuming pending revision returns both editors and clears dirty flag.
+        // Consuming pending revision returns both editors and their display names, then clears dirty flag.
         const consumed = storage.consumePendingRevision(5_000);
-        expect(consumed).toEqual({ editors: ["acct-alice", "acct-bob"] });
+        expect(consumed).toEqual({
+          editors: ["acct-alice", "acct-bob"],
+          editorNames: { "acct-alice": "Alice", "acct-bob": "Bob" },
+        });
         expect(storage.consumePendingRevision(6_000)).toBeNull();
       } finally {
         sqlite.close();
@@ -175,9 +188,11 @@ describe("@sigo/collab/server", () => {
           entityId: "task-1",
           markdown: "Initial body",
           editorAccountIds: ["acct-alice"],
+          editorNames: { "acct-alice": "Alice" },
           now: 10_000,
         });
         expect(rev1.revisionNumber).toBe(1);
+        expect(rev1.editorNames).toEqual({ "acct-alice": "Alice" });
         expect(blobs.map.size).toBe(0);
 
         const largeMarkdown = `# Big spec\n\n${"x".repeat(COLLAB_REVISION_R2_THRESHOLD_BYTES + 1024)}`;
@@ -189,6 +204,7 @@ describe("@sigo/collab/server", () => {
           entityId: "task-1",
           markdown: largeMarkdown,
           editorAccountIds: ["acct-alice", "acct-bob"],
+          editorNames: { "acct-alice": "Alice", "acct-bob": "Bob" },
           now: 20_000,
         });
         expect(rev2.revisionNumber).toBe(2);
@@ -197,11 +213,14 @@ describe("@sigo/collab/server", () => {
         const list = store.listRevisions(roomId);
         expect(list.map((r) => r.id)).toEqual(["rev-2", "rev-1"]);
         expect(list[0]?.editorAccountIds).toEqual(["acct-alice", "acct-bob"]);
+        expect(list[0]?.editorNames).toEqual({ "acct-alice": "Alice", "acct-bob": "Bob" });
 
         const detail1 = await store.getRevision("rev-1");
         expect(detail1?.markdown).toBe("Initial body");
+        expect(detail1?.editorNames).toEqual({ "acct-alice": "Alice" });
         const detail2 = await store.getRevision("rev-2");
         expect(detail2?.markdown).toBe(largeMarkdown);
+        expect(detail2?.editorNames).toEqual({ "acct-alice": "Alice", "acct-bob": "Bob" });
 
         await store.purgeEntityRevisions("task", "task-1");
         expect(store.listRevisions(roomId)).toEqual([]);

@@ -180,9 +180,10 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         theme: "light",
       });
 
-      // Capture DeskTaskDetail `menu` (wide).
+      // Capture DeskTaskDetail `menu` (wide) and verify out-of-scope `Copy branch name` is absent.
       await page.getByRole("button", { name: "More actions" }).click();
       await expect(page.getByRole("menu", { name: "More actions" })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: /Copy branch name/ })).toHaveCount(0);
       await recordDesignShot(page, {
         board: "DeskTaskDetail",
         state: { platform: "web", state: "menu", width: "wide" },
