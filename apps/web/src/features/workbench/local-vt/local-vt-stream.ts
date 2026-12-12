@@ -218,8 +218,9 @@ export class LocalVtStream {
   /** First screen arrived and (when preparing) PTY matches pane size: tell mount policy it is ready to switch. */
   reportReady(): void {
     if (!this.#firstScreen || !this.#parts.ports.viewer.terminal) return;
-    if (!this.#attention.settlePrepared()) return;
+    // The restored window can reveal an observed screen even when another pane owns its PTY grid.
     this.#parts.ports.viewport()?.setAttribute("data-update-frame-ready", "");
+    if (!this.#attention.settlePrepared()) return;
     if (this.#reconnecting) {
       this.#reconnecting = false;
       const { ports } = this.#parts;

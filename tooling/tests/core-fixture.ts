@@ -316,7 +316,7 @@ export async function startCore(
         recoveryMonitor,
         writeOutput: undefined,
         runs: undefined,
-        update: (value: string) => run("keys", "t7", value),
+        update: (value: string, address = "t7") => run("keys", address, value),
         /** Read t7 probe: pid, PTY dimensions, and received keystrokes. */
         probe: (): Promise<ProbeReading> => readProbe(monitor),
         /** `hc get --json`: terminal state, labels, etc. in core. */

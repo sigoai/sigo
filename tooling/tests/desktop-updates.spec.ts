@@ -12,6 +12,7 @@ import { cleanUp, evidenceDir, layoutRpc, seedSinglePaneSpace, startCore } from 
 import { recordDesignShot } from "./design-shot.ts";
 import { launchDesktop, quitDialogs } from "./desktop-fixture.ts";
 import { fourPaneSpace } from "./four-pane-scene.ts";
+import { decodePng } from "./png-pixels.ts";
 
 // Desktop in-app auto-update E2E (SIGO-542 + SIGO-545, ADR-0051): verifies anonymous manifest fetch
 // over local mock HTTP, silent background failures vs. redacted manual errors, Settings General UI,
@@ -291,6 +292,25 @@ test("verified updates install silently when idle and announce completion once @
 test("verified updates install silently when window closed and announce completion once @desktop", () =>
   verifySilentUpdate("window closed"));
 
+async function terminalFirstLines(page: Page, panel: string) {
+  const canvas = page.locator(`${panel} .terminal-viewport canvas[data-surface-pane]`);
+  await expect(canvas).toHaveCount(4);
+  const areas = await canvas.evaluateAll((nodes) =>
+    nodes.map((node) => node.getBoundingClientRect().toJSON()),
+  );
+  const frame = decodePng(await page.screenshot({ scale: "css" }));
+  return areas.map(({ x, y, width, height }) => {
+    const pixels: number[] = [];
+    // Sample the probe's first line, which contains its received bytes in hex.
+    for (let row = Math.ceil(y); row < Math.min(y + height, y + 15); row++) {
+      for (let col = Math.ceil(x + 48); col < Math.min(x + width, x + 180); col++) {
+        pixels.push(...frame.at(col, row));
+      }
+    }
+    return Buffer.from(pixels);
+  });
+}
+
 test("explicit update relaunch restores placement, route, tab, layout and cached panes @desktop", async () => {
   test.skip(
     process.platform === "win32" ||
@@ -323,8 +343,8 @@ test("explicit update relaunch restores placement, route, tab, layout and cached
     await tab.dispatchEvent("click");
     await expect(tab).toHaveAttribute("aria-selected", "true");
     await expect.poll(() => page.evaluate(() => window.history.state?.tabId)).toBe("BBBB-tab");
-    const readyPanes =
-      ".workbench-tree[data-scene-tab=BBBB-tab]:not([hidden]) [data-update-frame-ready]";
+    const activePanel = ".workbench-tree[data-scene-tab=BBBB-tab]:not([hidden])";
+    const readyPanes = `${activePanel} [data-update-frame-ready]`;
     await expect(page.locator(readyPanes)).toHaveCount(4);
     const placedBounds = await desktop.evaluate(({ BrowserWindow, screen }) => {
       const view = BrowserWindow.getAllWindows()[0]!;
@@ -346,7 +366,13 @@ test("explicit update relaunch restores placement, route, tab, layout and cached
     await downloadVerifiedUpdate(desktop, page);
     // Keep the before/after comparison focused on the Workbench beneath optional update UI.
     const beforeLayout = await layout();
-    const oldProbe = await core.probe();
+    const addresses = ["t7", ...core.extraAddresses];
+    const readProbes = () =>
+      Promise.all([
+        core.probe(),
+        ...core.extraAddresses.map((_, index) => core.probeExtra!(index)),
+      ]);
+    const beforeRestart = await readProbes();
     await runUpdateMenuAction(desktop);
     await expect(
       page.getByRole("status").filter({ hasText: "Restarting to update Sigo" }),
@@ -424,9 +450,27 @@ test("explicit update relaunch restores placement, route, tab, layout and cached
         .locator(".workbench-tree[data-scene-tab=BBBB-tab] .layout-pane")
         .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON())),
     ).toEqual(beforeLayout);
-    expect(await core.probe()).toMatchObject({ pid: oldProbe.pid, keys: oldProbe.keys });
+    const terminalIdentity = ({ pid, keys }: (typeof beforeRestart)[number]) => ({ pid, keys });
+    expect((await readProbes()).map(terminalIdentity)).toEqual(beforeRestart.map(terminalIdentity));
     expect(existsSync(receipt)).toBe(false);
     await restored.screenshot({ path: test.info().outputPath("restored-live-panes.png") });
+
+    const firstLines = await terminalFirstLines(restored, activePanel);
+    const marker = "q3j7";
+    for (const address of addresses) for (const key of marker) core.update(key, address);
+    const expectedKeys = beforeRestart.map(
+      (probe) => probe.keys + Buffer.from(marker).toString("hex"),
+    );
+    await expect
+      .poll(async () => (await readProbes()).map(({ keys }) => keys))
+      .toEqual(expectedKeys);
+    await expect
+      .poll(async () => {
+        const refreshed = await terminalFirstLines(restored, activePanel);
+        return refreshed.map((line, index) => !line.equals(firstLines[index]!));
+      })
+      .toEqual([true, true, true, true]);
+    await restored.screenshot({ path: test.info().outputPath("live-panes-after-input.png") });
   } finally {
     if (pausedPid) process.kill(pausedPid, "SIGCONT");
     const stillOpen = app;
