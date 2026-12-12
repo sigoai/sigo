@@ -403,6 +403,7 @@ export {
   TASK_SEARCH_WORKSPACE_TIMEOUT_MS,
   TASKS_SEARCH_PATH,
   isTaskSearchQuery,
+  parseTaskSearchRequest,
   searchTasksInputSchema,
   searchTasksResultSchema,
   taskSearchHitSchema,
@@ -411,6 +412,7 @@ export {
   type SearchTasksInput,
   type SearchTasksResult,
   type TaskSearchHit,
+  type TaskSearchRequest,
   type TaskSearchResponse,
   type WorkspaceTaskHit,
 } from "./task-search.ts";

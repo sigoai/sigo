@@ -51,6 +51,38 @@ export const searchTasksInputSchema: z.ZodObject<{
 });
 export type SearchTasksInput = z.infer<typeof searchTasksInputSchema>;
 
+/** Bounds of a Workspace id, as `workspaceIdSchema` in the Workspace contract. */
+const preferredWorkspaceIdSchema = z.string().min(1).max(64);
+
+const taskSearchRequestSchema = z.object({
+  q: searchTasksInputSchema.shape.query.refine(isTaskSearchQuery),
+  prefer: z
+    .string()
+    .transform((value) => value.split(","))
+    .pipe(z.array(preferredWorkspaceIdSchema).max(TASK_SEARCH_PREFERRED_LIMIT))
+    .optional(),
+});
+
+/** A validated Task search request: the trimmed query and the preferred Workspace ids, in order. */
+export interface TaskSearchRequest {
+  readonly query: string;
+  readonly preferredWorkspaceIds: readonly string[];
+}
+
+/**
+ * Parses the query string of `GET TASKS_SEARCH_PATH?q=<query>&prefer=<id,id>`; undefined when the query is no Task
+ * search (see `isTaskSearchQuery`) or `prefer` holds an empty or oversized id or more than
+ * `TASK_SEARCH_PREFERRED_LIMIT` ids.
+ */
+export function parseTaskSearchRequest(params: URLSearchParams): TaskSearchRequest | undefined {
+  const parsed = taskSearchRequestSchema.safeParse({
+    q: params.get("q") ?? undefined,
+    prefer: params.get("prefer") ?? undefined,
+  });
+  if (!parsed.success) return undefined;
+  return { query: parsed.data.q.trim(), preferredWorkspaceIds: parsed.data.prefer ?? [] };
+}
+
 const matchTierSchema: z.ZodEnum<{
   exact: "exact";
   prefix: "prefix";

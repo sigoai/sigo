@@ -27,10 +27,9 @@ import { sendAccountPush } from "@sigo/notifications/gateway";
 import {
   RESOLVE_TASK_BY_NUMBER_QUERY,
   SEARCH_TASKS_QUERY,
-  TASK_SEARCH_PREFERRED_LIMIT,
   TASKS_RESOLVE_PATH,
   TASKS_SEARCH_PATH,
-  isTaskSearchQuery,
+  parseTaskSearchRequest,
   parseTaskIdentifier,
   resolveTaskByNumberResultSchema,
 } from "@sigo/tasks/contract";
@@ -378,18 +377,14 @@ async function handleSearchTasksApi(
   const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
   if (!accountId) return respond({ error: "unauthorized" }, 401);
 
-  const url = new URL(request.url);
-  const query = url.searchParams.get("q") ?? "";
-  if (!isTaskSearchQuery(query)) return respond({ error: "invalid_query" }, 400);
-  const preferredWorkspaceIds = (url.searchParams.get("prefer") ?? "")
-    .split(",")
-    .filter((id) => id !== "")
-    .slice(0, TASK_SEARCH_PREFERRED_LIMIT);
+  const search = parseTaskSearchRequest(new URL(request.url).searchParams);
+  if (!search) return respond({ error: "invalid_request" }, 400);
+  const { query, preferredWorkspaceIds } = search;
 
   const result = await searchAcrossWorkspaces({
     workspaces: await listMemberWorkspaceRosters(db, accountId),
     preferredWorkspaceIds,
-    query: query.trim(),
+    query,
     searchWorkspace: async (workspace, input) =>
       JSON.parse(
         await workspaceStore.getByName(workspace.id).queryJson({

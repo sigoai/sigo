@@ -877,7 +877,25 @@ describe("Account-wide Task search for the Command palette (SIGO-742)", () => {
       headers: { Authorization: `Bearer ${mei.sessionToken}` },
     });
     expect(short.status).toBe(400);
-    expect(await short.json()).toEqual({ error: "invalid_query" });
+    expect(await short.json()).toEqual({ error: "invalid_request" });
+    const missing = await service.fetch(TASKS_SEARCH_PATH, {
+      headers: { Authorization: `Bearer ${mei.sessionToken}` },
+    });
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toEqual({ error: "invalid_request" });
+    // Preferred Workspace ids are an ordering hint, still validated: no empty or oversized ids, at most five.
+    for (const prefer of [",", "a".repeat(65), "w1,w2,w3,w4,w5,w6"]) {
+      const invalid = await service.fetch(
+        `${TASKS_SEARCH_PATH}?q=checkout&prefer=${encodeURIComponent(prefer)}`,
+        { headers: { Authorization: `Bearer ${mei.sessionToken}` } },
+      );
+      expect(invalid.status).toBe(400);
+      expect(await invalid.json()).toEqual({ error: "invalid_request" });
+    }
+    const preferred = await service.fetch(`${TASKS_SEARCH_PATH}?q=checkout&prefer=w1,w2`, {
+      headers: { Authorization: `Bearer ${mei.sessionToken}` },
+    });
+    expect(preferred.status).toBe(200);
     const anonymous = await service.fetch(`${TASKS_SEARCH_PATH}?q=checkout`);
     expect(anonymous.status).toBe(401);
 
