@@ -560,21 +560,6 @@ const root = buildRouteMap({
     hideRoute: { start: true, unlink: true, overview: true },
   },
   routes: {
-    api: command<{ yes: boolean }, [string]>(
-      "Call a typed native procedure with JSON input on stdin.",
-      () => import("./api-command.ts").then((module) => module.callApi),
-      {
-        flags: { yes },
-        positional: {
-          kind: "tuple",
-          parameters: [
-            textFlag(
-              "status, diagnostics, ownerWorkbench, ownerDevice, remoteComputer, agentCommand, or terminalWrite.",
-            ),
-          ],
-        },
-      },
-    ),
     login: command<{ token: string | undefined; tokenStdin: boolean; noBrowser: boolean }>(
       "Sign in to your Sigo account.",
       () => import("./account.ts").then((module) => module.login),
@@ -606,6 +591,24 @@ const root = buildRouteMap({
     document,
     project,
     agent,
+    api: command<{ yes: boolean }, [string]>(
+      "Call a typed native procedure with JSON input on stdin.",
+      () => import("./api-command.ts").then((module) => module.callApi),
+      {
+        flags: { yes },
+        positional: {
+          kind: "tuple",
+          parameters: [
+            {
+              ...textFlag(
+                "status, diagnostics, ownerWorkbench, ownerDevice, remoteComputer, agentCommand, or terminalWrite.",
+              ),
+              placeholder: "procedure",
+            },
+          ],
+        },
+      },
+    ),
     inbox: command<{ computer: string | undefined }>(
       "List agents that need you across Computers.",
       () => import("./agent-command.ts").then((module) => module.inbox),
