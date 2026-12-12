@@ -47,8 +47,8 @@ export interface Command<
   readonly defaultBindings: DefaultBindings;
   /** Hidden Commands are left out of the palette entirely; defaults to visible. */
   visible?(context: Context): boolean;
-  /** Title that reflects current state (for example `Expand sidebar`); defaults to `title`. */
-  label?(context: Context): string;
+  /** Title that reflects current state (for example `Expand sidebar`, `Remove from Favorites`); defaults to `title`. */
+  label?(context: Context, ...subject: SubjectArgs<Kind>): string;
   availability(context: Context, ...subject: SubjectArgs<Kind>): Availability;
   /** Delegates to the owning domain service. Returning `false` means it declined to run. */
   run(context: Context, ...subject: SubjectArgs<Kind>): void | false;

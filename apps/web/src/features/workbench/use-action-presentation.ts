@@ -1,4 +1,4 @@
-import { runCommand, type RunOutcome } from "@sigo/commands";
+import { runCommand, type ItemRef, type RunOutcome } from "@sigo/commands";
 
 import {
   presentWorkbenchCommands,
@@ -10,6 +10,7 @@ import { useShortcutConfiguration, useShortcutTargets } from "./shortcuts.ts";
 import {
   WORKBENCH_COMMANDS,
   type PaletteCommandActions,
+  type PaletteItemHandlers,
   type WorkbenchCommandContext,
 } from "./workbench-commands.ts";
 import { useWorkbench } from "./workbench-context.ts";
@@ -20,7 +21,15 @@ export type { PresentedAction, PresentedActionId } from "./command-presentation.
 export function useWorkbenchCommands(options?: {
   readonly botsHidden?: boolean | undefined;
   readonly palette?: PaletteCommandActions | undefined;
-}): { actions: PresentedAction[]; run: (id: PresentedActionId) => RunOutcome } {
+  readonly items?: PaletteItemHandlers | undefined;
+}): {
+  actions: PresentedAction[];
+  run: (id: PresentedActionId) => RunOutcome;
+  /** Context item Commands read for availability, titles, and running (action panel, alternate open). */
+  context: WorkbenchCommandContext;
+  /** Runs an item Command on `subject` after checking its availability again. */
+  runItem: (id: string, subject: ItemRef) => RunOutcome;
+} {
   const { host, localEnvironmentId } = useWorkbench();
   const targets = useShortcutTargets();
   const configuration = useShortcutConfiguration();
@@ -34,6 +43,7 @@ export function useWorkbenchCommands(options?: {
     localComputer: localEnvironmentId !== undefined,
     botsHidden: options?.botsHidden ?? false,
     ...(options?.palette && { palette: options.palette }),
+    ...(options?.items && { items: options.items }),
   };
   return {
     actions: presentWorkbenchCommands(WORKBENCH_COMMANDS, context, {
@@ -42,6 +52,8 @@ export function useWorkbenchCommands(options?: {
       terminalExit,
     }),
     run: (id) => runCommand(WORKBENCH_COMMANDS, id, context),
+    context,
+    runItem: (id, subject) => runCommand(WORKBENCH_COMMANDS, id, context, subject),
   };
 }
 

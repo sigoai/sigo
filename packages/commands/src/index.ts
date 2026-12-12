@@ -127,3 +127,6 @@ export {
   type PaletteHomeGroupLabel,
   type PaletteHomeOptions,
 } from "./palette-home.ts";
+
+// SIGO-741: item action panel and the shared alternate-open check.
+export { alternateOpenAction, itemActions, type ItemAction } from "./item-actions.ts";

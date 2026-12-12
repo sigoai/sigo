@@ -1,6 +1,8 @@
 import {
+  alternateOpenAction,
   authorizeOwners,
   escapeHint,
+  itemActions,
   itemScope,
   itemsInScope,
   paletteHome,
@@ -8,12 +10,11 @@ import {
   scopeKey,
   scopeLabel,
   scopePlaceholder,
-  type ItemRef,
+  type ItemAction,
   type PaletteResult,
   type Scope,
 } from "@sigo/commands";
 import { isNavigationShortcut, isShortcutId, type ShortcutId } from "@sigo/keymap";
-import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import {
@@ -29,18 +30,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../ui/index.ts";
-import { botLink } from "../bots/bot-links.ts";
 import { AddPhoneDialog } from "../devices/desktop-add-phone.tsx";
 import { computerClient } from "../environment/environment-api.ts";
-import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
 import { useTaskPaletteSource } from "../tasks/index.ts";
 import { useCachedWorkspaceMemberships } from "../workspaces/workspaces-api.ts";
-import { taskLink } from "../workspaces/workspaces-links.ts";
 import { newSpaceTarget, newSpaceUnavailableReason } from "./command-palette.ts";
 import { visibleComputers, type Computer } from "./computers.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
 import { focusedTerminalCwd, useFocusedTerminal } from "./focused-terminal.ts";
-import { usePaletteFavorites } from "./palette-favorites-source.ts";
+import { PaletteActionPanel } from "./palette-action-panel.tsx";
+import { actionPanelChord, chordLabel, pressMatchesChord } from "./palette-chords.ts";
+import { usePaletteFavorites } from "./palette-favorites.ts";
+import { isNavigation, usePaletteItemHandlers } from "./palette-item-handlers.ts";
 import {
   commandPaletteItems,
   useComputerPaletteItems,
@@ -53,11 +54,9 @@ import {
   usePaletteAccount,
 } from "./palette-memory-sync.tsx";
 import { PaletteResultRow } from "./palette-result-row.tsx";
-import { useSplitBeside } from "./pane-requests.ts";
 import {
   canRunShortcut,
   captureTargetedShortcut,
-  isApple,
   isComposingKey,
   runShortcut,
   shortcutAvailableNow,
@@ -65,8 +64,8 @@ import {
 } from "./shortcuts.ts";
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
 import { useNow } from "./use-now.ts";
-import { useOpenScene } from "./use-open-scene.ts";
 import { usePaletteSearch } from "./use-palette-search.ts";
+import { WORKBENCH_COMMANDS } from "./workbench-commands.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
@@ -75,22 +74,14 @@ import { useWorkbenchStores } from "./workbench-stores.tsx";
 // Typing shows one Results list ranked across kinds (Spaces, terminals, Bots, Tasks, Commands); each row ends with its kind.
 // Items are projected by their owning contexts from the snapshots of every authorized computer and the open Workspace;
 // the sidebar computer filter only lifts that computer's items. Opening the palette starts no request.
-// Pressing Cmd+Enter (Ctrl+Enter on Windows/Linux) on a terminal row opens it to the right of the main area's focused pane.
+// Rows run their item's Commands from the registry: Enter the primary Command, Cmd+Enter (Ctrl+Enter on Windows/Linux)
+// the alternate open only while it has a place, and Cmd+K (Ctrl+K) opens the selected item's action panel (SIGO-741).
 
 /** cmdk value matching no row: the empty palette has nothing selected until the user moves (ADR-0065). */
 const NO_SELECTION = "palette:none";
 
 /** Keys with which the user moves the selection; only these (or the pointer) may select a row in the empty palette. */
 const SELECTION_KEYS = new Set(["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
-
-/** Cmd+Enter / Ctrl+Enter; Enter during IME composition does not count. */
-function isSplitEnter(event: KeyboardEvent) {
-  return (
-    event.key === "Enter" &&
-    (isApple ? event.metaKey : event.ctrlKey) &&
-    !event.nativeEvent.isComposing
-  );
-}
 
 export function CommandPalette({
   open,
@@ -122,9 +113,9 @@ export function CommandPalette({
   /** Selected Space in the sidebar: New Space shares placement rules with the group header `+` (SIGO-195 review A2). */
   selectedSpace?: { environmentId: string; coreId: string } | undefined;
 }) {
-  // Query and Scope stack; each open starts fresh. Remount the focus trap by open generation so reopening during exit animation still focuses the search input.
+  // Query, Scope stack, and open action panel; each open starts fresh. Remount the focus trap by open generation so reopening during exit animation still focuses the search input.
   const search = usePaletteSearch(open, initialScope);
-  const { query, scope } = search;
+  const { query, scope, actionsFor } = search;
   // Row the user moved to (by id) for the current query and Scope; until then the first result is selected. Cmd+Enter acts on it too.
   const [picked, setPicked] = useState({ key: "", id: "" });
   const [addingPhone, setAddingPhone] = useState<number>();
@@ -132,7 +123,7 @@ export function CommandPalette({
   const now = useNow(open);
   const account = usePaletteAccount();
   const memory = usePaletteMemory(account);
-  const favorites = usePaletteFavorites(account);
+  const { favorites } = usePaletteFavorites();
   const current = useCurrentDestination();
   // Whether the user moved the selection since the query last changed; cmdk's own auto-selection is ignored when empty.
   const moved = useRef(false);
@@ -143,9 +134,6 @@ export function CommandPalette({
   }, [open]);
   const createSpace = useCreateSpaceAction();
   const workbench = useWorkbench();
-  const navigate = useNavigate();
-  const openScene = useOpenScene();
-  const openTerminal = useOpenWorkbenchTerminal();
   const { forgetFocus, ownsFocus, restoreFocus } = useWorkbenchOverlays();
   const closeAction = useRef<
     | {
@@ -163,7 +151,6 @@ export function CommandPalette({
   const stores = useWorkbenchStores();
   const focus = useFocusedTerminal();
   const spaceHome = newSpaceTarget(visible, filtered, focus, selectedSpace);
-  const splitBeside = useSplitBeside();
   useShortcut("new-space", createSpaceNow, {
     available: !!spaceHome && !createSpace.isPending,
     ...(spaceHome && {
@@ -185,6 +172,7 @@ export function CommandPalette({
       newBot: onNewBot && closeThen(onNewBot),
       showBots: onShowBots && closeThen(onShowBots),
     },
+    items: usePaletteItemHandlers({ closeForNavigation, routeKey: tasks.routeKey }),
   });
   const actions = new Map<string, PresentedAction>(
     commands.actions.map((action) => [action.id, action]),
@@ -217,6 +205,14 @@ export function CommandPalette({
   const userPick = picked.key === search.searchKey ? picked.id : "";
   const fallback = home ? (home.preselected ?? NO_SELECTION) : (results[0]?.id ?? "");
   const selected = results.some(({ id }) => id === userPick) ? userPick : fallback;
+  const selectedResult = results.find(({ id }) => id === selected);
+  const { platform } = commands.context;
+  // One alternate-open check feeds the footer hint, the action panel, and Cmd+Enter.
+  const alternate =
+    selectedResult &&
+    alternateOpenAction(WORKBENCH_COMMANDS, commands.context, selectedResult.item);
+  // The panel belongs to the item it was opened on; it closes if that item leaves the Results.
+  const actionTarget = actionsFor ? results.find(({ id }) => id === actionsFor) : undefined;
   const searchPrompt = "Search or run a command";
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -229,62 +225,84 @@ export function CommandPalette({
     onOpenChange();
   }
 
-  /** Cmd+Enter: if the selected row is a terminal on the main area's core, open it to the right of the focused pane; other rows use normal Enter. */
-  function splitSelected(event: KeyboardEvent<HTMLDivElement>) {
-    if (!isSplitEnter(event) || !canRunShortcut(event.nativeEvent) || !splitBeside) return;
-    const ref = results.find(({ id }) => id === selected)?.item.ref;
-    if (
-      ref?.kind !== "terminal" ||
-      ref.environmentId !== splitBeside.environmentId ||
-      ref.coreId !== splitBeside.coreId
-    )
+  /** In-palette keys on the selected row: Cmd+K opens its action panel, Cmd+Enter its alternate open, other chords their action. */
+  function itemKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (actionTarget || !canRunShortcut(event.nativeEvent)) return;
+    if (pressMatchesChord(actionPanelChord(platform), event)) {
+      // Without a selected row Cmd+K does nothing, and it never closes the palette.
+      event.preventDefault();
+      if (selectedResult) search.showActions(selectedResult.id);
       return;
+    }
+    if (event.key === "Enter" && (platform === "macos" ? event.metaKey : event.ctrlKey)) {
+      // Never falls back to the primary Command when the item has no alternate place.
+      event.preventDefault();
+      if (selectedResult && alternate) commands.runItem(alternate.id, selectedResult.item.ref);
+      return;
+    }
+    if (!selectedResult) return;
+    const chorded = itemActions(WORKBENCH_COMMANDS, commands.context, selectedResult.item).find(
+      ({ bindings, availability }) =>
+        availability.available &&
+        bindings[platform].some(
+          (chord) => !chord.endsWith("Enter") && pressMatchesChord(chord, event),
+        ),
+    );
+    if (!chorded) return;
     event.preventDefault();
-    closeForNavigation();
-    splitBeside.split(ref.address);
+    commands.runItem(chorded.id, selectedResult.item.ref);
+  }
+
+  /** Action panel rows; a Command row's own Command has no subject, so the panel adds it as `Run`. */
+  function panelActions(result: PaletteResult): ItemAction[] {
+    const listed = itemActions(WORKBENCH_COMMANDS, commands.context, result.item);
+    const { ref } = result.item;
+    if (ref.kind !== "command") return listed;
+    const action = actions.get(ref.commandId);
+    const reason = result.item.accessories?.unavailable;
+    if (!action) return listed;
+    return [
+      {
+        id: action.id,
+        title: "Run",
+        bindings: { macos: ["Enter"], windows: ["Enter"], linux: ["Enter"] },
+        availability: reason ? { available: false, reason } : { available: true },
+      },
+      ...listed,
+    ];
+  }
+
+  /** Runs an action panel row; the registry checks availability again, and a Favorite toggle returns to the list. */
+  function runAction(result: PaletteResult, id: string) {
+    if (result.item.ref.kind === "command" && id === result.item.ref.commandId) {
+      choose(result);
+      return;
+    }
+    const outcome = commands.runItem(id, result.item.ref);
+    // Opening closes the palette; anything else (such as a Favorite toggle) returns to the list.
+    if (outcome.status === "executed" && !isNavigation(id)) closeActions();
+  }
+
+  function closeActions() {
+    search.showActions("");
+    focusSearch();
+  }
+
+  function focusSearch() {
+    requestAnimationFrame(() => inputRef.current?.focus());
   }
 
   /** Runs a row's primary Command; a typed query remembers which row it chose (Palette memory). */
-  function choose(ref: ItemRef) {
+  function choose(result: PaletteResult) {
+    const { ref, primaryCommand } = result.item;
     if (account && query.trim() !== "")
       recordPaletteChoice(account, { query, scope: scopeKey(scope), ref });
-    switch (ref.kind) {
-      case "terminal":
-        closeForNavigation();
-        void openTerminal({
-          environmentId: ref.environmentId,
-          coreId: ref.coreId,
-          address: ref.address,
-        });
-        return;
-      case "space":
-        closeForNavigation();
-        openScene({
-          kind: "workbench",
-          environmentId: ref.environmentId,
-          coreId: ref.coreId,
-          spaceId: ref.spaceId,
-        });
-        return;
-      case "bot":
-        closeForNavigation();
-        void navigate(botLink(ref.environmentId, ref.botId));
-        return;
-      case "task": {
-        const key = tasks.routeKey(ref.taskId);
-        if (!key) return;
-        closeForNavigation();
-        void navigate(taskLink(ref.workspaceId, key));
-        return;
-      }
-      case "command": {
-        const action = actions.get(ref.commandId);
-        if (action) chooseAction(action);
-        return;
-      }
-      default:
-        return;
+    if (ref.kind === "command") {
+      const action = actions.get(ref.commandId);
+      if (action) chooseAction(action);
+      return;
     }
+    commands.runItem(primaryCommand, ref);
   }
 
   /** One-step creation (SIGO-197): create Space, first tab, and shell directly; uses the focused terminal's cwd on the target computer as the initial directory. */
@@ -374,9 +392,11 @@ export function CommandPalette({
               event.preventDefault();
               return;
             }
-            // Esc clears the query, then goes back one Scope, and only then closes (ADR-0065).
-            const action = search.keyAction(event);
-            if (action && search.runKey(action)) event.preventDefault();
+            // Esc leaves the action panel, then clears the query, then goes back one Scope, and only then closes (ADR-0065).
+            const action = search.keyAction(event, !!actionTarget);
+            if (!action || !search.runKey(action)) return;
+            event.preventDefault();
+            if (action.kind === "close-actions") focusSearch();
           }}
           className="gap-0 overflow-hidden bg-surface-popover p-0 text-body-lg sm:top-32"
         >
@@ -395,7 +415,7 @@ export function CommandPalette({
             onPointerMoveCapture={() => {
               moved.current = true;
             }}
-            onKeyDown={splitSelected}
+            onKeyDown={itemKeys}
             onKeyDownCapture={(event) => {
               // Single key entry for the palette: while an IME composes, every key belongs to the IME (ADR-0065).
               if (isComposingKey(event.nativeEvent)) {
@@ -409,7 +429,7 @@ export function CommandPalette({
               }
               // Esc reaches the dialog's onEscapeKeyDown first; Tab and Backspace go through the palette key grammar here.
               if (event.key === "Escape" || event.target !== inputRef.current) return;
-              const action = search.keyAction(event.nativeEvent);
+              const action = search.keyAction(event.nativeEvent, !!actionTarget);
               if (action && search.runKey(action)) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -438,7 +458,7 @@ export function CommandPalette({
                 )
               }
             />
-            <CommandList>
+            <CommandList className={actionTarget ? "min-h-83" : undefined}>
               {!home && <CommandEmpty>No results found</CommandEmpty>}
               {home?.groups.map((group) => (
                 <CommandGroup key={group.label} heading={group.label}>
@@ -447,7 +467,7 @@ export function CommandPalette({
                       key={result.id}
                       result={result}
                       bot={botOf(result, sources.bot)}
-                      onSelect={() => choose(result.item.ref)}
+                      onSelect={() => choose(result)}
                     />
                   ))}
                 </CommandGroup>
@@ -462,7 +482,7 @@ export function CommandPalette({
                       result={result}
                       showKind={scope?.kind !== "items"}
                       bot={botOf(result, sources.bot)}
-                      onSelect={() => choose(result.item.ref)}
+                      onSelect={() => choose(result)}
                     />
                   ))}
                 </CommandGroup>
@@ -473,8 +493,22 @@ export function CommandPalette({
               className="flex h-9.5 items-center gap-4 border-t border-line-hair px-5 text-caption text-fg-subtle"
             >
               <span>↑↓ Select</span>
-              {selected !== NO_SELECTION && selected !== "" && <span>↵ Open</span>}
-              {splitBeside && <span>{isApple ? "⌘↵" : "Ctrl+↵"} Open in right pane</span>}
+              {actionTarget ? (
+                <span>↵ Choose</span>
+              ) : (
+                <>
+                  {selectedResult && <span>↵ Open</span>}
+                  {alternate && (
+                    <span>
+                      {chordLabel(alternate.bindings[platform][0] ?? "", platform)}{" "}
+                      {alternate.title}
+                    </span>
+                  )}
+                  {selectedResult && (
+                    <span>{chordLabel(actionPanelChord(platform), platform)} Actions</span>
+                  )}
+                </>
+              )}
               <span className="flex-1" />
               <Button
                 type="button"
@@ -488,9 +522,18 @@ export function CommandPalette({
               >
                 Keyboard shortcuts
               </Button>
-              <span>{escapeHint({ query, stack: search.stack })}</span>
+              <span>{escapeHint({ query, stack: search.stack, actionsOpen: !!actionTarget })}</span>
             </div>
           </Command>
+          {actionTarget && (
+            <PaletteActionPanel
+              title={actionTarget.item.title}
+              actions={panelActions(actionTarget)}
+              platform={platform}
+              onRun={(id) => runAction(actionTarget, id)}
+              onClose={closeActions}
+            />
+          )}
         </DialogContent>
       </Dialog>
       <AddPhoneDialog

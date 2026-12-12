@@ -1,7 +1,7 @@
-// Key grammar of the Command palette (ADR-0065): `Esc` clears the query, then goes back one Scope, then closes;
-// `Tab` goes deeper and keeps normal focus movement when there is nothing deeper; `⌫` on an empty query removes the
-// chip. While an IME composes, every key belongs to the IME. Pure, so every platform shares one grammar; extend
-// `resolvePaletteKey` with new keys (action panel, going inside a Space) instead of handling them beside it.
+// Key grammar of the Command palette (ADR-0065): `Esc` leaves an open action panel, then clears the query, then goes
+// back one Scope, then closes; `Tab` goes deeper and keeps normal focus movement when there is nothing deeper; `⌫` on
+// an empty query removes the chip. While an IME composes, every key belongs to the IME. Pure, so every platform shares
+// one grammar; extend `resolvePaletteKey` with new keys (going inside a Space) instead of handling them beside it.
 
 import type { Scope } from "./palette-item.ts";
 import { scopeByName, type ScopeStack } from "./scope.ts";
@@ -21,6 +21,8 @@ export interface PaletteKeyPress {
 export interface PaletteKeyState {
   readonly query: string;
   readonly stack: ScopeStack;
+  /** The selected item's action panel is open over the Results (SIGO-741); `Esc` goes back to the list first. */
+  readonly actionsOpen?: boolean;
 }
 
 export type PaletteKeyAction =
@@ -28,7 +30,9 @@ export type PaletteKeyAction =
   | { readonly kind: "pop-scope" }
   | { readonly kind: "close" }
   /** Go one level deeper; the query is cleared. */
-  | { readonly kind: "push-scope"; readonly scope: Scope };
+  | { readonly kind: "push-scope"; readonly scope: Scope }
+  /** Leave the action panel and return to the Results list; the query and Scope stay. */
+  | { readonly kind: "close-actions" };
 
 function plain(press: PaletteKeyPress): boolean {
   return !press.metaKey && !press.ctrlKey && !press.altKey && !press.shiftKey;
@@ -40,6 +44,8 @@ export function resolvePaletteKey(
   state: PaletteKeyState,
 ): PaletteKeyAction | undefined {
   if (press.composing || !plain(press)) return undefined;
+  // The action panel has its own search field: only `Esc` (back to the list) belongs to the palette grammar there.
+  if (state.actionsOpen) return press.key === "Escape" ? { kind: "close-actions" } : undefined;
   switch (press.key) {
     case "Escape":
       if (state.query) return { kind: "clear-query" };
@@ -58,6 +64,7 @@ export function resolvePaletteKey(
 
 /** Footer hint on the right: what `Esc` (or `⌫` on a chip with an empty query) does next. */
 export function escapeHint(state: PaletteKeyState): string {
+  if (state.actionsOpen) return "esc Back";
   if (state.query) return "esc Clear";
   return state.stack.length > 0 ? "⌫ All results" : "esc Close";
 }

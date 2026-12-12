@@ -1655,6 +1655,26 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(palette.locator('[data-kind="space"]').filter({ hasText: "alpha" })).toHaveCount(
       1,
     );
+    // SIGO-741: a terminal on another computer cannot open beside the local focused pane: no Cmd+Enter hint, no
+    // such action, and Cmd+Enter opens nothing instead of falling back to a normal open.
+    // A local terminal can open beside the focused local pane, so the hint below is absent only because of the computer.
+    await paletteSearch.fill("alpha-agent");
+    await expect(palette.getByRole("option").first()).toContainText("alpha-agent");
+    await expect(palette).toContainText("⌘↵ Open in right pane");
+    await paletteSearch.fill("beta-agent");
+    const betaAgent = palette.getByRole("option").first();
+    await expect(betaAgent).toHaveAttribute("data-kind", "terminal");
+    await expect(betaAgent).toContainText("beta-agent");
+    await expect(palette).not.toContainText("Open in right pane");
+    const beforeAlternate = window.url();
+    await window.keyboard.press("Meta+Enter");
+    await expect(palette).toBeVisible();
+    expect(window.url()).toBe(beforeAlternate);
+    await window.keyboard.press("Meta+k");
+    const betaActions = palette.getByRole("region", { name: /^Actions for / });
+    await expect(betaActions.getByRole("option")).toHaveText([/^Open↵$/, /^Add to Favorites/]);
+    await window.keyboard.press("Escape");
+    await expect(betaActions).toHaveCount(0);
     // Esc clears the query first, then closes (ADR-0065).
     await window.keyboard.press("Escape");
     await window.keyboard.press("Escape");

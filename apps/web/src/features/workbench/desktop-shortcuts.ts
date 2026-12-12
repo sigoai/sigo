@@ -71,6 +71,16 @@ function paletteUsesKey(event: KeyboardEvent): boolean {
     return true;
   // cmdk navigates search results with these Ctrl combinations by default.
   if (event.ctrlKey && /^[njpk]$/.test(event.key)) return true;
+  // In-palette item chords (SIGO-741): Cmd/Ctrl+K opens the action panel, Shift+Cmd/Ctrl+F toggles a Favorite.
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    !event.altKey &&
+    /^k$/i.test(event.key) &&
+    !event.shiftKey
+  )
+    return true;
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && event.shiftKey && /^f$/i.test(event.key))
+    return true;
   if (!(event.ctrlKey || event.metaKey)) return /^\P{C}$/u.test(event.key);
   return !event.altKey && /^[acvxyz]$/i.test(event.key);
 }

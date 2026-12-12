@@ -2338,8 +2338,8 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The empty palette footer has no `⌘K Actions` hint and shows `↵ Open` only while a row is selected; the Favorites group stays empty until Favorites are persisted",
-          "reason": "The action panel and Favorites persistence ship with SIGO-741; the footer shows only keys that work for the current selection (decision 0130)",
+          "what": "The empty palette footer shows `↵ Open` and `⌘K Actions` only while a row is selected; with no openable previous destination nothing is selected, so only `↑↓ Select` remains",
+          "reason": "The footer shows only keys that work for the current selection, and Enter does nothing without a previous destination (decision 0130)",
           "ticket": "SIGO-738"
         },
         {
@@ -2366,6 +2366,11 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
+        },
+        {
+          "what": "The action panel lists only the Commands registered for the item's kind: Open, Open in right pane on terminals, and Add to or Remove from Favorites; Space New tab here, Rename, Copy path, Close Space, and Open in new window are not listed yet. Unavailable actions show their reason under the title",
+          "reason": "Those Space Commands are not registered with a subject yet; the panel lists whatever the registry holds for the kind, so they appear once registered",
+          "ticket": "SIGO-741"
         }
       ]
     },
@@ -2382,8 +2387,8 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The empty palette footer has no `⌘K Actions` hint and shows `↵ Open` only while a row is selected; the Favorites group stays empty until Favorites are persisted",
-          "reason": "The action panel and Favorites persistence ship with SIGO-741; the footer shows only keys that work for the current selection (decision 0130)",
+          "what": "The empty palette footer shows `↵ Open` and `⌘K Actions` only while a row is selected; with no openable previous destination nothing is selected, so only `↑↓ Select` remains",
+          "reason": "The footer shows only keys that work for the current selection, and Enter does nothing without a previous destination (decision 0130)",
           "ticket": "SIGO-738"
         },
         {

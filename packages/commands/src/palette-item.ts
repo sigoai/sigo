@@ -23,6 +23,11 @@ export interface PaletteItem {
   readonly searchTerms: readonly string[];
   /** Id of the Command that `Enter` runs on this item. */
   readonly primaryCommand: string;
+  /**
+   * Id of the Command that opens this item in another place (new window, right pane) with `Cmd+Enter`.
+   * Shown only while that Command is available for the item; never falls back to the primary Command.
+   */
+  readonly alternateCommand?: string;
   /** Whether `Tab` can go inside this item (for example a Space's tabs and terminals). */
   readonly enterable: boolean;
 }

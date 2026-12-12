@@ -80,6 +80,8 @@ const WORKSPACE_CONSUMERS = [
   /^packages\/commands\/src\/item-ref\.ts$/,
   // Kind labels name every Palette item kind, Workspaces included (SIGO-736).
   /^packages\/commands\/src\/palette-results\.ts$/,
+  // Palette Favorites drop a departed Workspace's entries; item handlers open Tasks by Workspace (SIGO-741).
+  /^apps\/web\/src\/features\/workbench\/palette-(?:favorites|item-handlers)\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
   /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,
   /^apps\/mobile\/src\/inbox\//,

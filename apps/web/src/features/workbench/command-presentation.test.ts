@@ -63,7 +63,8 @@ afterEach(() => vi.restoreAllMocks());
 describe("Commands group from the registry", () => {
   test("lists registry Commands in registry order with their titles", () => {
     const rows = present(MAC, false, [], context({}));
-    const visible = WORKBENCH_COMMANDS.commands.filter(
+    // Item Commands (subject kinds) belong to action panels, not to the Commands group.
+    const visible = WORKBENCH_COMMANDS.forSubject(undefined).filter(
       (command) => command.visible?.(context({})) ?? true,
     );
     expect(rows.map(({ id }) => id)).toEqual(visible.map(({ id }) => id));
