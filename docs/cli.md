@@ -28,7 +28,7 @@ Use `sigo computer update <computer>` to request a signed runtime update. Both H
 
 Run `sigo terminal list` or `sigo space list` to browse the local Computer and linked Computers, including their Remote machines. Use `--computer <name-or-id>` to limit the list. Local reads work without an Account link. Remote reads require the same Account and follow the selected Computer's device approval policy. When a list can load only some Computers, it shows the available rows and reports the remaining failures on stderr or in the JSON `issues` array.
 
-Pass a reference from the list to `sigo terminal view <reference>` to print exactly the current screen returned by core. The command leaves the terminal's size and control unchanged. Use `sigo space open <reference>` to open the selected Space in the browser or add `--print` to print its URL. For a remote Space, browser sign-in and device trust follow the normal Web workbench flow.
+Pass a reference from the list to `sigo terminal view <reference>` to print exactly the current screen returned by core. Use `sigo space open <reference>` to open the selected Space in the browser or add `--print` to print its URL. For a remote Space, browser sign-in and device trust follow the normal Web workbench flow.
 
 A Terminal reference uses `computer[:target]/space/tab.pane` and a Space reference uses `computer[:target]/space`. Use names, IDs, or unique prefixes, and percent-encode delimiters inside names. The CLI can infer omitted parts from the current pane or exact Git checkout. Terminals without a Pane still appear in the list with a selectable reference.
 

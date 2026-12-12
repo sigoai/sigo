@@ -19,6 +19,8 @@ interface Computers {
   to: NodeJS.ProcessEnv;
   id: string;
   sourceSocket: string;
+  sourceOrigin: string;
+  browserAccountSession: string;
   destinationSocket: string;
   run: Run;
   runNew: Run;
@@ -68,7 +70,7 @@ export async function withComputers(check: (fixture: Computers) => Promise<void>
     }
     source = runHostDaemon(from, 15_000);
     destination = runHostDaemon(to, 15_000);
-    await Promise.all([source.origin, destination.origin]);
+    const [sourceOrigin] = await Promise.all([source.origin, destination.origin]);
     const run = (env: NodeJS.ProcessEnv, ...args: string[]) =>
       runSigoCapture({ ...env, SIGO_TOKEN: token }, [...args, "--json"]);
     const runNew = (env: NodeJS.ProcessEnv, ...args: string[]) =>
@@ -94,6 +96,8 @@ export async function withComputers(check: (fixture: Computers) => Promise<void>
       to,
       id,
       sourceSocket: sourceCore.socketPath,
+      sourceOrigin,
+      browserAccountSession: account.sessionToken,
       destinationSocket: destinationCore.socketPath,
       run,
       runNew,
