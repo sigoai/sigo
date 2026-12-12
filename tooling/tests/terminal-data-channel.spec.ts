@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -529,6 +529,10 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
       root,
       coreSocket: core.socketPath,
       env: { SIGO_DAEMON_MANAGED: "1" },
+      // Pin the installed binary like an OS service, so bootstrap does not trigger an extra promotion.
+      ...(updater && {
+        daemonExecutable: realpathSync(join(root, ".sigo", "runtime", "current", "sigo")),
+      }),
     });
     const { hostDaemon, origin, environmentId, env } = local;
     const pid = hostDaemon.pid;

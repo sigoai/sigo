@@ -46,6 +46,8 @@ export interface LocalEnvironmentOptions {
   root: string;
   /** Host daemon HC_SOCKET. */
   coreSocket: string;
+  /** Use the pinned executable when exercising an already installed Host daemon. */
+  daemonExecutable?: string;
   /** Additional core sockets (SIGO_CORE_SOCKETS). */
   coreSockets?: string[];
   /** Extra environment variables passed through to Host daemon. */
@@ -158,7 +160,7 @@ export async function startLocalEnvironment(
   };
   delete env.SIGO_RELAY_ORIGIN;
   if (options.scriptedCodingAgent) installScriptedCodingAgent(root);
-  const hostDaemon = runHostDaemon(env);
+  const hostDaemon = runHostDaemon(env, undefined, false, options.daemonExecutable);
   try {
     const origin = await hostDaemon.origin;
     const environmentId = await readLocalEnvironmentId(origin);
