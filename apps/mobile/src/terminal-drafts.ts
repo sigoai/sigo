@@ -1,4 +1,3 @@
-import { readRelayOrigin } from "@sigo/relay/contract";
 import { createKeyedStore } from "@sigo/state";
 import {
   useKeyedStore,
@@ -7,14 +6,14 @@ import {
   type RemoteAccessScope,
 } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useEffectEvent, type Dispatch, type SetStateAction } from "react";
 
 import {
   terminalInputStorage,
-  type TerminalInputPane,
   type TerminalInputStorage,
 } from "./storage/terminal-input-storage.ts";
 import type { TerminalLink } from "./terminal-link.ts";
+import { inputPaneKey, normalizeServiceOrigin, terminalInputPane } from "./terminal-pane-key.ts";
 
 // Per-terminal and per-Bot draft stores (SIGO-612/613): hold unsent composer text across screen
 // unmounts, detail switches, and narrow <-> iPad split resizes, and are cleared synchronously on
@@ -91,32 +90,15 @@ interface DraftAddress {
 
 export type TerminalDraftPersistence = Pick<TerminalInputStorage, "loadDraft" | "saveDraft">;
 
-export function terminalInputPane(target: TerminalDraftTarget): TerminalInputPane {
-  return {
-    scope: { origin: normalizeOrigin(target.serviceOrigin), environmentId: target.environmentId },
-    coreId: target.reference.coreId,
-    address: target.reference.address,
-  };
-}
-
-function normalizeOrigin(origin: string): string {
-  const trimmed = origin.trim();
-  if (trimmed === "") return "";
-  return readRelayOrigin(trimmed)?.origin ?? trimmed;
-}
-
 function resolveTerminalDraft(
   target: TerminalDraftTarget,
   view: TerminalDraftView,
   persistence?: TerminalDraftPersistence,
 ): DraftAddress {
-  const origin = normalizeOrigin(target.serviceOrigin);
-  const { environmentId } = target;
-  const { environmentId: refEnvironmentId, coreId, address } = target.reference;
   const pane = terminalInputPane(target);
   return {
-    key: JSON.stringify([origin, environmentId, refEnvironmentId, coreId, address, view]),
-    scope: { origin, environmentId },
+    key: `${view}:${inputPaneKey(pane)}`,
+    scope: pane.scope,
     persist:
       persistence && view === "terminal"
         ? {
@@ -128,7 +110,7 @@ function resolveTerminalDraft(
 }
 
 function resolveBotDraft(target: BotDraftTarget): DraftAddress {
-  const origin = normalizeOrigin(target.serviceOrigin);
+  const origin = normalizeServiceOrigin(target.serviceOrigin);
   const { environmentId, botId } = target;
   return {
     key: JSON.stringify(["bot", origin, environmentId, botId]),
@@ -169,7 +151,20 @@ function createScopedDraftBucket() {
     return scope.origin !== "" && !accessSignal?.aborted && !boundAccess?.isClosed(scope);
   }
 
-  /** Restore the device copy the first time a key is read in this process. */
+  /** The draft as it reads now, without writing: the device copy stands in until `hydrate` restores it. */
+  function peek(entry: DraftAddress): string {
+    const value = store.get(entry.key);
+    if (value !== undefined || !entry.persist || loaded.has(entry.key) || !writable(entry.scope))
+      return value ?? "";
+    try {
+      return entry.persist.load();
+    } catch {
+      // Unreadable device storage starts this pane without a restored draft.
+      return "";
+    }
+  }
+
+  /** Restore the device copy into memory the first time a key is written or shown (never during render). */
   function hydrate(entry: DraftAddress): void {
     if (!entry.persist || loaded.has(entry.key)) return;
     loaded.add(entry.key);
@@ -217,7 +212,7 @@ function createScopedDraftBucket() {
   }
 
   function clearScope(scope: AccessScopeCleanup): void {
-    const origin = normalizeOrigin(scope.origin);
+    const origin = normalizeServiceOrigin(scope.origin);
     store.batch(() => {
       for (const [key, entry] of scopes) {
         if (entry.origin !== origin) continue;
@@ -265,8 +260,13 @@ function createScopedDraftBucket() {
     const enabled = options?.enabled ?? true;
     const accessSignal = options?.accessSignal;
     const { key } = entry;
-    if (enabled) hydrate(entry);
-    const draft = useKeyedStore(store, key, identity, enabled) ?? "";
+    const stored = useKeyedStore(store, key, identity, enabled);
+    const draft = stored ?? (enabled ? peek(entry) : "");
+    const restore = useEffectEvent(() => hydrate(entry));
+
+    useEffect(() => {
+      if (enabled) restore();
+    }, [enabled, key]);
 
     useEffect(() => {
       if (!enabled || !accessSignal) return;
@@ -287,10 +287,7 @@ function createScopedDraftBucket() {
   }
 
   return {
-    get: (entry: DraftAddress) => {
-      hydrate(entry);
-      return store.get(entry.key) ?? "";
-    },
+    get: peek,
     write,
     clearEntry,
     batch: (fn: () => void) => store.batch(fn),

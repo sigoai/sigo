@@ -4,12 +4,10 @@
 // Pure presentation: caller decides when to send or stop; send button is disabled for blank drafts or ready=false while the input remains editable.
 import { useState, type ReactNode, type Ref } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   Text,
   TextInput,
   View,
-  type AccessibilityActionEvent,
   type LayoutChangeEvent,
   type TextInputInstance,
   type TextInputProps,
@@ -18,20 +16,25 @@ import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-r
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
-import { hitSlopFor } from "../../foundation/hitTarget.ts";
 import { motionDurations } from "../../foundation/motionTokens.ts";
 import { surfaceFade } from "../../foundation/surfaceFade.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import {
-  ChatComposerHistoryList,
-  ChatComposerSendMenu,
+  ChatComposerAttachmentChip,
+  type ChatComposerAttachment,
+} from "./ChatComposerAttachmentChip.tsx";
+import { ComposerIconButton, ComposerSendButton } from "./ChatComposerButtons.tsx";
+import {
+  useChatComposerMenus,
   type ChatComposerHistory,
   type ChatComposerSendOption,
 } from "./ChatComposerMenus.tsx";
 
+export type { ChatComposerAttachment } from "./ChatComposerAttachmentChip.tsx";
 export type { ChatComposerHistory, ChatComposerSendOption } from "./ChatComposerMenus.tsx";
 
-const NO_SEND_OPTIONS: readonly ChatComposerSendOption[] = [];
+/** Height of the input capsule at one line; growth past it is reported by `onInputGrowth`. */
+const LINE_HEIGHT = 48;
 
 /** Minimum bottom spacing when there is no home indicator (or when the host subtracts safe area while keyboard is open). */
 const MIN_BOTTOM = 12;
@@ -39,18 +42,6 @@ const MIN_BOTTOM = 12;
 /** The input row crossfades with the terminal input switch (IOSTerminal `overlay=switching`); instant under Reduce Motion. */
 const INPUT_FADE_IN = FadeIn.duration(motionDurations.inputSwitch);
 const INPUT_FADE_OUT = FadeOut.duration(motionDurations.inputSwitch);
-
-/** Selected or uploaded attachment. */
-export interface ChatComposerAttachment {
-  readonly fileName: string;
-  /** Muted detail on the right: file size, or caller-provided "Uploading..." while in progress. */
-  readonly detail: string;
-  /** Line below the chip: security note, or limit/failure error. */
-  readonly note: string;
-  /** Error state: red border on chip and danger color for note. */
-  readonly invalid?: boolean;
-  readonly onRemove: () => void;
-}
 
 /** Leading attachment button inside the pill (hidden if omitted). */
 export interface ChatComposerAttachmentAction {
@@ -102,11 +93,21 @@ export interface ChatComposerProps {
    */
   readonly returnSends?: boolean;
   /**
+   * Line and expanded heights over one draft (terminal message box, decision 0128 section 5). Expanded opens from the
+   * expand button or on its own when the draft has a newline; it grows to six lines, Return inserts a newline, and its
+   * toolbar holds History, `leadingAction` and Send.
+   */
+  readonly expandable?: boolean;
+  /** Slot above the input at line height (terminal answer chips, decision 0128 section 4); hidden while expanded. */
+  readonly answers?: ReactNode;
+  /** How much taller than one line the input area (menus, answers and input) is, in points, on every layout. */
+  readonly onInputGrowth?: (points: number) => void;
+  /**
    * Long-pressing Send (or the screen reader's long-press action) opens these choices above the input row
    * (terminal: `Insert without Enter`, decision 0129 section 3). Omitted or empty = Send has no menu.
    */
   readonly sendOptions?: readonly ChatComposerSendOption[];
-  /** History button in the input row and the list of recent sends it opens (decision 0129 section 7). */
+  /** History button in the expanded toolbar and the list of recent sends it opens (decision 0129 section 7). */
   readonly history?: ChatComposerHistory;
   /** Ref to the native text input, for hosts that move focus into it (terminal input switch). */
   readonly inputRef?: Ref<TextInputInstance>;
@@ -160,7 +161,10 @@ export function ChatComposer({
   footer,
   inputHidden,
   returnSends = false,
-  sendOptions = NO_SEND_OPTIONS,
+  expandable = false,
+  answers,
+  onInputGrowth,
+  sendOptions,
   history,
   inputRef,
   onFocus,
@@ -181,22 +185,85 @@ export function ChatComposer({
   const colors = useThemeColors();
   const readOnlyDraft = locked || readOnly;
   const disabled = readOnlyDraft || !ready || sending || (value.trim() === "" && !allowEmptySend);
-  const [openMenu, setOpenMenu] = useState<"send" | "history">();
-  const [historyEntries, setHistoryEntries] = useState<readonly string[]>([]);
-  // Menus belong to the input row: they close whenever the row is hidden (terminal direct typing).
   const rowShown = inputHidden !== true;
-  const canOfferOptions = !disabled && !busy && sendOptions.length > 0;
-  const sendMenuOpen = openMenu === "send" && canOfferOptions && rowShown;
-  const historyOpen = openMenu === "history" && history !== undefined && !readOnlyDraft && rowShown;
-  const openSendOptions = () => setOpenMenu("send");
-  const toggleHistory = () => {
-    if (historyOpen || history === undefined) {
-      setOpenMenu(undefined);
-      return;
-    }
-    setHistoryEntries(history.load());
-    setOpenMenu("history");
-  };
+  const [expandRequested, setExpandRequested] = useState(false);
+  const multiLine = value.includes("\n");
+  const expanded = expandable && (expandRequested || multiLine);
+  const menus = useChatComposerMenus({
+    testID,
+    sendOptions,
+    history: expanded ? history : undefined,
+    canSend: !disabled && !busy,
+    readOnly: readOnlyDraft,
+    rowShown,
+  });
+  const send = !busy && (
+    <ComposerSendButton
+      testID={`${testID}-send`}
+      label={sending ? sendingLabel : sendLabel}
+      disabled={disabled}
+      sending={sending}
+      onPress={() => {
+        menus.close();
+        onSend();
+      }}
+      onOpenOptions={menus.openSendOptions}
+    />
+  );
+  const status = statusLabel !== undefined && statusLabel !== "" && (
+    <View className="h-[36px] shrink-0 justify-center pr-[2px]">
+      <Text testID={`${testID}-status`} className="text-label text-fg-subtle">
+        {statusLabel}
+      </Text>
+    </View>
+  );
+  const leading =
+    leadingAction ??
+    (onPickUpload !== undefined && (
+      <Pressable
+        testID={`${testID}-upload-pick`}
+        accessibilityRole="button"
+        accessibilityLabel={onPickUpload.label}
+        onPress={onPickUpload.onPress}
+        className="-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center"
+      >
+        <Icon name="add" size={22} color={colors.fg} />
+      </Pressable>
+    ));
+  const input = field ?? (
+    <TextInput
+      ref={inputRef}
+      testID={`${testID}-input`}
+      accessibilityLabel={placeholder}
+      placeholder={placeholder}
+      placeholderTextColor={colors.fgSubtle}
+      selectionColor={colors.fillPrimary}
+      value={locked ? "" : value}
+      onChangeText={(text) => {
+        menus.onTyping();
+        onChangeText(text);
+      }}
+      selection={selection}
+      onSelectionChange={onSelectionChange}
+      editable={!readOnlyDraft}
+      multiline
+      disableFullscreenUI
+      {...(onFocus && { onFocus })}
+      {...(returnSends &&
+        !expanded && {
+          returnKeyType: "send" as const,
+          submitBehavior: "submit" as const,
+          onSubmitEditing: () => {
+            if (!disabled) onSend();
+          },
+        })}
+      {...(autoCapitalize !== undefined && { autoCapitalize })}
+      {...(autoCorrect !== undefined && { autoCorrect })}
+      {...(spellCheck !== undefined && { spellCheck })}
+      {...(!smartPunctuation && { autoCorrect: false, smartInsertDelete: false })}
+      className={`${expanded ? "max-h-[144px] min-h-[34px] py-[6px]" : "max-h-[128px] min-h-[36px] flex-1 py-[6px]"} text-title font-normal text-fg`}
+    />
+  );
   return (
     <View
       testID={testID}
@@ -217,197 +284,102 @@ export function ChatComposer({
     >
       {header}
       {attachment !== null && (
-        <View testID={`${testID}-upload`} className="gap-[6px] px-[4px]">
-          <View
-            testID={`${testID}-upload-chip`}
-            className={`h-[36px] max-w-full flex-row items-center gap-[8px] self-start rounded-full bg-surface-card pl-[12px] pr-[4px] ${
-              attachment.invalid ? "border border-danger" : ""
-            }`}
-          >
-            <Icon
-              name="document-text-outline"
-              size={15}
-              color={attachment.invalid ? colors.danger : colors.fgSubtle}
-            />
-            <Text
-              testID={`${testID}-upload-name`}
-              numberOfLines={1}
-              className="min-w-0 shrink text-body font-semibold text-fg"
-            >
-              {attachment.fileName}
-            </Text>
-            <Text testID={`${testID}-upload-detail`} className="shrink-0 text-label text-fg-subtle">
-              {attachment.detail}
-            </Text>
-            <Pressable
-              testID={`${testID}-upload-remove`}
-              accessibilityRole="button"
-              accessibilityLabel={`Remove ${attachment.fileName}`}
-              onPress={attachment.onRemove}
-              className="h-[28px] w-[28px] shrink-0 items-center justify-center"
-            >
-              <Icon name="close" size={12} color={colors.fgSubtle} />
-            </Pressable>
-          </View>
-          <Text
-            testID={`${testID}-upload-note`}
-            className={`text-label ${attachment.invalid ? "text-danger" : "text-fg-subtle"}`}
-          >
-            {attachment.note}
-          </Text>
-        </View>
+        <ChatComposerAttachmentChip attachment={attachment} testID={testID} />
       )}
-      {sendMenuOpen && (
-        <ChatComposerSendMenu
-          testID={testID}
-          options={sendOptions}
-          onChoose={(option) => {
-            setOpenMenu(undefined);
-            option.onPress();
-          }}
-        />
-      )}
-      {historyOpen && (
-        <ChatComposerHistoryList
-          testID={testID}
-          label={history.listLabel}
-          entries={historyEntries}
-          onChoose={(text) => {
-            setOpenMenu(undefined);
-            history.onChoose(text);
-          }}
-        />
-      )}
-      <LayoutAnimationConfig skipEntering>
-        {inputHidden !== true && (
-          <Animated.View
-            testID={`${testID}-row`}
-            className="flex-row items-end gap-[8px]"
-            {...(inputHidden !== undefined && { entering: INPUT_FADE_IN, exiting: INPUT_FADE_OUT })}
-          >
-            <View
-              testID={`${testID}-pill`}
-              className="min-h-[48px] flex-1 flex-row items-end gap-[8px] rounded-[24px] bg-surface-float py-[6px] pl-[16px] pr-[6px]"
+      <View
+        testID={`${testID}-input-area`}
+        className="gap-[10px]"
+        {...(onInputGrowth && {
+          onLayout: ({ nativeEvent }: LayoutChangeEvent) =>
+            onInputGrowth(Math.max(0, nativeEvent.layout.height - LINE_HEIGHT)),
+        })}
+      >
+        {menus.menus}
+        {rowShown && !expanded && answers}
+        <LayoutAnimationConfig skipEntering>
+          {rowShown && (
+            <Animated.View
+              testID={`${testID}-row`}
+              className="flex-row items-end gap-[8px]"
+              {...(inputHidden !== undefined && {
+                entering: INPUT_FADE_IN,
+                exiting: INPUT_FADE_OUT,
+              })}
             >
-              {history !== undefined && !readOnlyDraft && (
-                <Pressable
-                  testID={`${testID}-history`}
-                  accessibilityRole="button"
-                  accessibilityLabel={history.label}
-                  accessibilityState={{ expanded: historyOpen }}
-                  onPress={toggleHistory}
-                  className={`-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full ${
-                    historyOpen ? "bg-fill-key-active" : ""
-                  }`}
+              {expanded ? (
+                <View
+                  testID={`${testID}-pill`}
+                  className="flex-1 gap-[10px] rounded-[24px] bg-surface-float px-[12px] pb-[8px] pt-[6px]"
                 >
-                  <Icon
-                    name="time-outline"
-                    size={20}
-                    color={historyOpen ? colors.fg : colors.fgMuted}
-                  />
-                </Pressable>
-              )}
-              {leadingAction ??
-                (onPickUpload !== undefined && (
-                  <Pressable
-                    testID={`${testID}-upload-pick`}
-                    accessibilityRole="button"
-                    accessibilityLabel={onPickUpload.label}
-                    onPress={onPickUpload.onPress}
-                    className="-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center"
+                  {input}
+                  <View
+                    testID={`${testID}-toolbar`}
+                    accessibilityRole="toolbar"
+                    accessibilityLabel="Message tools"
+                    className="-mx-[6px] flex-row items-center gap-[2px]"
                   >
-                    <Icon name="add" size={22} color={colors.fg} />
-                  </Pressable>
-                ))}
-              {field ?? (
-                <TextInput
-                  ref={inputRef}
-                  testID={`${testID}-input`}
-                  accessibilityLabel={placeholder}
-                  placeholder={placeholder}
-                  placeholderTextColor={colors.fgSubtle}
-                  selectionColor={colors.fillPrimary}
-                  value={locked ? "" : value}
-                  onChangeText={(text) => {
-                    if (openMenu === "send") setOpenMenu(undefined);
-                    onChangeText(text);
-                  }}
-                  selection={selection}
-                  onSelectionChange={onSelectionChange}
-                  editable={!readOnlyDraft}
-                  multiline
-                  disableFullscreenUI
-                  {...(onFocus && { onFocus })}
-                  {...(returnSends && {
-                    returnKeyType: "send" as const,
-                    submitBehavior: "submit" as const,
-                    onSubmitEditing: () => {
-                      if (!disabled) onSend();
-                    },
-                  })}
-                  {...(autoCapitalize !== undefined && { autoCapitalize })}
-                  {...(autoCorrect !== undefined && { autoCorrect })}
-                  {...(spellCheck !== undefined && { spellCheck })}
-                  {...(!smartPunctuation && { autoCorrect: false, smartInsertDelete: false })}
-                  className="max-h-[128px] min-h-[36px] flex-1 py-[6px] text-title font-normal text-fg"
-                />
-              )}
-              {statusLabel !== undefined && statusLabel !== "" && (
-                <View className="h-[36px] shrink-0 justify-center pr-[2px]">
-                  <Text testID={`${testID}-status`} className="text-label text-fg-subtle">
-                    {statusLabel}
-                  </Text>
+                    {history !== undefined && !readOnlyDraft && (
+                      <ComposerIconButton
+                        testID={`${testID}-history`}
+                        label={history.label}
+                        icon="time-outline"
+                        size={40}
+                        active={menus.historyOpen}
+                        onPress={menus.toggleHistory}
+                      />
+                    )}
+                    {leading}
+                    <View className="flex-1" />
+                    {!multiLine && (
+                      <ComposerIconButton
+                        testID={`${testID}-collapse`}
+                        label="Collapse message box"
+                        icon="chevron-down"
+                        size={40}
+                        onPress={() => setExpandRequested(false)}
+                      />
+                    )}
+                    {status}
+                    {send}
+                  </View>
+                </View>
+              ) : (
+                <View
+                  testID={`${testID}-pill`}
+                  className="min-h-[48px] flex-1 flex-row items-end gap-[8px] rounded-[24px] bg-surface-float py-[6px] pl-[16px] pr-[6px]"
+                >
+                  {expandable && !readOnlyDraft && (
+                    <View className="-ml-[10px]">
+                      <ComposerIconButton
+                        testID={`${testID}-expand`}
+                        label="Expand message box"
+                        icon="chevron-up"
+                        size={36}
+                        onPress={() => setExpandRequested(true)}
+                      />
+                    </View>
+                  )}
+                  {leading}
+                  {input}
+                  {status}
+                  {send}
                 </View>
               )}
-              {!busy && (
+              {busy && (
                 <Pressable
-                  testID={`${testID}-send`}
+                  testID={`${testID}-stop`}
                   accessibilityRole="button"
-                  accessibilityLabel={sending ? sendingLabel : sendLabel}
-                  accessibilityState={disabled ? { disabled: true } : undefined}
-                  disabled={disabled}
-                  onPress={() => {
-                    setOpenMenu(undefined);
-                    onSend();
-                  }}
-                  {...(canOfferOptions && {
-                    onLongPress: openSendOptions,
-                    accessibilityActions: [{ name: "longpress", label: "Send options" }],
-                    onAccessibilityAction: ({ nativeEvent }: AccessibilityActionEvent) => {
-                      if (nativeEvent.actionName === "longpress") openSendOptions();
-                    },
-                  })}
-                  hitSlop={hitSlopFor(36)}
-                  className={`h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full ${
-                    disabled && !sending ? "bg-fill-strong" : "bg-fill-primary active:opacity-60"
-                  }`}
+                  accessibilityLabel={stopLabel}
+                  onPress={onStop}
+                  className="h-[48px] w-[48px] items-center justify-center rounded-full bg-fill-regular active:opacity-60"
                 >
-                  {sending ? (
-                    <ActivityIndicator color={colors.fgOnPrimary} />
-                  ) : (
-                    <Icon
-                      name="arrow-up"
-                      size={18}
-                      color={disabled ? colors.fgDisabled : colors.fgOnPrimary}
-                    />
-                  )}
+                  <Icon name="stop" size={16} color={colors.fg} />
                 </Pressable>
               )}
-            </View>
-            {busy && (
-              <Pressable
-                testID={`${testID}-stop`}
-                accessibilityRole="button"
-                accessibilityLabel={stopLabel}
-                onPress={onStop}
-                className="h-[48px] w-[48px] items-center justify-center rounded-full bg-fill-regular active:opacity-60"
-              >
-                <Icon name="stop" size={16} color={colors.fg} />
-              </Pressable>
-            )}
-          </Animated.View>
-        )}
-      </LayoutAnimationConfig>
+            </Animated.View>
+          )}
+        </LayoutAnimationConfig>
+      </View>
       {footer}
     </View>
   );

@@ -11,8 +11,6 @@ import {
 
 const changeEvent = z.object({ connected: z.boolean() });
 
-export type HardwareKeyboardSource = HardwareKeyboardModule;
-
 /** Read side of a store: `getState()` is whether a keyboard is attached. */
 export interface HardwareKeyboardSignal {
   getState(): boolean;
@@ -21,7 +19,7 @@ export interface HardwareKeyboardSignal {
 }
 
 export function createHardwareKeyboardSignal(
-  native: HardwareKeyboardSource | null,
+  native: HardwareKeyboardModule | null,
 ): HardwareKeyboardSignal {
   if (!native)
     return {

@@ -4240,8 +4240,37 @@
         "scroll": "top"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "composer": "expanded"
+          },
+          "what": "No grabber and no full-height sheet: the expanded box has no drag handle, and IOSCompose is not reached from it",
+          "reason": "Decision 0128 section 5 full-height editor (IOSCompose) is not built for the terminal yet; recorded as a SIGO-712 follow-up.",
+          "ticket": "SIGO-712"
+        },
+        {
+          "state": {
+            "composer": "expanded"
+          },
+          "what": "An Expand button (chevron up) at the leading edge of the line box and a Collapse button (chevron down) before Send open and close the expanded box, instead of dragging the box up; a draft with a newline opens it on its own",
+          "reason": "Drag-to-expand needs a gesture design with the full-height sheet; buttons give the soft keyboard a way to type new lines (stories 6 and 7) and reach History now.",
+          "ticket": "SIGO-712"
+        },
+        {
+          "state": {
+            "composer": "expanded"
+          },
+          "what": "The toolbar has History, the system Paste control and Send only: no Photos or Dictate buttons, and no attachment thumbnails",
+          "reason": "Images in the terminal message box are not built yet (decision 0129 section 8 follow-up); dictation stays on the system keyboard (SIGO-206).",
+          "ticket": "SIGO-712"
+        }
+      ]
     },
     {
       "board": "IOSTerminal",
@@ -4313,14 +4342,6 @@
       "fixture": "manual:verify-mobile",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "overlay": "history"
-          },
-          "what": "The History button sits at the leading edge of the message box capsule, before Paste, in both line and multi-line drafts",
-          "reason": "The expanded message box toolbar (composer=expanded) is not built yet; the soft keyboard still needs a way into History (decision 0129 section 7).",
-          "ticket": "SIGO-718"
-        },
         {
           "state": {
             "overlay": "history"

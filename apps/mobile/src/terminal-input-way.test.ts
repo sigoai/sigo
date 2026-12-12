@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { TerminalDraftTarget } from "./terminal-drafts.ts";
-import { createTerminalInputWayStore } from "./terminal-input-way.ts";
+import { createTerminalInputWayStore, type TerminalInputWayStore } from "./terminal-input-way.ts";
+import { inputPaneKey, terminalInputPane } from "./terminal-pane-key.ts";
 
 const scope = { origin: "https://a.test", environmentId: "env-1" };
 
@@ -11,6 +12,10 @@ function target(address: string, environmentId = scope.environmentId): TerminalD
     environmentId,
     reference: { environmentId, coreId: "core-1", address },
   };
+}
+
+function subscribe(ways: TerminalInputWayStore, pane: TerminalDraftTarget, listener: () => void) {
+  return ways.byPane.subscribe(inputPaneKey(terminalInputPane(pane)), () => listener());
 }
 
 describe("terminal input way per pane", () => {
@@ -45,8 +50,8 @@ describe("terminal input way per pane", () => {
     const ways = createTerminalInputWayStore();
     const changed = vi.fn();
     const other = vi.fn();
-    ways.subscribe(target("t1"), changed);
-    ways.subscribe(target("t2"), other);
+    subscribe(ways, target("t1"), changed);
+    subscribe(ways, target("t2"), other);
 
     ways.choose(target("t1"), "directTyping");
     ways.choose(target("t1"), "directTyping");
@@ -59,7 +64,7 @@ describe("terminal input way per pane", () => {
   it("switches a pane on its own while it shows a full-screen program, and forgets that when the pane closes", () => {
     const ways = createTerminalInputWayStore();
     const changed = vi.fn();
-    ways.subscribe(target("t1"), changed);
+    subscribe(ways, target("t1"), changed);
 
     ways.observe(target("t1"), { type: "screen", alternate: true });
 

@@ -4,11 +4,8 @@ import {
   terminalInputStorage,
   type TerminalInputStorage,
 } from "./storage/terminal-input-storage.ts";
-import {
-  terminalInputPane,
-  type TerminalDraftAccessPort,
-  type TerminalDraftTarget,
-} from "./terminal-drafts.ts";
+import type { TerminalDraftAccessPort, TerminalDraftTarget } from "./terminal-drafts.ts";
+import { terminalInputPane } from "./terminal-pane-key.ts";
 
 // Per-pane send history of the terminal message box (SIGO-716, decision 0129 §7): the last 50 confirmed sends,
 // kept on the device and erased with their Service or Environment scope. A hardware keyboard recalls them with

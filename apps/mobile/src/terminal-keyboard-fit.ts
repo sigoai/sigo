@@ -24,35 +24,49 @@ function useSoftKeyboardUp() {
 }
 
 /**
- * The PTY size a controlling phone asks for (decision 0129 section 6). In the normal screen the keyboard and the
- * input rows above it do not resize the PTY: the grid keeps the rows measured with the keyboard down, so agent output
- * does not re-wrap and other viewers keep their size; the viewport is bottom-aligned instead. In a full-screen program
- * (alternate screen) the PTY fits the space above the input rows. Width changes (rotation, split, font size) always
- * follow the layout; when no resting size is known for the new width, the visible layout is used.
+ * The PTY size a controlling phone asks for (decision 0129 section 6, stories 28 and 30). In the normal screen neither
+ * the keyboard nor the message box growing above one line resizes the PTY: the grid keeps the resting rows, measured
+ * with the keyboard down and the message box at one line, so agent output does not re-wrap and other viewers keep their
+ * size; the viewport is bottom-aligned instead. In a full-screen program (alternate screen) the PTY fits the space
+ * above the input rows. Width changes (rotation, split, font size) always follow the layout; when no resting size is
+ * known for the new width, the visible layout is used.
  */
 export function keyboardFitGrid(options: {
   layout: TerminalGrid | undefined;
   resting: TerminalGrid | undefined;
-  keyboardUp: boolean;
   alternateScreen: boolean;
 }): TerminalGrid | undefined {
-  const { layout, resting, keyboardUp, alternateScreen } = options;
-  if (!layout || !keyboardUp || alternateScreen || resting?.cols !== layout.cols) return layout;
+  const { layout, resting, alternateScreen } = options;
+  if (!layout || alternateScreen || resting?.cols !== layout.cols) return layout;
   return resting.rows > layout.rows ? resting : layout;
 }
 
 /**
- * `layout` is the grid that fits the terminal frame right now. Returns the grid to request for the PTY and whether the
- * keyboard is up (the viewport is then bottom-aligned).
+ * `layout` is the grid that fits the terminal frame right now; `restLayout` the grid that would fit it with the message
+ * box at one line (defaults to `layout`). Returns the grid to request for the PTY and whether it is taller than the
+ * frame (the viewport is then bottom-aligned).
  */
-export function useKeyboardFitGrid(layout: TerminalGrid | undefined, alternateScreen: boolean) {
+export function useKeyboardFitGrid(
+  layout: TerminalGrid | undefined,
+  alternateScreen: boolean,
+  restLayout: TerminalGrid | undefined = layout,
+) {
   const keyboardUp = useSoftKeyboardUp();
   const [resting, setResting] = useState<TerminalGrid>();
   // Remember the layout seen with the keyboard down (state adjusted during render, not in an effect).
-  if (!keyboardUp && layout && (resting?.cols !== layout.cols || resting.rows !== layout.rows))
-    setResting(layout);
+  if (
+    !keyboardUp &&
+    restLayout &&
+    (resting?.cols !== restLayout.cols || resting.rows !== restLayout.rows)
+  )
+    setResting(restLayout);
+  const grid = keyboardFitGrid({
+    layout,
+    resting: keyboardUp ? resting : (restLayout ?? resting),
+    alternateScreen,
+  });
   return {
-    grid: keyboardFitGrid({ layout, resting, keyboardUp, alternateScreen }),
-    keyboardUp,
+    grid,
+    bottomAligned: grid !== undefined && layout !== undefined && grid.rows > layout.rows,
   };
 }

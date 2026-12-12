@@ -1,4 +1,3 @@
-import { readRelayOrigin } from "@sigo/relay/contract";
 import {
   remoteAccessStorageKey,
   remoteAccessStoragePrefix,
@@ -7,6 +6,15 @@ import {
 } from "@sigo/state/react";
 import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
+
+import {
+  inputPaneKey,
+  normalizeScope,
+  normalizeScopeCleanup,
+  type TerminalInputPane,
+} from "../terminal-pane-key.ts";
+
+export type { TerminalInputPane } from "../terminal-pane-key.ts";
 
 // Per-pane message box draft and send history on this device (decision 0129 §7). Both hold prompt text, so they are
 // scope-retained: erased fail-closed with their Service or Environment through `mobileAccess`, never kept as device
@@ -28,13 +36,6 @@ export interface TerminalInputKvStorage {
   removeItem(key: string): void;
 }
 
-/** One pane inside a Service and Environment scope. */
-export interface TerminalInputPane {
-  readonly scope: RemoteAccessScope;
-  readonly coreId: string;
-  readonly address: string;
-}
-
 const defaultStorage: TerminalInputKvStorage = {
   getAllKeys: () => SQLiteStorage.getAllKeysSync(),
   getItem: (key) => SQLiteStorage.getItemSync(key),
@@ -48,23 +49,15 @@ const historySchema = z
 
 const encoder = new TextEncoder();
 
-function normalizeScope(scope: RemoteAccessScope): RemoteAccessScope {
-  return {
-    origin: readRelayOrigin(scope.origin)?.origin ?? scope.origin,
-    environmentId: scope.environmentId,
-  };
-}
-
-function scopePrefix(prefix: string, scope: AccessScopeCleanup): string {
-  const origin = readRelayOrigin(scope.origin)?.origin ?? scope.origin;
+function scopePrefix(prefix: string, cleanup: AccessScopeCleanup): string {
+  const scope = normalizeScopeCleanup(cleanup);
   return scope.kind === "service"
-    ? `${prefix}${remoteAccessStoragePrefix(origin)}`
-    : `${prefix}${remoteAccessStorageKey({ origin, environmentId: scope.environmentId })}:`;
+    ? `${prefix}${remoteAccessStoragePrefix(scope.origin)}`
+    : `${prefix}${remoteAccessStorageKey(scope)}:`;
 }
 
 function paneKey(prefix: string, pane: TerminalInputPane): string {
-  const scope = remoteAccessStorageKey(normalizeScope(pane.scope));
-  return `${prefix}${scope}:${encodeURIComponent(pane.coreId)}:${encodeURIComponent(pane.address)}`;
+  return `${prefix}${inputPaneKey(pane)}`;
 }
 
 function readPaneSuffix(suffix: string): { coreId: string; address: string } | undefined {
