@@ -1,3 +1,6 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- Include the ambient Bun built-in declaration for source consumers.
+/// <reference path="./bun-ffi.d.ts" />
+
 import { readFileSync, statSync } from "node:fs";
 
 export interface ProcessIdentity {

@@ -1,3 +1,6 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- Include the ambient Bun built-in declaration for source consumers.
+/// <reference path="./bun-ffi.d.ts" />
+
 import { fstatSync } from "node:fs";
 import type { Server as HttpServer } from "node:http";
 import { createServer, type Socket } from "node:net";

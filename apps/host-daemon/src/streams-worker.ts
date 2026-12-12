@@ -226,6 +226,7 @@ function relayNativeAttach(front: WebSocket, bridgePath: string, caller: NativeC
   front.on("error", stop);
   peer.once("close", (code, reason) => {
     if (code === 1006) front.terminate();
+    else if (code === 1005) front.close();
     else front.close(code, reason);
   });
   front.once("close", () => peer.terminate());
