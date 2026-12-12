@@ -115,7 +115,12 @@ test("compiled Document commands create, list and view Markdown and fail closed 
       .poll(() => runSigoCapture(env, ["document", "view", id]).stdout)
       .toBe("Alpha\n\nBeta\n");
 
-    const snapshotDelivered = Promise.withResolvers<void>();
+    let delivered!: () => void;
+    let failed!: (error: unknown) => void;
+    const snapshotDelivered = new Promise<void>((resolve, reject) => {
+      delivered = resolve;
+      failed = reject;
+    });
     proxy = createServer(async (incoming, outgoing) => {
       try {
         const proxyPath = incoming.url ?? "/";
@@ -136,10 +141,9 @@ test("compiled Document commands create, list and view Markdown and fail closed 
           "Content-Type": response.headers.get("Content-Type") ?? "application/json",
         });
         outgoing.end(bytes);
-        if (incoming.method === "GET" && proxyPath === path && response.ok)
-          snapshotDelivered.resolve();
+        if (incoming.method === "GET" && proxyPath === path && response.ok) delivered();
       } catch (error) {
-        snapshotDelivered.reject(error);
+        failed(error);
         outgoing.writeHead(500).end();
       }
     });
@@ -153,7 +157,7 @@ test("compiled Document commands create, list and view Markdown and fail closed 
     });
     const observed = observe(child);
     await Promise.race([
-      snapshotDelivered.promise,
+      snapshotDelivered,
       observed.done.then(() => {
         throw new Error(observed.output());
       }),
