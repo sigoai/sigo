@@ -286,7 +286,7 @@ SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" pnpm test
 
 ## Viewing and typing on mobile
 
-iOS builds require Xcode and CocoaPods. Android builds require JDK 17, Android SDK 36, NDK, and CMake, targeting `arm64-v8a` and `x86_64`. Development builds use the Expo CLI to generate native projects and download checksum-verified Ghostty libraries.
+iOS builds require Xcode and CocoaPods. Android builds require JDK 17, Android SDK 36, NDK, and CMake, targeting `arm64-v8a` and `x86_64`. Development builds use the Expo CLI to generate native projects. They prefer the checksum-verified Ghostty libraries pinned in `packages/terminal-vt/ghostty.json`. When the inputs have no matching prebuilt release, they compile locally with a downloaded and verified Zig toolchain. No system Zig installation is required. See [mobile Ghostty build and release instructions](./docs/agents/mobile-terminal-snapshots.md#native-builds).
 
 ```sh
 pnpm install --frozen-lockfile

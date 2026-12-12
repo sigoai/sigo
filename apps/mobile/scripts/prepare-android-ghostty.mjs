@@ -22,6 +22,8 @@ import {
   sha256,
 } from "@sigo/terminal-vt/ghostty-toolchain";
 
+import { installMobileGhosttyPrebuild } from "./mobile-ghostty-prebuild.mjs";
+
 const androidTargets = [
   ["arm64-v8a", "aarch64-linux-android"],
   ["x86_64", "x86_64-linux-android"],
@@ -79,11 +81,29 @@ async function buildLibraries(output, pin) {
   }
 }
 
-export async function prepareAndroidGhostty(packageRoot) {
-  const pin = readGhosttyPin();
+export async function prepareAndroidGhostty(
+  packageRoot,
+  pin = readGhosttyPin(),
+  { sourceOnly = false } = {},
+) {
   const stamp = `sigo-${ghosttyBuildKey(pin, "android")}-${sha256(readFileSync(fileURLToPath(import.meta.url))).slice(0, 12)}`;
   const vendor = join(packageRoot, "android", "vendor");
   const stampFile = join(vendor, ".sigo-checksum");
+  const prebuilt = join(vendor, "jniLibs");
+  const prebuiltStamp = join(vendor, ".prebuilt-checksum");
+  if (
+    !sourceOnly &&
+    (await installMobileGhosttyPrebuild({
+      pin,
+      platform: "android",
+      destination: prebuilt,
+      checksumFile: prebuiltStamp,
+    }))
+  ) {
+    return;
+  }
+  rmSync(prebuiltStamp, { force: true });
+  rmSync(prebuilt, { recursive: true, force: true });
   if (
     existsSync(stampFile) &&
     readFileSync(stampFile, "utf8").trim() === stamp &&

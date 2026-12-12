@@ -23,6 +23,24 @@ const targets = ["wasm", "ios", "android"] as const;
 export type GhosttyTarget = (typeof targets)[number];
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
+interface MobileGhosttyAsset {
+  readonly buildKey: string;
+  readonly sha256: string;
+}
+
+interface MobileGhosttyPrebuilds {
+  readonly release: string;
+  readonly ios: MobileGhosttyAsset;
+  readonly android: MobileGhosttyAsset;
+}
+
+const mobileAsset = z.object({ buildKey: digest, sha256: digest });
+const mobilePrebuilds: z.ZodType<MobileGhosttyPrebuilds> = z.object({
+  release: z.string().regex(/^mobile-ghostty-v[0-9]+\.[0-9]+\.[0-9]+$/),
+  ios: mobileAsset,
+  android: mobileAsset,
+});
+
 export interface GhosttyPin {
   readonly commit: string;
   readonly sha256: string;
@@ -30,6 +48,7 @@ export interface GhosttyPin {
     readonly version: string;
     readonly sha256: Readonly<Record<string, string>>;
   };
+  readonly mobilePrebuilds?: MobileGhosttyPrebuilds | undefined;
   readonly patches: readonly {
     readonly file: string;
     readonly sha256: string;
@@ -44,6 +63,7 @@ const pinSchema: z.ZodType<GhosttyPin> = z.object({
     version: z.string().regex(/^\d+\.\d+\.\d+$/),
     sha256: z.record(z.string(), digest),
   }),
+  mobilePrebuilds: mobilePrebuilds.optional(),
   patches: z.array(
     z.object({
       file: z.string().regex(/^[a-z0-9-]+\.patch$/),
