@@ -26,14 +26,20 @@ import { renderWorkspaceInvitationEmail, type EmailSender } from "@sigo/notifica
 import { sendAccountPush } from "@sigo/notifications/gateway";
 import {
   RESOLVE_TASK_BY_NUMBER_QUERY,
+  SEARCH_TASKS_QUERY,
+  TASK_SEARCH_PREFERRED_LIMIT,
   TASKS_RESOLVE_PATH,
+  TASKS_SEARCH_PATH,
+  isTaskSearchQuery,
   parseTaskIdentifier,
   resolveTaskByNumberResultSchema,
 } from "@sigo/tasks/contract";
+import { searchAcrossWorkspaces } from "@sigo/tasks/server";
 import { readWorkspaceSyncRoute, WORKSPACE_SYNC_PROTOCOL } from "@sigo/workspaces/contract";
 import {
   findWorkspacesByKeyOrAlias,
   handleWorkspacesRequest,
+  listMemberWorkspaceRosters,
   readWorkspaceRosterSnapshot,
   type SendInvitationEmail,
   type SendWorkspaceInvitationPush,
@@ -337,6 +343,67 @@ async function handleResolveTaskApi(
   }
 
   return notFound();
+}
+
+/**
+ * `GET /v1/workspaces/tasks/search?q=<query>&prefer=<id,id>` (SIGO-742): searches Task identifiers and titles in the
+ * Workspaces the Account is an active member of, through each Workspace's `WorkspaceStore`, with a bounded fan-out.
+ * Returns navigation metadata only. A query that is too short is refused before any Workspace is touched.
+ */
+async function handleSearchTasksApi(
+  request: Request,
+  deps: {
+    db: Database;
+    accounts: AccountService;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
+  },
+  cors: WebCors,
+): Promise<Response> {
+  const respond = (value: unknown, status: number) =>
+    cors.apply(request, Response.json(value, { status, headers: { "Cache-Control": "no-store" } }));
+  if (request.method !== "GET") {
+    return cors.apply(request, new Response(null, { status: 405 }));
+  }
+  const { db, accounts, workspaceStore } = deps;
+  if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
+    return Response.json(
+      { error: "rate_limited" },
+      {
+        status: 429,
+        headers: { ...cors.headers(request), "Cache-Control": "no-store", "Retry-After": "60" },
+      },
+    );
+  }
+  const token = readBearerToken(request);
+  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  if (!accountId) return respond({ error: "unauthorized" }, 401);
+
+  const url = new URL(request.url);
+  const query = url.searchParams.get("q") ?? "";
+  if (!isTaskSearchQuery(query)) return respond({ error: "invalid_query" }, 400);
+  const preferredWorkspaceIds = (url.searchParams.get("prefer") ?? "")
+    .split(",")
+    .filter((id) => id !== "")
+    .slice(0, TASK_SEARCH_PREFERRED_LIMIT);
+
+  const result = await searchAcrossWorkspaces({
+    workspaces: await listMemberWorkspaceRosters(db, accountId),
+    preferredWorkspaceIds,
+    query: query.trim(),
+    searchWorkspace: async (workspace, input) =>
+      JSON.parse(
+        await workspaceStore.getByName(workspace.id).queryJson({
+          workspaceId: workspace.id,
+          accountId,
+          type: SEARCH_TASKS_QUERY,
+          payloadJson: JSON.stringify(input),
+          expectedRosterVersion: workspace.rosterVersion,
+        }),
+      ) as unknown,
+    currentMemberships: async () =>
+      new Set((await listMemberWorkspaceRosters(db, accountId)).map(({ id }) => id)),
+  });
+  return respond(result, 200);
 }
 
 async function readDocumentEditBody(request: Request): Promise<unknown> {
@@ -819,6 +886,9 @@ export async function handleWorkspacesApi(
   const pathname = new URL(request.url).pathname;
   if (pathname === TASKS_RESOLVE_PATH) {
     return handleResolveTaskApi(request, { db, accounts, workspaceStore }, cors);
+  }
+  if (pathname === TASKS_SEARCH_PATH) {
+    return handleSearchTasksApi(request, { db, accounts, workspaceStore }, cors);
   }
 
   const attachmentRoute = readWorkspaceAttachmentRoute(pathname);

@@ -27,12 +27,17 @@ export function useCachedWorkspaceMemberships(): readonly string[] {
 
 /** Same cached read, but undefined until the Workspace list has been loaded, so callers can tell "none" from "unknown". */
 export function useCachedWorkspaceMembershipList(): readonly string[] | undefined {
+  return useCachedWorkspaceList()?.map(({ id }) => id);
+}
+
+/** The cached Workspace list itself (never fetches), or undefined while signed out or uncached. */
+export function useCachedWorkspaceList(): readonly Workspace[] | undefined {
   const api = useWorkspacesApi();
   const queryClient = useQueryClient();
   // Read the cache directly instead of adding an observer, so no fetch can ever be attributed to this read.
   const read = () =>
     api ? queryClient.getQueryData<Workspace[]>(workspacesQueryKeys.list(api.origin)) : undefined;
-  const list = useStore(
+  return useStore(
     {
       subscribe: (listener) => queryClient.getQueryCache().subscribe(listener),
       getState: read,
@@ -40,5 +45,4 @@ export function useCachedWorkspaceMembershipList(): readonly string[] | undefine
     },
     (data) => data,
   );
-  return list?.map(({ id }) => id);
 }

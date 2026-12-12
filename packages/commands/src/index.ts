@@ -25,11 +25,13 @@ export {
   matchItem,
   matchText,
   normalizeQuery,
+  prepareQuery,
   type ItemMatch,
   type MatchableItem,
   type MatchField,
   type MatchResult,
   type MatchTier,
+  type PreparedQuery,
 } from "./matching.ts";
 export {
   authorizeOwners,
@@ -146,6 +148,13 @@ export {
   type QuickSwitchPhase,
   type QuickSwitchStep,
 } from "./quick-switch.ts";
+
+// SIGO-742: local and remote sources join one list; selection holds by full item reference.
+export {
+  mergePaletteItems,
+  paletteSelection,
+  type PaletteSelectionInput,
+} from "./palette-sources.ts";
 
 // SIGO-743: rows inside a container Scope, grouped by section (a Space's tabs).
 export {

@@ -9,6 +9,12 @@ export type { NewTaskDialogProps, NewTaskSubmitPayload } from "./new-task-dialog
 export { TaskActivityTimeline, type TaskActivityTimelineProps } from "./task-activity-timeline.tsx";
 export { useTaskPaletteSource, type TaskPaletteSource } from "./task-palette-items.ts";
 export {
+  TASK_SEARCH_DEBOUNCE_MS,
+  useTaskSearchSource,
+  type TaskSearchSource,
+  type TaskSearchSourceInput,
+} from "./task-search-source.ts";
+export {
   extractWorkspaceAttachmentPath,
   fetchWorkspaceAttachmentObjectUrl,
   pickCollabPresenceColor,

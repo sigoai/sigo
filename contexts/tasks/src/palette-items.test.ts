@@ -2,7 +2,7 @@ import { authorizeOwners, rankPaletteItems } from "@sigo/commands";
 import { describe, expect, it } from "vitest";
 
 import type { TaskRow } from "./contract.ts";
-import { taskPaletteItems } from "./palette-items.ts";
+import { taskPaletteItems, taskSearchPaletteItems } from "./palette-items.ts";
 
 function task(id: string, identifier: string, title: string, description = ""): TaskRow {
   return {
@@ -77,5 +77,34 @@ describe("Task Palette items", () => {
         isOwnerAuthorized: authorizeOwners({ environmentIds: [], workspaceIds: ["ws-1"] }),
       }),
     ).toEqual([]);
+  });
+});
+
+describe("taskSearchPaletteItems", () => {
+  it("projects remote search hits like local Task items, without status or description", () => {
+    const items = taskSearchPaletteItems(
+      [
+        { workspaceId: "ws-2", taskId: "t7", number: 7, identifier: "OPS-7", title: "Rotate keys" },
+        { workspaceId: "ws-gone", taskId: "t8", number: 8, identifier: "OLD-8", title: "Old" },
+      ],
+      (workspaceId) => (workspaceId === "ws-2" ? "Ops" : undefined),
+    );
+    expect(items).toEqual([
+      {
+        ref: { kind: "task", workspaceId: "ws-2", taskId: "t7" },
+        title: "OPS-7 Rotate keys",
+        subtitle: "Ops",
+        searchTerms: [],
+        primaryCommand: "open-task",
+        enterable: false,
+      },
+      {
+        ref: { kind: "task", workspaceId: "ws-gone", taskId: "t8" },
+        title: "OLD-8 Old",
+        searchTerms: [],
+        primaryCommand: "open-task",
+        enterable: false,
+      },
+    ]);
   });
 });
