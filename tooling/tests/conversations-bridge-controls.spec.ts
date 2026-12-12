@@ -123,9 +123,10 @@ test("Chat for a bridge terminal shows the agent's settings and commands, and st
     ]);
     await composer.fill("/comp");
     await composer.press("Enter");
-    await expect(
-      chat.getByText("/compact", { exact: true }).and(chat.locator(":not([role=note] *)")),
-    ).toBeVisible({ timeout: 10_000 });
+    // Commands show only once the bridge records them as a command row (role="note", decision 0119).
+    await expect(chat.getByRole("note").getByText("/compact", { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
 
     // Stop from Chat: the agent ends its turn as cancelled; what it said stays, and the turn ends as Stopped.
     const stopped = chat.getByRole("note").filter({ hasText: "Stopped" });
