@@ -31,8 +31,8 @@ import {
   removeCachedWorkspace,
   takeSyncedWorkspaceIds,
 } from "../tasks/task-draft-storage.ts";
-import { clearPaletteMemory, forgetPaletteOwners } from "../workbench/palette-memory-storage.ts";
 import { forgetPaletteFavorites } from "../workbench/palette-favorites.ts";
+import { clearPaletteMemory, forgetPaletteOwners } from "../workbench/palette-memory-storage.ts";
 
 const LEGACY_KEY_PREFIX = "sigo:snapshot-key:";
 const SNAPSHOT_KEY_PREFIX = "sigo:snapshot-key-v2:";
