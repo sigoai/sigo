@@ -5,7 +5,9 @@ import { vi } from "vitest";
 
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
-    getAllKeysSync: () => Object.keys(localStorage),
+    // Node's Web Storage exposes its methods to `Object.keys`, so list keys through `key(index)`.
+    getAllKeysSync: () =>
+      Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? ""),
     getItemSync: (key: string) => localStorage.getItem(key),
     setItemSync: (key: string, value: string) => localStorage.setItem(key, value),
     removeItemSync: (key: string) => localStorage.removeItem(key),
@@ -17,6 +19,15 @@ vi.mock("expo-secure-store", () => ({
   setItemAsync: async (key: string, value: string) => localStorage.setItem(key, value),
   deleteItemAsync: async (key: string) => localStorage.removeItem(key),
 }));
+
+// Message box history keys wrap a native view; tests drive `onKey` on this host element instead.
+vi.mock("../terminal-history-keys.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    TerminalHistoryKeys: (props: Record<string, unknown>) =>
+      createElement("TerminalHistoryKeys", props),
+  };
+});
 
 // Icon host acts as a placeholder node in tests; real @expo/vector-icons imports unmocked RN modules.
 vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));

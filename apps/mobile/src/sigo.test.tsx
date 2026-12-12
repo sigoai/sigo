@@ -12,6 +12,8 @@ interface MockState {
   splitLayout: { split: false } | { split: true; sidebarWidth: number };
   pushHandler: ((push: unknown) => void) | undefined;
   projectionChatAvailable: boolean;
+  /** Terminal addresses a fresh directory lists for `core-1`; `undefined` while no directory is ready. */
+  projectionAddresses: string[] | undefined;
   observerMounts: number;
   observerUnmounts: number;
   botMounts: number;
@@ -24,6 +26,7 @@ const mocks = vi.hoisted((): MockState => ({
   splitLayout: { split: false },
   pushHandler: undefined,
   projectionChatAvailable: false,
+  projectionAddresses: undefined,
   observerMounts: 0,
   observerUnmounts: 0,
   botMounts: 0,
@@ -186,7 +189,30 @@ vi.mock("./environment/relay.ts", () => ({
 
 vi.mock("./environment/environment-projection.ts", () => ({
   useEnvironmentProjection: () => ({
-    state: { refusal: undefined },
+    state: mocks.projectionAddresses
+      ? {
+          refusal: undefined,
+          phase: "ready",
+          projection: {
+            directory: {
+              environmentId: "env-1",
+              name: "",
+              cores: [
+                {
+                  coreId: "core-1",
+                  name: "",
+                  terminals: mocks.projectionAddresses.map((address) => ({
+                    address,
+                    name: null,
+                    title: "",
+                    state: "live",
+                  })),
+                },
+              ],
+            },
+          },
+        }
+      : { refusal: undefined },
     terminal: mocks.projectionChatAvailable
       ? { state: "live", program: { key: "claude", agent: true }, chatHook: true, cwd: "/repo" }
       : { state: "live", program: { key: "shell", agent: false }, chatHook: false, cwd: "/repo" },
@@ -392,6 +418,32 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(mocks.observerMounts).toBe(2);
     expect(terminalDrafts.get(target, "terminal")).toBe("git status");
     act(() => renderer.unmount());
+  });
+
+  it("clears the draft of a pane the fresh directory no longer lists and keeps the open pane's draft (SIGO-716)", () => {
+    const { renderer } = renderShell();
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
+    const open = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+    const closed = { environmentId: "env-1", coreId: "core-1", address: "t2" };
+    const openTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, "env-1", open));
+    const closedTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, "env-1", closed));
+    terminalDrafts.set(openTarget, "terminal", "keep me");
+    terminalDrafts.set(closedTarget, "terminal", "pane is gone");
+    mocks.projectionAddresses = ["t1"];
+    try {
+      act(() =>
+        (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
+          open,
+          false,
+          "zsh",
+        ),
+      );
+      expect(terminalDrafts.get(openTarget, "terminal")).toBe("keep me");
+      expect(terminalDrafts.get(closedTarget, "terminal")).toBe("");
+    } finally {
+      mocks.projectionAddresses = undefined;
+      act(() => renderer.unmount());
+    }
   });
 
   it("pops Bots -> Bot conversation -> Terminal back to the Bot conversation and then to Bots", () => {
