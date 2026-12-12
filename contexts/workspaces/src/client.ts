@@ -51,3 +51,7 @@ export {
   resolveProjectByWorkspaceKey,
   updateProjectOptimistically,
 } from "./client/project-client.ts";
+export {
+  createDocumentOptimistically,
+  setDocumentProjectOptimistically,
+} from "./client/document-client.ts";
