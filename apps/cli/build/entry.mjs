@@ -2,14 +2,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { maybeRunHostWorker } from "@sigo/host-daemon/worker";
-import { openBunSqliteStore } from "@sigo/sqlite-store/bun";
+import { INTERNAL_WORKER_ARGUMENT } from "@sigo/host-daemon/worker-argument";
 import release from "sigo:release";
 import shim from "sigo:shim" with { type: "text" };
 import archive from "sigo:workbench" with { type: "file" };
 
-import { runCli } from "../src/app.ts";
-import { startLocalWorkspaceWorker } from "../src/workspace-replica-worker.ts";
+import { runCompletion } from "../src/completion.ts";
 
 async function stageWorkbench() {
   const directory = await mkdtemp(join(tmpdir(), "sigo-workbench-"));
@@ -25,21 +23,34 @@ async function stageWorkbench() {
 }
 
 const args = process.argv.slice(2);
-const runtime = {
-  accountKeychain: Bun.secrets,
-  compiledExecutable: process.execPath,
-  release: { ...release, shim },
-  chatCommand: [process.execPath, "chat"],
-  openBotStore: openBunSqliteStore,
-  stageWorkbench,
-};
-if (
-  await maybeRunHostWorker(args, {
-    openBotStore: runtime.openBotStore,
-    version: release.version,
-    startReplica: (stateDirectory) => startLocalWorkspaceWorker({ stateDirectory, runtime }),
-  })
-)
-  process.exit(0);
+if (args[0] === "__complete") {
+  await runCompletion(args.slice(1));
+} else {
+  process.exitCode = await runApplication(args);
+}
 
-process.exitCode = await runCli(args, runtime);
+async function runApplication(args) {
+  const { openBunSqliteStore } = await import("@sigo/sqlite-store/bun");
+  const runtime = {
+    accountKeychain: Bun.secrets,
+    compiledExecutable: process.execPath,
+    release: { ...release, shim },
+    chatCommand: [process.execPath, "chat"],
+    openBotStore: openBunSqliteStore,
+    stageWorkbench,
+  };
+  if (args[0] === INTERNAL_WORKER_ARGUMENT) {
+    const { maybeRunHostWorker } = await import("@sigo/host-daemon/worker");
+    await maybeRunHostWorker(args, {
+      openBotStore: runtime.openBotStore,
+      version: release.version,
+      async startReplica(stateDirectory) {
+        const { startLocalWorkspaceWorker } = await import("../src/workspace-replica-worker.ts");
+        return startLocalWorkspaceWorker({ stateDirectory, runtime });
+      },
+    });
+    process.exit(0);
+  }
+  const { runCli } = await import("../src/app.ts");
+  return runCli(args, runtime);
+}

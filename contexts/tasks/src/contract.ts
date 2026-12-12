@@ -7,7 +7,7 @@ import { taskStatusRowSchema } from "./domain/statuses.ts";
 
 // Full Task domain contract for Workspace Tasks v1 (SIGO-652, ADR-0059, ADR-0060, Decision 0124).
 
-export const TASKS_COLLECTION = "tasks";
+export { TASKS_COLLECTION } from "./domain/identifier.ts";
 export const TASK_STATUSES_COLLECTION = "task_statuses";
 export const TASK_COMMENTS_COLLECTION = "task_comments";
 

@@ -308,6 +308,8 @@ jobs:
       - name: Require startup medians of at most 100 ms
         if: runner.os == 'Linux'
         run: node tooling/check/measure-cli-startup.mjs
+      - name: Require cached completion medians of at most 50 ms
+        run: node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs
       - name: Prepare the disposable Linux user service manager
         if: runner.os == 'Linux'
         shell: bash
@@ -337,6 +339,9 @@ jobs:
       - name: Verify the standalone binary against isolated core and Service
         if: runner.os == 'Linux'
         run: pnpm test:e2e --project=web --workers=1 tooling/tests/sigo-cli.spec.ts tooling/tests/cli-doctor.spec.ts tooling/tests/token-login.spec.ts tooling/tests/conversations-bridge.spec.ts tooling/tests/conversations-bridge-controls.spec.ts
+      - name: Verify offline overview and completion against the isolated Service and core
+        if: runner.os == 'Linux'
+        run: pnpm test:e2e --project=web --workers=1 tooling/tests/cli-agent.spec.ts tooling/tests/cli-workspace.spec.ts --grep 'offline overview|compiled completion'
   e2e:
     # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.
     # e2e-real-core runs the Web project against an isolated core when selected.

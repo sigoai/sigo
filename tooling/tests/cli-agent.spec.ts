@@ -133,6 +133,67 @@ function lines<T>(output: string, schema: z.ZodType<T>): T[] {
     .map((line) => schema.parse(JSON.parse(line)));
 }
 
+test("offline overview retains the daemon's timestamp and matches the canonical Inbox", async () => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
+  const root = mkdtempSync("/tmp/sigo-overview-");
+  let probe: Awaited<ReturnType<typeof startCore>> | undefined;
+  let daemon: ReturnType<typeof runHostDaemon> | undefined;
+  try {
+    probe = await startCore(join(root, "core"), "overview-probe");
+    const title = "审阅; $(false) / Codex.v2";
+    const address = launchAgent(probe.socketPath, title, join(root, "receipt.txt"));
+    const env = {
+      PATH: process.env.PATH,
+      HOME: root,
+      HC_SOCKET: probe.socketPath,
+      SIGO_STATE_DIR: join(root, "state"),
+      SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1",
+      SIGO_PORT: "0",
+    };
+    daemon = runHostDaemon(env, 15_000);
+    await daemon.origin;
+    core(probe.socketPath, "send", address, "request");
+    await expect
+      .poll(() => {
+        const result = runSigoCapture(env, ["inbox", "--json"]);
+        if (result.code !== 0) return [];
+        return agentListSchema.parse(JSON.parse(result.stdout)).agents;
+      })
+      .toEqual([expect.objectContaining({ name: title, state: "Needs you" })]);
+
+    const overviewSchema = z.object({
+      cacheUpdatedAt: z.iso.datetime(),
+      cacheAgeMs: z.number(),
+      needsYou: z.array(z.string()),
+    });
+    const overview = () => {
+      const result = runSigoCapture(env, ["--json"]);
+      return overviewSchema.safeParse(JSON.parse(result.stdout)).data;
+    };
+    await expect.poll(() => overview()?.needsYou).toEqual([title]);
+    expect(runSigoCapture(env, ["__complete", "bash", "agent", "view", "审"]).stdout).toBe(
+      "审阅; $(false) %2F Codex%2Ev2\n",
+    );
+    const before = overview();
+    expect(before).toBeDefined();
+    await daemon.stop();
+    const after = overview();
+    expect(after).toMatchObject({ needsYou: [title], cacheUpdatedAt: before?.cacheUpdatedAt });
+    expect(after?.cacheAgeMs).toBeGreaterThanOrEqual(before?.cacheAgeMs ?? 0);
+    const human = runSigoCapture(env, []);
+    expect(human).toMatchObject({ code: 0, stderr: "" });
+    expect(human.stdout).toContain("Computer service is not running.");
+    expect(human.stdout).toContain(before?.cacheUpdatedAt ?? "missing timestamp");
+    expect(human.stdout).toContain("sigo inbox");
+  } finally {
+    await cleanUp(
+      () => daemon?.stop(),
+      () => probe?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
 test("compiled remote agent streams state and answers the current Request on the other core", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
   test.setTimeout(120_000);

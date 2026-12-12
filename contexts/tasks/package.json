@@ -14,6 +14,11 @@
       "types": "./src/contract.ts",
       "import": "./dist/contract.js"
     },
+    "./identifier": {
+      "@sigo/source": "./src/domain/identifier.ts",
+      "types": "./src/domain/identifier.ts",
+      "import": "./dist/domain/identifier.js"
+    },
     "./headless": {
       "@sigo/source": "./src/headless/index.ts",
       "types": "./src/headless/index.ts",

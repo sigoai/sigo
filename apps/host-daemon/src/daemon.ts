@@ -87,6 +87,7 @@ import { deferredBotPushSource } from "./bot-push-alerts.ts";
 import { botRuntimeRoute } from "./bot-runtime-routes.ts";
 import { createBotRuntime, signEnvironmentMessage, type BotRuntime } from "./bot-runtime.ts";
 import { botRuntimeNeededAtBoot } from "./bot-state.ts";
+import { cacheLocalAgents } from "./cli-agent-cache.ts";
 import {
   CLI_AGENT_FEATURE,
   CLI_AGENT_READ_PATH,
@@ -560,6 +561,7 @@ async function runHostDaemon(
   });
   // Inbox list, Inbox stream, and push notifications all read from the marked projection.
   const inbox = marks.marked(agents);
+  cacheLocalAgents(stateDirectory, inbox, shutdown.signal);
   // Inbox list and Inbox stream also include handoff entries; push notifications ignore handoff.
   const operationApprovals = new OperationApprovals(
     environmentName,

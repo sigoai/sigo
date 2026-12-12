@@ -11,16 +11,22 @@ import {
 } from "@sigo/access/server";
 import { describeHostDaemonHolder, environmentHello } from "@sigo/environment/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
-import { checkAccountLink, loadAccountLink, type AccountLinkState } from "@sigo/environment/server";
+import {
+  checkAccountLink,
+  readAccountLinkSnapshot,
+  type AccountLinkState,
+} from "@sigo/environment/server";
+import { cachedAgentsSchema, localAgentCacheFile, readCliCache } from "@sigo/host-daemon/cli-cache";
 import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import { unlinkedNotice } from "@sigo/host-daemon/notices";
 
 import cli from "../package.json" with { type: "json" };
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
+import { referenceControlCharacters } from "./reference-grammar.ts";
 
 function localLink(directory: string): AccountLinkState {
-  const link = loadAccountLink(directory);
+  const link = readAccountLinkSnapshot(directory)?.link;
   if (!link) return { kind: "not_linked" };
   if (link.unlinkedAt) return { kind: "unlinked", link: { ...link, unlinkedAt: link.unlinkedAt } };
   return { kind: "linked", link };
@@ -28,7 +34,7 @@ function localLink(directory: string): AccountLinkState {
 
 async function localStatus(context: CliContext, live: boolean): Promise<void> {
   const { stateDirectory, output } = context;
-  let holder = (await readInstanceHolder(stateDirectory)) ?? null;
+  let holder = (await readInstanceHolder(stateDirectory, { waitForHolder: live })) ?? null;
   if (live && holder) {
     try {
       const { readNativeDaemonStatus } = await import("@sigo/host-daemon/protocol-client");
@@ -59,11 +65,11 @@ async function localStatus(context: CliContext, live: boolean): Promise<void> {
       );
     }
   }
-  const state: AccountLinkState = !existsSync(join(stateDirectory, "environment.sqlite"))
-    ? { kind: "not_linked" }
-    : live
+  const state: AccountLinkState = live
+    ? existsSync(join(stateDirectory, "environment.sqlite"))
       ? await checkAccountLink(stateDirectory)
-      : localLink(stateDirectory);
+      : { kind: "not_linked" }
+    : localLink(stateDirectory);
   const trustedDevices = readTrustedDeviceCount(stateDirectory);
   const service = state.kind === "not_linked" ? null : state.link.service;
   const data = { holder, link: state.kind, service, trustedDevices };
@@ -88,23 +94,42 @@ async function localStatus(context: CliContext, live: boolean): Promise<void> {
     await output.result({ type: "status", ...data }, `${accountText}\n${daemonText}`);
     return;
   }
-  const timestamp =
+  const snapshot = readCliCache(stateDirectory, localAgentCacheFile, cachedAgentsSchema);
+  const linkTime =
     state.kind === "linked" || state.kind === "unlinked"
       ? (state.link.unlinkedAt ?? state.link.linkedAt).getTime()
       : null;
+  const timestamp = snapshot?.observedAt ?? linkTime;
+  const cacheUpdatedAt = timestamp === null ? null : new Date(timestamp).toISOString();
   const cacheAgeMs = timestamp === null ? null : Math.max(0, Date.now() - timestamp);
-  const age =
-    cacheAgeMs === null
-      ? "No cached account link."
-      : `Account link recorded ${Math.floor(cacheAgeMs / 60_000)} min ago.`;
+  const needsYou = snapshot?.agents.filter((agent) => agent.needsYou).map((agent) => agent.name);
+  const displayed = needsYou
+    ?.slice(0, 5)
+    .map(
+      (name) =>
+        "  " + Array.from(name.replaceAll(referenceControlCharacters, " ")).slice(0, 64).join(""),
+    );
+  const agentLines = !needsYou
+    ? ["No cached Agent state."]
+    : needsYou.length
+      ? [
+          "Needs you (" + needsYou.length + ")",
+          ...(displayed ?? []),
+          ...(needsYou.length > 5 ? ["  See sigo inbox for more."] : []),
+        ]
+      : ["No agents need you in the cached Inbox."];
   await output.result(
-    { type: "overview", ...data, cacheAgeMs },
+    { type: "overview", ...data, cacheAgeMs, cacheUpdatedAt, needsYou: needsYou ?? null },
     [
       accountText,
       daemonText,
-      age,
+      cacheUpdatedAt === null
+        ? "No cached update yet."
+        : "Cached " + (snapshot ? "Inbox" : "account link") + " updated " + cacheUpdatedAt + ".",
       "",
-      "sigo status   sigo daemon run   sigo open   sigo --help",
+      ...agentLines,
+      "",
+      "sigo inbox   sigo status   sigo daemon run   sigo open   sigo --help",
     ].join("\n"),
   );
 }

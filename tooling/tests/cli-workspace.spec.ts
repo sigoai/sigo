@@ -124,6 +124,104 @@ test("compiled CLI reads and writes Workspace Tasks without a daemon", async () 
   }
 });
 
+test("compiled completion uses cached Computer names and Task identifiers offline", async () => {
+  const root = mkdtempSync("/tmp/sigo-cli-completion-");
+  const { service } = await startLocalService({
+    webOrigin: "https://web.example.test",
+    persistRoot: join(root, "service"),
+  });
+  const env = {
+    ...process.env,
+    HOME: root,
+    HC_SOCKET: join(root, "unused-core.sock"),
+    SIGO_CORE_SOCKETS: "[]",
+    SIGO_PORT: "0",
+    SIGO_STATE_DIR: join(root, "state"),
+    SIGO_SERVICE_ORIGIN: service.origin.origin,
+    SIGO_TOKEN: undefined,
+    SIGO_WORKSPACE: undefined,
+  };
+  let daemon: ReturnType<typeof runHostDaemon> | undefined;
+  try {
+    const account = await createTestAccount(await service.d1());
+    const headers = {
+      Authorization: "Bearer " + account.sessionToken,
+      "Content-Type": "application/json",
+    };
+    const created = await service.fetch("/v1/workspaces", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    });
+    const { id } = workspaceSchema.parse(await created.json());
+    const title = "支付审阅";
+    expect(
+      (
+        await mutateTask(service, id, headers, CREATE_TASK_MUTATION, {
+          id: "task-to-complete",
+          title,
+        })
+      ).status,
+    ).toBe(200);
+    const issued = await service.fetch("/api/auth/personal-access-token/create", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Completion acceptance", expiresInDays: 30 }),
+    });
+    const { token } = createdPersonalAccessTokenSchema.parse(await issued.json());
+    const login = runSigoCapture(env, ["login", "--token", "--json"], token + "\n");
+    expect(login.code, login.output).toBe(0);
+    const link = runSigoCapture(env, ["computer", "link", "--json"]);
+    expect(link.code, link.output).toBe(0);
+    const name = "构建; $(false) / node";
+    const renamed = runSigoCapture(env, ["computer", "rename", name, "--json"]);
+    expect(renamed.code, renamed.output).toBe(0);
+    const listed = runSigoCapture(env, ["computer", "list", "--json"]);
+    expect(listed.code, listed.output).toBe(0);
+    daemon = runHostDaemon(env, 15_000);
+    await daemon.origin;
+    await expect
+      .poll(() => runSigoCapture(env, ["task", "view", "PAY-1", "--json"]).stdout)
+      .toContain(title);
+    await daemon.stop();
+    await service.restart(async () => {
+      const complete = (...args: string[]) => runSigoCapture(env, ["__complete", ...args]);
+      expect(complete("bash", "computer", "view", "构")).toMatchObject({
+        code: 0,
+        stdout: "构建; $(false) %2F node\n",
+        stderr: "",
+      });
+      expect(complete("zsh", "task", "view", "支付")).toMatchObject({
+        code: 0,
+        stdout: "PAY-1\t" + title + "\n",
+        stderr: "",
+      });
+      expect(complete("fish", "task", "view", "--workspace", "Elsewhere", "PAY")).toMatchObject({
+        code: 0,
+        stdout: "",
+      });
+      for (const outside of [
+        { SIGO_TOKEN: token },
+        { SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1" },
+      ]) {
+        expect(
+          runSigoCapture({ ...env, ...outside }, ["__complete", "bash", "task", "view", "PAY"])
+            .stdout,
+        ).toBe("");
+      }
+      const logout = runSigoCapture(env, ["logout", "--json"]);
+      expect(logout.code, logout.output).toBe(0);
+      expect(complete("bash", "task", "view", "PAY").stdout).toBe("");
+      expect(complete("bash", "computer", "view", "构").stdout).toBe("");
+    });
+  } finally {
+    await daemon?.stop();
+    runSigoCapture(env, ["logout", "--json"]);
+    await service.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("compiled Workspace outbox preserves offline effects and reuses mutation IDs after restart", async () => {
   const root = mkdtempSync("/tmp/sigo-cli-outbox-");
   const { service } = await startLocalService({

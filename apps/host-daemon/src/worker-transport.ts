@@ -10,7 +10,7 @@ import {
 import { hostDaemonStatusSchema, type HostDaemonHolder } from "@sigo/environment/contract";
 import { z } from "zod";
 
-export const INTERNAL_WORKER_ARGUMENT = "--internal-worker";
+export { INTERNAL_WORKER_ARGUMENT } from "./worker-argument.ts";
 export const WORKER_PROTOCOL = 1;
 export const MAX_INTERNAL_BODY_BYTES: number = 24 * 1024 * 1024;
 
