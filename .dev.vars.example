@@ -1,0 +1,13 @@
+# Secrets for Sigo self-hosted service (prompted by the deploy button; use the same names with wrangler secret put).
+# Configure at least GitHub or Google, otherwise the sign-in page has no provider.
+BETTER_AUTH_SECRET=
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# Optional: Web Sign in with Apple (requires your own Apple Developer account; all five values are required).
+APPLE_CLIENT_ID=
+APPLE_APP_BUNDLE_IDENTIFIER=
+APPLE_TEAM_ID=
+APPLE_KEY_ID=
+APPLE_PRIVATE_KEY=
