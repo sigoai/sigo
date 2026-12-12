@@ -171,12 +171,12 @@ export async function acquireInstanceLock(
 }
 
 /**
- * Run a synchronous offline operation under the same write lock as the Host daemon.
+ * Run an offline operation under the same write lock as the Host daemon.
  * Offline operations publish no holder, so daemon contenders wait for the lock.
  */
 export async function runWithOfflineInstanceLock<T>(
   stateDirectory: string,
-  run: () => T,
+  run: () => T | Promise<T>,
 ): Promise<{ kind: "offline"; value: T } | { kind: "held" }> {
   const database = open(stateDirectory);
   try {
@@ -188,7 +188,7 @@ export async function runWithOfflineInstanceLock<T>(
       } catch (error) {
         if (!isBusy(error)) throw error;
       }
-      if (acquired) return { kind: "offline", value: run() };
+      if (acquired) return { kind: "offline", value: await run() };
       if (heldBy(database).kind === "held") return { kind: "held" };
       await sleep(RETRY_MS);
     }

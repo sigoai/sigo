@@ -34,10 +34,10 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, requestMode=options, settled=true | desktop | implemented | 0 |
 | platform=ios, settled=true, requestMode=options | ios | not-started | 0 |
 | platform=desk, requestMode=question, settled=false | desktop | not-started | 0 |
-| platform=desk, requestMode=approval / approval-expired / approval-unavailable, settled=false | desktop | partial | 0 |
-| platform=desk, requestMode=approval, settled=true | desktop | partial | 0 |
-| platform=ios, requestMode=approval / approval-expired / approval-unavailable, settled=false | ios | partial | 0 |
-| platform=ios, requestMode=approval, settled=true | ios | partial | 0 |
+| platform=desk, requestMode=approval / approval-expired / approval-unavailable, settled=false | desktop | partial | 1 |
+| platform=desk, requestMode=approval, settled=true | desktop | partial | 1 |
+| platform=ios, requestMode=approval / approval-expired / approval-unavailable, settled=false | ios | partial | 1 |
+| platform=ios, requestMode=approval, settled=true | ios | partial | 1 |
 | platform=ios, requestMode=approval / approval-expired / approval-unavailable, settled=false | android | partial | 0 |
 | platform=ios, requestMode=approval, settled=true | android | partial | 0 |
 

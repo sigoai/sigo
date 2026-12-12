@@ -1042,7 +1042,19 @@
         "component": "apps/web/src/ui/operation-approval-card.tsx#OperationApprovalCard"
       },
       "fixture": "e2e:tooling/tests/cli-operation-approval.spec.ts#real native callers require one human decision only in Agent context",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desk",
+            "requestMode": "approval|approval-expired|approval-unavailable",
+            "settled": "false"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
     },
     {
       "board": "RequestCard",
@@ -1056,7 +1068,19 @@
         "component": "apps/web/src/ui/operation-approval-card.tsx#OperationApprovalCard"
       },
       "fixture": "e2e:tooling/tests/cli-operation-approval.spec.ts#real native callers require one human decision only in Agent context",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desk",
+            "requestMode": "approval",
+            "settled": "true"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
     },
     {
       "board": "RequestCard",
@@ -1070,7 +1094,19 @@
         "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
       },
       "fixture": "mobile-gallery:OperationApprovalCard",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "requestMode": "approval|approval-expired|approval-unavailable",
+            "settled": "false"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
     },
     {
       "board": "RequestCard",
@@ -1084,7 +1120,19 @@
         "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
       },
       "fixture": "mobile-gallery:OperationApprovalCard",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "requestMode": "approval",
+            "settled": "true"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
     },
     {
       "board": "RequestCard",

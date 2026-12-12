@@ -340,6 +340,7 @@ export class RemoteComputerPeer {
     generation: string,
     source: { id: string; generation: string },
     operation: AgentOperation,
+    approvalAware: boolean,
   ): AsyncGenerator<AgentRecord> {
     const { signal, assertCurrent } = this.#options;
     const writing = isAgentWrite(operation);
@@ -352,7 +353,13 @@ export class RemoteComputerPeer {
         this.#target,
         {
           path: writing ? CLI_AGENT_WRITE_PATH : CLI_AGENT_READ_PATH,
-          body: JSON.stringify({ ...proof, generation, source, operation }),
+          body: JSON.stringify({
+            ...proof,
+            generation,
+            source,
+            operation,
+            ...(writing && approvalAware && { admission: 1 }),
+          }),
           session,
         },
         signal,
@@ -441,7 +448,7 @@ export class RemoteComputerPeer {
     try {
       reply = await this.#request(
         REMOTE_RUNTIME_UPDATE_PATH,
-        { ...proof, generation, source },
+        { ...proof, generation, source, admission: 1 },
         session,
       );
     } catch (error) {

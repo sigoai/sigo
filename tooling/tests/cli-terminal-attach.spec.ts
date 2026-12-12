@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -19,8 +19,16 @@ import { z } from "zod";
 
 import { cliOutputSchema } from "../../apps/cli/src/contract.ts";
 import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-socket-path.ts";
+import { readLocalCredential } from "../../contexts/access/src/server.ts";
+import {
+  OPERATION_APPROVAL_PATH,
+  operationApprovalSchema,
+  terminalInboxSchema,
+} from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
+import { environmentRequest, proveDevice } from "./environment-client.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import { localOwnerFetch } from "./local-environment.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
 
 const pty = fileURLToPath(new URL("./cli-attach-pty.py", import.meta.url));
@@ -338,5 +346,142 @@ test("compiled Relay attach honors both write gates and resumes exact NDJSON byt
       }
     },
     { destinationProbeMode: "bracketed-paste" },
+  );
+});
+
+const agentAttach = String.raw`
+import json, os, socket, subprocess, sys
+path, wrapper, binary, selector = sys.argv[1:]
+print('\x1b]7501;state=working:app=claude-code\x1b\\', end='', flush=True)
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
+    stream.connect(path)
+    header = stream.makefile('rb', buffering=0).readline()
+    settings = json.loads(header)
+    result = subprocess.run([sys.executable, wrapper, binary, "terminal", "attach", selector, "--json"],
+        env={**os.environ, **settings}, stdin=stream, stdout=stream, stderr=subprocess.DEVNULL)
+sys.exit(result.returncode)
+`;
+
+test("compiled Agent attach uses default writes and delivers its first input only after Inbox approval", async () => {
+  const hc = process.env.SIGO_TEST_HC;
+  test.skip(!hc, "Requires two isolated real cores and PTYs.");
+  test.setTimeout(75_000);
+  await withComputers(
+    async ({ from, to, id, run, clientEnv, sourceSocket, destinationProbe, trustSourceDevice }) => {
+      const pending = run(from, "computer", "connect", id);
+      expect(pending.code, pending.output).toBe(6);
+      const device = devices.parse(JSON.parse(run(to, "device", "list").stdout)).pending[0];
+      if (!device) throw new Error("Missing Computer enrollment.");
+      expect(run(to, "device", "approve", device.deviceId, "--yes").code).toBe(0);
+      const selector = select(
+        run(from, "terminal", "list", "--computer", id),
+        "destination-terminal",
+      );
+      const baseline = await readyProbe(destinationProbe);
+      const stateDirectory = String(from.SIGO_STATE_DIR);
+      const credential = readLocalCredential(stateDirectory);
+      if (!credential) throw new Error("Missing isolated Local owner credential.");
+      const owner = await localOwnerFetch(stateDirectory, credential.origin.origin);
+      const runDir = mkdtempSync("/tmp/sigo-attach-approval-");
+      const path = join(runDir, "agent.sock");
+      const server = createServer();
+      let agent: Socket | undefined;
+      try {
+        server.listen(path);
+        await once(server, "listening");
+        const connected = once(server, "connection");
+        execFileSync(
+          hc!,
+          [
+            "run",
+            "--bg",
+            "--no-parent",
+            "--no-notify",
+            "python3",
+            "-u",
+            "-c",
+            agentAttach,
+            path,
+            pty,
+            compiledSigo(),
+            selector,
+          ],
+          {
+            env: { PATH: process.env.PATH, HOME: dirname(sourceSocket), HC_SOCKET: sourceSocket },
+            encoding: "utf8",
+            timeout: 10_000,
+          },
+        );
+        const [socket] = await connected;
+        agent = socket;
+        let stdout = "";
+        socket.on("error", () => undefined);
+        socket.setEncoding("utf8");
+        socket.on("data", (chunk: string) => {
+          stdout += chunk;
+        });
+        socket.write(JSON.stringify(clientEnv(from)) + "\n");
+        await expect.poll(() => stdout).toContain('"state":"observing"');
+        const input = "approved-first-input";
+        socket.write(`input ${Buffer.from(input).toString("hex")}\n`);
+        await expect.poll(() => stdout).toContain('"state":"approval_required"');
+        expect(await destinationProbe()).toMatchObject({ grid: baseline.grid, keys: "" });
+        const inbox = terminalInboxSchema.parse(await (await owner("/api/inbox")).json());
+        const request = inbox.approvals?.find(
+          ({ action }) => action === "Take control of Terminal",
+        );
+        if (!request) throw new Error("Missing attachment approval Request.");
+        expect(stdout).toContain(request.id);
+        const { target, device: approver, session } = await trustSourceDevice();
+        const approval = { requestId: request.id, decision: "approve" };
+        const wrongPurpose = await proveDevice(target, approver, "inbox", session);
+        expect(
+          (
+            await environmentRequest(
+              target,
+              OPERATION_APPROVAL_PATH,
+              {
+                ...wrongPurpose,
+                approval,
+              },
+              session,
+            )
+          ).status,
+        ).toBe(403);
+        expect(await destinationProbe()).toMatchObject({ grid: baseline.grid, keys: "" });
+        const proof = await proveDevice(target, approver, "operation-approval", session);
+        const result = await environmentRequest(
+          target,
+          OPERATION_APPROVAL_PATH,
+          { ...proof, approval },
+          session,
+        );
+        expect(result.status).toBe(200);
+        expect(operationApprovalSchema.parse(result.body)).toMatchObject({
+          state: "approved",
+          decidedBy: "Approval device",
+        });
+        expect(
+          (
+            await environmentRequest(
+              target,
+              OPERATION_APPROVAL_PATH,
+              { ...proof, approval },
+              session,
+            )
+          ).status,
+        ).toBe(403);
+        await expect.poll(destinationProbe).toMatchObject({
+          pid: baseline.pid,
+          grid: [101, 31],
+          keys: Buffer.from(input).toString("hex"),
+        });
+        socket.write("stop\n");
+      } finally {
+        agent?.destroy();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        rmSync(runDir, { recursive: true, force: true });
+      }
+    },
   );
 });

@@ -12,13 +12,14 @@ import {
   type WorkspaceInboxHandlers,
 } from "./inbox-workspace-rows.tsx";
 
+const EMPTY_APPROVALS: readonly OperationApproval[] = [];
 const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 export function InboxSections({
   view,
   context,
-  approvals = [],
+  approvals = EMPTY_APPROVALS,
   onApprovalDecision,
   workspaceItems = EMPTY_WORKSPACE_ITEMS,
   workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,

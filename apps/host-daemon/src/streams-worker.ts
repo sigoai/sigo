@@ -18,7 +18,7 @@ import {
   verifyPrivateEnvironmentSocket,
 } from "./protocol-socket-path.ts";
 import { startProtocolSocketAt } from "./protocol-socket.ts";
-import { remoteComputerResultSchema } from "./remote-computer-contract.ts";
+import { isRemoteComputerWrite, remoteComputerResultSchema } from "./remote-computer-contract.ts";
 import { acceptWebSocket, refuseUpgrade, upgradeRefusal } from "./websocket-server.ts";
 import {
   listenPrivateWorkerSocket,
@@ -84,7 +84,7 @@ export async function runStreamsWorker(
         : undefined,
       remoteComputer: config.remoteComputer
         ? async (command, caller) => {
-            if (legacyBridge && command.action === "update")
+            if (legacyBridge && isRemoteComputerWrite(command))
               return { kind: "error", code: "caller_identity_unavailable" };
             return remoteComputerResultSchema.parse(
               await requestWorkerJson(

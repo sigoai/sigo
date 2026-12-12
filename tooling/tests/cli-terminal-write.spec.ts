@@ -131,15 +131,15 @@ test("compiled remote Terminal writes check both computers and deliver only the 
         }
       };
 
+      const disabled = { SIGO_ALLOW_REMOTE_WRITES: "0" };
+      await restartSource({ ...from, ...disabled });
       expectDisabled();
-      await restartDestination({ ...to, SIGO_ALLOW_REMOTE_WRITES: "1" });
-      expectDisabled();
-      await restartDestination();
-      await restartSource({ ...from, SIGO_ALLOW_REMOTE_WRITES: "1" });
+      await restartDestination({ ...to, ...disabled });
+      await restartSource();
       expectDisabled();
       expect((await probe(destinationSocket)).keys).toBe(original);
 
-      await restartDestination({ ...to, SIGO_ALLOW_REMOTE_WRITES: "1" });
+      await restartDestination();
       const sent = send();
       expect(sent.code, sent.output).toBe(0);
       expect(JSON.parse(sent.stdout)).toMatchObject({ type: "terminal_send" });

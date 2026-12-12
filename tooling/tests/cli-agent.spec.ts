@@ -167,13 +167,16 @@ test("compiled remote agent streams state and answers the current Request on the
       );
       expect(approvals).toHaveLength(1);
       expect(run(to, "device", "approve", approvals[0]!.deviceId, "--yes").code).toBe(0);
-      const list = run(from, "agent", "list");
-      expect(list.code, list.output).toBe(0);
-      const { agents, issues } = agentListSchema.parse(JSON.parse(list.stdout));
+      const readAgents = () => {
+        const list = run(from, "agent", "list");
+        expect(list.code, list.output).toBe(0);
+        return agentListSchema.parse(JSON.parse(list.stdout));
+      };
+      await expect
+        .poll(() => readAgents().agents.map(({ name }) => name))
+        .toEqual(expect.arrayContaining(["source-agent", "目标代理"]));
+      const { agents, issues } = readAgents();
       expect(issues).toEqual([]);
-      expect(agents.map(({ name }) => name)).toEqual(
-        expect.arrayContaining(["source-agent", "目标代理"]),
-      );
       const target = agents.find(({ computerId }) => computerId === id)!;
       expect(target.state).toBe("In progress");
       const selector = target.selector;
@@ -194,14 +197,16 @@ test("compiled remote agent streams state and answers the current Request on the
         agent: { state: "Needs you", message: "继续吗？" },
       });
 
-      const enabled = { SIGO_ALLOW_REMOTE_WRITES: "1" };
-      const blockedAtSource = run({ ...from, ...enabled }, "agent", "reply", selector, "approved");
+      const disabled = { SIGO_ALLOW_REMOTE_WRITES: "0" };
+      await restartSource({ ...from, ...disabled });
+      const blockedAtSource = run(from, "agent", "reply", selector, "approved");
       expect(blockedAtSource.code, blockedAtSource.output).toBe(7);
-      await restartSource({ ...from, ...enabled });
+      await restartSource();
+      await restartDestination({ ...to, ...disabled });
       const blockedAtDestination = run(from, "agent", "reply", selector, "approved");
       expect(blockedAtDestination.code, blockedAtDestination.output).toBe(7);
       expect(existsSync(receipt)).toBe(false);
-      await restartDestination({ ...to, ...enabled });
+      await restartDestination();
 
       const timed = await runAsync(
         from,

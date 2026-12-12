@@ -1,7 +1,10 @@
+import { mkdir } from "node:fs/promises";
+
 import { AccountSessionExpired } from "@sigo/accounts/client";
 import { environmentHello } from "@sigo/environment/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { loadEnvironmentId, markAccountLinkUnlinked } from "@sigo/environment/server";
+import { runWithOfflineInstanceLock } from "@sigo/host-daemon/instance-lock";
 import {
   NativeRemoteComputerUnavailable,
   NativeWorkbenchUnavailable,
@@ -13,6 +16,7 @@ import {
   type RemoteComputerError,
 } from "@sigo/host-daemon/protocol-client";
 import { environmentRenameSchema } from "@sigo/relay/contract";
+import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
 
 import cli from "../package.json" with { type: "json" };
 import { checkLocalAccount, resolveAccount } from "./account-session.ts";
@@ -181,6 +185,40 @@ function linkChanged(): never {
   );
 }
 
+async function mutateComputer(
+  context: CliContext,
+  catalog: ComputerCatalog,
+  selected: ComputerCatalog["entries"][number],
+  operation: Extract<RemoteComputerAction, { action: "rename" | "unlink" }>,
+) {
+  const { computer, generation } = selected;
+  await mkdir(context.stateDirectory, { recursive: true, mode: 0o700 });
+  assertPrivateStateDirectory(context.stateDirectory);
+  const instance = await runWithOfflineInstanceLock(context.stateDirectory, async () => {
+    requireComputerWrite(computer);
+    const tag = requireGeneration(generation);
+    const signal = AbortSignal.timeout(15_000);
+    if (operation.action === "rename") {
+      const result = await catalog.api
+        .renameEnvironment(computer.id, tag, operation.name, signal)
+        .catch(accountFailure);
+      if (result === "link_changed") linkChanged();
+      return;
+    }
+    const result = await catalog.api
+      .removeEnvironment(computer.id, tag, signal)
+      .catch(accountFailure);
+    if (result === "link_changed") linkChanged();
+    if (result === "unlink_pending") reportRemoteFailure(result, computer.id);
+    if (computer.local && catalog.link)
+      markAccountLinkUnlinked(context.stateDirectory, catalog.link, new Date());
+  });
+  if (instance.kind === "offline") return;
+  const result = await remoteComputer(context, catalog, selected, operation);
+  if (result.kind !== "renamed" && result.kind !== "unlinked")
+    reportRemoteFailure("unconfirmed", computer.id);
+}
+
 export async function renameComputer(
   context: CliContext,
   _flags: Record<string, never>,
@@ -195,17 +233,13 @@ export async function renameComputer(
       "sigo computer rename --help",
     );
   const catalog = await computerCatalog(context);
-  const { computer, generation } = await selectComputer(
+  const selected = await selectComputer(
     catalog,
     name === undefined ? undefined : computerOrName,
     "sigo computer rename",
   );
-  requireComputerWrite(computer);
-  const tag = requireGeneration(generation);
-  const result = await catalog.api
-    .renameEnvironment(computer.id, tag, rename.data.name)
-    .catch(accountFailure);
-  if (result === "link_changed") linkChanged();
+  const { computer } = selected;
+  await mutateComputer(context, catalog, selected, { action: "rename", name: rename.data.name });
   await context.output.result(
     { type: "computer_rename", id: computer.id, name: rename.data.name },
     `Renamed ${computerName(computer)} to ${rename.data.name}. Run sigo computer list to see your Computers.`,
@@ -218,21 +252,11 @@ export async function unlinkComputer(
   ref?: string,
 ): Promise<void> {
   const catalog = await computerCatalog(context);
-  const { computer, generation } = await selectComputer(catalog, ref, "sigo computer unlink");
-  requireComputerWrite(computer);
-  const tag = requireGeneration(generation);
+  const selected = await selectComputer(catalog, ref, "sigo computer unlink");
+  const { computer } = selected;
   const command = `sigo computer unlink ${computer.id}`;
   await confirmChange(yes, `Unlink ${computerName(computer)} from your account?`, command);
-  const result = await catalog.api.removeEnvironment(computer.id, tag).catch(accountFailure);
-  if (result === "link_changed") linkChanged();
-  if (result === "unlink_pending")
-    throw new CliFailure(
-      "failed",
-      "The Service is still disconnecting this Computer from the Relay.",
-      `${command} --yes`,
-    );
-  if (computer.local && catalog.link)
-    markAccountLinkUnlinked(context.stateDirectory, catalog.link, new Date());
+  await mutateComputer(context, catalog, selected, { action: "unlink" });
   await context.output.result(
     { type: "computer_unlink", id: computer.id },
     `Unlinked ${computerName(computer)} from your account. Run sigo computer list to see your Computers.`,
@@ -305,6 +329,12 @@ function reportRemoteFailure(code: RemoteComputerError, id: string): never {
         "failed",
         "The selected Computer service has no compatible signed remote updater.",
         "Run sigo update on the selected Computer.",
+      );
+    case "unlink_pending":
+      throw new CliFailure(
+        "failed",
+        "The Service is still disconnecting this Computer from the Relay.",
+        `sigo computer unlink ${id} --yes`,
       );
     case "unconfirmed":
       throw new CliFailure(
@@ -385,6 +415,16 @@ export async function remoteComputer(
       "sigo status",
     );
   });
+  if (
+    reply.kind === "error" &&
+    reply.code === "unconfirmed" &&
+    (action.action === "rename" || action.action === "unlink")
+  )
+    throw new CliFailure(
+      "failed",
+      "Could not confirm the change to the selected Computer.",
+      "Run sigo computer list to check the current account link.",
+    );
   if (reply.kind === "error" || reply.kind === "pending" || reply.kind === "approval_required")
     rejectRemoteComputer(reply, routing.id);
   return reply;

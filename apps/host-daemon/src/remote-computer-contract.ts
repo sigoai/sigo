@@ -4,7 +4,12 @@ import {
   trustedDevicesSchema,
   type TrustedDevices,
 } from "@sigo/access/contract";
-import { environmentLinkGenerationSchema, isRelayId, readRelayOrigin } from "@sigo/relay/contract";
+import {
+  environmentLinkGenerationSchema,
+  environmentRenameSchema,
+  isRelayId,
+  readRelayOrigin,
+} from "@sigo/relay/contract";
 import { z } from "zod";
 
 import {
@@ -27,9 +32,15 @@ export interface RemoteComputerRouting {
 
 export type RemoteComputerAction =
   | { action: "connect" | "devices" | "update" }
-  | { action: "workbench"; operation: CliWorkbenchOperation };
+  | { action: "workbench"; operation: CliWorkbenchOperation }
+  | { action: "rename"; name: string }
+  | { action: "unlink" };
 
 export type RemoteComputerCommand = RemoteComputerRouting & RemoteComputerAction;
+
+export function isRemoteComputerWrite({ action }: RemoteComputerCommand): boolean {
+  return action === "update" || action === "rename" || action === "unlink";
+}
 
 export const remoteComputerRoutingSchema: z.ZodObject<{
   service: z.ZodString;
@@ -58,16 +69,23 @@ export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> = z.d
       action: z.literal("workbench"),
       operation: cliWorkbenchOperationSchema,
     }),
+    remoteComputerRoutingSchema.extend({
+      action: z.literal("rename"),
+      name: environmentRenameSchema.shape.name,
+    }),
+    remoteComputerRoutingSchema.extend({ action: z.literal("unlink") }),
   ],
 );
 
 interface RemoteRuntimeUpdateRequest extends DeviceProof {
+  admission: 1;
   generation: string;
   source: { id: string; generation: string };
 }
 
 export const remoteRuntimeUpdateRequestSchema: z.ZodType<RemoteRuntimeUpdateRequest> =
   proofSchema.extend({
+    admission: z.literal(1),
     generation: environmentLinkGenerationSchema,
     source: z.object({
       id: z.string().refine(isRelayId),
@@ -88,6 +106,7 @@ export type RemoteComputerError =
   | "update_daemon"
   | "update_unavailable"
   | "unconfirmed"
+  | "unlink_pending"
   | "failed";
 
 export type RemoteComputerResult =
@@ -96,6 +115,8 @@ export type RemoteComputerResult =
   | { kind: "devices"; state: TrustedDevices }
   | { kind: "workbench"; data: CliWorkbenchReply }
   | { kind: "update_started" }
+  | { kind: "renamed" }
+  | { kind: "unlinked" }
   | { kind: "approval_required"; requestId: string }
   | { kind: "error"; code: RemoteComputerError };
 
@@ -116,6 +137,8 @@ export const remoteComputerResultSchema: z.ZodType<RemoteComputerResult> = z.dis
     z.strictObject({ kind: z.literal("devices"), state: trustedDevicesSchema }),
     z.strictObject({ kind: z.literal("workbench"), data: cliWorkbenchReplySchema }),
     z.strictObject({ kind: z.literal("update_started") }),
+    z.strictObject({ kind: z.literal("renamed") }),
+    z.strictObject({ kind: z.literal("unlinked") }),
     z.strictObject({ kind: z.literal("approval_required"), requestId: z.uuid() }),
     z.strictObject({
       kind: z.literal("error"),
@@ -132,6 +155,7 @@ export const remoteComputerResultSchema: z.ZodType<RemoteComputerResult> = z.dis
         "update_daemon",
         "update_unavailable",
         "unconfirmed",
+        "unlink_pending",
         "failed",
       ]),
     }),

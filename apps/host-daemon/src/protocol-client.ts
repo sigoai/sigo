@@ -48,6 +48,7 @@ import {
 import {
   REMOTE_COMPUTER_FEATURE,
   remoteComputerResultSchema,
+  isRemoteComputerWrite,
   type RemoteComputerCommand,
   type RemoteComputerResult,
 } from "./remote-computer-contract.ts";
@@ -176,7 +177,7 @@ export function requestNativeRemoteComputer(
           ...new Set([
             ...hello.features,
             REMOTE_COMPUTER_FEATURE,
-            ...(command.action === "update" ? [NATIVE_OPERATION_APPROVAL_FEATURE] : []),
+            ...(isRemoteComputerWrite(command) ? [NATIVE_OPERATION_APPROVAL_FEATURE] : []),
             ...(command.action === "workbench" ? [CLI_WORKBENCH_FEATURE] : []),
           ]),
         ],
@@ -187,7 +188,7 @@ export function requestNativeRemoteComputer(
       );
       if (
         !protocol.features.includes(REMOTE_COMPUTER_FEATURE) ||
-        (command.action === "update" &&
+        (isRemoteComputerWrite(command) &&
           !protocol.features.includes(NATIVE_OPERATION_APPROVAL_FEATURE))
       )
         throw new NativeRemoteComputerUnavailable();

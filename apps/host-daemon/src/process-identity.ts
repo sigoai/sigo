@@ -8,6 +8,7 @@ export interface ProcessIdentity {
   pid: number;
   parent: number;
   group: number;
+  foregroundGroup: number;
   uid: number;
   started: string;
   startedAt: number;
@@ -28,6 +29,7 @@ function linuxProcess(pid: number): ProcessIdentity | undefined {
       .split(/\s+/u);
     const parent = Number(fields[1]);
     const group = Number(fields[2]);
+    const foregroundGroup = Number(fields[5]);
     const started = fields[19];
     if (
       fields[0] === "Z" ||
@@ -35,12 +37,13 @@ function linuxProcess(pid: number): ProcessIdentity | undefined {
       !/^\d+$/u.test(started) ||
       !Number.isInteger(parent) ||
       !Number.isInteger(group) ||
+      !Number.isInteger(foregroundGroup) ||
       statSync(path).ino !== directory.ino
     )
       return;
     // procfs reports process start in USER_HZ ticks (100 Hz on Linux arm64 and x64).
     const startedAt = Date.now() - uptime() * 1_000 + Number(started) * 10;
-    return { pid, parent, group, uid: directory.uid, started, startedAt };
+    return { pid, parent, group, foregroundGroup, uid: directory.uid, started, startedAt };
   } catch {
     return;
   }
@@ -72,6 +75,7 @@ async function loadProcessReader(): Promise<ProcessReader | undefined> {
       pid,
       parent: view.getUint32(16, true),
       group: view.getUint32(100, true),
+      foregroundGroup: view.getInt32(112, true),
       uid: view.getUint32(20, true),
       started: String(started),
       startedAt: Number(started) / 1_000,

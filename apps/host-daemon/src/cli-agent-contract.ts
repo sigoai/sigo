@@ -25,6 +25,7 @@ import {
 
 export const CLI_AGENT_FEATURE = "cli-agent";
 export const CLI_AGENT_READ_PATH = "/api/cli/agent/read";
+export const REMOTE_AGENT_ADMISSION_FEATURE = "cli-agent-operation-approval";
 export const CLI_AGENT_WRITE_PATH = "/api/cli/agent/write";
 export const MAX_AGENT_WAIT_MS: number = 60 * 60 * 1000;
 export const AGENT_REQUEST_TIMEOUT_MS = 25_000;
@@ -92,8 +93,15 @@ const remoteAgentRequest = z.strictObject({
 export const remoteAgentReadSchema: z.ZodType<RemoteAgentRequest & { operation: AgentRead }> =
   remoteAgentRequest.extend({ operation: z.discriminatedUnion("action", [list, wait]) });
 
-export const remoteAgentWriteSchema: z.ZodType<RemoteAgentRequest & { operation: AgentWrite }> =
-  remoteAgentRequest.extend({ operation: z.discriminatedUnion("action", [reply, stop]) });
+export const remoteAgentWriteSchema: z.ZodType<
+  RemoteAgentRequest & {
+    operation: AgentWrite;
+    admission: 1;
+  }
+> = remoteAgentRequest.extend({
+  operation: z.discriminatedUnion("action", [reply, stop]),
+  admission: z.literal(1),
+});
 
 export function isAgentWrite(operation: AgentOperation): operation is AgentWrite {
   return operation.action === "reply" || operation.action === "stop";

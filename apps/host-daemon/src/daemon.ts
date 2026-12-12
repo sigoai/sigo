@@ -90,9 +90,11 @@ import {
   CLI_AGENT_FEATURE,
   CLI_AGENT_READ_PATH,
   CLI_AGENT_WRITE_PATH,
+  REMOTE_AGENT_ADMISSION_FEATURE,
 } from "./cli-agent-contract.ts";
 import { cliAgentProcedure, serveCliAgentTarget } from "./cli-agent-remote.ts";
 import { createCliAgent } from "./cli-agent.ts";
+import { mutateAccountComputer } from "./cli-computer-mutation.ts";
 import {
   CLI_TERMINAL_ATTACH_FEATURE,
   CLI_TERMINAL_ATTACH_WRITE_FEATURE,
@@ -600,6 +602,7 @@ async function runHostDaemon(
     );
   protocol.features.push(
     CLI_AGENT_FEATURE,
+    REMOTE_AGENT_ADMISSION_FEATURE,
     CLI_TERMINAL_ATTACH_FEATURE,
     CLI_TERMINAL_WRITE_FEATURE,
   );
@@ -658,15 +661,47 @@ async function runHostDaemon(
     command: RemoteComputerCommand,
     caller: NativeCaller,
   ): Promise<RemoteComputerResult> {
+    if (command.action === "rename" || command.action === "unlink") {
+      const local = command.id === environmentId;
+      const execute = (signal: AbortSignal) =>
+        mutateAccountComputer(
+          stateDirectory,
+          environmentId,
+          command,
+          AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+        );
+      if (local && command.action === "rename") return execute(shutdown.signal);
+      if (!local && !options.allowRemoteWrites)
+        return Promise.resolve({ kind: "error", code: "remote_write_disabled" });
+      return operationApprovals.run(
+        caller,
+        {
+          action:
+            command.action === "rename" ? `Rename Computer to ${command.name}` : "Unlink Computer",
+          target: command.id,
+        },
+        execute,
+        undefined,
+        (result) => {
+          if (result.kind === "error" && result.code === "unconfirmed")
+            throw new Error("The Computer change outcome is unknown.");
+          return result.kind === "renamed" || result.kind === "unlinked";
+        },
+      );
+    }
     if (command.action !== "update") return remoteComputer(command);
     if (!options.allowRemoteWrites)
       return Promise.resolve({ kind: "error", code: "remote_write_disabled" });
     return operationApprovals.run(
       caller,
       { action: "Update Sigo", target: command.id },
-      () => remoteComputer(command),
+      (signal) => remoteComputer(command, signal),
       undefined,
-      (result) => result.kind === "update_started",
+      (result) => {
+        if (result.kind === "error" && result.code === "unconfirmed")
+          throw new Error("The signed update outcome is unknown.");
+        return result.kind === "update_started";
+      },
     );
   }
 

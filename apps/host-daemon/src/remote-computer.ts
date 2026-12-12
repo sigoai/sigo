@@ -101,7 +101,7 @@ interface ReadyComputer {
 }
 
 interface RemoteComputers {
-  (command: RemoteComputerCommand): Promise<RemoteComputerResult>;
+  (command: RemoteComputerCommand, signal?: AbortSignal): Promise<RemoteComputerResult>;
   withPeer<T>(
     command: RemoteComputerRouting,
     signal: AbortSignal,
@@ -259,10 +259,15 @@ export function createRemoteComputers(options: RemoteComputersOptions): RemoteCo
     }
   }
 
-  function execute(command: RemoteComputerCommand): Promise<RemoteComputerResult> {
+  function execute(
+    command: RemoteComputerCommand,
+    signal: AbortSignal = options.shutdown,
+  ): Promise<RemoteComputerResult> {
+    if (command.action === "rename" || command.action === "unlink")
+      return Promise.resolve({ kind: "error", code: "failed" });
     return withPeer<RemoteComputerResult>(
       command,
-      options.shutdown,
+      signal,
       async ({ hello, peer, state, session, source, target }) => {
         if (
           hello.result.kind === "incompatible" &&

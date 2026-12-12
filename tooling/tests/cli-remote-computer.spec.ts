@@ -12,7 +12,7 @@ const devices = z.object({
 test("compiled Computers share one approval over Relay and revocation fences the next request", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
   test.setTimeout(120_000);
-  await withComputers(async ({ from, to, id, run, restartSource }) => {
+  await withComputers(async ({ from, to, id, run, restartSource, stopDestination }) => {
     const pending = run(from, "computer", "connect", id);
     expect(pending.code, pending.output).toBe(6);
     const first = devices.parse(JSON.parse(run(to, "device", "list").stdout));
@@ -34,13 +34,23 @@ test("compiled Computers share one approval over Relay and revocation fences the
     expect(devices.parse(JSON.parse(remote.stdout)).devices).toContainEqual({
       id: request.deviceId,
     });
-    const update = run({ ...from, SIGO_ALLOW_REMOTE_WRITES: "1" }, "computer", "update", id);
+    await restartSource({ ...from, SIGO_ALLOW_REMOTE_WRITES: "0" });
+    const update = run(from, "computer", "update", id);
     expect(update.code, update.output).toBe(7);
     expect(update.stdout).toContain("remote_write_disabled");
     expect(run(to, "device", "revoke", request.deviceId, "--yes").code).toBe(0);
     const revoked = run(from, "device", "list", "--computer", id);
     expect(revoked.code, revoked.output).toBe(1);
     expect(revoked.stdout).toContain("revoked");
+    await stopDestination();
+    await restartSource();
+    const renamed = run(from, "computer", "rename", id, "Offline fixture");
+    expect(renamed.code, renamed.output).toBe(0);
+    const unlinked = run(from, "computer", "unlink", id, "--yes");
+    expect(unlinked.code, unlinked.output).toBe(0);
+    const computers = run(from, "computer", "list");
+    expect(computers.code, computers.output).toBe(0);
+    expect(computers.stdout).not.toContain(id);
   });
 });
 
@@ -50,7 +60,7 @@ test("remote Computer admits signed update only when both daemon gates are enabl
     "Run the Linux signed runtime fixture.",
   );
   test.setTimeout(120_000);
-  await withComputers(async ({ from, to, id, run, runNew, restartSource, restartDestination }) => {
+  await withComputers(async ({ from, to, id, run, runNew, restartDestination }) => {
     expect(runNew(from, "computer", "connect", id).code).toBe(6);
     const { pending } = devices.parse(JSON.parse(run(to, "device", "list").stdout));
     expect(pending).toHaveLength(1);
@@ -63,10 +73,10 @@ test("remote Computer admits signed update only when both daemon gates are enabl
       updateAvailable: true,
     });
 
-    await restartSource({ ...from, SIGO_ALLOW_REMOTE_WRITES: "1" });
+    await restartDestination({ ...to, SIGO_ALLOW_REMOTE_WRITES: "0" });
     const targetDisabled = runNew(from, "computer", "update", id);
     expect(targetDisabled.code, targetDisabled.output).toBe(7);
-    await restartDestination({ ...to, SIGO_ALLOW_REMOTE_WRITES: "1" });
+    await restartDestination();
     const updated = runNew(from, "computer", "update", id);
     expect(updated.code, updated.output).toBe(0);
     expect(JSON.parse(updated.stdout)).toMatchObject({ type: "computer_update", id });

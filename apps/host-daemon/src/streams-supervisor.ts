@@ -35,7 +35,7 @@ import {
   isSocketGeneration,
 } from "./protocol-socket-path.ts";
 import type { NativeProcedures } from "./protocol-socket.ts";
-import { remoteComputerCommandSchema } from "./remote-computer-contract.ts";
+import { isRemoteComputerWrite, remoteComputerCommandSchema } from "./remote-computer-contract.ts";
 import type { StreamChannelRegistration, StreamTransport } from "./stream-socket.ts";
 import { acceptWebSocket, refuseUpgrade, upgradeRefusal } from "./websocket-server.ts";
 import { MAX_WORKBENCH_BODY_BYTES, type WorkbenchAccess } from "./workbench.ts";
@@ -404,7 +404,7 @@ export function createStreamsSupervisor({
               const command = readNativeCall(
                 remoteComputerCommandSchema,
                 body,
-                ({ action }) => action !== "update",
+                (input) => !isRemoteComputerWrite(input),
               );
               if (!command) return reject(res, 400, "invalid_request");
               send(res, 200, await remoteComputer(command.command, command.caller));

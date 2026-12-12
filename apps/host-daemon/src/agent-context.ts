@@ -57,6 +57,7 @@ function sameProcess(expected: ProcessIdentity, current: ProcessIdentity | undef
     current?.uid === expected.uid &&
     current.parent === expected.parent &&
     current.group === expected.group &&
+    current.foregroundGroup === expected.foregroundGroup &&
     current.started === expected.started
   );
 }
@@ -72,18 +73,22 @@ function classifyLineage(
   const pane = matching[0];
   if (!pane?.reported) return { kind: "ordinary" };
   const { rootPid, foregroundPid, createdAt } = pane;
-  if (!foregroundPid || createdAt === null) return UNKNOWN;
+  if (createdAt === null) return UNKNOWN;
   const root = processes.find(({ pid }) => pid === rootPid);
   if (!root) return UNKNOWN;
   if (Math.abs(root.startedAt - createdAt) > 10_000) return UNKNOWN;
-  const foreground = read(foregroundPid);
+  // Core may report an agent before populating foreground.pid. The live tty's foreground
+  // group is a kernel-observed fallback, scoped to the same confirmed Core root.
+  const foregroundIdentity = foregroundPid ?? root.foregroundGroup;
+  if (foregroundIdentity <= 0) return UNKNOWN;
+  const foreground = read(foregroundIdentity);
   if (
     !foreground ||
     foreground.uid !== root.uid ||
     BigInt(foreground.started) < BigInt(root.started)
   )
     return UNKNOWN;
-  const ownsForeground = processes.some(({ pid }) => pid === foregroundPid);
+  const ownsForeground = processes.some(({ pid }) => pid === foregroundIdentity);
   // A pane with a reported agent and ambiguous foreground cannot certify an ordinary caller.
   if (!ownsForeground) return UNKNOWN;
   return { kind: "agent", pane };

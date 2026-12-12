@@ -5,9 +5,17 @@ import { expect } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { AccountApi } from "../../contexts/accounts/src/client.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
+import {
+  createDevice,
+  environmentRequest,
+  proveGrant,
+  type EnvironmentTarget,
+  type TestDevice,
+} from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
 
 const catalog = z.object({
@@ -31,6 +39,7 @@ interface Computers {
   restartSource(env?: NodeJS.ProcessEnv): Promise<void>;
   restartDestination(env?: NodeJS.ProcessEnv): Promise<void>;
   stopDestination(): Promise<void>;
+  trustSourceDevice(): Promise<{ target: EnvironmentTarget; device: TestDevice; session: string }>;
 }
 
 export async function withComputers(
@@ -120,6 +129,29 @@ export async function withComputers(
         await source?.stop();
         source = runHostDaemon(env, 15_000);
         await source.origin;
+      },
+      async trustSourceDevice() {
+        const api = new AccountApi(service.origin, { bearer: () => account.sessionToken });
+        const linked = (await api.readEnvironments()).environments.find((entry) => entry.id !== id);
+        if (!linked) throw new Error("Missing source Computer.");
+        const target = {
+          relay: service.relayOrigin,
+          webOrigin: service.webOrigin,
+          environmentId: linked.id,
+          pin: linked.publicKey,
+          accountToken: await api.readAccountToken(),
+        };
+        const device = await createDevice();
+        const grant = await api.requestBootstrapGrant(linked.id, device.key);
+        const proof = await proveGrant(target, device);
+        const registered = await environmentRequest(target, "/api/grant", {
+          ...proof,
+          grant,
+          device: { name: "Approval device", kind: "phone" },
+        });
+        expect(registered.status).toBe(200);
+        if (!registered.session) throw new Error("Missing trusted source session.");
+        return { target, device, session: registered.session };
       },
       async stopDestination() {
         await destination?.stop();

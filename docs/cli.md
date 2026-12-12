@@ -18,11 +18,11 @@ On Linux without Secret Service, Sigo reports when it saves a credential in a mo
 
 `sigo computer list` shows the account's linked Computers and their Relay online status. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
 
-Cross-Computer rename and unlink are disabled by default. To enable these account-level writes for a command, set `SIGO_ALLOW_REMOTE_WRITES=1`.
+Cross-Computer rename and unlink use the local Host daemon when it is running. They can reach an offline Computer through its Account link. In daemonless Account mode, set `SIGO_ALLOW_REMOTE_WRITES=1` for these cross-Computer commands.
 
 Use `sigo computer connect <computer>` to connect to another Computer linked to the same account through the Relay. If that Computer requires approval for new devices, check the verification code in its Devices settings or `sigo device list`, approve the Computer once, and retry the command. The originating Host daemon reuses the resulting trusted session across commands and restarts. `sigo device list --computer <computer>` reads the selected Computer's trusted devices and pending requests. Manage device trust on the selected Computer. `sigo device revoke <device>` ends a device's active sessions and blocks further access. The previous `sigo devices` spelling remains available as an alias.
 
-Use `sigo computer update <computer>` to request a signed runtime update. Both Host daemon processes must have `SIGO_ALLOW_REMOTE_WRITES=1` in their own environment. The request confirms admission and `sigo computer connect <computer>` reports the active version. If the target has an older build without a signed remote updater, run `sigo update` on that Computer.
+Use `sigo computer update <computer>` to request a signed runtime update. A Computer service started with `SIGO_ALLOW_REMOTE_WRITES=0` refuses remote updates. The request confirms admission and `sigo computer connect <computer>` reports the active version. If the target has an older build without a signed remote updater, run `sigo update` on that Computer.
 
 ## Terminals and Spaces
 
@@ -40,7 +40,7 @@ Use `sigo terminal send <reference> <text>` to write exact UTF-8 input to the li
 
 Use `sigo terminal exec <reference> -- <program> [arguments...]` to execute an argv in the live Terminal's current working directory on the selected Computer or Remote machine. Use an explicit shell executable when you need shell expansion. The command emits captured stdout and stderr on the corresponding streams and returns the program's exit status. Put `--json` before `--` for a single `terminal_exec` record with UTF-8 output, a nullable `exitCode`, `timedOut`, and `truncated`. A timeout after 10 seconds returns status 124. If a signal ends the program without an exit status, Sigo returns status 1. The serialized write operation is limited to 3,000 bytes and exec retains up to 512 KiB of combined output, giving stdout priority.
 
-Cross-Computer Terminal writes are disabled by default. Both Host daemons must start with `SIGO_ALLOW_REMOTE_WRITES=1` to enable them. An unavailable Terminal returns status 1, and an offline Computer or core returns status 5. If the write outcome is uncertain, check the selected Terminal before trying again.
+Cross-Computer Terminal writes are enabled by default for the CLI Host daemon. Set `SIGO_ALLOW_REMOTE_WRITES=0` on either Computer service to disable them. An unavailable Terminal returns status 1, and an offline Computer or core returns status 5. If the write outcome is uncertain, check the selected Terminal before trying again.
 
 ## Manage the Host daemon
 
@@ -86,9 +86,15 @@ Run `sigo inbox` for agents that need you, or `sigo agent list` for all reportin
 
 Use `sigo agent view <reference>` to see the current Request and agent state. Agent commands accept the same pane reference format as `sigo terminal view`. Use the full reference from `sigo agent list` when a short name matches more than one agent.
 
-Answer the current Request with `sigo agent reply <reference> "Continue with the current plan"` or `sigo agent reply <reference> --key enter`. Quick reply accepts one line of text or a key from `1` through `9`, `enter`, and `esc`. If the outcome is uncertain, check the target agent before issuing another reply. Use `sigo agent stop <reference> --yes` to stop the current turn and keep the Terminal open. Remote reply and stop are disabled by default. Both the originating and selected Computer services must start with `SIGO_ALLOW_REMOTE_WRITES=1` to enable them.
+Answer the current Request with `sigo agent reply <reference> "Continue with the current plan"` or `sigo agent reply <reference> --key enter`. Quick reply accepts one line of text or a key from `1` through `9`, `enter`, and `esc`. If the outcome is uncertain, check the target agent before issuing another reply. Use `sigo agent stop <reference> --yes` to stop the current turn and keep the Terminal open. A Computer service started with `SIGO_ALLOW_REMOTE_WRITES=0` refuses remote replies and stops.
 
 Run `sigo agent wait <reference> --until done --timeout 120 --json` to wait for the agent to report Done. The default timeout is 300 seconds. The accepted range is 1 to 3600 seconds. Standard output is NDJSON with an `agent_state` record for the initial unfinished state and each subsequent transition, followed by an `agent_wait` record with `state: "Done"` on success. A timeout ends the stream with an `error` record with code `wait_timeout`. Stop following the agent at any time with Ctrl-C.
+
+## Approve an operation from an agent
+
+Cross-Computer writes, destructive operations, and device approvals from Agent context create a Request under Needs you in Inbox. A Request shows the agent, originating Computer, target, and action. Use Approve or Decline on a trusted client. The Host daemon holds pending operations for two minutes. Restarting the Host daemon clears pending operations. If the operation is unavailable or the outcome is uncertain, check the target before submitting it again.
+
+The CLI returns exit status 6 and includes `requestId` in JSON when it creates an Inbox Request. During an interactive `sigo terminal attach`, leave the attachment open in Observing while reviewing the Request. The first input is sent after the target confirms control. A disconnected attachment needs a new Request.
 
 ## Diagnose this computer
 

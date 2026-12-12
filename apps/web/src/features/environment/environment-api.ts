@@ -365,7 +365,14 @@ export interface WorkbenchProof {
  */
 export async function workbenchProof(
   client: EnvironmentClient,
-  purpose: "directory" | "layout-read" | "layout-edit" | "observe" | "inbox" | "bots",
+  purpose:
+    | "directory"
+    | "layout-read"
+    | "layout-edit"
+    | "observe"
+    | "inbox"
+    | "bots"
+    | "operation-approval",
   signal?: AbortSignal,
   options: { readonly join?: boolean } = {},
 ): Promise<WorkbenchProof> {

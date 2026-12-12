@@ -99,6 +99,7 @@ export {
   markAccountLinkUnlinked,
   readAccountLinkSnapshot,
   readAccountLinkStatus,
+  withAccountLinkMutation,
   type AccountLink,
   type AccountLinkState,
 } from "./infrastructure/account-link.ts";

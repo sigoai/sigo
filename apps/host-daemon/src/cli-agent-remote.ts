@@ -12,6 +12,7 @@ import {
   isAgentWrite,
   remoteAgentReadSchema,
   remoteAgentWriteSchema,
+  REMOTE_AGENT_ADMISSION_FEATURE,
   type AgentCall,
   type AgentRecord,
 } from "./cli-agent-contract.ts";
@@ -60,7 +61,15 @@ export function cliAgentProcedure(
             return single({ kind: "error", code: hello.result.action });
           if (!hello.daemon.features.includes(CLI_AGENT_FEATURE))
             return single({ kind: "error", code: "update_daemon" });
-          return peer.withSignal(activeSignal).agent(session, target.generation, source, operation);
+          return peer
+            .withSignal(activeSignal)
+            .agent(
+              session,
+              target.generation,
+              source,
+              operation,
+              hello.daemon.features.includes(REMOTE_AGENT_ADMISSION_FEATURE),
+            );
         },
         write,
       );
