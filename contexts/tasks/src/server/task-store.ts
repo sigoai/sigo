@@ -2,6 +2,8 @@ import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { uuidv7 } from "@sigo/workspaces/contract";
 import {
   WorkspaceStoreError,
+  readActiveProject,
+  startProjectForTask,
   type WorkspaceContentModule,
   type WorkspaceMutationContext,
   type WorkspaceQueryContext,
@@ -204,7 +206,7 @@ function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTaskRow {
   return storedTaskRowSchema.parse(raw);
 }
 
-function toTaskRow(row: StoredTaskRow, workspaceKey: string): TaskRow {
+function toTaskRow(row: StoredTaskRow, workspaceKey: string, projectId: string | null): TaskRow {
   return {
     id: row.id,
     number: row.number,
@@ -216,7 +218,7 @@ function toTaskRow(row: StoredTaskRow, workspaceKey: string): TaskRow {
     dueDate: row.due_date,
     descriptionMarkdown: row.description_markdown,
     descriptionSource: row.description_source,
-    projectId: row.project_id,
+    projectId,
     parentTaskId: row.parent_task_id,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -319,6 +321,87 @@ function readStoredTask(tx: SqliteExecutor, id: string): StoredTaskRow | null {
   return raw ? storedTaskRowSchema.parse(raw) : null;
 }
 
+function readTaskRoot(
+  tx: SqliteExecutor,
+  task: StoredTaskRow,
+  childId?: string,
+): StoredTaskRow | null {
+  const visited = new Set(childId === undefined ? [] : [childId]);
+  let current: StoredTaskRow | null = task;
+  while (current) {
+    if (visited.has(current.id)) {
+      if (childId !== undefined) {
+        throw new WorkspaceStoreError("INVALID_MUTATION", "Task parent would create a cycle.");
+      }
+      return null;
+    }
+    if (current.parent_task_id === null) return current;
+    visited.add(current.id);
+    current = readStoredTask(tx, current.parent_task_id);
+  }
+  return null;
+}
+
+function projectForTask(tx: SqliteExecutor, task: StoredTaskRow): string | null {
+  return readTaskRoot(tx, task)?.project_id ?? null;
+}
+
+function assertActiveProject(tx: SqliteExecutor, projectId: string | null | undefined): void {
+  if (projectId && !readActiveProject(tx, projectId)) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "Choose an active Project in this Workspace.",
+    );
+  }
+}
+
+function projectFromParent(
+  tx: SqliteExecutor,
+  taskId: string,
+  parentId: string,
+  assignedProjectId: string | null | undefined,
+): string | null {
+  if (assignedProjectId !== undefined) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "A sub-task follows its parent's Project.");
+  }
+  const parent = readStoredTask(tx, parentId);
+  if (!parent || parent.deleted_at !== null) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "Choose an active parent Task in this Workspace.",
+    );
+  }
+  const root = readTaskRoot(tx, parent, taskId);
+  if (!root) throw new WorkspaceStoreError("INVALID_MUTATION", "Parent Task has no root.");
+  return root.project_id;
+}
+
+function emitTask(ctx: Pick<WorkspaceSystemTxContext, "emitChange">, task: TaskRow): void {
+  ctx.emitChange({ collection: TASKS_COLLECTION, op: "upsert", entityId: task.id, payload: task });
+}
+
+function emitTaskDescendants(
+  ctx: WorkspaceMutationContext,
+  parentId: string,
+  projectId: string | null,
+): void {
+  const descendants = ctx.tx.all(
+    `WITH RECURSIVE descendants(id) AS (
+       SELECT id FROM tasks WHERE parent_task_id = ?
+       UNION
+       SELECT t.id FROM tasks t JOIN descendants d ON t.parent_task_id = d.id
+     )
+     SELECT ${TASK_SELECT_COLUMNS} FROM tasks
+     WHERE id IN (SELECT id FROM descendants) AND id != ? AND deleted_at IS NULL
+     ORDER BY number`,
+    parentId,
+    parentId,
+  );
+  for (const row of descendants) {
+    emitTask(ctx, toTaskRow(parseStoredTaskRowFast(row), ctx.workspaceKey, projectId));
+  }
+}
+
 function assertValidOwner(ctx: WorkspaceMutationContext, ownerId: string | null): void {
   if (ownerId === null) return;
   const member = ctx.getMember(ownerId);
@@ -418,7 +501,11 @@ function handleCreateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
 
   const priority = input.priority ?? "none";
   const dueDate = input.dueDate ?? null;
-  const projectId = input.projectId ?? null;
+  const projectId =
+    parentTaskId === null
+      ? (input.projectId ?? null)
+      : projectFromParent(ctx.tx, input.id, parentTaskId, input.projectId);
+  if (parentTaskId === null) assertActiveProject(ctx.tx, projectId);
   const number = ctx.nextCounter(TASK_NUMBER_COUNTER);
 
   ctx.tx.run(
@@ -436,7 +523,7 @@ function handleCreateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     dueDate,
     descriptionMarkdown,
     descriptionSource,
-    projectId,
+    parentTaskId === null ? projectId : null,
     parentTaskId,
     ctx.actorAccountId,
     ctx.now,
@@ -474,12 +561,11 @@ function handleCreateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     deletedBy: null,
   };
 
-  ctx.emitChange({
-    collection: TASKS_COLLECTION,
-    op: "upsert",
-    entityId: task.id,
-    payload: task,
-  });
+  emitTask(ctx, task);
+
+  if (task.projectId !== null && status.category === "started") {
+    startProjectForTask(ctx, task.projectId);
+  }
 
   return { task };
 }
@@ -535,9 +621,16 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
   const nextPriority = input.priority ?? existing.priority;
   const nextOwnerId = input.ownerId !== undefined ? input.ownerId : existing.owner_id;
   const nextDueDate = input.dueDate !== undefined ? input.dueDate : existing.due_date;
-  const nextProjectId = input.projectId !== undefined ? input.projectId : existing.project_id;
   const nextParentTaskId =
     input.parentTaskId !== undefined ? input.parentTaskId : existing.parent_task_id;
+  const previousProjectId = projectForTask(ctx.tx, existing);
+  let nextProjectId = previousProjectId;
+  if (nextParentTaskId === null) {
+    assertActiveProject(ctx.tx, input.projectId);
+    if (input.projectId !== undefined) nextProjectId = input.projectId;
+  } else if (input.parentTaskId !== undefined || input.projectId !== undefined) {
+    nextProjectId = projectFromParent(ctx.tx, existing.id, nextParentTaskId, input.projectId);
+  }
 
   const events: Array<{
     readonly kind: TaskEventKind;
@@ -595,12 +688,13 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
       note: null,
     });
   }
-  if (nextProjectId !== existing.project_id) {
+  if (nextProjectId !== previousProjectId) {
     events.push({
       kind: "project_changed",
-      fromValue: existing.project_id,
+      fromValue: previousProjectId,
       toValue: nextProjectId,
-      note: null,
+      note:
+        nextProjectId !== null ? (readActiveProject(ctx.tx, nextProjectId)?.name ?? null) : null,
     });
   }
   if (nextParentTaskId !== existing.parent_task_id) {
@@ -613,7 +707,7 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
   }
 
   if (events.length === 0) {
-    return { task: toTaskRow(existing, ctx.workspaceKey) };
+    return { task: toTaskRow(existing, ctx.workspaceKey, previousProjectId) };
   }
 
   ctx.tx.run(
@@ -626,7 +720,7 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     nextPriority,
     nextOwnerId,
     nextDueDate,
-    nextProjectId,
+    nextParentTaskId === null ? nextProjectId : null,
     nextParentTaskId,
     ctx.now,
     existing.id,
@@ -654,18 +748,24 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     priority: nextPriority,
     owner_id: nextOwnerId,
     due_date: nextDueDate,
-    project_id: nextProjectId,
+    project_id: nextParentTaskId === null ? nextProjectId : null,
     parent_task_id: nextParentTaskId,
     updated_at: ctx.now,
   };
-  const task = toTaskRow(updated, ctx.workspaceKey);
+  const task = toTaskRow(updated, ctx.workspaceKey, nextProjectId);
 
-  ctx.emitChange({
-    collection: TASKS_COLLECTION,
-    op: "upsert",
-    entityId: task.id,
-    payload: task,
-  });
+  emitTask(ctx, task);
+  if (nextProjectId !== previousProjectId) {
+    emitTaskDescendants(ctx, task.id, nextProjectId);
+  }
+
+  if (
+    task.projectId !== null &&
+    nextStatusRow?.category === "started" &&
+    readStatusById(ctx.tx, existing.status_id)?.category !== "started"
+  ) {
+    startProjectForTask(ctx, task.projectId);
+  }
 
   return { task };
 }
@@ -797,14 +897,9 @@ function handleRestoreTask(ctx: WorkspaceMutationContext, rawPayload: unknown): 
     deleted_by_name: null,
     updated_at: ctx.now,
   };
-  const task = toTaskRow(restored, ctx.workspaceKey);
+  const task = toTaskRow(restored, ctx.workspaceKey, projectForTask(ctx.tx, restored));
 
-  ctx.emitChange({
-    collection: TASKS_COLLECTION,
-    op: "upsert",
-    entityId: task.id,
-    payload: task,
-  });
+  emitTask(ctx, task);
 
   ctx.emitLifecycleEvent({
     kind: "entity_restored",
@@ -995,7 +1090,7 @@ function handleResolveByNumberQuery(
       number: row.number,
       identifier,
       status: "active",
-      task: toTaskRow(row, ctx.workspaceKey),
+      task: toTaskRow(row, ctx.workspaceKey, projectForTask(ctx.store, row)),
       deletedInfo: null,
     },
   };
@@ -1012,7 +1107,7 @@ export function updateTaskDescriptionSnapshot(
   const existing = readStoredTask(txCtx.tx, input.taskId);
   if (!existing || existing.deleted_at !== null) return null;
   if (existing.description_markdown === input.descriptionMarkdown) {
-    return toTaskRow(existing, txCtx.workspaceKey);
+    return toTaskRow(existing, txCtx.workspaceKey, projectForTask(txCtx.tx, existing));
   }
   txCtx.tx.run(
     "UPDATE tasks SET description_markdown = ?, updated_at = ? WHERE id = ?",
@@ -1027,13 +1122,9 @@ export function updateTaskDescriptionSnapshot(
       updated_at: txCtx.now,
     },
     txCtx.workspaceKey,
+    projectForTask(txCtx.tx, existing),
   );
-  txCtx.emitChange({
-    collection: TASKS_COLLECTION,
-    op: "upsert",
-    entityId: task.id,
-    payload: task,
-  });
+  emitTask(txCtx, task);
   return task;
 }
 
@@ -1105,11 +1196,17 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
 
       // Stream open Tasks before closed Tasks (ADR-0059 / SIGO-647 spec).
       const taskRows = tx.all(
-        `SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
-                t.description_markdown, t.description_source, t.project_id, t.parent_task_id,
+        `WITH RECURSIVE task_projects(id, project_id) AS (
+           SELECT id, project_id FROM tasks WHERE parent_task_id IS NULL AND project_id IS NOT NULL
+           UNION ALL
+           SELECT t.id, p.project_id FROM tasks t JOIN task_projects p ON t.parent_task_id = p.id
+         )
+         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
+                t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
          FROM tasks t
          LEFT JOIN task_statuses s ON s.id = t.status_id
+         LEFT JOIN task_projects p ON p.id = t.id
          WHERE t.deleted_at IS NULL
          ORDER BY
            CASE WHEN s.category IN ('completed', 'canceled') THEN 1 ELSE 0 END ASC,
@@ -1123,7 +1220,10 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         },
         {
           collection: TASKS_COLLECTION,
-          items: taskRows.map((raw) => toTaskRow(parseStoredTaskRowFast(raw), workspaceKey)),
+          items: taskRows.map((raw) => {
+            const row = parseStoredTaskRowFast(raw);
+            return toTaskRow(row, workspaceKey, row.project_id);
+          }),
         },
         {
           collection: TASK_COMMENTS_COLLECTION,
@@ -1175,13 +1275,9 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
             const updatedTask = toTaskRow(
               { ...row, owner_id: null, updated_at: txCtx.now },
               txCtx.workspaceKey,
+              projectForTask(txCtx.tx, row),
             );
-            txCtx.emitChange({
-              collection: TASKS_COLLECTION,
-              op: "upsert",
-              entityId: updatedTask.id,
-              payload: updatedTask,
-            });
+            emitTask(txCtx, updatedTask);
           }
         });
       },
@@ -1190,7 +1286,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       const expiredCutoff = ctx.now - TASK_RESTORE_WINDOW_MS;
       const expiredRows = ctx.store.all(
         `SELECT id FROM tasks
-         WHERE deleted_at IS NOT NULL AND deleted_at <= ?`,
+         WHERE deleted_at IS NOT NULL AND deleted_at <= ?
+         ORDER BY number`,
         expiredCutoff,
       );
       if (expiredRows.length === 0) return;
@@ -1199,6 +1296,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         for (const raw of expiredRows) {
           const id = typeof raw["id"] === "string" ? raw["id"] : null;
           if (!id) continue;
+          const task = readStoredTask(txCtx.tx, id);
+          if (!task || task.deleted_at === null || task.deleted_at > expiredCutoff) continue;
           for (const raw of txCtx.tx.all("SELECT id FROM task_comments WHERE task_id = ?", id)) {
             const commentId = z.object({ id: z.string() }).parse(raw).id;
             txCtx.emitChange({
@@ -1210,6 +1309,20 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
           }
           txCtx.tx.run("DELETE FROM task_comments WHERE task_id = ?", id);
           txCtx.tx.run("DELETE FROM task_events WHERE task_id = ?", id);
+          const projectId = projectForTask(txCtx.tx, task);
+          const children = txCtx.tx.all(
+            `UPDATE tasks SET parent_task_id = NULL, project_id = ?, updated_at = ?
+             WHERE parent_task_id = ? RETURNING ${TASK_SELECT_COLUMNS}`,
+            projectId,
+            txCtx.now,
+            id,
+          );
+          for (const rawChild of children) {
+            const child = parseStoredTaskRowFast(rawChild);
+            if (child.deleted_at === null) {
+              emitTask(txCtx, toTaskRow(child, txCtx.workspaceKey, projectId));
+            }
+          }
           txCtx.tx.run("DELETE FROM tasks WHERE id = ?", id);
           txCtx.cancelAlarm(taskPurgeAlarmOwner(id));
           txCtx.emitLifecycleEvent({

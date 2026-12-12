@@ -14,7 +14,7 @@ import {
   workspaceDocumentSchema,
   type WorkspaceDocument,
 } from "../document-contract.ts";
-import { readProject } from "./workspace-projects.ts";
+import { readActiveProject } from "./workspace-projects.ts";
 import {
   WorkspaceStoreError,
   type WorkspaceContentModule,
@@ -31,8 +31,7 @@ function readDocument(tx: SqliteExecutor, id: string): WorkspaceDocument | null 
 }
 
 function assertActiveProject(tx: SqliteExecutor, projectId: string): void {
-  const project = readProject(tx, projectId);
-  if (!project || project.deletedAt !== null) {
+  if (!readActiveProject(tx, projectId)) {
     throw new WorkspaceStoreError("NOT_FOUND", "No active Project matches that ID.");
   }
 }

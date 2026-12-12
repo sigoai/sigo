@@ -24,6 +24,7 @@ export const newTaskDraftSchema = z.object({
   priority: taskPrioritySchema,
   ownerId: z.string().min(1).nullable(),
   dueDate: taskDueDateSchema.nullable(),
+  projectId: z.string().min(1).nullable().optional(),
 });
 export type NewTaskDraft = z.infer<typeof newTaskDraftSchema>;
 
@@ -49,6 +50,7 @@ export function newTaskDraftKey(serviceOrigin: string, workspaceId: string): str
 export function hasNewTaskDraftContent(
   draft: NewTaskDraft,
   defaultStatusId: string = DEFAULT_NEW_TASK_STATUS_ID,
+  initialProjectId: string | null = null,
 ): boolean {
   return (
     draft.title.trim().length > 0 ||
@@ -56,7 +58,8 @@ export function hasNewTaskDraftContent(
     draft.statusId !== defaultStatusId ||
     draft.priority !== "none" ||
     draft.ownerId !== null ||
-    draft.dueDate !== null
+    draft.dueDate !== null ||
+    (draft.projectId ?? null) !== initialProjectId
   );
 }
 

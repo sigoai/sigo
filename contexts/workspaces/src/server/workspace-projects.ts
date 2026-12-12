@@ -49,6 +49,11 @@ export function readProject(tx: SqliteExecutor, id: string): WorkspaceProject | 
   return raw ? readStoredProject(raw) : null;
 }
 
+export function readActiveProject(tx: SqliteExecutor, id: string): WorkspaceProject | null {
+  const project = readProject(tx, id);
+  return project?.deletedAt === null ? project : null;
+}
+
 type ProjectWriteContext = Pick<WorkspaceSystemTxContext, "tx" | "now" | "emitChange">;
 
 /** Inserts a Project event and its replica change in the caller's transaction. */
@@ -193,6 +198,26 @@ export function persistProjectUpdate(ctx: ProjectWriteContext, project: Workspac
     project.id,
   );
   emitProject(ctx, project);
+}
+
+/** Starts an eligible Project inside the transaction that started its Task. */
+export function startProjectForTask(ctx: ProjectWriteContext, projectId: string): void {
+  const project = readActiveProject(ctx.tx, projectId);
+  if (!project || (project.status !== "backlog" && project.status !== "planned")) return;
+  const updated = updateWorkspaceProject(
+    project,
+    { id: projectId, status: "in_progress" },
+    ctx.now,
+  );
+  persistProjectUpdate(ctx, updated);
+  writeProjectEvent(ctx, {
+    projectId,
+    kind: "status",
+    actorAccountId: null,
+    actorName: null,
+    fromValue: project.status,
+    toValue: updated.status,
+  });
 }
 
 function handleUpdateProject(

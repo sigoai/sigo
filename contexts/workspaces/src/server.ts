@@ -110,6 +110,8 @@ export { createWorkspaceDocumentsModule } from "./server/workspace-documents.ts"
 export {
   createProjectsWorkspaceModule,
   persistProjectUpdate,
+  readActiveProject,
   readProject,
+  startProjectForTask,
   writeProjectEvent,
 } from "./server/workspace-projects.ts";

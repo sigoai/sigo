@@ -157,7 +157,7 @@ describe("Task SQLite v3 upgrade", () => {
         kernel.ensureMigrated();
 
         expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual([
-          1, 2, 3, 4, 5,
+          1, 2, 3, 4, 5, 6,
         ]);
         expect(store.all("SELECT * FROM tasks")).toEqual(originalTasks);
         const objects = listSchemaObjects(store).map(({ name }) => name);
@@ -274,7 +274,6 @@ describe("createTasksWorkspaceModule", () => {
           dueDate: "2026-12-20",
           descriptionSource: "markdown",
           descriptionMarkdown: "- [ ] Acceptance check",
-          projectId: "proj-1",
           parentTaskId: "task-1",
         },
       });
@@ -288,7 +287,7 @@ describe("createTasksWorkspaceModule", () => {
         dueDate: "2026-12-20",
         descriptionSource: "markdown",
         descriptionMarkdown: "- [ ] Acceptance check",
-        projectId: "proj-1",
+        projectId: null,
         parentTaskId: "task-1",
       });
     } finally {

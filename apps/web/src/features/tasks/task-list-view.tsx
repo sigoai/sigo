@@ -9,14 +9,26 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { useFilteredWorkspaceTasks, useWorkspaceTasks } from "@sigo/tasks/headless";
+import { sortWorkspaceProjects, type WorkspaceProject } from "@sigo/workspaces/contract";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { cn } from "../../ui/index.ts";
+import {
+  isActiveProject,
+  useWorkspaceProjects,
+} from "../workspaces/projects/workspace-projects.ts";
+import { ProjectTaskKanban } from "./project-task-kanban.tsx";
 import { formatShortDueDate, TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskListRow, type ActiveRowPickerKind } from "./task-list-row.tsx";
-import { hasActiveTaskFilters, TaskListToolbar } from "./task-list-toolbar.tsx";
+import {
+  hasActiveTaskFilters,
+  TaskListToolbar,
+  type TaskGrouping,
+  type TaskLayout,
+} from "./task-list-toolbar.tsx";
+import { TaskProjectLabel } from "./task-project-picker.tsx";
 import { isEditableShortcutTarget, isTaskComposingKey } from "./task-undo-stack.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
@@ -27,11 +39,20 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 // first-load progress bar (zero spinners), empty state, and floating Undo / rejection toast.
 
 type VirtualListItem =
-  | { readonly kind: "open-header"; readonly group: TaskCategoryGroup }
+  | {
+      readonly kind: "open-header";
+      readonly group: TaskCategoryGroup;
+      readonly status?: TaskStatusRow;
+    }
   | {
       readonly kind: "closed-header";
       readonly group: TaskCategoryGroup;
       readonly expanded: boolean;
+    }
+  | {
+      readonly kind: "project-header";
+      readonly project: WorkspaceProject | undefined;
+      readonly count: number;
     }
   | { readonly kind: "task"; readonly task: TaskRow };
 
@@ -47,6 +68,7 @@ const FIRST_LOAD_SKELETON_WIDTHS = [
 function flattenGroups(
   groups: readonly TaskCategoryGroup[],
   expandedClosed: ReadonlySet<TaskStatusCategory>,
+  statuses?: readonly TaskStatusRow[],
 ): VirtualListItem[] {
   const items: VirtualListItem[] = [];
   for (const group of groups) {
@@ -58,6 +80,28 @@ function flattenGroups(
           items.push({ kind: "task", task });
         }
       }
+    } else if (statuses) {
+      for (const status of statuses) {
+        if (status.category !== group.category) continue;
+        const matching = group.tasks.filter((task) => task.statusId === status.id);
+        if (matching.length === 0) continue;
+        items.push({
+          kind: "open-header",
+          status,
+          group: { ...group, label: status.name, tasks: matching, count: matching.length },
+        });
+        for (const task of matching) items.push({ kind: "task", task });
+      }
+      const unknown = group.tasks.filter(
+        (task) => !statuses.some(({ id }) => id === task.statusId),
+      );
+      if (unknown.length > 0) {
+        items.push({
+          kind: "open-header",
+          group: { ...group, tasks: unknown, count: unknown.length },
+        });
+        for (const task of unknown) items.push({ kind: "task", task });
+      }
     } else {
       items.push({ kind: "open-header", group });
       for (const task of group.tasks) {
@@ -68,9 +112,32 @@ function flattenGroups(
   return items;
 }
 
+function flattenProjects(
+  groups: readonly TaskCategoryGroup[],
+  projects: ReadonlyMap<string, WorkspaceProject>,
+): VirtualListItem[] {
+  const grouped = new Map<string | null, TaskRow[]>();
+  for (const { tasks } of groups) {
+    for (const task of tasks) {
+      const id = task.projectId !== null && projects.has(task.projectId) ? task.projectId : null;
+      const group = grouped.get(id);
+      if (group) group.push(task);
+      else grouped.set(id, [task]);
+    }
+  }
+  const items: VirtualListItem[] = [];
+  for (const [id, project] of [...projects, [null, undefined]] as const) {
+    const tasks = grouped.get(id);
+    if (!tasks) continue;
+    items.push({ kind: "project-header", project, count: tasks.length });
+    for (const task of tasks) items.push({ kind: "task", task });
+  }
+  return items;
+}
+
 function itemRowHeight(item: VirtualListItem | undefined): number {
   if (!item) return 36;
-  if (item.kind === "open-header") return 42;
+  if (item.kind === "open-header" || item.kind === "project-header") return 42;
   if (item.kind === "closed-header") return 38;
   return 36;
 }
@@ -94,12 +161,14 @@ function formatTaskRefForToast(task: TaskRow, workspaceKey: string): string {
 
 export interface TaskListViewProps {
   readonly onOpenTask: (task: TaskRow) => void;
+  readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
+  readonly fixedProjectId?: string | undefined;
   /** Optional deterministic clock override for tests and Gallery fixtures. */
   readonly now?: number | undefined;
   readonly initialScope?: TaskListScope | undefined;
 }
 
-export function TaskListView({ onOpenTask, now: fixedNow, initialScope }: TaskListViewProps) {
+export function TaskListView(props: TaskListViewProps) {
   const { workspace, isHydrating, isFirstLoad, loadProgress } = useWorkspaceTasksSession();
 
   // While hydrating an existing local IndexedDB replica (typically < 25 ms), render an empty canvas
@@ -161,10 +230,16 @@ export function TaskListView({ onOpenTask, now: fixedNow, initialScope }: TaskLi
     );
   }
 
-  return <TaskListLoaded onOpenTask={onOpenTask} now={fixedNow} initialScope={initialScope} />;
+  return <TaskListLoaded {...props} />;
 }
 
-function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListViewProps) {
+function TaskListLoaded({
+  onOpenTask,
+  onOpenProject,
+  fixedProjectId,
+  now: fixedNow,
+  initialScope,
+}: TaskListViewProps) {
   const {
     workspace,
     session,
@@ -175,6 +250,8 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
     toastNotice,
     newTaskOpen,
     openNewTask,
+    taskProjectFilterId,
+    setTaskProjectFilterId,
     updateTask,
     deleteTask,
     undoLast,
@@ -183,6 +260,22 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
 
   const [scope, setScope] = useState<TaskListScope>(canMutate ? (initialScope ?? "all") : "all");
   const [filters, setFilters] = useState<TaskListFilters>({});
+  const [grouping, setGrouping] = useState<TaskGrouping>("status");
+  const [layout, setLayout] = useState<TaskLayout>("list");
+  const { items: projectRows } = useWorkspaceProjects(session);
+  const projects = sortWorkspaceProjects(projectRows.filter(isActiveProject));
+  const projectsById = new Map(projects.map((project) => [project.id, project]));
+  const filterId =
+    taskProjectFilterId && projectsById.has(taskProjectFilterId) ? taskProjectFilterId : undefined;
+  const projectId = fixedProjectId ?? filterId;
+  const projectFilters = filterId && !fixedProjectId ? [filterId] : undefined;
+  const isProjectList = fixedProjectId !== undefined;
+  const displayFilters = { ...filters, projectIds: projectFilters };
+
+  function changeFilters({ projectIds, ...next }: TaskListFilters) {
+    setFilters(next);
+    if (!isProjectList) setTaskProjectFilterId(projectIds?.[0]);
+  }
   const [expandedClosed, setExpandedClosed] = useState<ReadonlySet<TaskStatusCategory>>(
     () => new Set(),
   );
@@ -192,7 +285,7 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
     readonly kind: ActiveRowPickerKind;
   } | null>(null);
 
-  const effectiveScope: TaskListScope = canMutate ? scope : "all";
+  const effectiveScope: TaskListScope = canMutate && !isProjectList ? scope : "all";
   const allTasksResult = useWorkspaceTasks(session);
   const hasAnyNonDeletedTask = allTasksResult.items.some((task) => task.deletedAt === null);
 
@@ -206,7 +299,7 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
   const filtered = useFilteredWorkspaceTasks(session, {
     scope: effectiveScope,
     currentAccountId,
-    filters,
+    filters: { ...filters, projectIds: projectId ? [projectId] : undefined },
     now,
   });
 
@@ -219,7 +312,14 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
     memberNameById.set(member.accountId, member.name);
   }
 
-  const flatItems = flattenGroups(filtered.groups, expandedClosed);
+  const flatItems =
+    grouping === "project" && !isProjectList && projects.length > 0
+      ? flattenProjects(filtered.groups, projectsById)
+      : flattenGroups(
+          filtered.groups,
+          expandedClosed,
+          isProjectList ? filtered.statuses : undefined,
+        );
   const visibleTaskIds: string[] = [];
   const visibleTaskIdSet = new Set<string>();
   for (const item of flatItems) {
@@ -273,9 +373,11 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
     if (!hasModifier && !event.shiftKey && lower === "c") {
       if (!canMutate) return;
       event.preventDefault();
-      openNewTask();
+      openNewTask(undefined, projectId);
       return;
     }
+
+    if (isProjectList && layout === "kanban" && !(event.metaKey || event.ctrlKey)) return;
 
     // List navigation (`ArrowDown`/`J`, `ArrowUp`/`K`, `Enter`).
     if (!hasModifier && !event.shiftKey && (key === "ArrowDown" || lower === "j")) {
@@ -420,7 +522,7 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
   }
 
   // Empty Workspace (no non-deleted Tasks at all).
-  if (!hasAnyNonDeletedTask) {
+  if (!hasAnyNonDeletedTask && !isProjectList) {
     const emptyHint =
       workspace.memberCount === 1
         ? "Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it."
@@ -453,7 +555,7 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => openNewTask()}
+                onClick={() => openNewTask(undefined, projectId)}
                 className="h-8.5 cursor-pointer rounded-capsule border-0 bg-accent px-4 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
               >
                 New Task
@@ -475,35 +577,50 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
       : null;
   const virtualRows = fallback ? fallback.rows : measuredRows;
   const totalCanvasHeight = fallback ? fallback.totalHeight : virtualizer.getTotalSize();
-  const hasFilters = hasActiveTaskFilters(filters);
+  const hasFilters = hasActiveTaskFilters(displayFilters);
 
   return (
     <div className="relative flex min-h-0 w-full flex-1 flex-col">
       <TaskListToolbar
         scope={effectiveScope}
         onScopeChange={setScope}
-        showViewSwitch={canMutate}
-        filters={filters}
-        onFiltersChange={setFilters}
+        showViewSwitch={canMutate && !isProjectList}
+        filters={displayFilters}
+        onFiltersChange={changeFilters}
+        projects={projects}
+        grouping={grouping}
+        onGroupingChange={setGrouping}
+        projectLayout={isProjectList ? layout : undefined}
+        onLayoutChange={setLayout}
         statuses={filtered.statuses}
         members={members}
         openCount={openTaskCount}
       />
 
-      {flatItems.length === 0 ? (
+      {isProjectList && layout === "kanban" ? (
+        <ProjectTaskKanban
+          groups={filtered.groups}
+          statuses={filtered.statuses}
+          canMutate={canMutate}
+          onOpenTask={onOpenTask}
+          onChangeStatus={handleChangeStatus}
+        />
+      ) : flatItems.length === 0 ? (
         <section
           aria-label="No matching Tasks"
           className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-10 pb-16 text-center"
         >
           <p className="m-0 text-body font-medium text-fg">
-            {effectiveScope === "mine" && !hasFilters
-              ? "No Tasks assigned to you yet"
-              : "No Tasks match these filters"}
+            {isProjectList && !hasFilters
+              ? "No Tasks in this Project yet"
+              : effectiveScope === "mine" && !hasFilters
+                ? "No Tasks assigned to you yet"
+                : "No Tasks match these filters"}
           </p>
           {hasFilters ? (
             <button
               type="button"
-              onClick={() => setFilters({})}
+              onClick={() => changeFilters({})}
               className="h-7.5 cursor-pointer rounded-capsule border-0 bg-fill-regular px-3.5 text-label font-medium text-fg hover:bg-fill-strong"
             >
               Clear filters
@@ -536,14 +653,24 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
                   className="absolute left-0 w-full"
                   style={{ top: virtualRow.start }}
                 >
-                  {item.kind === "open-header" ? (
+                  {item.kind === "project-header" ? (
+                    <h2
+                      data-slot="task-project-group"
+                      className="m-0 flex h-8 items-center gap-2.5 rounded-row bg-fill-faint px-3 text-body font-semibold text-fg"
+                    >
+                      <TaskProjectLabel project={item.project} />
+                      <span className="font-normal text-fg-subtle tabular-nums">
+                        {String(item.count)}
+                      </span>
+                    </h2>
+                  ) : item.kind === "open-header" ? (
                     <div className="pt-2 pb-0.5 first:pt-0">
                       <h2
                         data-slot="task-group-header"
                         data-category={item.group.category}
                         className="m-0 flex h-8 items-center gap-2.5 rounded-row bg-fill-faint px-3 text-body font-semibold text-fg"
                       >
-                        <TaskStatusGlyph category={item.group.category} />
+                        <TaskStatusGlyph status={item.status} category={item.group.category} />
                         <span>{item.group.label}</span>
                         <span className="font-normal text-fg-subtle tabular-nums">
                           {String(item.group.count)}
@@ -579,6 +706,12 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
                       status={statusById.get(item.task.statusId)}
                       statuses={filtered.statuses}
                       members={members}
+                      project={
+                        isProjectList || item.task.projectId === null
+                          ? undefined
+                          : projectsById.get(item.task.projectId)
+                      }
+                      onOpenProject={onOpenProject}
                       memberNameById={memberNameById}
                       selected={activeTaskId === item.task.id}
                       canMutate={canMutate}
@@ -605,7 +738,7 @@ function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListVie
         </section>
       )}
 
-      {toastNotice && (
+      {!isProjectList && toastNotice && (
         <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}
     </div>

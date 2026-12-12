@@ -3,7 +3,7 @@ import {
   type TaskPriority,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import type { Workspace, WorkspaceMember } from "@sigo/workspaces/contract";
+import type { Workspace, WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Check, ChevronRight, X } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -29,6 +29,7 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
+import { TaskProjectPicker } from "./task-project-picker.tsx";
 import { TaskRichDescriptionInput } from "./task-rich-description-input.tsx";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "./task-undo-stack.ts";
 
@@ -50,6 +51,7 @@ export interface NewTaskSubmitPayload {
   readonly priority: TaskPriority;
   readonly ownerId: string | null;
   readonly dueDate: string | null;
+  readonly projectId?: string | null | undefined;
 }
 
 export interface NewTaskDialogProps {
@@ -59,6 +61,8 @@ export interface NewTaskDialogProps {
   readonly serviceOrigin: string;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
+  readonly projects?: readonly WorkspaceProject[] | undefined;
+  readonly initialProjectId?: string | undefined;
   readonly onCreate: (payload: NewTaskSubmitPayload) => void;
   /** Optional auth token provider enabling image paste/upload inside the New Task description editor. */
   readonly getToken?: (() => Promise<string>) | undefined;
@@ -75,13 +79,15 @@ function resolveInitialDraft(options: {
   readonly serviceOrigin: string;
   readonly workspaceId: string;
   readonly defaultStatusId: string;
+  readonly initialProjectId: string | undefined;
   readonly initialTitle: string | undefined;
   readonly initialDraftOverride: NewTaskDraft | undefined;
   readonly initialDraftRestored: boolean | undefined;
 }): { readonly draft: NewTaskDraft; readonly restored: boolean } {
+  const project = options.initialProjectId ? { projectId: options.initialProjectId } : {};
   if (options.initialDraftOverride) {
     return {
-      draft: options.initialDraftOverride,
+      draft: { ...options.initialDraftOverride, ...project },
       restored: Boolean(options.initialDraftRestored),
     };
   }
@@ -89,6 +95,7 @@ function resolveInitialDraft(options: {
     return {
       draft: {
         ...createBlankNewTaskDraft(options.defaultStatusId),
+        ...project,
         title: options.initialTitle.trim(),
       },
       restored: false,
@@ -96,10 +103,10 @@ function resolveInitialDraft(options: {
   }
   const saved = readNewTaskDraft(options.serviceOrigin, options.workspaceId);
   if (saved && hasNewTaskDraftContent(saved, options.defaultStatusId)) {
-    return { draft: saved, restored: true };
+    return { draft: { ...saved, ...project }, restored: true };
   }
   return {
-    draft: createBlankNewTaskDraft(options.defaultStatusId),
+    draft: { ...createBlankNewTaskDraft(options.defaultStatusId), ...project },
     restored: false,
   };
 }
@@ -118,6 +125,8 @@ function NewTaskDialogBody({
   serviceOrigin,
   statuses,
   members,
+  projects,
+  initialProjectId,
   onCreate,
   getToken,
   initialTitle,
@@ -135,6 +144,7 @@ function NewTaskDialogBody({
       serviceOrigin,
       workspaceId: workspace.id,
       defaultStatusId,
+      initialProjectId,
       initialTitle,
       initialDraftOverride,
       initialDraftRestored,
@@ -152,7 +162,7 @@ function NewTaskDialogBody({
   function updateDraft(patch: Partial<NewTaskDraft>) {
     setDraft((previous) => {
       const next: NewTaskDraft = { ...previous, ...patch };
-      if (hasNewTaskDraftContent(next, defaultStatusId)) {
+      if (hasNewTaskDraftContent(next, defaultStatusId, initialProjectId ?? null)) {
         writeNewTaskDraft(serviceOrigin, workspace.id, next);
       } else {
         clearNewTaskDraft(serviceOrigin, workspace.id);
@@ -161,9 +171,16 @@ function NewTaskDialogBody({
     });
   }
 
+  function blankDraft(): NewTaskDraft {
+    return {
+      ...createBlankNewTaskDraft(defaultStatusId),
+      ...(initialProjectId && { projectId: initialProjectId }),
+    };
+  }
+
   function handleDiscard() {
     clearNewTaskDraft(serviceOrigin, workspace.id);
-    setDraft(createBlankNewTaskDraft(defaultStatusId));
+    setDraft(blankDraft());
     setEditorResetCounter((n) => n + 1);
     setDraftRestored(false);
     setJustCreatedTitle(null);
@@ -182,19 +199,22 @@ function NewTaskDialogBody({
       priority: draft.priority,
       ownerId: draft.ownerId,
       dueDate: draft.dueDate,
+      ...(draft.projectId !== undefined && {
+        projectId: projects?.some(({ id }) => id === draft.projectId) ? draft.projectId : null,
+      }),
     });
     clearNewTaskDraft(serviceOrigin, workspace.id);
     setDraftRestored(false);
     setEditorResetCounter((n) => n + 1);
     if (createMore) {
       setJustCreatedTitle(trimmedTitle);
-      setDraft(createBlankNewTaskDraft(defaultStatusId));
+      setDraft(blankDraft());
       requestAnimationFrame(() => {
         titleRef.current?.focus();
       });
     } else {
       setJustCreatedTitle(null);
-      setDraft(createBlankNewTaskDraft(defaultStatusId));
+      setDraft(blankDraft());
       onOpenChange(false);
     }
   }
@@ -279,6 +299,13 @@ function NewTaskDialogBody({
             statuses={statuses}
             onChange={(statusId) => updateDraft({ statusId })}
           />
+          {projects && (
+            <TaskProjectPicker
+              projects={projects}
+              projectId={draft.projectId ?? null}
+              onChange={(projectId) => updateDraft({ projectId })}
+            />
+          )}
           <TaskPriorityPicker
             value={draft.priority}
             onChange={(priority) => updateDraft({ priority })}

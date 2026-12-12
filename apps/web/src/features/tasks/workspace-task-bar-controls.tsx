@@ -1,10 +1,15 @@
 import { getDeletedTaskInfo } from "@sigo/tasks/client";
 import { parseTaskIdentifier, type DeletedTaskInfo, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
+import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { CloudOff, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
+import {
+  isActiveProject,
+  useWorkspaceProjects,
+} from "../workspaces/projects/workspace-projects.ts";
 import { NewTaskDialog } from "./new-task-dialog.tsx";
 import { TaskDeletedView } from "./task-deleted-view.tsx";
 import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
@@ -89,7 +94,11 @@ export function WorkspaceNewTaskButton() {
 }
 
 function WorkspaceNewTaskButtonLoaded() {
-  const { canMutate, openNewTask, session, isFirstLoad } = useWorkspaceTasksSession();
+  const { canMutate, openNewTask, session, isFirstLoad, taskProjectFilterId } =
+    useWorkspaceTasksSession();
+  const { items: projects } = useWorkspaceProjects(session);
+  const project = projects.find(({ id }) => id === taskProjectFilterId);
+  const defaultProjectId = project && isActiveProject(project) ? project.id : undefined;
   const tasks = useWorkspaceTasks(session);
   const hasTasks = tasks.items.some((task) => task.deletedAt === null);
 
@@ -100,7 +109,7 @@ function WorkspaceNewTaskButtonLoaded() {
     <button
       type="button"
       aria-keyshortcuts="C"
-      onClick={() => openNewTask()}
+      onClick={() => openNewTask(undefined, defaultProjectId)}
       className="inline-flex h-7.5 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-accent pr-3.5 pl-3 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
     >
       <Plus aria-hidden="true" className="size-3" strokeWidth={2} />
@@ -136,6 +145,7 @@ export interface WorkspaceTasksCardContentProps {
   readonly selectedTaskKey?: string | undefined;
   readonly onOpenTask: (taskKey: string) => void;
   readonly onCloseTask: () => void;
+  readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
   readonly onCanonicalizeTask?: ((workspaceId: string, taskKey: string) => void) | undefined;
 }
 
@@ -149,26 +159,18 @@ function WorkspaceTasksCardLoaded({
   selectedTaskKey,
   onOpenTask,
   onCloseTask,
+  onOpenProject,
   onCanonicalizeTask,
 }: WorkspaceTasksCardContentProps) {
   const {
     workspace,
-    serviceOrigin,
     session,
     members,
-    canMutate,
     workspaceKey,
     syncStatus,
-    newTaskOpen,
-    newTaskInitialTitle,
-    setNewTaskOpen,
-    createTask,
     restoreTask,
     resolveTaskIdentifier,
-    getAuthToken,
-    queueNewTaskCollabSync,
   } = useWorkspaceTasksSession();
-  const statuses = useWorkspaceTaskStatuses(session);
   const tasks = useWorkspaceTasks(session);
 
   const selectedTask = selectedTaskKey
@@ -307,7 +309,11 @@ function WorkspaceTasksCardLoaded({
     <>
       {selectedTaskKey ? (
         selectedTask ? (
-          <TaskDetailCollabShell task={selectedTask} onCloseTask={onCloseTask} />
+          <TaskDetailCollabShell
+            task={selectedTask}
+            onCloseTask={onCloseTask}
+            onOpenProject={onOpenProject}
+          />
         ) : activeResolution.kind === "deleted" ? (
           <TaskDeletedView
             workspaceName={workspace.name}
@@ -377,35 +383,61 @@ function WorkspaceTasksCardLoaded({
           </div>
         )
       ) : (
-        <TaskListView onOpenTask={(task) => onOpenTask(task.identifier ?? task.id)} />
-      )}
-
-      {canMutate && (
-        <NewTaskDialog
-          open={newTaskOpen}
-          onOpenChange={setNewTaskOpen}
-          workspace={workspace}
-          serviceOrigin={serviceOrigin}
-          statuses={statuses.items}
-          members={members}
-          getToken={getAuthToken}
-          initialTitle={newTaskInitialTitle}
-          onCreate={(payload) => {
-            // ADR-0060: never send descriptionMarkdown to WorkspaceStore on client create;
-            // persist initial Yjs doc locally in IndexedDB and sync to CollabRoom once confirmed/online.
-            const handle = createTask({
-              title: payload.title,
-              statusId: payload.statusId,
-              priority: payload.priority,
-              ownerId: payload.ownerId,
-              dueDate: payload.dueDate,
-            });
-            if (payload.description.trim().length > 0) {
-              void queueNewTaskCollabSync(handle.id, payload.description, handle.confirmed);
-            }
-          }}
+        <TaskListView
+          onOpenTask={(task) => onOpenTask(task.identifier ?? task.id)}
+          onOpenProject={onOpenProject}
         />
       )}
+
+      <WorkspaceTaskCapture />
     </>
+  );
+}
+
+export function WorkspaceTaskCapture() {
+  const {
+    canMutate,
+    workspace,
+    serviceOrigin,
+    session,
+    members,
+    newTaskOpen,
+    newTaskInitialTitle,
+    newTaskInitialProjectId,
+    setNewTaskOpen,
+    getAuthToken,
+    createTask,
+    queueNewTaskCollabSync,
+  } = useWorkspaceTasksSession();
+  const statuses = useWorkspaceTaskStatuses(session);
+  const { items } = useWorkspaceProjects(session);
+  if (!canMutate) return null;
+  return (
+    <NewTaskDialog
+      open={newTaskOpen}
+      onOpenChange={setNewTaskOpen}
+      workspace={workspace}
+      serviceOrigin={serviceOrigin}
+      statuses={statuses.items}
+      members={members}
+      projects={items.filter(isActiveProject)}
+      getToken={getAuthToken}
+      initialTitle={newTaskInitialTitle}
+      initialProjectId={newTaskInitialProjectId}
+      onCreate={(payload) => {
+        // ADR-0060 stores client descriptions in Yjs and sends them to CollabRoom after confirmation.
+        const handle = createTask({
+          title: payload.title,
+          statusId: payload.statusId,
+          priority: payload.priority,
+          ownerId: payload.ownerId,
+          dueDate: payload.dueDate,
+          projectId: payload.projectId,
+        });
+        if (payload.description.trim().length > 0) {
+          void queueNewTaskCollabSync(handle.id, payload.description, handle.confirmed);
+        }
+      }}
+    />
   );
 }
