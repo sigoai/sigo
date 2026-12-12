@@ -114,6 +114,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         // Account credentials for opening other Computers via Relay: only Relay JWT and delegated grant, no Bearer token (SIGO-167).
         "relay",
         "cloud",
+        "computerService",
         "addDeviceLogin",
         "onHostDaemonChange",
         "processLog",
