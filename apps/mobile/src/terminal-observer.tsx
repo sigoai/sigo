@@ -380,8 +380,14 @@ export function TerminalObserver({
   const [lost, setLost] = useState<{ holder?: ControlHolder | undefined }>();
   const [operation, setOperation] = useState<Operation>();
   const [operationError, setOperationError] = useState("");
-  /** Reply rejected by Companion (control moved mid-send, SIGO-300): keep the draft, mark "Unsent", and offer Retry. */
-  const [draftRejected, setDraftRejected] = useState<DraftSubmission>();
+  /**
+   * A send that left the draft in the box with Retry: rejected by Companion (control moved mid-send, SIGO-300, marked
+   * "Unsent"), or an `Insert without Enter` whose outcome is unknown (Retry must not turn it into a send with Enter).
+   */
+  const [draftRetry, setDraftRetry] = useState<{
+    submission: DraftSubmission;
+    outcome: "rejected" | "unknown";
+  }>();
   const [preferredGrid, setPreferredGrid] = useState<TerminalGrid>();
   const [scrollHistory, setScrollHistory] = useState(false);
   const {
@@ -640,7 +646,7 @@ export function TerminalObserver({
       return;
     setLost(undefined);
     setOtherInput(undefined);
-    setDraftRejected(undefined);
+    setDraftRetry(undefined);
     clipboard.current?.cancel();
     connection.resend = { text: draft, enter };
     connection.draftAt = meterClock();
@@ -746,10 +752,10 @@ export function TerminalObserver({
       // outcome_unknown (SIGO-260): bytes may already have reached the terminal; fall through to the unknown-outcome path instead of treating as unsent.
       if (error instanceof InputRejected && error.reason !== "outcome_unknown") {
         // Guaranteed not written to the terminal: keep the draft (restore if cleared), mark "Unsent" with Retry, and drop queued keys for manual retry.
-        if (submittedDraft !== undefined) {
+        if (submitted !== undefined) {
           setReplyUnconfirmed(false);
-          setDraft((current) => current || submittedDraft);
-          setDraftRejected(submitted);
+          setDraft((current) => current || submitted.text);
+          setDraftRetry({ submission: submitted, outcome: "rejected" });
         } else if (fromKeys) {
           delete connection.keys;
           delete connection.resend;
@@ -760,6 +766,9 @@ export function TerminalObserver({
         return;
       }
       // Channel disconnected: bytes may or may not have arrived; keep draft unconfirmed and never auto-replay.
+      // An unconfirmed insert keeps its own Retry, so retrying it still sends no Enter.
+      if (submitted && !submitted.enter)
+        setDraftRetry({ submission: submitted, outcome: "unknown" });
       if (fromKeys) {
         delete connection.keys;
         delete connection.resend;
@@ -1230,25 +1239,31 @@ export function TerminalObserver({
       </Text>
     </View>
   ) : undefined;
-  // Reply rejected (SIGO-300): guaranteed not written to terminal; keep draft and allow Retry.
-  const rejectedNotice =
-    !draftNotice && draftRejected && draft !== "" ? (
-      <View testID="terminal-draft-rejected" className="gap-1 px-1">
+  // Reply rejected (SIGO-300): guaranteed not written to terminal; keep draft and allow Retry. An insert whose
+  // outcome is unknown keeps the draft too, and its Retry inserts again without Enter.
+  const rejected = draftRetry?.outcome === "rejected";
+  const retryNotice =
+    !draftNotice && draftRetry && draft !== "" ? (
+      <View
+        testID={rejected ? "terminal-draft-rejected" : "terminal-draft-unconfirmed"}
+        className="gap-1 px-1"
+      >
         <View className="flex-row items-center justify-between gap-2">
-          <Tag tone="warning">Unsent</Tag>
+          <Tag tone="warning">{rejected ? "Unsent" : "Unconfirmed"}</Tag>
           {status === "observing" && (
             <Button
               size="regular"
               variant="secondary"
-              onPress={() => sendDraft(draftRejected?.enter ?? true)}
+              onPress={() => sendDraft(draftRetry.submission.enter)}
             >
               Retry
             </Button>
           )}
         </View>
         <Text className="text-label text-fg-muted">
-          Control moved to another device while sending, so the reply was not written to the
-          terminal. Draft kept—check the screen and tap Retry.
+          {rejected
+            ? "Control moved to another device while sending, so the reply was not written to the terminal. Draft kept—check the screen and tap Retry."
+            : "Could not confirm whether the text was inserted. Draft kept—check the terminal, then tap Retry to insert it again without Enter."}
         </Text>
       </View>
     ) : undefined;
@@ -1262,7 +1277,7 @@ export function TerminalObserver({
         inputSwitch={{ way: inputWay, onPress: switchInputWay }}
       />
     ) : undefined;
-  const composerHeader = draftNotice ?? rejectedNotice;
+  const composerHeader = draftNotice ?? retryNotice;
 
   const tools = useTerminalTools({
     address: link.reference.address,

@@ -2899,6 +2899,34 @@ describe("one input surface: message box and direct typing (SIGO-717)", () => {
       await close();
     });
 
+    it("an insert whose outcome is unknown keeps the draft and offers Retry, which still sends no Enter", async () => {
+      const { renderer, composer, keyBar, close } = await observePhone({
+        initialDraft: "make test",
+      });
+      channel.input.mockRejectedValueOnce(new Error("channel closed"));
+      act(() => insertOption(composer()).onPress());
+      await flush();
+      await flush();
+      expect(composer().props.value).toBe("make test");
+      expect(byTestID(renderer, "terminal-draft-unconfirmed")).toBeDefined();
+      expect(keyBar().props.inputSwitch).toMatchObject({ way: "messageBox" });
+
+      const [retry] = renderer.container.queryAll(
+        (node) => node.props.onPress !== undefined && node.children.includes("Retry"),
+      );
+      expect(retry).toBeDefined();
+      act(() => (retry?.props.onPress as () => void)());
+      await flush();
+      await flush();
+      const last = channel.input.mock.calls.at(-1)?.[1] as Uint8Array[];
+      expect(last.map((chunk) => Array.from(chunk))).toEqual([
+        Array.from(new TextEncoder().encode("make test")),
+      ]);
+      expect(composer().props.value).toBe("");
+      expect(keyBar().props.inputSwitch).toMatchObject({ way: "directTyping" });
+      await close();
+    });
+
     it("offers no send options for an empty draft or on iPad", async () => {
       const phone = await observePhone({ initialDraft: "" });
       expect(phone.composer().props.sendOptions).toBeUndefined();
