@@ -2,15 +2,11 @@ import { expect, test } from "vitest";
 
 import {
   DESKTOP_DEFAULTS,
-  DESKTOP_MENU_ACTIONS,
-  SHORTCUT_ACTIONS,
+  DESKTOP_COMMAND_IDS,
   desktopShortcutBindings,
   keyboardLayoutUnconfirmed,
   shortcutChordLabel,
-  shortcutScopeLabel,
   shortcutTriggerLabel,
-  sidebarActionLabel,
-  type ShortcutId,
 } from "./index.ts";
 
 test("桌面三平台逐项声明父规格的默认组合、别名与作用域", () => {
@@ -126,50 +122,20 @@ test("有效键名区分平台、别名、无绑定和布局无法确认", () =>
   ]);
 });
 
-test("shortcut action, scope, sidebar, space, and numpad labels are all English", () => {
+test("binding, space, and numpad labels are all English", () => {
   expect(keyboardLayoutUnconfirmed).toBe("Keyboard layout unconfirmed");
-  expect(sidebarActionLabel(false)).toBe("Collapse sidebar");
-  expect(sidebarActionLabel(true)).toBe("Expand sidebar");
   expect(shortcutTriggerLabel({ kind: "character", key: " ", modifiers: ["Control"] }, false)).toBe(
     "Ctrl+Space",
   );
   expect(shortcutChordLabel("Meta+NumpadAdd", "macos")).toBe("⌘Numpad +");
   expect(shortcutChordLabel("Ctrl+Shift+NumpadSubtract", "linux")).toBe("Ctrl+Shift+Numpad -");
-  expect(SHORTCUT_ACTIONS["new-tab"]).toEqual([
-    "New tab",
-    "Current Space",
-    "Requires an available Space",
-  ]);
-  expect(SHORTCUT_ACTIONS["new-terminal"]).toEqual([
-    "New terminal",
-    "Current Space",
-    "Requires an available Space",
-  ]);
-  expect(DESKTOP_MENU_ACTIONS).toContainEqual({ id: "new-tab", menu: "terminal" });
-  expect(DESKTOP_MENU_ACTIONS).toContainEqual({ id: "new-terminal", menu: "terminal" });
-  expect(DESKTOP_MENU_ACTIONS).toContainEqual({ id: "toggle-scratch", menu: "view" });
-  expect(SHORTCUT_ACTIONS["toggle-scratch"]).toEqual([
-    "Toggle Scratch",
-    "Current workbench",
-    "Requires an open workbench",
-  ]);
+  expect(DESKTOP_COMMAND_IDS).toContain("new-tab");
+  expect(DESKTOP_COMMAND_IDS).toContain("new-terminal");
+  expect(DESKTOP_COMMAND_IDS).toContain("toggle-scratch");
   expect(desktopShortcutBindings("toggle-scratch", "macos", true)).toEqual(["⌃`"]);
   expect(desktopShortcutBindings("toggle-scratch", "windows", true)).toEqual(["Ctrl+`"]);
   expect(desktopShortcutBindings("toggle-scratch", "linux", true)).toEqual(["Ctrl+`"]);
   expect(desktopShortcutBindings("toggle-scratch", "macos", false)).toEqual([
     keyboardLayoutUnconfirmed,
   ]);
-  expect(SHORTCUT_ACTIONS["close-pane"][0]).toBe("Close pane (keep running)");
-  expect(SHORTCUT_ACTIONS["close-tab"][0]).toBe("Close tab (keep running)");
-  expect(SHORTCUT_ACTIONS["end-terminal"][0]).toBe("End terminal");
-  expect(SHORTCUT_ACTIONS["redraw-terminal"][0]).toBe("Redraw terminal");
-
-  for (const id of Object.keys(SHORTCUT_ACTIONS) as ShortcutId[]) {
-    const [label, target, condition] = SHORTCUT_ACTIONS[id];
-    const scope = shortcutScopeLabel(id);
-    for (const text of [label, target, condition, scope]) {
-      expect(text.length).toBeGreaterThan(0);
-      expect(text).not.toMatch(/\p{Script=Han}/u);
-    }
-  }
 });

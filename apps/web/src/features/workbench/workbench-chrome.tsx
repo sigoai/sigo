@@ -1,5 +1,4 @@
 import { shouldShowPlanBadge } from "@sigo/cloud-environments/headless";
-import { sidebarActionLabel } from "@sigo/keymap";
 import { useStore } from "@sigo/state/react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { Layers, PanelLeft, Plus, Search, Settings } from "lucide-react";
@@ -14,6 +13,7 @@ import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { workspacesLink } from "../workspaces/workspaces-links.ts";
 import { rememberSidebarCollapsed } from "./chrome-preferences.ts";
 import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
+import { sidebarCommandTitle } from "./shortcut-command-copy.ts";
 import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
@@ -113,7 +113,7 @@ export function SidebarAnchorControls({
 }) {
   const phase = useSidebarPhase();
   const hint = useShortcutHint("toggle-sidebar");
-  const label = sidebarActionLabel(collapsed);
+  const label = sidebarCommandTitle(collapsed);
   const showWebPalette = showPalette && phase !== "expanded";
   return (
     <>

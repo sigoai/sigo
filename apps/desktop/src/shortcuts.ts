@@ -1,15 +1,9 @@
-import {
-  DESKTOP_MENU_ACTIONS,
-  SHORTCUT_ACTIONS,
-  desktopShortcutBindings,
-  sidebarActionLabel,
-  type DesktopMenuAction,
-  type DesktopPlatform,
-} from "@sigo/keymap";
+import type { DesktopCommandId } from "@sigo/keymap";
 import {
   desktopPageZoomSchema,
   desktopShortcutResultSchema,
   desktopShortcutSnapshotSchema,
+  type DesktopMenu,
   type DesktopPageZoom,
   type DesktopShortcutSnapshot,
 } from "@sigo/keymap/desktop-contract";
@@ -22,51 +16,44 @@ export const shortcutChannels = {
   zoom: "workbench-page-zoom",
 };
 
-const platform: DesktopPlatform =
-  process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
-
 function pageZoom(target: BrowserWindow | undefined, action: DesktopPageZoom): void {
   if (!target?.isFocused()) return;
   const contents = target.webContents;
   contents.zoomLevel = action === "reset" ? 0 : contents.zoomLevel + (action === "in" ? 0.5 : -0.5);
 }
 
+/**
+ * Command items of one native menu, generated from the renderer's Command registry (titles, placement, and effective
+ * bindings arrive in the snapshot). Before the workbench publishes a snapshot there are no Command items.
+ */
 function menuItems(
-  menu: (typeof DESKTOP_MENU_ACTIONS)[number]["menu"],
+  menu: DesktopMenu,
   snapshot: DesktopShortcutSnapshot | undefined,
-  dispatch: (id: DesktopMenuAction) => void,
+  dispatch: (id: DesktopCommandId) => void,
 ) {
-  return DESKTOP_MENU_ACTIONS.filter((action) => action.menu === menu).map(
-    ({ id }): MenuItemConstructorOptions => {
-      const name =
-        id === "toggle-sidebar"
-          ? sidebarActionLabel(!!snapshot?.sidebarCollapsed)
-          : SHORTCUT_ACTIONS[id][0];
-      const hint = snapshot
-        ? (
-            snapshot.bindings?.find(({ action }) => action === id)?.labels ??
-            desktopShortcutBindings(id, platform, snapshot.confirmed.includes(id))
-          ).join(" / ")
-        : "";
+  return (snapshot?.menu ?? [])
+    .filter((item) => item.menu === menu)
+    .map(({ action, title, labels }): MenuItemConstructorOptions => {
+      const hint = labels.join(" / ");
       // Keybindings are display-only menu text; native Electron accelerators would bypass live page focus and IME composition checks.
       return {
-        id,
-        label: hint ? `${name}  ${hint}` : name,
-        enabled: snapshot?.available.includes(id) ?? false,
-        click: () => dispatch(id),
+        id: action,
+        label: hint ? `${title}  ${hint}` : title,
+        enabled: snapshot?.available.includes(action) ?? false,
+        click: () => dispatch(action),
       };
-    },
-  );
+    });
 }
 
 /** Application menu: registered shortcuts are grouped under Sigo / View / Terminal; Edit and Window use system roles. */
 function installAppMenu(
   snapshot: DesktopShortcutSnapshot | undefined,
-  dispatch: (id: DesktopMenuAction) => void,
+  dispatch: (id: DesktopCommandId) => void,
   zoom: (action: DesktopPageZoom) => void,
   updateItem: MenuItemConstructorOptions | undefined,
   installCommand: (() => void) | undefined,
 ): void {
+  const navigation = menuItems("navigation", snapshot, dispatch);
   const template: MenuItemConstructorOptions[] = [
     {
       label: "Sigo",
@@ -108,7 +95,7 @@ function installAppMenu(
       label: "Terminal",
       submenu: [
         ...menuItems("terminal", snapshot, dispatch),
-        { label: "Navigation", submenu: menuItems("navigation", snapshot, dispatch) },
+        ...(navigation.length > 0 ? [{ label: "Navigation", submenu: navigation }] : []),
       ],
     },
     { role: "windowMenu", label: "Window" },

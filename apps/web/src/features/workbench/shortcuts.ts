@@ -40,7 +40,11 @@ import {
   resetOptionLayout,
 } from "./terminal-option-keys.ts";
 import { WindowSceneRole } from "./window-scene.ts";
-import { WORKBENCH_COMMANDS, type WorkbenchCommandContext } from "./workbench-commands.ts";
+import {
+  commandLabel,
+  WORKBENCH_COMMANDS,
+  type WorkbenchCommandContext,
+} from "./workbench-commands.ts";
 import { useOptionalWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 
 export const isApple = isAppleKeyboard(navigator.userAgent);
@@ -484,6 +488,21 @@ function resetConsumedKeys() {
   consumedKeys.clear();
 }
 
+function commandPlatform(): WorkbenchCommandContext["platform"] {
+  const { platform } = configuration.environment;
+  return platform === "other" ? "linux" : platform;
+}
+
+/** Context for reading Commands outside React (native menu titles): handlers of the focused Workbench. */
+function commandContext(stores?: WorkbenchStores): WorkbenchCommandContext {
+  return {
+    platform: commandPlatform(),
+    handler: (command) => shortcutTarget(command, stores),
+    localComputer: false,
+    botsHidden: false,
+  };
+}
+
 function executeShortcut(
   id: ShortcutId,
   stores?: WorkbenchStores,
@@ -492,8 +511,7 @@ function executeShortcut(
   if (!target) return "unavailable";
   // Palette, keys, and native menus all run the same registered Command, which checks availability again now.
   const context: WorkbenchCommandContext = {
-    platform:
-      configuration.environment.platform === "other" ? "linux" : configuration.environment.platform,
+    platform: commandPlatform(),
     handler: (command) => {
       if (command !== id) return shortcutTarget(command, stores);
       return {
@@ -608,7 +626,7 @@ export function startShortcuts(
           stopBindings();
         };
       },
-      sidebarCollapsed: () => shortcutTarget("toggle-sidebar")?.sidebarCollapsed ?? false,
+      title: (id) => commandLabel(id, commandContext()),
       layoutChanged: (confirmed, next) => {
         if (layout !== next) resetOptionLayout();
         layoutConfirmed = confirmed;

@@ -1,11 +1,11 @@
 import { authorizeOwners, rankPaletteItems } from "@sigo/commands";
-import { SHORTCUT_ACTIONS } from "@sigo/keymap";
 import { describe, expect, test, vi } from "vitest";
 
 import { newSpaceTarget, newSpaceUnavailableReason } from "./command-palette.ts";
 import type { PresentedAction } from "./command-presentation.ts";
 import { commandPaletteItems } from "./palette-items.ts";
 import { createShortcutConfiguration } from "./shortcut-configuration.ts";
+import { WORKBENCH_COMMANDS } from "./workbench-commands.ts";
 
 // Command palette helpers: Command items from the registry presentation and the New Space target.
 
@@ -25,11 +25,10 @@ function action(
   id: PresentedAction["id"],
   overrides: Partial<PresentedAction> = {},
 ): PresentedAction {
-  const [label, target, condition] = SHORTCUT_ACTIONS[id as keyof typeof SHORTCUT_ACTIONS] ?? [
-    id,
-    "",
-    "",
-  ];
+  const command = WORKBENCH_COMMANDS.get(id);
+  const label = command?.title ?? id;
+  const target = command?.target ?? "";
+  const condition = command?.condition ?? "";
   return {
     id,
     label,

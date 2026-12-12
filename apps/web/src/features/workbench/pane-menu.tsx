@@ -1,4 +1,3 @@
-import { SHORTCUT_ACTIONS } from "@sigo/keymap";
 import {
   Ellipsis,
   Maximize2,
@@ -40,6 +39,7 @@ import {
 import { TERMINAL_FONT_SIZE } from "../settings/appearance.ts";
 import { useShortcutConfiguration } from "./shortcuts.ts";
 import type { PaneFontSize } from "./use-pane-font-size.ts";
+import { commandTitle } from "./workbench-commands.ts";
 
 // Pane menu (roadmap cleanup: zoom, font size, and close moved from inline text buttons into the menu).
 // The same menu items serve both the title-bar `...` dropdown and the pane context menu.
@@ -186,13 +186,13 @@ function PaneMenuItems({
               )}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!font.canIncrease} onSelect={font.increase}>
-              {SHORTCUT_ACTIONS["font-increase"][0]}
+              {commandTitle("font-increase")}
               {increaseHint && (
                 <DropdownMenuShortcut aria-hidden="true">{increaseHint}</DropdownMenuShortcut>
               )}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!font.canDecrease} onSelect={font.decrease}>
-              {SHORTCUT_ACTIONS["font-decrease"][0]}
+              {commandTitle("font-decrease")}
               {decreaseHint && (
                 <DropdownMenuShortcut aria-hidden="true">{decreaseHint}</DropdownMenuShortcut>
               )}

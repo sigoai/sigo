@@ -12,7 +12,6 @@ import { desktopLayoutCharacter } from "./key-character.ts";
 export { desktopLayoutCharacter, macosShiftBracket } from "./key-character.ts";
 export { isTerminalEditShortcut, TERMINAL_EDIT_SHORTCUTS } from "./desktop-defaults.ts";
 
-export { SHORTCUT_ACTIONS, shortcutScopeLabel } from "./action-presentation.ts";
 export {
   explicitlyPassesShortcut,
   isFixedShortcut,
@@ -81,53 +80,49 @@ export {
   type ShortcutScope,
 } from "./desktop-defaults.ts";
 
-const desktopMenuBase = [
-  { id: "settings", menu: "app" },
-  { id: "keyboard-settings", menu: "app" },
-  { id: "command-palette", menu: "view" },
-  { id: "search-commands", menu: "view" },
-  { id: "search-spaces", menu: "view" },
-  { id: "toggle-sidebar", menu: "view" },
-  { id: "toggle-files", menu: "view" },
-  { id: "toggle-scratch", menu: "view" },
-  { id: "new-space", menu: "terminal" },
-  { id: "new-tab", menu: "terminal" },
-  { id: "new-terminal", menu: "terminal" },
-  { id: "split-right", menu: "terminal" },
-  { id: "split-down", menu: "terminal" },
-  { id: "toggle-pane-zoom", menu: "terminal" },
-  { id: "move-tab", menu: "terminal" },
-  { id: "resize-split", menu: "terminal" },
-  { id: "rename-tab", menu: "terminal" },
-  { id: "close-pane", menu: "terminal" },
-  { id: "terminal-search", menu: "terminal" },
-  { id: "redraw-terminal", menu: "terminal" },
-  { id: "copy", menu: "terminal" },
-  { id: "paste", menu: "terminal" },
+const desktopCommandBase = [
+  "settings",
+  "keyboard-settings",
+  "command-palette",
+  "search-commands",
+  "search-spaces",
+  "toggle-sidebar",
+  "toggle-files",
+  "toggle-scratch",
+  "new-space",
+  "new-tab",
+  "new-terminal",
+  "split-right",
+  "split-down",
+  "toggle-pane-zoom",
+  "move-tab",
+  "resize-split",
+  "rename-tab",
+  "close-pane",
+  "terminal-search",
+  "redraw-terminal",
+  "copy",
+  "paste",
 ] as const;
 
-type NavigationMenuId =
+export type DesktopCommandId =
+  | (typeof desktopCommandBase)[number]
+  | (typeof TERMINAL_VIEW_SHORTCUTS)[number]
   | (typeof TAB_NAVIGATION_ACTIONS)[number]
   | (typeof PANE_NAVIGATION_ACTIONS)[number]
   | "next-attention";
-const navigationMenuIds: readonly NavigationMenuId[] = [
+
+/**
+ * Commands connected on Desktop: they get Desktop default bindings and a native menu item. Presence in the default
+ * catalog does not imply a Command is connected. Titles and menu placement belong to the app's Command registry.
+ */
+export const DESKTOP_COMMAND_IDS: readonly DesktopCommandId[] = [
+  ...desktopCommandBase,
+  ...TERMINAL_VIEW_SHORTCUTS,
   ...TAB_NAVIGATION_ACTIONS,
   ...PANE_NAVIGATION_ACTIONS,
   "next-attention",
 ];
-type DesktopMenuItem =
-  | (typeof desktopMenuBase)[number]
-  | { readonly id: (typeof TERMINAL_VIEW_SHORTCUTS)[number]; readonly menu: "terminal" }
-  | { readonly id: NavigationMenuId; readonly menu: "navigation" };
-
-/** Existing actions wired into the desktop menu. Presence in the default catalog does not imply an action is connected. */
-export const DESKTOP_MENU_ACTIONS: readonly DesktopMenuItem[] = [
-  ...desktopMenuBase,
-  ...TERMINAL_VIEW_SHORTCUTS.map((id) => ({ id, menu: "terminal" as const })),
-  ...navigationMenuIds.map((id) => ({ id, menu: "navigation" as const })),
-];
-
-export type DesktopMenuAction = DesktopMenuItem["id"];
 
 export interface KeyPress {
   readonly code: string;
@@ -228,10 +223,6 @@ export function shortcutChordLabel(chord: string, platform: DesktopPlatform): st
     parts.includes("Meta") ? "⌘" : "",
     key,
   ].join("");
-}
-
-export function sidebarActionLabel(collapsed: boolean): string {
-  return collapsed ? "Expand sidebar" : "Collapse sidebar";
 }
 
 export const keyboardLayoutUnconfirmed = "Keyboard layout unconfirmed";

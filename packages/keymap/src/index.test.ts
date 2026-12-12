@@ -230,3 +230,23 @@ describe("桌面默认解析", () => {
     ).toBe("toggle-scratch");
   });
 });
+
+describe("binding layer only (ADR-0065, SIGO-737)", () => {
+  test("binds keys to Command ids without owning action presentation", async () => {
+    const exports = Object.keys(await import("./index.ts"));
+    for (const legacy of [
+      "SHORTCUT_ACTIONS",
+      "shortcutScopeLabel",
+      "sidebarActionLabel",
+      "DESKTOP_MENU_ACTIONS",
+    ])
+      expect(exports).not.toContain(legacy);
+  });
+
+  test("lists the Commands connected on Desktop by id only", async () => {
+    const { DESKTOP_COMMAND_IDS } = await import("./index.ts");
+    expect(DESKTOP_COMMAND_IDS).toContain("toggle-sidebar");
+    expect(DESKTOP_COMMAND_IDS).toContain("search-spaces");
+    expect(DESKTOP_COMMAND_IDS.every((id) => typeof id === "string")).toBe(true);
+  });
+});

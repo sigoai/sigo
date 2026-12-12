@@ -2,10 +2,8 @@ import type { CommandRegistry } from "@sigo/commands";
 import {
   isShortcutId,
   isTerminalEditShortcut,
-  SHORTCUT_ACTIONS,
   shortcutBindingScopes,
   shortcutChordLabel,
-  shortcutScopeLabel,
   TERMINAL_ENTRY,
   terminalExitLabel,
   webClipboardChord,
@@ -14,8 +12,9 @@ import {
   type ShortcutId,
 } from "@sigo/keymap";
 
+import { bindingScopeLabel } from "./shortcut-command-copy.ts";
 import { bindingIssueLabel, type ShortcutConfiguration } from "./shortcut-configuration.ts";
-import type { WorkbenchCommandContext } from "./workbench-commands.ts";
+import { commandTitle, type WorkbenchCommandContext } from "./workbench-commands.ts";
 
 export type PresentedActionId = ShortcutId | "add-phone" | "new-bot" | "show-bots";
 
@@ -86,7 +85,7 @@ function shortcutBindings(
   const trigger = configuration.effective.bindings.find(({ action }) => action === id)?.trigger;
   const bindingStatus = issue
     ? issue.conflicts.length
-      ? `Overlaps with ${issue.conflicts.map((other) => `"${SHORTCUT_ACTIONS[other][0]}"`).join(", ")}; disabled.`
+      ? `Overlaps with ${issue.conflicts.map((other) => `"${commandTitle(other)}"`).join(", ")}; disabled.`
       : bindingIssueLabel[issue.reason]
     : override?.kind === "disabled"
       ? "Disabled · Unbound"
@@ -109,7 +108,7 @@ function shortcutBindings(
       ? "Terminal input"
       : override?.scope === "workbench"
         ? "Workbench"
-        : shortcutScopeLabel(id);
+        : bindingScopeLabel(id);
   return {
     bindings,
     bindingStatus,

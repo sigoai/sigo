@@ -2,7 +2,6 @@ import {
   isShortcutId,
   MAXIMUM_KEYBOARD_BACKUP_BYTES,
   parseKeyboardPreferencesBackup,
-  SHORTCUT_ACTIONS,
   shortcutTriggerLabel,
   type KeyboardPreferences,
   type KeyboardPreferencesBackup,
@@ -31,6 +30,7 @@ import {
   canIdentifyOptionSides,
   useOptionSideCapability,
 } from "../workbench/terminal-option-keys.ts";
+import { commandTitle } from "../workbench/workbench-commands.ts";
 import { inspectKeyboardBackup, keyboardPreferenceSaveError } from "./keyboard-backup-plan.ts";
 import {
   applyKeyboardPreferencesBackup,
@@ -346,7 +346,7 @@ function ImportRow({
 }) {
   const { entry, issue, excluded, conflicts } = row;
   const { action } = entry;
-  const name = isShortcutId(action) ? SHORTCUT_ACTIONS[action][0] : action;
+  const name = isShortcutId(action) ? commandTitle(action) : action;
   const triggers =
     entry.kind === "bind"
       ? [entry.trigger, ...(entry.aliases ?? [])]
@@ -372,7 +372,7 @@ function ImportRow({
       {issue && <p className="m-0 text-fg-muted">{issueLabels[issue]}</p>}
       {conflicts && (
         <p className="m-0 text-fg-muted">
-          Conflicting actions: {conflicts.map((id) => SHORTCUT_ACTIONS[id][0]).join(", ")}
+          Conflicting actions: {conflicts.map((id) => commandTitle(id)).join(", ")}
         </p>
       )}
       {(!excluded || !issue) && (

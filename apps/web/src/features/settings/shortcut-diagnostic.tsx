@@ -6,7 +6,6 @@ import {
   isWebHostKey,
   isTerminalViewShortcut,
   matchEffectiveShortcut,
-  SHORTCUT_ACTIONS,
   shortcutTriggerLabel,
 } from "@sigo/keymap";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -24,6 +23,7 @@ import {
   shortcutAvailableNow,
   useShortcutConfiguration,
 } from "../workbench/shortcuts.ts";
+import { commandTitle } from "../workbench/workbench-commands.ts";
 import {
   isDesktopMacBrowser,
   webShortcutImpact,
@@ -146,7 +146,7 @@ export function ShortcutDiagnostic() {
         : browserFallback
           ? `Host: ${browserFallback}`
           : action
-            ? `App: ${SHORTCUT_ACTIONS[action][0]} · ${shortcutAvailableNow(action) ? "Available now" : "Unavailable now; not consumed, downstream owner unconfirmed"}`
+            ? `App: ${commandTitle(action)} · ${shortcutAvailableNow(action) ? "Available now" : "Unavailable now; not consumed, downstream owner unconfirmed"}`
             : passedToTerminal
               ? "Passed to terminal"
               : "Unmatched; owner unconfirmed";
@@ -209,7 +209,7 @@ export function ShortcutDiagnostic() {
             While focused in terminal input, active app actions may override browser actions:{" "}
             {webShortcutImpacts(configuration.environment, desktopMac).map(
               ({ chord, action, browserAction }) =>
-                `${chord} ${SHORTCUT_ACTIONS[action][0]} may override ${browserAction}; `,
+                `${chord} ${commandTitle(action)} may override ${browserAction}; `,
             )}
             Browser behavior is kept outside terminal focus; tabs, windows, address bar, zoom,
             DevTools, printing, and system shortcuts are managed by the host. Check scope and

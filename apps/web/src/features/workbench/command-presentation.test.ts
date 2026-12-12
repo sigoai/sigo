@@ -1,6 +1,7 @@
 import {
+  DESKTOP_DEFAULTS,
   isShortcutId,
-  SHORTCUT_ACTIONS,
+  keyboardPreferencesSchema,
   shortcutOverrideSchema,
   type ShortcutOverride,
 } from "@sigo/keymap";
@@ -141,8 +142,8 @@ describe("Commands group from the registry", () => {
 });
 
 describe("Command ids stay compatible with stored bindings", () => {
-  test("every shortcut action is a Command with the same id", () => {
-    for (const id of Object.keys(SHORTCUT_ACTIONS)) {
+  test("every bound id is a Command with the same id", () => {
+    for (const id of Object.keys(DESKTOP_DEFAULTS)) {
       expect(isShortcutId(id)).toBe(true);
       expect(WORKBENCH_COMMANDS.get(id)?.id).toBe(id);
     }
@@ -159,5 +160,77 @@ describe("Command ids stay compatible with stored bindings", () => {
       ({ id }) => id === "command-palette",
     );
     expect(row?.bindings).toEqual(["⌘K"]);
+  });
+
+  test("stored preferences with custom and disabled bindings keep applying to their Commands", () => {
+    // Keyboard preferences version 3 exactly as stored before SIGO-737 removed keymap action presentation.
+    const stored = keyboardPreferencesSchema.parse(
+      JSON.parse(
+        JSON.stringify({
+          version: 3,
+          host: "desktop",
+          platform: "macos",
+          autoCopy: false,
+          bindings: [
+            {
+              action: "toggle-sidebar",
+              scope: "workbench",
+              kind: "bind",
+              trigger: { kind: "character", key: "j", modifiers: ["Meta", "Shift"] },
+            },
+            { action: "split-right", scope: "workbench", kind: "disabled" },
+            { action: "toggle-files", scope: "workbench", kind: "unbound" },
+          ],
+        }),
+      ),
+    );
+    const rows = present(
+      MAC,
+      true,
+      stored.bindings,
+      context({ "toggle-sidebar": handler(), "split-right": handler(), "toggle-files": handler() }),
+    );
+    expect(rows.find(({ id }) => id === "toggle-sidebar")).toMatchObject({
+      label: "Collapse sidebar",
+      bindings: ["⇧⌘J"],
+    });
+    expect(rows.find(({ id }) => id === "split-right")).toMatchObject({
+      label: "Split right",
+      bindings: [],
+      bindingStatus: "Disabled · Unbound",
+    });
+    expect(rows.find(({ id }) => id === "toggle-files")).toMatchObject({
+      label: "Files",
+      bindings: [],
+      bindingStatus: "Unbound",
+    });
+  });
+});
+
+describe("Command copy lives in the registry (SIGO-737)", () => {
+  test("titles, targets, and conditions of shortcut-backed Commands", () => {
+    expect(WORKBENCH_COMMANDS.get("new-tab")).toMatchObject({
+      title: "New tab",
+      target: "Current Space",
+      condition: "Requires an available Space",
+    });
+    expect(WORKBENCH_COMMANDS.get("toggle-scratch")).toMatchObject({
+      title: "Toggle Scratch",
+      target: "Current workbench",
+      condition: "Requires an open workbench",
+    });
+    expect(WORKBENCH_COMMANDS.get("close-pane")?.title).toBe("Close pane (keep running)");
+    expect(WORKBENCH_COMMANDS.get("close-tab")?.title).toBe("Close tab (keep running)");
+    expect(WORKBENCH_COMMANDS.get("end-terminal")?.title).toBe("End terminal");
+    expect(WORKBENCH_COMMANDS.get("redraw-terminal")?.title).toBe("Redraw terminal");
+  });
+
+  test("every Command row has English title, scope, target, and condition", () => {
+    for (const row of present(MAC, true, [], context({}))) {
+      for (const text of [row.label, row.scope, row.target, row.condition]) {
+        expect(text.length).toBeGreaterThan(0);
+        expect(text).not.toMatch(/\p{Script=Han}/u);
+      }
+    }
   });
 });

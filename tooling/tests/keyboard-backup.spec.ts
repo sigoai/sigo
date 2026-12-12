@@ -130,10 +130,19 @@ test("Web 下载备份、取消和拒绝零变更，解决冲突后整份应用�
     await chooseBackup(page, changed);
     await expect(dialog.getByText("Unknown action; disabled.")).toBeVisible();
     // Conflict copy follows the platform keymap (PC platforms also conflict with Split right / Split down defaults).
-    const conflicts = keyboard.conflictNames("toggle-sidebar", [
-      sidebarBinding,
-      { ...sidebarBinding, action: "terminal-search" },
-    ] as ShortcutOverride[]);
+    // Command titles as the import dialog names them.
+    const titles: Partial<Record<string, string>> = {
+      "terminal-search": "Search terminal",
+      "split-right": "Split right",
+      "split-down": "Split down",
+      "toggle-sidebar": "Collapse sidebar",
+    };
+    const conflicts = keyboard
+      .conflictIds("toggle-sidebar", [
+        sidebarBinding,
+        { ...sidebarBinding, action: "terminal-search" },
+      ] as ShortcutOverride[])
+      .map((id) => titles[id] ?? id);
     expect(conflicts).toContain("Search terminal");
     await expect(
       dialog.getByText(`Conflicting actions: ${conflicts.join(", ")}`, { exact: true }),

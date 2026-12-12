@@ -1,6 +1,16 @@
-import { DESKTOP_DEFAULTS, type ShortcutId, type ShortcutScope } from "./desktop-defaults.ts";
+import {
+  DESKTOP_DEFAULTS,
+  isNavigationShortcut,
+  type DesktopCommandId,
+  type ShortcutId,
+  type ShortcutScope,
+} from "@sigo/keymap";
+import type { DesktopMenu } from "@sigo/keymap/desktop-contract";
 
-const SHORTCUT_SCOPE_LABELS: Record<ShortcutScope, string> = {
+// Copy of the shortcut-backed Workbench Commands (ADR-0065). It moved here from `@sigo/keymap` (SIGO-737), which now
+// only binds keys to Command ids; the registry in workbench-commands.ts is the one reader.
+
+const BINDING_SCOPE_LABELS: Readonly<Record<ShortcutScope, string>> = {
   workbench: "Workbench",
   space: "Space",
   tab: "Tab",
@@ -10,9 +20,9 @@ const SHORTCUT_SCOPE_LABELS: Record<ShortcutScope, string> = {
   "pane-entry": "Terminal output",
 };
 
-/** Scope definitions come from the default catalog; copy is shared by menus, palette, and settings. */
-export const SHORTCUT_ACTIONS: Readonly<
-  Record<ShortcutId, readonly [label: string, target: string, condition: string]>
+/** Title, what the Command acts on, and when it applies, keyed by Command id (equal to the legacy `ShortcutId`). */
+export const SHORTCUT_COMMAND_COPY: Readonly<
+  Record<ShortcutId, readonly [title: string, target: string, condition: string]>
 > = {
   "new-space": ["New Space", "Current computer", "Requires an available core"],
   "new-tab": ["New tab", "Current Space", "Requires an available Space"],
@@ -123,6 +133,28 @@ export const SHORTCUT_ACTIONS: Readonly<
   ],
 };
 
-export function shortcutScopeLabel(id: ShortcutId): string {
-  return SHORTCUT_SCOPE_LABELS[DESKTOP_DEFAULTS[id][0]];
+/** Label of the default binding scope (where the key works), shown beside the Command in settings and the palette. */
+export function bindingScopeLabel(id: ShortcutId): string {
+  return BINDING_SCOPE_LABELS[DESKTOP_DEFAULTS[id][0]];
+}
+
+/** State-dependent title of the `toggle-sidebar` Command. */
+export function sidebarCommandTitle(collapsed: boolean): string {
+  return collapsed ? "Expand sidebar" : "Collapse sidebar";
+}
+
+const VIEW_MENU = new Set<ShortcutId>([
+  "command-palette",
+  "search-commands",
+  "search-spaces",
+  "toggle-sidebar",
+  "toggle-files",
+  "toggle-scratch",
+]);
+
+/** Native menu placement of a Desktop Command: Sigo app menu, View, Terminal, or Terminal > Navigation. */
+export function desktopMenuOf(id: DesktopCommandId): DesktopMenu {
+  if (id === "settings" || id === "keyboard-settings") return "app";
+  if (VIEW_MENU.has(id)) return "view";
+  return isNavigationShortcut(id) ? "navigation" : "terminal";
 }

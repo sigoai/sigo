@@ -13,13 +13,12 @@ import {
 } from "@sigo/commands";
 import { OPEN_COMPUTER_COMMAND } from "@sigo/environment/contract";
 import {
-  DESKTOP_MENU_ACTIONS,
-  SHORTCUT_ACTIONS,
+  DESKTOP_COMMAND_IDS,
+  DESKTOP_DEFAULTS,
   desktopDefaultChords,
   isPaletteEntry,
   isShortcutId,
   isTerminalEditShortcut,
-  sidebarActionLabel,
   type ShortcutId,
 } from "@sigo/keymap";
 import { OPEN_SPACE_COMMAND } from "@sigo/layout/contract";
@@ -32,6 +31,7 @@ import {
 } from "@sigo/workspaces/contract";
 
 import { OPEN_SETTINGS_PAGE_COMMAND } from "../settings/settings-links.ts";
+import { SHORTCUT_COMMAND_COPY, sidebarCommandTitle } from "./shortcut-command-copy.ts";
 
 /** State of the one handler registered for a shortcut-backed Command in the active Workbench. */
 export interface CommandHandlerState {
@@ -96,7 +96,7 @@ const TERMINAL_FOCUS_COMMANDS = new Set<ShortcutId>([
   "enter-terminal-input",
   "leave-terminal-input",
 ]);
-const MENU_COMMANDS = new Set<ShortcutId>(DESKTOP_MENU_ACTIONS.map(({ id }) => id));
+const DESKTOP_COMMANDS = new Set<ShortcutId>(DESKTOP_COMMAND_IDS);
 const PALETTE_UNAVAILABLE = "This computer's terminal directory is not available yet";
 
 const available: Availability = { available: true };
@@ -114,7 +114,7 @@ function handlerAvailability(id: ShortcutId, context: WorkbenchCommandContext): 
   if ((id === "new-tab" || id === "new-terminal") && !handler)
     return unavailable("No active Space");
   return unavailable(
-    handler || MENU_COMMANDS.has(id) ? SHORTCUT_ACTIONS[id][2] : "Not available here",
+    handler || DESKTOP_COMMANDS.has(id) ? SHORTCUT_COMMAND_COPY[id][2] : "Not available here",
   );
 }
 
@@ -128,7 +128,7 @@ function terminalAvailability(id: ShortcutId, context: WorkbenchCommandContext):
 }
 
 function shortcutCommand(id: ShortcutId): WorkbenchCommand {
-  const [title, target, condition] = SHORTCUT_ACTIONS[id];
+  const [title, target, condition] = SHORTCUT_COMMAND_COPY[id];
   const terminal = TERMINAL_FOCUS_COMMANDS.has(id) || isTerminalEditShortcut(id);
   return {
     id,
@@ -147,7 +147,7 @@ function shortcutCommand(id: ShortcutId): WorkbenchCommand {
     }),
     ...(id === "toggle-sidebar" && {
       label: (context: WorkbenchCommandContext) =>
-        sidebarActionLabel(context.handler(id)?.sidebarCollapsed ?? false),
+        sidebarCommandTitle(context.handler(id)?.sidebarCollapsed ?? false),
     }),
     availability: (context) =>
       terminal ? terminalAvailability(id, context) : handlerAvailability(id, context),
@@ -322,7 +322,8 @@ const ITEM_COMMANDS: readonly WorkbenchCommand[] = [
   ...ITEM_KINDS.map(favoriteCommand),
 ];
 
-const SHORTCUT_COMMAND_IDS = Object.keys(SHORTCUT_ACTIONS).filter(isShortcutId);
+// Every id with a default binding entry is a Command; keymap only binds keys to these ids.
+const SHORTCUT_COMMAND_IDS = Object.keys(DESKTOP_DEFAULTS).filter(isShortcutId);
 
 /**
  * The Workbench Command registry (ADR-0065), assembled once at startup. Migrated shortcut
@@ -356,3 +357,16 @@ export const WORKBENCH_COMMANDS: CommandRegistry<WorkbenchCommandContext> = crea
   ),
   ...ITEM_COMMANDS,
 ]);
+
+/** Registry title of a Command, for copy that names it (conflicts, diagnostics, menus); unknown ids show as is. */
+export function commandTitle(id: string): string {
+  return WORKBENCH_COMMANDS.get(id)?.title ?? id;
+}
+
+/** Title of a subject-free Command for the current state (for example `Expand sidebar`). */
+export function commandLabel(id: string, context: WorkbenchCommandContext): string {
+  const command = WORKBENCH_COMMANDS.get(id);
+  if (!command) return id;
+  if (command.subject !== undefined || !command.label) return command.title;
+  return command.label(context);
+}

@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 
 import {
   isAppleKeyboard,
+  DESKTOP_DEFAULTS,
   resolveShortcutBindings,
-  SHORTCUT_ACTIONS,
   shortcutChordLabel,
   webKeyboardHost,
   webShortcutChord,
@@ -27,9 +27,9 @@ export function webKeyboardExpectations(userAgent: string) {
       const chord = webShortcutChord(id, apple);
       return chord ? shortcutChordLabel(chord, apple ? "macos" : "linux") : undefined;
     },
-    /** Names of the actions that conflict with `action` once `overrides` are imported, in the order the import dialog lists them. */
-    conflictNames(action: ShortcutId, overrides: readonly ShortcutOverride[]): string[] {
-      const supported = (Object.keys(SHORTCUT_ACTIONS) as ShortcutId[]).filter(
+    /** Command ids that conflict with `action` once `overrides` are imported, in the order the import dialog lists them. */
+    conflictIds(action: ShortcutId, overrides: readonly ShortcutOverride[]): ShortcutId[] {
+      const supported = (Object.keys(DESKTOP_DEFAULTS) as ShortcutId[]).filter(
         (id) => webShortcutChord(id, true) || webShortcutChord(id, false),
       );
       const { issues } = resolveShortcutBindings(
@@ -40,7 +40,7 @@ export function webKeyboardExpectations(userAgent: string) {
         undefined,
         { terminalExit: undefined },
       );
-      return (issues.get(action)?.conflicts ?? []).map((id) => SHORTCUT_ACTIONS[id][0]);
+      return [...(issues.get(action)?.conflicts ?? [])];
     },
   };
 }
