@@ -238,17 +238,62 @@ index 2d3ed62..ce14f0a 100644
    /** Mark the underlying PTY as exited (terminal.exit on the wire). */
    fun finish(exitCode: Int) = terminal.finish(exitCode)
 diff --git a/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt b/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt
-index 9d6ad16..cf84bb2 100644
+index 9d6ad16..c31308c 100644
 --- a/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt
 +++ b/android/src/main/java/expo/modules/libghostty/GhosttyTerminalView.kt
-@@ -47,7 +47,13 @@
+@@ -6,12 +6,18 @@ import android.content.ClipboardManager
+ import android.content.Context
+ import android.graphics.Bitmap
+ import android.graphics.Canvas
++import android.graphics.Matrix
+ import android.graphics.Paint
+ import android.graphics.Path
+ import android.graphics.Rect
+ import android.graphics.Typeface
++import android.icu.lang.UCharacter
++import android.icu.lang.UProperty
++import android.icu.text.BreakIterator
++import android.os.Build
+ import android.provider.Settings
+ import android.text.InputType
++import android.text.Selection
+ import android.view.ActionMode
+ import android.view.Choreographer
+ import android.view.GestureDetector
+@@ -24,6 +30,7 @@ import android.view.MotionEvent
+ import android.view.ScaleGestureDetector
+ import android.view.View
+ import android.view.inputmethod.BaseInputConnection
++import android.view.inputmethod.CursorAnchorInfo
+ import android.view.inputmethod.EditorInfo
+ import android.view.inputmethod.InputConnection
+ import android.view.inputmethod.InputMethodManager
+@@ -47,7 +54,31 @@ import kotlin.math.roundToInt
   */
  internal class GhosttyTerminalView(context: Context) : View(context) {
    var onInputBytes: ((ByteArray) -> Unit)? = null
 -  var onGridResize: ((cols: Int, rows: Int) -> Unit)? = null
 +  var onGridResize: ((cols: Int, rows: Int, cellWidth: Float, cellHeight: Int) -> Unit)? = null
 +  var readOnly = false
++    set(value) {
++      val wasWritable = !field
++      field = value
++      // Uncommitted IME text never outlives typing into the terminal: drop it, do not send it.
++      if (value && wasWritable) discardComposition()
++    }
 +  var allowTerminalReplies = false
++
++  // ── IME composition (SIGO-721) ──
++  // Composing text (Android's counterpart of iOS marked text) is drawn at the
++  // terminal cursor and kept out of the PTY until the IME commits it.
++  private var preedit = ""
++  /** Caret inside [preedit], in UTF-16 units. */
++  private var preeditCaret = 0
++  private var inputConnection: TerminalInputConnection? = null
++  private var cursorUpdateMode = 0
++  private val preeditPaint = Paint()
++  /** Key whose release is swallowed because its press only edited or committed the composition. */
++  private var swallowedKeyUp = KeyEvent.KEYCODE_UNKNOWN
 +
 +  /** Screen and input mode changes, packed as in GhosttyVt.nativeInputModes. */
 +  var onInputModes: ((Int) -> Unit)? = null
@@ -256,7 +301,7 @@ index 9d6ad16..cf84bb2 100644
  
    /** Sticky-modifier source for accessory-bar keys and IME text (optional). */
    var accessoryBar: TerminalAccessoryBar? = null
-@@ -193,9 +199,7 @@
+@@ -193,9 +224,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
            clearSelection()
            return true
          }
@@ -267,7 +312,7 @@ index 9d6ad16..cf84bb2 100644
          return true
        }
  
-@@ -260,6 +264,7 @@
+@@ -260,6 +289,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
      context,
      object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
@@ -275,7 +320,7 @@ index 9d6ad16..cf84bb2 100644
          pinchScale = 1f
          pinchLastScale = 1f
          return true
-@@ -335,15 +340,31 @@
+@@ -335,19 +365,36 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
  
    // ── Session I/O ──
  
@@ -313,7 +358,20 @@ index 9d6ad16..cf84bb2 100644
    }
  
    /** Mark the underlying PTY as exited: stop forwarding input. */
-@@ -368,7 +389,7 @@
+   fun finish(@Suppress("UNUSED_PARAMETER") exitCode: Int) {
++    discardComposition()
+     finished = true
+   }
+ 
+@@ -361,6 +408,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+     scroller.abortAnimation()
+     removeCallbacks(flingRunnable)
+     actionMode?.finish()
++    inputConnection = null
+     if (handle != 0L) {
+       GhosttyVt.nativeFree(handle)
+       handle = 0
+@@ -368,7 +416,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
    }
  
    private fun sendBytes(bytes: ByteArray) {
@@ -322,7 +380,196 @@ index 9d6ad16..cf84bb2 100644
        if (selectionMode) clearSelection()
        // Typing while scrolled into history jumps back to the live view.
        if (handle != 0L && scrollbarOffset + scrollbarLen < scrollbarTotal) {
-@@ -449,15 +470,15 @@
+@@ -440,6 +488,188 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+     }
+   }
+ 
++  // ── IME composition ──
++
++  /** One grapheme of the composing text: its UTF-16 range and terminal cell width. */
++  private class PreeditGlyph(val start: Int, val end: Int, val width: Int)
++
++  /** Where the composing text sits on the grid. */
++  private class PreeditLayout(val column: Int, val row: Int, val glyphs: List<PreeditGlyph>) {
++    /** Cells taken by the composing text before a UTF-16 index (rounded down to a grapheme). */
++    fun cellsBefore(utf16Index: Int): Int = glyphs.filter { it.end <= utf16Index }.sumOf { it.width }
++  }
++
++  private fun setPreedit(text: String, caret: Int) {
++    val clampedCaret = caret.coerceIn(0, text.length)
++    if (text == preedit && clampedCaret == preeditCaret) return
++    preedit = text
++    preeditCaret = clampedCaret
++    if (text.isNotEmpty()) {
++      if (selectionMode) clearSelection()
++      holdBlinkSolid()
++    }
++    invalidate()
++    reportCursorAnchor(immediate = false)
++  }
++
++  /**
++   * The composing text starts at the cursor cell and runs right, wide graphemes taking two
++   * cells; when it would pass the right edge it shifts left to stay visible (as Ghostty does).
++   */
++  private fun preeditLayout(): PreeditLayout {
++    val glyphs = ArrayList<PreeditGlyph>()
++    val breaks = BreakIterator.getCharacterInstance()
++    breaks.setText(preedit)
++    var start = breaks.first()
++    var end = breaks.next()
++    while (end != BreakIterator.DONE) {
++      glyphs.add(PreeditGlyph(start, end, displayWidth(preedit, start, end)))
++      start = end
++      end = breaks.next()
++    }
++    val width = glyphs.sumOf { it.width }
++    val cursorColumn = cursorX.coerceIn(0, max(0, cols - 1))
++    val column = if (cursorColumn + width > cols) max(0, cols - width) else cursorColumn
++    return PreeditLayout(column, cursorY.coerceIn(0, max(0, rows - 1)), glyphs)
++  }
++
++  /** Terminal width of one grapheme: 2 cells for East Asian wide/fullwidth (and emoji), else 1. */
++  private fun displayWidth(text: String, start: Int, end: Int): Int {
++    var index = start
++    while (index < end) {
++      val codePoint = text.codePointAt(index)
++      val eastAsianWidth = UCharacter.getIntPropertyValue(codePoint, UProperty.EAST_ASIAN_WIDTH)
++      if (eastAsianWidth == UCharacter.EastAsianWidth.WIDE ||
++        eastAsianWidth == UCharacter.EastAsianWidth.FULLWIDTH
++      ) {
++        return 2
++      }
++      index += Character.charCount(codePoint)
++    }
++    return 1
++  }
++
++  /** Composing text over the cursor cells: underlined, with a bar caret where the IME puts it. */
++  private fun drawPreedit(canvas: Canvas) {
++    val layout = preeditLayout()
++    val top = (layout.row * cellHeight).toFloat()
++    val bottom = top + cellHeight
++    var cell = layout.column
++    for (glyph in layout.glyphs) {
++      val left = cell * cellWidth
++      val right = left + glyph.width * cellWidth
++      preeditPaint.style = Paint.Style.FILL
++      preeditPaint.color = defaultBg
++      canvas.drawRect(left, top, right, bottom, preeditPaint)
++      textPaint.color = defaultFg
++      canvas.drawText(preedit, glyph.start, glyph.end, left, top + baseline, textPaint)
++      preeditPaint.color = defaultFg
++      canvas.drawRect(left, bottom - underlineThickness, right, bottom, preeditPaint)
++      cell += glyph.width
++    }
++    val caretX = (layout.column + layout.cellsBefore(preeditCaret)) * cellWidth
++    cursorPaint.style = Paint.Style.FILL
++    cursorPaint.color = if (cursorColor != 0) cursorColor else defaultFg
++    canvas.drawRect(caretX, top, caretX + underlineThickness * 2, bottom, cursorPaint)
++  }
++
++  /**
++   * Tells the IME where the composing text and caret are on screen, so its candidate
++   * window follows the terminal cursor. Sent on request and, while the IME monitors,
++   * whenever the composing text or the cursor moves.
++   */
++  private fun reportCursorAnchor(immediate: Boolean) {
++    if (!immediate && (cursorUpdateMode and InputConnection.CURSOR_UPDATE_MONITOR) == 0) return
++    val connection = inputConnection ?: return
++    val imm = context.getSystemService(InputMethodManager::class.java) ?: return
++    val layout = preeditLayout()
++    val top = (layout.row * cellHeight).toFloat()
++    val bottom = top + cellHeight
++    val matrix = Matrix()
++    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++      transformMatrixToGlobal(matrix)
++    } else {
++      val location = IntArray(2)
++      getLocationOnScreen(location)
++      matrix.setTranslate(location[0].toFloat(), location[1].toFloat())
++    }
++    val start = max(0, connection.composingStart())
++    val caret = start + preeditCaret
++    val builder = CursorAnchorInfo.Builder()
++      .setMatrix(matrix)
++      .setSelectionRange(caret, caret)
++    if (preedit.isNotEmpty()) {
++      builder.setComposingText(start, preedit)
++      var cell = layout.column
++      for (glyph in layout.glyphs) {
++        val left = cell * cellWidth
++        val right = left + glyph.width * cellWidth
++        for (index in glyph.start until glyph.end) {
++          builder.addCharacterBounds(
++            start + index, left, top, right, bottom, CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION
++          )
++        }
++        cell += glyph.width
++      }
++    }
++    val caretX = (layout.column + layout.cellsBefore(preeditCaret)) * cellWidth
++    builder.setInsertionMarkerLocation(
++      caretX, top, top + baseline, bottom, CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION
++    )
++    imm.updateCursorAnchorInfo(this, builder.build())
++  }
++
++  /** Drops uncommitted IME text without sending it, and resets the IME's own composition. */
++  private fun discardComposition() {
++    val hadComposition = preedit.isNotEmpty()
++    inputConnection?.clearComposition()
++    setPreedit("", 0)
++    if (hadComposition) restartIme()
++  }
++
++  /** Commits composing text from our side (for a key the IME let through), then resets the IME. */
++  private fun commitComposition() {
++    val text = preedit
++    if (text.isEmpty()) return
++    inputConnection?.clearComposition()
++    setPreedit("", 0)
++    sendText(text)
++    restartIme()
++  }
++
++  private fun restartIme() {
++    context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
++  }
++
++  /**
++   * A key the IME passed on while text is still composing, matching iOS marked text:
++   * Backspace edits the composing text and Return only commits it, so neither reaches the
++   * terminal; any other key commits the composition first and then goes to the terminal.
++   */
++  private fun routeKeyDuringComposition(event: KeyEvent): Boolean {
++    if (KeyEvent.isModifierKey(event.keyCode)) return false
++    val down = event.action == KeyEvent.ACTION_DOWN
++    return when (event.keyCode) {
++      KeyEvent.KEYCODE_DEL -> {
++        if (down) {
++          val connection = inputConnection
++          if (connection != null) connection.deleteComposingBackward() else discardComposition()
++        }
++        swallowedKeyUp = event.keyCode
++        true
++      }
++      KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
++        if (down) commitComposition()
++        swallowedKeyUp = event.keyCode
++        true
++      }
++      else -> {
++        if (down) commitComposition()
++        false
++      }
++    }
++  }
++
+   // ── Layout / resize ──
+ 
+   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+@@ -449,15 +679,15 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
  
    private fun updateGridGeometry(force: Boolean) {
      if (width <= 0 || height <= 0 || handle == 0L) return
@@ -341,7 +588,24 @@ index 9d6ad16..cf84bb2 100644
      }
      scheduleFrame()
    }
-@@ -585,7 +606,7 @@
+@@ -511,6 +741,8 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+     buf.int // rows
+     defaultBg = buf.int
+     defaultFg = buf.int
++    val previousCursorX = cursorX
++    val previousCursorY = cursorY
+     cursorX = buf.int
+     cursorY = buf.int
+     cursorStyle = buf.int
+@@ -519,6 +751,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+     cursorBlinks = buf.int != 0
+     cursorColor = buf.int
+     syncBlinkTimer()
++    if (cursorX != previousCursorX || cursorY != previousCursorY) reportCursorAnchor(immediate = false)
+ 
+     if (dirtyKind == DIRTY_FULL) canvas.drawColor(defaultBg)
+     repeat(rowCount) { drawRowRecord(buf, canvas, snapCols) }
+@@ -585,7 +818,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
    }
  
    private fun pasteFromClipboard() {
@@ -350,7 +614,7 @@ index 9d6ad16..cf84bb2 100644
      val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
      val clip = clipboard.primaryClip?.takeIf { it.itemCount > 0 } ?: return
      val text = clip.getItemAt(0).coerceToText(context)?.toString()
-@@ -620,7 +641,7 @@
+@@ -620,7 +853,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
        object : ActionMode.Callback2() {
          override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
            menu.add(Menu.NONE, MENU_COPY, 0, android.R.string.copy)
@@ -359,7 +623,16 @@ index 9d6ad16..cf84bb2 100644
            menu.add(Menu.NONE, MENU_SELECT_ALL, 2, android.R.string.selectAll)
            return true
          }
-@@ -1011,9 +1032,13 @@
+@@ -885,7 +1118,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+   override fun onDraw(canvas: Canvas) {
+     canvas.drawColor(defaultBg)
+     bitmap?.let { canvas.drawBitmap(it, 0f, 0f, null) }
+-    drawCursor(canvas)
++    if (preedit.isEmpty()) drawCursor(canvas) else drawPreedit(canvas)
+     drawSelectionHandles(canvas)
+     drawScrollIndicator(canvas)
+     drawJumpToBottomChip(canvas)
+@@ -1011,18 +1244,29 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
      return gestureDetector.onTouchEvent(event) || super.onTouchEvent(event)
    }
  
@@ -370,20 +643,218 @@ index 9d6ad16..cf84bb2 100644
 +  override fun onCheckIsTextEditor(): Boolean = !readOnly
  
 -  override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+-    // Visible-password + no-suggestions keeps IMEs in send-as-you-type mode
+-    // (no autocorrect batching) while still allowing CJK composition.
 +  override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
-+    if (readOnly) return null
-     // Visible-password + no-suggestions keeps IMEs in send-as-you-type mode
-     // (no autocorrect batching) while still allowing CJK composition.
++    if (readOnly) {
++      inputConnection = null
++      return null
++    }
++    // Plain text + no-suggestions keeps Latin IMEs in send-as-you-type mode. Not a
++    // password variation: Chinese, Japanese and Korean IMEs fall back to Latin-only
++    // layouts in password fields, so composition would never start (SIGO-721).
      outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
-@@ -1034,7 +1059,7 @@
+-      InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+       InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+     outAttrs.imeOptions = EditorInfo.IME_ACTION_NONE or
+       EditorInfo.IME_FLAG_NO_FULLSCREEN or
+       EditorInfo.IME_FLAG_NO_EXTRACT_UI
+-    return TerminalInputConnection()
++    // The editor is always empty: committed text goes to the PTY, only composing text stays.
++    outAttrs.initialSelStart = 0
++    outAttrs.initialSelEnd = 0
++    setPreedit("", 0)
++    return TerminalInputConnection().also { inputConnection = it }
+   }
+ 
+   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+@@ -1034,9 +1278,14 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
    }
  
    internal fun handleKeyEvent(event: KeyEvent): Boolean {
 -    if (handle == 0L || finished) return false
 +    if (handle == 0L || finished || readOnly) return false
++    if (event.action == KeyEvent.ACTION_UP && event.keyCode == swallowedKeyUp) {
++      swallowedKeyUp = KeyEvent.KEYCODE_UNKNOWN
++      return true
++    }
      @Suppress("DEPRECATION")
      if (event.action == KeyEvent.ACTION_MULTIPLE && event.characters != null) {
++      commitComposition()
        sendText(event.characters)
+       return true
+     }
+@@ -1045,6 +1294,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+       KeyEvent.ACTION_UP -> 0
+       else -> return false
+     }
++    if (preedit.isNotEmpty() && routeKeyDuringComposition(event)) return true
+     // Sticky accessory-bar modifiers apply to hardware keys too.
+     val bar = accessoryBar
+     val stickyMeta = if (action == 1) bar?.stickyMetaState() ?: 0 else 0
+@@ -1067,22 +1317,135 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+     return true
+   }
+ 
++  /**
++   * Full-editor connection: BaseInputConnection never turns its editable into key events,
++   * this class alone decides what reaches the PTY. The editable only ever holds the
++   * composing text; committed text is sent and cleared at once.
++   */
+   private inner class TerminalInputConnection :
+-    BaseInputConnection(this@GhosttyTerminalView, false) {
++    BaseInputConnection(this@GhosttyTerminalView, true) {
++
++    fun composingStart(): Int = editable?.let { BaseInputConnection.getComposingSpanStart(it) } ?: -1
++
++    fun clearComposition() {
++      val content = editable ?: return
++      BaseInputConnection.removeComposingSpans(content)
++      content.clear()
++    }
++
++    /** Backspace that reached the view while composing: trims the composing text only. */
++    fun deleteComposingBackward() {
++      val content = editable ?: return
++      val start = BaseInputConnection.getComposingSpanStart(content)
++      val end = BaseInputConnection.getComposingSpanEnd(content)
++      if (start < 0 || end <= start) return
++      val caret = Selection.getSelectionEnd(content).coerceIn(start, end)
++      if (caret == start) return
++      val breaks = BreakIterator.getCharacterInstance()
++      breaks.setText(content.toString())
++      val from = max(start, breaks.preceding(caret))
++      content.delete(from, caret)
++      syncPreedit()
++      val composingStart = BaseInputConnection.getComposingSpanStart(content)
++      context.getSystemService(InputMethodManager::class.java)?.updateSelection(
++        this@GhosttyTerminalView,
++        from,
++        from,
++        composingStart,
++        BaseInputConnection.getComposingSpanEnd(content)
++      )
++    }
++
++    private fun composingText(): String {
++      val content = editable ?: return ""
++      val start = BaseInputConnection.getComposingSpanStart(content)
++      val end = BaseInputConnection.getComposingSpanEnd(content)
++      if (start < 0 || end < 0 || start == end) return ""
++      return content.subSequence(minOf(start, end), max(start, end)).toString()
++    }
++
++    private fun syncPreedit() {
++      val content = editable ?: return
++      val start = BaseInputConnection.getComposingSpanStart(content)
++      val end = BaseInputConnection.getComposingSpanEnd(content)
++      if (start < 0 || end < 0 || start == end) {
++        setPreedit("", 0)
++        return
++      }
++      val from = minOf(start, end)
++      val to = max(start, end)
++      val caret = Selection.getSelectionEnd(content).coerceIn(from, to) - from
++      setPreedit(content.subSequence(from, to).toString(), caret)
++    }
++
++    override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
++      if (readOnly || finished) return false
++      if (text.isNotEmpty() && (accessoryBar?.stickyMetaState() ?: 0) != 0) {
++        // A lit sticky modifier turns the first composed key into a chord, as on iOS.
++        clearComposition()
++        setPreedit("", 0)
++        sendText(text)
++        restartIme()
++        return true
++      }
++      super.setComposingText(text, newCursorPosition)
++      syncPreedit()
++      return true
++    }
++
++    override fun setComposingRegion(start: Int, end: Int): Boolean {
++      super.setComposingRegion(start, end)
++      syncPreedit()
++      return true
++    }
++
+     override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
++      clearComposition()
++      setPreedit("", 0)
++      sendText(text)
++      return true
++    }
++
++    /** IMEs and closeConnection() call this to keep the composing text: it is committed. */
++    override fun finishComposingText(): Boolean {
++      val text = composingText()
++      clearComposition()
++      setPreedit("", 0)
+       sendText(text)
+-      return super.commitText("", newCursorPosition)
++      return true
+     }
+ 
+     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+-      repeat(beforeLength) {
++      if (preedit.isNotEmpty()) {
++        // Text around a composition is the IME's business; nothing reaches the terminal.
++        super.deleteSurroundingText(beforeLength, afterLength)
++        syncPreedit()
++        return true
++      }
++      sendDeletes(beforeLength)
++      return true
++    }
++
++    override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
++      if (preedit.isNotEmpty()) {
++        super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
++        syncPreedit()
++        return true
++      }
++      sendDeletes(beforeLength)
++      return true
++    }
++
++    private fun sendDeletes(count: Int) {
++      repeat(count) {
+         sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+         sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+       }
+-      return true
+     }
+ 
+     override fun performEditorAction(actionCode: Int): Boolean {
++      // Return while composing only commits, as with iOS marked text.
++      if (preedit.isNotEmpty()) return finishComposingText()
+       sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+       sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+       return true
+@@ -1092,6 +1455,22 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
+       if (handleKeyEvent(event)) return true
+       return super.sendKeyEvent(event)
+     }
++
++    override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
++      this@GhosttyTerminalView.cursorUpdateMode = cursorUpdateMode
++      if ((cursorUpdateMode and InputConnection.CURSOR_UPDATE_IMMEDIATE) != 0) {
++        reportCursorAnchor(immediate = true)
++      }
++      return true
++    }
++
++    override fun closeConnection() {
++      super.closeConnection()
++      if (inputConnection === this) {
++        inputConnection = null
++        this@GhosttyTerminalView.cursorUpdateMode = 0
++      }
++    }
+   }
+ 
+   private companion object {
 diff --git a/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt b/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
 index 8cfe86e..c994c83 100644
 --- a/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
