@@ -2,12 +2,19 @@ import { authorizeOwners, itemRefKey, type ItemRef } from "@sigo/commands";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { useSearch } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
+import { settingsParamSchema } from "../settings/settings-links.ts";
 import { useTaskPaletteSource } from "../tasks/index.ts";
-import { useCachedWorkspaceMembershipList } from "../workspaces/workspaces-api.ts";
+import {
+  useCachedWorkspaceList,
+  useCachedWorkspaceMembershipList,
+} from "../workspaces/workspaces-api.ts";
+import { workspaceBrowserSearchSchema } from "../workspaces/workspaces-links.ts";
+import { useComputerFilter } from "./computer-filter-preference.ts";
 import type { Computer } from "./computers.ts";
-import { usePaletteAccount } from "./palette-account.ts";
+import { usePaletteAccount, type PaletteAccount } from "./palette-account.ts";
+import { paletteDestinations, type PaletteDestinations } from "./palette-destination.ts";
 import { forgetRawEmailPaletteFavorites } from "./palette-favorites.ts";
 import {
   reconcilePaletteMemory,
@@ -18,7 +25,7 @@ import { useWorkbench } from "./workbench-context.ts";
 import { useDisplayedPosition } from "./workbench-position.ts";
 
 // Recent is recorded where navigation happens, not in the palette (ADR-0065): whatever moved the user (sidebar, Inbox,
-// a link, the palette), the destination shown now becomes one visit once it has settled. Intermediate route and focus
+// a link, the palette), each Palette item shown now (see palette-destination.ts) becomes one visit once it has settled. Intermediate route and focus
 // updates within that settle time, repeats of the same destination, and Commands that leave it unchanged record nothing.
 
 /** A destination must stay shown this long to count as a visit, so one navigation's intermediate updates record once. */
@@ -28,42 +35,83 @@ const destinationStore = createStore<{ readonly current: string | undefined }>((
   current: undefined,
 }));
 
-let pending:
-  | { readonly record: () => void; readonly timer: ReturnType<typeof setTimeout> }
-  | undefined;
+/** Visits still settling, at most one per destination channel. */
+const pending = new Set<{
+  readonly record: () => void;
+  readonly timer: ReturnType<typeof setTimeout>;
+}>();
 
 /** Serialized ref of the destination shown now; the empty palette leaves it out of Recent. */
 export function useCurrentDestination(): string | undefined {
   return useStore(destinationStore, ({ current }) => current);
 }
 
-/** Records a destination that is still settling, so the palette opened right after a navigation sees it. */
+/** Records destinations that are still settling, so the palette opened right after a navigation sees them. */
 export function flushPaletteVisit(): void {
-  if (!pending) return;
-  clearTimeout(pending.timer);
-  const { record } = pending;
-  pending = undefined;
-  record();
+  const settling = [...pending];
+  pending.clear();
+  for (const { record, timer } of settling) {
+    clearTimeout(timer);
+    record();
+  }
 }
 
-function useDestination(selectedBotId: string | undefined): ItemRef | undefined {
+function useDestinations(selectedBotId: string | undefined): PaletteDestinations {
   const { environmentId } = useWorkbench();
   const position = useDisplayedPosition(true);
   const search = useSearch({ strict: false });
   const tasks = useTaskPaletteSource();
-  if (selectedBotId) return { kind: "bot", environmentId, botId: selectedBotId };
-  if (search.workspaces) {
-    const taskId = search.task ? tasks.taskId(search.task) : undefined;
-    const task = tasks.items.find(({ ref }) => ref.kind === "task" && ref.taskId === taskId);
-    return task?.ref;
-  }
-  if (!position) return undefined;
-  return {
-    kind: "space",
-    environmentId: position.environmentId,
-    coreId: position.coreId,
-    spaceId: position.spaceId,
-  };
+  const workspaceList = useCachedWorkspaceList();
+  const { filter } = useComputerFilter();
+  return paletteDestinations({
+    selectedBot: selectedBotId ? { environmentId, botId: selectedBotId } : undefined,
+    workspaces: workspaceBrowserSearchSchema.parse(search),
+    workspaceList,
+    taskReplica: { workspaceId: tasks.workspaceId, taskId: tasks.taskId },
+    space: position && {
+      environmentId: position.environmentId,
+      coreId: position.coreId,
+      spaceId: position.spaceId,
+    },
+    settings: settingsParamSchema.parse(search.settings),
+    computerFilter: filter,
+  });
+}
+
+/**
+ * Records one visit once `destination` has stayed shown for the settle time; a repeat of the latest visit records
+ * nothing. With `onlyChanges`, the value found on mount is no visit (a filter restored on app start is no navigation).
+ */
+function useRecordVisit(
+  destination: ItemRef | undefined,
+  account: PaletteAccount | undefined,
+  onlyChanges = false,
+): void {
+  const key = destination && itemRefKey(destination);
+  const origin = account?.origin;
+  const accountId = account?.accountId;
+  const seen = useRef<{ readonly key: string | undefined } | undefined>(undefined);
+  useEffect(() => {
+    const previous = seen.current;
+    seen.current = { key };
+    if (onlyChanges && (!previous || previous.key === key)) return;
+    if (!destination || origin === undefined || accountId === undefined) return;
+    const record = () => recordPaletteVisit({ origin, accountId }, destination, Date.now());
+    const entry = {
+      record,
+      timer: setTimeout(() => {
+        pending.delete(entry);
+        record();
+      }, VISIT_SETTLE_MS),
+    };
+    pending.add(entry);
+    return () => {
+      clearTimeout(entry.timer);
+      pending.delete(entry);
+    };
+    // The ref object changes every render; its serialized key is the destination's identity.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- keyed by the destination key, not by object identity
+  }, [key, origin, accountId, onlyChanges]);
 }
 
 /**
@@ -82,28 +130,19 @@ export function PaletteMemorySync({
   selectedBotId: string | undefined;
 }) {
   const account = usePaletteAccount();
-  const destination = useDestination(selectedBotId);
+  const destinations = useDestinations(selectedBotId);
   const memberships = useCachedWorkspaceMembershipList();
-  const destinationKey = destination && itemRefKey(destination);
   const origin = account?.origin;
   const accountId = account?.accountId;
-
+  // The palette leaves out of Recent what is shown now: the Settings page over the main area, else the main area.
+  const current = destinations.settings ?? destinations.main ?? destinations.computer;
+  const currentKey = current && itemRefKey(current);
   useEffect(() => {
-    destinationStore.setState({ current: destinationKey });
-    if (!destination || origin === undefined || accountId === undefined) return;
-    const record = () => recordPaletteVisit({ origin, accountId }, destination, Date.now());
-    const timer = setTimeout(() => {
-      pending = undefined;
-      record();
-    }, VISIT_SETTLE_MS);
-    pending = { record, timer };
-    return () => {
-      clearTimeout(timer);
-      if (pending?.timer === timer) pending = undefined;
-    };
-    // The ref object changes every render; its serialized key is the destination's identity.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- keyed by destinationKey, not by object identity
-  }, [destinationKey, origin, accountId]);
+    destinationStore.setState({ current: currentKey });
+  }, [currentKey]);
+  useRecordVisit(destinations.main, account);
+  useRecordVisit(destinations.settings, account);
+  useRecordVisit(destinations.computer, account, true);
 
   useEffect(() => {
     if (origin === undefined || accountId === undefined) return;

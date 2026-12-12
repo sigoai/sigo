@@ -88,7 +88,9 @@ export function useTaskPaletteSource(): TaskPaletteSource {
       const task = byId.get(taskId);
       return task ? (task.identifier ?? task.id) : undefined;
     },
+    // Identifiers in links may differ in case (`pay-41`), as the Task view accepts.
     taskId: (routeKey) =>
-      byId.get(routeKey)?.id ?? tasks.find(({ identifier }) => identifier === routeKey)?.id,
+      byId.get(routeKey)?.id ??
+      tasks.find(({ identifier }) => identifier?.toUpperCase() === routeKey.toUpperCase())?.id,
   };
 }
