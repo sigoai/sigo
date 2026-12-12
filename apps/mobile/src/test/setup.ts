@@ -29,6 +29,9 @@ vi.mock("../terminal-history-keys.tsx", async () => {
   };
 });
 
+// The hardware keyboard signal is a native module; tests see no keyboard unless they mock `../hardware-keyboard.ts`.
+vi.mock("../../modules/hardware-keyboard/index.ts", () => ({ HardwareKeyboardNative: null }));
+
 // Haptics are a native module; the terminal input switch plays one per switch.
 vi.mock("expo-haptics", () => ({
   impactAsync: vi.fn(async () => undefined),
