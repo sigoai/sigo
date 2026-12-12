@@ -20,6 +20,12 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { CLI_AGENT_FEATURE, agentCallTimeout } from "./cli-agent-contract.ts";
 import type { AgentProcedure } from "./cli-agent-remote.ts";
 import {
+  CLI_TERMINAL_WRITE_FEATURE,
+  TERMINAL_WRITE_TIMEOUT_MS,
+  type TerminalWriteCall,
+  type TerminalWriteResult,
+} from "./cli-terminal-write-contract.ts";
+import {
   CLI_WORKBENCH_FEATURE,
   type CliWorkbenchOperation,
   type CliWorkbenchReply,
@@ -47,6 +53,13 @@ interface ConnectionContext {
 }
 
 export interface NativeProcedures {
+  terminalWrite?:
+    | ((
+        call: TerminalWriteCall,
+        caller: NativeCaller,
+        signal: AbortSignal,
+      ) => Promise<TerminalWriteResult>)
+    | undefined;
   ownerAttach?: ((peer: WebSocket, caller: NativeCaller) => void) | undefined;
   agentCommand?: AgentProcedure | undefined;
   remoteComputer?:
@@ -71,7 +84,14 @@ export interface NativeProcedures {
 function nativeHandler(
   daemon: EnvironmentHello,
   holder: HostDaemonHolder,
-  { agentCommand, diagnostics, ownerDevice, ownerWorkbench, remoteComputer }: NativeProcedures,
+  {
+    agentCommand,
+    diagnostics,
+    ownerDevice,
+    ownerWorkbench,
+    remoteComputer,
+    terminalWrite,
+  }: NativeProcedures,
 ) {
   const rpc = implement(nativeProtocolContract).$context<ConnectionContext>();
   return new RPCHandler(
@@ -130,6 +150,21 @@ function nativeHandler(
             AbortSignal.timeout(agentCallTimeout(input)),
           ]),
           context.caller,
+        );
+      }),
+      terminalWrite: rpc.terminalWrite.handler(({ input, context, signal }) => {
+        if (!terminalWrite || !context.protocol?.features.includes(CLI_TERMINAL_WRITE_FEATURE))
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Negotiate Terminal writes first.",
+          });
+        return terminalWrite(
+          input,
+          context.caller,
+          AbortSignal.any([
+            context.lifetime,
+            ...(signal ? [signal] : []),
+            AbortSignal.timeout(TERMINAL_WRITE_TIMEOUT_MS),
+          ]),
         );
       }),
       ownerDevice: rpc.ownerDevice.handler(({ input, context }) => {
@@ -194,6 +229,7 @@ export async function startProtocolSocketAt(
   const features = [
     ...new Set([
       ...daemon.features,
+      ...(procedures.terminalWrite ? [CLI_TERMINAL_WRITE_FEATURE] : []),
       ...(procedures.agentCommand ? [CLI_AGENT_FEATURE] : []),
       ...(procedures.diagnostics ? [HOST_DAEMON_DIAGNOSTICS_FEATURE] : []),
       ...(procedures.remoteComputer ? [REMOTE_COMPUTER_FEATURE] : []),
