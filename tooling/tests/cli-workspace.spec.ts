@@ -125,6 +125,10 @@ test("compiled CLI reads and writes Workspace Tasks without a daemon", async () 
 });
 
 test("compiled completion uses cached Computer names and Task identifiers offline", async () => {
+  test.skip(
+    process.platform !== "linux",
+    "Requires an isolated Linux credential store. The compiled CLI uses the user's Keychain on macOS.",
+  );
   const root = mkdtempSync("/tmp/sigo-cli-completion-");
   const { service } = await startLocalService({
     webOrigin: "https://web.example.test",
