@@ -74,13 +74,17 @@ test("Web shortcut test shows only current press, clears on blur/close, and does
       .getByRole("button", { name: "Keyboard shortcuts" })
       .press("Enter");
     const settings = page.getByRole("dialog", { name: "Settings" });
-    const before = await page.evaluate(() =>
-      JSON.stringify(
-        Object.keys(localStorage)
-          .sort()
-          .map((key) => [key, localStorage.getItem(key)]),
-      ),
-    );
+    // Opening Settings records a Recent visit (Palette memory) once it settles; that is navigation, not the test.
+    const savedSettings = () =>
+      page.evaluate(() =>
+        JSON.stringify(
+          Object.keys(localStorage)
+            .filter((key) => !key.startsWith("sigo:palette-memory:"))
+            .sort()
+            .map((key) => [key, localStorage.getItem(key)]),
+        ),
+      );
+    const before = await savedSettings();
     await settings.getByRole("button", { name: "Test shortcut" }).press("Enter");
     const area = settings.getByRole("button", { name: "Test area" });
     await expect(area).toBeFocused();
@@ -128,15 +132,7 @@ test("Web shortcut test shows only current press, clears on blur/close, and does
     await settings.getByRole("button", { name: "Test shortcut" }).press("Enter");
     await expect(area).toBeFocused();
     await expect(settings.getByRole("status").filter({ hasText: "F8" })).toHaveCount(0);
-    expect(
-      await page.evaluate(() =>
-        JSON.stringify(
-          Object.keys(localStorage)
-            .sort()
-            .map((key) => [key, localStorage.getItem(key)]),
-        ),
-      ),
-    ).toBe(before);
+    expect(await savedSettings()).toBe(before);
     await captureDiagnosticEvidence(page, "web");
     await settings.getByRole("button", { name: "Close settings" }).press("Enter");
     await page.getByRole("link", { name: "diagnostic-probe", exact: true }).click();
