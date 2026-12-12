@@ -107,7 +107,7 @@ function sameRoot(a: string, b: string): boolean {
 /**
  * Environment-side repository projector. `project(places)` picks the first place that resolves to a repository and returns
  * its repository and checkout projection (SIGO-198), or undefined outside a repo. Notifies subscribers on changes.
- * React-free, shared by desktop main process and Companion.
+ * React-free, shared by desktop main process and Host daemon.
  */
 export class RepositoryProjector {
   readonly #git: ReadOnlyGitRunner;

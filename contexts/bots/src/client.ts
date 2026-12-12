@@ -441,7 +441,7 @@ export async function wakeLivePreview(
   return openLivePreviewResponseSchema.parse(raw);
 }
 
-/** Fetches the environment's E2E snapshot decryption key over the authenticated Companion channel. */
+/** Fetches the environment's E2E snapshot decryption key over the authenticated Host daemon channel. */
 export async function getBotSnapshotKey(
   transport: BotApiTransport,
   signal?: AbortSignal,

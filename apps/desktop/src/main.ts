@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,11 +12,13 @@ import {
   DESKTOP_WORKBENCH_SCHEME,
 } from "@sigo/accounts/contract";
 import { CORE_POWER_PATH, type CorePowerEventKind } from "@sigo/environment/contract";
+import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import { terminalReferenceSchema, type HandoffPresence } from "@sigo/terminals/contract";
 import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   ipcMain,
   powerMonitor,
   protocol,
@@ -42,15 +45,26 @@ import {
   createTerminalClipboard,
   terminalClipboardMode,
 } from "./clipboard-files.ts";
-import { CompanionClient, findServingCompanion, type OwnerSession } from "./companion-client.ts";
-import { CompanionEnvironment } from "./companion-environment.ts";
-import { CompanionHost } from "./companion-host.ts";
+import {
+  changeComputerService,
+  computerServiceActionSchema,
+  computerServicePreferences,
+} from "./computer-service.ts";
 import { parseWorkspaceJoinDeepLink, workspaceJoinWorkbenchUrl } from "./deep-links.ts";
 import { watchPresence } from "./desktop-presence.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
 import { externalLinkTarget } from "./external-links.ts";
+import {
+  HostDaemonClient,
+  findServingHostDaemon,
+  type OwnerSession,
+} from "./host-daemon-client.ts";
+import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
+import { HostDaemonManager } from "./host-daemon-manager.ts";
+import { installHostDaemon, installSigoCommand } from "./install-host-daemon.ts";
 import { openLocalFileInEditor, revealLocalFileInFolder } from "./local-file-actions.ts";
 import { launchedAtLogin, LoginItem } from "./login-item.ts";
+import { ManagedHostDaemon } from "./managed-host-daemon.ts";
 import { officialService } from "./official-service.ts";
 import { DesktopProcessLog } from "./process-log.ts";
 import { QuitGuard } from "./quit-guard.ts";
@@ -63,10 +77,17 @@ import {
   TerminalRecords,
   terminalRecordsChannels,
 } from "./terminal-records.ts";
-import { SigoTray, trayStatus, trayUpdateAction } from "./tray.ts";
+import { managedTrayStatus, SigoTray, trayStatus, trayUpdateAction } from "./tray.ts";
+import { DesktopUpdateHandoff } from "./update-handoff.ts";
 import { resolveUpdateOrigin } from "./update-manifest.ts";
+import { captureUpdateWindow, fitRestoredWindow } from "./update-window.ts";
 import { createElectronUpdaterAdapter } from "./updater-adapter.ts";
-import { DesktopUpdates, resolveStartupCheckDelayMs, updateChannels } from "./updates.ts";
+import {
+  DesktopUpdates,
+  resolveAppVersion,
+  resolveStartupCheckDelayMs,
+  updateChannels,
+} from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
 import { grantsWorkbenchPermission } from "./workbench-permissions.ts";
@@ -75,6 +96,8 @@ import { refuse, serveWorkbenchApi } from "./workbench-protocol.ts";
 const scheme = DESKTOP_WORKBENCH_SCHEME;
 const host = DESKTOP_WORKBENCH_HOST;
 const workbenchUrl = `${scheme}://${host}/`;
+const UPDATE_IDLE_SECONDS = 15 * 60;
+const UPDATE_IDLE_POLL_MS = 5_000;
 const accountChannels = {
   state: "account-state",
   signIn: "account-sign-in",
@@ -89,8 +112,8 @@ const accountChannels = {
   cancelAddDeviceLogin: "account-cancel-add-device-login",
   changed: "account-changed",
 } as const;
-/** Companion lifecycle event (Host capability): pushed to the window when serving state changes so it reconnects terminal streams and re-reports focus. */
-const companionChangedChannel = "companion-changed";
+/** Host daemon lifecycle event (Host capability): pushed to the window when serving state changes so it reconnects terminal streams and re-reports focus. */
+const hostDaemonChangedChannel = "host-daemon-changed";
 const loginItemChannels = {
   state: "login-item-state",
   set: "login-item-set",
@@ -144,7 +167,7 @@ if (dev) {
 }
 
 // Agent mode (`pnpm dev:desktop --agent`, SIGO-538): unpackaged only. SIGO_TOKEN is read once into main-process memory and
-// removed from the environment so the Companion utility process and any other child never inherit it.
+// removed from the environment so the Host daemon utility process and any other child never inherit it.
 const agentLaunch = readAgentLaunch(process.argv, process.env, app.isPackaged);
 delete process.env["SIGO_TOKEN"];
 if (agentLaunch && !agentLaunch.ok) {
@@ -231,14 +254,17 @@ async function start() {
   const agentAccount = agent && (await agentSignIn(agent));
   if (agent && !agentAccount) return;
   const stateDirectory = process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
-  const companionRestartDelayMs = testRestartDelay("SIGO_TEST_COMPANION_RESTART_MS");
+  const hostDaemonRestartDelayMs = testRestartDelay("SIGO_TEST_HOST_DAEMON_RESTART_MS");
+  let offlineAssets = false;
+  // Cached per active Account Service so CSP matches its discovered Relay origin.
+  let assets: Promise<WorkbenchAssets> | undefined;
 
   // Current workbench window; declared early because host state callbacks may fire synchronously before a window opens.
   let window:
     | {
         view: BrowserWindow;
         lifetime: AbortController;
-        companion: OwnerSession;
+        hostDaemon: OwnerSession;
         terminalClipboard: ReturnType<typeof createTerminalClipboard>;
         screenshotRequests: Map<string, AbortController>;
       }
@@ -246,87 +272,172 @@ async function start() {
   // Tray is created once Account is ready; earlier state changes are picked up by its initial refresh.
   let tray: SigoTray | undefined;
   let trayRevision = 0;
-  // Tray status depends on both CompanionHost state and Account state; Account state is async, so apply only the latest refresh.
+  // Tray status depends on both HostDaemonManager state and Account state; Account state is async, so apply only the latest refresh.
   async function refreshTray() {
     if (!tray) return;
     const revision = ++trayRevision;
+    const computer = managedHost?.computerService;
+    const immediate = managedTrayStatus(computer);
+    if (immediate) {
+      tray.show(immediate, computer);
+      return;
+    }
+    if (computer) tray.show(tray.status, computer);
     try {
-      const status = trayStatus(companion.state, await account.state());
-      if (revision === trayRevision) tray.show(status);
+      const accountState = await account.state();
+      if (revision !== trayRevision) return;
+      const status =
+        computer && accountState.kind === "signed_in" && accountState.link !== "linked"
+          ? { kind: "attention" as const }
+          : trayStatus(hostDaemon.state, accountState);
+      tray.show(status, computer);
     } catch (error: unknown) {
       console.error(error);
     }
   }
-  // Structured diagnostic log for the desktop main process: records Companion exits and restart recoveries, merged with Companion logs via IPC.
+  // Structured diagnostic log for the desktop main process: records Host daemon exits and restart recoveries, merged with Host daemon logs via IPC.
   const processLog = new DesktopProcessLog();
 
-  // Companion stays resident in a utility process: remains online after closing the window, and is gracefully stopped when quitting the app.
-  const companion = new CompanionHost(
-    fileURLToPath(new URL("./companion-process.js", import.meta.url)),
-    {
-      onStateChange: () => {
-        window?.view.webContents.send(companionChangedChannel, companion.serving);
-        void refreshTray();
-        // After Companion restarts or changes host, it forgets Desktop's away state: re-report the latest one (the window re-reports focus itself).
-        if (companion.serving && presence) reportPresence(presence);
-      },
-      onDiagnostic: (event) => processLog.recordCompanion(event),
-      // CLI Companion already running: verify via local credentials in the state directory and connect directly without spawning a competing child process.
-      probe: (signal) => findServingCompanion(stateDirectory, signal),
-      ...(companionRestartDelayMs !== undefined && { restartDelayMs: companionRestartDelayMs }),
-    },
-  );
-  // One Environment service per computer (ADR-0014): the workbench window and main process are both Local owner clients of Companion, and the main process holds no Environment state.
-  // When a CLI Companion is already serving the same state directory, Desktop still connects to it via local credentials (external).
-  const companionClient = new CompanionClient({
+  const bundledRuntime = join(process.resourcesPath, "host-daemon", "sigo");
+  // Windows and unpackaged builds retain their existing foreground lifecycle. Unsigned macOS
+  // preview packages omit the runtime and exercise the same baseline.
+  const hasBundledRuntime =
+    app.isPackaged && process.platform !== "win32" && existsSync(bundledRuntime);
+  const attachToForeground =
+    !dev && !app.isPackaged && process.env.SIGO_DESKTOP_DAEMON_MODE === "external";
+  const managed = hasBundledRuntime || attachToForeground;
+  const installedRuntime = join(homedir(), ".sigo", "runtime", "current", "sigo");
+  const controlExecutable = hasBundledRuntime
+    ? bundledRuntime
+    : attachToForeground && existsSync(installedRuntime)
+      ? installedRuntime
+      : undefined;
+  const computerPreferences = controlExecutable
+    ? await computerServicePreferences(app.getPath("userData"), stateDirectory)
+    : undefined;
+  const installManagedService = (signal: AbortSignal) =>
+    hasBundledRuntime
+      ? installHostDaemon({
+          executable: bundledRuntime,
+          stateDirectory,
+          service: officialService(),
+          signal,
+        })
+      : Promise.resolve();
+  const probe = (signal: AbortSignal) =>
+    findServingHostDaemon(stateDirectory, signal, app.getVersion());
+  function onHostDaemonChange() {
+    window?.view.webContents.send(hostDaemonChangedChannel, hostDaemon.serving);
+    void refreshTray();
+    if (hostDaemon.serving && offlineAssets) {
+      offlineAssets = false;
+      assets = undefined;
+    }
+    if (hostDaemon.serving && presence) reportPresence(presence);
+  }
+  const legacy = managed
+    ? undefined
+    : new HostDaemonManager(fileURLToPath(new URL("./host-daemon-process.js", import.meta.url)), {
+        appVersion: app.getVersion(),
+        onStateChange: onHostDaemonChange,
+        onDiagnostic: (event) => processLog.recordHostDaemon(event),
+        probe,
+        ...(hostDaemonRestartDelayMs !== undefined && { restartDelayMs: hostDaemonRestartDelayMs }),
+      });
+  const managedHost = managed
+    ? new ManagedHostDaemon({
+        probe,
+        readHolder: () => readInstanceHolder(stateDirectory),
+        install: installManagedService,
+        onChange: onHostDaemonChange,
+        ...(controlExecutable &&
+          computerPreferences && {
+            controls: {
+              ...computerPreferences,
+              async command(action, signal) {
+                if (action === "uninstall") {
+                  loginItem.set(false);
+                  window?.view.webContents.send(loginItemChannels.changed);
+                }
+                await changeComputerService({
+                  executable: controlExecutable,
+                  stateDirectory,
+                  service: officialService(),
+                  action,
+                  signal,
+                });
+              },
+              ...(!hasBundledRuntime && {
+                start: (signal) =>
+                  changeComputerService({
+                    executable: controlExecutable,
+                    stateDirectory,
+                    service: officialService(),
+                    action: "start",
+                    signal,
+                  }),
+              }),
+            },
+          }),
+      })
+    : undefined;
+  const hostDaemon = managedHost ?? legacy!;
+  // One Environment service per computer (ADR-0014): the workbench window and main process are both Local owner clients of Host daemon, and the main process holds no Environment state.
+  // When a CLI Host daemon is already serving the same state directory, Desktop still connects to it via local credentials (external).
+  const hostDaemonClient = new HostDaemonClient({
     stateDirectory,
-    // In dev mode, `pnpm dev` runs Companion on this state directory: connect directly without waiting for host state.
-    whenServing: (signal) => (dev ? Promise.resolve() : companion.whenServing(signal)),
+    appVersion: app.getVersion(),
+    // In dev mode, `pnpm dev` runs Host daemon on this state directory: connect directly without waiting for host state.
+    whenServing: (signal) => (dev ? Promise.resolve() : hostDaemon.whenServing(signal)),
   });
   /** Session for the main process's own requests (computer away state, clearing focus on window close, Environment id, Account linking). */
-  const hostSession = companionClient.session();
-  // Query Companion for Environment id and Account linking: the main process never reads or writes the Environment state directory directly (ADR-0014).
-  const environment = new CompanionEnvironment(hostSession);
-  async function hostRequest(path: string, json: unknown) {
+  const hostSession = hostDaemonClient.session();
+  // Query Host daemon for Environment id and Account linking: the main process never reads or writes the Environment state directory directly (ADR-0014).
+  const environment = new HostDaemonEnvironment(hostSession);
+  async function hostRequest(path: string, json: unknown, signal = AbortSignal.timeout(20_000)) {
     const response = await hostSession.fetch({
       method: "POST",
       path,
       contentType: "application/json",
       body: new TextEncoder().encode(JSON.stringify(json)),
-      signal: AbortSignal.timeout(20_000),
+      signal,
     });
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error(`Companion ${path} ${response.status}`);
+      throw new Error(`Host daemon ${path} ${response.status}`);
     }
     const body: unknown = await response.json();
     return body;
   }
-  /** Latest computer away state (from powerMonitor); re-reported after Companion restarts. */
+  /** Latest computer away state (from powerMonitor); re-reported after Host daemon restarts. */
   let presence: HandoffPresence | undefined;
   function reportPresence(report: HandoffPresence) {
     presence = report;
     hostRequest("/api/handoff/presence", report).catch((error: unknown) => console.error(error));
   }
-  /** Notify Companion of system suspend/resume so it pauses heartbeats and re-verifies the local core session immediately on wake (SIGO-257). */
+  /** Notify Host daemon of system suspend/resume so it pauses heartbeats and re-verifies the local core session immediately on wake (SIGO-257). */
   function reportCorePower(event: CorePowerEventKind, at: number) {
     hostRequest(CORE_POWER_PATH, { event, at }).catch((error: unknown) => console.error(error));
   }
-  // Do not host a second Companion in dev mode: it would race for the state directory with the dev runner's Companion (e.g. during dev Companion restarts).
-  if (!dev) void companion.launch();
+  // Do not host a second Host daemon in dev mode: it would race for the state directory with the dev runner's Host daemon (e.g. during dev Host daemon restarts).
+  if (!dev) void hostDaemon.launch();
   // Declared early so QuitGuard can apply a verified downloaded update silently on normal exit.
   let updates: DesktopUpdates | undefined;
-  // Unified quit paths (tray, app menu, Dock, Cmd+Q): confirm while online, stop Companion, and
-  // silently apply a downloaded update on normal (non-shutdown) exit.
+  // Only a Desktop-owned utility process needs to stop before the UI exits.
   const quitGuard = new QuitGuard({
-    needsConfirmation: () => tray?.status.kind === "online",
-    beforeExit: () => companion.stop(),
+    needsConfirmation: () => !!legacy && tray?.status.kind === "online",
+    beforeExit: async () => {
+      if (legacy) await legacy.stop();
+      else if (managedHost?.serving)
+        await hostRequest(
+          "/api/handoff/presence",
+          { away: true, at: Date.now() },
+          AbortSignal.timeout(750),
+        ).catch(() => undefined);
+    },
     beforeNormalQuit: () => updates?.applyDownloadedUpdateOnQuit() ?? false,
   });
 
-  // Static assets are served directly from the web build output directory by the protocol handler (ADR-0011).
-  // Cached per active Account Service so CSP `connect-src` matches its discovered Relay WebSocket origin; reset when switching servers.
-  let assets: Promise<WorkbenchAssets> | undefined;
   let switchingService = false;
 
   // Launch-at-login toggle: follows Account state unless overridden by the user (on at sign-in, off at sign-out).
@@ -373,23 +484,25 @@ async function start() {
     void account.handleDeepLink(url);
   };
   for (const url of deepLinks.splice(0)) deliverDeepLink(url);
-  // The SPA shell includes the local environment marker (same format as Companion's hosted local page): the local Environment id is provided via the page, not a Host API.
-  // The id is fetched from Companion when first serving a page (waiting until Companion is serving), then remains constant.
+  // The SPA shell includes the local environment marker (same format as Host daemon's hosted local page): the local Environment id is provided via the page, not a Host API.
+  // The id is fetched from Host daemon when first serving a page (waiting until Host daemon is serving), then remains constant.
   function workbenchAssets() {
     if (assets) return assets;
+    const offline = managedHost?.intentionallyOffline ?? false;
+    offlineAssets = offline;
     const built: Promise<WorkbenchAssets> = Promise.all([
-      environment.local(),
-      discoveredRelay(),
+      offline ? undefined : environment.local(),
+      offline ? undefined : discoveredRelay(),
     ]).then(
-      ([{ id }, relay]) => {
+      ([local, relay]) => {
         // Discovery failed: serve this page without a Relay source and read discovery again for the next page load.
-        if (account.service && !relay && assets === built) assets = undefined;
+        if (!offline && account.service && !relay && assets === built) assets = undefined;
         return new WorkbenchAssets(
           dirname(fileURLToPath(import.meta.resolve("@sigo/web/assets"))),
           {
             ...(relay && { relay }),
             ...(account.service && { service: account.service }),
-            environmentId: id,
+            ...(local && { environmentId: local.id }),
           },
         );
       },
@@ -418,16 +531,16 @@ async function start() {
   desktopSession.setPermissionCheckHandler((_contents, permission, origin) =>
     grantsWorkbenchPermission(permission, origin, isWorkbench),
   );
-  // Terminal data channel (ADR-0028, SIGO-289): directly to Companion via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
+  // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
   // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
   const records = new TerminalRecords({
-    openHosted: (port, cookie) => companion.openRecords(port, cookie),
-    openHostedFiles: (port, cookie) => companion.openFiles(port, cookie),
-    openHostedConversations: (port, cookie) => companion.openConversations(port, cookie),
+    openHosted: (port, cookie) => legacy?.openRecords(port, cookie) ?? false,
+    openHostedFiles: (port, cookie) => legacy?.openFiles(port, cookie) ?? false,
+    openHostedConversations: (port, cookie) => legacy?.openConversations(port, cookie) ?? false,
     window: () =>
       window && {
         contents: window.view.webContents,
-        owner: window.companion,
+        owner: window.hostDaemon,
         lifetime: window.lifetime.signal,
       },
     relay: discoveredRelay,
@@ -448,12 +561,13 @@ async function start() {
       try {
         return await (await workbenchAssets()).serve(url.pathname);
       } catch (error: unknown) {
-        // Companion stayed unavailable: local Environment cannot be identified, so let the page reload and retry later.
+        // Host daemon stayed unavailable: local Environment cannot be identified, so let the page reload and retry later.
         console.error(error);
         return refuse(503);
       }
     }
-    // Local APIs are forwarded to Companion (ADR-0011, ADR-0014); other Environments are opened by the renderer via Relay.
+    // Local APIs are forwarded to Host daemon (ADR-0011, ADR-0014); other Environments are opened by the renderer via Relay.
+    if (managedHost?.intentionallyOffline) return refuse(503);
     return serveWorkbenchApi(request, current);
   });
 
@@ -536,7 +650,7 @@ async function start() {
     if (!window) return;
     void records.connect({
       contents: window.view.webContents,
-      owner: window.companion,
+      owner: window.hostDaemon,
       lifetime: window.lifetime.signal,
     });
   });
@@ -550,7 +664,7 @@ async function start() {
     if (!window) return;
     void records.connectFiles({
       contents: window.view.webContents,
-      owner: window.companion,
+      owner: window.hostDaemon,
       lifetime: window.lifetime.signal,
     });
   });
@@ -564,7 +678,7 @@ async function start() {
     if (!window) return;
     void records.connectConversations({
       contents: window.view.webContents,
-      owner: window.companion,
+      owner: window.hostDaemon,
       lifetime: window.lifetime.signal,
     });
   });
@@ -667,7 +781,7 @@ async function start() {
     if (!parsed.success) return undefined;
     return account.cloudRequest(parsed.data);
   });
-  // One-time login handoff credential for "Add phone": the Account session stays in the main process (Host capability), while tickets are requested from Companion via API by the window.
+  // One-time login handoff credential for "Add phone": the Account session stays in the main process (Host capability), while tickets are requested from Host daemon via API by the window.
   // Returns undefined when signed out or when this Environment is not linked to an Account.
   ipcMain.handle(accountChannels.issueAddDeviceLogin, async (event) => {
     assertWorkbench(event);
@@ -688,7 +802,7 @@ async function start() {
   });
 
   // Handoff: the window reports the last focused Terminal via API; computer away state comes from powerMonitor and is reported by the main process via API.
-  // watchPresence reports once at startup using the actual idle/locked state, then only on transitions. Companion uses this to distinguish "Desktop present" from
+  // watchPresence reports once at startup using the actual idle/locked state, then only on transitions. Host daemon uses this to distinguish "Desktop present" from
   // "CLI host / unattended" and decide whether to push Done notifications (only notify when away from computer).
   const stopPresence = watchPresence(reportPresence, reportCorePower);
 
@@ -722,7 +836,7 @@ async function start() {
       allowedPrefix = isLoopback ? "/preview/" : target.pathname.replace(/\/redeem$/, "/");
     } else {
       const credential = readLocalCredential(stateDirectory);
-      if (!credential) throw new Error("Companion unavailable for Live Preview.");
+      if (!credential) throw new Error("This computer is unavailable for Live Preview.");
       allowedOrigin = credential.origin.origin;
       allowedPrefix = "/preview/";
       redeemUrl = `${allowedOrigin}/preview/redeem?grant=${encodeURIComponent(parsed.grantToken)}`;
@@ -752,7 +866,7 @@ async function start() {
       }
       const matchesAllowed =
         parsedNav.origin === allowedOrigin && parsedNav.pathname.startsWith(allowedPrefix);
-      // Companion's main loopback origin redirects `/preview/redeem` to its dedicated isolated loopback preview origin.
+      // Host daemon's main loopback origin redirects `/preview/redeem` to its dedicated isolated loopback preview origin.
       const matchesIsolatedLoopback =
         allowedPrefix === "/preview/" &&
         parsedNav.protocol === "http:" &&
@@ -771,6 +885,15 @@ async function start() {
     assertWorkbench(event);
     return processLog.entries();
   });
+  ipcMain.handle("computer-service-state", (event) => {
+    assertWorkbench(event);
+    return managedHost?.computerService ?? null;
+  });
+  ipcMain.handle("computer-service-action", (event, raw: unknown) => {
+    assertWorkbench(event);
+    const action = computerServiceActionSchema.safeParse(raw);
+    return action.success ? (managedHost?.change(action.data) ?? false) : false;
+  });
   ipcMain.handle(loginItemChannels.state, (event) => {
     assertWorkbench(event);
     return loginItem.state();
@@ -782,6 +905,16 @@ async function start() {
 
   let syncUpdateMenu: (() => void) | undefined;
   const resolvedUpdateOrigin = resolveUpdateOrigin(process.env.SIGO_UPDATES_URL);
+  const updateHandoff = new DesktopUpdateHandoff(
+    app.getPath("userData"),
+    resolveAppVersion(app.getVersion(), app.isPackaged),
+    isWorkbench,
+  );
+  let resumeTab: string | undefined;
+  let resumeFrame:
+    | { readonly png: Uint8Array; readonly tab: string | undefined; readonly show: () => void }
+    | undefined;
+  let installedReleaseNotes: string | undefined;
   const desktopUpdates = new DesktopUpdates({
     userData: app.getPath("userData"),
     appVersion: app.getVersion(),
@@ -789,14 +922,44 @@ async function start() {
     adapter: createElectronUpdaterAdapter({
       allowUnpackaged: !app.isPackaged && resolvedUpdateOrigin?.isOverride === true,
     }),
-    quitForUpdate: (install) => quitGuard.quitForUpdate(install),
+    async prepareInstall(update, relaunch) {
+      const captured = relaunch && window && (await captureUpdateWindow(window.view, isWorkbench));
+      return updateHandoff.prepare(update, captured || undefined);
+    },
+    quitForUpdate: async (install) => {
+      try {
+        return await quitGuard.quitForUpdate(install);
+      } catch (error: unknown) {
+        if (!dev) void legacy?.resume().catch((error: unknown) => console.error(error));
+        if (!window) showWindow();
+        throw error;
+      }
+    },
     openExternal: (url) => shell.openExternal(url),
     onChange: (snapshot) => {
       syncUpdateMenu?.();
       window?.view.webContents.send(updateChannels.changed, snapshot);
+      if (
+        snapshot.status === "downloaded" &&
+        !snapshot.installFailed &&
+        !BrowserWindow.getAllWindows().length
+      )
+        queueMicrotask(trySilentUpdate);
     },
   });
   updates = desktopUpdates;
+  function trySilentUpdate() {
+    if (!desktopUpdates.hasDownloadedUpdate()) return;
+    const relaunch = BrowserWindow.getAllWindows().length > 0;
+    void desktopUpdates.installSilently(relaunch, () =>
+      relaunch
+        ? window !== undefined &&
+          BrowserWindow.getAllWindows().length === 1 &&
+          powerMonitor.getSystemIdleTime() >= UPDATE_IDLE_SECONDS
+        : BrowserWindow.getAllWindows().length === 0,
+    );
+  }
+  const idleUpdateTimer = setInterval(trySilentUpdate, UPDATE_IDLE_POLL_MS);
   function syncTrayUpdate() {
     tray?.setUpdateAction(
       trayUpdateAction(desktopUpdates.state(), {
@@ -806,7 +969,33 @@ async function start() {
       }),
     );
   }
-  const shortcutMenu = createDesktopShortcutMenu({ updateItem: desktopUpdates.menuItem() });
+  const shortcutMenu = createDesktopShortcutMenu({
+    updateItem: desktopUpdates.menuItem(),
+    ...(hasBundledRuntime && {
+      installCommand: () => {
+        void installSigoCommand({
+          executable: bundledRuntime,
+          stateDirectory,
+          service: officialService(),
+          signal: AbortSignal.timeout(90_000),
+        })
+          .then(
+            () =>
+              dialog.showMessageBox({
+                message: "Installed the sigo command",
+                detail: "Run sigo from a shell with ~/.local/bin on PATH.",
+              }),
+            () =>
+              dialog.showMessageBox({
+                type: "error",
+                message: "Could not install the sigo command",
+                detail: "Check that ~/.local/bin is writable and has no other command named sigo.",
+              }),
+          )
+          .catch((error: unknown) => console.error(error));
+      },
+    }),
+  });
   syncUpdateMenu = () => {
     shortcutMenu.setUpdateItem(desktopUpdates.menuItem());
     syncTrayUpdate();
@@ -850,6 +1039,35 @@ async function start() {
     assertWorkbench(event);
     return desktopUpdates.openDownloadPage();
   });
+  ipcMain.on(updateChannels.resumeTab, (event) => {
+    try {
+      assertWorkbench(event);
+      const tab = resumeTab;
+      resumeTab = undefined;
+      event.returnValue = tab ?? null;
+    } catch {
+      event.returnValue = null;
+    }
+  });
+  ipcMain.handle(updateChannels.resumeFrame, (event) => {
+    assertWorkbench(event);
+    return resumeFrame && { png: resumeFrame.png, tab: resumeFrame.tab };
+  });
+  ipcMain.handle(updateChannels.frameShown, (event) => {
+    assertWorkbench(event);
+    resumeFrame?.show();
+  });
+  ipcMain.handle(updateChannels.takeCompletion, (event) => {
+    assertWorkbench(event);
+    const completed = updateHandoff.takeCompletion();
+    if (!completed) return undefined;
+    installedReleaseNotes = completed.releaseNotesUrl;
+    return { version: completed.version, hasReleaseNotes: installedReleaseNotes !== undefined };
+  });
+  ipcMain.handle(updateChannels.openInstalledReleaseNotes, (event) => {
+    assertWorkbench(event);
+    if (installedReleaseNotes) return shell.openExternal(installedReleaseNotes);
+  });
   ipcMain.handle(shortcutChannels.snapshot, (event, raw: unknown) => {
     assertWorkbench(event);
     shortcutMenu.sync(raw);
@@ -864,15 +1082,26 @@ async function start() {
   });
 
   function openWindow(initialUrl = workbenchUrl) {
-    const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const pending = updateHandoff.takeWindow();
+    const openedOffline = managedHost?.intentionallyOffline ?? false;
+    const restored = !openedOffline && initialUrl === workbenchUrl ? pending : undefined;
+    const { workArea } = restored
+      ? screen.getDisplayMatching(restored.bounds)
+      : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const width = Math.min(1280, workArea.width);
     const height = Math.min(900, workArea.height);
+    const bounds = restored
+      ? fitRestoredWindow(restored.bounds, workArea)
+      : {
+          width,
+          height,
+          x: workArea.x + Math.floor((workArea.width - width) / 2),
+          y: workArea.y + Math.floor((workArea.height - height) / 2),
+        };
     const view = new BrowserWindow({
       title: "Sigo",
-      width,
-      height,
-      x: workArea.x + Math.floor((workArea.width - width) / 2),
-      y: workArea.y + Math.floor((workArea.height - height) / 2),
+      ...bounds,
+      ...(restored?.frame && { show: false }),
       // MainCards board: no system title bar; traffic lights sit centered on the 44px title bar line (decision 0084).
       ...(process.platform === "darwin" && {
         titleBarStyle: "hiddenInset" as const,
@@ -887,6 +1116,7 @@ async function start() {
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
+        ...(restored?.frame && { backgroundThrottling: false }),
       },
     });
     quitGuard.watch(view);
@@ -896,10 +1126,32 @@ async function start() {
     window = {
       view,
       lifetime,
-      companion: companionClient.session(),
+      hostDaemon: hostDaemonClient.session(),
       terminalClipboard,
       screenshotRequests: new Map(),
     };
+    resumeTab = restored?.tab;
+    let revealTimer: ReturnType<typeof setTimeout> | undefined;
+    const restoreWindowMode = () => {
+      if (restored?.maximized) view.maximize();
+      if (restored?.fullScreen) view.setFullScreen(true);
+    };
+    if (restored?.frame) {
+      const show = () => {
+        if (view.isDestroyed() || !resumeFrame) return;
+        resumeFrame = undefined;
+        clearTimeout(revealTimer);
+        view.show();
+        restoreWindowMode();
+        view.webContents.setBackgroundThrottling(true);
+      };
+      resumeFrame = {
+        png: Uint8Array.from(Buffer.from(restored.frame, "base64")),
+        tab: restored.tab,
+        show,
+      };
+      revealTimer = setTimeout(show, 8_000);
+    } else restoreWindowMode();
     view.on("blur", terminalClipboard.invalidate);
     view.webContents.on("did-start-navigation", (details) => {
       if (details.isMainFrame && !details.isSameDocument) terminalClipboard.invalidate();
@@ -919,17 +1171,39 @@ async function start() {
     view.once("closed", () => {
       lifetime.abort();
       window = undefined;
+      clearTimeout(revealTimer);
+      resumeFrame = undefined;
+      resumeTab = undefined;
       // No focused Terminal once the window is closed.
       hostRequest("/api/handoff/focus", { terminal: null, since: Date.now() }).catch(
         (error: unknown) => console.error(error),
       );
     });
-    void view.loadURL(initialUrl).catch((error: unknown) => {
-      if (!lifetime.signal.aborted) console.error(error);
-    });
+    // The first managed startup may wait for an old Desktop or for signature checks before there
+    // is a Local owner endpoint. Load the workbench once that endpoint can actually serve it.
+    const windowUrl = openedOffline
+      ? new URL("/?settings=general", workbenchUrl).href
+      : (restored?.url ?? initialUrl);
+    void (
+      openedOffline
+        ? Promise.resolve()
+        : (managedHost?.whenServing(lifetime.signal) ?? Promise.resolve())
+    )
+      .then(() => view.loadURL(windowUrl))
+      .then(async () => {
+        if (openedOffline) {
+          await managedHost?.whenServing(lifetime.signal);
+          if (!lifetime.signal.aborted) view.reload();
+        }
+      })
+      .catch((error: unknown) => {
+        if (!lifetime.signal.aborted) console.error(error);
+      });
   }
 
   function showWindow() {
+    if (quitGuard.restartingForUpdate) return;
+    if (resumeFrame) return;
     if (!window) {
       openWindow();
       return;
@@ -938,6 +1212,7 @@ async function start() {
     window.view.focus();
   }
   openJoinWindow = (targetUrl: string) => {
+    if (quitGuard.restartingForUpdate) return;
     if (!window) {
       openWindow(targetUrl);
       return;
@@ -954,25 +1229,28 @@ async function start() {
     const link = findDeepLink(argv);
     if (link) receiveDeepLink(link);
   });
-  // Closing all windows does not quit: Companion stays online. Users on all platforms can reopen the window or quit from the tray (macOS menu bar), and macOS users can also reopen from the Dock.
-  app.on("window-all-closed", () => undefined);
+  // Stay in the tray, or apply an already downloaded update without opening a new window.
+  app.on("window-all-closed", trySilentUpdate);
   // Account state may take a moment from the Account service; initialize the tray as restarting, then refresh immediately with the actual status.
   tray = new SigoTray(
     { kind: "restarting" },
     {
       open: showWindow,
       quit: () => app.quit(),
+      ...(managedHost && { computer: (action) => void managedHost.change(action) }),
     },
   );
   syncTrayUpdate();
   void refreshTray();
   app.once("will-quit", () => {
+    managedHost?.detach();
     stopPresence();
     stopUpdateScheduler();
+    clearInterval(idleUpdateTimer);
     powerMonitor.off("resume", onPowerResume);
     quitGuard.dispose();
   });
-  // Do not open a window on login launch: only Companion runs in the background; open the workbench later from the Dock or tray.
+  // Do not open a window on login launch: only Host daemon runs in the background; open the workbench later from the Dock or tray.
   if (pendingJoinUrl) {
     openWindow(pendingJoinUrl);
     pendingJoinUrl = undefined;

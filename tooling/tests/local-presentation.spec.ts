@@ -239,7 +239,7 @@ test("体验读数（不设门槛）：点开到首屏、按键到回显 p50/p95
     await sample(3, 0);
     const idle = await sample(40, 3);
 
-    // Open the flooding Terminal on another page (same Companion, same core; 25 MB/s target rate), then sample on this page.
+    // Open the flooding Terminal on another page (same Host daemon, same core; 25 MB/s target rate), then sample on this page.
     await preparePage(flood);
     await local.signIn(flood);
     await flood.goto(local.href);

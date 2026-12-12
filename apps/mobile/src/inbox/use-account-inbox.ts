@@ -1,5 +1,6 @@
 import { AccountInboxStore, type AccountComputer } from "@sigo/environment/client";
 import { useAccountInbox as useInbox } from "@sigo/environment/headless";
+import { InboxResume } from "@sigo/terminals/client";
 import { useEffect, useState } from "react";
 
 import { refusalMessages } from "../account/computer-screen.tsx";
@@ -9,6 +10,7 @@ import { relayConnectionFor } from "../environment/relay.ts";
 import { clearStalePresented } from "../push-notifications.ts";
 import { createMobileInboxSnapshotCache } from "../security/access-scopes.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
+import { accountInboxesStore } from "./account-inboxes-store.ts";
 
 /** Inputs for notification reconciliation: which computers are connected and which Needs you requests each still holds. */
 function pendingRequestsKey(inboxes: readonly ComputerInbox[]) {
@@ -39,16 +41,20 @@ export function useAccountInbox(
   computers: readonly AccountComputer[] | undefined,
   active: boolean,
 ) {
-  const [feed] = useState(
-    () =>
-      new AccountInboxStore(
-        (environmentId, signal) =>
-          subscribeInbox(relayConnectionFor(service, environmentId), signal),
-        refusalOf,
-        undefined,
-        createMobileInboxSnapshotCache(service.origin),
-      ),
-  );
+  const [feed] = useState(() => {
+    const resumes = new WeakMap<ReturnType<typeof relayConnectionFor>, InboxResume>();
+    return new AccountInboxStore(
+      (environmentId, signal) => {
+        const connection = relayConnectionFor(service, environmentId);
+        const resume = resumes.get(connection) ?? new InboxResume();
+        resumes.set(connection, resume);
+        return subscribeInbox(connection, signal, resume);
+      },
+      refusalOf,
+      undefined,
+      createMobileInboxSnapshotCache(service.origin),
+    );
+  });
   useEffect(() => {
     if (!active) return;
     feed.resume();
@@ -59,6 +65,12 @@ export function useAccountInbox(
     if (computers) feed.sync(computers);
   }, [feed, computers]);
   const inboxes = useInbox(feed);
+  useEffect(() => {
+    accountInboxesStore.setState(inboxes);
+    return () => {
+      accountInboxesStore.setState([]);
+    };
+  }, [inboxes]);
   // Reconcile presented notifications against Inbox on app open: clear requests from Notification Center if the connected computer no longer has them.
   // Re-run only when connected computers or their Needs you requests change, avoiding per-frame decryption.
   const reconcileKey = active ? pendingRequestsKey(inboxes) : undefined;

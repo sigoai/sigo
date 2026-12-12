@@ -1,13 +1,13 @@
 # Acceptance Conventions
 
-This document is the shared source of truth for targeted acceptance verification and exploratory testing in Sigo. Skills such as `verify`, `verify-web`, `verify-desktop`, `verify-mobile`, `e2e`, and `dogfood` reuse the shared isolation setup, Companion startup flow, and cleanup rules here, adding only platform-specific steps.
+This document is the shared source of truth for targeted acceptance verification and exploratory testing in Sigo. Skills such as `verify`, `verify-web`, `verify-desktop`, `verify-mobile`, `e2e`, and `dogfood` reuse the shared isolation setup, Host daemon startup flow, and cleanup rules here, adding only platform-specific steps.
 
 ## Isolation Boundaries
 
 - **Never touch the developer's daily core.** Acceptance runs must start their own isolated `herdr-core` with a temporary `HOME`, temporary XDG directories, and an explicit `HC_SOCKET`.
-- Run Companion with the same environment variables and a temporary `SIGO_STATE_DIR`. Never read or write `~/.sigo`.
+- Run Host daemon with the same environment variables and a temporary `SIGO_STATE_DIR`. Never read or write `~/.sigo`.
 - Use `SIGO_PORT=0` for OS-assigned ports or pick an explicitly verified free port. Never stop processes that do not belong to the current verification run.
-- After verification, clean up only the core, Companion, terminals, and temporary directories created by this run. Identify ownership by PID, socket path, and port; never run `pkill hc` or kill processes blindly by port.
+- After verification, clean up only the core, Host daemon, terminals, and temporary directories created by this run. Identify ownership by PID, socket path, and port; never run `pkill hc` or kill processes blindly by port.
 
 ## Shared Isolation Setup
 
@@ -43,14 +43,14 @@ Append platform-specific setup only after this shared block:
 - **Desktop**: `bash tooling/accept/isolated-core.sh desktop "$ROOT"` unsets `HC_SOCKET` and starts the desktop app to verify local core discovery.
 - **Mobile**: configure `adb reverse` and simulator/emulator settings per the `verify-mobile` skill.
 
-## Starting Account Service, Web, and Companion
+## Starting Account Service, Web, and Host daemon
 
-Mobile clients and the hosted Web app reach computers via an account service and relay; Companion's loopback listener also serves the local workbench (`sigo start` prints its URL, and `sigo open` issues a one-time local-owner token without requiring an account; see [ADR-0014](../adr/0014-one-environment-service-per-computer.md)).
+Mobile clients and the hosted Web app reach computers via an account service and relay; Host daemon's loopback listener also serves the local workbench (`sigo daemon run` prints its URL, and `sigo open` issues a one-time local-owner token without requiring an account; see [ADR-0014](../adr/0014-one-environment-service-per-computer.md)).
 
-For local acceptance testing, one script launches the full account path—local Worker (account service + relay), standalone static Web server, and a local GitHub OAuth stub—and links the real Companion via `sigo login`. Capture `SITE_PID` directly from the background job:
+For local acceptance testing, one script launches the full account path—local Worker (account service + relay), standalone static Web server, and a local GitHub OAuth stub—and links the real Host daemon via `sigo login`. Capture `SITE_PID` directly from the background job:
 
 ```sh
-pnpm build
+pnpm build:e2e
 MOBILE_SERVICE_PORT=0 WEB_PORT=0 node tooling/tests/mobile-account-site.ts > "$ROOT/site.log" 2>&1 &
 SITE_PID=$!
 
@@ -63,7 +63,7 @@ WEB=$(sed -n 's/^READY .* web=\([^ ]*\) .*/\1/p' "$ROOT/site.log")
 test -n "$WEB"
 ```
 
-The `READY` line prints the service origin, the Web URL with `?service=` attached, and Companion's loopback address. Clicking "Continue with GitHub" at `$WEB` signs into the stub account and exposes this computer under `My computers`.
+The `READY` line prints the service origin, the Web URL with `?service=` attached, and Host daemon's loopback address. Clicking "Continue with GitHub" at `$WEB` signs into the stub account and exposes this computer under `My computers`.
 
 Web uses path routing ([ADR-0011](../adr/0011-web-on-tanstack-start-spa.md)): `/` (`My computers`), `/computers/<environmentId>` (workbench, with `?core=` and `?space=` query state), `/computers/<environmentId>/terminals/<coreId>/<address>` (legacy terminal link that focuses the existing pane if already pinned, otherwise opens an observing Peek, and canonicalizes to the workbench URL), `/settings/<section>`, `/devices`, `/login`, and `/device?user_code=`. `?service=` is preserved across in-app links.
 
@@ -77,7 +77,7 @@ When mobile builds require a fixed port, set `MOBILE_SERVICE_PORT` as documented
 
 ## Code & Device Ownership
 
-The verification server, build artifacts, and Metro bundler must come from the exact checkout under test; even two checkouts at the same `HEAD` with different uncommitted edits must not be mixed. Run device tools and Metro in a shell with the original `HOME`, and run core/Companion in the isolated-core shell so temporary `HOME` does not split device daemons or lock records.
+The verification server, build artifacts, and Metro bundler must come from the exact checkout under test; even two checkouts at the same `HEAD` with different uncommitted edits must not be mixed. Run device tools and Metro in a shell with the original `HOME`, and run core/Host daemon in the isolated-core shell so temporary `HOME` does not split device daemons or lock records.
 
 Before installing a native build, check active device sessions. Installing the same package/bundle ID on the same device overwrites an existing install regardless of port. When coordinating multiple local sessions on shared devices, use a directory lock (e.g., `<git common dir>/device.lock` created via `mkdir` and released via `rmdir`) or switch to a dedicated simulator/device.
 
@@ -91,7 +91,7 @@ Per the root `package.json`:
 - When changing UI or protocol behavior, also run targeted Playwright specs:
 
   ```sh
-  pnpm build:test && SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
+  pnpm build:e2e && SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
     --config tooling/tests/playwright.config.ts <spec>
   ```
 
@@ -99,7 +99,7 @@ Per the root `package.json`:
 
 - CI tiers and trunk release ([ADR-0041](../adr/0041-ci-tiers-and-trunk-promotion.md)):
   - The required tier runs `static`, `types`, `rust`, `test`, `test-web`, `test-integration`, and `mobile-bundle` on PRs and pushes to `main`.
-  - Add the `ci:full` label to PRs that change the terminal protocol, Companion, Relay transport, renderer, or design-system UI. The full tier adds `test-browser`, `gallery-linux`, fixture Web E2E, real-core E2E, `renderer-gpu`, and Desktop E2E; it also runs nightly and on manual dispatch. Run `pnpm check:full` locally when reproducing the full gate.
+  - Add the `ci:full` label to PRs that change the terminal protocol, Host daemon, Relay transport, renderer, or design-system UI. The full tier adds `test-browser`, `gallery-linux`, fixture Web E2E, real-core E2E, `renderer-gpu`, and Desktop E2E; it also runs nightly and on manual dispatch. Run `pnpm check:full` locally when reproducing the full gate.
   - Maintainers can push directly to `main` or squash-merge a PR with a Conventional Commit title. A code push to `main` releases to staging, then production, after `ci-ok` passes and while releases are enabled.
 
 Always report quality-gate results, real-core tests, and native device checks separately. Unit tests or protocol fixtures do not substitute for native UI, OS IME behavior, or real-core verification.
@@ -111,13 +111,13 @@ If Vitest browser tests in `pnpm check` fail with `VITEST_BROWSER_CONNECTION_CLO
 ```sh
 kill "$SITE_PID" 2>/dev/null || true       # ask the site script to stop child processes
 wait "$SITE_PID" 2>/dev/null || true       # wait in the same shell (or check exact PID elsewhere)
-# Confirm the READY service, web, and companion listeners have stopped before bringing down core
+# Confirm the READY service, Web, and Host daemon listeners have stopped before bringing down core
 bash tooling/accept/isolated-core.sh down "$ROOT"   # stops only this ROOT's desktop & core and removes ROOT
 unset HOME HC_SESSION HC_SOCKET XDG_RUNTIME_DIR XDG_CONFIG_HOME \
   XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME SIGO_STATE_DIR
 ```
 
-Record `SITE_PID`, the `READY` URLs, and temporary state paths before starting. Companion is managed by the site script and does not need a separate PID. Wait up to 30 seconds after signaling; if any child process lingers, verify ownership by parent PID, `cwd`, and open temp state files before terminating only that process. Confirm all three listeners no longer respond before deleting `$ROOT`. Clean up on startup failure as well.
+Record `SITE_PID`, the `READY` URLs, and temporary state paths before starting. Host daemon is managed by the site script and does not need a separate PID. Wait up to 30 seconds after signaling; if any child process lingers, verify ownership by parent PID, `cwd`, and open temp state files before terminating only that process. Confirm all three listeners no longer respond before deleting `$ROOT`. Clean up on startup failure as well.
 
 ## Evidence
 
@@ -175,10 +175,10 @@ Record the result as evidence; a perf-lane run that was skipped is unverified, n
 
 Pure space-layout logic is already covered under default `pnpm check` Vitest suites without `SIGO_TEST_HC`:
 
-- `reorder-spaces` ordering, unknown-field preservation, and no-op writes: `apps/companion/test/layout-intents.test.ts`
-- New-space `folder` fallback and actual launch directory recording: `apps/companion/test/create-terminal.test.ts`
+- `reorder-spaces` ordering, unknown-field preservation, and no-op writes: `apps/host-daemon/test/layout-intents.test.ts`
+- New-space `folder` fallback and actual launch directory recording: `apps/host-daemon/test/create-terminal.test.ts`
 - Auto-naming from the primary terminal checkout/directory, checkout grouping, and `spaceOrder`: `apps/web/src/features/workbench/computer-spaces.test.ts`
-- Closing a pane while keeping the terminal running and cleaning unused shared labels: `apps/companion/test/close-release.test.ts`
+- Closing a pane while keeping the terminal running and cleaning unused shared labels: `apps/host-daemon/test/close-release.test.ts`
 
 Behaviors that require a real core live in `tooling/tests/space-lifecycle.spec.ts` and `tooling/tests/space-worktree-groups.spec.ts` (skipped unless `SIGO_TEST_HC` is set):
 

@@ -3,11 +3,11 @@ import { join } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
-import { runCompanion } from "./companion-fixture.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
+import { runHostDaemon } from "./host-daemon-fixture.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
-// Environment on the local workbench (ADR-0014): a real Companion started by `sigo start`, unlinked from any Account or Relay.
+// Environment on the local workbench (ADR-0014): a real Host daemon started by `sigo start`, unlinked from any Account or Relay.
 // The browser enters as the local owner: like `sigo open`, it reads the local credential from the state directory
 // to sign a one-time token, exchanges it at `/api/local/session` for an HttpOnly cookie in the page's BrowserContext,
 // and opens the workbench URL directly. Use this by default for browser-centric tests (Observing, Take control,
@@ -42,27 +42,29 @@ export async function localMounts(page: Page): Promise<{ address: string; mountI
 }
 
 export interface LocalEnvironmentOptions {
-  /** Test root directory: Companion state is placed in `<root>/state`, and HOME points here. */
+  /** Test root directory: Host daemon state is placed in `<root>/state`, and HOME points here. */
   root: string;
-  /** Companion HC_SOCKET. */
+  /** Host daemon HC_SOCKET. */
   coreSocket: string;
+  /** Use the pinned executable when exercising an already installed Host daemon. */
+  daemonExecutable?: string;
   /** Additional core sockets (SIGO_CORE_SOCKETS). */
   coreSockets?: string[];
-  /** Extra environment variables passed through to Companion. */
+  /** Extra environment variables passed through to Host daemon. */
   env?: NodeJS.ProcessEnv;
   /** Start calibration tests from real initial preferences. */
   uncalibratedKeyboard?: boolean;
   /**
-   * Put the scripted coding agent on the login shell's PATH (ADR-0057: Companion has no scripted
+   * Put the scripted coding agent on the login shell's PATH (ADR-0057: Host daemon has no scripted
    * model), so Codex is Ready and every new Bot answers with the scripted Bot replies.
    */
   scriptedCodingAgent?: boolean;
 }
 
 export interface LocalEnvironment {
-  /** Environment variables shared by Companion and CLI (including the state directory). */
+  /** Environment variables shared by Host daemon and CLI (including the state directory). */
   env: NodeJS.ProcessEnv;
-  companion: ReturnType<typeof runCompanion>;
+  hostDaemon: ReturnType<typeof runHostDaemon>;
   /** Local listener origin (local workbench page and same-origin `/api`). */
   origin: string;
   environmentId: string;
@@ -77,7 +79,7 @@ export interface LocalEnvironment {
 
 /**
  * Redeem a local-owner cookie for a BrowserContext. Each redemption creates a new session, i.e. an independent
- * take-control scope: two "devices" each use their own BrowserContext. `stateDirectory` is Companion's `SIGO_STATE_DIR`.
+ * take-control scope: two "devices" each use their own BrowserContext. `stateDirectory` is Host daemon's `SIGO_STATE_DIR`.
  */
 export async function signInLocalOwner(
   context: BrowserContext,
@@ -158,9 +160,9 @@ export async function startLocalEnvironment(
   };
   delete env.SIGO_RELAY_ORIGIN;
   if (options.scriptedCodingAgent) installScriptedCodingAgent(root);
-  const companion = runCompanion(env);
+  const hostDaemon = runHostDaemon(env, undefined, false, options.daemonExecutable);
   try {
-    const origin = await companion.origin;
+    const origin = await hostDaemon.origin;
     const environmentId = await readLocalEnvironmentId(origin);
     if (options.scriptedCodingAgent) {
       // Discovery runs before any Bot exists, so a new Bot picks the scripted Codex.
@@ -170,7 +172,7 @@ export async function startLocalEnvironment(
     }
     return {
       env,
-      companion,
+      hostDaemon,
       origin,
       environmentId,
       href: new URL(`/computers/${environmentId}`, origin).href,
@@ -179,10 +181,10 @@ export async function startLocalEnvironment(
         await signInLocalOwner(page.context(), stateDirectory, origin);
       },
       owner: () => localOwnerFetch(stateDirectory, origin),
-      dispose: () => companion.stop(),
+      dispose: () => hostDaemon.stop(),
     };
   } catch (error) {
-    await companion.stop();
+    await hostDaemon.stop();
     throw error;
   }
 }

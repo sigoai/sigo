@@ -48,7 +48,7 @@ function textOf(node: TestInstance): string {
 const LAST_FRAME = new Date(2026, 10, 30, 9, 7, 0).getTime();
 
 describe("TerminalConnectionBanner", () => {
-  it("shows the real last frame clock and Reconnect when disconnected", () => {
+  it("shows the real last frame clock and Retry after reconnecting fails", () => {
     const renderer = render(
       <TerminalConnectionBanner
         issue={{ kind: "disconnected" }}
@@ -57,12 +57,12 @@ describe("TerminalConnectionBanner", () => {
       />,
     );
     expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
-      "Connection lost, reconnecting",
+      "Could not reconnect",
     );
     expect(textOf(byTestID(renderer, "terminal-connection-detail"))).toBe(
       "Showing the last frame from 09:07",
     );
-    expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain("Reconnect");
+    expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain("Retry");
   });
 
   it("explains truthfully when no frame has been received yet", () => {
@@ -109,7 +109,7 @@ describe("TerminalConnectionBanner", () => {
       "Initial connection failed; no previous frame to show.",
     );
     expect(byTestID(renderer, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
-      "Reconnect",
+      "Retry",
     );
   });
 
@@ -142,7 +142,7 @@ describe("TerminalConnectionBanner", () => {
       />,
     );
     const banner = byTestID(renderer, "terminal-connection-banner");
-    expect(textOf(banner)).toContain("Reconnecting...");
+    expect(textOf(banner)).toBe("Reconnecting…");
     expect(banner.props.accessibilityState).toMatchObject({ busy: true });
     expect(
       renderer.container.queryAll(
@@ -161,7 +161,7 @@ describe("TerminalConnectionBanner", () => {
       />,
     );
     expect(textOf(byTestID(transport, "terminal-connection-banner"))).toContain(
-      "Connection lost, reconnecting",
+      "Could not reconnect",
     );
     expect(textOf(byTestID(transport, "terminal-connection-detail"))).toContain(
       "Connection to the relay or computer was lost; showing the last frame from 09:07",
@@ -175,10 +175,10 @@ describe("TerminalConnectionBanner", () => {
       />,
     );
     expect(textOf(byTestID(localCore, "terminal-connection-banner"))).toContain(
-      "Local core lost, reconnecting",
+      "Could not reconnect",
     );
     expect(textOf(byTestID(localCore, "terminal-connection-detail"))).toContain(
-      "Companion is reconnecting to the local core",
+      "Waiting for the local core",
     );
 
     const localCoreUnreachable = render(

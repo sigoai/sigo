@@ -15,7 +15,7 @@ git diff --stat <base>..HEAD | awk '{print $1}' \
 
 Split into 2–4 non-overlapping partitions, typically:
 
-- **Server & Security**: `contexts/**`, `apps/companion/**`, `apps/desktop/src/**`, `apps/relay/**`, `packages/**`
+- **Server & Security**: `contexts/**`, `apps/host-daemon/**`, `apps/desktop/src/**`, `apps/relay/**`, `packages/**`
 - **UI**: `apps/web/**`, `apps/mobile/**`
 - **Tests & Tooling**: `tooling/**`
 

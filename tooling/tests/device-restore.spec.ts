@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
 
-import { runDevices } from "./companion-fixture.ts";
+import { cleanUp, startCore } from "./core-fixture.ts";
 import {
   createDevice,
   environmentRequest,
@@ -12,6 +12,7 @@ import {
   proveGrant,
   type TestDevice,
 } from "./environment-client.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
 // Recovery path after revocation or denial (replaces legacy local invites): only `sigo devices restore` on the Environment host
@@ -23,6 +24,7 @@ test.setTimeout(90_000);
 
 let root: string;
 let linked: LinkedEnvironment;
+let core: Awaited<ReturnType<typeof startCore>> | undefined;
 
 /** Requests a Service-signed grant and presents it in the tunnel, returning the Environment's reply. */
 async function requestAccess(device: TestDevice) {
@@ -79,16 +81,22 @@ test.beforeAll(async ({ browser }) => {
     INSERT INTO sessions VALUES ('${"c".repeat(64)}', '${"b".repeat(64)}', 9999999999999);
   `);
   legacy.close();
+  core = await startCore(join(root, "core"), "device-restore");
   linked = await startLinkedEnvironment({
     browser,
     root,
-    coreSocket: join(root, "missing-core.sock"),
+    coreSocket: core.socketPath,
   });
 });
 
 test.afterAll(async () => {
-  await linked?.dispose();
-  if (root) rmSync(root, { recursive: true, force: true });
+  await cleanUp(
+    () => linked?.dispose(),
+    () => core?.stop(),
+    () => {
+      if (root) rmSync(root, { recursive: true, force: true });
+    },
+  );
 });
 
 test("旧版本机配对的数据在启动时清掉：配对表、那样加入的设备和它的会话", () => {
@@ -109,7 +117,8 @@ test("撤销后账号代签被拒；本机 restore 解除后可再经账号接�
   const phone = await createDevice();
   expect((await requestAccess(phone)).status).toBe(200);
   const id = await shortId(phone);
-  expect(runDevices(linked.env, "revoke", id).code).toBe(0);
+  const revoked = await runDevicesAsync(linked.env, "revoke", id);
+  expect(revoked.code, revoked.output).toBe(0);
   const refused = await requestAccess(phone);
   expect(refused.status).toBe(403);
   expect(refused.body).toEqual({ error: "device_revoked" });
@@ -118,13 +127,17 @@ test("撤销后账号代签被拒；本机 restore 解除后可再经账号接�
   expect(listed.output).toContain("Revoked or denied (1)");
   expect(listed.output).toMatch(new RegExp(`^\\s+${id}\\s+Revoked `, "m"));
 
-  expect(runDevices(linked.env, "restore", "ffffffff").code).toBe(1);
-  const restored = runDevices(linked.env, "restore", id.slice(0, 8));
+  const missing = await runDevicesAsync(linked.env, "restore", "ffffffff");
+  expect(missing.code, missing.output).toBe(1);
+  expect(missing.output).toContain("No revoked device matching");
+  const restored = await runDevicesAsync(linked.env, "restore", id.slice(0, 8));
   expect(restored.code, restored.output).toBe(0);
   expect(restored.output).toContain(`Restored ${id}`);
   expect(runDevices(linked.env).output).not.toContain("Revoked or denied");
   // Revocation record was already deleted; restoring again finds nothing.
-  expect(runDevices(linked.env, "restore", id).code).toBe(1);
+  const repeated = await runDevicesAsync(linked.env, "restore", id);
+  expect(repeated.code, repeated.output).toBe(1);
+  expect(repeated.output).toContain("No revoked device matching");
 
   const rejoined = await requestAccess(phone);
   expect(rejoined.status).toBe(200);
@@ -137,10 +150,11 @@ test("「新设备需批准」时，被拒绝的设备解除后仍要核对码�
     const tablet = await createDevice();
     const id = await shortId(tablet);
     expect((await requestAccess(tablet)).status).toBe(202);
-    expect(runDevices(linked.env, "deny", id).code).toBe(0);
+    const denied = await runDevicesAsync(linked.env, "deny", id);
+    expect(denied.code, denied.output).toBe(0);
     expect((await requestAccess(tablet)).body).toEqual({ error: "device_revoked" });
 
-    const restored = runDevices(linked.env, "restore", id);
+    const restored = await runDevicesAsync(linked.env, "restore", id);
     expect(restored.code, restored.output).toBe(0);
     expect(restored.output).toContain("after matching the verification code and being approved");
     // Clearing revocation does not grant trust: a new request still enters pending approval without an access session.
@@ -158,6 +172,6 @@ test("「新设备需批准」时，被拒绝的设备解除后仍要核对码�
         .status,
     ).toBe(401);
   } finally {
-    runDevices(linked.env, "approval", "off");
+    await runDevicesAsync(linked.env, "approval", "off");
   }
 });

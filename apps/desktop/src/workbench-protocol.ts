@@ -1,9 +1,11 @@
-import { CompanionUnavailable, type OwnerSession } from "./companion-client.ts";
+import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
+
+import { HostDaemonUnavailable, type OwnerSession } from "./host-daemon-client.ts";
 import { WORKBENCH_HEADERS } from "./workbench-headers.ts";
 
 // Forwarding for `/api/...` in the desktop workbench protocol (ADR-0011, ADR-0014): the main
 // process holds no Environment state; local API requests are forwarded verbatim to this computer's
-// sole Environment service, Companion (over loopback, as Local owner), without rewriting paths so
+// sole Environment service, Host daemon (over loopback, as Local owner), without rewriting paths so
 // the page uses same-origin `/api` just like a local browser. Other Environments under the Account
 // are opened by the renderer via Web's Relay client (SIGO-167); the main process opens no Relay
 // connections. Electron-free: the caller (protocol handler) verifies window identity first, and
@@ -13,14 +15,14 @@ import { WORKBENCH_HEADERS } from "./workbench-headers.ts";
 // only over the data channel (MessagePort directly to the worker when managed, otherwise loopback
 // WebSocket); this protocol only forwards regular workbench requests.
 
-/** Read cap for request bodies: the real limit (4096 bytes) is enforced by Companion with 413; this only prevents the renderer from exhausting main process memory. */
+/** Read cap for request bodies: the real limit (4096 bytes) is enforced by Host daemon with 413; this only prevents the renderer from exhausting main process memory. */
 const MAX_FORWARDED_BODY_BYTES = 64 * 1024;
 
 /** The single workbench window served by this protocol: closing aborts `lifetime`, terminating in-flight forwards and streams. */
 export interface WorkbenchWindow {
   lifetime: AbortController;
   /** Local owner session for this window (independent takeover scope). */
-  companion: OwnerSession;
+  hostDaemon: OwnerSession;
 }
 
 /** Protocol denial response: empty body with the same security headers as pages. */
@@ -29,7 +31,7 @@ export function refuse(status: number): Response {
 }
 
 /**
- * Attach uniform protocol security headers to forwarded responses. Cookies set by Companion are
+ * Attach uniform protocol security headers to forwarded responses. Cookies set by Host daemon are
  * stripped (the Local owner cookie stays in the main process). The response stream is returned as-is:
  * when the renderer cancels, Electron cancels the stream and the loopback connection closes.
  */
@@ -74,8 +76,8 @@ async function readBody(request: Request) {
 
 /**
  * Forwards an `/api/...` protocol request (caller has verified window identity and confirmed the
- * path falls under `/api/`) verbatim to the local Companion. Method, body limit, and unknown routes
- * are decided by Companion, matching responses seen by a local browser or Relay.
+ * path falls under `/api/`) verbatim to the local Host daemon. Method, body limit, and unknown routes
+ * are decided by Host daemon, matching responses seen by a local browser or Relay.
  */
 export async function serveWorkbenchApi(
   request: Request,
@@ -84,7 +86,7 @@ export async function serveWorkbenchApi(
   const url = new URL(request.url);
   // Only literal `/api/<endpoint>` paths are accepted; `/api` itself, encoded first segments
   // (`/%61pi/`), or different casing are rejected as unknown endpoints rather than forwarded to
-  // Companion (which treats non-`/api/` paths as pages).
+  // Host daemon (which treats non-`/api/` paths as pages).
   if (!url.pathname.startsWith("/api/")) return refuse(404);
   // Local auth endpoints are for browsers only: the desktop window proves identity via the process boundary, and the main process exchanges the cookie.
   if (url.pathname.startsWith("/api/local/")) return refuse(404);
@@ -97,7 +99,7 @@ export async function serveWorkbenchApi(
   const signal = AbortSignal.any([request.signal, window.lifetime.signal]);
   try {
     return protect(
-      await window.companion.fetch({
+      await window.hostDaemon.fetch({
         method: request.method,
         path: url.pathname + url.search,
         contentType: request.headers.get("content-type"),
@@ -106,8 +108,19 @@ export async function serveWorkbenchApi(
       }),
     );
   } catch (error: unknown) {
-    // Aborted because the window closed or renderer cancelled is not a failure; return 503 while Companion is restarting so the page treats it as disconnected and reconnects.
-    if (signal.aborted || error instanceof CompanionUnavailable) return refuse(503);
+    // Aborted because the window closed or renderer cancelled is not a failure; return 503 while Host daemon is restarting so the page treats it as disconnected and reconnects.
+    if (signal.aborted || error instanceof HostDaemonUnavailable) return refuse(503);
+    if (error instanceof EnvironmentUpdateRequired)
+      return protect(
+        Response.json(
+          {
+            error: "environment_update_required",
+            action: error.action,
+            daemonVersion: error.daemonVersion,
+          },
+          { status: 426 },
+        ),
+      );
     console.error(error);
     return refuse(500);
   }

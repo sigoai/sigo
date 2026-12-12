@@ -125,6 +125,8 @@ function attachOptions(
 /** Session entrypoint for a reachable core: directory snapshot, documents, Observing attach, and Take control. */
 export interface CoreSession {
   readonly coreId: string;
+  /** Socket of a daemon-discovered local core, never a Machine target. */
+  readonly socketPath?: string;
   /** Name advertised by the local core during handshake, used to resolve parent terminal references for remote subagents. */
   readonly coreName?: string | undefined;
   /** Display name (socket filename for local core, target name for `hc machine`). */
@@ -204,7 +206,7 @@ const liveTerminalSchema = z.object({
 });
 
 export interface CoreSessionsOptions extends LocalCoreManagerOptions {
-  /** Whether to keep long-lived framed RPC sessions to local cores (enabled in Companion runtime; disabled by default for one-shot probes). */
+  /** Whether to keep long-lived framed RPC sessions to local cores (enabled in Host daemon runtime; disabled by default for one-shot probes). */
   persistent?: boolean;
   /** Environment id for enabling the shared live environment projection (activates single-subscription shared projection when `persistent: true` and provided). */
   environmentId?: string;
@@ -617,7 +619,7 @@ export class CoreSessions {
         : undefined;
   }
 
-  /** Shared live environment projection (available in Companion persistent mode; reused by `/api/environment/stream`, Inbox, and layout). */
+  /** Shared live environment projection (available in Host daemon persistent mode; reused by `/api/environment/stream`, Inbox, and layout). */
   get projection(): EnvironmentProjection | undefined {
     return this.#projection;
   }
@@ -640,7 +642,7 @@ export class CoreSessions {
     this.#manager?.reset();
   }
 
-  /** Close all managed long-lived sessions and shared event projection (called when Companion stops). */
+  /** Close all managed long-lived sessions and shared event projection (called when Host daemon stops). */
   close(): void {
     this.#unwatchManagerStatus?.();
     this.#machines?.close();
@@ -872,6 +874,7 @@ function localSession(
 ): CoreSession {
   return {
     coreId,
+    socketPath: path,
     ...(coreName && { coreName }),
     name: coreDisplayName(path),
     ...(status && { status }),

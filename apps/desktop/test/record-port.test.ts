@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { serveRecordPort, type RecordPortEnd } from "../src/record-port.ts";
 
-// Managed Companion talks directly to the data channel worker over MessagePort (SIGO-289): this side
+// Managed Host daemon talks directly to the data channel worker over MessagePort (SIGO-289): this side
 // hands record bytes verbatim to the data channel, applies downstream backpressure from client acks,
 // and ends the channel when either side closes.
 
@@ -124,7 +124,7 @@ test("不合格的消息或超额确认：结束通道并关掉端口，不继�
   }
 });
 
-test("Companion 不接受（不是本机主人会话）：关掉端口，返回 false", () => {
+test("closes the port and returns false when the Host daemon rejects the local owner session", () => {
   const remote = fakePort();
   expect(serveRecordPort(remote.port, () => undefined)).toBe(false);
   expect(remote.closed()).toBe(true);

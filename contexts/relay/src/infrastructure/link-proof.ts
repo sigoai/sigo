@@ -1,5 +1,5 @@
 import {
-  companionChallengeMessage,
+  hostDaemonChallengeMessage,
   ENVIRONMENT_REQUEST_MAX_SKEW_MS,
   ENVIRONMENT_REQUEST_SCHEME,
   environmentLinkMessage,
@@ -31,19 +31,20 @@ export function verifyEnvironmentLinkProof(input: {
 }
 
 /**
- * Verifies Companion's response to a Relay challenge: signature of companionChallengeMessage using the registered environment public key.
+ * Verifies Host daemon's response to a Relay challenge: signature of hostDaemonChallengeMessage using the registered environment public key.
  * Also fails closed.
  */
-export function verifyCompanionChallenge(input: {
+export function verifyHostDaemonChallenge(input: {
   environmentId: string;
   publicKey: string;
   nonce: string;
   proof: string;
+  standby?: boolean | undefined;
 }): Promise<boolean> {
   return verifyEnvironmentSignature(
     input.publicKey,
     input.proof,
-    companionChallengeMessage(input.environmentId, input.nonce),
+    hostDaemonChallengeMessage(input.environmentId, input.nonce, input.standby),
   );
 }
 

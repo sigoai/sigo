@@ -6,16 +6,15 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 import { openLoopbackConversationsChannel } from "./conversations-channel.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-
+import { compiledSigo } from "./host-daemon-fixture.ts";
 // Chat bridge S1 on a real core (SIGO-498): `sigo chat agy` runs as a terminal's program, driving a fake ACP agent
 // shimmed in as `agy`. Core must report the bridge itself as the terminal's foreground process, plus its OSC 7501
-// status, so Companion finds the bridge's socket by pid, opens its conversation, and hands Chat's messages to it.
+// status, so Host daemon finds the bridge's socket by pid, opens its conversation, and hands Chat's messages to it.
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 const FAKE_AGENT = fileURLToPath(
   new URL("../../contexts/conversations/test/fixtures/fake-acp-agent.mjs", import.meta.url),
 );
-const SIGO_CLI = fileURLToPath(new URL("../../apps/companion/dist/main.js", import.meta.url));
 
 interface CoreTerminal {
   foreground: { pid?: number } | null;
@@ -45,7 +44,7 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
   try {
     core("server", "start");
     coreStarted = true;
-    // The bridge starts the shim by its path, as Companion passes the one host runtime discovery found, so a real
+    // The bridge starts the shim by its path, as Host daemon passes the one host runtime discovery found, so a real
     // `agy` installed on this machine is never started.
     mkdirSync(join(root, "bin"));
     writeFileSync(
@@ -61,8 +60,7 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
         "--no-notify",
         "--name",
         "agy",
-        process.execPath,
-        SIGO_CLI,
+        compiledSigo(),
         "chat",
         "agy",
         "--executable",

@@ -6,8 +6,8 @@ import {
   saveCoreSelection,
 } from "./core-source.ts";
 
-// Core selection ("Change" on first launch, "Switch socket" when core is unreachable): provided by Companion via the Local owner API.
-// The selection is written to the state directory; Companion resolves the source on each connect in order: HC_SOCKET -> saved selection -> local scan.
+// Core selection ("Change" on first launch, "Switch socket" when core is unreachable): provided by Host daemon via the Local owner API.
+// The selection is written to the state directory; Host daemon resolves the source on each connect in order: HC_SOCKET -> saved selection -> local scan.
 
 /** When the source itself is a local scan, reuse those scan results for candidates instead of scanning twice. */
 function scannedBy(source: CoreSource): { scanned?: readonly string[] } {

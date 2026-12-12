@@ -485,7 +485,7 @@ test("伪造、已撤销、App 退出后和超过限流的凭据都被拒绝", a
   expect((await send(rotated)).status).toBe(200);
   expect(official.sent).toHaveLength(2);
 
-  // Computer revokes device: Companion invalidates the credential on the official gateway (asserted per post-revoke push loop timing).
+  // Computer revokes device: Host daemon invalidates the credential on the official gateway (asserted per post-revoke push loop timing).
   const { source } = projection();
   const { notifications, trusted } = runComputer(selfHosted, environment, source);
   notifications.register("phone", {

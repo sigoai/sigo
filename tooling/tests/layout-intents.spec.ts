@@ -1,7 +1,7 @@
 // Layout intents against a real core's herdr-app document: connect to an isolated core (temporary HOME/XDG, explicit HC_SOCKET)
 // and verify doc.get / doc.set version semantics match server write-backs -- preserving unknown fields on success and having core
 // reject and return the latest snapshot when another writer modifies the document between read and write.
-// Per-intent branch logic (ordering, bounds, staleness, weight validation) lives in apps/companion/test/layout-intents.test.ts. Skipped without SIGO_TEST_HC.
+// Per-intent branch logic (ordering, bounds, staleness, weight validation) lives in apps/host-daemon/test/layout-intents.test.ts. Skipped without SIGO_TEST_HC.
 import { mkdtempSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 

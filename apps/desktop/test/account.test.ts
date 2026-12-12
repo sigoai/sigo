@@ -175,7 +175,7 @@ describe("DesktopAccount sign-in phases", () => {
     });
   });
 
-  test("signed_out state includes linked accountName from Companion when present", async () => {
+  test("signed_out state includes linked accountName from Host daemon when present", async () => {
     const withName = new DesktopAccount({
       service: SERVICE,
       environment: createEnvironment({
@@ -234,7 +234,7 @@ describe("DesktopAccount sign-in phases", () => {
       environment: {
         ...createEnvironment({ linked: null, login: null }),
         name: async () => {
-          throw new Error("Companion unavailable");
+          throw new Error("Host daemon unavailable");
         },
       },
       onChange: () => undefined,

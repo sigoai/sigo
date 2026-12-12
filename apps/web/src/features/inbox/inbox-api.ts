@@ -1,10 +1,15 @@
 import { InboxProjectionStore, type InboxProjection } from "@sigo/environment/client";
 import { useInboxProjections } from "@sigo/environment/headless";
+import { InboxResume } from "@sigo/terminals/client";
 import {
   applyInboxEvent,
   inboxEntryIdentity,
   inboxPreviewSchema,
   inboxReplyResultSchema,
+  OPERATION_APPROVAL_PATH,
+  operationApprovalSchema,
+  type OperationApproval,
+  type OperationApprovalDecision,
   readInboxEvents,
   terminalInboxSchema,
   type InboxEntry,
@@ -33,6 +38,7 @@ import { useWorkbench } from "../workbench/workbench-context.ts";
 async function* followInbox(
   client: EnvironmentClient,
   signal: AbortSignal,
+  resume: InboxResume,
 ): AsyncGenerator<TerminalInbox> {
   const { proof, lease } = await workbenchProof(client, "inbox", signal, { join: true });
   if (client.target.via === "local" && !localProjectionStreams()) {
@@ -42,7 +48,7 @@ async function* followInbox(
     return;
   }
   const response = await lease.api.post("/api/inbox/stream", {
-    json: proof,
+    json: { ...proof, resume: resume.cursor ? { cursor: resume.cursor } : {} },
     signal,
   });
   if (!response.body) throw new Error("Missing inbox stream.");
@@ -59,9 +65,10 @@ async function* followInbox(
       reader.releaseLock();
     }
   }
-  let inbox: TerminalInbox | undefined;
+  let inbox = resume.snapshot;
   for await (const event of readInboxEvents(chunks())) {
     inbox = applyInboxEvent(inbox, event);
+    resume.observe(event, inbox);
     yield inbox;
   }
 }
@@ -83,8 +90,9 @@ function inboxStore(client: EnvironmentClient, host: boolean): InboxProjectionSt
   const existing = stores.get(projection);
   if (existing) return existing;
   const local = client.target.via === "local";
+  const resume = new InboxResume();
   const store = new InboxProjectionStore({
-    follow: (signal) => followInbox(client, signal),
+    follow: (signal) => followInbox(client, signal, resume),
     ...(local && {
       snapshotOnly: () => !localProjectionStreams(),
       subscribeMode: subscribeProjectionStreams,
@@ -182,4 +190,23 @@ export async function previewRequest(
     .post("/api/inbox/preview", { json: { ...proof, request }, ...(signal && { signal }) })
     .json();
   return inboxPreviewSchema.parse(preview);
+}
+
+export async function decideOperationApproval(
+  current: ComputerScope,
+  approval: OperationApproval,
+  decision: OperationApprovalDecision,
+): Promise<OperationApproval> {
+  const client = computerClient(current, approval.terminal.environmentId);
+  const signal = AbortSignal.timeout(35_000);
+  const { proof, lease } = await workbenchProof(client, "operation-approval", signal);
+  const action = { requestId: approval.id, decision };
+  return operationApprovalSchema.parse(
+    await lease.api
+      .post(OPERATION_APPROVAL_PATH, {
+        json: client.target.via === "local" ? action : { ...proof, approval: action },
+        signal,
+      })
+      .json(),
+  );
 }

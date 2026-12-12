@@ -3,7 +3,7 @@ import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 import { MessageChannelMain, type MessagePortMain, type Session, type WebContents } from "electron";
 
-import type { OwnerSession } from "./companion-client.ts";
+import type { OwnerSession } from "./host-daemon-client.ts";
 import {
   isRelaySocket,
   isStreamChannelPath,
@@ -11,12 +11,12 @@ import {
 } from "./records-handshake.ts";
 
 // Terminal data channel wiring (ADR-0028, SIGO-289): the main process only connects the page's
-// data channel worker to this computer's sole Companion (ADR-0014); terminal bytes do not pass
+// data channel worker to this computer's sole Host daemon (ADR-0014); terminal bytes do not pass
 // through the main process.
 //
-// - Managed Companion: create a MessagePort pair; hand one end with the window's Local owner
-//   session cookie to managed Companion, and pass the other via preload to the page (for the worker).
-// - Unmanaged (CLI-started Companion or dev mode): tell the page Companion's loopback WebSocket URL
+// - Managed Host daemon: create a MessagePort pair; hand one end with the window's Local owner
+//   session cookie to managed Host daemon, and pass the other via preload to the page (for the worker).
+// - Unmanaged (CLI-started Host daemon or dev mode): tell the page Host daemon's loopback WebSocket URL
 //   so the worker connects directly just like a browser; the Local owner cookie is kept from the
 //   page and injected here during the handshake (see `records-handshake.ts`).
 
@@ -54,11 +54,11 @@ export interface RecordsWindow {
 }
 
 export interface TerminalRecordsOptions {
-  /** Hand a terminal-records port to managed Companion; returns false when not managed. */
+  /** Hand a terminal-records port to managed Host daemon; returns false when not managed. */
   openHosted(port: MessagePortMain, cookie: string): boolean;
-  /** Hand a Files channel port to managed Companion; returns false when not managed. */
+  /** Hand a Files channel port to managed Host daemon; returns false when not managed. */
   openHostedFiles(port: MessagePortMain, cookie: string): boolean;
-  /** Hand a Chat channel port to managed Companion; returns false when not managed. */
+  /** Hand a Chat channel port to managed Host daemon; returns false when not managed. */
   openHostedConversations(port: MessagePortMain, cookie: string): boolean;
   /** Current workbench window, or undefined if none. */
   window(): RecordsWindow | undefined;
@@ -68,7 +68,7 @@ export interface TerminalRecordsOptions {
 
 /** URL filter for loopback handshakes: inspect WebSockets to 127.0.0.1; `recordsHandshakeHeaders` validates each request. */
 const LOOPBACK_SOCKETS = ["ws://127.0.0.1:*/*"];
-/** Maximum wait for the Local owner session (Companion serving + cookie exchange). */
+/** Maximum wait for the Local owner session (Host daemon serving + cookie exchange). */
 const OWNER_TIMEOUT_MS = 20_000;
 
 export class TerminalRecords {
@@ -78,7 +78,7 @@ export class TerminalRecords {
     this.#options = options;
   }
 
-  /** Loopback handshake in the workbench session: inject cookie for requests from the current window to the current Companion data channel; cancel all others. */
+  /** Loopback handshake in the workbench session: inject cookie for requests from the current window to the current Host daemon data channel; cancel all others. */
   install(session: Session): void {
     session.webRequest.onBeforeSendHeaders({ urls: LOOPBACK_SOCKETS }, (details, callback) => {
       const current = this.#options.window();

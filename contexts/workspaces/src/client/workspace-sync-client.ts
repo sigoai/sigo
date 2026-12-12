@@ -1,5 +1,4 @@
 import { createORPCClient, ORPCError } from "@orpc/client";
-import { RPCLink as FetchRPCLink } from "@orpc/client/fetch";
 import { RPCLink as WebSocketRPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
 import { createCollection, type Collection } from "@tanstack/db";
@@ -10,7 +9,6 @@ import {
   WORKSPACE_SYNC_PROTOCOL,
   workspaceSyncEventSchema,
   workspaceSyncPath,
-  workspaceSyncRpcBasePath,
   type WorkspaceChangeRecord,
   type WorkspaceMutateInput,
   type WorkspaceMutateOutput,
@@ -19,6 +17,7 @@ import {
   type WorkspaceSyncContract,
   type WorkspaceSyncEvent,
 } from "../sync-contract.ts";
+import { createWorkspaceHttpClient } from "./workspace-http-client.ts";
 import {
   createIndexedDbWorkspaceStorage,
   readGlobalIndexedDb,
@@ -1026,15 +1025,13 @@ export function openWorkspaceSyncSession(
     rejectReady(revokeError);
   }
 
-  async function createHttpRpcClient(): Promise<SyncRpcClient> {
-    const token = await getToken();
-    const fetchImpl = options.fetch ?? globalThis.fetch;
-    const link = new FetchRPCLink({
-      url: new URL(workspaceSyncRpcBasePath(workspaceId), serviceOrigin).href,
-      headers: () => ({ Authorization: `Bearer ${token}` }),
-      fetch: (request, init) => fetchImpl(request, init),
+  function createHttpRpcClient(): SyncRpcClient {
+    return createWorkspaceHttpClient({
+      serviceOrigin,
+      workspaceId,
+      getToken,
+      fetch: options.fetch,
     });
-    return createORPCClient(link);
   }
 
   /**
@@ -1045,7 +1042,7 @@ export function openWorkspaceSyncSession(
     if (closed || revoked) return false;
     if (!options.fetch && typeof globalThis.fetch === "undefined") return false;
     try {
-      const httpClient = await createHttpRpcClient();
+      const httpClient = createHttpRpcClient();
       await httpClient.pull({ sinceSeq: seq });
       return false;
     } catch (error) {
@@ -1595,7 +1592,7 @@ export function openWorkspaceSyncSession(
   void start();
 
   async function mutateOverHttp(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput> {
-    const client = await createHttpRpcClient();
+    const client = createHttpRpcClient();
     return client.mutate(input);
   }
 
@@ -1720,7 +1717,7 @@ export function openWorkspaceSyncSession(
         const response = await activeRpcClient.query(input);
         return response.result;
       }
-      const httpClient = await createHttpRpcClient();
+      const httpClient = createHttpRpcClient();
       const response = await httpClient.query(input);
       return response.result;
     },

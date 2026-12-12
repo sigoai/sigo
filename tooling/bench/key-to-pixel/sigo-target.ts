@@ -82,9 +82,11 @@ function parseOptions() {
 }
 
 function requireBuild() {
-  for (const path of ["apps/companion/dist/main.js", "apps/web/dist/index.html"]) {
+  for (const path of ["apps/cli/dist-bin/sigo", "apps/web/dist/index.html"]) {
     if (!existsSync(join(REPO, path)))
-      throw new Error(`${path} is missing: run \`pnpm build\` in this worktree first.`);
+      throw new Error(
+        `${path} is missing: run \`pnpm build && pnpm build:cli\` in this worktree first.`,
+      );
   }
 }
 

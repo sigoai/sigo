@@ -515,7 +515,7 @@ export const GALLERY_CHAT_TOOL_ENTRIES = {
 } satisfies Record<string, readonly ConversationEntry[]>;
 
 /** Composer callbacks for Chat gallery states: the toolbar shows `+` as on the ChatComposer board; nothing uploads. */
-/** Claude Code's settings as Companion reads them (board ChatAgentSettings, decision 0114). */
+/** Claude Code's settings as Host daemon reads them (board ChatAgentSettings, decision 0114). */
 export const GALLERY_CHAT_SETTINGS = [
   {
     id: "model",

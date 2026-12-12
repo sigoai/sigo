@@ -8,12 +8,14 @@ import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import type { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { waitForProcessesExit } from "./core-fixture.ts";
+import { runHostDaemon } from "./host-daemon-fixture.ts";
 
 // Desktop app fixture: launches Electron with isolated HOME/XDG/state directories, stubs the system browser, and delivers sign-in deep links directly.
 
 const desktop = fileURLToPath(new URL("../../apps/desktop/", import.meta.url));
 const trayProbe = fileURLToPath(new URL("./desktop-tray-probe.cjs", import.meta.url));
 const installedDesktop = process.env.SIGO_TEST_DESKTOP_EXECUTABLE;
+const installedRuntime = process.env.SIGO_TEST_DESKTOP_RUNTIME;
 const intelUnderRosetta = process.env.SIGO_TEST_MAC_INTEL_ROSETTA === "1";
 
 /** Offline account service and relay: point to closed ports and route Node fetch through an unreachable proxy so real network is never touched. */
@@ -29,6 +31,8 @@ export interface LaunchOptions {
   args?: readonly string[];
   /** Override or add isolated environment variables (e.g., core env with GIT_*). */
   env?: Record<string, string | undefined>;
+  /** Override startup allowance for a test that provisions native services or a packaged runtime. */
+  launchTimeoutMs?: number;
 }
 
 /**
@@ -38,58 +42,71 @@ export interface LaunchOptions {
 export async function launchDesktop(
   root: string,
   service?: URL,
-  { args = [], env = {} }: LaunchOptions = {},
+  { args = [], env = {}, launchTimeoutMs }: LaunchOptions = {},
 ) {
-  const app = await _electron.launch({
-    executablePath:
-      installedDesktop ||
-      execFileSync(process.execPath, ["-p", 'require("electron")'], {
-        cwd: desktop,
-        encoding: "utf8",
-      }).trim(),
-    // Use mock keychain: session encryption persists to disk without touching the OS keychain.
-    // Load tray probe before the desktop entrypoint so it records the tray menu created at startup.
-    args: [
-      ...(installedDesktop ? [] : ["-r", trayProbe, desktop]),
-      `--user-data-dir=${join(root, "desktop")}`,
-      "--use-mock-keychain",
-      // Select the keyring-free backend that the test preload enables for safeStorage.
-      ...(process.platform === "linux" ? ["--password-store=basic"] : []),
-      // Use the hosted Apple Silicon runner's virtual Metal GPU for the Intel DMG under Rosetta.
-      ...(intelUnderRosetta
-        ? [
-            "--use-gl=angle",
-            "--use-angle=metal",
-            "--ignore-gpu-blocklist",
-            "--enable-logging=stderr",
-            "--disable-background-timer-throttling",
-            "--disable-backgrounding-occluded-windows",
-            "--disable-renderer-backgrounding",
-          ]
-        : []),
-      ...(process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
-      ...args,
-    ],
-    env: Object.fromEntries(
-      Object.entries({
-        HOME: root,
-        PATH: process.env.PATH ?? "",
-        // Linux graphical session (xvfb-run in CI): isolated env omits DISPLAY so Electron fails to start (Missing X server or $DISPLAY).
-        DISPLAY: process.env.DISPLAY,
-        XAUTHORITY: process.env.XAUTHORITY,
-        XDG_RUNTIME_DIR: root,
-        XDG_CONFIG_HOME: root,
-        XDG_STATE_HOME: root,
-        XDG_DATA_HOME: root,
-        XDG_CACHE_HOME: root,
-        SIGO_STATE_DIR: join(root, "state"),
-        ...(installedDesktop && { HC_SOCKET: join(root, "herdr-core", "default.sock") }),
-        ...(service ? { SIGO_SERVICE_ORIGIN: service.origin } : offline),
-        ...env,
-      }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-    ),
-    timeout: intelUnderRosetta ? 90_000 : installedDesktop ? 30_000 : 10_000,
-  });
+  const isolated = Object.fromEntries(
+    Object.entries({
+      HOME: root,
+      PATH: process.env.PATH ?? "",
+      // Linux graphical session (xvfb-run in CI): isolated env omits DISPLAY so Electron fails to start (Missing X server or $DISPLAY).
+      DISPLAY: process.env.DISPLAY,
+      XAUTHORITY: process.env.XAUTHORITY,
+      XDG_RUNTIME_DIR: root,
+      XDG_CONFIG_HOME: root,
+      XDG_STATE_HOME: root,
+      XDG_DATA_HOME: root,
+      XDG_CACHE_HOME: root,
+      SIGO_STATE_DIR: join(root, "state"),
+      ...(installedDesktop && { HC_SOCKET: join(root, "herdr-core", "default.sock") }),
+      ...(service ? { SIGO_SERVICE_ORIGIN: service.origin } : offline),
+      ...env,
+    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
+  // The packaged UI uses its normal managed client path. Provision the actual bundled binary
+  // outside Electron so CI never registers a service in the runner's login session.
+  const daemon =
+    installedRuntime &&
+    runHostDaemon({ ...isolated, SIGO_DAEMON_MANAGED: "1" }, 20_000, false, installedRuntime);
+  let app: ElectronApplication;
+  try {
+    if (daemon) await daemon.origin;
+    app = await _electron.launch({
+      executablePath:
+        installedDesktop ||
+        execFileSync(process.execPath, ["-p", 'require("electron")'], {
+          cwd: desktop,
+          encoding: "utf8",
+        }).trim(),
+      // Use mock keychain: session encryption persists to disk without touching the OS keychain.
+      // Load tray probe before the desktop entrypoint so it records the tray menu created at startup.
+      args: [
+        ...(installedDesktop ? [] : ["-r", trayProbe, desktop]),
+        `--user-data-dir=${join(root, "desktop")}`,
+        "--use-mock-keychain",
+        // Select the keyring-free backend that the test preload enables for safeStorage.
+        ...(process.platform === "linux" ? ["--password-store=basic"] : []),
+        // Use the hosted Apple Silicon runner's virtual Metal GPU for the Intel DMG under Rosetta.
+        ...(intelUnderRosetta
+          ? [
+              "--use-gl=angle",
+              "--use-angle=metal",
+              "--ignore-gpu-blocklist",
+              "--enable-logging=stderr",
+              "--disable-background-timer-throttling",
+              "--disable-backgrounding-occluded-windows",
+              "--disable-renderer-backgrounding",
+            ]
+          : []),
+        ...(process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
+        ...args,
+      ],
+      env: isolated,
+      timeout: launchTimeoutMs ?? (intelUnderRosetta ? 90_000 : installedDesktop ? 30_000 : 10_000),
+    });
+  } catch (error: unknown) {
+    if (daemon) await daemon.stop();
+    throw error;
+  }
   // Stub system browser: record sign-in URLs desktop tries to open without altering OS deep-link handlers.
   await app.evaluate(({ app: electronApp, dialog, shell }) => {
     const opened: string[] = [];
@@ -123,7 +140,7 @@ export async function launchDesktop(
   await Promise.all(app.windows().map(reduceMotion));
   // Quitting while online requires confirmation (intercepted by before-quit), and Playwright's close() goes through app.quit():
   // allow the stub to choose "quit" before closing so the default cancel does not hang close().
-  // close() resolves once the main process is gone, but child processes (the utility-process Companion writing into the state
+  // close() resolves once the main process is gone, but child processes (the utility-process Host daemon writing into the state
   // directory) may still be exiting: wait for all of them so callers can remove the directory safely (SIGO-381).
   const close = app.close.bind(app);
   app.close = async () => {
@@ -135,7 +152,11 @@ export async function launchDesktop(
       );
     } finally {
       // Attempt to close even when the process list cannot be captured. Let that failure block state deletion.
-      await close();
+      try {
+        await close();
+      } finally {
+        if (daemon) await daemon.stop();
+      }
     }
     await waitForProcessesExit(pids, "desktop process");
   };

@@ -14,10 +14,15 @@ export const purposeSchema: z.ZodEnum<{
   directory: "directory";
   observe: "observe";
   inbox: "inbox";
+  "operation-approval": "operation-approval";
   bots: "bots";
   "push-register": "push-register";
   "layout-read": "layout-read";
   "layout-edit": "layout-edit";
+  "runtime-update": "runtime-update";
+  "cli-agent-read": "cli-agent-read";
+  "cli-agent-write": "cli-agent-write";
+  "cli-terminal-write": "cli-terminal-write";
   devices: "devices";
   confirm: "confirm";
   revoke: "revoke";
@@ -31,10 +36,15 @@ export const purposeSchema: z.ZodEnum<{
   "directory",
   "observe",
   "inbox",
+  "operation-approval",
   "bots",
   "push-register",
   "layout-read",
   "layout-edit",
+  "runtime-update",
+  "cli-agent-read",
+  "cli-agent-write",
+  "cli-terminal-write",
   "devices",
   "confirm",
   "revoke",

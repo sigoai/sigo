@@ -1,10 +1,10 @@
 import { join } from "node:path";
 
-import { startCompanion } from "../../../apps/companion/src/daemon.ts";
+import { startHostDaemon } from "../../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../../contexts/access/src/server.ts";
 import { localOwnerClient, type WorkbenchTransport, type WorkbenchWire } from "./harness.ts";
 
-// Companion's loopback listener (`127.0.0.1`; Host and Origin must be a local page). Direct local connections only accept the Local owner (ADR-0014):
+// Host daemon's loopback listener (`127.0.0.1`; Host and Origin must be a local page). Direct local connections only accept the Local owner (ADR-0014):
 // just like `sigo open`, read the local credential in the state directory to sign a one-time token and exchange it for a cookie at `/api/local/session`.
 // Trusted devices only enter through the Relay tunnel, covered by the Relay transport.
 
@@ -27,22 +27,23 @@ export const loopbackOwner: WorkbenchTransport = {
   name: "loopback",
   identity: "本机主人",
   proofRequired: false,
+  coreEventSessions: 1,
   multiClient: true,
   deviations: {},
   async start({ root, core }) {
     const stateDirectory = join(root, "loopback-state");
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "cli",
       stateDirectory,
       coreSockets: [core.socketPath],
       // State directory has no account attached and no Relay URL: local listener only.
       port: 0,
     });
-    if (started.kind !== "started") throw new Error("Companion 没有启动。");
-    const { companion } = started;
-    const origin = `http://127.0.0.1:${companion.port}`;
+    if (started.kind !== "started") throw new Error("The Host daemon failed to start.");
+    const { hostDaemon } = started;
+    const origin = `http://127.0.0.1:${hostDaemon.port}`;
     return {
-      environmentId: companion.environmentId,
+      environmentId: hostDaemon.environmentId,
       async client() {
         // Each client (browser tab, window) redeems once for its own independent session.
         const credential = readLocalCredential(stateDirectory);
@@ -58,7 +59,7 @@ export const loopbackOwner: WorkbenchTransport = {
         if (!cookie) throw new Error("兑换没有下发 cookie。");
         return localOwnerClient(loopbackWire(origin, cookie), { kind: "computer" });
       },
-      stop: () => companion.stop(),
+      stop: () => hostDaemon.stop(),
     };
   },
 };

@@ -15,10 +15,12 @@ import {
 } from "@sigo/workspaces/contract";
 import {
   buildInitialSyncEvents,
+  createWorkspaceDocumentsModule,
   readWorkspaceRosterSnapshot,
   WorkspaceStoreKernel,
   workspaceSyncRouter,
   type WorkspaceAlarmScheduler,
+  createProjectsWorkspaceModule,
   type WorkspaceContentModule,
   type WorkspaceRoomRecord,
   type WorkspaceRosterSnapshot,
@@ -109,6 +111,8 @@ function defaultWorkspaceContentModules(
 ): readonly WorkspaceContentModule[] {
   return [
     createTasksWorkspaceModule(),
+    createWorkspaceDocumentsModule(),
+    createProjectsWorkspaceModule(),
     ...(env.COLLAB_ROOM
       ? [
           createCollabRoomsWorkspaceModule({

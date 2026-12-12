@@ -13,7 +13,7 @@ const at = (path) => resolve(root, path);
 
 it("rejects scripted model entries imported from production code and allows them in tests", () => {
   const production = [
-    "apps/companion/src/daemon.ts",
+    "apps/host-daemon/src/daemon.ts",
     "contexts/bots/src/application/bot-service.ts",
     "packages/pi-brain-adapter/src/adapter.ts",
   ];
@@ -31,7 +31,7 @@ it("rejects scripted model entries imported from production code and allows them
     }
   }
   for (const path of [
-    "apps/companion/test/fake-coding-plan.ts",
+    "apps/host-daemon/test/fake-coding-plan.ts",
     "contexts/bots/src/bots.test.ts",
     "packages/pi-brain-adapter/src/testing/faux-provider.ts",
     "tooling/tests/fake-coding-agent.ts",
@@ -55,7 +55,7 @@ it("rejects relative imports from production code into test support", () => {
 });
 
 it("rejects scripted model factories and test-only switches named in production code", () => {
-  const daemon = at("apps/companion/src/daemon.ts");
+  const daemon = at("apps/host-daemon/src/daemon.ts");
   for (const name of [
     "createFauxBrainProvider",
     "registerFauxProvider",
@@ -67,7 +67,7 @@ it("rejects scripted model factories and test-only switches named in production 
     "sendWithoutModel",
   ]) {
     expect(testSwitchReason(root, daemon, name), `production name ${name}`).toBeTruthy();
-    expect(testSwitchReason(root, at("apps/companion/test/bots-api.test.ts"), name)).toBeNull();
+    expect(testSwitchReason(root, at("apps/host-daemon/test/bots-api.test.ts"), name)).toBeNull();
   }
   expect(testSwitchReason(root, daemon, "createBrainProviderRegistry")).toBeNull();
 });
@@ -76,8 +76,8 @@ it("fails lint when production code assembles the faux provider", () => {
   // Real path: oxlint reports file names relative to a resolved working directory.
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sigo-test-double-lint-"));
   try {
-    const source = join(directory, "apps", "companion", "src", "assembly.ts");
-    mkdirSync(join(directory, "apps", "companion", "src"), { recursive: true });
+    const source = join(directory, "apps", "host-daemon", "src", "assembly.ts");
+    mkdirSync(join(directory, "apps", "host-daemon", "src"), { recursive: true });
     writeFileSync(
       source,
       `

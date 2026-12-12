@@ -17,6 +17,7 @@ import { ChevronDown } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 
 import { AgentMark, BotAvatar, StatusDot, statusLabel, UnreadTitle } from "../../ui/index.ts";
+import { OperationApprovalCard } from "../../ui/operation-approval-card.tsx";
 import { botLink } from "../bots/bot-links.ts";
 import { useBotInboxActions } from "../bots/bots-api.ts";
 import { terminalLink } from "../terminals/terminal-links.ts";
@@ -29,7 +30,7 @@ import { terminalSpaceKey } from "../workbench/terminal-spaces.ts";
 import { useNow } from "../workbench/use-now.ts";
 import { useTerminalChosen } from "../workbench/use-workbench-selection.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
-import type { InboxState } from "./inbox-api.ts";
+import { decideOperationApproval, type InboxState } from "./inbox-api.ts";
 import { applyMark, InboxEntryMenu, MutedBadge } from "./inbox-entry-menu.tsx";
 import { inboxTerminalKey } from "./inbox-visible-order.ts";
 import { useInboxNavigation, useOpenWorkbenchTerminal } from "./use-inbox-navigation.ts";
@@ -392,7 +393,10 @@ export function InboxBadge({
   // Uses the same count definition as the Pane's "N more waiting" indicator (pane-status.ts), plus Bot and Workspace Needs you items.
   const botAttentionCount = botTasks.filter((task) => task.inboxGroup === "attention").length;
   const count =
-    waitingEntries(state.inbox?.entries ?? []).length + botAttentionCount + workspaceItems.length;
+    waitingEntries(state.inbox?.entries ?? []).length +
+    botAttentionCount +
+    workspaceItems.length +
+    (state.inbox?.approvals?.filter(({ state }) => state === "pending").length ?? 0);
   if (count === 0) return null;
   return (
     <span
@@ -431,6 +435,7 @@ export function InboxPanel({
     ? { reference: peeked, peek: true }
     : focused && { reference: focused };
   const { inbox, disconnected } = state;
+  const approvals = inbox?.approvals ?? [];
   const openInbox = useInboxNavigation();
   const readOnOpen = useReadOnOpen();
   function onOpen(event: MouseEvent, entry: InboxEntry) {
@@ -457,6 +462,7 @@ export function InboxPanel({
     !sidebarCollapsed &&
     ((!inbox?.fallback && (inbox?.entries.length ?? 0) > 0) ||
       botTasks.length > 0 ||
+      approvals.length > 0 ||
       hasWorkspaceInbox);
   const now = useNow(hasInboxItems);
   const [closed, setClosed] = useState<ReadonlySet<InboxGroup | "snoozed">>(
@@ -495,11 +501,6 @@ export function InboxPanel({
 
   return (
     <>
-      {disconnected && (
-        <p aria-live="polite" className="m-0 px-2 text-body-sm text-fg-subtle">
-          Inbox disconnected, reconnecting…
-        </p>
-      )}
       {markFailed && (
         <p role="alert" className="m-0 px-2 text-body-sm text-danger">
           Could not save mark. Please try again.
@@ -514,6 +515,7 @@ export function InboxPanel({
         !inbox.fallback &&
         botTasks.length === 0 &&
         !hasWorkspaceInbox &&
+        approvals.length === 0 &&
         sections.every(({ rows }) => rows.length === 0) &&
         !later && (
           <p role="status" className="m-0 px-2 text-body-sm text-fg-subtle">
@@ -524,13 +526,24 @@ export function InboxPanel({
         const groupBotRows = botTasks.filter((task) => task.inboxGroup === section.group);
         const leadingCount =
           section.group === "attention"
-            ? workspaceItems.length
+            ? workspaceItems.length + approvals.length
             : section.group === "done"
               ? workspaceNotifications.length
               : 0;
         const leadingRows =
-          workspaceApi && section.group === "attention" && workspaceItems.length > 0 ? (
-            <WorkspaceInboxNeedsYouRows api={workspaceApi} items={workspaceItems} now={now} />
+          section.group === "attention" ? (
+            <>
+              {approvals.map((approval) => (
+                <OperationApprovalCard
+                  key={approval.id}
+                  approval={approval}
+                  onDecision={(decision) => decideOperationApproval(client, approval, decision)}
+                />
+              ))}
+              {workspaceApi && workspaceItems.length > 0 && (
+                <WorkspaceInboxNeedsYouRows api={workspaceApi} items={workspaceItems} now={now} />
+              )}
+            </>
           ) : workspaceApi && section.group === "done" && workspaceNotifications.length > 0 ? (
             <WorkspaceInboxDoneRows
               api={workspaceApi}

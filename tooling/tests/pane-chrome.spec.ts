@@ -10,7 +10,7 @@ import { webKeyboardExpectationsFor } from "./web-keyboard-expectations.ts";
 
 // G3 (SIGO-104): Pane header chrome (status icon, title, agent name, cols x rows, control capsule) and waiting-for-reply bar.
 // Expectations come from independent sources: agent name and state are reported by the probe via OSC 7501, grid dimensions come from `hc get`, layout is written directly to
-// core's herdr-app document, and "N more need you" is cross-checked against the sidebar badge. Targets Local workbench (Local owner, ADR-0014); Desktop shares the same Companion API and is not run separately.
+// core's herdr-app document, and "N more need you" is cross-checked against the sidebar badge. Targets Local workbench (Local owner, ADR-0014); Desktop shares the same Host daemon API and is not run separately.
 
 const hc = process.env.SIGO_TEST_HC;
 

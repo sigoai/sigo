@@ -1,10 +1,11 @@
+import { ENVIRONMENT_HELLO_PATH } from "@sigo/environment/contract";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { computerWorkbench, resolveWorkbench } from "./workbench-context.ts";
 
 // How the local computer connects depends only on the local environment connection dimension (ADR-0014):
-// both the desktop window and a local browser use same-origin `/api` (desktop forwards same-origin requests to Companion via the workbench protocol); Host only determines native shell capabilities and where account credentials come from.
+// both the desktop window and a local browser use same-origin `/api` (desktop forwards same-origin requests to Host daemon via the workbench protocol); Host only determines native shell capabilities and where account credentials come from.
 
 const LOCAL = "6f1c2b0a-5d3e-4f7a-9b8c-1d2e3f4a5b6c";
 
@@ -23,8 +24,18 @@ async function requestedPath(host: DesktopWorkbench | undefined) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      paths.push(new URL(new Request(input, init).url).pathname);
-      return new Response("{}", { headers: { "Content-Type": "application/json" } });
+      const request = new Request(
+        typeof input === "string" ? new URL(input, window.location.href) : input,
+        init,
+      );
+      const path = new URL(request.url).pathname;
+      paths.push(path);
+      if (path === ENVIRONMENT_HELLO_PATH)
+        return Response.json({
+          daemon: { appVersion: "0.0.0", protocolVersion: [1], features: [] },
+          result: { kind: "compatible", protocolVersion: 1, features: [] },
+        });
+      return Response.json({});
     }),
   );
   await workbench?.client.api.post("http://page.test/api/terminals", { json: {} }).json();
@@ -37,7 +48,7 @@ describe("本机电脑的接口", () => {
     const browser = await requestedPath(undefined);
     expect(desktop.workbench?.client.target.via).toBe("local");
     expect(desktop.workbench?.client).toBe(browser.workbench?.client);
-    expect(desktop.paths).toEqual(["/api/terminals"]);
+    expect(desktop.paths).toEqual([ENVIRONMENT_HELLO_PATH, "/api/terminals"]);
     expect(browser.paths).toEqual(["/api/terminals"]);
   });
 });

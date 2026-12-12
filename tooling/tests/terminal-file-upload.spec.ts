@@ -292,7 +292,7 @@ test("pastes ordered Finder files into a Remote machine and reports rejected ite
           shortcuts: { sync: async () => {}, onCommand: () => () => {} },
           account: async () => ({ kind: "signed_out" }),
           environments: async () => undefined,
-          onCompanionChange: () => () => {},
+          onHostDaemonChange: () => () => {},
           onAccountChange: () => () => {},
           clipboard: {
             read: async (mode: unknown) =>

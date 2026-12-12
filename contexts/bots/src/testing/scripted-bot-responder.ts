@@ -1,5 +1,5 @@
 // Test support only (ADR-0057): scripted Bot replies for tests, never assembled in production.
-// Companion integration tests feed them to a fake coding plan, and the Playwright fake coding
+// Host daemon integration tests feed them to a fake coding plan, and the Playwright fake coding
 // agent answers with them. `sigo/no-test-doubles` keeps them out of production code.
 import { randomBytes } from "node:crypto";
 

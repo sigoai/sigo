@@ -2,11 +2,11 @@ import type { LocalCoreStatus } from "@sigo/environment/contract";
 import { createContext, use, useEffect, useState } from "react";
 
 // Connection state for workbench and terminal sources: classified across four scopes -- client-to-environment transport, local/remote core, machine target, and single pane (SIGO-262).
-// Local core reconnect backoff is maintained by Companion's LocalCoreManager and pushed via `/api/environment/stream`;
+// Local core reconnect backoff is maintained by Host daemon's LocalCoreManager and pushed via `/api/environment/stream`;
 // the client no longer runs an independent core backoff timer (the transitional core-reconnect.ts has been removed).
 
 export interface ReconnectSnapshot {
-  /** Core is lost and Companion is automatically reconnecting. */
+  /** Core is lost and Host daemon is automatically reconnecting. */
   lost: boolean;
   /** Number of automatic or manual retries since this disconnect. */
   retries: number;
@@ -16,15 +16,9 @@ export interface ReconnectSnapshot {
   recoveries: number;
 }
 
-/** Remote computer environment transport lost or host core unreachable: computer name, scope, disconnect start time, and "Retry" for the pane loss bar. */
-export interface ComputerLoss {
-  name: string;
-  since: number;
-  retrying: boolean;
+export interface PaneInterruption {
+  failed: boolean;
   retry: () => void;
-  scope?: "client_transport" | "local_core" | undefined;
-  state?: string | undefined;
-  message?: string | undefined;
 }
 
 export interface CoreLink {
@@ -37,8 +31,9 @@ export interface CoreLink {
   probeEnvironment?: (() => void) | undefined;
   /** Display name of the computer hosting this workbench layer (used for remote FilePeek loading footers). */
   computerName?: string | undefined;
-  /** Remote computer loss (Web only); desktop local core disconnection does not go through here. */
-  computer?: ComputerLoss | undefined;
+  environmentInterrupted?: boolean;
+  showConnectionNotice?: boolean;
+  reportInterruption?: (id: string, interruption: PaneInterruption | undefined) => void;
 }
 
 export const CoreLinkContext = createContext<CoreLink>({ lost: false, recoveries: 0 });
@@ -48,9 +43,9 @@ export function useCoreLink(): CoreLink {
 }
 
 /**
- * Display Companion-pushed core auto-reconnect state and countdown (no longer runs a client-side core reconnect timer):
+ * Display Host daemon-pushed core auto-reconnect state and countdown (no longer runs a client-side core reconnect timer):
  * - When connected to `/api/environment/stream`, reads `coreStatus.attempt` / `coreStatus.nextRetryAt` directly;
- * - When Companion returns `503 core_unavailable` on startup, reads stream reconnect's `fallbackAttempt` / `fallbackNextRetryAt`;
+ * - When Host daemon returns `503 core_unavailable` on startup, reads stream reconnect's `fallbackAttempt` / `fallbackNextRetryAt`;
  * - Increments `recoveries` upon recovery to drive automatic reattachment of affected panes.
  */
 export function useCoreReconnect({
@@ -102,21 +97,4 @@ export function useCoreReconnect({
     },
     retryNow: () => void onRetry(),
   };
-}
-
-/**
- * Web: record the disconnect start time when a remote computer's transport or host core is lost after a directory was previously read.
- * Panes need no recovery count here: remote data channels remount themselves (ADR-0028) and core loss counts through `useCoreReconnect`.
- */
-export function useComputerLoss(
-  lost: boolean,
-  disconnectedAt: number,
-): { lost: boolean; since: number } {
-  const [state, setState] = useState({ lost: false, since: 0 });
-  if (lost !== state.lost) {
-    const next = { lost, since: lost ? disconnectedAt : 0 };
-    setState(next);
-    return next;
-  }
-  return state;
 }

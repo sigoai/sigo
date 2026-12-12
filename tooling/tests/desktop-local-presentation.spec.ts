@@ -3,12 +3,12 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
-import { runCompanion } from "./companion-fixture.ts";
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
+import { runHostDaemon } from "./host-daemon-fixture.ts";
 
 // SIGO-289 (ADR-0028): Desktop workbench uses the new local VT path. Window is cross-origin isolated; the terminal data channel is held directly by the page's worker:
-// when desktop hosts Companion, a MessagePort handed off via the main process connects straight to managed Companion; when CLI runs Companion first, the worker connects directly to its loopback
+// when desktop hosts Host daemon, a MessagePort handed off via the main process connects straight to managed Host daemon; when CLI runs Host daemon first, the worker connects directly to its loopback
 // WebSocket (handshake cookie supplied by the main process). The main process never forwards terminal bytes, and there is no Terminal Host process (removed in SIGO-295).
 // Real isolated core: bytes and PTY dimensions trust only the probe; screen content is verified via renderer screenText.
 
@@ -16,7 +16,7 @@ const hc = process.env.SIGO_TEST_HC;
 
 let root: string | undefined;
 let app: ElectronApplication | undefined;
-let cli: ReturnType<typeof runCompanion> | undefined;
+let cli: ReturnType<typeof runHostDaemon> | undefined;
 let core: Awaited<ReturnType<typeof startCore>> | undefined;
 
 test.afterEach(async () => {
@@ -30,7 +30,7 @@ test.afterEach(async () => {
   root = undefined;
 });
 
-/** Utility process names started by the main process (managed Companion, Terminal Host). */
+/** Utility process names started by the main process (managed Host daemon, Terminal Host). */
 function utilities(electron: ElectronApplication) {
   return electron.evaluate(({ app: electronApp }) =>
     electronApp
@@ -220,7 +220,7 @@ async function verifyWorkbench(electron: ElectronApplication, window: Page) {
   };
 }
 
-test("desktop managed Companion: window is cross-origin isolated, data channel reaches Companion over MessagePort, and split panes render and type accurately @desktop", async () => {
+test("desktop managed Host daemon: window is cross-origin isolated, data channel reaches Host daemon over MessagePort, and split panes render and type accurately @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires a graphical session able to run Electron.",
@@ -229,7 +229,7 @@ test("desktop managed Companion: window is cross-origin isolated, data channel r
   test.setTimeout(120_000);
   const directory = await prepareCore();
   const { electron, window } = await launchWorkbench(directory);
-  await expect.poll(() => utilities(electron), { timeout: 15_000 }).toContain("Sigo Companion");
+  await expect.poll(() => utilities(electron), { timeout: 15_000 }).toContain("Sigo Host daemon");
   const reading = await verifyWorkbench(electron, window);
   // Main process returns a port (managed), not a loopback URL.
   expect(await window.evaluate(() => Reflect.get(window, "__recordLinks"))).toEqual(["port:1"]);
@@ -241,7 +241,7 @@ test("desktop managed Companion: window is cross-origin isolated, data channel r
   console.log("SIGO-289 托管（MessagePort）按键到回显", JSON.stringify(reading));
 });
 
-test("CLI Companion running first: desktop skips hosting, data channel worker connects over loopback WebSocket, and split panes render and type accurately @desktop", async () => {
+test("CLI Host daemon running first: desktop skips hosting, data channel worker connects over loopback WebSocket, and split panes render and type accurately @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires a graphical session able to run Electron.",
@@ -249,7 +249,7 @@ test("CLI Companion running first: desktop skips hosting, data channel worker co
   test.skip(!hc, "Requires SIGO_TEST_HC for real PTY bytes and dimensions.");
   test.setTimeout(120_000);
   const directory = await prepareCore();
-  cli = runCompanion({
+  cli = runHostDaemon({
     PATH: process.env.PATH,
     HOME: directory,
     XDG_RUNTIME_DIR: directory,
@@ -263,7 +263,7 @@ test("CLI Companion running first: desktop skips hosting, data channel worker co
   await cli.origin;
   const { electron, window } = await launchWorkbench(directory);
   const reading = await verifyWorkbench(electron, window);
-  expect(await utilities(electron)).not.toContain("Sigo Companion");
+  expect(await utilities(electron)).not.toContain("Sigo Host daemon");
   expect(await window.evaluate(() => Reflect.get(window, "__recordLinks"))).toEqual([
     "websocket:0",
   ]);
@@ -272,5 +272,8 @@ test("CLI Companion running first: desktop skips hosting, data channel worker co
     join(evidenceDir("SIGO-289"), "loopback-latency.json"),
     JSON.stringify(reading, null, 2),
   );
-  console.log("SIGO-289 命令行 Companion（回环 WebSocket）按键到回显", JSON.stringify(reading));
+  console.log(
+    "SIGO-289 CLI Host daemon input-to-echo over loopback WebSocket",
+    JSON.stringify(reading),
+  );
 });

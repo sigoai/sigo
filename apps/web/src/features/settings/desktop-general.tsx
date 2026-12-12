@@ -13,7 +13,7 @@ import {
 import { DesktopCoreCard } from "../desktop/desktop-core.tsx";
 import { desktopLoginItemSchema, type DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { DesktopCompanion } from "./desktop-companion.tsx";
+import { DesktopComputerStatus } from "./desktop-computer-status.tsx";
 import { DesktopUpdatesSection } from "./desktop-updates.tsx";
 
 // "General" settings page (desktop and local browser). No dedicated board (DeskAppearance nav includes "General"):
@@ -61,7 +61,7 @@ function useSetLoginItem() {
 }
 
 /**
- * "General" page: launch Sigo in the background at login (desktop only), Companion status, and local core.
+ * "General" page: launch Sigo in the background at login (desktop only), Host daemon status, and local core.
  * Local browser has no Host so the launch-at-login toggle is omitted.
  */
 export function DesktopGeneral() {
@@ -70,7 +70,7 @@ export function DesktopGeneral() {
     <>
       {desktop && <LoginItemSection />}
       {desktop?.updates && <DesktopUpdatesSection />}
-      <DesktopCompanion />
+      <DesktopComputerStatus />
       <DesktopCoreCard />
     </>
   );

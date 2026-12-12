@@ -6,30 +6,30 @@ import { expect, test, type WebSocket } from "@playwright/test";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runCompanion, runDevices, runLogin, runStatus } from "./companion-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
 import { createDevice, environmentRequest, proveGrant } from "./environment-client.ts";
+import { runHostDaemon, runDevices, runLogin, runStatus } from "./host-daemon-fixture.ts";
 
 // Account deletion: deleting an account in Web unlinks all EnvironmentLinks in the cloud; local `sigo status`
 // shows "Account unlinked", and the Environment retains its TrustedDevices.
-// Service is a local Worker (Miniflare + applied migrations) with accounts seeded directly; Companion and CLI are real processes.
+// Service is a local Worker (Miniflare + applied migrations) with accounts seeded directly; Host daemon and CLI are real processes.
 
 let site: AccountSite | undefined;
 let root: string | undefined;
 let core: Awaited<ReturnType<typeof startCore>> | undefined;
-let companion: ReturnType<typeof runCompanion> | undefined;
+let hostDaemon: ReturnType<typeof runHostDaemon> | undefined;
 let login: ReturnType<typeof runLogin> | undefined;
 
 test.afterEach(async () => {
   login?.stop();
-  await companion?.stop();
+  await hostDaemon?.stop();
   await core?.stop();
   await site?.dispose();
   if (root) rmSync(root, { recursive: true, force: true });
   site = undefined;
   root = undefined;
   core = undefined;
-  companion = undefined;
+  hostDaemon = undefined;
   login = undefined;
 });
 
@@ -68,8 +68,8 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   });
 
   // A device joins via account grant and becomes a local TrustedDevice on the environment.
-  companion = runCompanion(env);
-  await companion.origin;
+  hostDaemon = runHostDaemon(env);
+  await hostDaemon.origin;
   const listed = async () => {
     const response = await site!.service.fetch("/v1/account/environments", {
       headers: { Authorization: `Bearer ${account.sessionToken}` },

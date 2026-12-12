@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { serviceKeySchema, type ServiceKey } from "../domain/bootstrap-grant.ts";
 
-// Discovery of the linked Service: one `/.well-known/sigo` read yields both the Relay origin (where Companion connects,
+// Discovery of the linked Service: one `/.well-known/sigo` read yields both the Relay origin (where Host daemon connects,
 // ADR-0040) and the JWKS URL whose signing keys verify BootstrapGrants. Both are cached per Service. Discovery is
 // re-read when a stale entry is needed; signing keys are re-fetched when an unknown kid appears (key rotation). Each
 // is refreshed at most once per REFRESH_INTERVAL_MS.

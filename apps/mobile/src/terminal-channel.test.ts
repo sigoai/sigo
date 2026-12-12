@@ -293,6 +293,7 @@ describe("openTerminalChannel", () => {
 
   it("挑战因没有会话被拒（冷启动）时先接入环境再打开", async () => {
     const accepted = new FakeTunnel();
+    accepted.push(hello);
     const env = environment(accepted);
     vi.mocked(proveDevice).mockRejectedValueOnce(new EnvironmentError(401));
     await openTerminalChannel(env, reference, true, new AbortController().signal);

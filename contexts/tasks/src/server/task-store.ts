@@ -10,6 +10,7 @@ import {
 import { z } from "zod";
 
 import {
+  COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
   DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
@@ -20,11 +21,13 @@ import {
   RESOLVE_TASK_BY_NUMBER_QUERY,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
+  TASK_COMMENTS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
   TASK_STATUSES_COLLECTION,
   UPDATE_TASK_MUTATION,
   canBeTaskOwner,
   canRestoreTask,
+  commentTaskInputSchema,
   createTaskInputSchema,
   deleteTaskInputSchema,
   formatOwnerClearedNote,
@@ -34,6 +37,7 @@ import {
   resolveTaskByNumberInputSchema,
   restoreTaskInputSchema,
   taskDescriptionSourceSchema,
+  taskCommentSchema,
   taskEventKindSchema,
   taskPrioritySchema,
   taskRestoreDeadline,
@@ -44,6 +48,7 @@ import {
   type DeletedTaskInfo,
   type ResolveTaskByNumberResult,
   type TaskEvent,
+  type TaskComment,
   type TaskEventKind,
   type TaskRow,
   type TaskStatusRow,
@@ -833,6 +838,36 @@ function handleListEventsQuery(
   return { events: rows.map(toTaskEvent) };
 }
 
+function handleCommentTask(
+  ctx: WorkspaceMutationContext,
+  rawPayload: unknown,
+): { comment: TaskComment } {
+  const parsed = commentTaskInputSchema.safeParse(rawPayload);
+  if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Task comment.");
+  const task = readStoredTask(ctx.tx, parsed.data.taskId);
+  if (!task) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
+  if (task.deleted_at !== null) throw buildDeletedTaskConflictError(task, ctx.workspaceKey);
+  const comment: TaskComment = { ...parsed.data, authorId: ctx.actorAccountId, createdAt: ctx.now };
+  if (ctx.tx.get("SELECT id FROM task_comments WHERE id = ?", comment.id)) {
+    throw new WorkspaceStoreError("CONFLICT", "Task comment already exists.");
+  }
+  ctx.tx.run(
+    "INSERT INTO task_comments (id, task_id, body, author_id, created_at) VALUES (?, ?, ?, ?, ?)",
+    comment.id,
+    comment.taskId,
+    comment.body,
+    comment.authorId,
+    comment.createdAt,
+  );
+  ctx.emitChange({
+    collection: TASK_COMMENTS_COLLECTION,
+    op: "upsert",
+    entityId: comment.id,
+    payload: comment,
+  });
+  return { comment };
+}
+
 function handleGetDeletedInfoQuery(
   ctx: WorkspaceQueryContext,
   rawPayload: unknown,
@@ -952,6 +987,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       [UPDATE_TASK_MUTATION]: handleUpdateTask,
       [DELETE_TASK_MUTATION]: handleDeleteTask,
       [RESTORE_TASK_MUTATION]: handleRestoreTask,
+      [COMMENT_TASK_MUTATION]: handleCommentTask,
     },
     queries: {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
@@ -1028,6 +1064,13 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
           collection: TASKS_COLLECTION,
           items: taskRows.map((raw) => toTaskRow(parseStoredTaskRowFast(raw), workspaceKey)),
         },
+        {
+          collection: TASK_COMMENTS_COLLECTION,
+          items: tx
+            .all(`SELECT id, task_id AS taskId, body, author_id AS authorId, created_at AS createdAt
+            FROM task_comments ORDER BY created_at, id`)
+            .map((raw) => taskCommentSchema.parse(raw)),
+        },
       ];
     },
     hooks: {
@@ -1095,6 +1138,16 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         for (const raw of expiredRows) {
           const id = typeof raw["id"] === "string" ? raw["id"] : null;
           if (!id) continue;
+          for (const raw of txCtx.tx.all("SELECT id FROM task_comments WHERE task_id = ?", id)) {
+            const commentId = z.object({ id: z.string() }).parse(raw).id;
+            txCtx.emitChange({
+              collection: TASK_COMMENTS_COLLECTION,
+              op: "delete",
+              entityId: commentId,
+              payload: null,
+            });
+          }
+          txCtx.tx.run("DELETE FROM task_comments WHERE task_id = ?", id);
           txCtx.tx.run("DELETE FROM task_events WHERE task_id = ?", id);
           txCtx.tx.run("DELETE FROM task_items WHERE id = ?", id);
           txCtx.cancelAlarm(taskPurgeAlarmOwner(id));

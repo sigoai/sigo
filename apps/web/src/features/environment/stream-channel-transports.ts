@@ -4,9 +4,10 @@ import { RECORD_PORT_ACK_BYTES, type RecordPortUpstream } from "@sigo/terminals/
 import { pageOrigin } from "../account/page-location.ts";
 import type { DesktopStreamLink } from "../desktop/stream-channel-link.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
+import { localEnvironmentProtocol } from "./protocol-session.ts";
 import { relayStreamOffer } from "./relay-records.ts";
 
-// Byte transports shared by Companion's multiplexed stream channels (Files ADR-0038, Chat ADR-0012): loopback
+// Byte transports shared by Host daemon's multiplexed stream channels (Files ADR-0038, Chat ADR-0012): loopback
 // WebSocket, the Desktop-hosted MessagePort, and the Relay end-to-end encrypted streaming tunnel. Each channel's
 // client speaks its own protocol on top; these only move whole messages and report open and close once.
 
@@ -21,7 +22,7 @@ export interface StreamTransport {
   close(): void;
 }
 
-/** Where a channel lives on Companion and how it is framed. */
+/** Where a channel lives on Host daemon and how it is framed. */
 export interface StreamChannelRoute {
   readonly path: string;
   readonly protocol: string;
@@ -121,7 +122,7 @@ function openPortTransport(port: MessagePort, events: StreamTransportEvents): St
 }
 
 /**
- * Channel on this computer's Companion: through the Desktop main process when the page runs in Desktop (`link`),
+ * Channel on this computer's Host daemon: through the Desktop main process when the page runs in Desktop (`link`),
  * otherwise straight to the page origin's loopback WebSocket.
  */
 export async function openLocalStreamTransport(
@@ -136,12 +137,13 @@ export async function openLocalStreamTransport(
       return openWebSocketTransport(offer.url, route.protocol, events);
     throw new Error(`Desktop ${route.label} channel unavailable.`);
   }
+  await localEnvironmentProtocol.ready();
   const url = new URL(route.path, pageOrigin());
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return openWebSocketTransport(url.href, route.protocol, events);
 }
 
-/** Channel on another computer's Companion through the Relay end-to-end encrypted streaming tunnel. */
+/** Channel on another computer's Host daemon through the Relay end-to-end encrypted streaming tunnel. */
 export async function openRelayStreamTransport(
   client: EnvironmentClient,
   route: StreamChannelRoute,

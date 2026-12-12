@@ -12,7 +12,7 @@ export interface DevArguments {
   core: CoreChoice;
   /** Whether to open the page in a browser after startup. */
   open: boolean;
-  /** Also launch the desktop window (Electron loads this instance's Vite and connects to its Companion). */
+  /** Also launch the desktop window (Electron loads this instance's Vite and connects to its Host daemon). */
   desktop: boolean;
   /** Agent mode (SIGO-538): Desktop signs in with SIGO_TOKEN and prints a READY line with its CDP endpoint; implies `--desktop --no-open`. */
   agent: boolean;

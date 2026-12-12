@@ -87,7 +87,7 @@ function expectedEntry(coreId: string, terminal: CoreTerminal) {
     since: terminal.status_ms,
     turn: terminal.turn,
     parent: terminal.parent ? { ...reference, address: terminal.parent } : null,
-    // `hc run --bg` terminals occupy no pane in the shared layout, so Companion marks them detached (9948a2ab).
+    // `hc run --bg` terminals occupy no pane in the shared layout, so Host daemon marks them detached (9948a2ab).
     detached: true,
     cwd: terminal.foreground?.cwd ?? null,
     request:
@@ -245,7 +245,7 @@ test("Inbox 流随探针五种状态与 hc get 逐字段一致，并在 core 重
     await matchesCore(helper!);
     expect((entryOf(helper!) as InboxEntry).parent?.address).toBe(probe);
 
-    // Planned core restart (processes preserved): Companion reconnects to core and resyncs from its fresh snapshot (SIGO-261, e635c464),
+    // Planned core restart (processes preserved): Host daemon reconnects to core and resyncs from its fresh snapshot (SIGO-261, e635c464),
     // so the open stream stays up and converges, and a new subscription reads the same entries.
     core("server", "restart");
     await expect
@@ -275,7 +275,7 @@ test("Inbox 流随探针五种状态与 hc get 逐字段一致，并在 core 重
     await matchesCore(helper!, false);
 
     // Core stop and start: all old terminals finish, and the new snapshot contains only the new probe with no stale entries.
-    // Companion keeps the open stream through the outage (SIGO-261, e635c464): both it and a new subscription converge on the new snapshot.
+    // Host daemon keeps the open stream through the outage (SIGO-261, e635c464): both it and a new subscription converge on the new snapshot.
     core("server", "stop");
     coreStarted = false;
     core("server", "start");

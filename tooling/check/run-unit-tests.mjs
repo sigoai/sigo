@@ -42,6 +42,7 @@ const turboGraph = z.object({
       taskId: z.string().min(1),
       directory: z.string(),
       command: z.string(),
+      dependencies: z.array(z.string()),
       inputs: z.record(z.string(), z.string()),
       environmentVariables: z.object({ passthrough: z.array(z.string()).nullable() }),
     }),
@@ -150,7 +151,8 @@ function runtimeProfile() {
 
 const laneByTask = new Map([
   ["@sigo/web#test", "web"],
-  ["@sigo/companion#test", "integration"],
+  ["@sigo/cli#test", "integration"],
+  ["@sigo/host-daemon#test", "integration"],
   ["@sigo/desktop#test", "integration"],
   ["@sigo/dev#test", "integration"],
   ["@sigo/server#test", "integration"],
@@ -163,11 +165,33 @@ const laneByTask = new Map([
   ["@sigo/terminal-vt#test", "browser"],
 ]);
 
+const ordinaryForbiddenDependencies = new Set(["@sigo/terminal-renderer#build"]);
+
 function unitLane(task) {
   return laneByTask.get(task.taskId) ?? "ordinary";
 }
 
-async function auditUnitProjects(testTasks) {
+export function auditOrdinaryLaneDependencies(tasks) {
+  const tasksById = new Map(tasks.map((task) => [task.taskId, task]));
+  const problems = [];
+  for (const task of tasks) {
+    if (!testTaskNames.includes(task.task) || unitLane(task) !== "ordinary") continue;
+    if (!task.command || task.command === "<NONEXISTENT>") continue;
+    const seen = new Set(task.dependencies);
+    for (const dependency of seen) {
+      if (ordinaryForbiddenDependencies.has(dependency)) {
+        problems.push(
+          `${task.taskId}: ordinary lane runs without Rust; assign a non-ordinary lane because it depends on ${dependency}`,
+        );
+        break;
+      }
+      for (const next of tasksById.get(dependency)?.dependencies ?? []) seen.add(next);
+    }
+  }
+  return problems;
+}
+
+async function auditUnitProjects(testTasks, allTasks) {
   const files = [...new Set(readGitPaths("--cached", "--others", "--exclude-standard").split("\0"))]
     .filter((file) => isUnitTest(file) && existsSync(file))
     .sort();
@@ -211,6 +235,7 @@ async function auditUnitProjects(testTasks) {
         process.env.SIGO_RENDERER_NO_GPU = SIGO_RENDERER_NO_GPU;
     }
   }
+  problems.push(...auditOrdinaryLaneDependencies(allTasks));
   problems.push(...auditTestCoverage({ files, projects, tasks: testTasks }));
   if (problems.length > 0) {
     throw new Error(`Turbo test coverage failed:\n${problems.join("\n")}`);
@@ -251,7 +276,7 @@ async function main(args) {
     ),
   );
   const testTasks = graph.tasks.filter(({ task }) => testTaskNames.includes(task));
-  if (!lane) await auditUnitProjects(testTasks);
+  if (!lane) await auditUnitProjects(testTasks, graph.tasks);
   if (flags.includes("--coverage-only")) return 0;
   const selected = lane ? testTasks.filter((task) => unitLane(task) === lane) : testTasks;
   const taskIds = selected

@@ -8,8 +8,8 @@ import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts"
 import { layoutRpc } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
-// Chat view in Desktop (SIGO-490): the Chat channel reaches the managed Companion through the hosted MessagePort,
-// like the Files channel, and reopens the conversation by itself after Companion restarts. The composer's image
+// Chat view in Desktop (SIGO-490): the Chat channel reaches the managed Host daemon through the hosted MessagePort,
+// like the Files channel, and reopens the conversation by itself after Host daemon restarts. The composer's image
 // previews load under the workbench's content policy.
 
 const PNG = Buffer.from(
@@ -22,7 +22,7 @@ const FIXTURE = new URL(
   import.meta.url,
 );
 
-test("Desktop Chat reads a Claude transcript over the hosted channel and survives a Companion restart @desktop", async () => {
+test("Desktop Chat reads a Claude transcript over the hosted channel and survives a Host daemon restart @desktop", async () => {
   test.setTimeout(180_000);
   const hc = process.env.SIGO_TEST_HC;
   test.skip(
@@ -50,7 +50,7 @@ test("Desktop Chat reads a Claude transcript over the hosted channel and survive
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "bin", "fake-claude.py"), FAKE_CLAUDE);
     copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
-    // Desktop's Companion reads `$HOME/.claude`, and HOME is `root` for both.
+    // Desktop's Host daemon reads `$HOME/.claude`, and HOME is `root` for both.
     const claude = (
       JSON.parse(
         core(
@@ -126,20 +126,20 @@ test("Desktop Chat reads a Claude transcript over the hosted channel and survive
       .poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth))
       .toBeGreaterThan(0);
 
-    // Kill the managed Companion; Desktop restarts it and Chat reads the transcript again over a fresh channel.
+    // Kill the managed Host daemon; Desktop restarts it and Chat reads the transcript again over a fresh channel.
     // The workbench remounts panes after a restart, so the view returns to Terminal (remembering it is SIGO-495).
-    const companionPid = () =>
+    const hostDaemonPid = () =>
       app!.evaluate(({ app: electronApp }) =>
         electronApp
           .getAppMetrics()
-          .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Companion")
+          .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon")
           .map(({ pid }) => pid),
       );
-    const [before] = await companionPid();
+    const [before] = await hostDaemonPid();
     expect(before).toBeGreaterThan(0);
     process.kill(before!, "SIGKILL");
     await expect
-      .poll(async () => (await companionPid()).find((pid) => pid !== before), { timeout: 30_000 })
+      .poll(async () => (await hostDaemonPid()).find((pid) => pid !== before), { timeout: 30_000 })
       .toBeGreaterThan(0);
     await openChat();
     await expect(chat.getByText("[redacted user text]").first()).toBeVisible({ timeout: 30_000 });

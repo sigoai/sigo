@@ -9,7 +9,7 @@ import { createDevice, environmentRequest, proveDevice } from "./environment-cli
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
 // Device onboarding: the account owner's browser opens the computer via Relay, uses a delegated grant once to become a Trusted device,
-// and then reads the isolated core's directory using its device key. Companion no longer serves a local page or pairing endpoint;
+// and then reads the isolated core's directory using its device key. Host daemon no longer serves a local page or pairing endpoint;
 // someone else's AccessSession cannot substitute for a device key.
 
 test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 core 的目录", async ({
@@ -23,15 +23,15 @@ test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 
   let other: Awaited<ReturnType<typeof browser.newContext>> | undefined;
   let linked: LinkedEnvironment | undefined;
   try {
-    // The shared core fixture owns socket errors and disconnects during Companion shutdown.
+    // The shared core fixture owns socket errors and disconnects during Host daemon shutdown.
     core = await startCore(join(root, "core"), name);
     other = await browser.newContext();
     linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
     const { target } = linked;
 
-    // Companion local listener (ADR-0014): the page is the Local workbench, and direct local API calls require the Local owner cookie;
+    // Host daemon local listener (ADR-0014): the page is the Local workbench, and direct local API calls require the Local owner cookie;
     // requests without the cookie (including device onboarding endpoints) receive 403. Trusted devices enter only via the Relay tunnel; no local pairing endpoint exists.
-    const local = await linked.companion.origin;
+    const local = await linked.hostDaemon.origin;
     expect((await fetch(local)).status).toBe(200);
     for (const path of ["/api/terminals", "/api/connect", "/api/challenge"]) {
       const unauthenticated = await fetch(`${local}${path}`, {

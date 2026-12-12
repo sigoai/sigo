@@ -1,8 +1,8 @@
 // Uplink reconciliation for a single mount (ADR-0016 rev, ADR-0028, SIGO-300): shared by the web data-channel worker and mobile terminal screen.
 //
 // - Take control reconciles by client-assigned takeId: only the latest take reply decides whether queued inputs stay or drop; earlier replies only update control state.
-// - Epoch is assigned monotonically per mount by Companion and travels with every control record; input and image records carry the current epoch by default.
-// - Input is chunked at <=64 KiB and images at <=32 KiB, each with a monotonic sequence number (same sequence space), receipted per chunk by Companion;
+// - Epoch is assigned monotonically per mount by Host daemon and travels with every control record; input and image records carry the current epoch by default.
+// - Input is chunked at <=64 KiB and images at <=32 KiB, each with a monotonic sequence number (same sequence space), receipted per chunk by Host daemon;
 //   receipts resolve back to the caller-provided token (input, image, or a single write) by sequence number.
 // - Program query replies (SIGO-353, kitty graphics only) share the input sequence space and are receipted, but are never chunked or replayed:
 //   an answer is meaningful only to the query it followed, so a rejected reply is dropped by the caller.
@@ -63,7 +63,10 @@ export class MountUplink<T> {
   }
 
   /** Combine take control and RESIZE into one record; assigns per-mount `takeId` sequentially if omitted. */
-  take(grid: TerminalGrid, takeId: number = this.#nextTakeId++): UpstreamRecord {
+  take(
+    grid: TerminalGrid,
+    takeId: number = this.#nextTakeId++,
+  ): Extract<UpstreamRecord, { kind: "take" }> {
     this.#takes.add(takeId);
     this.#latestTake = takeId;
     return { kind: "take", mountId: this.mountId, takeId, cols: grid.cols, rows: grid.rows };

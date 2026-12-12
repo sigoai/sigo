@@ -14,7 +14,7 @@ import { isolatedCore, space, tab, writeSpaces } from "./workbench-route-fixture
 // - A direct terminal link replaces its history entry with the canonical workbench URL.
 // - Missing terminals recover in the workbench without attempting an attachment for the target.
 // Runs against Local workbench (local page of `sigo start`, Local owner identity, ADR-0014): local also addresses by real Environment ID, without `?service=`.
-// Desktop window loads the same Web shell and connects to the same Companion, so it is not duplicated here.
+// Desktop window loads the same Web shell and connects to the same Host daemon, so it is not duplicated here.
 // Expected values come from independent sources: core's herdr-app layout document is written directly, and Space/core IDs come from core and the test itself.
 
 const hc = process.env.SIGO_TEST_HC;

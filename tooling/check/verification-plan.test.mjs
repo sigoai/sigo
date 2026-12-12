@@ -90,7 +90,7 @@ test.each([
     checks: {
       "e2e-real-core": {
         reasons: [file],
-        prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
+        prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
       },
     },
     releaseRisk: ["e2e-real-core"],
@@ -111,6 +111,7 @@ test("reports failures outside the plan when the full matrix executed", () => {
     "test-discovery": { result: "success" },
     "test-web": { result: "success" },
     "test-integration": { result: "success" },
+    "cli-binary": { result: "success" },
     "test-browser": { result: "success" },
     "mobile-bundle": { result: "success" },
     "gallery-linux": { result: "success" },
@@ -220,9 +221,9 @@ test.each([
 });
 
 test.each([
-  ["apps/companion/src/daemon.ts", "@sigo/companion", true],
-  ["apps/companion/src/stream-socket.ts", "@sigo/companion", true],
-  ["apps/companion/src/terminal-data-images.ts", "@sigo/companion", true],
+  ["apps/host-daemon/src/daemon.ts", "@sigo/host-daemon", true],
+  ["apps/host-daemon/src/stream-socket.ts", "@sigo/host-daemon", true],
+  ["apps/host-daemon/src/terminal-data-images.ts", "@sigo/host-daemon", true],
   ["apps/web/src/features/desktop/use-desktop-bridge.ts", "@sigo/web", false],
   ["apps/web/src/features/workbench/user-terminal-clipboard.ts", "@sigo/web", true],
   ["contexts/environment/src/infrastructure/local-core-sockets.ts", "@sigo/environment", true],
@@ -272,11 +273,11 @@ test("recomputes release risk for the exact baseline and each candidate without 
       checks: {
         e2e: {
           reasons: expect.arrayContaining([relay]),
-          prerequisites: ["build:test", "playwright:chromium"],
+          prerequisites: ["build:e2e", "playwright:chromium"],
         },
         "e2e-real-core": {
           reasons: [relay],
-          prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
+          prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
         },
       },
       releaseRisk: ["e2e-real-core"],
@@ -293,6 +294,7 @@ const matrix = [
   "test-discovery",
   "test-web",
   "test-integration",
+  "cli-binary",
   "mobile-bundle",
   "test-browser",
   "gallery-linux",

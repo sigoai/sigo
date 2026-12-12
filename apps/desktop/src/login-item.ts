@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { app } from "electron";
 import { z } from "zod";
 
-// "Launch Sigo in background at login": owned by Desktop, invisible to Companion (ADR-0006).
+// "Launch Sigo in background at login": owned by Desktop, invisible to Host daemon (ADR-0006).
 // Before the user touches the toggle, it follows Account sign-in state (on at sign-in, off at
 // sign-out); once changed by the user, only the user's choice in userData/login-item.json applies.
 
@@ -16,7 +16,7 @@ const choiceSchema = z.object({ openAtLogin: z.boolean() });
 
 export type LoginItemState = z.infer<typeof choiceSchema>;
 
-/** Whether this launch was triggered at system login: if so, skip opening a window and run Companion in the background only. */
+/** Whether this launch was triggered at system login: if so, skip opening a window and run Host daemon in the background only. */
 export function launchedAtLogin(argv: readonly string[]): boolean {
   if (argv.includes(HIDDEN_LAUNCH_FLAG)) return true;
   if (process.platform !== "darwin") return false;

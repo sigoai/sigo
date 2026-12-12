@@ -35,10 +35,11 @@ describe("StreamMountPolicy", () => {
     expect(peek().presizes).toBe(false);
   });
 
-  test("only a relayed pane with a shown screen keeps it while remounting", () => {
+  test("a pane with a shown screen keeps it while remounting", () => {
     expect(relay().retainsScreen({ screen: true, view: true })).toBe(true);
     expect(relay().retainsScreen({ screen: true, view: false })).toBe(false);
     expect(relay().retainsScreen({ screen: false, view: true })).toBe(false);
+    expect(local().retainsScreen({ screen: true, view: true, reconnecting: true })).toBe(true);
     expect(local().retainsScreen({ screen: true, view: true })).toBe(false);
   });
 
@@ -80,9 +81,10 @@ describe("StreamMountPolicy", () => {
     expect(relay().ended("core_swapped", true)).toEqual({ kind: "remount-later" });
   });
 
-  test("a local stream end closes and expires a hidden pane", () => {
+  test("a local connection drop remounts while revoked access expires the stream", () => {
     expect(local().ended("access_revoked", false)).toEqual({ kind: "close", expireHidden: true });
-    expect(local().ended("closed", true)).toEqual({ kind: "close", expireHidden: false });
+    expect(local().ended("closed", true)).toEqual({ kind: "remount-later" });
+    expect(local().unmounted("core_unavailable", true)).toEqual({ kind: "remount-later" });
   });
 
   test("remount backoff doubles from 500 ms up to 8 s and resets once a first screen arrives", () => {

@@ -8,7 +8,7 @@ export const terminalObserverStyles = StyleSheet.create({
   terminalPane: { flex: 1 },
   zoomOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   /** Preserve last frame on disconnect: dim the last screen while keeping real terminal content. */
-  frameScrim: { opacity: 0.55 },
+  frameScrim: { opacity: 0.25 },
   emptyFrame: { justifyContent: "center" },
   /** Landscape + keyboard: show only "More" so the title area takes no vertical space. */
   // Content row below the phone native bar: "X just typed" and copy feedback.

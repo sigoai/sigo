@@ -33,7 +33,7 @@ type Table<N extends string, C extends Record<string, ColumnBuilderBase>> = SQLi
 const timestamp = <N extends string>(name: N): Timestamp<N> =>
   integer(name, { mode: "timestamp_ms" });
 
-/** Device push tokens registered by environments to the gateway: one row per (environment, device); deleted by Companion when revoked. */
+/** Device push tokens registered by environments to the gateway: one row per (environment, device); deleted by Host daemon when revoked. */
 export const pushRegistrations: Table<
   "push_registrations",
   {
@@ -124,7 +124,7 @@ type Integer<N extends string> = SQLiteIntegerBuilderInitial<N>;
 
 /**
  * Live Activity: latest reported counts and leading item (JSON sealed per installation ID) per computer. Cascade-deletes with EnvironmentLink;
- * Companion deletes its row on stop, and rows unrefreshed past LIVE_ACTIVITY_REPORT_TTL_MS are ignored.
+ * Host daemon deletes its row on stop, and rows unrefreshed past LIVE_ACTIVITY_REPORT_TTL_MS are ignored.
  */
 export const liveActivityReports: Table<
   "live_activity_reports",
@@ -207,7 +207,7 @@ export const pushInstallations: Table<
 
 /**
  * Push credentials: one row per (App installation x environment), keyed by the phone's push registration ID for that computer.
- * Stores only the credential SHA-256, push token, and rate-limit window; cascade-deletes with installation and is deleted by Companion when the computer revokes the device.
+ * Stores only the credential SHA-256, push token, and rate-limit window; cascade-deletes with installation and is deleted by Host daemon when the computer revokes the device.
  */
 export const pushCredentials: Table<
   "push_credentials",

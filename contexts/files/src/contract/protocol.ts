@@ -27,6 +27,7 @@ import {
   type FilesOpenFilesRequest,
   type FilesVisibilityRequest,
 } from "./remote.ts";
+import { filesWatchResumeSchema, filesWatchStartedSchema } from "./resume.ts";
 import {
   FILES_SEARCH_MAX_QUERY_LENGTH,
   FILES_SEARCH_MAX_RESULTS,
@@ -188,7 +189,7 @@ export const filesDirEntrySchema: z.ZodType<FilesDirEntry> = z.strictObject({
   ignored: z.boolean().optional(),
 });
 
-// Upstream (client -> Companion) request frame headers.
+// Upstream (client -> Host daemon) request frame headers.
 export type FilesRootOpenRequest = {
   readonly id: number;
   readonly op: "root.open";
@@ -313,11 +314,13 @@ export const filesRequestHeaderSchema: z.ZodType<FilesRequestHeader> = z.discrim
     id: requestIdSchema,
     op: z.literal("watch"),
     root: rootHandleSchema,
+    resume: filesWatchResumeSchema.optional(),
   }),
   z.strictObject({
     id: requestIdSchema,
     op: z.literal("changes.watch"),
     root: rootHandleSchema,
+    resume: filesWatchResumeSchema.optional(),
   }),
   z.strictObject({
     id: z.literal(0),
@@ -337,7 +340,7 @@ export const filesRequestHeaderSchema: z.ZodType<FilesRequestHeader> = z.discrim
   }),
 ]);
 
-// Downstream (Companion -> client) response frame headers.
+// Downstream (Host daemon -> client) response frame headers.
 export type FilesHelloResponse = {
   readonly id: 0;
   readonly op: "hello";
@@ -471,6 +474,7 @@ export const filesResponseHeaderSchema: z.ZodType<FilesResponseHeader> = z.discr
       id: requestIdSchema,
       op: z.literal("watch.ok"),
       root: rootHandleSchema,
+      resume: filesWatchStartedSchema.optional(),
     }),
     z.strictObject({
       id: requestIdSchema,
@@ -489,6 +493,7 @@ export const filesResponseHeaderSchema: z.ZodType<FilesResponseHeader> = z.discr
       id: requestIdSchema,
       op: z.literal("changes.watch.ok"),
       root: rootHandleSchema,
+      resume: filesWatchStartedSchema.optional(),
     }),
     z.strictObject({
       id: requestIdSchema,

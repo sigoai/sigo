@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { addAbortListener } from "node:events";
 import { readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Miniflare, type MiniflareOptions, type WorkerOptions } from "miniflare";
@@ -63,6 +63,8 @@ export interface ServiceOptions extends ServiceFaults {
   port?: number;
   /** Fixed Relay listen port; browser tests pass it together with `port`. */
   relayPort?: number;
+  /** Exercise a pre-standby Relay deployment while keeping its normal WebSocket endpoints. */
+  legacyRelay?: boolean;
   /** Intercept all Worker outbound requests, such as GitHub token and user endpoints. */
   outbound?: (request: Request) => Response | Promise<Response>;
   /** Add or override API Worker bindings, e.g. to omit credentials for a sign-in provider. */
@@ -237,8 +239,27 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       }),
       ...outboundOptions,
     };
+    const relayBundle = builtWorkerOptions("relay", RELAY);
     const relay = {
-      ...builtWorkerOptions("relay", RELAY),
+      ...relayBundle,
+      ...(options.legacyRelay && {
+        modules: [
+          {
+            type: "ESModule" as const,
+            path: join(relayBundle.modulesRoot, "legacy-entry.js"),
+            contents: `
+              import worker from "./index.js";
+              export { EnvironmentRelay, RelayControl } from "./index.js";
+              export default { fetch(request, env, ctx) {
+                if (new URL(request.url).pathname.endsWith("/companion-standby"))
+                  return new Response(null, { status: 404 });
+                return worker.fetch(request, env, ctx);
+              } };
+            `,
+          },
+          ...relayBundle.modules,
+        ],
+      }),
       d1Databases,
       bindings: {
         SIGO_SERVICE_ORIGIN: origin.origin,

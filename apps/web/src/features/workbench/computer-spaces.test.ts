@@ -225,7 +225,7 @@ describe("computerSpaces", () => {
     ]);
   });
 
-  test("旧版 Companion 没有 places 时退回 folder，不整体失败", () => {
+  test("falls back to folder when an older Host daemon omits places", () => {
     const rows = computerSpaces(cores.slice(0, 1), [
       {
         version: 1,

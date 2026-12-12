@@ -10,26 +10,26 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { readLinkTag } from "../../apps/server/test/environments.ts";
 import { normalizeComputerName } from "../../contexts/environment/src/contract.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runCompanion, runLogin, runSigo } from "./companion-fixture.ts";
 import { captureScreen, coreRpc, readProbe, startCore } from "./core-fixture.ts";
+import { runHostDaemon, runLogin, runSigo } from "./host-daemon-fixture.ts";
 
-// Real Companion: after `sigo login` links to an Account, the daemon connects to the local Worker's EnvironmentRelay
-// using its Environment key without any shared secret. "My computers" shows online status and latency; stopping Companion
-// shows offline; Companion reconnects automatically after the Relay restarts.
+// Real Host daemon: after `sigo login` links to an Account, the daemon connects to the local Worker's EnvironmentRelay
+// using its Environment key without any shared secret. "My computers" shows online status and latency; stopping Host daemon
+// shows offline; Host daemon reconnects automatically after the Relay restarts.
 
 let site: AccountSite | undefined;
 let root: string | undefined;
-let companion: ReturnType<typeof runCompanion> | undefined;
+let hostDaemon: ReturnType<typeof runHostDaemon> | undefined;
 let login: ReturnType<typeof runLogin> | undefined;
 
 test.afterEach(async () => {
   login?.stop();
-  await companion?.stop();
+  await hostDaemon?.stop();
   await site?.dispose();
   if (root) rmSync(root, { recursive: true, force: true });
   site = undefined;
   root = undefined;
-  companion = undefined;
+  hostDaemon = undefined;
   login = undefined;
 });
 
@@ -63,16 +63,16 @@ test("挂到账号的电脑用环境密钥连中继：在线带延迟、停掉�
   await expect(row).toContainText("Offline");
 
   // Relay URL comes from the Service recorded by login; HC_SOCKET pointing to a non-existent core does not affect Relay connection.
-  companion = runCompanion({
+  hostDaemon = runHostDaemon({
     ...env,
     HC_SOCKET: join(root, "missing-core.sock"),
     SIGO_PORT: "0",
   });
-  await companion.origin;
+  await hostDaemon.origin;
   await expect(row).toContainText(/Online · \d+ ms/, { timeout: 20_000 });
 
   await service.restart();
-  // After restart the DO has no connections; returning to online means Companion reconnected on its own and re-answered the challenge.
+  // After restart the DO has no connections; returning to online means Host daemon reconnected on its own and re-answered the challenge.
   await expect(async () => {
     const response = await fetch(new URL("/v1/account/environments", service.origin), {
       headers: { Authorization: `Bearer ${account.sessionToken}` },
@@ -82,8 +82,8 @@ test("挂到账号的电脑用环境密钥连中继：在线带延迟、停掉�
   }).toPass({ timeout: 20_000 });
   await expect(row).toContainText(/Online · \d+ ms/, { timeout: 20_000 });
 
-  await companion.stop();
-  companion = undefined;
+  await hostDaemon.stop();
+  hostDaemon = undefined;
   await expect(row).toContainText("Offline", { timeout: 20_000 });
   await expect(row).toContainText("last online");
 });
@@ -116,8 +116,8 @@ test("unlinking through the CLI removes the computer and preserves its running t
     await page.getByRole("button", { name: "Confirm sign-in" }).click();
     const linked = await login.exit;
     expect(linked.code, linked.output).toBe(0);
-    companion = runCompanion(env);
-    await companion.origin;
+    hostDaemon = runHostDaemon(env);
+    await hostDaemon.origin;
 
     await page.goto(site.entry);
     const row = page.getByRole("listitem", { name: normalizeComputerName(hostname()) });
@@ -143,7 +143,7 @@ test("unlinking through the CLI removes the computer and preserves its running t
     await expect(
       confirmation.getByRole("listitem", { name: normalizeComputerName(hostname()) }),
     ).toHaveCount(0);
-    expect(runSigo(env, "unlink")).toMatchObject({ code: 0 });
+    expect(runSigo(env, "unlink", "--yes")).toMatchObject({ code: 0 });
     if (core.monitor && before) {
       const after = await readProbe(core.monitor);
       expect(after).toMatchObject({ pid: before.pid, keys: "" });
@@ -157,8 +157,8 @@ test("unlinking through the CLI removes the computer and preserves its running t
       );
     }
   } finally {
-    await companion?.stop();
-    companion = undefined;
+    await hostDaemon?.stop();
+    hostDaemon = undefined;
     await core.stop();
   }
 });

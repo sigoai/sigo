@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { runCompanion, runSigo } from "./companion-fixture.ts";
 import { captureScreen, cleanUp, layoutRpc, startCore, type FixtureAgent } from "./core-fixture.ts";
+import { runHostDaemon, runSigo } from "./host-daemon-fixture.ts";
 import { localTakes } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 import { space } from "./workbench-route-fixture.ts";
@@ -12,7 +12,7 @@ import { space } from "./workbench-route-fixture.ts";
 // SIGO-160: `sigo start` serves the local workbench on 127.0.0.1 (ADR-0014). Opening its printed URL with
 // a one-time token lets the browser view this computer's Terminals, Spaces, and Inbox as the local owner without
 // an Account, and Take control on first input. Assert external outcomes: accessible names, browser cookies,
-// and probe keys/grid; do not inspect Companion internals.
+// and probe keys/grid; do not inspect Host daemon internals.
 
 test.setTimeout(120_000);
 
@@ -22,7 +22,7 @@ const PROBE = "local-probe";
 const AGENT: FixtureAgent = { state: "done", createdMs: 1_000, statusMs: 2_000, turn: 1 };
 
 /** A `sigo start` instance with an isolated state dir connected to the given core. */
-function companionEnv(root: string, name: string, socket: string): NodeJS.ProcessEnv {
+function hostDaemonEnv(root: string, name: string, socket: string): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH,
     HOME: root,
@@ -37,12 +37,12 @@ function companionEnv(root: string, name: string, socket: string): NodeJS.Proces
 }
 
 /** Local workbench URL printed by `sigo start` (with one-time token). */
-async function printedUrl(companion: ReturnType<typeof runCompanion>) {
-  const origin = await companion.origin;
+async function printedUrl(hostDaemon: ReturnType<typeof runHostDaemon>) {
+  const origin = await hostDaemon.origin;
   let url: URL | undefined;
   await expect
     .poll(() => {
-      const match = new RegExp(`^(${origin}/\\?token=\\S+)$`, "m").exec(companion.output());
+      const match = new RegExp(`^(${origin}/\\?token=\\S+)$`, "m").exec(hostDaemon.output());
       url = match?.[1] ? new URL(match[1]) : undefined;
       return url;
     })
@@ -88,7 +88,7 @@ test("sigo start 打印本机地址：不登录看到终端、Spaces、Inbox，�
 }) => {
   const root = mkdtempSync("/tmp/hb-local-");
   const core = await startCore(join(root, "core"), PROBE, undefined, hc ? {} : { agent: AGENT });
-  let companion: ReturnType<typeof runCompanion> | undefined;
+  let hostDaemon: ReturnType<typeof runHostDaemon> | undefined;
   try {
     // The Done group only displays root agents that have a Pane in the shared layout.
     if (!hc) {
@@ -103,8 +103,8 @@ test("sigo start 打印本机地址：不登录看到终端、Spaces、Inbox，�
       });
       expect(seeded.result).toEqual({ version: 1 });
     }
-    companion = runCompanion(companionEnv(root, "state", core.socketPath));
-    const url = await printedUrl(companion);
+    hostDaemon = runHostDaemon(hostDaemonEnv(root, "state", core.socketPath));
+    const url = await printedUrl(hostDaemon);
     const screen = await captureScreen(page);
     // Local page does not use device proof: no challenge, no grant.
     const deviceRequests: string[] = [];
@@ -171,22 +171,22 @@ test("sigo start 打印本机地址：不登录看到终端、Spaces、Inbox，�
     await expect(page.getByRole("heading", { name: "Reopen local workbench" })).toHaveCount(0);
   } finally {
     await cleanUp(
-      () => companion?.stop(),
+      () => hostDaemon?.stop(),
       () => core.stop(),
       () => rmSync(root, { recursive: true, force: true }),
     );
   }
 });
 
-test("Companion 重启后旧 cookie 失效，页面提示重新打开；sigo open 给出新地址，旧 token 不能再用", async ({
+test("Host daemon restart invalidates the old cookie and token and sigo open issues a fresh URL", async ({
   page,
 }) => {
   const root = mkdtempSync("/tmp/hb-local-");
   const core = await startCore(join(root, "core"), PROBE, undefined, hc ? {} : { agent: AGENT });
-  const env = companionEnv(root, "state", core.socketPath);
-  let companion = runCompanion(env);
+  const env = hostDaemonEnv(root, "state", core.socketPath);
+  let hostDaemon = runHostDaemon(env);
   try {
-    const first = await printedUrl(companion);
+    const first = await printedUrl(hostDaemon);
     await page.goto(first.href);
     await expectWorkbench(page);
     const workbench = page.url();
@@ -203,15 +203,15 @@ test("Companion 重启后旧 cookie 失效，页面提示重新打开；sigo ope
       await reuse.close();
     }
 
-    // After stopping Companion, `sigo open` reports it is not running.
-    await companion.stop();
+    // After stopping Host daemon, `sigo open` reports it is not running.
+    await hostDaemon.stop();
     const stopped = runSigo(env, "open", "--print");
-    expect(stopped.code).toBe(1);
-    expect(stopped.output).toContain("Companion is not running");
+    expect(stopped.code).toBe(5);
+    expect(stopped.output).toContain("Computer service is not running");
 
     // Restart with the same state directory (different port): old cookie is no longer recognized.
-    companion = runCompanion(env);
-    const restarted = await printedUrl(companion);
+    hostDaemon = runHostDaemon(env);
+    const restarted = await printedUrl(hostDaemon);
     await page.goto(new URL(new URL(workbench).pathname, restarted.origin).href);
     await expect(page.getByRole("heading", { name: "Reopen local workbench" })).toBeVisible({
       timeout: 20_000,
@@ -228,7 +228,7 @@ test("Companion 重启后旧 cookie 失效，页面提示重新打开；sigo ope
     expect(new URL(page.url()).searchParams.has("token")).toBe(false);
   } finally {
     await cleanUp(
-      () => companion.stop(),
+      () => hostDaemon.stop(),
       () => core.stop(),
       () => rmSync(root, { recursive: true, force: true }),
     );
@@ -240,8 +240,8 @@ test("同一浏览器里两个本机实例（同主机名、不同端口）：�
 }) => {
   const root = mkdtempSync("/tmp/hb-local-");
   const core = await startCore(join(root, "core"), PROBE, undefined, hc ? {} : { agent: AGENT });
-  const a = runCompanion(companionEnv(root, "state-a", core.socketPath));
-  const b = runCompanion(companionEnv(root, "state-b", core.socketPath));
+  const a = runHostDaemon(hostDaemonEnv(root, "state-a", core.socketPath));
+  const b = runHostDaemon(hostDaemonEnv(root, "state-b", core.socketPath));
   try {
     const [urlA, urlB] = await Promise.all([printedUrl(a), printedUrl(b)]);
     expect(urlA.origin).not.toBe(urlB.origin);

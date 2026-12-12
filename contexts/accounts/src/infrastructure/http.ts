@@ -34,7 +34,7 @@ export interface CorsPreflight {
 
 /**
  * Web cross-origin policy: attaches `Access-Control-Allow-Origin` (echoing the request origin) only for `webOrigin`
- * or loopback origins (local workbench pages, `isLoopbackOrigin`); other origins (including mobile and Companion)
+ * or loopback origins (local workbench pages, `isLoopbackOrigin`); other origins (including mobile and Host daemon)
  * are processed normally without CORS headers. Preflight allows only those origins and returns 403 for others.
  * Clients always use Bearer tokens without cookies, so echoing the origin does not widen credential scope.
  */

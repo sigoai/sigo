@@ -5,12 +5,12 @@ import { accessSessionCookie } from "@sigo/access/server";
 import {
   joinBytes,
   MAX_RESPONSE_CHUNK,
-  openCompanionChannel,
+  openHostDaemonChannel,
   TunnelSocket,
   waitForTunnel,
 } from "@sigo/relay-tunnel";
 import {
-  companionChallengeMessage,
+  hostDaemonChallengeMessage,
   isRelayId,
   MAX_RELAY_LATENCY_MS,
   MAX_RELAY_REQUEST_BODY,
@@ -22,6 +22,9 @@ import {
   RELAY_PROOF,
   RELAY_PROTOCOL,
   RELAY_READY,
+  RELAY_STANDBY_CHALLENGE,
+  RELAY_STANDBY_COMMIT,
+  RELAY_STANDBY_READY,
   responseFrame,
   type StreamTunnelRoute,
   type TunnelRequest,
@@ -41,7 +44,7 @@ export interface RelayConnectorOptions {
   environmentId: string;
   identity: { publicKey: string; signingKey: CryptoKey };
   /**
-   * Companion's local listener. `tunnelKey` is attached in `X-Sigo-Tunnel` on every forwarded request so Companion
+   * Host daemon's local listener. `tunnelKey` is attached in `X-Sigo-Tunnel` on every forwarded request so Host daemon
    * recognizes it as the Trusted device path (sessions and proofs are verified by Access); direct local connections
    * only trust the Local owner (ADR-0014).
    */
@@ -52,8 +55,15 @@ export interface RelayConnectorOptions {
   heartbeatMs?: number | undefined;
   /** Max concurrent tunnels served by this connector (defaults to `MAX_TUNNELS`). */
   maxTunnels?: number | undefined;
-  /** Optional hook invoked once the Relay companion socket finishes challenge/proof handshake (`ready`). */
-  onReady?: ((send: (frame: string) => void) => void) | undefined;
+  /** Authenticate a replacement without routing traffic until its supervisor commits the handoff. */
+  standby?:
+    | {
+        onPrepared(commit: () => void, connected: AbortSignal): void;
+        isPublished(): boolean;
+      }
+    | undefined;
+  /** Reports a Relay control connection after authentication. The signal aborts when that connection ends. */
+  onReady?: ((send: (frame: string) => void, connected: AbortSignal) => void) | undefined;
   /** Optional hook for non-tunnel control frames (such as `webhook:deliver ` sealed mailbox frames). Return true if handled. */
   onControlFrame?: ((frame: string, send: (frame: string) => void) => boolean) | undefined;
 }
@@ -73,7 +83,7 @@ function readRequest(plaintext: Uint8Array<ArrayBuffer>): TunnelRequest | "too_l
     !("path" in raw) ||
     typeof raw.path !== "string" ||
     // Up to three lowercase path segments (e.g. `/api/account/link/status`, `/api/access/devices/revoke`):
-    // Local owner-only endpoints must still reach Companion so it returns 403 `owner_only` by identity rather than dropping in the tunnel.
+    // Local owner-only endpoints must still reach Host daemon so it returns 403 `owner_only` by identity rather than dropping in the tunnel.
     !/^\/api\/[a-z]+(?:\/[a-z]+){0,2}$/.test(raw.path) ||
     !("body" in raw) ||
     typeof raw.body !== "string" ||
@@ -124,11 +134,12 @@ async function answerChallenge(
   environmentId: string,
   nonce: string,
   signingKey: CryptoKey,
+  standby: boolean,
 ): Promise<string> {
   const signature = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
     signingKey,
-    encoder.encode(companionChallengeMessage(environmentId, nonce)),
+    encoder.encode(hostDaemonChallengeMessage(environmentId, nonce, standby)),
   );
   return RELAY_PROOF + encodeBase64Url(signature);
 }
@@ -150,8 +161,18 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+async function waitForRegistration(completion: Promise<void>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  await Promise.race([
+    completion,
+    new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }),
+  ]);
+}
+
 /**
- * Companion outbound connector to Relay: answers the challenge with the Environment private key (replacing shared
+ * Host daemon outbound connector to Relay: answers the challenge with the Environment private key (replacing shared
  * connector secrets), reports round-trip latency on heartbeats, and opens an end-to-end encrypted tunnel per Relay
  * tunnel ID. Automatically reconnects with backoff after Relay disconnects or restarts, or when discovery fails.
  */
@@ -184,7 +205,7 @@ export async function runRelayConnector(
     const handshake = AbortSignal.any([connected, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
     try {
       await waitForTunnel(socket, handshake);
-      const channel = await openCompanionChannel(environmentId, identity.signingKey);
+      const channel = await openHostDaemonChannel(environmentId, identity.signingKey);
       await tunnel.send(channel.greeting, handshake);
       const {
         request: plaintext,
@@ -274,22 +295,30 @@ export async function runRelayConnector(
   }
 
   while (!signal.aborted) {
+    const standby = options.standby && !options.standby.isPublished() ? options.standby : undefined;
     let relay: URL;
     try {
       relay = await options.relay(signal);
     } catch {
+      if (standby) return;
       // Discovery failed (Service unreachable or invalid metadata): retry with the same backoff as a dropped connection.
       await delay(backoff, undefined, { signal }).catch(() => undefined);
       backoff = Math.min(backoff * 2, 8000);
       continue;
     }
-    const registration = relaySocketUrl(relay, path + "/companion");
+    const registration = relaySocketUrl(
+      relay,
+      path + (standby ? "/companion-standby" : "/companion"),
+    );
     registration.searchParams.set("key", identity.publicKey);
     const socket = new WebSocket(registration, protocols);
     const disconnected = new AbortController();
     const connected = AbortSignal.any([disconnected.signal, signal]);
     const tunnels = new Set<string>();
     let ready = false;
+    let standbyReady = false;
+    let commitRequested = false;
+    const prepared = deferred();
     const accepted = deferred();
     let pingSentAt: number | undefined;
     let lastPong = Date.now();
@@ -297,6 +326,7 @@ export async function runRelayConnector(
       "close",
       () => {
         disconnected.abort();
+        if (standby) prepared.reject(new Error("Relay closed the standby connection."));
         accepted.reject(new Error("Relay closed the connection."));
       },
       { once: true },
@@ -307,20 +337,33 @@ export async function runRelayConnector(
     socket.addEventListener("message", ({ data }) => {
       if (typeof data !== "string" || connected.aborted) return;
       if (!ready) {
-        if (data.startsWith(RELAY_CHALLENGE))
+        const challenge = standby ? RELAY_STANDBY_CHALLENGE : RELAY_CHALLENGE;
+        if (data.startsWith(challenge))
           void answerChallenge(
             environmentId,
-            data.slice(RELAY_CHALLENGE.length),
+            data.slice(challenge.length),
             identity.signingKey,
+            standby !== undefined,
           )
-            .then((proof) => socket.send(proof))
+            .then((proof) => {
+              if (!connected.aborted && socket.readyState === WebSocket.OPEN) socket.send(proof);
+            })
             .catch(() => disconnected.abort());
-        else if (data === RELAY_READY) {
+        else if (standby && data === RELAY_STANDBY_READY && !standbyReady) {
+          standbyReady = true;
+          prepared.resolve();
+          standby.onPrepared(() => {
+            if (connected.aborted || socket.readyState !== WebSocket.OPEN || commitRequested)
+              throw new Error("Relay standby connection cannot commit.");
+            commitRequested = true;
+            socket.send(RELAY_STANDBY_COMMIT);
+          }, connected);
+        } else if (data === RELAY_READY && (!standby || commitRequested)) {
           ready = true;
           accepted.resolve();
           options.onReady?.((frame) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(frame);
-          });
+          }, connected);
         }
         return;
       }
@@ -351,15 +394,15 @@ export async function runRelayConnector(
     });
     // `accepted` rejects if the connection drops before `ready`; attach a handler early to avoid unhandled rejections.
     accepted.promise.catch(() => undefined);
+    prepared.promise.catch(() => undefined);
     try {
       const handshake = AbortSignal.any([connected, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
       await waitForTunnel(socket, handshake);
-      await Promise.race([
-        accepted.promise,
-        new Promise<never>((_, reject) => {
-          handshake.addEventListener("abort", () => reject(handshake.reason), { once: true });
-        }),
-      ]);
+      if (standby) await waitForRegistration(prepared.promise, handshake);
+      const commitDeadline = standby
+        ? AbortSignal.any([connected, AbortSignal.timeout(30_000)])
+        : handshake;
+      await waitForRegistration(accepted.promise, commitDeadline);
       backoff = 500;
       lastPong = Date.now();
       while (!connected.aborted) {
@@ -369,11 +412,13 @@ export async function runRelayConnector(
         await delay(HEARTBEAT_MS, undefined, { signal: connected });
       }
     } catch {
-      // Relay reconnection is independent of Companion's local listener.
+      // Relay reconnection is independent of Host daemon's local listener.
     } finally {
       disconnected.abort();
       socket.close();
     }
+    // A failed candidate must never reconnect as an ordinary registration before publication.
+    if (standby && !standby.isPublished()) return;
     await delay(backoff, undefined, { signal }).catch(() => undefined);
     backoff = Math.min(backoff * 2, 8000);
   }

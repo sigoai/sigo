@@ -37,7 +37,7 @@ import {
 
 export { ROUTINES_NAMESPACE, ROUTINES_TABLE_PREFIX } from "./contract.ts";
 
-/** Transport abstraction shared by Web, Desktop, Mobile, and Companion tests for Routine APIs. */
+/** Transport abstraction shared by Web, Desktop, Mobile, and Host daemon tests for Routine APIs. */
 export interface RoutineApiTransport {
   postJson(path: string, body: unknown, signal?: AbortSignal): Promise<unknown>;
 }

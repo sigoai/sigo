@@ -32,6 +32,9 @@ import { refusalMessages } from "./account/computer-screen.tsx";
 import { PairScreen } from "./account/pair-screen.tsx";
 import { loadServiceChoice } from "./account/service-choice.ts";
 import { ServiceForm } from "./account/service-switch.tsx";
+import { SpaceDetailScreen } from "./account/space-detail-screen.tsx";
+import { spaceDetailPageHeader } from "./account/space-detail.tsx";
+import type { OpenedSpaceTarget } from "./account/space-list.tsx";
 import { spacesPollingActive } from "./account/spaces-activity.ts";
 import { useServiceChoice } from "./account/use-service-choice.ts";
 import {
@@ -49,6 +52,7 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
+import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import { useNow, type InboxVerification, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName, terminalPlace } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
@@ -63,9 +67,11 @@ import {
   mobileRootTitle,
   openBotFromHome,
   openBotFromPush,
+  openSpaceFromHome,
   openTerminalDeepLink,
   openTerminalFromBot,
   openTerminalFromHome,
+  openTerminalFromSpace,
   popMobileNavigation,
   resetMobileNavigationToTab,
   selectMobileTab,
@@ -480,6 +486,16 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     dismissDetailOverlays();
   }
 
+  function selectSpaceFromHome(target: OpenedSpaceTarget) {
+    setNav((current) => openSpaceFromHome(current, target));
+    dismissDetailOverlays();
+  }
+
+  function selectTerminalFromSpace(next: TerminalLink, title?: string, place?: TerminalPlace) {
+    setNav((current) => openTerminalFromSpace(current, { link: next, title, place }));
+    dismissDetailOverlays();
+  }
+
   function popDetail() {
     setNav(popMobileNavigation);
   }
@@ -615,7 +631,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       key={`${service.origin}:${paired?.nonce ?? 0}`}
       service={service}
       split={layout.split}
-      selected={layout.split && topTerminal ? topTerminal.link.reference : undefined}
+      selected={layout.split && terminalVisible ? topTerminal.link.reference : undefined}
       selectedBot={layout.split && topBot ? topBot.ref : undefined}
       viewed={
         terminalVisible &&
@@ -653,6 +669,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         setWorkspaceJoin({ kind: "removed", workspaceName });
       }}
       onOpenBot={selectBotFromHome}
+      onOpenSpace={selectSpaceFromHome}
       onOpenTerminal={(reference, viaInbox, title, place) =>
         selectTerminalFromHome(
           terminalLink(service, reference.environmentId, reference),
@@ -676,6 +693,25 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   );
 
   function renderDetailContent(entry: MobileDetailEntry, isTop: boolean, entryVisible: boolean) {
+    if (entry.kind === "space") {
+      if (!service) return null;
+      return (
+        <SpaceDetailScreenHost
+          service={service}
+          target={entry.target}
+          active={foreground.active && entryVisible}
+          networkEpoch={network.reconnectEpoch}
+          onBack={popDetail}
+          onOpenTerminal={(reference, title, place) =>
+            selectTerminalFromSpace(
+              terminalLink(service, reference.environmentId, reference),
+              title,
+              place,
+            )
+          }
+        />
+      );
+    }
     if (entry.kind === "bot") {
       if (!service) return null;
       return (
@@ -877,6 +913,10 @@ const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true };
  */
 function detailPageHeader(entry: MobileDetailEntry): PageHeader {
   if (entry.kind === "bot") return { title: "Bot" };
+  if (entry.kind === "space") {
+    const subtitle = [entry.target.branch, entry.target.computerName].filter(Boolean).join(" · ");
+    return spaceDetailPageHeader({ title: entry.target.spaceName, subtitle });
+  }
   return terminalPageHeader({
     title: entry.title ?? entry.link.reference.address,
     subtitle: terminalPlaceSubtitle(
@@ -885,6 +925,39 @@ function detailPageHeader(entry: MobileDetailEntry): PageHeader {
       entry.link.reference.coreId,
     ),
   });
+}
+
+function SpaceDetailScreenHost({
+  service,
+  target,
+  active,
+  networkEpoch,
+  onBack,
+  onOpenTerminal,
+}: {
+  readonly service: URL;
+  readonly target: OpenedSpaceTarget;
+  readonly active: boolean;
+  readonly networkEpoch: number;
+  readonly onBack: () => void;
+  readonly onOpenTerminal: (
+    reference: TerminalReference,
+    title: string,
+    place?: TerminalPlace,
+  ) => void;
+}) {
+  const inboxes = useStore(accountInboxesStore, (value) => value);
+  return (
+    <SpaceDetailScreen
+      service={service}
+      target={target}
+      inboxes={inboxes}
+      active={active}
+      networkEpoch={networkEpoch}
+      onBack={onBack}
+      onOpenTerminal={onOpenTerminal}
+    />
+  );
 }
 
 /** Server state cache (My computers, open computer, approve request), using React Query like Web. */

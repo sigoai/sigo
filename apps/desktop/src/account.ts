@@ -4,15 +4,12 @@ import { join, resolve } from "node:path";
 
 import { AccountApi, AccountSessionExpired, RelayOrigins } from "@sigo/accounts/client";
 import {
-  ACCOUNT_AUTH_PATH,
   accountProviderSchema,
   DESKTOP_PROTOCOL,
   DESKTOP_RETRY_URL,
   DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_PATH,
-  DESKTOP_TOKEN_PATH,
   desktopComputerNameSchema,
-  desktopTokenSchema,
   readDesktopHandoff,
   type AccountProvider,
   type AddDeviceLogin,
@@ -36,8 +33,8 @@ import {
 
 // Desktop account: main process holds the Account session (Bearer), and the renderer reads display state only over IPC.
 // Sign-in uses @better-auth/electron's server protocol: system browser sign-in -> deep link returns auth code -> main process exchanges it with the PKCE verifier.
-// Once exchanged, the session is immediately passed to Companion via the Local owner API to register EnvironmentLink (same implementation as the local page and `sigo login`),
-// and Companion connects to Relay using the new link on its own. Main process never reads or writes the environment state directory (ADR-0014).
+// Once exchanged, the session is immediately passed to Host daemon via the Local owner API to register EnvironmentLink (same implementation as the local page and `sigo login`),
+// and Host daemon connects to Relay using the new link on its own. Main process never reads or writes the environment state directory (ADR-0014).
 
 export type { DesktopAccountState, DesktopServiceResult, DesktopSignInFailure };
 
@@ -56,7 +53,7 @@ type LinkResult = {
   linkedTo?: string;
 };
 
-/** The Account currently linked to this Computer (reported by Companion), or null if unlinked. */
+/** The Account currently linked to this Computer (reported by Host daemon), or null if unlinked. */
 type EnvironmentLinked = AccountLinkStatus["linked"];
 
 /** Narrow the account-linking result to desktop Account state: still pending or any other termination counts as failed. */
@@ -78,7 +75,7 @@ function linkResult(status: AccountLinkStatus): LinkResult {
   }
 }
 
-/** Max wait for reading link status: keeps tray and settings responsive during Companion restarts by falling back to the last read value. */
+/** Max wait for reading link status: keeps tray and settings responsive during Host daemon restarts by falling back to the last read value. */
 const LINK_STATUS_TIMEOUT_MS = 3_000;
 
 /** "My computers": computers and quota under the Account, with `self` marking this Computer. */
@@ -107,7 +104,7 @@ function pkce() {
   };
 }
 
-/** This Computer's Environment: environment ID and account linking go through Companion (Local owner API). */
+/** This Computer's Environment: environment ID and account linking go through Host daemon (Local owner API). */
 export interface DesktopEnvironmentPort {
   /** Environment ID used to mark this Computer in "My computers". */
   id(): Promise<string>;
@@ -115,7 +112,7 @@ export interface DesktopEnvironmentPort {
   name?(): Promise<string> | string;
   /** Currently linked Account and the result of the latest link attempt. */
   linkStatus(signal: AbortSignal): Promise<AccountLinkStatus>;
-  /** Link this Computer to the Account using an Account session; once linked, Companion reconnects to Relay on its own. */
+  /** Link this Computer to the Account using an Account session; once linked, Host daemon reconnects to Relay on its own. */
   link(service: URL, bearer: string): Promise<AccountLinkStatus>;
 }
 
@@ -143,7 +140,7 @@ export class DesktopAccount {
   #service: URL | undefined;
   #session: StoredSession | undefined;
   #link: LinkResult | undefined;
-  /** Latest account link read from Companion; retained when unreadable. */
+  /** Latest account link read from Host daemon; retained when unreadable. */
   #linked: EnvironmentLinked | undefined;
   #pending:
     | { provider?: AccountProvider; state: string; verifier: string; url: string }
@@ -370,7 +367,7 @@ export class DesktopAccount {
   async environments(): Promise<DesktopEnvironments | undefined> {
     const body = await this.#withSession((api) => api.readEnvironments());
     if (!body) return;
-    // Unable to identify self while Companion is restarting: still list all computers, just without marking "This computer" this time.
+    // Unable to identify self while Host daemon is restarting: still list all computers, just without marking "This computer" this time.
     // After a key change, the record with this Computer's ID holds the old key: it is a stale computer, not this one.
     const self =
       this.#link?.outcome === "key_changed"
@@ -570,19 +567,16 @@ export class DesktopAccount {
     code: string,
     pending: { provider?: AccountProvider; state: string; verifier: string },
   ): Promise<StoredSession | undefined> {
-    const response = await fetch(new URL(ACCOUNT_AUTH_PATH + DESKTOP_TOKEN_PATH, service), {
-      method: "POST",
-      redirect: "error",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: code, state: pending.state, code_verifier: pending.verifier }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    const body = desktopTokenSchema.safeParse(await response.json().catch(() => undefined));
-    if (!response.ok || !body.success) return;
+    const session = await anonymousApi(service).exchangeBrowserCode(
+      code,
+      pending.state,
+      pending.verifier,
+    );
+    if (!session) return;
     return {
       service: service.origin,
-      token: body.data.token,
-      account: body.data.user,
+      token: session.token,
+      account: session.user,
       ...(pending.provider && { provider: pending.provider }),
     };
   }
@@ -598,7 +592,7 @@ export class DesktopAccount {
     }
   }
 
-  /** Account link reported by Companion; reuses the last read value if unreadable (during restart). */
+  /** Account link reported by Host daemon; reuses the last read value if unreadable (during restart). */
   async #readLinked(): Promise<EnvironmentLinked> {
     try {
       const status = await this.#options.environment.linkStatus(
@@ -606,7 +600,7 @@ export class DesktopAccount {
       );
       this.#linked = status.linked;
     } catch {
-      // Companion is not serving: retry next time and keep the last read value for now.
+      // Host daemon is not serving: retry next time and keep the last read value for now.
     }
     return this.#linked ?? null;
   }

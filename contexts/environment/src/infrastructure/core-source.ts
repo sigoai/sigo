@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -18,7 +19,7 @@ import {
 } from "./environment-identity.ts";
 import { scanLocalCoreSockets } from "./local-core-sockets.ts";
 
-// Core source: Local workbench, Desktop-managed Companion, and CLI Companion all resolve the core socket here.
+// Core source: Local workbench, Desktop-managed Host daemon, and CLI Host daemon all resolve the core socket here.
 // Order: explicit HC_SOCKET -> saved selection in state directory -> local scan. If a saved core is missing,
 // do not fall back to scanning; let the caller report unreachable and allow the user to choose another.
 
@@ -92,13 +93,31 @@ export function loadCoreSelection(directory: string): string | undefined {
   return selected;
 }
 
-/** Resolve the current core source in order: HC_SOCKET -> saved selection -> local scan. Throws if HC_SOCKET is not an absolute path. */
-export async function resolveCoreSource(directory: string): Promise<CoreSource> {
+function readCoreSelection(directory: string): string | undefined {
+  const cached = readCachedCoreSelection(directory);
+  if (cached?.hit) return cached.value;
+
+  const path = join(directory, "environment.sqlite");
+  if (!existsSync(path)) return;
+  using database = new DatabaseSync(path, { readOnly: true, timeout: 0 });
+  const table = database
+    .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'core_selection'")
+    .get();
+  if (!table) return;
+  const row = database.prepare("SELECT socket FROM core_selection WHERE singleton = 1").get();
+  if (row) return assertSocketPath(row.socket, "The saved core selection");
+}
+
+/** Resolve the current core source in order: HC_SOCKET -> saved selection -> local scan. */
+export async function resolveCoreSource(
+  directory: string,
+  { readOnly = false }: { readOnly?: boolean } = {},
+): Promise<CoreSource> {
   const explicit = process.env.HC_SOCKET;
   if (explicit) {
     return { kind: "explicit", sockets: [assertSocketPath(explicit, "HC_SOCKET")] };
   }
-  const selected = loadCoreSelection(directory);
+  const selected = readOnly ? readCoreSelection(directory) : loadCoreSelection(directory);
   if (selected) return { kind: "selected", sockets: [selected] };
   return { kind: "scanned", sockets: await scanLocalCoreSockets() };
 }

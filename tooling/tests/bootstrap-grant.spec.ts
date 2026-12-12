@@ -14,7 +14,7 @@ import {
 } from "../../apps/server/test/accounts.ts";
 import { createEnvironment, link, readLinkTag } from "../../apps/server/test/environments.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runCompanion, runDevices, runLogin } from "./companion-fixture.ts";
+import { cleanUp, startCore } from "./core-fixture.ts";
 import {
   commitGrant,
   createDevice,
@@ -24,10 +24,11 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
+import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
 
-// Seam 2: real Companion (linked to account via `sigo login`) + local Worker + account fixture. Devices handshake end-to-end with the environment via Relay,
+// Seam 2: real Host daemon (linked to account via `sigo login`) + local Worker + account fixture. Devices handshake end-to-end with the environment via Relay,
 // presenting a BootstrapGrant and proof-of-possession in the encrypted tunnel; Access redeems it into TrustedDevice and AccessSession.
-// Rejection cases (replay, wrong `aud` environment, `cnf` mismatching device key, other account) all hit real Companion.
+// Rejection cases (replay, wrong `aud` environment, `cnf` mismatching device key, other account) all hit real Host daemon.
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(60_000);
@@ -35,7 +36,8 @@ test.setTimeout(60_000);
 let site: AccountSite;
 let root: string;
 let env: NodeJS.ProcessEnv;
-let companion: ReturnType<typeof runCompanion>;
+let hostDaemon: ReturnType<typeof runHostDaemon>;
+let core: Awaited<ReturnType<typeof startCore>> | undefined;
 let owner: TestAccount;
 let target: EnvironmentTarget;
 
@@ -75,8 +77,8 @@ async function connect(device: TestDevice) {
   return environmentRequest(target, "/api/connect", await proveDevice(target, device, "connect"));
 }
 
-function startCompanion() {
-  return runCompanion({ ...env, HC_SOCKET: join(root, "missing-core.sock"), SIGO_PORT: "0" });
+function startHostDaemon() {
+  return runHostDaemon(env);
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -86,9 +88,14 @@ test.beforeAll(async ({ browser }) => {
   // Fixed signing key must be seeded before the Service signs its first JWT so forged-token tests can sign with the same key.
   await seedSigningKey(d1);
   owner = await createTestAccount(d1, { name: "ada" });
+  // Local approval requires the daemon to verify the CLI's process ancestry against Core.
+  core = await startCore(join(root, "core"), "grant-approval");
   env = {
     ...process.env,
     HOME: root,
+    HC_SOCKET: core.socketPath,
+    SIGO_CORE_SOCKETS: "[]",
+    SIGO_PORT: "0",
     SIGO_STATE_DIR: join(root, "state"),
     SIGO_SERVICE_ORIGIN: site.service.origin.origin,
   };
@@ -102,8 +109,8 @@ test.beforeAll(async ({ browser }) => {
   expect(result.code, result.output).toBe(0);
   await page.close();
 
-  companion = startCompanion();
-  await companion.origin;
+  hostDaemon = startHostDaemon();
+  await hostDaemon.origin;
   let environment: { id: string; publicKey: string } | undefined;
   await expect(async () => {
     const response = await site.service.fetch("/v1/account/environments", {
@@ -126,9 +133,14 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-  await companion?.stop();
-  await site?.dispose();
-  if (root) rmSync(root, { recursive: true, force: true });
+  await cleanUp(
+    () => hostDaemon?.stop(),
+    () => core?.stop(),
+    () => site?.dispose(),
+    () => {
+      if (root) rmSync(root, { recursive: true, force: true });
+    },
+  );
 });
 
 test("grant 兑换成 AccessSession；已受信设备之后凭自己的密钥直接连接", async () => {
@@ -283,7 +295,7 @@ test("relinking the same Account blocks stale grant and remote approval while pr
     )
     .digest("hex");
 
-  await companion.stop();
+  await hostDaemon.stop();
   const unlinked = await service.fetch(`/v1/account/environments/${target.environmentId}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${owner.sessionToken}`, "If-Match": tag },
@@ -300,8 +312,8 @@ test("relinking the same Account blocks stale grant and remote approval while pr
     login.stop();
   }
   expect(await readLinkTag(service, owner, target.environmentId)).not.toBe(tag);
-  companion = startCompanion();
-  await companion.origin;
+  hostDaemon = startHostDaemon();
+  await hostDaemon.origin;
   let session: string | undefined;
   await expect(async () => {
     const connected = await connect(approver);
@@ -321,10 +333,12 @@ test("relinking the same Account blocks stale grant and remote approval while pr
   );
   expect(approve.status).toBe(404);
   expect((await connect(requester)).status).toBe(401);
-  expect(runDevices(env, "approve", deviceId.slice(0, 12)).code).toBe(0);
+  const localApproval = await runDevicesAsync(env, "approve", deviceId.slice(0, 12));
+  expect(localApproval.code, localApproval.output).toBe(0);
   expect((await connect(requester)).status).toBe(200);
 
-  expect(runDevices(env, "approval", "off").code).toBe(0);
+  const relaxed = await runDevicesAsync(env, "approval", "off");
+  expect(relaxed.code, relaxed.output).toBe(0);
   expect((await redeem(newDevice, staleGrant)).body).toEqual({ error: "invalid_grant" });
   expect((await connect(newDevice)).status).toBe(401);
   expect((await redeem(newDevice, await grantFor(newDevice))).status).toBe(200);

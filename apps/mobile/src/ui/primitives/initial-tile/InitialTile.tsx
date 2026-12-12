@@ -13,18 +13,32 @@ const TONE_CLASS = {
 } as const satisfies Record<InitialTileTone, { readonly bg: string; readonly text: string }>;
 
 const SHAPE = {
-  ios: { box: "h-[36px] w-[36px] rounded-lg", weight: "font-semibold" },
-  android: { box: "h-[40px] w-[40px] rounded-full", weight: "font-medium" },
+  md: {
+    ios: { box: "h-[36px] w-[36px] rounded-lg", text: "text-title font-semibold" },
+    android: { box: "h-[40px] w-[40px] rounded-full", text: "text-title font-medium" },
+  },
+  sm: {
+    ios: { box: "h-[30px] w-[30px] rounded-lg", text: "text-keycap font-semibold" },
+    android: { box: "h-[32px] w-[32px] rounded-full", text: "text-keycap font-medium" },
+  },
 } as const;
 
-export function InitialTile({ letter, tone }: { letter: string; tone: InitialTileTone }) {
-  const shape = SHAPE[useMobilePlatform()];
+export function InitialTile({
+  letter,
+  tone,
+  size = "md",
+}: {
+  letter: string;
+  tone: InitialTileTone;
+  size?: "sm" | "md";
+}) {
+  const shape = SHAPE[size][useMobilePlatform()];
   return (
     <View
       accessible={false}
       className={`items-center justify-center ${shape.box} ${TONE_CLASS[tone].bg}`}
     >
-      <Text className={`text-title ${shape.weight} ${TONE_CLASS[tone].text}`}>{letter}</Text>
+      <Text className={`${shape.text} ${TONE_CLASS[tone].text}`}>{letter}</Text>
     </View>
   );
 }

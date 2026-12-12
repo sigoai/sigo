@@ -21,25 +21,31 @@ import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { JumpSearchLayout, useJumpSearch } from "../split/jump-search.tsx";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { HomeTabBottomInsetContext } from "../ui/patterns/home-tab-bar/homeTabContext.ts";
+import type { OpenedSpaceTarget } from "./space-list.tsx";
+import type { IndexedSpace } from "./spaces-home.tsx";
 import { SpacesScrollContext } from "./spaces-scroll.tsx";
 
 export function SpacesPage({
   inboxes,
+  indexedSpaces,
   onSettings,
+  onOpenSpace,
   onOpenTerminal,
   onOpenComputer,
   back,
   children,
 }: {
   readonly inboxes: readonly ComputerInbox[];
+  readonly indexedSpaces?: readonly IndexedSpace[] | undefined;
   readonly onSettings: () => void;
+  readonly onOpenSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
     place?: TerminalPlace,
   ) => void;
   readonly onOpenComputer: (computer: { id: string; name: string }) => void;
-  /** In-tab back (e.g. `My computers` from an opened computer), shown as the leading bar item. */
+  /** Optional leading back item (e.g. from device confirmation). */
   readonly back?: BackAction | undefined;
   readonly children: ReactNode;
 }) {
@@ -61,7 +67,9 @@ export function SpacesPage({
           <JumpSearchLayout
             jump={jump}
             inboxes={inboxes}
+            spaces={indexedSpaces}
             scrollProps={scrollProps}
+            onOpenSpace={onOpenSpace}
             onOpenTerminal={onOpenTerminal}
             onOpenComputer={onOpenComputer}
           >

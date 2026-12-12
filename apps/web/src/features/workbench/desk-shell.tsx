@@ -223,7 +223,6 @@ function useFilesRailResize(
 export function DeskShell({
   sidebar,
   sidebarCollapsed,
-  dimMain,
   banner,
   filesRail,
   filesOpen,
@@ -237,7 +236,6 @@ export function DeskShell({
   /** Whether the left sidebar is collapsed; applies only when the sidebar is present. */
   sidebarCollapsed: boolean;
   /** Whether to dim the main area (local core disconnected); rails stay unchanged. */
-  dimMain: boolean;
   /** Optional non-dismissible top banner rendered below the tab row across all main-area views. */
   banner?: ReactNode;
   /** Optional right-hand Files rail (Decision 0081, DeskFiles board). Kept mounted for zero-cold-start reopening. */
@@ -354,7 +352,6 @@ export function DeskShell({
           }
           data-shell-animating={hasSidebar && snapshot.animating ? "true" : undefined}
           data-shell-dragging={hasSidebar && snapshot.dragging ? "true" : undefined}
-          data-core={hasSidebar && dimMain ? "lost" : undefined}
           data-update-banner={hasSidebar && hasBanner ? "true" : undefined}
         >
           {sidebar}

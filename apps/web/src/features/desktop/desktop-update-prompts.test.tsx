@@ -180,6 +180,34 @@ describe("DesktopUpdateToastHost", () => {
     expect(bridge.dismissVersion).not.toHaveBeenCalled();
   });
 
+  test("brings back the restart action when installation of a dismissed update fails", async () => {
+    const snapshot = {
+      status: "downloaded",
+      currentVersion: "0.1.0",
+      autoDownload: true,
+      required: false,
+      canAutoUpdate: true,
+      targetVersion: "0.2.0",
+      dismissedVersion: "0.2.0",
+    } as const;
+    const bridge = makeUpdatesBridge(snapshot);
+    renderWithHost(<DesktopUpdateToastHost />, bridge.host);
+    await waitFor(() => expect(bridge.listenerCount()).toBe(1));
+
+    act(() => {
+      bridge.emit({ ...snapshot, errorMessage: "Could not check for updates. Please try again." });
+    });
+    expect(screen.queryByRole("button", { name: "Restart to update" })).toBeNull();
+
+    const installError = "Could not install the update. Please try again.";
+    act(() => {
+      bridge.emit({ ...snapshot, installFailed: true, errorMessage: installError });
+    });
+    expect(await screen.findByText(installError)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Restart to update" }));
+    expect(bridge.install).toHaveBeenCalledOnce();
+  });
+
   test("persists dismissedVersion on Later, stays suppressed on remount, and re-shows on newer version", async () => {
     const user = userEvent.setup();
     const bridge = makeUpdatesBridge({

@@ -1,0 +1,25 @@
+[Unit]
+Description=Sigo Cloud Host daemon
+Wants=network-online.target
+Requires=sigo-cloud-core.service
+After=network-online.target sigo-cloud-core.service
+ConditionPathExists=/var/lib/sigo/boot-ready
+ConditionPathExists=/var/lib/sigo/host/environment.sqlite
+
+[Service]
+Type=exec
+User=sigo
+Group=sigo
+WorkingDirectory=/workspace
+Environment=HOME=/home/sigo XDG_CONFIG_HOME=/var/lib/sigo/config XDG_DATA_HOME=/var/lib/sigo/data XDG_STATE_HOME=/var/lib/sigo/state HC_SOCKET=/run/sigo/core.sock
+Environment=SIGO_STATE_DIR=/var/lib/sigo/host SIGO_DAEMON_MANAGED=1 SIGO_CLOUD_ENVIRONMENT=1
+PassEnvironment=SIGO_SERVICE_ORIGIN
+ExecStart=/usr/local/bin/sigo daemon run
+Restart=on-failure
+RestartSec=2s
+KillMode=mixed
+TimeoutStopSec=15s
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

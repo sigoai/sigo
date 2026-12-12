@@ -7,6 +7,11 @@ import {
   appleNativeSignInSchema,
   buildDesktopCallbackErrorUrl,
   buildDesktopCallbackUrl,
+  CLI_CALLBACK_PATH,
+  CLI_HANDOFF_PATH,
+  CLI_SIGN_IN_PATH,
+  cliLoopbackOrigin,
+  decodePkceAuthorizationCode,
   DESKTOP_CLIENT_ID,
   DESKTOP_CONNECTED_PATH,
   DESKTOP_HANDOFF_PATH,
@@ -135,15 +140,17 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-function renderDesktopProviderChooser(
+function renderProviderChooser(
   providers: readonly AccountProvider[],
   state: string,
   challenge: string,
+  path: string,
+  title: string,
 ): string {
   const params = new URLSearchParams({ state, code_challenge: challenge }).toString();
   const links = providers
     .map((provider) => {
-      const href = escapeHtml(`${DESKTOP_SIGN_IN_PATH}/${provider}?${params}`);
+      const href = escapeHtml(`${path}/${provider}?${params}`);
       const label = escapeHtml(`Continue with ${PROVIDER_LABEL[provider]}`);
       return `<li><a href="${href}">${label}</a></li>`;
     })
@@ -154,7 +161,7 @@ function renderDesktopProviderChooser(
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width,initial-scale=1">',
-    "<title>Sign in to Sigo Desktop</title>",
+    `<title>${title}</title>`,
     "<style>",
     "body{margin:0;padding:48px 16px;font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;background:#111;color:#f5f5f5}",
     "main{max-width:360px;margin:0 auto}",
@@ -166,7 +173,7 @@ function renderDesktopProviderChooser(
     "</head>",
     "<body>",
     "<main>",
-    "<h1>Sign in to Sigo Desktop</h1>",
+    `<h1>${title}</h1>`,
     `<ul>${links}</ul>`,
     "</main>",
     "</body>",
@@ -198,15 +205,48 @@ export function redirectDesktopSignIn(request: Request, config: AccountServiceCo
       headers: { Location: target.href, "Cache-Control": "no-store" },
     });
   }
-  const providers = enabledDesktopProviders(config);
+  return chooseProvider(
+    enabledDesktopProviders(config),
+    state.data,
+    challenge.data,
+    config.serviceOrigin,
+    DESKTOP_SIGN_IN_PATH,
+    "Sign in to Sigo Desktop",
+  );
+}
+
+export function redirectCliSignIn(request: Request, config: AccountServiceConfig): Response {
+  const params = cliSignInParams(request);
+  if (!params) return new Response(null, { status: 404 });
+  const providers = (["github", "google", "apple"] as const).filter((provider) =>
+    provider === "apple" ? Boolean(config.apple) : Boolean(config.providers[provider]),
+  );
+  return chooseProvider(
+    providers,
+    params.state,
+    params.challenge,
+    config.serviceOrigin,
+    CLI_SIGN_IN_PATH,
+    "Sign in to Sigo CLI",
+  );
+}
+
+function chooseProvider(
+  providers: readonly AccountProvider[],
+  state: string,
+  challenge: string,
+  serviceOrigin: string,
+  path: string,
+  title: string,
+): Response {
   if (providers.length === 0) {
     return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
   if (providers.length === 1) {
     const [onlyProvider] = providers;
-    const target = new URL(`${DESKTOP_SIGN_IN_PATH}/${onlyProvider}`, config.serviceOrigin);
-    target.searchParams.set("state", state.data);
-    target.searchParams.set("code_challenge", challenge.data);
+    const target = new URL(`${path}/${onlyProvider}`, serviceOrigin);
+    target.searchParams.set("state", state);
+    target.searchParams.set("code_challenge", challenge);
     return new Response(null, {
       status: 302,
       headers: {
@@ -216,7 +256,7 @@ export function redirectDesktopSignIn(request: Request, config: AccountServiceCo
       },
     });
   }
-  return new Response(renderDesktopProviderChooser(providers, state.data, challenge.data), {
+  return new Response(renderProviderChooser(providers, state, challenge, path, title), {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
@@ -253,6 +293,59 @@ export function startDesktopSignIn(
   });
   const handoff = `${DESKTOP_HANDOFF_PATH}?${new URLSearchParams({ provider: parsedProvider.data })}`;
   return startSignIn(auth, request, parsedProvider.data, handoff, electronQuery);
+}
+
+function cliSignInParams(request: Request) {
+  if (request.method !== "GET") return;
+  const query = new URL(request.url).searchParams;
+  const state = query.get("state");
+  const challenge = query.get("code_challenge");
+  if (!state || !cliLoopbackOrigin(state) || !challenge || !/^[A-Za-z0-9_-]{43}$/.test(challenge))
+    return;
+  return { state, challenge };
+}
+
+export function startCliSignIn(
+  auth: AuthRuntime,
+  request: Request,
+  provider: string,
+): Promise<Response> {
+  const params = cliSignInParams(request);
+  if (!params) return Promise.resolve(new Response(null, { status: 404 }));
+  const query = new URLSearchParams({
+    client_id: DESKTOP_CLIENT_ID,
+    state: params.state,
+    code_challenge: params.challenge,
+  });
+  const handoff = `${CLI_HANDOFF_PATH}?${new URLSearchParams({ state: params.state })}`;
+  return startSignIn(auth, request, provider, handoff, query);
+}
+
+export async function completeCliSignIn(auth: AuthRuntime, request: Request): Promise<Response> {
+  const headers = new Headers({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+  const query = new URL(request.url).searchParams;
+  const state = query.get("state");
+  const origin = state && cliLoopbackOrigin(state);
+  if (request.method !== "GET" || !origin) return new Response(null, { status: 404, headers });
+  const code = query.has("error") ? undefined : readDesktopCode(request);
+  if (code && decodePkceAuthorizationCode(code)?.state !== state)
+    return new Response(null, { status: 400, headers });
+  if (code) {
+    const cookies = await auth.cookies();
+    expireCookies(headers, [cookies.session, cookies.state, cookies.transferToken]);
+    expireCookies(
+      headers,
+      [{ name: DESKTOP_CODE_COOKIE, attributes: cookies.session.attributes }],
+      false,
+    );
+  }
+  const target = new URL(CLI_CALLBACK_PATH, origin);
+  const fragment = new URLSearchParams();
+  if (code) fragment.set("code", code);
+  else if (state) fragment.set("error", state);
+  target.hash = fragment.toString();
+  headers.set("Location", target.href);
+  return new Response(null, { status: 302, headers });
 }
 
 async function startSignIn(

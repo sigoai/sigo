@@ -66,7 +66,7 @@ export interface TerminalTarget {
 export interface TerminalControlOptions {
   /**
    * Called when a party opens an observe stream for a terminal; `viewer` is its identity in the presence projection
-   * (Companion only clears handoffs pointing to it when a device opens it, not when the Local owner does).
+   * (Host daemon only clears handoffs pointing to it when a device opens it, not when the Local owner does).
    */
   onObserve?: (target: TerminalTarget, viewer: ControlHolder) => void;
   /** Underlying channel opener (tests substitute a fake core); defaults to the environment's core sessions. */
@@ -237,6 +237,7 @@ export class TerminalControl {
     reference: ControlVersion,
     grid: TerminalGrid,
     holder: ControlHolder,
+    expected?: CoreObservationRoute,
   ): Promise<ControlReceipt | "conflict" | "unavailable"> {
     const observer = this.#authorizedObserver(session, reference);
     // Do not preempt an in-flight takeover; an in-flight presize (suspended) yields to a takeover that gained attention.
@@ -244,7 +245,12 @@ export class TerminalControl {
     if (!observer || (pending && !pending.active && !pending.suspended)) return "conflict";
     const { group } = observer;
     const previous = group.lease;
-    if (previous?.suspended && previous.streamId === reference.streamId && previous.active) {
+    if (
+      !expected &&
+      previous?.suspended &&
+      previous.streamId === reference.streamId &&
+      previous.active
+    ) {
       if (!previous.active.send({ kind: "resize", ...grid })) {
         this.#release(group, previous);
         return "unavailable";
@@ -270,7 +276,7 @@ export class TerminalControl {
 
     try {
       const { signal } = lease.controller;
-      const active = await this.#streams.acquire(observer.reference, grid, signal);
+      const active = await this.#streams.acquire(observer.reference, grid, signal, expected);
       if (group.lease !== lease) return "conflict";
       lease.active = active;
       // Reclaim the Quick reply hold only after takeover succeeds: if takeover fails, it stays intact.

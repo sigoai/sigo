@@ -7,7 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
-// SIGO-373 end-to-end verification against REAL Companion + Web + isolated herdr-core:
+// SIGO-373 end-to-end verification against REAL Host daemon + Web + isolated herdr-core:
 // - Structured Delivery evidence (Proof) rendered on Delivery DecisionCard in BotConversation, Inbox, & Queue mode
 // - Clickable change list opening Sigo's strictly read-only diff viewer (unified diff, binary, oversized)
 // - QA screenshots & recordings thumbnail grid opening lightbox viewer
@@ -329,7 +329,7 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
       });
       const previewAppUrl = previewTab.url();
       expect(previewAppUrl).toContain("/preview/app/");
-      // Dedicated isolated loopback preview origin MUST differ from Companion's workbench origin!
+      // Dedicated isolated loopback preview origin MUST differ from Host daemon's workbench origin!
       expect(new URL(previewAppUrl).origin).not.toBe(new URL(localEnv.href).origin);
 
       // Unauthenticated request (no preview session cookie) to the exact same URL MUST fail closed with 401!

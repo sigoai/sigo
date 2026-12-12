@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { watchHolderExit } from "../src/holder-exit.ts";
 
-// Desktop acts only as a client while a CLI Companion is serving: watch the holder process and
+// Desktop acts only as a client while a CLI Host daemon is serving: watch the holder process and
 // take over management as soon as it exits, without repeatedly spawning probe processes to race for the lock.
 
 function holder() {

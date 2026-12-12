@@ -262,7 +262,7 @@ export function ScratchSheet({
       data-scratch-address={session?.reference.address}
       data-scratch-root={session?.root}
       data-scratch-zoomed={zoomed || undefined}
-      data-core={coreLost ? "lost" : undefined}
+      data-core={coreLost && coreLink.showConnectionNotice ? "lost" : undefined}
       data-dragging-resize={draggingResize || undefined}
       data-exiting={!isPresent || undefined}
       role="dialog"

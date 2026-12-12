@@ -81,7 +81,7 @@ export class LocalVtAttention {
   /** Pending presize awaiting ack (background mount takeover, SIGO-299). */
   #presizeId: number | undefined;
   #settlePresize: (() => void) | undefined;
-  /** Presize acquired a suspended lease for this client: resize directly on later geometry changes (Companion only honors our suspended lease). */
+  /** Presize acquired a suspended lease for this client: resize directly on later geometry changes (Host daemon only honors our suspended lease). */
   #presized = false;
   /** Most recent PTY size requested per layout: skip duplicate sends for the same grid. */
   #requested: TerminalGrid | undefined;
@@ -208,7 +208,7 @@ export class LocalVtAttention {
   }
 
   #take(mount: LocalMount, target: TerminalGrid) {
-    if (this.#ports.inputOnly) this.#requested = target;
+    this.#requested = this.#ports.inputOnly ? target : undefined;
     this.#sent.push(target);
     this.#takingId = mount.take(target.cols, target.rows);
   }
@@ -218,6 +218,13 @@ export class LocalVtAttention {
     if (mount) this.#sent.push(target);
     if (this.#sent.length > SENT_LIMIT) this.#sent.shift();
     mount?.resize(target.cols, target.rows);
+  }
+
+  /** Keep the displayed frame while a replacement mount gets fresh output and ownership. */
+  beginRecovery(): void {
+    this.#ports.viewer.painted = false;
+    this.#recovering = true;
+    this.#ports.setRecoveryGated?.(true);
   }
 
   /** Stream detached: clear takeover state. */

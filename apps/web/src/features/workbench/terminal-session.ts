@@ -201,13 +201,13 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
       setRecoveryGated: (gated) => ports.setRecoveryGated?.(gated),
       onFrame: (at) => ports.onFrame?.(at),
       expireHidden,
+      onDrop: () => ports.onConnectionEnd(),
       fileLinks: ports.fileLinks,
       remote:
         client.target.via === "relay"
           ? {
               policy: remoteMountPolicy(reference.environmentId),
               link: () => relayRecordsOffer(client),
-              dropped: () => ports.onConnectionEnd(),
               revoked() {
                 if (client.access)
                   void clearWebEnvironment(

@@ -22,7 +22,7 @@ export interface BotConversationViewState {
   readonly delegatedAnswers: readonly BotDelegatedAnswer[];
   readonly proofs: readonly BotDeliveryProof[];
   readonly activeTurn: ActiveBotTurn | null;
-  /** The Bot's Model readiness; absent until Companion reports it. */
+  /** The Bot's Model readiness; absent until Host daemon reports it. */
   readonly modelReadiness?: BotModelReadiness | undefined;
   readonly deleted: boolean;
 }

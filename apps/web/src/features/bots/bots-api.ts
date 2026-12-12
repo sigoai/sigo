@@ -81,7 +81,7 @@ export function createWebBotTransport(client: EnvironmentClient): BotApiTranspor
   };
 }
 
-/** Whether a send failed because Companion refused it: the Bot model is not `Ready` (ADR-0057). */
+/** Whether a send failed because Host daemon refused it: the Bot model is not `Ready` (ADR-0057). */
 export function isModelNotReadyRefusal(error: unknown): boolean {
   return error instanceof HTTPError && error.response.status === BOT_MODEL_NOT_READY_STATUS;
 }

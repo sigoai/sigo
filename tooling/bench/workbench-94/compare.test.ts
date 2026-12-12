@@ -21,13 +21,13 @@ function makeWorkload(params: {
   rendererCpuMean: number;
   rendererCpuPeak: number;
   gpuCpuMean: number;
-  companionCpuMean: number;
+  hostDaemonCpuMean: number;
   mainCpuMean: number;
   totalCpuMean: number;
   totalCpuPeak: number;
   rendererFpMiB: number;
   gpuFpMiB: number;
-  companionFpMiB: number;
+  hostDaemonFpMiB: number;
   totalFpMiB: number;
   sockets: number;
   panelCommitsPerSec: number;
@@ -66,9 +66,9 @@ function makeWorkload(params: {
       gpu: makeProc(103, params.gpuCpuMean, params.gpuCpuMean + 2, params.gpuFpMiB),
       companion: makeProc(
         104,
-        params.companionCpuMean,
-        params.companionCpuMean + 2,
-        params.companionFpMiB,
+        params.hostDaemonCpuMean,
+        params.hostDaemonCpuMean + 2,
+        params.hostDaemonFpMiB,
       ),
       totalClient: {
         cpu: {
@@ -247,13 +247,13 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
         rendererCpuMean: 6.6,
         rendererCpuPeak: 18.5,
         gpuCpuMean: 0.6,
-        companionCpuMean: 0.2,
+        hostDaemonCpuMean: 0.2,
         mainCpuMean: 1.1,
         totalCpuMean: 8.6,
         totalCpuPeak: 20.3,
         rendererFpMiB: 935,
         gpuFpMiB: 351,
-        companionFpMiB: 126,
+        hostDaemonFpMiB: 126,
         totalFpMiB: 1502,
         sockets: 186,
         panelCommitsPerSec: 0,
@@ -274,13 +274,13 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
         rendererCpuMean: 133.5,
         rendererCpuPeak: 151.9,
         gpuCpuMean: 5.7,
-        companionCpuMean: 9.3,
+        hostDaemonCpuMean: 9.3,
         mainCpuMean: 2.1,
         totalCpuMean: 150.6,
         totalCpuPeak: 175.2,
         rendererFpMiB: 1031,
         gpuFpMiB: 241,
-        companionFpMiB: 121,
+        hostDaemonFpMiB: 121,
         totalFpMiB: 1467,
         sockets: 186,
         panelCommitsPerSec: 2015.8,
@@ -302,13 +302,13 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
         rendererCpuMean: 54.1,
         rendererCpuPeak: 82.1,
         gpuCpuMean: 19.3,
-        companionCpuMean: 51.4,
+        hostDaemonCpuMean: 51.4,
         mainCpuMean: 1.4,
         totalCpuMean: 126.3,
         totalCpuPeak: 161.7,
         rendererFpMiB: 1076,
         gpuFpMiB: 240,
-        companionFpMiB: 157,
+        hostDaemonFpMiB: 157,
         totalFpMiB: 1549,
         sockets: 186,
         panelCommitsPerSec: 0,
@@ -334,13 +334,13 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
           rendererCpuMean: 1.8,
           rendererCpuPeak: 4.0,
           gpuCpuMean: 0.4,
-          companionCpuMean: 0.1,
+          hostDaemonCpuMean: 0.1,
           mainCpuMean: 0.5,
           totalCpuMean: 2.8,
           totalCpuPeak: 6.1,
           rendererFpMiB: 540,
           gpuFpMiB: 140,
-          companionFpMiB: 92,
+          hostDaemonFpMiB: 92,
           totalFpMiB: 852,
           sockets: 2,
           panelCommitsPerSec: 0,
@@ -361,13 +361,13 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
           rendererCpuMean: 4.5,
           rendererCpuPeak: 9.2,
           gpuCpuMean: 0.5,
-          companionCpuMean: 1.2,
+          hostDaemonCpuMean: 1.2,
           mainCpuMean: 0.6,
           totalCpuMean: 6.8,
           totalCpuPeak: 12.4,
           rendererFpMiB: 548,
           gpuFpMiB: 140,
-          companionFpMiB: 94,
+          hostDaemonFpMiB: 94,
           totalFpMiB: 862,
           sockets: 2,
           panelCommitsPerSec: 0,
@@ -389,13 +389,13 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
           rendererCpuMean: 42.0,
           rendererCpuPeak: 65.0,
           gpuCpuMean: 18.0,
-          companionCpuMean: 34.0,
+          hostDaemonCpuMean: 34.0,
           mainCpuMean: 1.1,
           totalCpuMean: 95.1,
           totalCpuPeak: 128.0,
           rendererFpMiB: 620,
           gpuFpMiB: 145,
-          companionFpMiB: 115,
+          hostDaemonFpMiB: 115,
           totalFpMiB: 960,
           sockets: 2,
           panelCommitsPerSec: 0,
@@ -442,7 +442,7 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
     expect(md).toContain("852 MiB");
     expect(md).toContain("-43.3%");
 
-    // Companion -> local herdr-core Unix sockets: 186 -> 2 (-184, -98.9%)
+    // Host daemon -> local herdr-core Unix sockets: 186 -> 2 (-184, -98.9%)
     expect(md).toContain("186");
     expect(md).toContain("-98.9%");
 
@@ -464,13 +464,13 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
       rendererCpuMean: 1,
       rendererCpuPeak: 1,
       gpuCpuMean: 0,
-      companionCpuMean: 0,
+      hostDaemonCpuMean: 0,
       mainCpuMean: 0,
       totalCpuMean: 1,
       totalCpuPeak: 1,
       rendererFpMiB: 800,
       gpuFpMiB: 250,
-      companionFpMiB: 120,
+      hostDaemonFpMiB: 120,
       totalFpMiB: 1270,
       sockets: 2,
       panelCommitsPerSec: 0,
@@ -526,13 +526,13 @@ describe("renderWorkbench94ComparisonMarkdown", () => {
       rendererCpuMean: 6.6,
       rendererCpuPeak: 18.5,
       gpuCpuMean: 0.6,
-      companionCpuMean: 0.2,
+      hostDaemonCpuMean: 0.2,
       mainCpuMean: 1.1,
       totalCpuMean: 8.6,
       totalCpuPeak: 20.3,
       rendererFpMiB: 935,
       gpuFpMiB: 351,
-      companionFpMiB: 126,
+      hostDaemonFpMiB: 126,
       totalFpMiB: 1502,
       sockets: 186,
       panelCommitsPerSec: 0,

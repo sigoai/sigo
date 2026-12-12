@@ -233,7 +233,7 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
         timeout: 10_000,
       });
 
-      // 5. Verify via Companion API that environment has exactly 1 GitHub + 1 MCP Connection
+      // 5. Verify via Host daemon API that environment has exactly 1 GitHub + 1 MCP Connection
       // (no duplicates!) and bots.sqlite contains zero plaintext tokens on disk.
       const listRes = await owner("/api/connectors/list", {});
       expect(listRes.status).toBe(200);

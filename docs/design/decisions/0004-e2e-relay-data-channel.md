@@ -13,7 +13,7 @@ Terminal data has to cross the network, and the relay should not see plaintext.
 
 ## Decision
 
-The Companion connects outbound to the relay with end-to-end encryption; the relay forwards only ciphertext. When a direct connection can be established, it is upgraded automatically, transparently to the user.
+The Host daemon connects outbound to the relay with end-to-end encryption; the relay forwards only ciphertext. When a direct connection can be established, it is upgraded automatically, transparently to the user.
 
 ## Rationale
 

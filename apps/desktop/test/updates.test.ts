@@ -824,14 +824,18 @@ describe("DesktopUpdates controller", () => {
     quitMode = "fail";
     await controller.install();
     expect(controller.state().status).toBe("downloaded");
-    expect(controller.state().errorMessage).toBe("Could not install the update. Please try again.");
+    expect(controller.state()).toMatchObject({
+      errorMessage: "Could not install the update. Please try again.",
+      installFailed: true,
+    });
     expect(adapter.quitAndInstall).not.toHaveBeenCalled();
 
-    // Successful explicit install clears errorMessage, transitions to installing, and calls quitAndInstall(false, true).
+    // A retry clears the error, transitions to installing, and calls quitAndInstall(false, true).
     quitMode = "ok";
     await controller.install();
     expect(controller.state().status).toBe("installing");
     expect(controller.state().errorMessage).toBeUndefined();
+    expect(controller.state().installFailed).toBeUndefined();
     expect(adapter.quitAndInstall).toHaveBeenCalledWith({
       isSilent: false,
       isForceRunAfter: true,
@@ -876,6 +880,63 @@ describe("DesktopUpdates controller", () => {
     expect(forQuit.hasDownloadedUpdate()).toBe(false);
     expect(await forQuit.applyDownloadedUpdateOnQuit()).toBe(false);
   });
+
+  test.each([false, true])(
+    "silently installs a ready update only while eligible and relaunches when requested (%s)",
+    async (relaunch) => {
+      let eligible = false;
+      const adapter: NativeUpdaterAdapter = {
+        download: vi.fn(async () => undefined),
+        quitAndInstall: vi.fn(async () => undefined),
+      };
+      const discard = vi.fn();
+      const prepareInstall = vi.fn(async () => {
+        eligible = false;
+        return discard;
+      });
+      const controller = new DesktopUpdates({
+        userData: root,
+        appVersion: "0.1.0",
+        isPackaged: true,
+        env: {},
+        platform: "darwin",
+        arch: "arm64",
+        adapter,
+        openExternal: async () => undefined,
+        quitForUpdate: async (install) => {
+          await install();
+          return true;
+        },
+        prepareInstall,
+        fetchManifest: async () => ({ status: 200, bodyText: JSON.stringify(makeManifest()) }),
+      });
+      const attempt = () => controller.installSilently(relaunch, () => eligible);
+
+      await attempt();
+      await controller.check({ manual: false });
+      await vi.waitFor(() => expect(controller.state().status).toBe("downloaded"));
+      await attempt();
+      expect(prepareInstall).not.toHaveBeenCalled();
+
+      eligible = true;
+      await attempt();
+      expect(prepareInstall).toHaveBeenCalledWith(
+        { version: "0.2.0", releaseNotesUrl: defaultReleaseNotesUrl("0.2.0") },
+        relaunch,
+      );
+      expect(discard).toHaveBeenCalledOnce();
+      expect(adapter.quitAndInstall).not.toHaveBeenCalled();
+      expect(controller.state().status).toBe("downloaded");
+
+      prepareInstall.mockResolvedValueOnce(discard);
+      eligible = true;
+      await attempt();
+      expect(adapter.quitAndInstall).toHaveBeenCalledExactlyOnceWith({
+        isSilent: true,
+        isForceRunAfter: relaunch,
+      });
+    },
+  );
 
   test("preserves downloaded state and actions when a subsequent manual check fails, clearing error on retry", async () => {
     let shouldFail = false;

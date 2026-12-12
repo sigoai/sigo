@@ -41,9 +41,9 @@ import {
 } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
+import { useAccountScope } from "../account/account-transport.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
 import {
   clearActiveWorkspaceTasksBridge,
   setActiveWorkspaceTasksBridge,
@@ -370,7 +370,7 @@ export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProp
 }
 
 function LiveWorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProps) {
-  const { service } = useWorkbench();
+  const { service } = useAccountScope();
   const bridge = useDesktopBridge();
   return (
     <ActiveWorkspaceTasksSyncProvider

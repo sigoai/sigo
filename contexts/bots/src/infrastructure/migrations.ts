@@ -4,19 +4,29 @@ import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { BOTS_NAMESPACE, BOTS_TABLE_PREFIX } from "../contract.ts";
 
-const decisionMigrationSql =
+function initialStaticMigrationSql(set: NamespaceMigrationSet): string {
+  const sql = set.migrations[0]?.sql;
+  if (typeof sql !== "string" || sql.trim().length === 0) {
+    throw new Error(`Expected an initial static migration for the ${set.namespace} namespace.`);
+  }
+  return sql;
+}
+
+const decisionMigrationSql = initialStaticMigrationSql(
   createDecisionCardMigrationSet({
     namespace: BOTS_NAMESPACE,
     prefix: BOTS_TABLE_PREFIX,
     version: 1,
-  }).migrations[0]?.sql ?? "";
+  }),
+);
 
-const outboxMigrationSql =
+const outboxMigrationSql = initialStaticMigrationSql(
   createEngineOutboxMigrationSet({
     namespace: BOTS_NAMESPACE,
     prefix: BOTS_TABLE_PREFIX,
     version: 1,
-  }).migrations[0]?.sql ?? "";
+  }),
+);
 
 /**
  * Forward-only SQLite migrations for the `@sigo/bots` bounded context inside `bots.sqlite` (ADR-0031).

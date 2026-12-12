@@ -2,6 +2,112 @@
   "$comment": "Design manifest: board × state × platform → landing point, implementation status and explicit exceptions. Status is computed from docs/design/conformance-results.json once a record has compared states; until then it is hand-maintained, and legacyDeviations (migrated hand notes, never skip comparison) stay as initial notes. For schema and checks see tooling/design; run pnpm design:generate after editing.",
   "entries": [
     {
+      "board": "DeskCliInstall",
+      "state": {
+        "state": "menu"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shortcuts.ts#createDesktopShortcutMenu"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "Native application menu surface",
+          "reason": "The board crops the first group to show the install action. The operating system controls native menu metrics, focus, and colors.",
+          "ticket": "SIGO-697"
+        }
+      ]
+    },
+    {
+      "board": "DeskCliInstall",
+      "state": {
+        "state": "installed|error"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/install-host-daemon.ts#installSigoCommand"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "installed|error"
+          },
+          "what": "Native result dialog surface",
+          "reason": "The board specifies the result message and shell guidance. The operating system renders the message box and its standard button.",
+          "ticket": "SIGO-697"
+        }
+      ]
+    },
+    {
+      "board": "DeskUpdateComplete",
+      "state": {},
+      "platform": "desktop",
+      "status": "implemented",
+      "target": {
+        "component": "apps/web/src/features/desktop/desktop-update-prompts.tsx#DesktopUpdateCompletion"
+      },
+      "fixture": "e2e:tooling/tests/desktop-updates.spec.ts#verified updates install silently when idle and announce completion once @desktop",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "Native Desktop font and icon rasterization",
+          "reason": "Desktop notifications use the system font and shared Sonner icons. The board renderer uses a deterministic fallback font and its icon strokes render differently. The content, actions, colors, and layout match.",
+          "ticket": "SIGO-696"
+        }
+      ]
+    },
+    {
+      "board": "DeskComputerService",
+      "platform": "desktop",
+      "state": {
+        "state": "running|offline|starting|attention|removed"
+      },
+      "status": "implemented",
+      "target": {
+        "component": "apps/web/src/features/settings/desktop-computer-status.tsx#DesktopComputerStatus"
+      },
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "running|offline|starting|attention|removed"
+          },
+          "what": "Native Desktop font metrics",
+          "reason": "Desktop uses the platform font stack. Deterministic local board exports substitute bundled font faces for host fonts, which changes text and capsule measurements.",
+          "ticket": "SIGO-695"
+        }
+      ]
+    },
+    {
+      "board": "DeskComputerTray",
+      "platform": "desktop",
+      "state": {
+        "state": "online|local-only|signed-out|offline|starting|attention|removed"
+      },
+      "status": "implemented",
+      "target": {
+        "component": "apps/desktop/src/tray.ts#SigoTray"
+      },
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "online|local-only|signed-out|offline|starting|attention|removed"
+          },
+          "what": "Native menu metrics and colors",
+          "reason": "Electron delegates the menu surface, typography, focus highlight, and dimensions to the operating system. The board specifies row order, status text, and actions.",
+          "ticket": "SIGO-695"
+        }
+      ]
+    },
+    {
       "board": "Foundations",
       "state": {},
       "platform": "desktop",
@@ -428,6 +534,36 @@
     {
       "board": "DeskShell",
       "state": {
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/desktop/desktop-update-prompts.tsx#DesktopUpdateRestartNotice"
+      },
+      "fixture": "e2e:tooling/tests/desktop-updates.spec.ts#Desktop update restart hides connection notices through exit and restores the window after a failed install @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "While installing an update, Desktop hides the workbench and shows the restart status until the installer exits or reports a failure.",
+          "reason": "DeskShell covers the interactive workbench. Update restart uses a neutral status surface because the app has intentionally stopped local connections.",
+          "ticket": "SIGO-680"
+        },
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "A protocol version mismatch shows which side to update in the existing workbench alert",
+          "reason": "The connection cannot recover by retrying until the incompatible peer is updated.",
+          "ticket": "SIGO-685"
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "claudeView": "chat",
         "platform": "desktop"
       },
@@ -496,6 +632,38 @@
           "what": "Pane maximize, layout drafts, cancel, conflict and tab rename are in docs/design/SIGO-238-layout-states.md",
           "reason": "Boards lack local layout modes and focus states; reference PNG is missing",
           "ticket": "SIGO-238"
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "platform": "web",
+        "focus": "claude",
+        "claudeView": "terminal",
+        "requestMode": "options",
+        "sidebarCollapsed": "false",
+        "bots": "signedOut"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-page.tsx#WorkbenchPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "focus": "claude",
+            "claudeView": "terminal",
+            "requestMode": "options",
+            "sidebarCollapsed": "false",
+            "bots": "signedOut"
+          },
+          "what": "A protocol version mismatch shows which side to update in the existing workbench alert",
+          "reason": "The connection cannot recover by retrying until the incompatible peer is updated.",
+          "ticket": "SIGO-685"
         }
       ]
     },
@@ -861,6 +1029,138 @@
         "component": "apps/web/src/ui/request-card.tsx#RequestCard"
       },
       "status": "not-started"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "desk",
+        "requestMode": "approval|approval-expired|approval-unavailable",
+        "settled": "false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/operation-approval-card.tsx#OperationApprovalCard"
+      },
+      "fixture": "e2e:tooling/tests/cli-operation-approval.spec.ts#real native callers require one human decision only in Agent context",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desk",
+            "requestMode": "approval|approval-expired|approval-unavailable",
+            "settled": "false"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "desk",
+        "requestMode": "approval",
+        "settled": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/operation-approval-card.tsx#OperationApprovalCard"
+      },
+      "fixture": "e2e:tooling/tests/cli-operation-approval.spec.ts#real native callers require one human decision only in Agent context",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desk",
+            "requestMode": "approval",
+            "settled": "true"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "requestMode": "approval|approval-expired|approval-unavailable",
+        "settled": "false"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
+      },
+      "fixture": "mobile-gallery:OperationApprovalCard",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "requestMode": "approval|approval-expired|approval-unavailable",
+            "settled": "false"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "requestMode": "approval",
+        "settled": "true"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
+      },
+      "fixture": "mobile-gallery:OperationApprovalCard",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "requestMode": "approval",
+            "settled": "true"
+          },
+          "what": "The operation card follows the available Inbox column width and native type metrics in the running client.",
+          "reason": "The shared board preview is 560 points wide. The desktop Inbox sidebar and iOS phone Gallery constrain the card to a narrower column.",
+          "ticket": "SIGO-707"
+        }
+      ]
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "requestMode": "approval|approval-expired|approval-unavailable",
+        "settled": "false"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
+      },
+      "fixture": "mobile-gallery:OperationApprovalCard",
+      "status": "partial"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "requestMode": "approval",
+        "settled": "true"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
+      },
+      "fixture": "mobile-gallery:OperationApprovalCard",
+      "status": "partial"
     },
     {
       "board": "ChatToolRow",
@@ -2027,13 +2327,15 @@
     },
     {
       "board": "DeskPalette",
-      "state": {},
+      "state": {
+        "view": "empty|results|spaces|spaces-switching|actions|inside"
+      },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
       "fixture": "e2e:tooling/tests/command-palette.spec.ts#desktop: opens command palette with platform shortcut and restores focus to terminal @desktop",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "The desktop command palette hint shows ⇧⌘P or Ctrl+Shift+P, and the old ⌘K is removed",
@@ -2069,13 +2371,15 @@
     },
     {
       "board": "DeskPalette",
-      "state": {},
+      "state": {
+        "view": "empty|results|spaces|actions|inside"
+      },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
       "fixture": "e2e:tooling/tests/command-palette.spec.ts#browser: opens command palette from toolbar, searches terminals and Spaces, and runs actions",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "Adds the shortcut section entry, action conditions and unavailable reasons, effective bindings and aliases. When the sidebar is collapsed, the tab bar keeps the palette entry",
@@ -2353,7 +2657,7 @@
         },
         {
           "what": "Computer disconnected appears only on Web: the picture is dimmed and desaturated (40%), does not accept pointer input, and the bottom reads '<computer name> disconnected N minutes · this is the picture from before the disconnect, agents keep running' with a 'Retry'; a single terminal page applies the same",
-          "reason": "Desktop only connects to the local core; disconnection uses the DeskStateCoreLost banner; when the board has platform=desktop the disconnected card stays online and the sidebar shows no disconnected computer",
+          "reason": "Machine target status belongs to its pane. Computer connection status belongs to the foreground workbench.",
           "ticket": "SIGO-110"
         },
         {
@@ -2382,38 +2686,47 @@
     },
     {
       "board": "DeskStateCoreLost",
-      "state": {},
+      "state": {
+        "platform": "desktop",
+        "phase": "connected|grace|reconnecting|warning"
+      },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/desktop/desktop-core-lost.tsx#DesktopCoreLost"
       },
-      "fixture": "e2e:tooling/tests/desktop-core-lost.spec.ts#desktop local core disconnect: banner overlays dimmed last frame with reconnect countdown and clears on recovery @desktop",
+      "fixture": "e2e:tooling/tests/desktop-core-lost.spec.ts#desktop local core disconnect moves from grace to reconnecting to Retry and clears on recovery @desktop",
       "status": "implemented",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "The banner sits over the top of the pane area; the tab bar and panes below are dimmed and desaturated (45%) and do not accept pointer input; sidebar is not dimmed (the board sidebar is 50% and reads 'Reconnecting')",
-          "reason": "Keeps the account and settings entries",
-          "ticket": "SIGO-108"
-        },
+          "state": {
+            "phase": "warning"
+          },
+          "what": "A transport or pane-stream failure uses the short recovery card.",
+          "reason": "Socket selection and core connection logs only apply when the local core fails.",
+          "ticket": "SIGO-679"
+        }
+      ]
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "state": {
+        "platform": "web",
+        "phase": "connected|grace|reconnecting|warning"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/connection-banners.tsx#WorkbenchConnectionBanner"
+      },
+      "fixture": "manual:verify-web",
+      "status": "implemented",
+      "exceptions": [
         {
-          "what": "The countdown occupies its own line: 'Retried N times, next in N seconds'; before the first retry it writes 'Reconnecting in N seconds'; while re-reading it writes 'Reconnecting…'",
-          "reason": "Exponential backoff 1 → 2 → 4 → 8 → 16 → 30 seconds, capped, so the user knows when it will try again",
-          "ticket": "SIGO-108"
-        },
-        {
-          "what": "When the source is a local scan and the socket file is gone, it writes 'herdr-core not found locally' and the start command, without writing the socket path",
-          "reason": "In this case core stopped normally; offers the next step the user can take",
-          "ticket": "SIGO-108"
-        },
-        {
-          "what": "'View connection log' opens an in-app dialog listing connected, failed-to-connect and core-switch records since this launch",
-          "reason": "In memory only, not persisted to disk",
-          "ticket": "SIGO-108"
-        },
-        {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
-          "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
-          "ticket": "SIGO-309"
+          "state": {
+            "phase": "warning"
+          },
+          "what": "The local browser shows socket selection and diagnostics for a local core failure.",
+          "reason": "A local browser can resolve its core directly. A browser connected via Relay uses the short recovery card shown here.",
+          "ticket": "SIGO-679"
         }
       ]
     },
@@ -2878,40 +3191,17 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/account/space-list.tsx#SpaceList"
+        "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
+      "status": "implemented",
+      "exceptions": [
         {
-          "what": "Phone Spaces first lists authorized computers; after entering a computer, it lists real Spaces on each core and hc machine target of that computer; this is not the board's single-page multi-computer list",
-          "reason": "Phones still connect grouped by 'My computers'; approval and offline state belong to each single computer (SIGO-201)",
-          "ticket": "SIGO-201"
-        },
-        {
-          "what": "The inline pane mini-map draws only neutral cells, not colored by agent state; after tapping a Space, the detail page lists tabs and pane terminals",
-          "reason": "On phone this time we only do browsing and resuming; the list does not subscribe to each computer's Inbox state (SIGO-201)",
-          "ticket": "SIGO-201"
-        },
-        {
-          "what": "The Spaces list adds a connection-status row for hc machine targets: when a target is disconnected, needs re-login, or its layout is temporarily unreadable, the machine name and status are written above the Space list",
-          "reason": "Machine targets are reached through the local core; disconnection must be shown separately from a Space being closed, and it re-reads automatically after recovery (SIGO-200/SIGO-201; the board does not draw machine status)",
-          "ticket": "SIGO-200"
-        },
-        {
-          "what": "A machine target that is online but has no Space yet gets an extra row 'Online · no Space yet'; targets whose layout read failed do not show this row, to avoid duplicating the status row",
-          "reason": "Machine targets need a visible entry, and the same machine must not show both 'Layout temporarily unreadable' and 'No Space yet' (SIGO-200 review)",
-          "ticket": "SIGO-200"
-        },
-        {
-          "what": "The end of the Spaces list adds a 'Terminals not in a Space' group, listing terminals that are still running in the directory but not referenced by any Space pane",
-          "reason": "Phones must be able to reach temporary terminals started by `hc run`; the board only draws the Space list (SIGO-201 review)",
-          "ticket": "SIGO-201"
-        },
-        {
-          "what": "The navigation bar search field searches terminals and computers (results replace the list, like the iPad sidebar 'Jump to terminal or Space'); Spaces themselves are not indexed. Inside an opened computer the bar adds a leading 'My computers' back item",
-          "reason": "Search does not index layouts across computers (SIGO-201); the computer-first phone flow needs an in-tab back, which moved from content into the native bar (SIGO-660)",
-          "ticket": "SIGO-660"
+          "state": {
+            "scroll": "top"
+          },
+          "what": "Primary checkout Space rows also render live status-colored tab mini-maps when they have open tabs, and extra rows show remote hc machine status or unplaced hc run terminals; mobile connections currently show cross-network relay until LAN direct is built",
+          "reason": "Users working directly on a primary checkout without worktrees need the same live agent status visibility, remote hc machine failures and unplaced terminals must remain reachable, and mobile currently routes through the encrypted Relay"
         }
       ]
     },
@@ -2925,19 +3215,7 @@
         "component": "apps/mobile/src/account/spaces-page.tsx#SpacesPage"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The list under the collapsed bar is the computer-first phone Spaces flow (see scroll=top deviations), not the board's single-page multi-computer list",
-          "reason": "Same content as scroll=top; only the bar state differs (SIGO-201)",
-          "ticket": "SIGO-201"
-        },
-        {
-          "what": "The navigation bar search field searches terminals and computers (results replace the list, like the iPad sidebar 'Jump to terminal or Space'); Spaces themselves are not indexed. Inside an opened computer the bar adds a leading 'My computers' back item",
-          "reason": "Search does not index layouts across computers (SIGO-201); the computer-first phone flow needs an in-tab back, which moved from content into the native bar (SIGO-660)",
-          "ticket": "SIGO-660"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSSpaceDetail",
@@ -2945,8 +3223,20 @@
         "tab": "split|single"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/account/space-detail.tsx#SpaceDetail"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "split|single"
+          },
+          "what": "SpaceDetail pushes onto the native navigation stack (decision 0118/0126) so the bottom tab bar hides while browsing a Space's live pane map and system swipe-back returns to Spaces",
+          "reason": "Native push/pop gives Space detail full vertical height for live pane thumbnails and keeps back navigation symmetric with Bot chat and Terminal"
+        }
+      ]
     },
     {
       "board": "IOSSearch",
@@ -2981,17 +3271,11 @@
           "state": {
             "scroll": "top"
           },
-          "what": "Look contains the JetBrains Mono font size control",
-          "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
-          "ticket": "SIGO-617"
+          "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono",
+          "reason": "The mobile terminal renders with bundled JetBrains Mono"
         }
       ],
       "legacyDeviations": [
-        {
-          "what": "The account row subtitle writes the email and 'Official server / custom server host', not 'GitHub login'",
-          "reason": "The session has no login method",
-          "ticket": "SIGO-93"
-        },
         {
           "what": "The computer row connection mode only says 'Relay · end-to-end encrypted', with no 'LAN direct'; the group note drops 'automatically direct when on the same network'; the terminal count is the number of terminals in this computer's Inbox projection",
           "reason": "Direct connection waits for line A stage 6",
@@ -3000,16 +3284,6 @@
         {
           "what": "'Needs you' is not a toggle; this row shows the system's current authorization and preview settings, and tapping it opens Sigo's notifications page in system settings",
           "reason": "Whether the lock screen shows the question summary is left to the system (ADR-0007)",
-          "ticket": "SIGO-93"
-        },
-        {
-          "what": "'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done",
-          "reason": "The custom page has no board; dictation is handled by the system keyboard",
-          "ticket": "SIGO-93"
-        },
-        {
-          "what": "The row leading icon background uses neutral fill2 with a foreground icon color, not the board's orange / green / purple / red / blue blocks; switches use the component library Toggle (on state primary color)",
-          "reason": "There is no matching semantic token; blue also only means 'in progress'",
           "ticket": "SIGO-93"
         },
         {
@@ -3035,17 +3309,11 @@
           "state": {
             "scroll": "top"
           },
-          "what": "Look contains the JetBrains Mono font size control",
-          "reason": "The mobile terminal uses JetBrains Mono. Appearance and terminal theme controls are outside this change.",
-          "ticket": "SIGO-617"
+          "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono",
+          "reason": "The mobile terminal renders with bundled JetBrains Mono"
         }
       ],
       "legacyDeviations": [
-        {
-          "what": "The account row subtitle writes the email and 'Official server / custom server host', not 'GitHub login'",
-          "reason": "The session has no login method",
-          "ticket": "SIGO-93"
-        },
         {
           "what": "The computer row connection mode only says 'Relay · end-to-end encrypted', with no 'LAN direct'; the group note drops 'automatically direct when on the same network'; the terminal count is the number of terminals in this computer's Inbox projection",
           "reason": "Direct connection waits for line A stage 6",
@@ -3054,16 +3322,6 @@
         {
           "what": "'Needs you' is not a toggle; this row shows the system's current authorization and preview settings, and tapping it opens Sigo's notifications page in system settings",
           "reason": "Whether the lock screen shows the question summary is left to the system (ADR-0007)",
-          "ticket": "SIGO-93"
-        },
-        {
-          "what": "'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done",
-          "reason": "The custom page has no board; dictation is handled by the system keyboard",
-          "ticket": "SIGO-93"
-        },
-        {
-          "what": "The row leading icon background uses neutral fill2 with a foreground icon color, not the board's orange / green / purple / red / blue blocks; switches use the component library Toggle (on state primary color)",
-          "reason": "There is no matching semantic token; blue also only means 'in progress'",
           "ticket": "SIGO-93"
         },
         {
@@ -3159,7 +3417,9 @@
     },
     {
       "board": "IOSStateReconnect",
-      "state": {},
+      "state": {
+        "phase": "connected|grace|reconnecting|warning"
+      },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/terminal-connection-banner.tsx#TerminalConnectionBanner"
@@ -3168,9 +3428,12 @@
       "status": "implemented",
       "exceptions": [
         {
-          "state": {},
-          "what": "During an active retry the banner shows the small Sigo loading mark, and the last frame stays legible until fresh output arrives",
-          "reason": "Decision 0112 distinguishes the active connection attempt from the actionable disconnected state drawn on this board."
+          "state": {
+            "phase": "reconnecting"
+          },
+          "what": "An already expanded terminal key bar remains available during reconnecting",
+          "reason": "Direct keystrokes queue on the current terminal while its stream reconnects. The draft composer stays disabled.",
+          "ticket": "SIGO-686"
         }
       ]
     },
@@ -3202,7 +3465,15 @@
         "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The Computer detail callout identifies the peer that needs an update on a protocol version mismatch",
+          "reason": "The Inbox offline board depicts retryable connection loss. Protocol incompatibility requires an update.",
+          "ticket": "SIGO-685"
+        }
+      ]
     },
     {
       "board": "IPadSplit",
@@ -6121,8 +6392,19 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "platform": "desktop" },
+          "what": "The exact Project link renders its overview header, summary, and stored metadata in the Workspace card",
+          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Full Project navigation, activity, and editing belong to the Project UI milestone.",
+          "ticket": "SIGO-708"
+        }
+      ]
     },
     {
       "board": "DeskNewProject",
@@ -6153,8 +6435,19 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+      },
+      "fixture": "e2e:tooling/tests/cli-web-links.spec.ts#compiled Web links open the exact Workspace, Task, Document, and Project without a linked Computer",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "platform": "web" },
+          "what": "The exact Project link renders its overview header, summary, and stored metadata in the Workspace card",
+          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Full Project navigation, activity, and editing belong to the Project UI milestone.",
+          "ticket": "SIGO-708"
+        }
+      ]
     },
     {
       "board": "DeskNewProject",
@@ -6173,8 +6466,19 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "platform": "desktop" },
+          "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
+          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
+          "ticket": "SIGO-708"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -6183,8 +6487,19 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+      },
+      "fixture": "e2e:tooling/tests/cli-web-links.spec.ts#compiled Web links open the exact Workspace, Task, Document, and Project without a linked Computer",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "platform": "web" },
+          "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
+          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
+          "ticket": "SIGO-708"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDesigns",
@@ -6356,7 +6671,7 @@
         "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/files-offline.spec.ts#keeps last known tree & Git marks when Companion stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Companion returns"
+      "fixture": "e2e:tooling/tests/files-offline.spec.ts#keeps last known tree & Git marks when Host daemon stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Host daemon returns"
     },
     {
       "board": "DeskFiles",
@@ -6416,7 +6731,7 @@
         "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/files-offline.spec.ts#keeps last known tree & Git marks when Companion stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Companion returns"
+      "fixture": "e2e:tooling/tests/files-offline.spec.ts#keeps last known tree & Git marks when Host daemon stops, blocks file opens with zero requests, stores zero content in IndexedDB, and auto-refreshes when Host daemon returns"
     },
     {
       "board": "DeskFiles",
@@ -7128,8 +7443,22 @@
         "period": "yearly|monthly"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/settings/paywall-screen.tsx#PaywallScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "buy",
+            "plan": "pro|max",
+            "period": "yearly|monthly"
+          },
+          "what": "Purchase CTA routes through the StoreKit upgrade seam (storekit-upgrade.ts) and reports App Store IAP unavailable until App Store Connect products and receipt verification are configured",
+          "reason": "StoreKit product IDs and receipt verification are out of scope for local client builds (ADR-0046, ADR-0052)"
+        }
+      ]
     },
     {
       "board": "DeskSettingsNav",

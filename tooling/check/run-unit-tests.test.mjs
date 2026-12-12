@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { unitTestCacheArgs } from "./run-unit-tests.mjs";
+import { auditOrdinaryLaneDependencies, unitTestCacheArgs } from "./run-unit-tests.mjs";
 
 test("ordinary test runs reuse task results with no active overrides", () => {
   expect(unitTestCacheArgs({ env: {}, passthrough: [] })).toEqual([]);
@@ -27,4 +27,36 @@ test("preserves the force flag when it can still write safe results", () => {
       args: ["--force"],
     }),
   ).toEqual(["--force"]);
+});
+
+test("ordinary lane rejects test tasks that transitively require the Rust terminal renderer build", () => {
+  const tasks = [
+    {
+      task: "build",
+      taskId: "@sigo/terminal-renderer#build",
+      command: "tsdown && node scripts/build.ts",
+      dependencies: [],
+    },
+    {
+      task: "build",
+      taskId: "@sigo/web#build",
+      command: "vite build",
+      dependencies: ["@sigo/terminal-renderer#build"],
+    },
+    {
+      task: "test",
+      taskId: "@sigo/cli#test",
+      command: "vitest run",
+      dependencies: ["@sigo/web#build"],
+    },
+    {
+      task: "test",
+      taskId: "@sigo/example-ordinary#test",
+      command: "vitest run",
+      dependencies: ["@sigo/web#build"],
+    },
+  ];
+  expect(auditOrdinaryLaneDependencies(tasks)).toEqual([
+    "@sigo/example-ordinary#test: ordinary lane runs without Rust; assign a non-ordinary lane because it depends on @sigo/terminal-renderer#build",
+  ]);
 });

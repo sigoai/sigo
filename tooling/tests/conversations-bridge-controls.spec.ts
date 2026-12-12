@@ -7,17 +7,16 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { openLoopbackConversationsChannel } from "./conversations-channel.ts";
 import { layoutRpc } from "./core-fixture.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-
+import { compiledSigo } from "./host-daemon-fixture.ts";
 // Chat bridge controls S1 on a real core (SIGO-512): `sigo chat agy` drives a fake ACP agent shimmed in as `agy`,
 // which reports two settings and its slash commands, and keeps a slow turn going until it is cancelled. Chat shows the
 // settings and commands, Stop cancels the turn through ACP, Esc and core's stop key in the bridge's own terminal do
 // too, and a rerun of the conversation sets its chosen settings again.
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 const FAKE_AGENT = fileURLToPath(
   new URL("../../contexts/conversations/test/fixtures/fake-acp-agent.mjs", import.meta.url),
 );
-const SIGO_CLI = fileURLToPath(new URL("../../apps/companion/dist/main.js", import.meta.url));
 
 test("Chat for a bridge terminal shows the agent's settings and commands, and stops its turns", async ({
   page,
@@ -43,7 +42,7 @@ test("Chat for a bridge terminal shows the agent's settings and commands, and st
   try {
     core("server", "start");
     coreStarted = true;
-    // The bridge starts the shim by its path, as Companion passes the one host runtime discovery found, so a real
+    // The bridge starts the shim by its path, as Host daemon passes the one host runtime discovery found, so a real
     // `agy` installed on this machine is never started.
     mkdirSync(join(root, "bin"));
     writeFileSync(
@@ -64,8 +63,7 @@ test("Chat for a bridge terminal shows the agent's settings and commands, and st
             name,
             "--label",
             "sigo.chat-bridge=agy",
-            process.execPath,
-            SIGO_CLI,
+            compiledSigo(),
             "chat",
             "agy",
             "--executable",
@@ -125,7 +123,10 @@ test("Chat for a bridge terminal shows the agent's settings and commands, and st
     ]);
     await composer.fill("/comp");
     await composer.press("Enter");
-    await expect(chat.getByText("/compact", { exact: true })).toBeVisible({ timeout: 10_000 });
+    // Commands show only once the bridge records them as a command row (role="note", decision 0119).
+    await expect(chat.getByRole("note").getByText("/compact", { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
 
     // Stop from Chat: the agent ends its turn as cancelled; what it said stays, and the turn ends as Stopped.
     const stopped = chat.getByRole("note").filter({ hasText: "Stopped" });

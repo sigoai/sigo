@@ -1,5 +1,5 @@
-// Data-channel worker (ADR-0028, SIGO-285): directly owns the data channel to Companion -- binary WebSocket in browser
-// (`/api/terminal/records`), MessagePort from main process on desktop with managed Companion (SIGO-289), or E2E encrypted tunnel
+// Data-channel worker (ADR-0028, SIGO-285): directly owns the data channel to Host daemon -- binary WebSocket in browser
+// (`/api/terminal/records`), MessagePort from main process on desktop with managed Host daemon (SIGO-289), or E2E encrypted tunnel
 // for remote computers via Relay (SIGO-293, one per computer, mounts routed by environmentId); transport is provided by main thread
 // per shell (`link` request), terminal bytes go straight from transport into the local terminal engine (parse worker pool) without passing through main thread.
 // Main thread only sends mount, take, resize, and encoded input; receives screen SAB, PTY size, and control state.
@@ -11,6 +11,7 @@ import {
   decodeDownstreamRecord,
   encodeTerminalRecord,
   TerminalRecordReader,
+  TERMINAL_RECORDS_RESUME_VERSION,
   type DownstreamRecord,
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
@@ -54,6 +55,8 @@ interface Route {
   readonly outbox: UpstreamRecord[];
   /** Record-set revision from this channel's `hello` (SIGO-353): records added by later revisions are sent only once it is known. */
   revision: number | undefined;
+  retry?: ReturnType<typeof setTimeout>;
+  retryMs?: number;
 }
 
 let engine: TerminalEngine | undefined;
@@ -72,6 +75,7 @@ const mountRoutes = new Map<number, string>();
  */
 const firstScreens = new Map<number, FirstScreen>();
 /** Replacement mounts already displaying a retained frame, awaiting the new stream's replay. */
+const resumeReady = new Set<number>();
 const replayPending = new Set<number>();
 const finalScreens = new Set<number>();
 const ptySizes = new Map<number, { cols: number; rows: number }>();
@@ -143,15 +147,25 @@ function routeOf(key: string): Route {
   return route;
 }
 
+function requestLink(route: Route) {
+  if (route.link || route.retry !== undefined) return;
+  route.link = "requested";
+  post({ t: "link", route: route.key });
+}
+
+function transmit(route: Route, record: UpstreamRecord) {
+  const link = route.link;
+  if (!link || link === "requested") return;
+  const prepared =
+    record.kind === "mount" ? mounts.get(record.mountId)?.prepareMount(record) : record;
+  if (prepared) link.send(encodeTerminalRecord(prepared));
+}
+
 function send(key: string, record: UpstreamRecord) {
   const route = routeOf(key);
-  if (route.open && route.link && route.link !== "requested")
-    route.link.send(encodeTerminalRecord(record));
+  if (route.open) transmit(route, record);
   else route.outbox.push(record);
-  if (!route.link) {
-    route.link = "requested";
-    post({ t: "link", route: key });
-  }
+  requestLink(route);
 }
 
 /** Main thread returned transport: connect it; treat `unavailable` as closed. */
@@ -171,13 +185,11 @@ function connect(key: string, offer: RecordLinkOffer) {
   const events: RecordLinkEvents = {
     open() {
       if (route.link !== current || !current) return;
-      route.open = true;
-      // Computer via Relay: declare this channel's output bandwidth cap first, enforced by Companion (ADR-0028 "Mount Policy").
+      // Computer via Relay: declare this channel's output bandwidth cap first, enforced by Host daemon (ADR-0028 "Mount Policy").
       if (offer.kind === "relay")
         current.send(
           encodeTerminalRecord({ kind: "budget", bytesPerSecond: REMOTE_BUDGET_BYTES_PER_SECOND }),
         );
-      for (const record of route.outbox.splice(0)) current.send(encodeTerminalRecord(record));
     },
     message(bytes) {
       if (route.link !== current || !current) return;
@@ -214,6 +226,7 @@ function forget(id: number) {
   firstScreens.get(id)?.dispose();
   firstScreens.delete(id);
   replayPending.delete(id);
+  resumeReady.delete(id);
   finalScreens.delete(id);
   ptySizes.delete(id);
   cells.delete(id);
@@ -227,7 +240,7 @@ function forget(id: number) {
 }
 
 /**
- * Parse engine rebuilt this terminal after OOM or crash (blank, original size): remount stream on Companion to recover from a full screen (review B2).
+ * Parse engine rebuilt this terminal after OOM or crash (blank, original size): remount stream on Host daemon to recover from a full screen (review B2).
  * Restart first-screen and redraw checks for the new stream.
  */
 function restart(id: number) {
@@ -242,13 +255,39 @@ function restart(id: number) {
   mount.restart();
 }
 
-/** Transport closed: end all mounts on this transport and notify main thread (future mounts will reopen the channel). */
-function closed(route: Route) {
+/** Keep the local parser and mount while a resumable link recovers. */
+function closed(route: Route, reason: Extract<FromChannel, { t: "end" }>["reason"] = "closed") {
+  const recoverable = reason === "closed" || reason === "shutdown" || reason === "backlog";
   route.open = false;
+  for (let index = early.length - 1; index >= 0; index -= 1)
+    if (early[index]?.route === route.key) early.splice(index, 1);
   route.revision = undefined;
   route.outbox.length = 0;
-  for (const [id, key] of mountRoutes) if (key === route.key) forget(id);
-  post({ t: "end", route: route.key, reason: "closed" });
+  const retained: ChannelMount[] = [];
+  const dropped: number[] = [];
+  for (const [id, key] of mountRoutes) {
+    if (key !== route.key) continue;
+    const mount = mounts.get(id);
+    if (recoverable && mount?.disconnect()) retained.push(mount);
+    else {
+      forget(id);
+      dropped.push(id);
+    }
+  }
+  if (!retained.length) {
+    delete route.retryMs;
+    post({ t: "end", route: route.key, reason });
+    return;
+  }
+  for (const id of dropped) post({ t: "unmounted", mountId: id, reason: "core_unavailable" });
+  for (const mount of retained) post({ t: "recovering", mountId: mount.id });
+  const wait = route.retryMs ?? 250;
+  route.retryMs = Math.min(8000, wait * 2);
+  route.retry = setTimeout(() => {
+    delete route.retry;
+    if (route.outbox.length) requestLink(route);
+  }, wait);
+  for (const mount of retained) mount.open();
 }
 
 function watchFirstScreen(mountId: number) {
@@ -273,19 +312,49 @@ function watchFirstScreen(mountId: number) {
   screen.activity();
 }
 
+function replaceScreen(engine: TerminalEngine, mountId: number) {
+  engine.unmount(String(mountId));
+  firstScreens.get(mountId)?.dispose();
+  firstScreens.delete(mountId);
+  replayPending.add(mountId);
+}
+
 function receive(key: string, record: DownstreamRecord) {
+  if (record.kind === "hello") {
+    const route = routeOf(key);
+    route.revision = record.version;
+    route.open = true;
+    delete route.retryMs;
+    for (const pending of route.outbox.splice(0)) transmit(route, pending);
+    for (const [id, routeKey] of mountRoutes) if (routeKey === key) mounts.get(id)?.negotiated();
+    return;
+  }
+  if (record.kind === "end") {
+    const route = routeOf(key);
+    const link = route.link;
+    route.link = undefined;
+    closed(route, record.reason);
+    if (link && link !== "requested") link.close();
+    return;
+  }
   if (!engine) {
     early.push({ route: key, record });
     return;
   }
   switch (record.kind) {
-    case "hello": {
-      routeOf(key).revision = record.version;
-      for (const [id, routeKey] of mountRoutes) if (routeKey === key) mounts.get(id)?.negotiated();
+    case "mounted": {
+      if (
+        (routes.get(key)?.revision ?? 0) < TERMINAL_RECORDS_RESUME_VERSION &&
+        mounts.get(record.mountId)?.legacyMounted()
+      )
+        replaceScreen(engine, record.mountId);
       return;
     }
-    case "mounted":
+    case "resume_started": {
+      if (mounts.get(record.mountId)?.resumeStarted(record)) replaceScreen(engine, record.mountId);
+      else if (!record.snapshot) resumeReady.add(record.mountId);
       return;
+    }
     case "file_uploaded":
       mounts.get(record.mountId)?.fileUploaded(record);
       return;
@@ -298,12 +367,10 @@ function receive(key: string, record: DownstreamRecord) {
           result: record.result,
         });
       return;
-    case "end":
-      post({ t: "end", route: key, reason: record.reason });
-      return;
     case "output": {
       const mount = mounts.get(record.mountId);
       if (mount?.engineMounted && mount.accepts("output")) {
+        mount.advance(record.data.length);
         const traces = mount.traceOutput();
         redraws.get(record.mountId)?.output(record.data);
         winches.get(record.mountId)?.output(record.data);
@@ -320,6 +387,7 @@ function receive(key: string, record: DownstreamRecord) {
       const mount = mounts.get(record.mountId);
       if (!mount) return;
       mount.size(record.cols, record.rows);
+      if (resumeReady.delete(record.mountId)) post({ t: "ready", mountId: record.mountId });
       // PTY size changed (program redrew on SIGWINCH after takeover): check redraw completion with the same cadence and report ready again.
       const previous = ptySizes.get(record.mountId);
       ptySizes.set(record.mountId, { cols: record.cols, rows: record.rows });
@@ -352,7 +420,7 @@ function receive(key: string, record: DownstreamRecord) {
         post({ t: "unmounted", mountId, reason });
       }
       if (reason === "terminal_ended" && finalScreens.has(mountId)) {
-        // Companion flushed the ordered output. Wait for the parser to publish it before unmounting.
+        // Host daemon flushed the ordered output. Wait for the parser to publish it before unmounting.
         void engine.flush().then(finish, finish);
       } else finish();
       return;
@@ -444,7 +512,16 @@ function handle(message: ToChannel) {
       const key = mountRoutes.get(message.mountId);
       if (!mounts.has(message.mountId) || key === undefined) return;
       forget(message.mountId);
-      send(key, { kind: "unmount", mountId: message.mountId });
+      const route = routes.get(key);
+      if (!route) return;
+      if (route.open) transmit(route, { kind: "unmount", mountId: message.mountId });
+      else {
+        for (let index = route.outbox.length - 1; index >= 0; index -= 1) {
+          const queued = route.outbox[index];
+          if (queued && "mountId" in queued && queued.mountId === message.mountId)
+            route.outbox.splice(index, 1);
+        }
+      }
       return;
     }
     case "visibility": {

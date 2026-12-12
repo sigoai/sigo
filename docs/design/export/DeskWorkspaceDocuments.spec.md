@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=empty / editing / slash / comments / history / conflict / suggestion / info, platform=desktop | desktop | not-started | 0 |
-| state=empty / editing / slash / comments / history / conflict / suggestion / info, platform=web | web | not-started | 0 |
+| state=empty / editing / slash / comments / history / conflict / suggestion / info, platform=desktop | desktop | partial | 1 |
+| state=empty / editing / slash / comments / history / conflict / suggestion / info, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/design/export/DeskWorkspaceDocuments/`, 2×, not committed):
 

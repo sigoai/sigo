@@ -7,6 +7,7 @@ export {
   linkEnvironment,
   listAccountEnvironments,
   listEnvironmentLinks,
+  renameEnvironment,
   MAX_ENVIRONMENTS,
   unlinkAccountEnvironments,
   type AccountEnvironment,
@@ -14,7 +15,7 @@ export {
   type RelayDatabase,
 } from "./infrastructure/environment-links.ts";
 export {
-  verifyCompanionChallenge,
+  verifyHostDaemonChallenge,
   verifyEnvironmentLinkProof,
   verifyEnvironmentRequest,
 } from "./infrastructure/link-proof.ts";

@@ -65,7 +65,7 @@ rodeo 0.2.1 跑在同一 core 的终端里时，写入自己的 Space / 标签�
 - 关掉客户端页面后布局不变、运行中的终端仍为 `live`，其他客户端可以接着接续。
 
 自动化覆盖：`tooling/tests/space-lifecycle.spec.ts`（真实 core）、`tooling/tests/spaces-by-computer.spec.ts`、
-`apps/companion/test/create-terminal*.test.ts`（冲突、外部先挂载、folder 回退）。
+`apps/host-daemon/test/create-terminal*.test.ts` (conflicts, external mounts, and folder fallback).
 
 ## 4. 清理
 

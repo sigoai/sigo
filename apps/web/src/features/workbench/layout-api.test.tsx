@@ -217,7 +217,7 @@ test("推送路由 404/501 时直接退回轮询，不再反复重连（SIGO-195
   }
 });
 
-test("旧版 Companion 的仓库投影解析失败只丢那一项，布局读取不整体失败（SIGO-198 review J1）", () => {
+test("layout reads discard only invalid repository projections from older daemons", () => {
   const oldProjection = {
     branch: "main",
     head: null,

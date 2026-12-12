@@ -7,7 +7,7 @@ import { useDiscoveryRefreshOnMount } from "./use-discovery-refresh.ts";
 
 /**
  * `Bot model` line of the New Bot dialog (DeskBotNew `model=autoPicked / noModel`, decision 0122):
- * the coding plan Companion picks for the new Bot, with `Change` to choose another one. Showing it
+ * the coding plan Host daemon picks for the new Bot, with `Change` to choose another one. Showing it
  * refreshes discovery, so the pick reflects agents installed or signed in since.
  */
 export function NewBotModelRow({
@@ -20,7 +20,7 @@ export function NewBotModelRow({
 }: {
   readonly environmentId: string;
   readonly codingPlans: readonly CodingPlanReadiness[];
-  /** The first Ready coding plan, which Companion gives the new Bot unless the owner changes it. */
+  /** The first Ready coding plan, which Host daemon gives the new Bot unless the owner changes it. */
   readonly autoPicked: CodingPlanReadiness | undefined;
   /** The coding plan the owner chose here instead, if any. */
   readonly chosen: CliSubscriptionKind | null;

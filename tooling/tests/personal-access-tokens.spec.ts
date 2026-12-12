@@ -36,6 +36,7 @@ function settings(page: Page) {
   return page.getByRole("dialog", { name: "Settings", exact: true });
 }
 
+test.use({ trace: "off", screenshot: "off", video: "off" });
 test.setTimeout(90_000);
 
 test("create a Personal access token, see it once, then revoke it", async ({
@@ -99,14 +100,15 @@ test("create a Personal access token, see it once, then revoke it", async ({
     const created = page.getByRole("dialog", { name: "Copy your new token" });
     await expect(created).toContainText("You won't be able to see it again.");
     const token = (await created.getByLabel("Personal access token").textContent()) ?? "";
-    expect(token).toMatch(TOKEN_PATTERN);
-    await expect(created).toContainText(`sigo login --token ${token}`);
-    await expect(created).toContainText(`SIGO_TOKEN=${token}`);
+    expect(TOKEN_PATTERN.test(token)).toBe(true);
+    const displayed = await created.textContent();
+    expect(displayed?.includes(`sigo computer link --token ${token}`)).toBe(true);
+    expect(displayed?.includes(`SIGO_TOKEN=${token}`)).toBe(true);
     await created.getByRole("button", { name: "Copy", exact: true }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(token);
-    await page.screenshot({ path: evidence(testInfo, "DeskAccessTokens--web-created.png") });
-    // The new token is a live secret: mask every place it is shown before it lands in the shot store.
-    await designShot(page, "created", [created.getByText(token)]);
+    expect((await page.evaluate(() => navigator.clipboard.readText())) === token).toBe(true);
+    const mask = [created.getByText(token)];
+    await page.screenshot({ path: evidence(testInfo, "DeskAccessTokens--web-created.png"), mask });
+    await designShot(page, "created", mask);
 
     // The Service stored it, 90 days out.
     const [stored] = await listTokens();
@@ -122,7 +124,7 @@ test("create a Personal access token, see it once, then revoke it", async ({
     await expect(list).toContainText(`${stored?.displayPrefix}…`);
     await expect(list).toContainText("Never used");
     await expect(settings(page)).toContainText("1 of 50 active");
-    expect(await page.content()).not.toContain(token);
+    expect((await page.content()).includes(token)).toBe(false);
     await page.screenshot({ path: evidence(testInfo, "DeskAccessTokens--web-list.png") });
     await designShot(page, "list");
 
@@ -131,7 +133,7 @@ test("create a Personal access token, see it once, then revoke it", async ({
     await expect(settings(page)).toBeHidden();
     await page.goto(`${workbench}&settings=tokens`, { waitUntil: "domcontentloaded" });
     await expect(list.getByRole("listitem")).toHaveCount(1);
-    expect(await page.content()).not.toContain(token);
+    expect((await page.content()).includes(token)).toBe(false);
 
     // Revoke: confirm, then the list returns to the empty state and the Service forgets the token.
     await list.getByRole("button", { name: "Revoke GitHub Actions deploy" }).click();

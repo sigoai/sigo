@@ -20,7 +20,11 @@ import { SpaceList } from "./space-list.tsx";
 import { findOpenedSpace } from "./space-views.ts";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
-import { useApprovalRequests, useComputerAccess } from "./use-computer.ts";
+import {
+  useApprovalRequests,
+  useComputerAccess,
+  useComputerConnectionNotice,
+} from "./use-computer.ts";
 
 // Opens a computer: subscribes to the unified Environment projection stream via Relay (Trusted devices connect
 // directly; first access gets an Account-signed grant) and lists its Terminals.
@@ -42,6 +46,7 @@ export function ComputerScreen({
   computerName,
   active,
   networkEpoch = 0,
+  terminalShowsConnection = false,
   onOpenTerminal,
   onLeave,
 }: {
@@ -52,6 +57,7 @@ export function ComputerScreen({
   active: boolean;
   /** Network recovery counter: immediately wakes the Environment projection stream to reconnect and align with the snapshot on recovery. */
   networkEpoch?: number | undefined;
+  terminalShowsConnection?: boolean;
   /** `title`: Terminal name shown in the list; `place`: foreground cwd and computer name for the iPad right-pane subtitle. */
   onOpenTerminal: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
   /** Returns to "My computers" after cancelling from the waiting screen. */
@@ -113,7 +119,7 @@ export function ComputerScreen({
     return (
       <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <Callout tone="destructive" alert action={retryAction} testID="computer-failed">
-          Could not reach this computer. Please try again.
+          {state.message ?? "Could not reach this computer. Please try again."}
         </Callout>
       </SpacesScrollView>
     );
@@ -136,7 +142,8 @@ export function ComputerScreen({
       recoveries={recoveries}
       approvals={approvals}
       active={active}
-      reconnecting={reconnecting}
+      terminalShowsConnection={terminalShowsConnection}
+      retryConnection={retry}
       onOpenTerminal={onOpenTerminal}
     />
   );
@@ -151,7 +158,8 @@ function ComputerSpaces({
   recoveries,
   approvals,
   active,
-  reconnecting,
+  terminalShowsConnection,
+  retryConnection,
   onOpenTerminal,
 }: {
   connection: EnvironmentConnection;
@@ -161,13 +169,20 @@ function ComputerSpaces({
   recoveries: number;
   approvals: ReactNode;
   active: boolean;
-  reconnecting: boolean;
+  terminalShowsConnection: boolean;
+  retryConnection: () => void;
   onOpenTerminal: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
 }) {
   const [opened, setOpened] = useState<{ coreId: string; spaceId: string }>();
   const [closedNotice, setClosedNotice] = useState(false);
   // Pause layout polling and keep the cached layout when Environment transport drops or the local core disconnects; recoveries triggers an immediate refetch.
-  const layoutsActive = active && banner?.scope !== "transport" && banner?.scope !== "local_core";
+  const { interrupted, connectionBanner, retryNotice } = useComputerConnectionNotice(
+    banner,
+    projection,
+    retryConnection,
+    terminalShowsConnection,
+  );
+  const layoutsActive = active && !interrupted;
   const layouts = useComputerLayouts(connection, directory.cores, layoutsActive, recoveries);
   const rows = computerSpaces(directory.cores, layouts.views);
   const openedSpace = findOpenedSpace(rows, opened);
@@ -197,10 +212,12 @@ function ComputerSpaces({
         directory={directory}
         layout={openedIndex >= 0 ? layouts.views[openedIndex] : undefined}
         loading={layouts.loading}
-        failed={layouts.failed}
-        banner={banner}
+        failed={layouts.failed && !interrupted}
+        banner={connectionBanner}
+        retryConnection={retryNotice}
         machineIssue={resolveSpaceMachineIssue(projection, openedSpace.coreId)}
         active={active}
+        showInlineHeader
         onRetry={layouts.retry}
         onBack={() => setOpened(undefined)}
         onOpenTerminal={onOpenTerminal}
@@ -211,14 +228,14 @@ function ComputerSpaces({
       directory={directory}
       layouts={layouts.views}
       loading={layouts.loading}
-      failed={layouts.failed}
+      failed={layouts.failed && !interrupted}
       failedCoreIds={layouts.failedCoreIds}
-      banner={banner}
-      reconnecting={reconnecting}
+      banner={connectionBanner}
+      retryConnection={retryNotice}
       notice={closedNotice ? "This Space was closed on another device." : undefined}
       onRetry={layouts.retry}
       approvals={approvals}
-      onOpenSpace={setOpened}
+      onOpenSpace={({ coreId, spaceId }) => setOpened({ coreId, spaceId })}
       onOpenTerminal={onOpenTerminal}
     />
   );

@@ -4,6 +4,7 @@
 @import "@sigo/design-tokens/theme.css";
 @import "tw-animate-css";
 @import "./ui/styles/base.css";
+@import "./ui/styles/sonner.css";
 @import "./ui/styles/reduced-motion.css";
 @import "./features/files/file-peek.css";
 @import "./features/files/file-pane.css";
@@ -744,7 +745,7 @@
   flex-direction: column;
   overflow: auto;
 }
-/* Floating core-lost overlay (local DesktopCoreLost & remote RemoteCoreLostBanner): sibling of WorkbenchLayer and ScratchSheet (z-35) so z-40 stays above zoomed Scratch and below modals (z-60). */
+/* Floating workbench connection overlay: sibling of WorkbenchLayer and ScratchSheet (z-35) so z-40 stays above zoomed Scratch and below modals (z-60). */
 .workbench-core-lost-layer {
   grid-area: panes;
   position: relative;
@@ -753,21 +754,37 @@
   min-width: 0;
   min-height: 0;
 }
-/* DeskStateCoreLost: when the local core disconnects, a floating card overlays the top of the pane area while the last frame below is dimmed, desaturated, and ignores pointer events.
-   The tab bar is dimmed the same way (except the expand button when the sidebar is collapsed); sidebar remains usable. */
-.workbench-shell[data-core="lost"] {
-  &
-    :is(
-      .workbench-tree,
-      .workbench-stage > canvas,
-      .workbench-tabs > :not(button, [data-slot="sidebar-expand-slot"], [data-reveal="out"])
-    ) {
-    opacity: 0.45;
-    filter: saturate(0);
-    pointer-events: none;
-    user-select: none;
-  }
+/* Keep the last frame legible while the workbench reconnects. */
+.workbench-layer[data-dim-panes] :is(.workbench-tree, .workbench-stage > canvas) {
+  opacity: 0.75;
+  pointer-events: none;
 }
+.workbench-layer:is(
+    [data-connection-notice="reconnecting"],
+    [data-connection-notice="warning"]
+  ):not([data-dim-panes])
+  .terminal-view[data-stream-interrupted] {
+  position: relative;
+}
+.workbench-layer:is(
+    [data-connection-notice="reconnecting"],
+    [data-connection-notice="warning"]
+  ):not([data-dim-panes])
+  .terminal-view[data-stream-interrupted]::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  background: var(--surface-terminal);
+  opacity: 0.25;
+  pointer-events: none;
+  content: "";
+}
+/* Conceal the mounted workbench and overlays portaled to body during an explicit update restart. */
+body:has(> [data-slot="desktop-update-restarting"])
+  > :not([data-slot="desktop-update-restarting"]) {
+  display: none;
+}
+
 /* macOS desktop window has no system title bar (hiddenInset): the sidebar top row, empty tab bar space, Files rail header, and top header drag the window,
    leaving room on the left of the header for traffic lights; interactive controls inside do not drag. */
 .window-drag {
@@ -1323,4 +1340,13 @@
   .workbench-files-rail {
     width: auto;
   }
+}
+#desktop-update-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  background: var(--surface-ground);
 }

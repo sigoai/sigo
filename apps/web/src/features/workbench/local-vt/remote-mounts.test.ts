@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { RemoteMountPolicy } from "./remote-mounts.ts";
 
 // Mount policy for remote environments (ADR-0028 "Mount policy", SIGO-293): keep all terminals in the current Space mounted, plus 8 most recently viewed.
-// Traffic limits are enforced by Companion (budget records on the data channel, see apps/companion tests); the policy no longer unmounts by traffic.
+// Traffic limits are enforced by Host daemon (budget records on the data channel, see apps/host-daemon tests); the policy no longer unmounts by traffic.
 
 function setup(options: { recent?: number } = {}) {
   const policy = new RemoteMountPolicy(options);

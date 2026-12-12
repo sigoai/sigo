@@ -11,7 +11,7 @@ const MAX_BODY = 1024;
 
 /**
  * ENVIRONMENT_LINK_STATUS_PATH: lets an Environment locally query whether it is still linked to an Account.
- * Companion-only without CORS; answers whether the caller's known (environment, account) pair is still linked.
+ * Host daemon-only without CORS; answers whether the caller's known (environment, account) pair is still linked.
  */
 export async function handleEnvironmentLinkStatus(
   request: Request,
@@ -30,10 +30,12 @@ export async function handleEnvironmentLinkStatus(
       },
     );
   const link = await findEnvironmentLinkState(db, parsed.data.environmentId);
-  const owned = link?.accountId === parsed.data.accountId ? link : undefined;
+  const { accountId, publicKey } = parsed.data;
+  const owned = link?.accountId === accountId ? link : undefined;
   const body: EnvironmentLinkStatus = {
     linked: owned !== undefined,
     ...(parsed.data.includeActive && { active: owned?.unlinking === false }),
+    ...(publicKey && { keyMatches: publicKey === owned?.publicKey }),
   };
   return Response.json(body, {
     headers: { "Cache-Control": "no-store", ...(owned && { ETag: `"${owned.generation}"` }) },

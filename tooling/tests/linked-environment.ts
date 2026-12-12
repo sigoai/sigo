@@ -5,7 +5,6 @@ import { expect, type Browser, type Locator, type Page } from "@playwright/test"
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import type { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runCompanion, runDevices, runLogin } from "./companion-fixture.ts";
 import { cleanUp } from "./core-fixture.ts";
 import {
   environmentRequest,
@@ -13,43 +12,46 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
+import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
 import { signInLocalOwner } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
-// Environment on the Account fixture: local API and Relay Workers + real Companion linked to the Account via `sigo login`.
+// Environment on the Account fixture: local API and Relay Workers + real Host daemon linked to the Account via `sigo login`.
 // Both browsers and Node-side devices access the Environment exclusively through Relay's end-to-end encrypted tunnel,
 // matching production; there is no local pairing entry point.
 
 export interface LinkedEnvironmentOptions {
   browser: Browser;
-  /** Test root directory: Companion state is placed in `<root>/state`, and service data in `<root>/service`. */
+  /** Test root directory: Host daemon state is placed in `<root>/state`, and service data in `<root>/service`. */
   root: string;
-  /** Companion HC_SOCKET; protocol tests that do not involve Terminals can point to a nonexistent socket. */
+  /** Host daemon HC_SOCKET; protocol tests that do not involve Terminals can point to a nonexistent socket. */
   coreSocket: string;
   /** Additional core sockets (SIGO_CORE_SOCKETS). */
   coreSockets?: string[];
-  /** Extra environment variables passed through to Companion (e.g. push gateway). */
+  /** Extra environment variables passed through to Host daemon (e.g. push gateway). */
   env?: NodeJS.ProcessEnv;
   /** Account display name. */
   accountName?: string;
   accountEmail?: string;
   github?: ReturnType<typeof fakeGitHub>;
+  /** Serve the old Relay registration contract. */
+  legacyRelay?: boolean;
   account?: { site: AccountSite; owner: TestAccount };
 }
 
 export interface LinkedEnvironment {
   site: AccountSite;
   owner: TestAccount;
-  /** Environment variables shared by Companion and CLI (including state directory and Service URL). */
+  /** Environment variables shared by Host daemon and CLI (including state directory and Service URL). */
   env: NodeJS.ProcessEnv;
-  companion: ReturnType<typeof runCompanion>;
+  hostDaemon: ReturnType<typeof runHostDaemon>;
   target: EnvironmentTarget;
   /** Web URL to open this computer over Relay (`/computers/<environmentId>?service=...`). */
   remoteHref: string;
   /** Sign the page in as the Account owner (call before opening remoteHref). */
   signIn(page: Page): Promise<void>;
   /**
-   * Sign the page in as the local owner on the same Companion's local workbench (ADR-0014), returning the local workbench URL
+   * Sign the page in as the local owner on the same Host daemon's local workbench (ADR-0014), returning the local workbench URL
    * `<localListener>/computers/<environmentId>`. Used when both a local page and a Relay Trusted device are present.
    */
   signInLocal(page: Page): Promise<string>;
@@ -60,8 +62,8 @@ export interface LinkedEnvironment {
    * to dismiss on the given pages, so Terminal-focused tests are not interrupted by the notice banner.
    */
   confirmDevices(...pages: Page[]): Promise<void>;
-  /** Restart Companion (with the same state directory) and wait for it to reconnect to Relay. */
-  restartCompanion(): Promise<void>;
+  /** Restart Host daemon (with the same state directory) and wait for it to reconnect to Relay. */
+  restartHostDaemon(): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -69,7 +71,7 @@ export interface LinkedEnvironment {
 const RETRY_CLICK_MS = 2_000;
 
 /**
- * After a Companion restart, press a connection notice's Retry until the notice goes away. The workbench also
+ * After a Host daemon restart, press a connection notice's Retry until the notice goes away. The workbench also
  * reconnects on its own backoff, so the notice can disappear between the visibility check and the click (SIGO-350).
  * An unbounded click would then wait for a button that never returns and consume the whole budget without
  * re-checking; bounding the click turns that into one failed attempt, after which the notice is found gone.
@@ -113,8 +115,9 @@ export async function startLinkedEnvironment(
     (await startAccountSite({
       persistRoot: join(root, "service"),
       ...(options.github && { github: options.github }),
+      ...(options.legacyRelay && { legacyRelay: true }),
     }));
-  let stopCompanion: (() => Promise<void>) | undefined;
+  let stopHostDaemon: (() => Promise<void>) | undefined;
   try {
     const owner =
       options.account?.owner ??
@@ -147,9 +150,9 @@ export async function startLinkedEnvironment(
       await confirm.close();
     }
 
-    let companion = runCompanion(env);
-    stopCompanion = companion.stop;
-    await companion.origin;
+    let hostDaemon = runHostDaemon(env);
+    stopHostDaemon = hostDaemon.stop;
+    await hostDaemon.origin;
     let environment: { id: string; publicKey: string } | undefined;
     await expect(async () => {
       const added = (await readEnvironments(site, owner)).find(({ id }) => !existing.has(id));
@@ -172,8 +175,8 @@ export async function startLinkedEnvironment(
       site,
       owner,
       env,
-      get companion() {
-        return companion;
+      get hostDaemon() {
+        return hostDaemon;
       },
       target,
       remoteHref: remote.href,
@@ -182,7 +185,7 @@ export async function startLinkedEnvironment(
         await signInAs(page, site.service, owner.sessionToken);
       },
       async signInLocal(page) {
-        const origin = await companion.origin;
+        const origin = await hostDaemon.origin;
         await seedTerminalKeyboardCalibration(page, origin);
         await signInLocalOwner(page.context(), join(root, "state"), origin);
         return new URL(`/computers/${target.environmentId}`, origin).href;
@@ -224,7 +227,7 @@ export async function startLinkedEnvironment(
           /^\s*([0-9a-f]{12})\s.*New device, unconfirmed$/gm,
         )) {
           if (!id) continue;
-          const confirmed = runDevices(env, "confirm", id);
+          const confirmed = await runDevicesAsync(env, "confirm", id);
           expect(confirmed.code, confirmed.output).toBe(0);
         }
         for (const page of pages)
@@ -234,10 +237,10 @@ export async function startLinkedEnvironment(
             timeout: 15_000,
           });
       },
-      async restartCompanion() {
-        await companion.stop();
-        companion = runCompanion(env);
-        await companion.origin;
+      async restartHostDaemon() {
+        await hostDaemon.stop();
+        hostDaemon = runHostDaemon(env);
+        await hostDaemon.origin;
         // Relay's online state may still reflect the previous connection: wait until the tunnel serves a challenge.
         await expect(async () => {
           const reply = await environmentRequest(target, "/api/challenge", { purpose: "connect" });
@@ -246,15 +249,15 @@ export async function startLinkedEnvironment(
       },
       async dispose() {
         await cleanUp(
-          () => companion.stop(),
+          () => hostDaemon.stop(),
           () => (options.account ? undefined : site.dispose()),
         );
       },
     };
   } catch (error) {
-    // Preserve the startup error while cleaning up any started Companion and Account site.
+    // Preserve the startup error while cleaning up any started Host daemon and Account site.
     await cleanUp(
-      () => stopCompanion?.(),
+      () => stopHostDaemon?.(),
       () => (options.account ? undefined : site.dispose()),
     ).catch(() => undefined);
     throw error;

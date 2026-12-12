@@ -4,7 +4,7 @@
 //   redraw off-screen and display cleanly on first open. Unchanged sizes are not resent, and sizes
 //   later reclaimed by another client (herdr-app) are not chased until the user clicks to open, so
 //   clients never tug-of-war.
-// - Prioritizes current tab, then current Space, then the rest in concurrent batches (Companion queues
+// - Prioritizes current tab, then current Space, then the rest in concurrent batches (Host daemon queues
 //   per mount, SIGO-298).
 // - awaitTabRedraw is the click fallback: terminals whose size still differs hold the previous frame
 //   while waiting for the program to redraw at the new size (local-vt/redraw-wait.ts) before

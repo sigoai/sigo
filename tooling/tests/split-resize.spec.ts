@@ -13,7 +13,7 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 // weights are persisted to core's herdr-app document, and both a second client and a reloaded page render
 // at the same ratio. Expected values come from independent sources: version and weights directly from the core
 // document, pane sizes from browser layout, and layout-write request counts from actual `/api` requests.
-// Uses the local page (Local owner, ADR-0014); Desktop uses the same Companion API, and window close/reopen is covered by desktop.spec.
+// Uses the local page (Local owner, ADR-0014); Desktop uses the same Host daemon API, and window close/reopen is covered by desktop.spec.
 
 /** Environment request paths sent by the page in order. */
 type RequestLog = () => Promise<string[]>;

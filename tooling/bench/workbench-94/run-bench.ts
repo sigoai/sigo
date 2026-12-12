@@ -28,7 +28,7 @@ import {
 import {
   detectConnectedDisplays,
   detectHostMetadata,
-  sampleCompanionUnixSockets,
+  sampleHostDaemonUnixSockets,
   startDesktopResourceMonitor,
 } from "./os-sampler.ts";
 import {
@@ -64,13 +64,13 @@ const K2P_CLI = resolve(HERE, "../key-to-pixel/cli.ts");
 function verifyBuiltArtifacts(): void {
   const required = [
     "apps/desktop/dist/main.js",
-    "apps/companion/dist/main.js",
+    "apps/cli/dist-bin/sigo",
     "apps/web/dist/index.html",
   ];
   const missing = required.filter((rel) => !existsSync(join(REPO_DIR, rel)));
   if (missing.length > 0) {
     throw new Error(
-      `Missing built artifacts (${missing.join(", ")}). Run \`pnpm build:test\` in this checkout first.`,
+      `Missing built artifacts (${missing.join(", ")}). Run \`pnpm build:e2e\` in this checkout first.`,
     );
   }
   // Ensure Electron's first-run binary extraction completes before `launchDesktop` captures stdout of `require("electron")`.
@@ -214,7 +214,7 @@ async function main(): Promise<void> {
     const wb = isolated;
     const hostMeta = detectHostMetadata(REPO_DIR, wb.host.hc);
 
-    // Companion reaches the host core through a counting proxy so steady-state attach channels can be compared with mounted
+    // Host daemon reaches the host core through a counting proxy so steady-state attach channels can be compared with mounted
     // terminals (SIGO-531). The proxy forwards bytes unchanged in its own process.
     attachProxy = await startAttachProxy({
       socketPath: join(wb.host.root, "attach.sock"),
@@ -247,7 +247,7 @@ async function main(): Promise<void> {
     });
     if (!verifiedDom.hasScreenHook || !verifiedDom.hasPanelCommitHook) {
       throw new Error(
-        "Test hooks (`window.sigoTerminalScreen` / `window.sigoPanelCommits`) are missing. Rebuild with `pnpm build:test`.",
+        "Test hooks (`window.sigoTerminalScreen` / `window.sigoPanelCommits`) are missing. Rebuild with `pnpm build:e2e`.",
       );
     }
 
@@ -303,9 +303,9 @@ async function main(): Promise<void> {
       const elapsedMs = Math.max(1, Date.now() - startedAt);
       const processes = await resourceMonitor.stop();
       const rafIntervals = await measureRafIntervals(page, options.steadyDurationMs);
-      // Companion connects to the counting proxy, which holds the matching connections to the core one-to-one.
-      const unixSockets = await sampleCompanionUnixSockets({
-        companionPid: processMap.companionPid,
+      // Host daemon connects to the counting proxy, which holds the matching connections to the core one-to-one.
+      const unixSockets = await sampleHostDaemonUnixSockets({
+        hostDaemonPid: processMap.hostDaemonPid,
         hostCorePid: proxy.pid,
         hostSocketPath: proxy.socketPath,
       });

@@ -27,6 +27,7 @@ export { sameTerminalReference } from "./reference.ts";
 export { terminalReferenceSchema, type TerminalReference };
 export * from "./control-holder.ts";
 export * from "./inbox.ts";
+export * from "./operation-approval.ts";
 export * from "./handoff.ts";
 export * from "./quick-reply.ts";
 export * from "./inbox-arrangement.ts";
@@ -58,6 +59,30 @@ export const FINISHED_TERMINAL_SCREEN_PATH = "/api/terminal/snapshot";
 export const finishedTerminalScreenSchema: z.ZodObject<{ text: z.ZodString }> = z.object({
   text: z.string(),
 });
+
+/** Batch read-only screen text previews for Space detail / pane map thumbnails (decision 0061). */
+export const TERMINAL_PREVIEWS_PATH = "/api/terminal/previews";
+export const MAX_TERMINAL_PREVIEW_BATCH = 16;
+export const MAX_TERMINAL_PREVIEW_CHARS = 4096;
+export const terminalPreviewsRequestSchema: z.ZodObject<{
+  references: z.ZodArray<typeof terminalReferenceSchema>;
+  lines: z.ZodOptional<z.ZodNumber>;
+}> = z.object({
+  references: z.array(terminalReferenceSchema).min(1).max(MAX_TERMINAL_PREVIEW_BATCH),
+  lines: z.number().int().min(1).max(40).optional(),
+});
+export type TerminalPreviewsRequest = z.infer<typeof terminalPreviewsRequestSchema>;
+export const terminalPreviewsResponseSchema: z.ZodObject<{
+  previews: z.ZodRecord<z.ZodString, z.ZodString>;
+}> = z.object({
+  previews: z.record(z.string(), z.string()),
+});
+export type TerminalPreviewsResponse = z.infer<typeof terminalPreviewsResponseSchema>;
+
+/** Stable lookup key for a terminal preview within an environment (`<coreId>:<address>`). */
+export function terminalPreviewKey(coreId: string, address: string): string {
+  return `${coreId}:${address}`;
+}
 
 export const SCRATCH_SUMMON_PATH = "/api/scratch/summon";
 export const SCRATCH_REMOVE_PATH = "/api/scratch/remove";
@@ -171,7 +196,7 @@ export const terminalSchema: z.ZodObject<{
   /** Timestamp (ms) when the terminal finished; omitted if unknown. */
   finishedAt: z.number().int().nonnegative().nullable().optional(),
   /**
-   * Program running inside the terminal (identified by Companion from herdr-app's program table): used for display when the tab is unnamed. Omitted by older Companion versions.
+   * Program running inside the terminal (identified by Host daemon from herdr-app's program table): used for display when the tab is unnamed. Omitted by older Host daemon versions.
    */
   program: terminalProgramSchema.optional(),
   /** Sigo launched this Codex with its Chat hook, so Chat can follow it; a Codex typed into a terminal cannot be. */

@@ -362,7 +362,7 @@ describe("TerminalStreams single underlying stream", () => {
 });
 
 // A fake PTY that fans the same numbered ticker out to every attached channel, each channel with its own latency, the way
-// core and Companion deliver one PTY's output over several `terminal.attach` channels. Snapshots describe the ticker
+// core and Host daemon deliver one PTY's output over several `terminal.attach` channels. Snapshots describe the ticker
 // position at attach, so an observer's stream is byte-exact exactly when it reads `SNAP@n;` followed by every line after n.
 const RIS = "\x1bc";
 

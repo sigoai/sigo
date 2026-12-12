@@ -11,7 +11,7 @@ import {
 import type { ConversationFeed } from "./claude-feed.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
 
-// Companion's side of a Chat bridge (ADR-0012): the conversation the bridge serves on its socket, paged like a
+// Host daemon's side of a Chat bridge (ADR-0012): the conversation the bridge serves on its socket, paged like a
 // transcript, and the composer's messages handed to it.
 
 const HELLO_TIMEOUT_MS = 5_000;

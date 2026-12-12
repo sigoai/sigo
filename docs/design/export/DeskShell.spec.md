@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:6260d8999a0021dc`
+- Source hash: `sha256:df1e8872e5047a01`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -46,8 +46,10 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, sidebarCollapsed=false / true | desktop | partial | 0 |
+| platform=desktop | desktop | partial | 2 |
 | claudeView=chat, platform=desktop | desktop | not-started | 0 |
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=web, sidebarCollapsed=false / true | web | partial | 0 |
+| platform=web, focus=claude, claudeView=terminal, requestMode=options, sidebarCollapsed=false, bots=signedOut | web | partial | 1 |
 | claudeView=chat, platform=web | web | not-started | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | claudeView=changes, platform=web | web | not-started | 0 |
@@ -88,6 +90,8 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-false__bots-signedOut.light.png` |
 | focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-true__bots-signedOut.dark.png` |
 | focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-true__bots-signedOut.light.png` |
+| platform=desktop | dark | `DeskShell/platform-desktop.dark.png` |
+| platform=desktop | light | `DeskShell/platform-desktop.light.png` |
 | claudeView=chat, platform=desktop | dark | `DeskShell/claudeView-chat__platform-desktop.dark.png` |
 | claudeView=chat, platform=desktop | light | `DeskShell/claudeView-chat__platform-desktop.light.png` |
 | focus=claude, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
@@ -361,6 +365,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button” “{{workEmpty.primary}}”
       - if `{{workEmpty.hasSecondary}}`
         - button type=“button” “{{workEmpty.secondary}}”
+  - if `{{hasNeutralWorkNotice}}`
+    - div role=“status” “{{workNotice.title}}”
   - if `{{hasWorkNotice}}`
     - div role=“alert”
       - svg
@@ -369,9 +375,11 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{workNotice.countdown}}”
       - “{{workNotice.note}}”
       - button type=“button” “{{workNotice.primary}}”
-      - button type=“button” “{{workNotice.secondary}}”
-      - each `{{workNoticeHint}}` as `h` “{{h.t}}”
-      - a “{{workNotice.link}}”
+      - if `{{hasWorkNoticeSecondary}}`
+        - button type=“button” “{{workNotice.secondary}}”
+      - if `{{hasWorkNoticeFooter}}`
+        - each `{{workNoticeHint}}` as `h` “{{h.t}}”
+        - a “{{workNotice.link}}”
   - if `{{hasToast}}`
     - div role=“status”
       - “{{toast.text}}”

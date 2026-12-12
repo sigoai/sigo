@@ -372,7 +372,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     fireEvent.click(submitButton);
     await waitFor(() => expect(rejectWithUnknown).toBeDefined());
 
-    // Simulate Companion reconnecting first, advancing to generation=2 and syncing a fresh shared directory with t8.
+    // Simulate Host daemon reconnecting first, advancing to generation=2 and syncing a fresh shared directory with t8.
     view.rerender(
       <QueryClientProvider client={queryClient}>
         <WorkbenchStoresProvider stores={stores}>

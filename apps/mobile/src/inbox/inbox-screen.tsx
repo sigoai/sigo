@@ -4,6 +4,8 @@ import type {
   InboxEntry,
   InboxMarkAction,
   InboxRequest,
+  OperationApproval,
+  OperationApprovalDecision,
   TerminalReference,
 } from "@sigo/terminals/contract";
 import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
@@ -12,7 +14,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
-import { markInboxEntry } from "../environment-api.ts";
+import { decideOperationApproval, markInboxEntry } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { PageStack } from "../page-header/page-stack.tsx";
@@ -212,16 +214,36 @@ export function InboxScreen({
   const visibleWorkspaceItems = filter.kind === "all" ? workspaceItems : EMPTY_WORKSPACE_ITEMS;
   const visibleWorkspaceNotifications =
     filter.kind === "all" ? workspaceNotifications : EMPTY_WORKSPACE_NOTIFICATIONS;
-  const totalAttentionCount = view.attention + botAttentionCount;
+  const approvals = inboxes.flatMap(({ computer, inbox, connected }) =>
+    connected && (filter.kind !== "computer" || computer.id === filter.id)
+      ? (inbox?.approvals ?? [])
+      : [],
+  );
+  const totalAttentionCount =
+    view.attention +
+    botAttentionCount +
+    approvals.filter(({ state }) => state === "pending").length;
   const entries =
     view.sections.reduce((count, { rows }) => count + rows.length, 0) +
     view.snoozed.length +
     filteredBotTasks.length +
     visibleWorkspaceItems.length +
-    visibleWorkspaceNotifications.length;
+    visibleWorkspaceNotifications.length +
+    approvals.length;
   const hasEntries = entries > 0 || view.offline.length > 0;
   function isConnected(reference: TerminalReference): boolean {
     return !!feed.connectionToken(reference.environmentId);
+  }
+
+  function decide(approval: OperationApproval, decision: OperationApprovalDecision) {
+    const environmentId = approval.terminal.environmentId;
+    const token = feed.connectionToken(environmentId);
+    return decideOperationApproval(
+      relayConnectionFor(service, environmentId),
+      approval.id,
+      decision,
+      () => !!token && feed.connectionToken(environmentId) === token,
+    );
   }
 
   /** Send a mark once; show a notice on failure without optimistically mutating local style (the computer is source of truth). */
@@ -480,6 +502,8 @@ export function InboxScreen({
         <InboxSections
           view={view}
           context={context}
+          approvals={approvals}
+          onApprovalDecision={decide}
           workspaceItems={visibleWorkspaceItems}
           workspaceNotifications={visibleWorkspaceNotifications}
           workspaceHandlers={workspaceHandlers}

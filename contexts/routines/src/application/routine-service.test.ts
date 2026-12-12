@@ -496,7 +496,7 @@ describe("RoutineService end-to-end behavior", () => {
     expect(repoint.targetIngressPublicKey).not.toBe(sourceMeta.ingressPublicKey);
     expect(dest.service.isBotNotificationsMuted("bot_mig")).toBe(true);
 
-    // Verify destination Companion can decrypt a webhook sealed with the repointed public key & verify HMAC!
+    // Verify destination Host daemon can decrypt a webhook sealed with the repointed public key & verify HMAC!
     const bodyBytes = Buffer.from('{"migrated":true}', "utf8");
     const sig = `sha256=${createHmac("sha256", "mig_hmac_secret").update(bodyBytes).digest("hex")}`;
     const sealed = await sealWebhookPayload({

@@ -34,7 +34,7 @@ export interface SkillsToolPackDeps {
   readonly getCheckoutRoot?: (botId: string) => string | undefined;
   /** Optional resolver returning the active turn ID for taint lineage provenance. */
   readonly getActiveTurnId?: (botId: string) => string | undefined;
-  /** Optional callback invoked after `save_skill` commits so Companion/Bots can record a receipt and refresh prompts. */
+  /** Optional callback invoked after `save_skill` commits so Host daemon/Bots can record a receipt and refresh prompts. */
   readonly onSkillSaved?: (receipt: SkillSavedReceipt) => void | Promise<void>;
   /** Optional callback invoked when `read_skill` reads an untrusted skill (to record lineage on the turn). */
   readonly onUntrustedSkillRead?: (info: {

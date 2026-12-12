@@ -11,22 +11,36 @@ import {
 } from "@sigo/environment/contract";
 import { parseLayoutView, type LayoutView } from "@sigo/layout/client";
 import {
+  layoutReceiptSchema,
+  versionedLayoutSchema,
+  type LayoutIntent,
+  type VersionedLayout,
+} from "@sigo/layout/contract";
+import {
   inboxOpenResponseSchema,
   type InboxTarget,
   type PushRegistrationForGateway,
 } from "@sigo/notifications/contract";
+import type { InboxResume } from "@sigo/terminals/client";
 import {
   applyInboxEvent,
   inboxEntryIdentity,
   inboxPreviewSchema,
   inboxReplyResultSchema,
+  OPERATION_APPROVAL_PATH,
+  operationApprovalSchema,
+  type OperationApproval,
+  type OperationApprovalDecision,
   readInboxEvents,
+  TERMINAL_PREVIEWS_PATH,
   terminalDirectorySchema,
+  terminalPreviewsResponseSchema,
   type InboxEntryIdentity,
   type InboxMarkAction,
   type InboxRequest,
   type QuickReplyInput,
   type TerminalInbox,
+  type TerminalReference,
 } from "@sigo/terminals/contract";
 
 import {
@@ -114,7 +128,7 @@ export async function* subscribeEnvironment(
   yield* readEnvironmentStreamEvents(text());
 }
 
-/** Shared layout and repository projection for a core; stale projections from older Companions are discarded (SIGO-201). */
+/** Shared layout and repository projection for a core; stale projections from older Host daemons are discarded (SIGO-201). */
 export async function listLayout(
   environment: EnvironmentConnection,
   coreId: string,
@@ -122,6 +136,98 @@ export async function listLayout(
 ): Promise<LayoutView> {
   const reply = await postWithDevice(environment, "/api/layout", "layout-read", { coreId }, signal);
   return parseLayoutView(await readJson(reply));
+}
+
+/** Layout write was dispatched but the HTTP receipt was lost; never auto-replay so terminals are not duplicated. */
+export class LayoutEditOutcomeUnknown extends Error {
+  constructor() {
+    super(
+      "The layout change was sent, but the response was lost. Check the Space before trying again.",
+    );
+  }
+}
+
+export interface LayoutEditReceipt {
+  readonly snapshot: VersionedLayout;
+  readonly obsolete: boolean;
+  readonly createdTabId?: string | undefined;
+  readonly createdPaneId?: string | undefined;
+  readonly focusedPaneId?: string | undefined;
+}
+
+/**
+ * Send a layout edit intent (e.g. `+ Terminal` in Space detail, decision 0061) with `layout-edit` proof and CAS retry on 409.
+ * Retries only when the server explicitly rejects stale version (409) or expired challenge/session (401 before write).
+ */
+export async function editLayout(
+  environment: EnvironmentConnection,
+  coreId: string,
+  version: number,
+  intent: LayoutIntent,
+  signal: AbortSignal,
+): Promise<LayoutEditReceipt> {
+  const device = await environment.device();
+  if (!device) throw new EnvironmentError(401);
+  let expected = version;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let lease = environment.lease();
+    const prove = () => proveDevice(lease.post, device, "layout-edit", signal);
+    const proof = await prove().catch(async (error: unknown) => {
+      if (!(error instanceof EnvironmentError) || error.status !== 401) throw error;
+      await environment.join(signal, lease);
+      lease = environment.lease();
+      return prove();
+    });
+    let reply: Awaited<ReturnType<SessionLease["post"]>>;
+    try {
+      reply = await lease.post(
+        "/api/layout/edit",
+        { ...proof, coreId, version: expected, intent },
+        signal,
+      );
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new LayoutEditOutcomeUnknown();
+    }
+    if (reply.status === 409) {
+      const current = versionedLayoutSchema.parse(await readJson(reply));
+      expected = current.version;
+      continue;
+    }
+    if (reply.status >= 500 && reply.status < 600) {
+      await reply.discard();
+      throw new LayoutEditOutcomeUnknown();
+    }
+    const ok = await expectOk(reply);
+    return layoutReceiptSchema.parse(await readJson(ok));
+  }
+  throw new EnvironmentError(409);
+}
+
+/**
+ * Batch read-only screen text previews for live Space detail thumbnails (decision 0061).
+ * Older Companions without `/api/terminal/previews` return 404; treat as an empty preview map.
+ */
+export async function readTerminalPreviews(
+  environment: EnvironmentConnection,
+  references: readonly TerminalReference[],
+  signal: AbortSignal,
+  lines?: number,
+): Promise<Record<string, string>> {
+  if (references.length === 0) return {};
+  try {
+    const reply = await postWithDevice(
+      environment,
+      TERMINAL_PREVIEWS_PATH,
+      "observe",
+      { references, ...(lines !== undefined && { lines }) },
+      signal,
+    );
+    return terminalPreviewsResponseSchema.parse(await readJson(reply)).previews;
+  } catch (error) {
+    if (error instanceof EnvironmentError && error.status === 404) return {};
+    throw error;
+  }
 }
 
 /** Pending device polls status using the token from `/api/grant` (not an AccessSession yet, so no proof is attached). */
@@ -169,16 +275,19 @@ export async function decideApproval(
 export async function* subscribeInbox(
   environment: EnvironmentConnection,
   signal: AbortSignal,
+  resume?: InboxResume,
 ): AsyncGenerator<TerminalInbox> {
-  const reply = await postWithDevice(environment, "/api/inbox/stream", "inbox", {}, signal);
+  const data = resume ? { resume: resume.cursor ? { cursor: resume.cursor } : {} } : {};
+  const reply = await postWithDevice(environment, "/api/inbox/stream", "inbox", data, signal);
   async function* text() {
     const decoder = new TextDecoder();
     for await (const chunk of reply.chunks()) yield decoder.decode(chunk, { stream: true });
     yield decoder.decode();
   }
-  let inbox: TerminalInbox | undefined;
+  let inbox = resume?.snapshot;
   for await (const event of readInboxEvents(text())) {
     inbox = applyInboxEvent(inbox, event);
+    resume?.observe(event, inbox);
     yield inbox;
   }
 }
@@ -241,6 +350,23 @@ export async function replyInboxRequest(
     canSend,
   );
   return inboxReplyResultSchema.parse(await readJson(reply));
+}
+
+export async function decideOperationApproval(
+  environment: EnvironmentConnection,
+  requestId: string,
+  decision: OperationApprovalDecision,
+  canSend: () => boolean,
+): Promise<OperationApproval> {
+  const reply = await postWithDevice(
+    environment,
+    OPERATION_APPROVAL_PATH,
+    "operation-approval",
+    { approval: { requestId, decision } },
+    AbortSignal.timeout(35_000),
+    canSend,
+  );
+  return operationApprovalSchema.parse(await readJson(reply));
 }
 
 export async function openInboxItem(

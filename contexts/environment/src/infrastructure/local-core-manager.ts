@@ -62,7 +62,7 @@ export interface LocalCoreManagerOptions {
   random?: () => number;
   /** Injectable clock (for unit tests). */
   now?: () => number;
-  /** Structured connection diagnostic callback (wired by Companion to `CoreLog.record`). */
+  /** Structured connection diagnostic callback (wired by Host daemon to `CoreLog.record`). */
   onDiagnostic?: (event: CoreLogRecordInput) => void;
   /** Notification callback when reconnect or probe detects a permanent `core.id` change. */
   onIdentityChanged?: (event: CoreIdentityChangedEvent) => void;
@@ -503,7 +503,7 @@ export class LocalCoreSessionManager {
     }
   }
 
-  /** Actively close all managed sessions (called when Companion stops). */
+  /** Actively close all managed sessions (called when Host daemon stops). */
   close(): void {
     this.#closed = true;
     this.reset();

@@ -1,10 +1,13 @@
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { z } from "zod";
 
 import { Button } from "../../ui/index.ts";
 import { toast } from "../../ui/sonner.tsx";
 import { resolvePrimaryDesktopUpdateAction } from "./desktop-update-action.ts";
 import type { DesktopUpdateSnapshot } from "./desktop-workbench.ts";
+import { useDesktopBridge } from "./use-desktop-bridge.ts";
 import {
   useDesktopUpdates,
   useDismissDesktopUpdateVersion,
@@ -17,8 +20,50 @@ import {
 /** Stable Sonner toast id so optional Desktop update prompts never duplicate. */
 export const DESKTOP_UPDATE_TOAST_ID = "desktop-update-available";
 
+const completedUpdateSchema = z.object({
+  version: z
+    .string()
+    .max(256)
+    .regex(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/),
+  hasReleaseNotes: z.boolean(),
+});
+
+declare global {
+  interface Window {
+    sigoDesktopUpdateResumed?: Promise<void>;
+  }
+}
+
+/** Report the installed release after the restored Workbench is visible. */
+export function DesktopUpdateCompletion() {
+  const updates = useDesktopBridge()?.updates;
+  useEffect(() => {
+    if (!updates?.takeCompletion) return;
+    void Promise.resolve(window.sigoDesktopUpdateResumed)
+      .then(() => updates.takeCompletion?.())
+      .then((raw) => {
+        const completed = completedUpdateSchema.safeParse(raw);
+        if (!completed.success) return;
+        const { version, hasReleaseNotes } = completed.data;
+        toast.success(`Updated to ${version}`, {
+          id: "desktop-update-completed",
+          ...(hasReleaseNotes &&
+            updates.openInstalledReleaseNotes && {
+              action: {
+                label: "Release notes",
+                onClick: () => void updates.openInstalledReleaseNotes?.().catch(() => undefined),
+              },
+            }),
+        });
+      })
+      .catch(() => undefined);
+  }, [updates]);
+  return null;
+}
+
 interface ActiveUpdateToast {
   readonly key: string;
+  readonly id: string;
   suppressed: boolean;
 }
 
@@ -38,7 +83,10 @@ export function shouldShowUpdateToast(
 ): snapshot is OptionalUpdateToastSnapshot {
   if (!snapshot || snapshot.required || !snapshot.targetVersion) return false;
   if (snapshot.status !== "downloaded" && snapshot.status !== "available_manual") return false;
-  return snapshot.dismissedVersion !== snapshot.targetVersion;
+  return (
+    (snapshot.status === "downloaded" && snapshot.installFailed) ||
+    snapshot.dismissedVersion !== snapshot.targetVersion
+  );
 }
 
 /** Returns true when `minimumVersion` requires displaying the non-dismissible top banner. */
@@ -70,6 +118,7 @@ export function DesktopUpdateToastHost() {
   const { mutate: openDownloadPage } = useOpenDesktopDownloadPage();
   const { mutate: dismissUpdateVersion } = useDismissDesktopUpdateVersion();
   const activeToastRef = useRef<ActiveUpdateToast | null>(null);
+  const failureSequence = useRef(0);
 
   const snapshot = updates.data;
   const visible = shouldShowUpdateToast(snapshot);
@@ -77,13 +126,15 @@ export function DesktopUpdateToastHost() {
   const targetVersion = visible ? snapshot.targetVersion : undefined;
   const canAutoUpdate = visible ? snapshot.canAutoUpdate : false;
   const downloadUrl = visible ? snapshot.downloadUrl : undefined;
+  const installError = snapshot?.installFailed ? snapshot.errorMessage : undefined;
 
   useEffect(() => {
     if (!status || !targetVersion) {
-      if (activeToastRef.current) {
-        activeToastRef.current.suppressed = true;
+      const active = activeToastRef.current;
+      if (active) {
+        active.suppressed = true;
         activeToastRef.current = null;
-        toast.dismiss(DESKTOP_UPDATE_TOAST_ID);
+        toast.dismiss(active.id);
       }
       return;
     }
@@ -95,13 +146,19 @@ export function DesktopUpdateToastHost() {
     });
     if (!primaryAction) return;
 
-    const key = `${status}:${targetVersion}:${primaryAction.kind}`;
+    const key = `${status}:${targetVersion}:${primaryAction.kind}:${installError ?? ""}`;
     if (activeToastRef.current?.key === key) return;
 
-    if (activeToastRef.current) {
-      activeToastRef.current.suppressed = true;
+    // A quick installer failure can arrive while Sonner is still dismissing the previous toast.
+    const id = installError
+      ? `${DESKTOP_UPDATE_TOAST_ID}-failure-${++failureSequence.current}`
+      : DESKTOP_UPDATE_TOAST_ID;
+    const active = activeToastRef.current;
+    if (active) {
+      active.suppressed = true;
+      if (active.id !== id) toast.dismiss(active.id);
     }
-    const handle: ActiveUpdateToast = { key, suppressed: false };
+    const handle: ActiveUpdateToast = { key, id, suppressed: false };
     activeToastRef.current = handle;
 
     const isDownloaded = primaryAction.kind === "install";
@@ -109,13 +166,15 @@ export function DesktopUpdateToastHost() {
       ? `Sigo v${targetVersion} is ready`
       : `Sigo v${targetVersion} is available`;
     const description = isDownloaded
-      ? "Restart Sigo to switch to the new version. Running terminals stay untouched."
+      ? (installError ??
+        "Restart Sigo to switch to the new version. Running terminals stay untouched.")
       : canAutoUpdate
         ? "Download the update in Sigo when you are ready."
         : "Download the latest installer from GitHub Releases.";
 
-    toast(title, {
-      id: DESKTOP_UPDATE_TOAST_ID,
+    const showToast = installError ? toast.error : toast;
+    showToast(title, {
+      id,
       duration: Number.POSITIVE_INFINITY,
       description,
       action: {
@@ -152,6 +211,7 @@ export function DesktopUpdateToastHost() {
     targetVersion,
     canAutoUpdate,
     downloadUrl,
+    installError,
     downloadUpdate,
     installUpdate,
     openDownloadPage,
@@ -160,10 +220,11 @@ export function DesktopUpdateToastHost() {
 
   useEffect(
     () => () => {
-      if (activeToastRef.current) {
-        activeToastRef.current.suppressed = true;
+      const active = activeToastRef.current;
+      if (active) {
+        active.suppressed = true;
         activeToastRef.current = null;
-        toast.dismiss(DESKTOP_UPDATE_TOAST_ID);
+        toast.dismiss(active.id);
       }
     },
     [],
@@ -172,10 +233,29 @@ export function DesktopUpdateToastHost() {
   return null;
 }
 
+/** Keep the workbench mounted while concealing its contents and body-level portals during restart. */
+export function DesktopUpdateRestartNotice() {
+  const { data: snapshot } = useDesktopUpdates();
+  if (snapshot?.status !== "installing") return null;
+  return createPortal(
+    <div
+      role="status"
+      data-slot="desktop-update-restarting"
+      className="grid min-h-dvh place-items-center bg-surface-ground text-body-lg text-fg"
+    >
+      Restarting to update Sigo…
+    </div>,
+    document.body,
+  );
+}
+
 function requiredBannerDetail(snapshot: RequiredUpdateBannerSnapshot): string {
   switch (snapshot.status) {
     case "downloaded":
-      return `Version ${snapshot.currentVersion} is no longer supported. Restart Sigo to update; running terminals stay untouched.`;
+      return (
+        (snapshot.installFailed ? snapshot.errorMessage : undefined) ??
+        `Version ${snapshot.currentVersion} is no longer supported. Restart Sigo to update; running terminals stay untouched.`
+      );
     case "downloading": {
       const percent = Math.round(snapshot.progress?.percent ?? 0);
       return `Downloading Sigo v${snapshot.targetVersion} (${percent}%). Running terminals stay untouched.`;

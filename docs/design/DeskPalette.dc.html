@@ -21,72 +21,162 @@ body{margin:0}
   </div>
   <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
 
-  <div role="dialog" aria-label="Command palette" style="position: absolute; left: 50%; top: 120px; width: min(680px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-    <div style="height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 20px; border-bottom: .5px solid var(--line-hair)">
+  <div role="dialog" aria-label="Search" style="position: absolute; left: 50%; top: 120px; width: min(680px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+    <div style="height: 60px; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 20px; border-bottom: .5px solid var(--line-hair)">
       <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.5" aria-hidden="true" style="flex: none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
-      <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search terminals, Spaces or commands</label>
-      <input id="cmd" type="text" value="herd" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 20px; line-height: 26px; outline: none">
-      <span style="height: 24px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-size: 12px; flex: none">All computers</span>
+      <sc-for list="{{chips}}" as="c" hint-placeholder-count="1">
+        <span role="button" aria-label="{{c.aria}}" style="height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-selected); color: var(--fg); font-size: 13px; font-weight: 500; flex: none">{{c.label}}</span>
+      </sc-for>
+      <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search</label>
+      <input id="cmd" type="text" value="{{query}}" placeholder="{{placeholder}}" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 20px; line-height: 26px; outline: none">
     </div>
-    <div role="listbox" aria-label="Results" style="padding: 6px 8px 8px; display: flex; flex-direction: column">
+    <div role="listbox" aria-label="{{listLabel}}" style="padding: 6px 8px 8px; display: flex; flex-direction: column; {{listSize}}">
       <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
         <div style="padding: 10px 12px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{g.label}}</div>
         <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
-          <div role="option" aria-selected="{{r.selected}}" style="{{r.rowStyle}}">
+          <div role="option" aria-selected="{{r.selected}}" aria-disabled="{{r.disabled}}" style="{{r.rowStyle}}">
             <span style="{{r.leadStyle}}">{{r.lead}}</span>
             <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px">
               <span style="white-space: nowrap; font-weight: 500">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
               <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.meta}}</span>
             </span>
             <span style="{{r.dotStyle}}"></span>
+            <span style="{{r.kindStyle}}">{{r.kind}}</span>
             <kbd style="{{r.kbdStyle}}">{{r.kbd}}</kbd>
           </div>
         </sc-for>
       </sc-for>
     </div>
+    <sc-if value="{{showActions}}" hint-placeholder-val="{{ false }}">
+      <div role="menu" aria-label="Actions for sigo" style="position: absolute; right: 12px; bottom: 50px; width: 300px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-hair); overflow: hidden">
+        <div style="padding: 10px 14px 6px; font-size: 12px; font-weight: 600; color: var(--fg-subtle)">sigo</div>
+        <div style="padding: 0 6px 6px; display: flex; flex-direction: column">
+          <sc-for list="{{actions}}" as="a" hint-placeholder-count="4">
+            <div role="menuitem" aria-checked="{{a.selected}}" style="{{a.rowStyle}}">
+              <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.label}}</span>
+              <kbd style="{{a.kbdStyle}}">{{a.kbd}}</kbd>
+            </div>
+          </sc-for>
+        </div>
+        <div style="height: 40px; display: flex; align-items: center; padding: 0 14px; border-top: .5px solid var(--line-hair); color: var(--fg-subtle); font-size: 13px">Search actions</div>
+      </div>
+    </sc-if>
     <div style="height: 38px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-top: .5px solid var(--line-hair); font-size: 11px; color: var(--fg-subtle)">
-      <span>↑↓ Select</span>
-      <span>↵ Open</span>
-      <span>⌘↵ Open in right pane</span>
+      <sc-for list="{{hintsLeft}}" as="h" hint-placeholder-count="3"><span>{{h}}</span></sc-for>
       <span style="flex: 1"></span>
-      <span>esc Close</span>
+      <sc-for list="{{hintsRight}}" as="h" hint-placeholder-count="1"><span>{{h}}</span></sc-for>
     </div>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","spaces-switching","actions","inside"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
+    const view = this.props.view ?? 'empty';
     const dark = theme !== 'light';
-    const tile = (k, l) => ({ lead: l, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + '); color: var(--fg-on-tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + ');' });
+    const TILE = { h: 1, e: 2, b: 3, s: 4 };
+    const tile = (k, l) => ({ lead: l, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--tile-' + TILE[k] + '); color: var(--fg-on-tile-' + TILE[k] + ');' });
     const icon = (g) => ({ lead: g, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 13px; color: var(--fg-muted); background: var(--fill-regular);' });
     const dot = (c) => c ? 'width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: ' + c + ';' : 'display: none;';
     const kbdS = (k) => k ? 'height: 20px; display: inline-flex; align-items: center; font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted); padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); flex: none;' : 'display: none;';
-    // Row height 40; row radius radius-row (Spotlight-style overlay, decision 0055)
-    const row = (lead, pre, hit, post, meta, c, kbd, sel) => Object.assign({}, lead, {
-      pre, hit, post, meta, kbd: kbd || '', kbdStyle: kbdS(kbd), dotStyle: dot(c), selected: sel ? 'true' : 'false',
-      rowStyle: 'height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--radius-row);' + (sel ? ' background: var(--fill-selected);' : '')
-    });
-    const groups = [
-      { label: 'Terminals', rows: [
-        row(tile('h', 'H'), '', 'SIGO', '-13 wrap-up', 'Waiting for reply · sigo / sigo-13', 'var(--status-attention)', '↵', true),
-        row(tile('h', 'H'), 'zsh — ', 'herd', '-13', 'sigo / sigo-13', '', ''),
-        row(tile('e', 'E'), 'pnpm dev — ', 'herd', 'beat-web', 'edgex-web / security hardening', 'var(--status-active)', '')
-      ]},
-      { label: 'Spaces and worktrees', rows: [
-        row(tile('h', 'H'), '', 'herd', 'beat', 'MacBook Pro · 2 worktrees', '', ''),
-        row(tile('h', 'H'), '', 'herd', '-13', 'feat/sigo-13-component-library', '', '')
-      ]},
-      { label: 'Commands', rows: [
-        row(icon('+'), 'In ', 'herd', 'beat · new terminal', '', '', '⌘T'),
-        row(icon('→'), 'Next needs you', '', '', 'Computer slowdown check · 12m', 'var(--status-attention)', '⌘J')
-      ]}
-    ];
-    return {
-      theme, themeClass: dark ? 'sd-dark' : 'sd-light', groups,
-      rootStyle: 'position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 18px; -webkit-font-smoothing: antialiased;'
+    const kindS = (k) => k ? 'flex: none; font-size: 12px; color: var(--fg-subtle);' : 'display: none;';
+    // Row height 40, radius-row; the kind label sits at the right so mixed-kind lists stay readable (decision 0130).
+    const row = (lead, pre, hit, post, meta, o) => {
+      const { c, kbd, sel, kind, off } = o || {};
+      return Object.assign({}, lead, {
+        pre, hit, post, meta, kbd: kbd || '', kbdStyle: kbdS(kbd), dotStyle: dot(c), kind: kind || '', kindStyle: kindS(kind),
+        selected: sel ? 'true' : 'false', disabled: off ? 'true' : 'false',
+        rowStyle: 'height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--radius-row);' + (sel ? ' background: var(--fill-selected);' : '') + (off ? ' color: var(--fg-disabled);' : '')
+      });
     };
+    const action = (label, kbd, sel) => ({ label, kbd: kbd || '', kbdStyle: kbdS(kbd), selected: sel ? 'true' : 'false',
+      rowStyle: 'height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-row); font-size: 13px;' + (sel ? ' background: var(--fill-selected);' : '') });
+    const ATT = 'var(--status-attention)', ACT = 'var(--status-active)';
+    const switching = view === 'spaces-switching';
+    const V = {
+      empty: {
+        query: '', placeholder: 'Search or run a command', chips: [], listLabel: 'Recent, Needs you, and Favorites',
+        groups: [
+          { label: 'Recent', rows: [
+            row(tile('h', 'H'), 'sigo', '', '', 'MacBook Pro · main', { sel: true, kind: 'Space' }),
+            row(tile('b', 'R'), 'Reviewer', '', '', 'Bot · reviewing PR 412', { c: ACT, kind: 'Bot' }),
+            row(tile('e', 'E'), 'edgex-web', '', '', 'Mac mini · feat/security-hardening', { kind: 'Space' }),
+            row(icon('#'), 'SIGO-723 Project lifecycle', '', '', 'Sigo · In progress', { kind: 'Task' })
+          ]},
+          { label: 'Needs you', rows: [
+            row(tile('h', 'H'), 'claude — SIGO-13 wrap-up', '', '', 'Waiting for reply · sigo', { c: ATT, kbd: '⌘J', kind: 'Terminal' })
+          ]},
+          { label: 'Favorites', rows: [
+            row(tile('s', 'B'), 'berth', '', '', 'MacBook Pro · main', { kind: 'Space' }),
+            row(icon('>'), 'Add phone', '', '', '', { kind: 'Command' })
+          ]}
+        ],
+        hintsLeft: ['↑↓ Select', '↵ Open', '⌘K Actions'], hintsRight: ['esc Close']
+      },
+      results: {
+        query: 'sig', placeholder: '', chips: [], listLabel: 'Results',
+        groups: [
+          { label: 'Results', rows: [
+            row(tile('h', 'H'), '', 'sig', 'o', 'MacBook Pro · main', { sel: true, kind: 'Space' }),
+            row(tile('h', 'H'), 'claude — ', 'SIG', 'O-13 wrap-up', 'Waiting for reply · sigo', { c: ATT, kind: 'Terminal' }),
+            row(icon('#'), '', 'SIG', 'O-723 Project lifecycle', 'Sigo · In progress', { kind: 'Task' }),
+            row(tile('h', 'S'), '', 'sig', 'o-mobile', 'Mac mini · Offline', { kind: 'Space' }),
+            row(icon('>'), '', 'Sig', 'n out', '', { kind: 'Command' })
+          ]}
+        ],
+        hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in new window', '⌘K Actions'], hintsRight: ['esc Clear']
+      },
+      spaces: {
+        query: '', placeholder: 'Search Spaces', chips: [{ label: 'Spaces', aria: 'Remove Spaces scope' }], listLabel: 'Spaces',
+        groups: [
+          { label: 'Spaces', rows: [
+            row(tile('e', 'E'), 'edgex-web', '', '', 'Mac mini · feat/security-hardening', { sel: !switching, c: ATT }),
+            row(tile('s', 'B'), 'berth', '', '', 'MacBook Pro · main', { sel: switching, kbd: switching ? '⌘P' : '' }),
+            row(tile('b', 'C'), 'cedar', '', '', 'MacBook Pro · develop', { c: ACT }),
+            row(tile('h', 'S'), 'sigo-mobile', '', '', 'Mac mini · Offline'),
+            row(tile('h', 'H'), 'sigo', '', '', 'MacBook Pro · main · Current')
+          ]}
+        ],
+        hintsLeft: switching ? ['⌘P Next', 'Release ⌘ Open'] : ['↑↓ Select', '↵ Open'],
+        hintsRight: [switching ? 'esc Cancel' : '⌫ All results']
+      },
+      actions: {
+        query: 'sig', placeholder: '', chips: [], listLabel: 'Results',
+        groups: null,
+        hintsLeft: ['↑↓ Select', '↵ Choose'], hintsRight: ['esc Back']
+      },
+      inside: {
+        query: '', placeholder: 'Search in sigo', chips: [{ label: 'sigo', aria: 'Leave sigo' }], listLabel: 'Tabs and terminals in sigo',
+        groups: [
+          { label: 'Tab 1 · main', rows: [
+            row(tile('h', 'H'), 'claude — SIGO-13 wrap-up', '', '', 'Waiting for reply', { sel: true, c: ATT, kbd: '⌘1' }),
+            row(tile('h', 'H'), 'codex — review', '', '', 'In progress', { c: ACT })
+          ]},
+          { label: 'Tab 2 · web', rows: [
+            row(tile('h', 'H'), 'pnpm dev', '', '', '~/repos/github/sigoai/sigo', { kbd: '⌘2' })
+          ]}
+        ],
+        hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in right pane'], hintsRight: ['esc Back']
+      }
+    };
+    V.actions.groups = V.results.groups;
+    const v = switching ? V.spaces : V[view] || V.empty;
+    return Object.assign({
+      theme, themeClass: dark ? 'sd-dark' : 'sd-light',
+      showActions: view === 'actions',
+      listSize: view === 'actions' ? 'min-height: 332px' : '',
+      actions: [
+        action('Open', '↵', true),
+        action('Open in new window', '⌘↵'),
+        action('New tab here', '⌘T'),
+        action('Rename', '⌘R'),
+        action('Copy path', '⇧⌘C'),
+        action('Add to Favorites', '⇧⌘F'),
+        action('Close Space', '')
+      ],
+      rootStyle: 'position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 18px; -webkit-font-smoothing: antialiased;'
+    }, v);
   }
 }
 </script>

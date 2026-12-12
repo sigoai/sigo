@@ -24,9 +24,9 @@ Reproducible same-machine desktop benchmark reproducing Sigo's heavy multi-proje
 
 ## Prerequisites
 
-1. Build desktop, Companion, and Web bundles with acceptance/test hooks enabled:
+1. Build desktop, Host daemon, and Web bundles with acceptance/test hooks enabled:
    ```sh
-   pnpm build:test
+   pnpm build:e2e
    ```
 2. For ScreenCaptureKit `key-to-pixel` latency capture, run from a terminal granted macOS **Screen & System Audio Recording** permission (`--k2p-driver window`, default: captures the Electron window independently via `SCContentFilter(desktopIndependentWindow:)` + focus-emulated CDP key dispatch without stealing macOS frontmost focus or switching global IME; pass `--k2p-driver hid` for frontmost OS `CGEvent` HID injection via `tooling/bench/key-to-pixel/cli.ts`):
    ```sh
@@ -48,7 +48,7 @@ Reproducible same-machine desktop benchmark reproducing Sigo's heavy multi-proje
 
 ## Attach Channels & Marginal Pane Memory (`SIGO-531`)
 
-- The desktop Companion reaches the isolated host core through a counting Unix-socket proxy (`attach-proxy.ts`, its own process, bytes forwarded unchanged). At the end of each steady window the report records open `terminal.attach` channels (observe / active), terminals holding more than one channel, and mounted terminals (`window.sigoTerminalRuntime.mounted()` after ADR-0049, live surface canvases before it). "Companion -> Core Sockets" now counts Companion connections to the proxy, which mirrors them one-to-one to the core.
+- The desktop Host daemon reaches the isolated host core through a counting Unix-socket proxy (`attach-proxy.ts`, its own process, bytes forwarded unchanged). At the end of each steady window the report records open `terminal.attach` channels (observe / active), terminals holding more than one channel, and mounted terminals (`window.sigoTerminalRuntime.mounted()` after ADR-0049, live surface canvases before it). "Host daemon -> Core Sockets" now counts Host daemon connections to the proxy, which mirrors them one-to-one to the core.
 - `--marginal-panes <n>` (formal default `40`, smoke `0`) adds `n` idle never-shown panes after the workloads and reports the total physical footprint delta per added pane. Run it as its own pass so flood residue does not skew it: `--workloads idle --skip-k2p --marginal-panes 40`.
 - With the workbench runtime only the shown Tab has DOM; the topology check accepts runtime-mounted terminals instead of DOM Tabs. Background Presize is waited out before sampling.
 

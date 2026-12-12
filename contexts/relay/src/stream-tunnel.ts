@@ -1,12 +1,12 @@
 import { MAX_TUNNEL_FRAME } from "@sigo/relay-tunnel/limits";
 
 // Generic payload-agnostic streaming tunnel over the Relay (ADR-0028, ADR-0038, SIGO-419):
-// clients open a registered stream route inside an end-to-end encrypted HPKE tunnel, and Companion bridges it to the
+// clients open a registered stream route inside an end-to-end encrypted HPKE tunnel, and Host daemon bridges it to the
 // matching local listener WebSocket (trusted device identity + observe proof of key possession in query param `proof`).
 // - Initial request body is forwarded verbatim in the local WebSocket handshake query param `proof`.
 // - Downstream: each local WebSocket binary message is forwarded as response data frames (chunks are not message-aligned).
 // - Upstream: each client message is split into continuation request frames prefixed with a leading more/last byte and
-//   reassembled on Companion up to the route's `maxMessageBytes` before forwarding to the local WebSocket.
+//   reassembled on Host daemon up to the route's `maxMessageBytes` before forwarding to the local WebSocket.
 // The tunnel never inspects or references any channel payload format (terminal records, files, etc.).
 
 /** Default max size of a single reassembled upstream message when a route does not specify one. */
@@ -27,7 +27,7 @@ export const MAX_DOWNSTREAM_STREAM_PIECE: number = MAX_TUNNEL_FRAME - 16 - 2;
 /** Downstream framing mode for a streaming tunnel route (`"raw"` forwards raw byte chunks; `"message"` preserves WebSocket binary message boundaries across `MAX_RESPONSE_CHUNK` splits). */
 export type StreamDownstreamFraming = "raw" | "message";
 
-/** Payload-agnostic streaming tunnel route registered on Companion and bridged over the Relay. */
+/** Payload-agnostic streaming tunnel route registered on Host daemon and bridged over the Relay. */
 export interface StreamTunnelRoute {
   /** Request path on the local listener and Relay tunnel (e.g. `/api/terminal/records`, `/api/files/channel`). */
   readonly path: string;

@@ -72,6 +72,11 @@ export interface UpdateSchedulerOptions {
   readonly pollIntervalMs?: number;
 }
 
+export interface DownloadedDesktopUpdate {
+  readonly version: string;
+  readonly releaseNotesUrl?: string;
+}
+
 export interface DesktopUpdatesOptions {
   readonly userData: string;
   readonly appVersion: string;
@@ -81,6 +86,10 @@ export interface DesktopUpdatesOptions {
   readonly arch?: string;
   readonly adapter?: NativeUpdaterAdapter;
   readonly quitForUpdate?: (install: () => void | Promise<void>) => Promise<boolean>;
+  readonly prepareInstall?: (
+    update: DownloadedDesktopUpdate,
+    relaunch: boolean,
+  ) => Promise<() => void>;
   readonly openExternal: (url: string) => Promise<void>;
   readonly onChange?: (snapshot: DesktopUpdateSnapshot) => void;
   readonly onError?: (message: string, cause?: unknown) => void;
@@ -136,8 +145,13 @@ function cloneSnapshot(snapshot: DesktopUpdateSnapshot): DesktopUpdateSnapshot {
 
 function stripTransientFields(
   snapshot: DesktopUpdateSnapshot,
-): Omit<DesktopUpdateSnapshot, "errorMessage" | "manualCheck"> {
-  const { errorMessage: _ignoredError, manualCheck: _ignoredManual, ...rest } = snapshot;
+): Omit<DesktopUpdateSnapshot, "errorMessage" | "installFailed" | "manualCheck"> {
+  const {
+    errorMessage: _ignoredError,
+    installFailed: _ignoredFailure,
+    manualCheck: _ignoredManual,
+    ...rest
+  } = snapshot;
   return rest;
 }
 
@@ -152,6 +166,7 @@ export class DesktopUpdates {
   readonly #runtimeCanAutoUpdate: boolean;
   readonly #adapter: NativeUpdaterAdapter | undefined;
   readonly #quitForUpdate: ((install: () => void | Promise<void>) => Promise<boolean>) | undefined;
+  readonly #prepareInstall: DesktopUpdatesOptions["prepareInstall"];
   readonly #openExternal: (url: string) => Promise<void>;
   readonly #onChange: ((snapshot: DesktopUpdateSnapshot) => void) | undefined;
   readonly #onError: (message: string, cause?: unknown) => void;
@@ -167,6 +182,7 @@ export class DesktopUpdates {
   #inFlightManual = false;
   #inFlightDownload: Promise<DesktopUpdateSnapshot> | undefined;
   #inFlightDownloadManual = false;
+  #preparingInstall = false;
 
   constructor(options: DesktopUpdatesOptions) {
     const env = options.env ?? process.env;
@@ -179,6 +195,7 @@ export class DesktopUpdates {
     this.#runtimeCanAutoUpdate = runtimeSupportsAutoUpdate(this.#platformKey, env);
     this.#adapter = options.adapter;
     this.#quitForUpdate = options.quitForUpdate;
+    this.#prepareInstall = options.prepareInstall;
     this.#openExternal = options.openExternal;
     this.#onChange = options.onChange;
     this.#onError = options.onError ?? ((message, cause) => console.error(message, cause));
@@ -352,19 +369,45 @@ export class DesktopUpdates {
     return this.#startDownload(fallback, this.#resolvedFeedUrl, { manual: true });
   }
 
-  /** Transitions to `installing` and coordinates controlled update restart via `QuitGuard`. */
-  async install(): Promise<void> {
-    if (!this.hasDownloadedUpdate() || !this.#quitForUpdate || !this.#adapter) return;
+  /** Explicit restart, preserving the current window for the new version. */
+  install(): Promise<void> {
+    return this.#install(false, true, () => true);
+  }
+
+  /** Silent restart while the caller's window and idle policy still permits it. */
+  installSilently(relaunch: boolean, eligible: () => boolean): Promise<void> {
+    return this.#install(
+      true,
+      relaunch,
+      () => this.#preferences.autoDownload && !this.#snapshot.installFailed && eligible(),
+    );
+  }
+
+  #downloaded(): DownloadedDesktopUpdate | undefined {
+    if (!this.hasDownloadedUpdate() || !this.#downloadedVersion) return;
+    const { releaseNotesUrl } = this.#snapshot;
+    return {
+      version: this.#downloadedVersion,
+      ...(releaseNotesUrl && { releaseNotesUrl }),
+    };
+  }
+
+  async #install(isSilent: boolean, relaunch: boolean, eligible: () => boolean): Promise<void> {
+    const update = this.#downloaded();
+    if (!update || !this.#quitForUpdate || !this.#adapter || this.#preparingInstall || !eligible())
+      return;
     const previous = cloneSnapshot(this.#snapshot);
     const cleanPrevious = stripTransientFields(previous);
     const adapter = this.#adapter;
-    this.#setSnapshot({
-      ...cleanPrevious,
-      status: "installing",
-    });
+    this.#preparingInstall = true;
+    let started = false;
+    let discard: (() => void) | undefined;
     try {
-      const started = await this.#quitForUpdate(() =>
-        adapter.quitAndInstall({ isSilent: false, isForceRunAfter: true }),
+      discard = await this.#prepareInstall?.(update, relaunch);
+      if (!eligible() || this.#downloaded()?.version !== update.version) return;
+      this.#setSnapshot({ ...cleanPrevious, status: "installing" });
+      started = await this.#quitForUpdate(() =>
+        adapter.quitAndInstall({ isSilent, isForceRunAfter: relaunch }),
       );
       if (!started) {
         // Another quit/confirmation flow is already pending; immediately restore downloaded state.
@@ -377,8 +420,12 @@ export class DesktopUpdates {
           ...cleanPrevious,
           status: "downloaded",
           errorMessage: GENERIC_INSTALL_ERROR,
+          installFailed: true,
         }),
       );
+    } finally {
+      this.#preparingInstall = false;
+      if (!started) discard?.();
     }
   }
 
@@ -388,11 +435,19 @@ export class DesktopUpdates {
    * error so `QuitGuard` always falls back cleanly to `app.quit()`.
    */
   async applyDownloadedUpdateOnQuit(): Promise<boolean> {
-    if (!this.hasDownloadedUpdate() || !this.#adapter) return false;
+    const update = this.#downloaded();
+    if (!update || !this.#adapter || this.#preparingInstall) return false;
+    let discard: (() => void) | undefined;
     try {
+      discard = await this.#prepareInstall?.(update, false);
+      if (this.#downloaded()?.version !== update.version) {
+        discard?.();
+        return false;
+      }
       await this.#adapter.quitAndInstall({ isSilent: true, isForceRunAfter: false });
       return true;
     } catch (error: unknown) {
+      discard?.();
       this.#onError("Desktop silent update on quit failed.", error);
       return false;
     }

@@ -1,3 +1,5 @@
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { useConnectionNotice } from "@sigo/environment/headless";
 import { createFilesTreeModel, type FilesTreeModel } from "@sigo/files/client";
 import { useStore } from "@sigo/state/react";
 import {
@@ -14,7 +16,15 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  use,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -37,9 +47,9 @@ import {
   DesktopRequiredUpdateBanner,
   useRequiredDesktopUpdate,
 } from "../desktop/desktop-update-prompts.tsx";
-import { useCompanionPresence } from "../desktop/use-companion-restarts.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopEnvironments } from "../desktop/use-desktop.ts";
+import { useHostDaemonPresence } from "../desktop/use-host-daemon-restarts.ts";
 import { ApprovalRequests, WaitingForApproval } from "../devices/approval-views.tsx";
 import { useDeviceNoticeCount } from "../devices/desktop-devices.tsx";
 import { NewDeviceNotices } from "../devices/device-views.tsx";
@@ -69,11 +79,12 @@ import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
 import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
+import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { computerSpaces } from "./computer-spaces.ts";
-import { RemoteCoreLostBanner, TransportLostBanner } from "./connection-banners.tsx";
+import { WorkbenchConnectionBanner } from "./connection-banners.tsx";
 import { resolveConnectionScopes } from "./connection-scopes.ts";
-import { CoreLinkContext, useComputerLoss, useCoreReconnect } from "./core-link.ts";
+import { CoreLinkContext, useCoreReconnect, type PaneInterruption } from "./core-link.ts";
 import { DeskShell, useDeskShellElement } from "./desk-shell.tsx";
 import { EmptyWorkArea } from "./empty-work-area.tsx";
 import { useFocusedTerminal } from "./focused-terminal.ts";
@@ -236,11 +247,11 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   // Environment query retains prior data when the computer is unreachable (disconnect or local core lost), so "had directory" matches what the main area shows.
   const data = environment.data;
   const directory = data?.kind === "directory" ? data.directory : undefined;
-  const companionPresence = useCompanionPresence();
+  const hostDaemonPresence = useHostDaemonPresence();
   const frameScopes = resolveConnectionScopes({
     local,
     desktop,
-    companionServing: companionPresence.serving,
+    hostDaemonServing: hostDaemonPresence.serving,
     transportScope: environment.transportScope,
     coreUnavailable: environment.coreUnavailable,
     directory,
@@ -509,7 +520,6 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
         <DeskShell
           sidebar={sidebar}
           sidebarCollapsed={sidebarCollapsed}
-          dimMain={frameScopes.dimMain && Boolean(directory)}
           banner={requiredUpdate ? <DesktopRequiredUpdateBanner /> : undefined}
           filesRail={filesRail}
           filesOpen={filesOpen}
@@ -583,15 +593,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
             <WorkspacesView
               requested={search.workspaces}
               settings={search.workspaceSettings}
-              resource={
-                search.task
-                  ? { kind: "task", id: search.task }
-                  : search.page
-                    ? { kind: "page", id: search.page }
-                    : search.design
-                      ? { kind: "design", id: search.design }
-                      : undefined
-              }
+              resource={linkedWorkspaceResource(search)}
             />
           )}
           {legacyEntry && <Outlet />}
@@ -829,38 +831,49 @@ function ComputerMain({
   useLayoutEffect(() => {
     if (routed && bot.page && !selection.navigating) selection.clear();
   }, [routed, bot.page, bot.botId, selection]);
-  // Keep open views across terminal disconnects so the screen stays put while the access session recovers.
-  // Also retain the last directory on desktop when local core is unreachable: dim the workbench in place under a banner (DeskStateCoreLost).
-  // On Web when a remote computer is unreachable after a prior directory load: keep the workbench in place with panes dimmed on their last frame and disconnect duration at the bottom (DeskStatePanes).
-  // Apply the same handling when desktop views another computer on the account (SIGO-112): that computer disconnecting is not local core loss.
-  const companionPresence = useCompanionPresence();
+  // Retain the last directory and keep the scene mounted throughout an interruption.
+  const hostDaemonPresence = useHostDaemonPresence();
   const existingDirectory =
     environment.data?.kind === "directory" ? environment.data.directory : undefined;
   const scopes = resolveConnectionScopes({
     local,
     desktop,
-    companionServing: companionPresence.serving,
+    hostDaemonServing: hostDaemonPresence.serving,
     transportScope: environment.transportScope,
     coreUnavailable: environment.coreUnavailable,
     directory: existingDirectory,
   });
-  const remoteComputer = !local;
-  const computer = useComputerLoss(
-    remoteComputer &&
-      (scopes.transport === "relay_disconnected" || scopes.remoteCoreLost) &&
-      environment.data?.kind === "directory",
-    environment.disconnectedAt || environment.errorUpdatedAt,
-  );
   const localCore = local;
   const desktopComputer = desktop && !local;
   const result =
-    !environment.isError || localCore || computer.lost || scopes.remoteCoreLost
+    !environment.isError || localCore || (existingDirectory && scopes.transportLost)
       ? environment.data
       : undefined;
-  const coreLost = scopes.localCoreLost;
-  const localCoreMissing = localCore && coreLost && !result;
-  const remoteCoreLost = scopes.remoteCoreLost;
-  const anyCoreLost = coreLost || remoteCoreLost;
+  const localCoreMissing = localCore && scopes.localCoreLost && !result;
+  const anyCoreLost = scopes.localCoreLost || scopes.remoteCoreLost;
+  const environmentInterrupted =
+    (scopes.transportLost || anyCoreLost) && Boolean(existingDirectory);
+  const [interruptedPanes, setInterruptedPanes] = useState<ReadonlyMap<string, PaneInterruption>>(
+    () => new Map(),
+  );
+  const reportInterruption = useCallback(
+    (id: string, interruption: PaneInterruption | undefined) => {
+      setInterruptedPanes((current) => {
+        if (!interruption && !current.has(id)) return current;
+        const next = new Map(current);
+        if (interruption) next.set(id, interruption);
+        else next.delete(id);
+        return next;
+      });
+    },
+    [],
+  );
+  const notice = useConnectionNotice(
+    environmentInterrupted || interruptedPanes.size > 0,
+    existingDirectory?.coreStatus?.lastErrorCode === "identity_changed" ||
+      (!environmentInterrupted && [...interruptedPanes.values()].some((pane) => pane.failed)),
+  );
+  const showConnectionNotice = notice === "reconnecting" || notice === "warning";
   const lastFrameAtRef = useRef<number | null>(null);
   const [lostFrameAt, setLostFrameAt] = useState<number | null>(null);
   const directorySyncedAt =
@@ -888,10 +901,10 @@ function ComputerMain({
     fallbackNextRetryAt: environment.nextRetryAt,
     onRetry: environment.refetch,
   });
-  // Terminal data channels run through Companion (ADR-0028): when Companion restarts, local panes (desktop and local browser) increment recoveries to reattach.
+  // Terminal data channels run through Host daemon (ADR-0028): when Host daemon restarts, local panes (desktop and local browser) increment recoveries to reattach.
   // A remote computer's dropped transport is not counted: its data channels remount themselves and keep the old screen meanwhile,
   // whereas rotating the Pane key would throw that screen away (SIGO-354).
-  const recoveries = reconnect.snapshot.recoveries + (localCore ? companionPresence.restarts : 0);
+  const recoveries = reconnect.snapshot.recoveries + (localCore ? hostDaemonPresence.restarts : 0);
   const isTrusted = result?.kind === "directory" || result?.kind === "devices";
   const refusal = authorize.isError ? remoteRefusal(authorize.error) : undefined;
 
@@ -903,6 +916,14 @@ function ComputerMain({
       ? REFUSALS[refusal]
       : "Connection failed. Make sure the computer is online and try again.";
   if (logout.isError) errorText = "Could not sign out. Please try again.";
+  const update =
+    environment.error instanceof EnvironmentUpdateRequired ? environment.error : undefined;
+  if (update) {
+    errorText =
+      update.action === "update_client" && !desktop
+        ? "Reload this page to get the latest version of Sigo."
+        : update.message;
+  }
 
   const workbenchPage = result?.kind === "directory" && !botPage;
   // Once visited, keep the workbench mounted when opening a Bot conversation.
@@ -925,7 +946,7 @@ function ComputerMain({
           <AlertDescription>{errorText}</AlertDescription>
         </Alert>
       )}
-      {!localCore && environment.isError && !result && (
+      {!update && !localCore && environment.isError && !result && (
         <Card asChild>
           <section aria-labelledby="unavailable-heading">
             <CardHeader>
@@ -936,7 +957,7 @@ function ComputerMain({
             <CardContent>
               <Alert variant="destructive">
                 <AlertDescription>
-                  Make sure Companion and core are running on this computer, then try again.
+                  Make sure this computer is online, then try again.
                 </AlertDescription>
               </Alert>
               <Button
@@ -1030,8 +1051,7 @@ function ComputerMain({
             <CardContent>
               <Alert>
                 <AlertDescription>
-                  This page&apos;s local credential is no longer valid (Companion restarted, or the
-                  one-time token in the URL was already used). Run{" "}
+                  This page&apos;s local credential is no longer valid. Run{" "}
                   {devInstance ? "pnpm dev:open" : "sigo open"} on this computer to open a fresh
                   URL.
                 </AlertDescription>
@@ -1046,51 +1066,6 @@ function ComputerMain({
 
   const resolvedComputerName =
     listedName || (result?.kind === "directory" ? result.directory.name : "") || undefined;
-  const computerDisplayName = resolvedComputerName ?? "This computer";
-  // Distinguish banners precisely across scopes: environment transport loss (Companion/Relay) vs local core loss vs remote computer host core loss.
-  const banners = (
-    <>
-      {scopes.transportLost &&
-        (scopes.transport === "companion_unavailable" ||
-          scopes.transport === "relay_disconnected") &&
-        (localCore || result) && (
-          <TransportLostBanner
-            transport={scopes.transport}
-            desktop={desktop}
-            computerName={computerDisplayName}
-            retries={environment.retryAttempt}
-            nextRetryAt={environment.nextRetryAt}
-            retrying={environment.isFetching}
-            onRetry={() => void environment.refetch()}
-          />
-        )}
-      {!hasSidebar && coreLost && !localCoreMissing && (
-        <DesktopCoreLost
-          reconnect={reconnect.snapshot}
-          retrying={environment.isFetching}
-          hasFrame={Boolean(result)}
-          lastFrameAt={lostFrameAt}
-          onRetry={reconnect.retryNow}
-        />
-      )}
-      {!hasSidebar && remoteCoreLost && result && (
-        <RemoteCoreLostBanner
-          computerName={computerDisplayName}
-          coreStatus={activeCoreStatus}
-          reconnect={reconnect.snapshot}
-          lastFrameAt={lostFrameAt}
-          retrying={environment.isFetching}
-          onRetry={reconnect.retryNow}
-        />
-      )}
-    </>
-  );
-  const notices = (
-    <>
-      {banners}
-      {content}
-    </>
-  );
   if (!hasSidebar) return content;
   return (
     <CoreLinkContext
@@ -1100,26 +1075,17 @@ function ComputerMain({
         reportFrame,
         probeEnvironment: environment.probe,
         computerName: resolvedComputerName,
-        computer:
-          computer.lost && result?.kind === "directory"
-            ? {
-                name: computerDisplayName,
-                since: computer.since,
-                retrying: environment.isFetching,
-                retry: () => void environment.refetch(),
-                scope: remoteCoreLost ? "local_core" : "client_transport",
-                state: remoteCoreLost
-                  ? (activeCoreStatus?.state ?? "unreachable")
-                  : scopes.transport,
-                ...(remoteCoreLost && {
-                  message: `${computerDisplayName} core unreachable · showing last view before disconnect`,
-                }),
-              }
-            : undefined,
+        environmentInterrupted,
+        showConnectionNotice,
+        reportInterruption,
       }}
     >
       {result?.kind === "directory" && workbenchMounted && (
-        <WorkbenchLayer hidden={!workbenchPage}>
+        <WorkbenchLayer
+          hidden={!workbenchPage}
+          connectionNotice={notice}
+          dimPanes={showConnectionNotice && environmentInterrupted}
+        >
           <WindowSceneRole value={workbenchPage ? role : "hidden"}>
             <WorkbenchArea
               directory={result.directory}
@@ -1128,7 +1094,7 @@ function ComputerMain({
               refreshTerminals={environment.refetch}
               leading={workbenchPage ? leading : null}
               filesToggle={workbenchPage ? filesToggle : null}
-              notices={workbenchPage ? notices : null}
+              notices={workbenchPage ? content : null}
             />
           </WindowSceneRole>
         </WorkbenchLayer>
@@ -1150,7 +1116,7 @@ function ComputerMain({
             <ScratchEntrySlot />
           </section>
           <div className="workbench-panes">
-            {notices}
+            {content}
             {localCoreMissing && (
               <EmptyWorkArea
                 kind="noCore"
@@ -1167,34 +1133,39 @@ function ComputerMain({
       )}
       {terminalPeek}
       {scratchSheet}
-      {((coreLost && !localCoreMissing) || (remoteCoreLost && Boolean(result))) &&
+      {showConnectionNotice &&
         !botPage &&
+        role === "active" &&
         (() => {
           const overlay = (
             <div className="workbench-core-lost-layer">
-              {coreLost && !localCoreMissing ? (
+              {notice === "warning" && scopes.localCoreLost ? (
                 <DesktopCoreLost
                   reconnect={reconnect.snapshot}
                   retrying={environment.isFetching}
-                  hasFrame={Boolean(result)}
+                  hasFrame={Boolean(existingDirectory)}
                   lastFrameAt={lostFrameAt}
                   onRetry={reconnect.retryNow}
                 />
               ) : (
-                <div className="pointer-events-auto bg-surface-ground">
-                  <RemoteCoreLostBanner
-                    computerName={computerDisplayName}
-                    coreStatus={activeCoreStatus}
-                    reconnect={reconnect.snapshot}
-                    lastFrameAt={lostFrameAt}
-                    retrying={environment.isFetching}
-                    onRetry={reconnect.retryNow}
-                  />
-                </div>
+                <WorkbenchConnectionBanner
+                  warning={notice === "warning"}
+                  scope={
+                    scopes.transportLost
+                      ? "client_transport"
+                      : anyCoreLost
+                        ? "local_core"
+                        : "pane_stream"
+                  }
+                  retrying={environmentInterrupted && environment.isFetching}
+                  onRetry={() => {
+                    if (environmentInterrupted) reconnect.retryNow();
+                    else for (const pane of interruptedPanes.values()) pane.retry();
+                  }}
+                />
               )}
             </div>
           );
-          if (role !== "active") return null;
           return deskShellElement ? createPortal(overlay, deskShellElement) : overlay;
         })()}
     </CoreLinkContext>

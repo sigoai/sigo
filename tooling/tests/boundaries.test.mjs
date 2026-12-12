@@ -31,30 +31,30 @@ test("包边界按包名区分同名部署目录和 context 目录", () => {
   assert.ok(checkBoundary(root, connector, "@sigo/relay/src/contract.js"));
 });
 
-test("桌面主进程不依赖环境服务端入口，只有托管 Companion 的 utility process 入口可以", () => {
+test("only the Desktop utility process can import Environment server entrypoints", () => {
   const main = resolve(root, "apps/desktop/src/main.ts");
-  const hosted = resolve(root, "apps/desktop/src/companion-process.ts");
+  const hosted = resolve(root, "apps/desktop/src/host-daemon-process.ts");
   for (const specifier of [
     "@sigo/terminals/server",
     "@sigo/notifications/server",
-    "@sigo/companion/workbench",
-    "@sigo/companion/daemon",
-    // Environment identity and account linking belong to environment: main process asks Companion via local owner API (SIGO-158 review S1).
+    "@sigo/host-daemon/workbench",
+    "@sigo/host-daemon/daemon",
+    // Environment identity and account linking belong to environment: main process asks Host daemon via local owner API (SIGO-158 review S1).
     "@sigo/environment/server",
   ])
     assert.ok(checkBoundary(root, main, specifier), specifier);
-  for (const file of ["account.ts", "companion-environment.ts"])
+  for (const file of ["account.ts", "host-daemon-environment.ts"])
     assert.ok(
       checkBoundary(root, resolve(root, "apps/desktop/src", file), "@sigo/environment/server"),
       file,
     );
   assert.equal(checkBoundary(root, main, "@sigo/terminals/contract"), null);
   assert.equal(checkBoundary(root, main, "@sigo/environment/contract"), null);
-  assert.equal(checkBoundary(root, hosted, "@sigo/companion/daemon"), null);
+  assert.equal(checkBoundary(root, hosted, "@sigo/host-daemon/daemon"), null);
 });
 
 test("桌面主进程不持设备钥、不开中继连接：设备侧接入与中继客户端入口只在渲染进程（SIGO-167）", () => {
-  for (const file of ["main.ts", "relay-account.ts", "companion-process.ts"]) {
+  for (const file of ["main.ts", "relay-account.ts", "host-daemon-process.ts"]) {
     const source = resolve(root, "apps/desktop/src", file);
     for (const specifier of ["@sigo/relay/client", "@sigo/access/client"])
       assert.ok(checkBoundary(root, source, specifier), `${file} ${specifier}`);
@@ -332,7 +332,7 @@ test("ADR-0031 quarantines @earendil-works/pi-*, chord, and subscription CLI SDK
   const adapter = resolve(root, "packages/pi-brain-adapter/src/index.ts");
   const tooling = resolve(root, "packages/bot-tooling/src/index.ts");
   const botsServer = resolve(root, "contexts/bots/src/server.ts");
-  const companion = resolve(root, "apps/companion/src/daemon.ts");
+  const hostDaemon = resolve(root, "apps/host-daemon/src/daemon.ts");
   const relay = resolve(root, "apps/relay/src/index.ts");
 
   const quarantined = [
@@ -352,7 +352,7 @@ test("ADR-0031 quarantines @earendil-works/pi-*, chord, and subscription CLI SDK
 
   for (const specifier of quarantined) {
     assert.equal(checkBoundary(root, adapter, specifier), null, `adapter may import ${specifier}`);
-    for (const caller of [tooling, botsServer, companion, relay]) {
+    for (const caller of [tooling, botsServer, hostDaemon, relay]) {
       assert.ok(
         checkBoundary(root, caller, specifier),
         `${caller} must not import quarantined package ${specifier}`,
@@ -381,11 +381,11 @@ test("ADR-0031 forbids horizontal sibling imports among the five Environment Bot
     }
   }
 
-  // Allowed imports: Companion composition root, foundation packages, and approved contract edges.
-  const companion = resolve(root, "apps/companion/src/daemon.ts");
-  assert.equal(checkBoundary(root, companion, "@sigo/bots/server"), null);
-  assert.equal(checkBoundary(root, companion, "@sigo/skills/server"), null);
-  assert.equal(checkBoundary(root, companion, "@sigo/pi-brain-adapter"), null);
+  // Allowed imports: Host daemon composition root, foundation packages, and approved contract edges.
+  const hostDaemon = resolve(root, "apps/host-daemon/src/daemon.ts");
+  assert.equal(checkBoundary(root, hostDaemon, "@sigo/bots/server"), null);
+  assert.equal(checkBoundary(root, hostDaemon, "@sigo/skills/server"), null);
+  assert.equal(checkBoundary(root, hostDaemon, "@sigo/pi-brain-adapter"), null);
   assert.equal(
     checkBoundary(root, resolve(root, "contexts/bots/src/server.ts"), "@sigo/bot-tooling"),
     null,
@@ -454,7 +454,7 @@ test("ADR-0031 enforces cloud-environments dependencies, foundation DAG, and des
 
   // Desktop main process cannot import bot environment server entries or pi-brain-adapter.
   const desktopMain = resolve(root, "apps/desktop/src/main.ts");
-  const desktopHost = resolve(root, "apps/desktop/src/companion-process.ts");
+  const desktopHost = resolve(root, "apps/desktop/src/host-daemon-process.ts");
   for (const specifier of [
     "@sigo/bots/server",
     "@sigo/skills/server",
@@ -482,8 +482,8 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   const filesClient = resolve(root, "contexts/files/src/client.ts");
   const filesHeadless = resolve(root, "contexts/files/src/headless/index.ts");
   const desktopMain = resolve(root, "apps/desktop/src/main.ts");
-  const desktopHost = resolve(root, "apps/desktop/src/companion-process.ts");
-  const companion = resolve(root, "apps/companion/src/daemon.ts");
+  const desktopHost = resolve(root, "apps/desktop/src/host-daemon-process.ts");
+  const hostDaemon = resolve(root, "apps/host-daemon/src/daemon.ts");
   const mobile = resolve(root, "apps/mobile/src/home-tabs.tsx");
 
   // React-free contract/server/client; headless allows react but forbids react-dom and react-native.
@@ -494,8 +494,8 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   assert.ok(checkBoundary(root, filesHeadless, "react-dom"));
   assert.ok(checkBoundary(root, filesHeadless, "react-native"));
 
-  // Server entry is allowed in Companion and Desktop companion-process, blocked in web, mobile, and desktop main.
-  assert.equal(checkBoundary(root, companion, "@sigo/files/server"), null);
+  // Server entry is allowed in Host daemon and Desktop host-daemon-process, blocked in web, mobile, and desktop main.
+  assert.equal(checkBoundary(root, hostDaemon, "@sigo/files/server"), null);
   assert.equal(checkBoundary(root, desktopHost, "@sigo/files/server"), null);
   assert.ok(checkBoundary(root, desktopMain, "@sigo/files/server"));
   assert.ok(checkBoundary(root, web, "@sigo/files/server"));

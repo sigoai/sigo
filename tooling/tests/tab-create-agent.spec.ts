@@ -75,7 +75,7 @@ exec /bin/sleep 60
         { mode: 0o700 },
       );
   }
-  // This computer's agents come from Companion's host runtime discovery (ADR-0057), in the login shell of Companion's
+  // This computer's agents come from Host daemon's host runtime discovery (ADR-0057), in the login shell of Host daemon's
   // HOME (`root`): its profiles put only the host agents on PATH, so agents installed on this machine never count.
   for (const profile of [".zprofile", ".bash_profile", ".profile"])
     writeFileSync(
@@ -436,7 +436,7 @@ test("Create menu keeps keyboard focus during checks and keeps the last known ag
   }
 });
 
-test("Desktop Create menu starts an agent through the local Companion @desktop", async () => {
+test("Desktop Create menu starts an agent through the local Host daemon @desktop", async () => {
   test.skip(
     !process.env.SIGO_TEST_HC || process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires Electron and an isolated herdr-core.",

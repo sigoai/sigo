@@ -1,6 +1,6 @@
 // Local history tiers (ADR-0028): keep 10000 history lines (recent) in the parse engine for visible and recently visited terminals,
 // and 2000 lines (background) for other background-mounted terminals so memory stays bounded with dozens of mounted terminals.
-// Tiers are decided per mount in the data-channel worker and call `engine.setHistory` on change. Companion replays the same line count on mount (recent for visible, background for hidden).
+// Tiers are decided per mount in the data-channel worker and call `engine.setHistory` on change. Host daemon replays the same line count on mount (recent for visible, background for hidden).
 import type { HistoryTier } from "@sigo/terminal-vt/engine";
 
 /** Number of recently visited terminals that still keep recent history after moving to background (matches the remote mount policy). */

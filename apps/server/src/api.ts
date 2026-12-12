@@ -251,7 +251,7 @@ async function routeAccount(
   }
 }
 
-/** Routes accepting either an Account Bearer session or a Companion Environment-key signature. */
+/** Routes accepting either an Account Bearer session or a Host daemon Environment-key signature. */
 function routeEnvironmentSigned({
   request,
   url,
@@ -289,14 +289,14 @@ function routeEnvironmentSigned({
   if (mailboxRoute) return handleEnvironmentWebhookMailbox(request, mailboxRoute, cloud);
 }
 
-/** Push gateway routes: Companion and mobile installations authenticate with their own keys, not an Account session. */
+/** Push gateway routes: Host daemon and mobile installations authenticate with their own keys, not an Account session. */
 function routePush({ request, url, env, db, accounts }: ApiContext): Promise<Response> | undefined {
   const apns = readApns(env);
   const pushRoute = readPushGatewayPath(url.pathname);
   if (pushRoute) {
     return handlePushGatewayRequest(request, pushRoute, db, accounts, env.EXPO_ACCESS_TOKEN, apns);
   }
-  // Self-hosted Service via the official gateway (SIGO-83): mobile fetches credentials with an installation key and Companion forwards with them; neither requires an Account session.
+  // Self-hosted Service via the official gateway (SIGO-83): mobile fetches credentials with an installation key and Host daemon forwards with them; neither requires an Account session.
   const gateway = { db, expoAccessToken: env.EXPO_ACCESS_TOKEN, apns };
   const installationRoute = readPushInstallationPath(url.pathname);
   if (installationRoute) {

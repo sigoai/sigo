@@ -321,6 +321,7 @@ export const workloadMeasurementSchema = z.object({
     main: singleProcessResourceSchema,
     renderer: singleProcessResourceSchema,
     gpu: singleProcessResourceSchema,
+    // Preserve the Host daemon field name in the saved benchmark format.
     companion: singleProcessResourceSchema,
     totalClient: totalClientResourceSchema,
   }),
@@ -536,7 +537,7 @@ export function renderWorkbench94MarkdownReport(report: Workbench94Report): stri
     "",
     "## 1. Process CPU, Physical Footprint & Unix Sockets",
     "",
-    "| Workload | Effective Rate | Renderer CPU (mean / peak) | GPU CPU (mean / peak) | Companion CPU (mean / peak) | Main CPU (mean / peak) | Total Client CPU (mean / peak) | Footprint MiB (Renderer / GPU / Companion / Total) | Companion -> Core Sockets |",
+    "| Workload | Effective Rate | Renderer CPU (mean / peak) | GPU CPU (mean / peak) | Host daemon CPU (mean / peak) | Main CPU (mean / peak) | Total Client CPU (mean / peak) | Footprint MiB (Renderer / GPU / Host daemon / Total) | Host daemon -> Core Sockets |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
 
@@ -607,7 +608,7 @@ export function renderWorkbench94MarkdownReport(report: Workbench94Report): stri
     if (m) {
       lines.push(
         "",
-        `- Marginal background pane: +${m.addedPanes} never-shown panes (mounted ${m.mountedBefore} -> ${m.mountedAfter}); total footprint ${fmt(m.beforeTotalMiB, 0)} -> ${fmt(m.afterTotalMiB, 0)} MiB (renderer ${fmt(m.beforeRendererMiB, 0)} -> ${fmt(m.afterRendererMiB, 0)}, GPU ${fmt(m.beforeGpuMiB, 0)} -> ${fmt(m.afterGpuMiB, 0)}, Companion ${fmt(m.beforeCompanionMiB, 0)} -> ${fmt(m.afterCompanionMiB, 0)}) = **${fmt(m.perPaneMiB, 2)} MiB per pane**`,
+        `- Marginal background pane: +${m.addedPanes} never-shown panes (mounted ${m.mountedBefore} -> ${m.mountedAfter}); total footprint ${fmt(m.beforeTotalMiB, 0)} -> ${fmt(m.afterTotalMiB, 0)} MiB (renderer ${fmt(m.beforeRendererMiB, 0)} -> ${fmt(m.afterRendererMiB, 0)}, GPU ${fmt(m.beforeGpuMiB, 0)} -> ${fmt(m.afterGpuMiB, 0)}, Host daemon ${fmt(m.beforeCompanionMiB, 0)} -> ${fmt(m.afterCompanionMiB, 0)}) = **${fmt(m.perPaneMiB, 2)} MiB per pane**`,
       );
     }
   }

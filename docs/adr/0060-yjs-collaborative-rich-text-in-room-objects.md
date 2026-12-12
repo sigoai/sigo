@@ -31,6 +31,6 @@ Documents and Task descriptions are rich text that several people, and Bots thro
 
 ## Consequences
 
-- There are no description or Document conflict prompts; three-way text merge is dropped.
+- Ordinary live editing relies on Yjs convergence without a conflict prompt. The detached Document CLI saves checked block changes against its live editor base. It asks for a choice if another editor changed a block the CLI also changed.
 - A Task created offline creates its Yjs document on the client. Yjs state for open Tasks is prefetched in the background; a closed Task's description never opened on this device needs one online open before it can be edited offline.
 - Yjs is a long-lived data format: changing CRDT later means migrating every body, so the editor and room code access Yjs only through one collaboration module.

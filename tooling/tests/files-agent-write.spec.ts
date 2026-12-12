@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startCompanion } from "../../apps/companion/src/daemon.ts";
+import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   FILES_AGENT_WRITE_TTL_MS,
@@ -212,23 +212,23 @@ test.describe("Agent write signal & just-written lines (real isolated core, SIGO
     const fixture = createFilesRepoFixture("sigo-aw-repo-");
     const core = startIsolatedCore(root, socketPath);
 
-    let companionClose: (() => Promise<void>) | undefined;
+    let hostDaemonClose: (() => Promise<void>) | undefined;
     try {
       const agentOne = core.spawnProbe("agent-one", fixture.nestedDir, fixture.repoDir);
       const agentTwo = core.spawnProbe("agent-two", fixture.repoDir, fixture.repoDir);
       const plainShell = core.spawnProbe("plain-shell", fixture.repoDir, fixture.repoDir);
 
-      const started = await startCompanion({
+      const started = await startHostDaemon({
         host: "desktop",
         stateDirectory,
         port: 0,
         coreSockets: [socketPath],
       });
-      if (started.kind !== "started") throw new Error("Failed to start in-process Companion.");
-      const { companion } = started;
-      companionClose = () => companion.stop();
+      if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
+      const { hostDaemon } = started;
+      hostDaemonClose = () => hostDaemon.stop();
 
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
       const rootRef = await findTerminalReference(
         () =>
@@ -241,7 +241,7 @@ test.describe("Agent write signal & just-written lines (real isolated core, SIGO
       );
 
       const wsOpened = await openLoopbackFilesChannel(origin, cookie);
-      const portOpened = openPortFilesChannel(companion, cookie);
+      const portOpened = openPortFilesChannel(hostDaemon, cookie);
       expect(wsOpened.status).toBe(200);
       expect(portOpened.status).toBe(200);
       if (!wsOpened.channel || !portOpened.channel) {
@@ -284,7 +284,7 @@ test.describe("Agent write signal & just-written lines (real isolated core, SIGO
         await expect
           .poll(() => core.getTerminal(agentOne).status?.state, { timeout: 6_000 })
           .toBe("working");
-        // Allow Companion's AgentProjection to receive the status delta before the file write.
+        // Allow Host daemon's AgentProjection to receive the status delta before the file write.
         await new Promise((resolve) => setTimeout(resolve, 350));
 
         const writeStartedAt = Date.now();
@@ -390,7 +390,7 @@ test.describe("Agent write signal & just-written lines (real isolated core, SIGO
         portOpened.channel.close();
       }
     } finally {
-      await companionClose?.();
+      await hostDaemonClose?.();
       core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });

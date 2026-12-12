@@ -30,7 +30,7 @@ import { useLocalClient } from "../environment/use-local-environment.ts";
 // Account and "My computers" sections of the "Account & devices" settings tab (DeskDevices board): Account and
 // "My computers" come from the Account Service (main process holds Bearer), while devices, approval requests,
 // and the "Require approval for new devices" toggle come from the local Environment (main process forwards to
-// the managed Companion) and work even without signing in.
+// the managed Host daemon) and work even without signing in.
 
 const PROVIDER_NAMES: Partial<Record<AccountProvider, string>> = {
   github: "GitHub",
@@ -194,7 +194,7 @@ function Computers() {
       <p className="m-0 px-3 text-body-sm text-fg-subtle">
         Install Sigo on another computer and sign in to the same account, and it appears here
         automatically. Servers without a GUI run{" "}
-        <code className="font-mono text-fg-muted">sigo login</code>.
+        <code className="font-mono text-fg-muted">sigo computer link --device-code</code>.
       </p>
     </SettingsSection>
   );

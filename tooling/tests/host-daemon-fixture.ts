@@ -1,0 +1,202 @@
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+/** Resolve lazily so Playwright discovery works before the executable is built. */
+export function compiledSigo(): string {
+  const executable =
+    process.env.SIGO_TEST_CLI ??
+    fileURLToPath(new URL("../../apps/cli/dist-bin/sigo", import.meta.url));
+  if (!existsSync(executable))
+    throw new Error("Run pnpm build:e2e before launching the compiled Sigo CLI.");
+  return executable;
+}
+
+/** Run `sigo ...` synchronously and return exit code plus combined stdout and stderr. */
+export function runSigo(env: NodeJS.ProcessEnv, ...args: string[]) {
+  return runSigoWithInput(env, "", ...args);
+}
+
+/** Like `runSigo`, writing `input` to stdin (e.g. a token for `sigo computer link --token`). */
+export function runSigoWithInput(env: NodeJS.ProcessEnv, input: string, ...args: string[]) {
+  const { code, output } = runSigoCapture(env, args, input);
+  return { code, output };
+}
+
+/** Capture independent streams for callers verifying versioned stdout. */
+export function runSigoCapture(
+  env: NodeJS.ProcessEnv,
+  args: readonly string[],
+  input = "",
+  executable = compiledSigo(),
+) {
+  const result = spawnSync(executable, args, {
+    env,
+    input,
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  return {
+    code: result.status,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    output: result.stdout + result.stderr,
+  };
+}
+
+/** Run `sigo daemon run` and wait for it to print its local listening origin. */
+export function runHostDaemon(
+  env: NodeJS.ProcessEnv,
+  startupTimeoutMs?: number,
+  json = false,
+  executable = compiledSigo(),
+) {
+  const child = spawn(executable, ["daemon", "run", ...(json ? ["--json"] : [])], {
+    env,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let printed = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    printed += chunk;
+  });
+  let startupTimer: NodeJS.Timeout | undefined;
+  const origin = new Promise<string>((resolve, reject) => {
+    if (startupTimeoutMs !== undefined) {
+      startupTimer = setTimeout(
+        () => reject(new Error(`Host daemon did not start within ${startupTimeoutMs} ms.`)),
+        startupTimeoutMs,
+      );
+    }
+    child.once("error", reject);
+    child.once("exit", (code) => reject(new Error(`Host daemon exited: ${code}`)));
+    let output = "";
+    child.stdout.on("data", (chunk: string) => {
+      output += chunk;
+      const match = json
+        ? /"type":"daemon_ready","origin":"(http:\/\/127\.0\.0\.1:\d+)".*\n/.exec(output)
+        : /Listening at (http:\/\/127\.0\.0\.1:\d+)\n/.exec(output);
+      if (match?.[1]) resolve(match[1]);
+    });
+  }).finally(() => clearTimeout(startupTimer));
+  return {
+    origin,
+    pid: child.pid,
+    /** Daemon stdout accumulated so far (local notices like "new device connected"). */
+    output: () => printed,
+    async stop() {
+      if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
+      const stopped = once(child, "exit");
+      child.kill();
+      const forceStop = setTimeout(() => child.kill("SIGKILL"), 5_000);
+      try {
+        await stopped;
+      } finally {
+        clearTimeout(forceStop);
+      }
+    },
+  };
+}
+
+/**
+ * Run a device-code command: resolve `verification` once the URL is printed and `exit` with the exit code and output.
+ * Combines stdout and stderr so CLI prompts can be asserted regardless of stream.
+ */
+export function runLogin(
+  env: NodeJS.ProcessEnv,
+  command: "login" | "unlink" = "login",
+  timeout?: number,
+) {
+  const child = spawn(
+    compiledSigo(),
+    command === "unlink" ? [command, "--yes"] : ["computer", "link", "--device-code"],
+    {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout,
+    },
+  );
+  let output = "";
+  const verification = new Promise<URL>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", () => reject(new Error(`${command} exited early:\n${output}`)));
+    const read = (chunk: string) => {
+      output += chunk;
+      const match = /^(https?:\/\/\S+user_code=\S+)$/m.exec(output);
+      if (match?.[1]) resolve(new URL(match[1]));
+    };
+    child.stdout.setEncoding("utf8").on("data", read);
+    child.stderr.setEncoding("utf8").on("data", read);
+  });
+  const exit = once(child, "exit").then(([code]) => ({ code: code as number | null, output }));
+  return {
+    verification,
+    exit,
+    output: () => output,
+    stop() {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    },
+  };
+}
+
+/** Run `sigo daemon run` and wait for it to exit on its own (e.g. when Host daemon is already running). */
+export function runHostDaemonToExit(env: NodeJS.ProcessEnv) {
+  return runSigo(env, "daemon", "run");
+}
+
+/** Run `sigo status`. */
+export function runStatus(env: NodeJS.ProcessEnv) {
+  return runSigo(env, "status");
+}
+
+function deviceArguments(args: string[]) {
+  const [action, setting] = args;
+  const requiresConfirmation =
+    action === "approve" ||
+    action === "revoke" ||
+    action === "deny" ||
+    (action === "approval" && setting === "off");
+  return ["device", ...args, ...(requiresConfirmation ? ["--yes"] : [])];
+}
+
+/** Read devices or enable approvals without invoking privileged caller classification. */
+export function runDevices(env: NodeJS.ProcessEnv, ...args: [] | ["approval", "on"]) {
+  return runSigo(env, ...deviceArguments(args));
+}
+
+/** Keep the test worker's protocol Core responsive while the daemon attributes the caller. */
+export function runDevicesAsync(env: NodeJS.ProcessEnv, ...args: string[]) {
+  return startSigoCapture(env, deviceArguments(args)).exit;
+}
+
+/** Launch a compiled command and expose output as it arrives before the exit receipt. */
+export function startSigoCapture(
+  env: NodeJS.ProcessEnv,
+  args: readonly string[],
+  executable = compiledSigo(),
+) {
+  const child = spawn(executable, args, {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 75_000,
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  const exit = new Promise<{ code: number | null; stdout: string; stderr: string; output: string }>(
+    (resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code) => resolve({ code, stdout, stderr, output: stdout + stderr }));
+    },
+  );
+  return {
+    exit,
+    stdout: () => stdout,
+    stop: () => child.kill("SIGINT"),
+  };
+}

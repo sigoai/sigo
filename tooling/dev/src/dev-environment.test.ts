@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 
 import { DEV_USAGE, DevUsageError, parseDevArguments } from "./arguments.ts";
-import { companionChildEnvironment, readEnvLocal, withoutToken } from "./dev-environment.ts";
+import { hostDaemonChildEnvironment, readEnvLocal, withoutToken } from "./dev-environment.ts";
 
 let root: string | undefined;
 afterEach(() => {
@@ -46,13 +46,13 @@ test("child process environments drop SIGO_TOKEN", () => {
   expect(withoutToken({ SIGO_TOKEN: "secret", PATH: "/bin" })).toEqual({ PATH: "/bin" });
 });
 
-test("the Companion child environment drops SIGO_TOKEN and names the computer only when asked", () => {
+test("the Host daemon child environment drops SIGO_TOKEN and names the computer only when asked", () => {
   const env = { SIGO_TOKEN: "secret", PATH: "/bin", SIGO_COMPUTER_NAME: "inherited" };
-  expect(companionChildEnvironment(env, "feat-x")).toEqual({
+  expect(hostDaemonChildEnvironment(env, "feat-x")).toEqual({
     PATH: "/bin",
     SIGO_COMPUTER_NAME: "feat-x",
   });
-  expect(companionChildEnvironment(env, undefined)).toEqual({
+  expect(hostDaemonChildEnvironment(env, undefined)).toEqual({
     PATH: "/bin",
     SIGO_COMPUTER_NAME: "inherited",
   });

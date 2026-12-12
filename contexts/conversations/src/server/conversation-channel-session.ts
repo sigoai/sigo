@@ -413,7 +413,7 @@ export function createConversationChannelSession(
       if (closed) return;
       const request = decodeConversationsRequest(data);
       if (!request) {
-        // A newer client asking for something this Companion does not have: say so and keep the channel.
+        // A newer client asking for something this Host daemon does not have: say so and keep the channel.
         const unknown = decodeUnknownConversationsRequest(data);
         if (!unknown || unknown.id === 0) return end("protocol_error");
         const { id, seq } = unknown;

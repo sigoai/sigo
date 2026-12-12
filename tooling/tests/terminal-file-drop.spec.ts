@@ -38,7 +38,7 @@ async function withDropProbe(
         shortcuts: { sync: async () => {}, onCommand: () => () => {} },
         account: async () => ({ kind: "signed_out" }),
         environments: async () => undefined,
-        onCompanionChange: () => () => {},
+        onHostDaemonChange: () => () => {},
         onAccountChange: () => () => {},
         getPathForFile: (file: File) => (file.name === "synthetic.log" ? "" : file.name),
         files: {

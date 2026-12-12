@@ -1,7 +1,9 @@
+import type { OperationApproval, OperationApprovalDecision } from "@sigo/terminals/contract";
 import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import { Text, View } from "react-native";
 
 import { Inset } from "../ui/index.ts";
+import { OperationApprovalCard } from "../ui/patterns/request-card/OperationApprovalCard.tsx";
 import { GroupSection, InboxRows, type RowContext } from "./inbox-rows.tsx";
 import type { AccountInboxView } from "./inbox-view.ts";
 import {
@@ -10,18 +12,26 @@ import {
   type WorkspaceInboxHandlers,
 } from "./inbox-workspace-rows.tsx";
 
+const EMPTY_APPROVALS: readonly OperationApproval[] = [];
 const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
 export function InboxSections({
   view,
   context,
+  approvals = EMPTY_APPROVALS,
+  onApprovalDecision,
   workspaceItems = EMPTY_WORKSPACE_ITEMS,
   workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
   workspaceHandlers,
 }: {
   view: AccountInboxView;
   context: RowContext;
+  approvals?: readonly OperationApproval[];
+  onApprovalDecision?: (
+    approval: OperationApproval,
+    decision: OperationApprovalDecision,
+  ) => Promise<OperationApproval>;
   workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
   workspaceNotifications?: readonly AccountNotification[] | undefined;
   workspaceHandlers?: WorkspaceInboxHandlers | undefined;
@@ -40,20 +50,36 @@ export function InboxSections({
           const isAttention = section.group === "attention";
           const isDone = section.group === "done";
           const extraCount = isAttention
-            ? workspaceItems.length
+            ? workspaceItems.length + approvals.length
             : isDone
               ? workspaceNotifications.length
               : 0;
           if (section.rows.length === 0 && extraCount === 0) return null;
-          const beforeRows =
-            isAttention && workspaceItems.length > 0 && workspaceHandlers ? (
-              <WorkspaceInboxNeedsYouCards items={workspaceItems} handlers={workspaceHandlers} />
-            ) : isDone && workspaceNotifications.length > 0 && workspaceHandlers ? (
-              <WorkspaceInboxDoneRows
-                notifications={workspaceNotifications}
-                handlers={workspaceHandlers}
-              />
-            ) : undefined;
+          const beforeRows = isAttention ? (
+            <>
+              {approvals.length > 0 && (
+                <Inset className="gap-2">
+                  {approvals.map((approval) => (
+                    <OperationApprovalCard
+                      key={approval.id}
+                      approval={approval}
+                      onDecision={
+                        onApprovalDecision && ((decision) => onApprovalDecision(approval, decision))
+                      }
+                    />
+                  ))}
+                </Inset>
+              )}
+              {workspaceItems.length > 0 && workspaceHandlers && (
+                <WorkspaceInboxNeedsYouCards items={workspaceItems} handlers={workspaceHandlers} />
+              )}
+            </>
+          ) : isDone && workspaceNotifications.length > 0 && workspaceHandlers ? (
+            <WorkspaceInboxDoneRows
+              notifications={workspaceNotifications}
+              handlers={workspaceHandlers}
+            />
+          ) : undefined;
           return (
             <GroupSection
               key={section.group}

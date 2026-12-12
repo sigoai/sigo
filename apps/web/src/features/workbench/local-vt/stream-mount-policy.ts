@@ -66,12 +66,17 @@ export class StreamMountPolicy {
     return facts.leaseMounted === undefined || facts.leaseMounted || facts.drawing;
   }
 
-  /** A remounting Relay pane keeps its shown screen until the new mount's first frame arrives (no blank flash, SIGO-293). */
-  retainsScreen(facts: { readonly screen: boolean; readonly view: boolean }): boolean {
-    return this.#facts.remote && facts.screen && facts.view;
+  /** A remounting pane keeps its shown screen until the new mount's first frame arrives (no blank flash, SIGO-293). */
+  retainsScreen(facts: {
+    readonly screen: boolean;
+    readonly view: boolean;
+    readonly reconnecting?: boolean;
+  }): boolean {
+    return (this.#facts.remote || facts.reconnecting === true) && facts.screen && facts.view;
   }
 
   unmounted(reason: UnmountReason, visible: boolean): UnmountedPlan {
+    if (reason === "core_unavailable") return { kind: "remount-later" };
     // Relay mount limit or external unmount: keep the screen and remount later per policy.
     if (this.#facts.remote && (reason === "limit" || reason === "unmounted"))
       return { kind: "remount-later" };
@@ -87,8 +92,13 @@ export class StreamMountPolicy {
   ended(reason: string, visible: boolean): EndedPlan {
     if (this.#facts.remote && (reason === "access_revoked" || reason === "session_ended"))
       return { kind: "clear", revoked: reason === "access_revoked" };
-    // Relay disconnected, Companion restarted, or core swapped: recover and show the latest screen after remount.
-    if (this.#facts.remote) return { kind: "remount-later" };
+    if (
+      reason === "closed" ||
+      reason === "core_changed" ||
+      reason === "shutdown" ||
+      this.#facts.remote
+    )
+      return { kind: "remount-later" };
     return { kind: "close", expireHidden: !visible };
   }
 

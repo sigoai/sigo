@@ -5,13 +5,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { multiChunkPng, pastedPath, pasteImage } from "./clipboard-image-fixture.ts";
 import { pauseCoreChunk } from "./clipboard-machine-fixture.ts";
-import { runDevices } from "./companion-fixture.ts";
 import { cleanUp, coreRpc, evidenceDir, startCore } from "./core-fixture.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
 // ADR-0027 image paste over Relay (SIGO-300 / SIGO-293): a Trusted device browser opens a remote computer, splits the image into sequenced image records,
-// sends them over the same data channel through the Relay E2E encrypted tunnel to Companion, where core writes the file to disk and writes the path as one bracketed paste into the PTY.
-// Real isolated core + local Worker (Account + Relay) + real Companion linked to the Account via `sigo login`.
+// sends them over the same data channel through the Relay E2E encrypted tunnel to Host daemon, where core writes the file to disk and writes the path as one bracketed paste into the PTY.
+// Real isolated core + local Worker (Account + Relay) + real Host daemon linked to the Account via `sigo login`.
 //   SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
 //     --config tooling/tests/playwright.config.ts tooling/tests/relay-image-paste.spec.ts --project web
 
@@ -98,7 +98,8 @@ for (const scenario of ["成功", "撤权"] as const) {
         expect(listed.code).toBe(0);
         const [device] = [...listed.output.matchAll(/^\s*([0-9a-f]{12})\s/gm)];
         if (!device?.[1]) throw new Error("缺少已确认设备");
-        expect(runDevices(linked.env, "revoke", device[1]).code).toBe(0);
+        const revoked = await runDevicesAsync(linked.env, "revoke", device[1]);
+        expect(revoked.code, revoked.output).toBe(0);
         await expect(page.getByText("revoked on this computer")).toBeVisible();
         // Revoke triggers cleanup: the staging file is discarded, nothing is written to disk, and the PTY never receives the path.
         await expect.poll(files).toEqual([]);

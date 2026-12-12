@@ -2,7 +2,7 @@
 // using the current mode in SAB, then written directly to the data channel; when lacking input ownership, take control first
 // and queue subsequent bytes in the channel worker after the ack (ADR-0016 revision).
 // Mouse reporting is encoded only when this client holds control (SIGO-288); image paste is handed off whole to the data channel,
-// and Companion writes the path by generation after saving to disk (ADR-0027).
+// and Host daemon writes the path by generation after saving to disk (ADR-0027).
 import type { TerminalInput, TerminalMouseEvent } from "@sigo/terminal-view";
 import {
   checkTerminalImageSize,
@@ -60,15 +60,16 @@ export interface InputPorts {
   readonly setError: Dispatch<SetStateAction<string>>;
   /** Backing core or machine target disconnected (SIGO-257/259): block all input except key releases and skip takeover. */
   readonly paused: () => boolean;
+  readonly reconnecting: () => boolean;
   readonly local: boolean;
 }
 
 export class LocalVtInput {
   readonly #ports: InputPorts;
-  /** Pending image pastes awaiting result from Companion. */
+  /** Pending image pastes awaiting result from Host daemon. */
   readonly #pastes = new Map<number, (result: PasteResult | "unknown") => void>();
   readonly #files = new Map<number, (status: FileUploadStatus) => void>();
-  /** Pending guarded text pastes awaiting receipt from Companion (SIGO-431). */
+  /** Pending guarded text pastes awaiting receipt from Host daemon (SIGO-431). */
   readonly #guarded = new Map<
     number,
     {
@@ -89,7 +90,8 @@ export class LocalVtInput {
     if (
       !model ||
       (key?.action !== "release" &&
-        (this.#ports.paused() || this.#ports.element.closest("[inert], [hidden]")))
+        ((this.#ports.paused() && !this.#ports.reconnecting()) ||
+          this.#ports.element.closest("[inert], [hidden]")))
     )
       return;
     if (kind === "mouse") return this.#mouse(input, model);
@@ -147,7 +149,13 @@ export class LocalVtInput {
     const { attention, channel } = this.#ports;
     // Without input ownership, key releases and repeats are not new intentional input: do not take control or send (repeats of an old key must not steal control back after another client took over).
     // While our own takeover is still awaiting ack, queue as usual: press is already queued after the ack, so release must follow.
-    if (key.action !== "press" && !attention.ownsInput() && !attention.taking) return;
+    if (
+      key.action !== "press" &&
+      !attention.ownsInput() &&
+      !attention.taking &&
+      !this.#ports.reconnecting()
+    )
+      return;
     const modes = model.keyModes();
     const legacy =
       key.legacyEdit && modes.kittyFlags === 0 && key.action !== "release"
@@ -169,6 +177,10 @@ export class LocalVtInput {
   write(bytes: Uint8Array, at?: number): void {
     const mount = this.#ports.mount();
     if (!bytes.byteLength || !mount) return;
+    if (this.#ports.reconnecting()) {
+      mount.input(bytes);
+      return;
+    }
     this.#ports.attention.takeForInput();
     const trace =
       at !== undefined && isDevHudEnabled()
@@ -423,13 +435,13 @@ export class LocalVtInput {
     };
   };
 
-  /** Companion/worker settled a guarded paste input. */
+  /** Host daemon/worker settled a guarded paste input. */
   guardedSettled(guardedId: number, result: "accepted" | "aborted" | "unknown"): void {
     this.#guarded.get(guardedId)?.resolve(result);
     this.#guarded.delete(guardedId);
   }
 
-  /** Companion returned a result for an image paste. */
+  /** Host daemon returned a result for an image paste. */
   pasted(pasteId: number, result: PasteResult | "unknown"): void {
     this.#pastes.get(pasteId)?.(result);
     this.#pastes.delete(pasteId);

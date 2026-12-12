@@ -116,7 +116,7 @@ export async function loopbackClient(
   signal: AbortSignal,
 ): Promise<Connection> {
   const credential = readLocalCredential(directory);
-  if (!credential) throw new Error("隔离 Companion 缺少本机凭据。");
+  if (!credential) throw new Error("The isolated Host daemon has no local credential.");
   const session = await fetch(new URL("/api/local/session", origin), {
     method: "POST",
     headers: { Origin: origin, "Content-Type": "application/json" },

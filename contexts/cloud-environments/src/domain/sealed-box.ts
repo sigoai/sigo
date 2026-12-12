@@ -217,7 +217,7 @@ export async function sealWebhookPayload(input: {
   };
 }
 
-/** Unseals a webhook box inside the owning Companion environment using its X25519 private key. */
+/** Unseals a webhook box inside the owning Host daemon environment using its X25519 private key. */
 export async function openWebhookPayload(input: {
   privateKey: CryptoKey;
   ingressPublicKey: string;

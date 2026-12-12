@@ -16,7 +16,8 @@ const WEB_PROCESSES = [
   "@sigo/web",
   "@sigo/server",
   "@sigo/relay-worker",
-  "@sigo/companion",
+  "@sigo/host-daemon",
+  "@sigo/cli",
   "@sigo/self-host",
 ];
 
@@ -27,7 +28,7 @@ const DESIGN_INPUT =
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
-const CORE_INPUT = /^(?:apps\/(?:companion|relay)\/|apps\/web\/src\/features\/workbench\/)/;
+const CORE_INPUT = /^(?:apps\/(?:cli|host-daemon|relay)\/|apps\/web\/src\/features\/workbench\/)/;
 const SEND_TO_TERMINAL = "apps/web/src/features/files/files-send-to-terminal.ts";
 const CORE_PACKAGES = [
   "@sigo/access",
@@ -46,9 +47,10 @@ const CORE_PACKAGES = [
 // Desktop embeds Web assets, so reverse workspace impact includes ordinary Web changes.
 const DESKTOP_INPUTS = [
   /^apps\/desktop\//,
-  /^apps\/companion\/(?:package\.json$|tsdown\.config\.)/,
-  /^apps\/companion\/src\/(?:api-context|daemon|http(?:-io)?|instance-lock|loopback|main|owner-(?:access|api)|web-assets|workbench)\./,
-  /^apps\/companion\/src\/(?:environment-stream|files-channel|stream-socket|terminal-data-[^/]+|terminal-image-[^/]+|terminal-records-socket|websocket-server)\./,
+  /^apps\/cli\/(?:src|build)\//,
+  /^apps\/host-daemon\/(?:package\.json$|tsdown\.config\.)/,
+  /^apps\/host-daemon\/src\/(?:api-context|daemon|http(?:-io)?|instance-lock|loopback|main|owner-(?:access|api)|web-assets|workbench)\./,
+  /^apps\/host-daemon\/src\/(?:environment-stream|files-channel|stream-socket|terminal-data-[^/]+|terminal-image-[^/]+|terminal-records-socket|websocket-server)\./,
   /^apps\/web\/(?:package\.json$|vite\.config\.|src\/vite-env\.d\.ts$)/,
   /^apps\/web\/src\/features\/(?:desktop\/|(?:devices|settings)\/desktop-|settings\/clipboard-settings\.)/,
   /^apps\/web\/src\/features\/workbench\/(?:local-vt\/|(?:core-link|desktop-shortcuts|shortcuts|(?:user-|use-)?terminal-clipboard|use-terminal-(?:connection|keyboard-access))\.)/,
@@ -72,6 +74,14 @@ const CHECKS = {
     matches: (file) => artifactTestFiles.includes(file),
     packages: [...WEB_PROCESSES, "@sigo/turbo-cache", "@sigo/desktop", "@sigo/dev"],
   },
+  "cli-binary": {
+    prerequisites: ["build:e2e", "herdr-core"],
+    packages: ["@sigo/cli"],
+    matches: (file) =>
+      /^(?:apps\/cli\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-startup\.)/.test(
+        file,
+      ),
+  },
   "mobile-bundle": {
     prerequisites: ["turbo:build --filter=@sigo/mobile^..."],
     packages: ["@sigo/mobile"],
@@ -89,7 +99,7 @@ const CHECKS = {
     matches: (file) => DESIGN_INPUT.test(file),
   },
   e2e: {
-    prerequisites: ["build:test", "playwright:chromium"],
+    prerequisites: ["build:e2e", "playwright:chromium"],
     packages: [...WEB_PROCESSES, "@sigo/test-fixtures"],
     matches: (file) => BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file),
   },
@@ -99,7 +109,7 @@ const CHECKS = {
     releaseRisk: true,
   },
   "e2e-real-core": {
-    prerequisites: ["build:test", "playwright:chromium", "herdr-core"],
+    prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
     packages: [...CORE_PACKAGES, "@sigo/test-fixtures"],
     matches: (file) =>
       CORE_INPUT.test(file) ||
@@ -108,7 +118,7 @@ const CHECKS = {
     releaseRisk: true,
   },
   desktop: {
-    prerequisites: ["build:test", "playwright:chromium", "electron", "herdr-core"],
+    prerequisites: ["build:e2e", "playwright:chromium", "electron", "herdr-core"],
     matches: (file) =>
       DESKTOP_INPUTS.some((input) => input.test(file)) ||
       (BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file)),

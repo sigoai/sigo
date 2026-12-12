@@ -55,7 +55,7 @@ async function bridge(
   return { dir, socketPath, input, exited, screen: () => screen };
 }
 
-/** What Companion learns when it connects, once the bridge listens. */
+/** What Host daemon learns when it connects, once the bridge listens. */
 const opening = (socketPath: string) =>
   vi.waitFor(() => connectBridge(socketPath), { timeout: 5000 });
 

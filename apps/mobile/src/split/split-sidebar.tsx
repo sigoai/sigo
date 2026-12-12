@@ -2,6 +2,8 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import type { OpenedSpaceTarget } from "../account/space-list.tsx";
+import type { IndexedSpace } from "../account/spaces-home.tsx";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import type { BackAction } from "../page-header/page-header.ts";
@@ -17,22 +19,26 @@ import { JumpSearchLayout, useJumpSearch } from "./jump-search.tsx";
 
 export function SplitSidebar({
   inboxes,
+  indexedSpaces,
   inbox,
   spaces,
   spacesOpen,
   onSpacesOpen,
   spacesBack,
+  onOpenSpace,
   onOpenTerminal,
   onOpenComputer,
 }: {
   readonly inboxes: readonly ComputerInbox[];
+  readonly indexedSpaces?: readonly IndexedSpace[] | undefined;
   /** Sidebar Inbox; its ScrollView must come first in the column. */
   readonly inbox: ReactNode;
   readonly spaces: ReactNode;
   readonly spacesOpen: boolean;
   readonly onSpacesOpen: (open: boolean) => void;
-  /** Back from an opened computer or device confirmation in the docked Spaces section. */
+  /** Optional back action in the docked Spaces section (e.g. device confirmation). */
   readonly spacesBack?: BackAction | undefined;
+  readonly onOpenSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -47,6 +53,8 @@ export function SplitSidebar({
     <JumpSearchLayout
       jump={jump}
       inboxes={inboxes}
+      spaces={indexedSpaces}
+      onOpenSpace={onOpenSpace}
       onOpenTerminal={onOpenTerminal}
       onOpenComputer={(computer) => {
         onSpacesOpen(true);

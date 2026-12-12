@@ -1,7 +1,7 @@
 // SIGO-263 Mobile unified environment projection stream, four-scope fault isolation and recovery, and device-revocation stream termination E2E acceptance:
 // 1. Trusted mobile device subscribes to `POST /api/environment/stream` over a real Relay E2E-encrypted tunnel:
 //    verifies initial snapshot, live incremental deltas, zero steady-state `/api/terminals` polling, and background/foreground pause and resync to fresh snapshot;
-// 2. Injects environment transport interruption (Companion restart), machine target disconnect/identity mismatch, and single-pane stream drop:
+// 2. Injects environment transport interruption (Host daemon restart), machine target disconnect/identity mismatch, and single-pane stream drop:
 //    verifies four-scope states and blast radii match strictly, and after recovery waits for fresh snapshot, takes control implicitly, and delivers real probe input (same PID, no replay);
 // 3. Revokes device authorization on the computer (`sigo devices revoke`):
 //    verifies `/api/environment/stream` disconnects immediately, connect probe returns `device_revoked`, and subsequent protected directory reads are rejected.
@@ -33,7 +33,6 @@ import {
   type MachineTargetStatus,
 } from "../../contexts/environment/src/contract.ts";
 import { type ControlRecord } from "../../contexts/terminals/src/contract.ts";
-import { runDevices } from "./companion-fixture.ts";
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import {
   createDevice,
@@ -42,6 +41,7 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { openDeviceRecords, type RecordsChannel } from "./records-channel.ts";
 
@@ -70,8 +70,8 @@ async function* replyChunks(body: ReadableStream<Uint8Array> | null): AsyncGener
 interface RelayProjectionClient {
   readonly paths: string[];
   /**
-   * The AccessSession this simulated device currently holds. `/api/connect` rotates it (the Companion drops the
-   * presented session, `apps/companion/src/device-api.ts` connect handler), so every later request from the same
+   * The AccessSession this simulated device currently holds. `/api/connect` rotates it (the Host daemon drops the
+   * presented session, `apps/host-daemon/src/device-api.ts` connect handler), so every later request from the same
    * device must read it here instead of keeping the session it started with.
    */
   session(): string | null;
@@ -83,8 +83,8 @@ interface RelayProjectionClient {
 
 interface RelayProjectionOptions {
   /**
-   * Test seam: awaited before each post-stream revocation probe (`/api/connect`). Holding it until the Companion is
-   * back makes the probe reach a live Companion, so the reconnect deterministically rotates the session.
+   * Test seam: awaited before each post-stream revocation probe (`/api/connect`). Holding it until the Host daemon is
+   * back makes the probe reach a live Host daemon, so the reconnect deterministically rotates the session.
    */
   beforeProbe?: () => Promise<void>;
 }
@@ -148,7 +148,7 @@ function startMobileRelayProjection(
     );
   }
 
-  // The restart test deliberately holds the probe across the Companion process restart.
+  // The restart test deliberately holds the probe across the Host daemon process restart.
   const store = createEnvironmentProjectionStore({
     retention: { preserveSnapshot: true },
     ...(options.beforeProbe && { probeTimeoutMs: 25_000 }),
@@ -350,9 +350,9 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
       .toBe(true);
     expect(client.getState().transportScope).toBe("connected");
 
-    // 4. Inject environment transport interruption (Companion restart): retains directory and reconnects automatically.
+    // 4. Inject environment transport interruption (Host daemon restart): retains directory and reconnects automatically.
     const recoveriesBefore = client.getState().recoveries;
-    await linked.restartCompanion();
+    await linked.restartHostDaemon();
     await expect
       .poll(() => client?.getState().recoveries ?? 0, { timeout: 20_000 })
       .toBeGreaterThan(recoveriesBefore);
@@ -436,7 +436,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     expect(listed.code, listed.output).toBe(0);
     const match = /^\s*([0-9a-f]{12})\s+Mobile SIGO-263\b/m.exec(listed.output);
     expect(match?.[1], listed.output).toBeTruthy();
-    const revoked = runDevices(linked.env, "revoke", match![1]!);
+    const revoked = await runDevicesAsync(linked.env, "revoke", match![1]!);
     expect(revoked.code, revoked.output).toBe(0);
 
     await expect.poll(() => client?.getState().status, { timeout: 15_000 }).toBe("refused");
@@ -497,11 +497,11 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
   }
 });
 
-// SIGO-347: when the stream ends on a Companion restart, the device's revocation probe calls `/api/connect`. If the
-// Companion is already back, connect issues a new session and drops the presented one, so a channel opened with the
+// SIGO-347: when the stream ends on a Host daemon restart, the device's revocation probe calls `/api/connect`. If the
+// Host daemon is already back, connect issues a new session and drops the presented one, so a channel opened with the
 // session the device started with gets 401 `session_required`. Holding the probe until the restart completes pins that
 // ordering instead of leaving it to scheduling.
-test("Companion restart: the reconnect probe rotates the AccessSession, and terminal channels follow the current one", async ({
+test("Host daemon restart: the reconnect probe rotates the AccessSession, and terminal channels follow the current one", async ({
   browser,
 }) => {
   test.setTimeout(60_000);
@@ -525,13 +525,13 @@ test("Companion restart: the reconnect probe rotates the AccessSession, and term
     expect(probeTerminal).toBeDefined();
 
     const recoveriesBefore = client.getState().recoveries;
-    await linked.restartCompanion();
+    await linked.restartHostDaemon();
     releaseProbe();
     await expect
       .poll(() => client?.getState().recoveries ?? 0, { timeout: 20_000 })
       .toBeGreaterThan(recoveriesBefore);
 
-    // The probe reached the restarted Companion: the device now holds a new session and the old one is gone.
+    // The probe reached the restarted Host daemon: the device now holds a new session and the old one is gone.
     const current = client.session();
     expect(current).not.toBe(session);
     const stale = await environmentRequest(

@@ -9,6 +9,7 @@ import type {
   ProjectedTerminal,
 } from "../contract.ts";
 import { sameTopologyState, shareProjectionState, terminalStoreKey } from "./projection-index.ts";
+import { EnvironmentUpdateRequired } from "./protocol-session.ts";
 import {
   computeEnvironmentStreamRetryDelay,
   DEFAULT_APPROVAL_POLL_MS,
@@ -81,7 +82,8 @@ export type ProjectionFailure =
       readonly renew?: (signal: AbortSignal) => Promise<AccessOutcome>;
     }
   | { readonly kind: "core_unavailable" }
-  | { readonly kind: "transport" };
+  | { readonly kind: "transport" }
+  | { readonly kind: "update_required" };
 
 export interface ProjectionTransport {
   readonly via: "local" | "relay";
@@ -440,6 +442,10 @@ export class EnvironmentProjectionStore {
       if (kind.kind === "approval") {
         const outcome = await this.#pollApproval(kind.approval, reading);
         if (reading.aborted) continue;
+        if (outcome instanceof EnvironmentUpdateRequired) {
+          this.#disconnect(false, outcome, ++attempt, null);
+          return;
+        }
         if (outcome) {
           this.#refuse(outcome, null);
           return;
@@ -448,6 +454,10 @@ export class EnvironmentProjectionStore {
         continue;
       }
 
+      if (kind.kind === "update_required") {
+        this.#disconnect(false, failure, ++attempt, null);
+        return;
+      }
       const delay = computeEnvironmentStreamRetryDelay(attempt, this.#options.retry);
       this.#disconnect(kind.kind === "core_unavailable", failure, ++attempt, delay);
       const woken = await this.#wait(delay, reading);
@@ -492,13 +502,14 @@ export class EnvironmentProjectionStore {
   }
 
   async #classify(error: unknown): Promise<ProjectionFailure> {
+    if (error instanceof EnvironmentUpdateRequired) return { kind: "update_required" };
     return (await this.#options.transport.classify?.(error)) ?? { kind: "transport" };
   }
 
   async #pollApproval(
     approval: EnvironmentApproval,
     signal: AbortSignal,
-  ): Promise<EnvironmentRefusal | undefined> {
+  ): Promise<EnvironmentRefusal | EnvironmentUpdateRequired | undefined> {
     let expiresAt = approval.waiting.expiresAt;
     while (!signal.aborted) {
       this.#publish({
@@ -518,6 +529,7 @@ export class EnvironmentProjectionStore {
         if (status.state === "denied") return "approval_denied";
         expiresAt = status.expiresAt;
       } catch (error) {
+        if (error instanceof EnvironmentUpdateRequired) return error;
         const result = await this.#classify(error);
         if (result.kind === "unauthorized") return "grant_rejected";
         if (result.kind === "refused") return result.reason;
@@ -543,7 +555,12 @@ export class EnvironmentProjectionStore {
     if (refusal) this.#options.transport.onRefused?.(refusal);
   }
 
-  #disconnect(coreUnavailable: boolean, error: unknown, attempt: number, delay: number): void {
+  #disconnect(
+    coreUnavailable: boolean,
+    error: unknown,
+    attempt: number,
+    delay: number | null,
+  ): void {
     const current = this.#state;
     const now = Date.now();
     this.#publish({
@@ -552,7 +569,7 @@ export class EnvironmentProjectionStore {
       transportScope: coreUnavailable
         ? "connected"
         : this.#options.transport.via === "local"
-          ? "companion_unavailable"
+          ? "host_daemon_unavailable"
           : "relay_disconnected",
       coreUnavailable,
       error,
@@ -560,7 +577,7 @@ export class EnvironmentProjectionStore {
       disconnectedAt: current.disconnectedAt || now,
       streamDisconnected: !coreUnavailable,
       retryAttempt: attempt,
-      nextRetryAt: now + delay,
+      nextRetryAt: delay === null ? null : now + delay,
       renewing: false,
     });
   }

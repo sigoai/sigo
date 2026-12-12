@@ -46,7 +46,7 @@ export type RepositoryConditionMetric = (typeof REPOSITORY_CONDITION_METRICS)[nu
 export const ROUTINE_PROPOSAL_ACTIONS = ["create", "update", "toggle", "delete"] as const;
 export type RoutineProposalAction = (typeof ROUTINE_PROPOSAL_ACTIONS)[number];
 
-/** Companion HTTP API paths for `@sigo/routines` (POST-only per ADR-0014). */
+/** Host daemon HTTP API paths for `@sigo/routines` (POST-only per ADR-0014). */
 export const ROUTINE_API_PATHS: {
   readonly list: "/api/routines";
   readonly get: "/api/routines/get";

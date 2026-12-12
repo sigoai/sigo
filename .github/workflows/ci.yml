@@ -73,6 +73,7 @@ jobs:
           terminal-vt: "false"
           playwright-cache: "false"
       - run: pnpm format:check
+      - run: pnpm --filter @sigo/cli schema:check
       - if: env.DOCS_CHECK == 'true'
         run: pnpm exec vitest run tooling/tests/docs.test.mjs
       - if: env.DOCS_CHECK != 'true'
@@ -279,6 +280,69 @@ jobs:
       - uses: ./.github/actions/setup-playwright-image
       - run: pnpm build:test --filter=@sigo/terminal-renderer... --filter=@sigo/terminal-view...
       - run: node tooling/check/run-ci-test-suite.mjs test-browser
+  cli-binary:
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'cli-binary')
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - uses: ./.github/actions/setup-sigo-bun
+      - if: runner.os == 'Linux'
+        run: pnpm build:e2e
+      - if: runner.os == 'macOS'
+        run: |
+          pnpm build:test --filter=@sigo/cli...
+          pnpm build:cli
+      - name: Require startup medians of at most 100 ms
+        if: runner.os == 'Linux'
+        run: node tooling/check/measure-cli-startup.mjs
+      - name: Require cached completion medians of at most 50 ms
+        if: runner.os == 'Linux'
+        run: node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs
+      - name: Prepare the disposable Linux user service manager
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          for attempt in {1..20}; do
+            if systemctl --user show-environment >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          systemctl --user show-environment >/dev/null
+          {
+            printf 'XDG_RUNTIME_DIR=%s\n' "$XDG_RUNTIME_DIR"
+            printf 'DBUS_SESSION_BUS_ADDRESS=%s\n' "$DBUS_SESSION_BUS_ADDRESS"
+          } >> "$GITHUB_ENV"
+      - name: Verify the native user service lifecycle
+        env:
+          SIGO_TEST_USER_SERVICES: "1"
+        run: pnpm test:e2e --project=web --workers=1 tooling/tests/daemon-service.spec.ts
+      - if: runner.os == 'Linux'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/setup-herdr-core
+      - name: Verify the standalone binary against isolated core and Service
+        if: runner.os == 'Linux'
+        run: pnpm test:e2e --project=web --workers=1 tooling/tests/sigo-cli.spec.ts tooling/tests/cli-doctor.spec.ts tooling/tests/token-login.spec.ts tooling/tests/conversations-bridge.spec.ts tooling/tests/conversations-bridge-controls.spec.ts
+      - name: Verify offline overview and completion against the isolated Service and core
+        if: runner.os == 'Linux'
+        run: pnpm test:e2e --project=web --workers=1 tooling/tests/cli-agent.spec.ts tooling/tests/cli-workspace.spec.ts --grep 'offline overview|compiled completion'
   e2e:
     # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.
     # e2e-real-core runs the Web project against an isolated core when selected.
@@ -299,7 +363,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm build:test
+      - uses: ./.github/actions/setup-sigo-bun
+      - run: pnpm build:e2e
       - name: Run fixture Web shard
         env:
           SHARD: ${{ matrix.shard }}
@@ -417,7 +482,7 @@ jobs:
     # Sharded by spec file; the guard script fails the shard when any test still skips for a missing isolated core
     # (SIGO-343). macOS on purpose: frame-by-frame and rendering specs need a real GPU (Metal/WebGPU).
     # One worker per runner: the hosted runner has 3 vCPUs and a paravirtual GPU, and every test already runs a
-    # browser, an isolated core, and a Companion.
+    # browser, an isolated core, and a Host daemon.
     needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core')
     runs-on: macos-15
@@ -436,7 +501,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install chromium
-      - run: pnpm build:test
+      - uses: ./.github/actions/setup-sigo-bun
+      - run: pnpm build:e2e
       - uses: ./.github/actions/setup-herdr-core
       - name: Run Web specs against the isolated core
         env:
@@ -497,6 +563,7 @@ jobs:
         test-browser,
         mobile-bundle,
         e2e,
+        cli-binary,
         gallery-linux,
         renderer-gpu,
         e2e-real-core,
@@ -546,6 +613,7 @@ jobs:
         test-browser,
         mobile-bundle,
         e2e,
+        cli-binary,
         gallery-linux,
         renderer-gpu,
         e2e-real-core,

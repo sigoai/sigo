@@ -149,14 +149,14 @@ After shipping the first stable Desktop release carrying in-app auto-update (`vN
    - Confirm `curl -fsSi https://updates.sigo.sh/stable/manifest.json` returns HTTP `200`, `cache-control: public, max-age=60, must-revalidate`, `version: "<N+1>"`, `paused: false`, and `feedPath: "releases/v<N+1>/"`.
    - Confirm `curl -fsSI https://updates.sigo.sh/releases/v<N+1>/latest-mac.yml` returns HTTP `200` with `cache-control: public, max-age=31536000, immutable`.
 2. **macOS Apple Silicon (`darwin-arm64`)**:
-   - Install signed and notarized `Sigo-<N>-mac-arm64.dmg`, launch Sigo, sign in (Companion online, mobile phone connected), and start an active shell/agent terminal in `herdr-core`.
+   - Install signed and notarized `Sigo-<N>-mac-arm64.dmg`, launch Sigo, sign in (Host daemon online, mobile phone connected), and start an active shell/agent terminal in `herdr-core`.
    - Trigger `Sigo -> Check for Updates...` (or wait for the background check), observe differential download progress in Settings -> General and the `Sigo` menu, and wait for the `Sigo v<N+1> is ready` toast and tray `Restart to Update (v<N+1>)` entry.
-   - Click `Restart to update` (no online quit confirmation dialog should appear). Confirm Sigo relaunches at `v<N+1>` (`arm64`), the existing `herdr-core` terminal stayed alive with uninterrupted output, and the mobile client automatically reconnects through Companion/Relay.
+   - Click `Restart to update` (no online quit confirmation dialog should appear). Confirm Sigo relaunches at `v<N+1>` (`arm64`), the existing `herdr-core` terminal stayed alive with uninterrupted output, and the mobile client automatically reconnects through Host daemon/Relay.
 3. **macOS Intel (`darwin-x64`)**:
    - Repeat the `vN -> vN+1` hot-update flow on an Intel Mac starting from signed and notarized `Sigo-<N>-mac-x64.dmg`.
    - Confirm `lipo -info` / Activity Monitor reports native `x86_64` after relaunch, `v<N+1>` is active, the `herdr-core` terminal survived, and mobile reconnect succeeded.
 4. **Linux AppImage (`linux-x64` and `linux-arm64`)**:
-   - Launch `Sigo-<N>-linux-<arch>.AppImage` directly (ensuring `APPIMAGE` is set in the environment), link Companion with an active terminal and mobile session, and verify differential in-place download (`latest-linux.yml` / `latest-linux-arm64.yml`) followed by `Restart to update`.
+   - Launch `Sigo-<N>-linux-<arch>.AppImage` directly (ensuring `APPIMAGE` is set in the environment), link Host daemon with an active terminal and mobile session, and verify differential in-place download (`latest-linux.yml` / `latest-linux-arm64.yml`) followed by `Restart to update`.
    - Confirm the AppImage binary updates in place to `v<N+1>`, the running `herdr-core` terminal stays alive, and mobile reconnects automatically.
    - Verify that launching an extracted/non-AppImage build (`APPIMAGE` unset) gracefully degrades to manual download (`Download update` opens the GitHub Release URL).
 5. **Windows (`win32-x64`, unsigned manual fallback)**:

@@ -11,7 +11,7 @@ import {
 } from "@sigo/relay/contract";
 
 // Relay tunnel <-> local streaming WebSocket channel (ADR-0028, ADR-0038, SIGO-419):
-// when a client requests a registered stream route via Relay, Companion's relay connector opens the matching local
+// when a client requests a registered stream route via Relay, Host daemon's relay connector opens the matching local
 // WebSocket as a trusted device (`X-Sigo-Tunnel` + AccessSession cookie + observe holder proof in query string)
 // instead of HTTP, relaying binary bytes both ways without inspecting payload format. Authorization and protocol rules
 // are enforced by the local channel handler per device identity.
@@ -55,7 +55,7 @@ export function localStreamUrl(port: number, path: string, proof: string): URL {
 
 /**
  * Bridge a binary WebSocket stream channel until either side closes. Returns 502 if the local WebSocket fails to open
- * (invalid proof, expired session, or rejected by Companion); otherwise returns 200 and sends an end frame on close.
+ * (invalid proof, expired session, or rejected by Host daemon); otherwise returns 200 and sends an end frame on close.
  */
 export async function bridgeStreamTunnel(options: StreamBridgeOptions): Promise<void> {
   const { route, local, signal } = options;

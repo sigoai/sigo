@@ -25,8 +25,8 @@ export async function routeGitHub(
   github: ReturnType<typeof fakeGitHub>,
   approve = true,
 ) {
-  // Local workbench sign-in carries `?origin=` and Desktop sign-in uses `/v1/desktop/sign-in/github`; intercept both.
-  await page.route(/\/v1\/(?:web|desktop)\/sign-in\/github(?:\?.*)?$/, async (route) => {
+  // Local workbench sign-in carries `?origin=`; Desktop and CLI sign-in use platform-specific routes.
+  await page.route(/\/v1\/(?:web|desktop|cli)\/sign-in\/github(?:\?.*)?$/, async (route) => {
     const response = await route.fetch({ maxRedirects: 0 });
     const authorize = new URL(response.headers()["location"] ?? "");
     expect(authorize.origin + authorize.pathname).toBe(GITHUB_AUTHORIZE_URL);
@@ -52,6 +52,7 @@ export async function startLocalService(options: {
   persistRoot?: string;
   declaredOrigin?: string;
   email?: "recording";
+  legacyRelay?: boolean;
   bulkTasksHost?: boolean;
 }): Promise<{ service: TestService; address: URL }> {
   const port = await relayPort();
@@ -65,6 +66,7 @@ export async function startLocalService(options: {
     ...(options.bindings && { bindings: options.bindings }),
     ...(options.persistRoot && { persistRoot: options.persistRoot }),
     ...(options.email && { email: options.email }),
+    ...(options.legacyRelay && { legacyRelay: true }),
     ...(options.bulkTasksHost && { bulkTasksHost: options.bulkTasksHost }),
   });
   return { service, address };
@@ -108,6 +110,7 @@ export async function startAccountSite(
     github?: ReturnType<typeof fakeGitHub>;
     bindings?: Record<string, string>;
     persistRoot?: string;
+    legacyRelay?: boolean;
   } = {},
 ): Promise<AccountSite> {
   const webHost = startAccountWebHost();

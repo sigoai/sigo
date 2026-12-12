@@ -104,7 +104,7 @@ export const MODEL_ACCESS_MIGRATIONS: NamespaceMigrationSet = {
       version: 3,
       name: "store_bot_models_per_bot",
       // ADR-0057: the Bot model is stored per Bot only. The environment default moves into every
-      // Bot that had none (read from the bots namespace's `bot_bots`, which Companion migrates
+      // Bot that had none (read from the bots namespace's `bot_bots`, which Host daemon migrates
       // first), then the environment scope is gone. No compatibility layer is kept.
       sql: `
         CREATE TABLE model_bot_models (

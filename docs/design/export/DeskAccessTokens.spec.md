@@ -3,7 +3,7 @@
 # Desktop · Personal access tokens (DeskAccessTokens)
 
 - Source: [DeskAccessTokens.dc.html](../DeskAccessTokens.dc.html)
-- Source hash: `sha256:bf1ff055c08d9a48`
+- Source hash: `sha256:c0fed14a4296ecd2`
 - Page title: Desktop · Personal access tokens
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -119,7 +119,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “Send a token as”
           - code “Authorization: Bearer”
           - “, or link a computer with”
-          - code “sigo login --token”
+          - code “sigo computer link --token”
           - “. Expired tokens stop working but stay here until you delete them.”
   - if `{{creating}}`
     - form role=“dialog” aria-modal=“true”
@@ -190,7 +190,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Send a token as”
 - “Authorization: Bearer”
 - “, or link a computer with”
-- “sigo login --token”
+- “sigo computer link --token”
 - “. Expired tokens stop working but stay here until you delete them.”
 - “Create Personal access token”
 - “Name”
@@ -244,14 +244,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Delete”
 - “Revoke”
 - “Link a computer without a browser”
-- “sigo login --token <token>”
+- “sigo computer link --token <token>”
 - “Or set it in the environment for scripts and CI”
-- “SIGO_TOKEN=<token> sigo login”
+- “SIGO_TOKEN=<token> sigo computer link”
 - “Call the Sigo API”
 - “Authorization: Bearer <token>”
 - “Link a computer”
-- “sigo login --token”
-- “Copy sigo login command”
+- “sigo computer link --token”
+- “Copy sigo computer link command”
 - “Scripts and CI”
 - “SIGO_TOKEN=”
 - “Copy SIGO_TOKEN line”

@@ -61,7 +61,7 @@ export interface FilesWatcher {
   activeRootCount(): number;
   /** Current client listener reference count for a canonical root path (0 when released). */
   listenerCount(rootPath: string): number;
-  /** Release all active OS subscriptions immediately (e.g. Companion shutdown). */
+  /** Release all active OS subscriptions immediately (e.g. Host daemon shutdown). */
   closeAll(): Promise<void>;
 }
 

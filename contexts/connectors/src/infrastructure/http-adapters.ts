@@ -188,7 +188,7 @@ async function parseJsonResponse(response: Response): Promise<unknown> {
   return response.json();
 }
 
-/** Exchange an OAuth authorization code + PKCE `code_verifier` directly from Companion (never via Relay). */
+/** Exchange an OAuth authorization code + PKCE `code_verifier` directly from Host daemon (never via Relay). */
 export async function exchangeOAuthCode(
   input: {
     readonly tokenUrl: string;

@@ -2,11 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { z } from "zod";
 
-import { pushCredentialPath, type GatewayCredential, type LiveActivityReport } from "./contract.ts";
+import { pushCredentialPath, type LiveActivityReport } from "./contract.ts";
 import type { GatewayReply, PushGatewayClient } from "./push-gateway-client.ts";
 
 // Environment-side push credentials (ADR-0007, SIGO-83): the official app signed into a self-hosted service attaches a gateway-issued credential
-// inside its push registration, and Companion uses it to send sealed deliveries and Live Activity reports to the official gateway.
+// inside its push registration, and Host daemon uses it to send sealed deliveries and Live Activity reports to the official gateway.
 // All three credential invalidation paths converge here: delete at the gateway when a device is revoked or re-registered,
 // and stop using a credential when the gateway reports it invalid (app signed out or rotated).
 
@@ -46,20 +46,6 @@ export class GatewayCredentials {
         registration TEXT NOT NULL, current INTEGER NOT NULL
       );
     `);
-  }
-
-  /** On device (re-)registration: deactivate prior credentials and record the new one if provided. */
-  remember(device: string, registration: string, credential: GatewayCredential | undefined): void {
-    this.#db.prepare("UPDATE gateway_credentials SET current = 0 WHERE device = ?").run(device);
-    if (!credential) return;
-    this.#db
-      .prepare(
-        `INSERT INTO gateway_credentials (credential, device, gateway, registration, current)
-         VALUES (?, ?, ?, ?, 1)
-         ON CONFLICT(credential) DO UPDATE SET device=excluded.device, gateway=excluded.gateway,
-           registration=excluded.registration, current=1`,
-      )
-      .run(credential.credential, device, credential.gateway, registration);
   }
 
   /** Active credential route for this device and registration; skipped if the gateway is marked unsupported. */

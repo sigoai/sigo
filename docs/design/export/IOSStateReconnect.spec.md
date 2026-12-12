@@ -3,7 +3,7 @@
 # State · Reconnecting (IOSStateReconnect)
 
 - Source: [IOSStateReconnect.dc.html](../IOSStateReconnect.dc.html)
-- Source hash: `sha256:19f5c249ba8f9d0a`
+- Source hash: `sha256:ae64c4cffda409ba`
 - Page title: Sigo iOS Reconnecting
 - Group: iOS states
 - Preview size: 390 × 844
@@ -16,19 +16,26 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `phase` | enum | connected / grace / reconnecting / warning | "reconnecting" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | implemented | 1 |
+| phase=connected / grace / reconnecting / warning | ios | implemented | 1 |
 
 State screenshots (run `pnpm design:render IOSStateReconnect` into `docs/design/export/IOSStateReconnect/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | dark | `IOSStateReconnect/default.dark.png` |
-| default | light | `IOSStateReconnect/default.light.png` |
+| phase=connected | dark | `IOSStateReconnect/phase-connected.dark.png` |
+| phase=connected | light | `IOSStateReconnect/phase-connected.light.png` |
+| phase=grace | dark | `IOSStateReconnect/phase-grace.dark.png` |
+| phase=grace | light | `IOSStateReconnect/phase-grace.light.png` |
+| phase=reconnecting | dark | `IOSStateReconnect/phase-reconnecting.dark.png` |
+| phase=reconnecting | light | `IOSStateReconnect/phase-reconnecting.light.png` |
+| phase=warning | dark | `IOSStateReconnect/phase-warning.dark.png` |
+| phase=warning | light | `IOSStateReconnect/phase-warning.light.png` |
 
 ## Shared components
 
@@ -36,9 +43,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-offline`, `--fg-subtle`, `--fg-terminal`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--status-attention`, `--status-attention-dim`, `--surface-glass`, `--surface-terminal`
-
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-offline`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-glass`, `--surface-terminal`
+`--accent`, `--danger`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fill-diff-removed`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--surface-card`, `--surface-glass`, `--surface-terminal`
 
 ## Structure
 
@@ -48,16 +53,20 @@ Only semantic elements, control flow (if / each) and component references are ke
   - svg
 - “SIGO-13 wrap-up”
 - “sigo · sigo-13”
-- div role=“status”
-  - svg
-  - “Connection lost, reconnecting”
-  - “Showing the last frame from 10:42”
-  - button type=“button” “Reconnect”
+- if `{{reconnecting}}`
+  - div role=“status” “Reconnecting…”
+- if `{{warning}}`
+  - div role=“alert”
+    - svg
+    - “Could not reconnect”
+    - “Showing the last frame from 10:42”
+    - button type=“button” “Retry”
 - pre “Ready to tick SIGO-13 in the issue tracker for acceptance. Android only verified to the pairing page, observing / take control / input untested on device. ? Mark them as unverified and move to done? ❯ 1 Mark as unverified, move to done 2 Wait for me to finish Android testing 3 Other reply…”
-- p “Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically.”
+- if `{{warning}}`
+  - p “Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically.”
 - label “Reply draft”
 - input type=“text”
-- “Unsent”
+- if `{{warning}}` “Unsent”
 - button aria-label=“Send, unavailable until connection is restored” type=“button”
   - svg
 
@@ -68,9 +77,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Back to Inbox”
 - “SIGO-13 wrap-up”
 - “sigo · sigo-13”
-- “Connection lost, reconnecting”
+- “Reconnecting…”
+- “Could not reconnect”
 - “Showing the last frame from 10:42”
-- “Reconnect”
+- “Retry”
 - “Ready to tick SIGO-13 in the issue tracker for acceptance. Android only verified to the pairing page, observing / take control / input untested on device. ? Mark them as unverified and move to done? ❯ 1 Mark as unverified, move to done 2 Wait for me to finish Android testing 3 Other reply…”
 - “Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically.”
 - “Reply draft”

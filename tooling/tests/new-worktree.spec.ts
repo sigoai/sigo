@@ -17,7 +17,7 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 
 // G5b (SIGO-113): "or New worktree" in the New terminal dialog. Expectations come from independent sources: the test creates a git repo,
 // verifies directory, branch, and new terminal cwd via git and `hc get`, and places a post-checkout hook that writes a sentinel file if executed.
-// Targets Local workbench (Local owner, ADR-0014); Desktop shares the Companion API and dialog component, while main-process interception of Cmd+T / Cmd+Enter
+// Targets Local workbench (Local owner, ADR-0014); Desktop shares the Host daemon API and dialog component, while main-process interception of Cmd+T / Cmd+Enter
 // is covered by desktop.spec. Uses an isolated real core (temp HOME/XDG, explicit socket) stopped at the end.
 
 const hc = process.env.SIGO_TEST_HC;

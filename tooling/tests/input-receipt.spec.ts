@@ -10,7 +10,7 @@ import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./loca
 import { openRecordsChannel, pageCookie, referenceFor } from "./records-channel.ts";
 
 // SIGO-300: data-channel input receipt. When another viewer takes control while this page's downstream is held (so it does not
-// know yet), Companion rejects typed characters due to a stale generation; upon receiving the receipt, this page takes control
+// know yet), Host daemon rejects typed characters due to a stale generation; upon receiving the receipt, this page takes control
 // again per ADR-0016 and resends in order. Real isolated core: trust only the probe (probe.py) for delivered bytes.
 // Downstream is held via a same-host proxy (the data channel runs in a worker, invisible to Playwright WebSocket routing).
 
@@ -76,7 +76,7 @@ test("代次过期时打的字被拒收，重新接管后按序送达：探针�
 
     // Another viewer takes control; this page's downstream is held, so it thinks it still has control and sends "bcd" on the stale generation.
     proxy.hold();
-    // Other viewer connects directly to Companion (bypassing proxy) on another data channel of the same Local owner session.
+    // Other viewer connects directly to Host daemon (bypassing proxy) on another data channel of the same Local owner session.
     const other = await openRecordsChannel(local.origin, await pageCookie(page));
     other.send({
       kind: "mount",
@@ -89,7 +89,7 @@ test("代次过期时打的字被拒收，重新接管后按序送达：探针�
     const taken = await other.control(1, 1);
     expect(taken).toMatchObject({ take: "taken", owner: "self" });
     await page.keyboard.type("bcd");
-    // Bytes from the stale generation were not written (rejected by Companion, not merely delayed).
+    // Bytes from the stale generation were not written (rejected by Host daemon, not merely delayed).
     await page.waitForTimeout(800);
     expect((await core.probe()).keys).toBe(hex("a"));
 

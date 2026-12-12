@@ -3,6 +3,12 @@ import {
   CONVERSATIONS_CHANNEL_PATH,
   MAX_CONVERSATIONS_MESSAGE_BYTES,
 } from "@sigo/conversations/contract";
+import { environmentProtocolSession, readEnvironmentHello } from "@sigo/environment/client";
+import {
+  ENVIRONMENT_HELLO_PATH,
+  ENVIRONMENT_STREAM_PATH,
+  environmentHello,
+} from "@sigo/environment/contract";
 import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
 import {
   openStreamThroughRelay,
@@ -15,6 +21,7 @@ import {
   TERMINAL_RECORDS_PATH,
 } from "@sigo/terminals/contract";
 
+import app from "../../app.json";
 import { accountApi } from "../account/account-api.ts";
 import { readServiceRelay } from "../account/service-relay.ts";
 import { forgetConversationsClients } from "../conversations-channel.ts";
@@ -117,20 +124,53 @@ export function relayConnection(
     };
   }
 
+  const protocol = environmentProtocolSession(
+    environmentHello(app.expo.version),
+    async (hello, signal) => {
+      const response = await requestThroughRelay(
+        await target(ENVIRONMENT_HELLO_PATH, signal),
+        { path: ENVIRONMENT_HELLO_PATH, body: JSON.stringify(hello), session: null },
+        signal,
+      );
+      try {
+        return await readEnvironmentHello(response.head.status, response.body);
+      } finally {
+        response.close();
+      }
+    },
+    access.signal,
+  );
+
   return sessionConnection({
     id: remoteEnvironmentKey({ origin: service.origin, environmentId }),
     access,
     transport: {
-      async request(path, body, session, signal, beforeSend) {
+      async request(path, payload, session, signal, beforeSend) {
+        await protocol.ready(signal);
         const response = await requestThroughRelay(
           await target(path, signal),
-          { path, body: JSON.stringify(body), session },
+          { path, body: JSON.stringify(payload), session },
           signal,
           beforeSend,
-        );
-        return { ...response, status: response.head.status, session: response.head.session };
+        ).catch((error: unknown) => {
+          if (!signal.aborted) protocol.reset();
+          throw error;
+        });
+        if (response.head.status === 503) protocol.reset();
+        const body =
+          path === ENVIRONMENT_STREAM_PATH && response.head.status === 200
+            ? (async function* () {
+                try {
+                  yield* response.body;
+                } finally {
+                  if (!signal.aborted) protocol.reset();
+                }
+              })()
+            : response.body;
+        return { ...response, body, status: response.head.status, session: response.head.session };
       },
       async openRecords(proof, session, signal, channel = "terminal") {
+        await protocol.ready(signal);
         const route =
           channel === "conversations"
             ? {

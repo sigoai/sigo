@@ -7,6 +7,8 @@ date: 2026-12-11
 
 # 0123 Projects: a Projects tab, a Project page with Overview, Tasks, and Documents, and a Project on every Task
 
+> **Amended 2026-12-12 by [ADR-0064](../../adr/0064-project-lifecycle-and-workspace-content-naming.md).** Adds the `Backlog` status and a Project color, starts a Project by itself when its first Task starts, restores deleted Projects for 30 days like Tasks, and links Projects by a short id.
+
 > 2026-12-11, decided by the owner. Implements [ADR-0058](../../adr/0058-projects-group-tasks-and-name-repositories-by-remote.md). Revises [0065](./0065-task-first-class.md), [0066](./0066-task-detail.md), [0072](./0072-task-properties-relations-subtasks.md), and [0076](./0076-workspace-top-bar-tasks-documents-designs.md).
 
 ## Background
@@ -22,24 +24,24 @@ A Workspace holds Tasks, Documents, and Designs, but nothing says which of them 
 
 ### Projects list
 
-- One row per Project: icon, name, summary (muted, truncated), lead avatar, target date, progress ring with percent, and Task count.
-- Rows are grouped by status in this order: `In progress`, `Planned`, `Paused`, then `Completed` and `Canceled` folded into one collapsed `Closed` group with a count. Inside a group, rows sort by target date, earliest first, then by name; Projects without a target date come last.
+- One row per Project: icon in the Project color, name, summary (muted, truncated), lead avatar, target date, progress ring with percent, and Task count.
+- Rows are grouped by status in this order: `In progress`, `Planned`, `Backlog`, `Paused`, then `Completed` and `Canceled` folded into one collapsed `Closed` group with a count. Inside a group, rows sort by target date, earliest first, then by name; Projects without a target date come last.
 - A target date in the past on an open Project shows in the danger color.
 - Empty state: "Projects group Tasks toward one goal. Give a Project a brief and its repositories, and Bots start with both." and a `New Project` button.
 
 ### Project page
 
 - The top bar keeps `Projects` selected. The card header holds a breadcrumb (`Projects / Payments v2`), the Project's icon and editable name, the one-line summary under it, and an overflow menu (`Copy link`, `Delete Project...`).
-- A property row under the header: Status, Lead, Target date, Progress (ring, `12 of 18`), Repositories (default first, `+2`). Each value edits inline; Guests see values only.
+- A property row under the header: Status, Lead, Target date, Progress (ring, `12 of 18`: completed out of Tasks that are not canceled), Repositories (default first, `+2`). Each value edits inline; Guests see values only, as plain text with no pickers.
 - Three tabs inside the card: `Overview`, `Tasks`, `Documents`. Overview is the default.
-  - **Overview**: the Project brief, edited in place with the Document editor, and to its right an `Activity` column: status changes, Tasks completed, delivery revisions accepted, newest first.
+  - **Overview**: the Project brief, edited in place with the Document editor, and to its right an `Activity` column: status, lead, target date, name, and repository changes, Tasks completed, delivery revisions accepted, deletion and restore, newest first. A status change Sigo made by itself (the first Task starting) reads "Sigo moved to In progress"; a lead cleared because they left reads "Lead cleared: Leen left the Workspace".
   - **Tasks**: the Task list ([0073](./0073-task-list-and-board-views.md)) filtered to the Project, with its List / Kanban switch. The primary button reads `New Task` and the new Task starts in this Project.
   - **Documents**: Documents and Designs that belong to the Project, in one list with a kind icon, newest edit first. `Add existing...` and `New Document` sit in the tab header.
 - When every Task is completed and the Project is open, a quiet banner above the tabs tells the lead "All tasks are done." with `Complete project`. Other members see the banner without the button.
 
 ### New Project
 
-- A dialog, like New Task ([0065](./0065-task-first-class.md)): icon picker and name in one row, summary, brief (collapsed until clicked), and a property row: Status (`Planned`), Lead (the creator), Target date, Repositories. `Create Project` is the primary button; it opens the new Project.
+- A dialog, like New Task ([0065](./0065-task-first-class.md)): icon and color picker and name in one row, summary, brief (collapsed until clicked), and a property row: Status (`Planned`), Lead (the creator), Target date, Repositories. `Create Project` is the primary button; it opens the new Project.
 - Repositories are typed or pasted as remotes (`github.com/acme/pay`, an `https://` or `git@` URL is normalized). Below the field, repositories already used by this Workspace's Projects are suggested. The first one added is the default.
 
 ### Tasks
@@ -52,10 +54,10 @@ A Workspace holds Tasks, Documents, and Designs, but nothing says which of them 
 
 ### Deleting
 
-- Members and the Owner can create and edit Projects; Guests cannot. Deleting a Project needs confirmation that names how many Tasks it holds; its Tasks, Documents, and Designs stay and lose the Project. A deleted Project is restorable for 7 days from `Recently deleted`, like a Deleted Workspace.
+- Members and the Owner can create, edit, and delete Projects; Guests cannot. Deleting a Project needs confirmation that names how many Tasks it holds. The person who deleted it or the Workspace Owner can restore it for 30 days, like a Deleted Task; until it is purged its Tasks, Documents, and Designs keep it, and restore brings them back together. A link to a deleted Project opens a page reading "Payments v2 was deleted" with who and when, and `Restore` for people allowed to restore it.
 
 ## Consequences
 
-- New boards: `DeskProjectList`, `DeskProjectDetail`, `DeskNewProject`. `DeskWorkspaceBar` gains the `Projects` tab and a `projects` tab state.
+- New boards: `DeskProjectList`, `DeskProjectDetail`, `DeskNewProject`. After ADR-0064 they need the `Backlog` group, the Project color, and registered states: `DeskProjectList` (`empty`, `guest`), `DeskProjectDetail` (`overview`, `tasks`, `documents`, `all-done`, `deleted`, `guest`), `DeskNewProject` (`default`, `repository-suggestions`). `DeskWorkspaceBar` gains the `Projects` tab and a `projects` tab state.
 - `DeskTaskDetail`, `DeskTaskList`, and `DeskNewTask` need the Project property, chip, filter, and grouping; tracked as follow-up board edits.
 - Open: mobile Workspace screens, Inbox grouping by Project, and whether workbench Spaces show a Project chip derived from their repository.

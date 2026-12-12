@@ -18,7 +18,7 @@ import { WorkbenchContext } from "../workbench/workbench-context.ts";
 import { useRefreshOwnerDevices } from "./owner-devices.ts";
 
 // "Add phone" (DeskAddPhone board): QR code = local environment-signed AddDeviceTicket (requested by the
-// Local owner via Companion API) + one-time login handoff credential signed by the Account Service.
+// Local owner via Host daemon API) + one-time login handoff credential signed by the Account Service.
 // Whichever side holds the Account session signs the handoff: main process (Host) on Desktop, or this
 // page in the local browser. Only one code is active at a time: issuing a new code or closing the dialog
 // cancels the previous ticket and login credential.

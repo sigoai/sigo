@@ -13,7 +13,7 @@ interface D1Like {
 
 /**
  * Static Ed25519 signing key for tests only. Once seeded into signing_keys, Account JWTs issued by the Service have a known kid and public key,
- * so verifiers (Relay, Companion tests) can check them directly with TEST_SIGNING_PUBLIC_JWK without fetching JWKS first.
+ * so verifiers (Relay, Host daemon tests) can check them directly with TEST_SIGNING_PUBLIC_JWK without fetching JWKS first.
  */
 export const TEST_SIGNING_KEY_ID = "test-signing-key";
 const privateJwk = {

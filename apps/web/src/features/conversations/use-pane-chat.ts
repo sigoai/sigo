@@ -109,7 +109,7 @@ export function shownView(
 
 /**
  * A pane's Chat view (ADR-0012): which view shows, whether Chat can be chosen, and the conversation. The
- * conversation is subscribed only while Chat is showing, so Companion tails transcripts for visible panes only.
+ * conversation is subscribed only while Chat is showing, so Host daemon tails transcripts for visible panes only.
  * The view chosen is remembered on this device under `viewKey` (see `PANE_VIEW_STORED`), so the pane opens on it again
  * after a reload or reconnect, once its agent reports in.
  */

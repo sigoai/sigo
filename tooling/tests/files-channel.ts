@@ -3,8 +3,8 @@ import { MessageChannel } from "node:worker_threads";
 import { openStreamThroughRelay } from "#test-fixtures/relay-client";
 import type { TerminalReference } from "#test-fixtures/terminals-contract";
 
-import type { Companion } from "../../apps/companion/src/daemon.ts";
 import { serveRecordPort, type RecordPortEnd } from "../../apps/desktop/src/record-port.ts";
+import type { HostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import {
   createFilesChannelClient,
   type FilesChannelClient,
@@ -103,7 +103,7 @@ function createBufferedBridge(
   };
 }
 
-/** Open a Files channel over Companion's loopback WebSocket listener. */
+/** Open a Files channel over Host daemon's loopback WebSocket listener. */
 export async function openLoopbackFilesChannel(
   origin: string,
   cookie: string | undefined,
@@ -148,21 +148,18 @@ export async function openLoopbackFilesChannel(
   return { status: 200, channel: bridge.channel };
 }
 
-/** Open a Files channel over Desktop's hosted-Companion MessagePort bridge (`openLocalFiles` + `serveRecordPort`). */
+/** Open a Files channel over Desktop's hosted-Host daemon MessagePort bridge (`openLocalFiles` + `serveRecordPort`). */
 export function openPortFilesChannel(
-  companion: Companion,
+  hostDaemon: HostDaemon,
   cookie: string,
 ): { status: number; channel?: TestFilesChannel } {
   const { port1, port2 } = new MessageChannel();
   const bridge = createBufferedBridge(
     (bytes) => port2.postMessage(bytes),
-    () => {
-      port2.close();
-      port1.close();
-    },
+    () => port2.close(),
   );
 
-  // Attach client port listeners BEFORE serveRecordPort triggers Companion's initial `hello` frame.
+  // Attach client port listeners BEFORE serveRecordPort triggers Host daemon's initial `hello` frame.
   port2.on("message", (data: unknown) => {
     if (!(data instanceof Uint8Array)) return;
     bridge.push(data);
@@ -184,7 +181,7 @@ export function openPortFilesChannel(
   };
 
   const accepted = serveRecordPort(serverPort, (transport) =>
-    companion.openLocalFiles(cookie, transport),
+    hostDaemon.openLocalFiles(cookie, transport),
   );
   if (!accepted) {
     bridge.channel.close();

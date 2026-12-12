@@ -4,15 +4,16 @@ import { basename, join } from "node:path";
 
 import { expect, test, type Locator, type Page, type Worker } from "@playwright/test";
 
-import { runDevices } from "./companion-fixture.ts";
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
+import { localMounts } from "./local-environment.ts";
 import { decodePng } from "./png-pixels.ts";
 import { cdpSampler, type FrameSampler, type SampledFrame } from "./window-frames.ts";
 
 // SIGO-293 (ADR-0028 "Mount policy"): remote computers opened via Relay use the new local presentation path -- Relay forwards the same binary records end-to-end encrypted,
 // and remote core terminals mount per policy (all in active Space, 8 most recently visited, 2 MB/s per computer). Real isolated core + local Worker
-// (Account + Relay + hosted static site reading apps/web/dist and _headers) + real Companion linked to Account via `sigo login`.
+// (Account + Relay + hosted static site reading apps/web/dist and _headers) + real Host daemon linked to Account via `sigo login`.
 // Inspect switches frame-by-frame (CDP screencast): mounted switches complete on the same frame with 0 intermediate frames; unmounted keeps old frame until first screen arrives and switches on that frame.
 // Also verifies: static site cross-origin isolation, disconnecting least-recently-viewed stream at bandwidth cap, auto-recovery redrawing latest screen after disconnect, and clearing screen on revoke; records first-screen and echo timings.
 //   SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
@@ -210,31 +211,26 @@ function quantile(values: readonly number[], q: number) {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * q) - 1))] ?? 0;
 }
 
-// Hold one authenticated replay record for longer than the first-screen settle timer.
-// Size still reaches the channel worker on the replacement mount before its first output.
-async function delayReconnectReplay(worker: Worker, address: string) {
-  await worker.evaluate((target) => {
-    let mountId: number | undefined;
-    let sized = false;
+// Hold the first output from the resumed mount longer than the first-screen settle timer.
+async function delayReconnectReplay(worker: Worker, mountId: number) {
+  await worker.evaluate((targetMount) => {
+    let resumed = false;
     let delayed = false;
-    addEventListener("message", ({ data }: MessageEvent) => {
-      if (data?.t === "mount" && data.address === target) mountId = data.mountId;
-    });
 
     const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
     crypto.subtle.decrypt = async (algorithm, key, data) => {
       const plain = await decrypt(algorithm, key, data);
-      if (mountId === undefined || delayed || plain.byteLength < 10) return plain;
+      if (delayed || plain.byteLength < 10) return plain;
       const bytes = new DataView(plain);
       // The relay data frame (0x02) contains length-prefixed terminal records.
       if (bytes.getUint8(0) !== 0x02) return plain;
       for (let offset = 1; offset + 9 <= plain.byteLength;) {
         const recordBytes = bytes.getUint32(offset, true);
         if (recordBytes < 5 || offset + 4 + recordBytes > plain.byteLength) break;
-        if (bytes.getUint32(offset + 5, true) === mountId) {
+        if (bytes.getUint32(offset + 5, true) === targetMount) {
           const kind = bytes.getUint8(offset + 4);
-          if (kind === 0x45) sized = true;
-          if (kind === 0x44 && sized) {
+          if (kind === 0x4c) resumed = true;
+          if (kind === 0x44 && resumed) {
             delayed = true;
             await new Promise((resolve) => setTimeout(resolve, 150));
             Reflect.set(globalThis, "sigoReplayReleased", true);
@@ -245,7 +241,7 @@ async function delayReconnectReplay(worker: Worker, address: string) {
       }
       return plain;
     };
-  }, address);
+  }, mountId);
 }
 
 test("relay presentation preserves scenes, echo under flood, and the screen across restart", async ({
@@ -336,6 +332,8 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
       timeout: 60_000,
     });
     await expect.poll(() => shownScene(page), { timeout: 60_000 }).toBe("a1");
+    const originalMount = (await localMounts(page)).findLast(({ address }) => address === "t7");
+    if (!originalMount) throw new Error("The original probe mount was not recorded.");
     // Mount policy: all terminals in current Space (A) are mounted; untouched terminals in B and C are not mounted.
     await expect
       .poll(async () => {
@@ -536,7 +534,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
     }
     report.echoMs = { p50: quantile(echo, 0.5), p95: quantile(echo, 0.95), all: echo };
 
-    // 5. Bandwidth cap (review B9): worker declares 2 MB/s when opening Relay tunnel and Companion throttles forwarding accordingly. Visit C (3 MB/s flood)
+    // 5. Bandwidth cap (review B9): worker declares 2 MB/s when opening Relay tunnel and Host daemon throttles forwarding accordingly. Visit C (3 MB/s flood)
     // and return to A: C stays mounted in recently-visited (client no longer drops mounts on traffic), while current Space terminals stay mounted with normal echo.
     await spaceRow(page, "丙").click();
     await expect
@@ -575,7 +573,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
       all: floodEcho,
     };
 
-    // 6. Auto-recovery after disconnect: restart Companion (closing the data channel); screen stays intact and shows the latest content once reconnected (TICK keeps advancing).
+    // 6. Auto-recovery after disconnect: restart Host daemon (closing the data channel); screen stays intact and shows the latest content once reconnected (TICK keeps advancing).
     await tabOf(page, "甲一").click();
     await expect.poll(() => shownScene(page)).toBe("a1");
     const tickOf = (text: string | undefined) => Number(/TICK-(\d+)/.exec(text ?? "")?.[1] ?? -1);
@@ -583,7 +581,9 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
     expect(before).toBeGreaterThan(0);
     const channelWorker = page.workers().find((worker) => worker.url().includes("channel-worker"));
     if (!channelWorker) throw new Error("Terminal channel worker was not found.");
-    await delayReconnectReplay(channelWorker, "t7");
+    expect((await localMounts(page)).findLast(({ address }) => address === "t7")).toEqual(
+      originalMount,
+    );
     const blank: number[] = [];
     report.restartBlank = blank;
     const beforeRestart = await core.probe();
@@ -595,8 +595,9 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
         await page.waitForTimeout(20);
       }
     })();
+    await delayReconnectReplay(channelWorker, originalMount.mountId);
     const restartAt = Date.now();
-    await linked.restartCompanion();
+    await linked.restartHostDaemon();
     await expect
       .poll(async () => tickOf(await paneText(page, "a1")), { timeout: 60_000 })
       .toBeGreaterThan(before + 5);
@@ -628,8 +629,8 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
     const device = /^\s*([0-9a-f]{12})\s/m.exec(listed.output)?.[1];
     expect(device, listed.output).toBeTruthy();
     const commandAt = Date.now();
-    const revoked = runDevices(linked.env, "revoke", device!);
-    // CLI process startup takes a few hundred ms; revoke commits before exit, so measure from exit to Companion push clearing the screen.
+    const revoked = await runDevicesAsync(linked.env, "revoke", device!);
+    // CLI process startup takes a few hundred ms; revoke commits before exit, so measure from exit to Host daemon push clearing the screen.
     const revokedAt = Date.now();
     expect(revoked.code, revoked.output).toBe(0);
     await expect

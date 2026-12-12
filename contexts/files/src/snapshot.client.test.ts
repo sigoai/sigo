@@ -418,7 +418,7 @@ describe("FilesSnapshotCache & snapshot helpers (@sigo/files/client)", () => {
       ),
     ).toBe(true);
 
-    // Reconnecting with a brand new Companion root handle migrates expanded paths without losing rows.
+    // Reconnecting with a brand new Host daemon root handle migrates expanded paths without losing rows.
     offlineModel.setOffline(false);
     offlineModel.setFocusedRoot(
       "env-1:handle-new",

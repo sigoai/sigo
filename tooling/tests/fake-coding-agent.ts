@@ -1,7 +1,7 @@
-// Scripted stand-in for `codex` in Playwright specs (ADR-0057). Production Companion has no
+// Scripted stand-in for `codex` in Playwright specs (ADR-0057). Production Host daemon has no
 // scripted model, so specs that need a Bot to answer put this agent on the login shell's PATH:
 // host runtime discovery finds it as a Ready Codex coding plan, a new Bot picks it automatically,
-// and each Bot turn runs it like the real agent. It reads the prompt Companion writes on stdin,
+// and each Bot turn runs it like the real agent. It reads the prompt Host daemon writes on stdin,
 // answers with the scripted Bot replies from `@sigo/bots` test support, and prints
 // `codex exec --json` events (a Sigo tool call is a `tool_call` line, as the Bot brain expects).
 //
@@ -17,7 +17,7 @@ import {
 
 type TranscriptMessage = DefaultBotResponderRequest["messages"][number];
 
-/** Turn the prompt Companion sends a coding plan back into the transcript it was built from. */
+/** Turn the prompt Host daemon sends a coding plan back into the transcript it was built from. */
 export function parseCodingPlanPrompt(
   prompt: string,
 ): Omit<DefaultBotResponderRequest, "toolNames"> {
@@ -107,7 +107,7 @@ async function main(args: readonly string[]): Promise<number> {
 }
 
 /**
- * Put the scripted coding agent on the login shell's PATH for a Companion whose HOME is `home`,
+ * Put the scripted coding agent on the login shell's PATH for a Host daemon whose HOME is `home`,
  * so its host runtime discovery reports Codex as Ready.
  */
 export function installScriptedCodingAgent(home: string): void {

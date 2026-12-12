@@ -1,6 +1,6 @@
 ---
 name: verify-web
-description: Verify Sigo browser changes against a real isolated `herdr-core` using Chromium/Playwright (or `ego-browser` when available), checking account access, terminal viewing/observation, attention-based takeover, input delivery, and PTY dimensions while capturing screenshots and PTY probe evidence. Use for Web or Companion browser verification; use `deploy` for production rollouts.
+description: Verify Sigo browser changes against a real isolated `herdr-core` using Chromium/Playwright (or `ego-browser` when available), checking account access, terminal viewing/observation, attention-based takeover, input delivery, and PTY dimensions while capturing screenshots and PTY probe evidence. Use for Web or Host daemon browser verification; use `deploy` for production rollouts.
 ---
 
 # Web Startup & Targeted Verification
@@ -17,7 +17,7 @@ Platform-neutral isolation rules, evidence fields, and browser trust boundaries 
 Use for:
 
 - Verifying browser account access, viewing, attention-based takeover, input bytes, and PTY sizing.
-- Capturing real browser evidence after modifying `apps/web` or Companion `/api/*` interactions.
+- Capturing real browser evidence after modifying `apps/web` or Host daemon `/api/*` interactions.
 - Reproducing browser-specific bugs (rendering stalls, takeover races, lost input, sizing mismatches).
 
 Do not use for:
@@ -30,15 +30,15 @@ Do not use for:
 ## Startup Facts
 
 - Keep development (`pnpm dev`) separate from verification. Verification always runs against a fresh isolated `herdr-core`, never the daily core or `--dev-core`.
-- Hosted Web opens computers exclusively through an account service and relay. Companion's loopback listener separately serves the local workbench (`sigo open`, local-owner cookie required; loopback API requests without that cookie return 403).
-- Local verification uses `tooling/tests/mobile-account-site.ts` (local Worker for accounts + relay, standalone static Web server serving `apps/web/dist`, local GitHub OAuth stub, and real Companion linked via `sigo login`). Build first:
+- Hosted Web opens computers exclusively through an account service and relay. Host daemon's loopback listener separately serves the local workbench (`sigo open`, local-owner cookie required; loopback API requests without that cookie return 403).
+- Local verification uses `tooling/tests/mobile-account-site.ts` (local Worker for accounts + relay, standalone static Web server serving `apps/web/dist`, local GitHub OAuth stub, and real Host daemon linked via `sigo login`). Build first:
 
   ```sh
   pnpm install --frozen-lockfile
-  pnpm build
+  pnpm build:e2e
   ```
 
-- Rebuild (`pnpm build`) and reload after Web edits; restart the site script after Companion or Worker edits. Never point `SIGO_STATE_DIR` at `~/.sigo`.
+- Rebuild (`pnpm build:e2e`) and reload after Web edits; restart the site script after Host daemon or Worker edits. Never point `SIGO_STATE_DIR` at `~/.sigo`.
 
 ## 1. Launch Isolated Environment
 
@@ -48,7 +48,7 @@ Start the isolated core and `acceptance-probe` terminal per [docs/agents/accepta
 ROOT=$(bash tooling/accept/isolated-core.sh up) && . "$ROOT/env.sh"
 ```
 
-Wait for `$ROOT/probe.sock` to appear. Then start the local account service, static Web server, and linked Companion:
+Wait for `$ROOT/probe.sock` to appear. Then start the local account service, static Web server, and linked Host daemon:
 
 ```sh
 MOBILE_SERVICE_PORT=0 WEB_PORT=0 node tooling/tests/mobile-account-site.ts \
@@ -59,16 +59,16 @@ until grep -q '^READY ' "$ROOT/site.log"; do
   sleep 1
 done
 WEB=$(sed -n 's/^READY .* web=\([^ ]*\) .*/\1/p' "$ROOT/site.log")
-COMPANION=$(sed -n 's/^READY .* companion=\(.*\)$/\1/p' "$ROOT/site.log")
+HOST_DAEMON=$(sed -n 's/^READY .* host-daemon=\(.*\)$/\1/p' "$ROOT/site.log")
 ```
 
 Quick health check:
 
 ```sh
-curl -s -o /dev/null -w '%{http_code}\n' "$COMPANION/"          # 200: local workbench shell
+curl -s -o /dev/null -w '%{http_code}\n' "$HOST_DAEMON/"          # 200: local workbench shell
 curl -s -o /dev/null -w '%{http_code}\n' \
-  -X POST -H "Origin: $COMPANION" -H 'Content-Type: application/json' \
-  -d '{}' "$COMPANION/api/terminals"                             # 403: missing local-owner cookie
+  -X POST -H "Origin: $HOST_DAEMON" -H 'Content-Type: application/json' \
+  -d '{}' "$HOST_DAEMON/api/terminals"                             # 403: missing local-owner cookie
 ```
 
 ## 2. Sign In & Open Computer
@@ -83,7 +83,7 @@ Open `$WEB` in your browser (or `ego-browser` task space):
 **Local workbench path** (no sign-in, local-owner identity per [ADR-0014](../../../docs/adr/0014-one-environment-service-per-computer.md)):
 
 ```sh
-LOCAL_URL=$(node apps/companion/dist/main.js open --print | tail -n 1)
+LOCAL_URL=$(node apps/host-daemon/dist/main.js open --print | tail -n 1)
 ```
 
 Opening `$LOCAL_URL` exchanges the one-time token for a local-owner cookie and lands on `/computers/<environmentId>` without `?service=`. Two local tabs show `Another pane just typed` to each other, and trusted remote devices see `This computer`.
@@ -130,7 +130,7 @@ Tear down only this run's resources:
 kill "$SITE_PID" 2>/dev/null || true
 wait "$SITE_PID" 2>/dev/null || true
 SERVICE=$(sed -n 's/^READY service=\([^ ]*\) .*/\1/p' "$ROOT/site.log")
-for url in "$SERVICE" "$WEB" "$COMPANION"; do
+for url in "$SERVICE" "$WEB" "$HOST_DAEMON"; do
   [ -n "$url" ] || continue
   curl -s -o /dev/null --max-time 2 "$url" && echo "still running: $url"
 done
@@ -142,6 +142,6 @@ unset HOME HC_SESSION HC_SOCKET XDG_RUNTIME_DIR XDG_CONFIG_HOME \
 ## 7. Failure Diagnosis & Unverified Scope
 
 - **No terminals shown**: verify `HC_SOCKET` was exported and `hc server` is running in `$ROOT`.
-- **`site.log` missing `READY`**: run `pnpm build` first; check `HC_SOCKET` and writable temp `SIGO_STATE_DIR`.
+- **`site.log` missing `READY`**: run `pnpm build:e2e` first; check `HC_SOCKET` and writable temp `SIGO_STATE_DIR`.
 - **`keys` unchanged after typing**: verify terminal input mode is active and check for takeover error alerts and probe `pid`.
 - Explicitly mark unverified: live Cloudflare deployment, OS IME candidate composition (unless tested interactively with a real IME), desktop/mobile surfaces, and GUI-less environments.

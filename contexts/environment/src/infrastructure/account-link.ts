@@ -9,22 +9,14 @@ import {
   type EnvironmentLinkStatusRequest,
 } from "@sigo/relay/contract";
 
+import { accountLink, linkRowSchema, type AccountLink } from "./account-link-snapshot.ts";
 import { loadEnvironmentId } from "./environment-identity.ts";
+
+export { readAccountLinkSnapshot, type AccountLink } from "./account-link-snapshot.ts";
 
 // Account link stored locally on the Environment (written by `sigo login`). When the Account is deleted or unlinked,
 // the cloud removes the EnvironmentLink; once the Environment observes this, it records "unlinked" locally.
 // Trusted devices remain stored locally on the Environment and are left untouched by the cloud for the user to revoke.
-
-export interface AccountLink {
-  /** Sigo Service origin this Environment is linked to. */
-  service: string;
-  accountId: string;
-  /** Display name (or email fallback) of the linked Account, persisted at link time; absent for links saved before SIGO-403. */
-  accountName?: string;
-  linkedAt: Date;
-  /** Timestamp when the Service reported the link removed; omitted while still linked. */
-  unlinkedAt?: Date;
-}
 
 export type AccountLinkState =
   | { kind: "not_linked" }
@@ -56,7 +48,7 @@ const SQLITE_BUSY = 5;
 const LINK_LOCK_WAIT_MS = 15_000;
 const LINK_LOCK_RETRY_MS = 25;
 
-/** Serialize remote link mutations and their local writes across CLI and Companion processes. */
+/** Serialize remote link mutations and their local writes across CLI and Host daemon processes. */
 export async function withAccountLinkMutation<T>(
   directory: string,
   signal: AbortSignal | undefined,
@@ -137,23 +129,8 @@ export function loadAccountLink(directory: string): AccountLink | undefined {
         "SELECT service, account_id, linked_at, unlinked_at, account_name FROM account_link WHERE singleton = 1",
       )
       .get();
-    if (
-      !row ||
-      typeof row.service !== "string" ||
-      typeof row.account_id !== "string" ||
-      typeof row.linked_at !== "number" ||
-      (row.unlinked_at !== null && typeof row.unlinked_at !== "number") ||
-      (row.account_name !== null && typeof row.account_name !== "string")
-    )
-      return undefined;
-    const accountName = typeof row.account_name === "string" ? row.account_name.trim() : "";
-    return {
-      service: row.service,
-      accountId: row.account_id,
-      ...(accountName && { accountName }),
-      linkedAt: new Date(row.linked_at),
-      ...(typeof row.unlinked_at === "number" && { unlinkedAt: new Date(row.unlinked_at) }),
-    };
+    const parsed = linkRowSchema.safeParse(row);
+    return parsed.success ? accountLink(parsed.data) : undefined;
   } finally {
     database.close();
   }
@@ -165,11 +142,16 @@ export async function readAccountLinkStatus(
   link: Pick<AccountLink, "service" | "accountId">,
   environmentId: string,
   signal?: AbortSignal,
-): Promise<{ linked: boolean; active?: boolean; etag?: string; generation?: string } | undefined> {
+  publicKey?: string,
+): Promise<
+  | { linked: boolean; active?: boolean; keyMatches?: boolean; etag?: string; generation?: string }
+  | undefined
+> {
   const body: EnvironmentLinkStatusRequest = {
     environmentId,
     accountId: link.accountId,
     includeActive: true,
+    ...(publicKey && { publicKey }),
   };
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   try {
@@ -188,6 +170,7 @@ export async function readAccountLinkStatus(
     return {
       linked: status.data.linked,
       ...(status.data.active !== undefined && { active: status.data.active }),
+      ...(status.data.keyMatches !== undefined && { keyMatches: status.data.keyMatches }),
       ...(etag && generation && { etag, generation }),
     };
   } catch (error) {

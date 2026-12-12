@@ -21,8 +21,8 @@ import {
   startLocalService,
   type AccountSite,
 } from "./account-fixture.ts";
-import { runCompanion, runDevices, runLogin, runStatus } from "./companion-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
+import { runHostDaemon, runDevices, runLogin, runStatus } from "./host-daemon-fixture.ts";
 import { relayPort } from "./relay-port.ts";
 
 // Sign-in page "Official / Custom server" switch: a local Worker acts as the self-hosted Service and a fake acts as GitHub without real OAuth.
@@ -164,7 +164,7 @@ async function packedInstall(page: Page) {
     XDG_STATE_HOME: join(root, "state"),
     XDG_DATA_HOME: join(root, "data"),
     XDG_CACHE_HOME: join(root, "cache"),
-    SIGO_STATE_DIR: join(root, "companion"),
+    SIGO_STATE_DIR: join(root, "host-daemon"),
     SIGO_SERVICE_ORIGIN: origin.origin,
     SIGO_PORT: "0",
   };
@@ -225,11 +225,11 @@ async function packedInstall(page: Page) {
       const linked = await login.exit;
       expect(linked.code, linked.output).toBe(0);
 
-      // Omit HC_SOCKET so the Companion discovers the isolated core via local scan.
-      const companion = runCompanion(env);
-      cleanups.push(() => companion.stop());
-      await companion.origin;
-      await expect.poll(companion.output).toContain("Connected to core (local scan).");
+      // Omit HC_SOCKET so the Host daemon discovers the isolated core via local scan.
+      const hostDaemon = runHostDaemon(env);
+      cleanups.push(() => hostDaemon.stop());
+      await hostDaemon.origin;
+      await expect.poll(hostDaemon.output).toContain("Connected to core (local scan).");
     },
   };
 }

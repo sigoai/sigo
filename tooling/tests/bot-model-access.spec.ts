@@ -46,7 +46,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
     const root = mkdtempSync("/tmp/sigo-model-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
-    // Companion's HOME is `root`; each login shell puts `fakeBin` on PATH. Codex is installed
+    // Host daemon's HOME is `root`; each login shell puts `fakeBin` on PATH. Codex is installed
     // into it later, while the Bot settings are open, to stand in for an external install.
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
       writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);

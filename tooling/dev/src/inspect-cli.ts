@@ -99,7 +99,7 @@ function target(): DevTarget {
   const credential = readLocalCredential(STATE_DIRECTORY);
   if (!credential)
     throw new Error(
-      "Dev instance has no local credential yet; wait for Companion to start or restart pnpm dev.",
+      "Dev instance has no local credential yet; wait for Host daemon to start or restart pnpm dev.",
     );
   if (new URL(credential.origin).port !== String(instance.companionPort))
     throw new Error(

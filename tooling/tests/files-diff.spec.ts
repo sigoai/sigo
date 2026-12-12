@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startCompanion } from "../../apps/companion/src/daemon.ts";
+import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   createReadOnlyGitRunner,
@@ -199,18 +199,18 @@ test.describe("file.diff protocol contract (SIGO-428)", () => {
     const core = await startCore(join(root, "c"), "files-diff-proto", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
       coreSockets: [core.socketPath],
       files: { gitRunner: spyingGit },
     });
-    if (started.kind !== "started") throw new Error("Failed to start Companion.");
-    const { companion } = started;
+    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
+    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
       const repoRef = await findTerminalReference(
         () =>
@@ -349,7 +349,7 @@ test.describe("file.diff protocol contract (SIGO-428)", () => {
         opened.channel.close();
       }
     } finally {
-      await companion.stop();
+      await hostDaemon.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -373,7 +373,7 @@ test.describe("file.diff protocol contract (SIGO-428)", () => {
     try {
       const trusted = await createDevice();
       const session = await linked.trust(trusted, { name: "Diff Relay Client", kind: "phone" });
-      const linkedOrigin = await linked.companion.origin;
+      const linkedOrigin = await linked.hostDaemon.origin;
       const linkedCookie = await redeemLocalOwnerCookie(linkedOrigin, join(linkedRoot, "state"));
       const repoRef = await findTerminalReference(
         () =>

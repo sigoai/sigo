@@ -1,4 +1,4 @@
-// Full first-screen frame (ADR-0028 "Mount Policy", SIGO-293): after mounting, Companion first forwards the core replay screen (size + a burst of output),
+// Full first-screen frame (ADR-0028 "Mount Policy", SIGO-293): after mounting, Host daemon first forwards the core replay screen (size + a burst of output),
 // followed by new PTY output. Records have no "replay end" marker, so infer completion from arrival cadence: start after first learning size or receiving output,
 // consider complete when output pauses for `settleMs` (replay is sent in one burst), or wait at most `capMs` under continuous output. Stop checking afterward.
 // Unmounted remote terminal switches wait for this (the only wait in the system), so keep it short: pause is two frames.

@@ -14,10 +14,20 @@
       "types": "./src/client.ts",
       "import": "./dist/client.js"
     },
+    "./protocol-session": {
+      "@sigo/source": "./src/client/protocol-session.ts",
+      "types": "./src/client/protocol-session.ts",
+      "import": "./dist/client/protocol-session.js"
+    },
     "./server": {
       "@sigo/source": "./src/server.ts",
       "types": "./src/server.ts",
       "import": "./dist/server.js"
+    },
+    "./account-link-snapshot": {
+      "@sigo/source": "./src/infrastructure/account-link-snapshot.ts",
+      "types": "./src/infrastructure/account-link-snapshot.ts",
+      "import": "./dist/infrastructure/account-link-snapshot.js"
     },
     "./headless": {
       "@sigo/source": "./src/headless/index.ts",
@@ -31,6 +41,7 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@orpc/contract": "1.17.3",
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
     "@sigo/hc-rpc": "workspace:*",

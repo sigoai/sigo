@@ -7,7 +7,7 @@ import { z } from "zod";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
-// SIGO-375 end-to-end verification against an isolated herdr-core and real Companion:
+// SIGO-375 end-to-end verification against an isolated herdr-core and real Host daemon:
 // - Official skill inspection in Bot Home Materials tab + one-action Fork into editable SKILL.md on disk
 // - `/` slash skill completion menu in BotChatView + slash invocation delivery
 // - Untrusted SKILL.md import, sticky untrusted badge, and catalog description gate

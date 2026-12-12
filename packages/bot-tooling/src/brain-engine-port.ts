@@ -131,7 +131,7 @@ export interface BrainSignalRequest {
 /** Result of delivering a wake signal to a parked tool task. */
 export type BrainSignalResult = "delivered" | "duplicate" | "invalid" | "closed" | "not_found";
 
-/** Engine wake state used to schedule Companion timers or CloudEnvironmentDO alarms. */
+/** Engine wake state used to schedule Host daemon timers or CloudEnvironmentDO alarms. */
 export interface BrainWakeState {
   readonly active: boolean;
   readonly nextWakeAt?: number;

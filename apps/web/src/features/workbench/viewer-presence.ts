@@ -3,7 +3,7 @@ import type { ControlHolder } from "@sigo/terminals/contract";
 import { holderName } from "./pane-status.ts";
 
 // G7 (SIGO-115, decision 0063): tab bar "<Device> is observing" indicator.
-// Presence projections are delivered by the environment (Companion or desktop host) alongside trusted viewer control events,
+// Presence projections are delivered by the environment (Host daemon or desktop host) alongside trusted viewer control events,
 // giving each pane the other observers besides itself; the tab bar combines observers across panes in the selected tab.
 
 /** Merge observer display names across panes in the selected tab, deduplicated in order of appearance. */

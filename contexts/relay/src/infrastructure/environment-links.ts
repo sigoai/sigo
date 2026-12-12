@@ -134,7 +134,7 @@ export function listAccountEnvironments(
     .orderBy(environmentLinks.linkedAt);
 }
 
-/** Look up a link by environment ID: owning account and registered environment public key. The Relay uses this to identify Companion's key and the browser's account. */
+/** Look up a link by environment ID: owning account and registered environment public key. The Relay uses this to identify Host daemon's key and the browser's account. */
 export async function findEnvironmentLink(
   db: RelayDatabase,
   environmentId: string,
@@ -179,6 +179,29 @@ export async function unlinkAccountEnvironments(
     links.map(({ environmentId, generation }) => disconnectLink(environmentId, generation)),
   );
   await db.delete(environmentLinks).where(owned);
+}
+
+/** Rename only the active link generation that the Account selected. */
+export async function renameEnvironment(
+  db: RelayDatabase,
+  accountId: string,
+  environmentId: string,
+  generation: string,
+  name: string,
+): Promise<boolean> {
+  const [updated] = await db
+    .update(environmentLinks)
+    .set({ name })
+    .where(
+      and(
+        eq(environmentLinks.accountId, accountId),
+        eq(environmentLinks.environmentId, environmentId),
+        eq(linkGeneration, generation),
+        eq(environmentLinks.unlinking, false),
+      ),
+    )
+    .returning({ environmentId: environmentLinks.environmentId });
+  return updated !== undefined;
 }
 
 /** Block new admissions without releasing the link or its quota slot until Relay confirms closure. */

@@ -1,14 +1,24 @@
 import { markCoverage, smallMarkDots } from "@sigo/brand";
 import { BRAND_ACCENT, parseColor } from "@sigo/design-tokens";
 import {
-  describeCompanionHolder,
-  type CompanionHolder,
-  type CompanionHostState,
+  describeHostDaemonHolder,
+  type HostDaemonHolder,
+  type HostDaemonState,
 } from "@sigo/environment/contract";
 import { Menu, nativeImage, Tray, type NativeImage } from "electron";
 
 import type { DesktopAccountState } from "./account.ts";
+import type { ComputerServiceAction } from "./computer-service.ts";
+import type { ManagedHostDaemon } from "./managed-host-daemon.ts";
 import type { DesktopUpdateSnapshot } from "./updates.ts";
+
+type ComputerService = ManagedHostDaemon["computerService"];
+
+interface TrayActions {
+  open: () => void;
+  quit: () => void;
+  computer?: (action: Exclude<ComputerServiceAction, "uninstall">) => void;
+}
 
 /** Dynamic update menu entry rendered directly below "Open Sigo" when an update is actionable. */
 export interface TrayUpdateAction {
@@ -50,16 +60,32 @@ export function trayUpdateAction(
 }
 
 /**
- * Companion status shown on the first tray row. `online` means Companion is running and this
- * Environment is linked to the Account (phones can connect via Relay); `local_only` means Companion
+ * Host daemon status shown on the first tray row. `online` means Host daemon is running and this
+ * Environment is linked to the Account (phones can connect via Relay); `local_only` means Host daemon
  * is running without an Account link (no Account service configured, link failed, or quota full).
  */
 export type TrayStatus =
-  | { kind: "online" | "local_only" | "signed_out" | "restarting" | "stopped" }
-  | { kind: "external"; holder: CompanionHolder };
+  | {
+      kind:
+        | "online"
+        | "local_only"
+        | "signed_out"
+        | "restarting"
+        | "stopped"
+        | "offline"
+        | "starting"
+        | "attention"
+        | "removed";
+    }
+  | { kind: "external"; holder: HostDaemonHolder };
 
-/** Derives tray status from CompanionHost state and desktop Account state. External holder or restarting takes precedence over Account state. */
-export function trayStatus(host: CompanionHostState, account: DesktopAccountState): TrayStatus {
+export function managedTrayStatus(computer: ComputerService): TrayStatus | undefined {
+  if (!computer || computer.status === "running") return;
+  return { kind: computer.status };
+}
+
+/** Derives tray status from HostDaemonManager state and desktop Account state. External holder or restarting takes precedence over Account state. */
+export function trayStatus(host: HostDaemonState, account: DesktopAccountState): TrayStatus {
   switch (host.state) {
     case "external":
       return { kind: "external", holder: host.holder };
@@ -75,7 +101,7 @@ export function trayStatus(host: CompanionHostState, account: DesktopAccountStat
     case "signed_in":
       return { kind: account.link === "linked" ? "online" : "local_only" };
     case "signed_out":
-      // Environment linked via `sigo login`: Desktop has no session, but Companion still connects to Relay.
+      // Environment linked via `sigo login`: Desktop has no session, but Host daemon still connects to Relay.
       return { kind: account.linked ? "online" : "signed_out" };
     case "signing_in":
       return { kind: "signed_out" };
@@ -91,11 +117,19 @@ function statusLabel(status: TrayStatus): string {
     case "signed_out":
       return "Signed out";
     case "restarting":
-      return "Restarting Companion";
+      return "Restarting computer service";
     case "stopped":
-      return "Companion stopped";
+      return "Computer service stopped";
+    case "offline":
+      return "Offline";
+    case "starting":
+      return "Starting computer service";
+    case "attention":
+      return "Computer service needs attention";
+    case "removed":
+      return "Computer service removed";
     case "external":
-      return describeCompanionHolder(status.holder).headline;
+      return describeHostDaemonHolder(status.holder).headline;
   }
 }
 
@@ -140,18 +174,20 @@ function trayIcon(): NativeImage {
 
 /**
  * System tray on all platforms (menu bar on macOS): first row is a disabled status item showing
- * Companion state, followed by "Open Sigo" and "Quit Sigo".
+ * Host daemon state, followed by "Open Sigo" and "Quit Sigo".
  * "Quit Sigo" only initiates quit; online confirmation is handled uniformly in main's before-quit
  * handler, just like the app menu, Dock, and Cmd+Q.
  */
 export class SigoTray {
   readonly #tray: Tray;
-  readonly #actions: { open: () => void; quit: () => void };
+  readonly #actions: TrayActions;
   #status: TrayStatus;
   #label: string;
   #updateAction: TrayUpdateAction | undefined;
+  #computerAction: "start" | "stop" | undefined;
+  #computerBusy = false;
 
-  constructor(status: TrayStatus, actions: { open: () => void; quit: () => void }) {
+  constructor(status: TrayStatus, actions: TrayActions) {
     this.#tray = new Tray(trayIcon());
     this.#actions = actions;
     this.#status = status;
@@ -166,11 +202,21 @@ export class SigoTray {
     return this.#status;
   }
 
-  show(status: TrayStatus): void {
+  show(status: TrayStatus, computer?: ComputerService): void {
     this.#status = status;
     const label = statusLabel(status);
-    if (label === this.#label) return;
+    const action =
+      computer && computer.status !== "starting"
+        ? computer.serving
+          ? "stop"
+          : "start"
+        : undefined;
+    const busy = computer?.busy ?? false;
+    if (label === this.#label && action === this.#computerAction && busy === this.#computerBusy)
+      return;
     this.#label = label;
+    this.#computerAction = action;
+    this.#computerBusy = busy;
     this.#render();
   }
 
@@ -183,6 +229,7 @@ export class SigoTray {
   }
 
   #render() {
+    const computerAction = this.#computerAction;
     this.#tray.setToolTip(`Sigo · ${this.#label}`);
     this.#tray.setContextMenu(
       Menu.buildFromTemplate([
@@ -193,6 +240,15 @@ export class SigoTray {
               {
                 label: this.#updateAction.label,
                 click: () => this.#updateAction?.click(),
+              },
+            ]
+          : []),
+        ...(computerAction && this.#actions.computer
+          ? [
+              {
+                label: computerAction === "stop" ? "Go offline" : "Go online",
+                enabled: !this.#computerBusy,
+                click: () => this.#actions.computer?.(computerAction),
               },
             ]
           : []),

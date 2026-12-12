@@ -1,0 +1,112 @@
+{
+  "name": "@sigo/host-daemon",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./daemon": {
+      "@sigo/source": "./src/daemon.ts",
+      "types": "./src/daemon.ts",
+      "import": "./dist/daemon.js"
+    },
+    "./worker": {
+      "@sigo/source": "./src/worker-entry.ts",
+      "types": "./src/worker-entry.ts",
+      "import": "./dist/worker-entry.js"
+    },
+    "./worker-argument": {
+      "@sigo/source": "./src/worker-argument.ts",
+      "types": "./src/worker-argument.ts",
+      "import": "./dist/worker-argument.js"
+    },
+    "./web-assets": {
+      "@sigo/source": "./src/web-assets.ts",
+      "types": "./src/web-assets.ts",
+      "import": "./dist/web-assets.js"
+    },
+    "./instance-lock": {
+      "@sigo/source": "./src/instance-lock.ts",
+      "types": "./src/instance-lock.ts",
+      "import": "./dist/instance-lock.js"
+    },
+    "./notices": {
+      "@sigo/source": "./src/notices.ts",
+      "types": "./src/notices.ts",
+      "import": "./dist/notices.js"
+    },
+    "./cli-cache": {
+      "@sigo/source": "./src/cli-cache.ts",
+      "types": "./src/cli-cache.ts",
+      "import": "./dist/cli-cache.js"
+    },
+    "./cli-task-cache": {
+      "@sigo/source": "./src/workspace-replica-completion.ts",
+      "types": "./src/workspace-replica-completion.ts",
+      "import": "./dist/workspace-replica-completion.js"
+    },
+    "./cli-agent-contract": {
+      "@sigo/source": "./src/cli-agent-contract.ts",
+      "types": "./src/cli-agent-contract.ts",
+      "import": "./dist/cli-agent-contract.js"
+    },
+    "./protocol-client": {
+      "@sigo/source": "./src/protocol-client.ts",
+      "types": "./src/protocol-client.ts",
+      "import": "./dist/protocol-client.js"
+    },
+    "./workspace-replica": {
+      "@sigo/source": "./src/workspace-replica.ts",
+      "types": "./src/workspace-replica.ts",
+      "import": "./dist/workspace-replica.js"
+    },
+    "./workspace-replica-client": {
+      "@sigo/source": "./src/workspace-replica-client.ts",
+      "types": "./src/workspace-replica-client.ts",
+      "import": "./dist/workspace-replica-client.js"
+    },
+    "./workspace-replica-contract": {
+      "@sigo/source": "./src/workspace-replica-contract.ts",
+      "types": "./src/workspace-replica-contract.ts",
+      "import": "./dist/workspace-replica-contract.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "build:static": "node ../../tooling/check/build-static-exports.mjs",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@orpc/client": "1.17.3",
+    "@orpc/contract": "1.17.3",
+    "@orpc/server": "1.17.3",
+    "@sigo/access": "workspace:*",
+    "@sigo/accounts": "workspace:*",
+    "@sigo/bot-tooling": "workspace:*",
+    "@sigo/bots": "workspace:*",
+    "@sigo/cloud-environments": "workspace:*",
+    "@sigo/connectors": "workspace:*",
+    "@sigo/conversations": "workspace:*",
+    "@sigo/environment": "workspace:*",
+    "@sigo/files": "workspace:*",
+    "@sigo/layout": "workspace:*",
+    "@sigo/model-access": "workspace:*",
+    "@sigo/notifications": "workspace:*",
+    "@sigo/pi-brain-adapter": "workspace:*",
+    "@sigo/relay": "workspace:*",
+    "@sigo/routines": "workspace:*",
+    "@sigo/skills": "workspace:*",
+    "@sigo/sqlite-store": "workspace:*",
+    "@sigo/tasks": "workspace:*",
+    "@sigo/terminals": "workspace:*",
+    "@sigo/web": "workspace:*",
+    "@sigo/workspaces": "workspace:*",
+    "ws": "8.23.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/hc-rpc": "workspace:*",
+    "@sigo/typescript-config": "workspace:*",
+    "@types/ws": "8.18.1"
+  }
+}

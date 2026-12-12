@@ -15,6 +15,7 @@ import {
 } from "@sigo/conversations/headless";
 import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
 import { chatFileSearch } from "@sigo/files/client";
+import { InboxResume } from "@sigo/terminals/client";
 import {
   quickReplyInputSchema,
   sameTerminalReference,
@@ -80,10 +81,11 @@ function useTerminalInbox(
     if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
+    const resume = new InboxResume();
     void (async () => {
       while (!signal.aborted) {
         try {
-          for await (const next of subscribeInbox(environment, signal)) setInbox(next);
+          for await (const next of subscribeInbox(environment, signal, resume)) setInbox(next);
         } catch {
           // Stream refused or dropped: the card keeps its last state and the stream is opened again.
         }

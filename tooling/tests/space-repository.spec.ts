@@ -7,9 +7,9 @@ import { expect, test, type Locator } from "@playwright/test";
 import { evidenceDir, layoutRpc } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// F5a (SIGO-107): Companion derives the repository and checkout from the Space's first terminal cwd, and the Local workbench Space row displays
+// F5a (SIGO-107): Host daemon derives the repository and checkout from the Space's first terminal cwd, and the Local workbench Space row displays
 // that checkout's branch and ↓N (SIGO-198: no longer displays worktree count, and worktrees on disk without a Space render no sub-rows). Desktop and local browser share the same
-// Companion API (ADR-0014); this tests the Local workbench.
+// Host daemon API (ADR-0014); this tests the Local workbench.
 // Expected values come from an independent source: the test creates git repos, worktrees, and upstream commits directly and writes core's layout document without going through UI.
 // Uses an isolated real core (temp HOME/XDG, explicit socket) and stops it on cleanup.
 

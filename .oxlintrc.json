@@ -108,7 +108,7 @@
         "apps/relay/src/**",
         "apps/server/src/**",
         "apps/self-host/src/**",
-        "apps/companion/src/**",
+        "apps/host-daemon/src/**",
         "contexts/*/src/**",
         "packages/hc-rpc/src/**",
         "packages/relay-tunnel/src/**",

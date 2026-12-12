@@ -55,6 +55,64 @@ const coreTerminalSchema = z.object({
   finished_ms: z.number().int().nonnegative().nullish(),
 });
 
+const callerPaneSchema = z
+  .array(
+    z.object({
+      address: z.string(),
+      state: z.enum(["live", "finished"]),
+      pid: z.number().int().positive().nullish(),
+      created_ms: z.number().int().nonnegative().optional(),
+      reported: z.boolean().default(false),
+      foreground: z.object({ pid: z.number().int().positive().nullish() }).nullish(),
+      status: z.object({ app: z.string().optional(), state: z.string().optional() }).nullish(),
+    }),
+  )
+  .max(4096);
+
+export interface CallerPane {
+  readonly terminal: TerminalReference;
+  readonly rootPid: number;
+  readonly foregroundPid: number | null;
+  readonly reported: boolean;
+  readonly agent: string | null;
+  readonly createdAt: number | null;
+}
+
+/** Read local core facts for guarded process attribution; no Machine target process IDs. */
+export async function readCallerPanes(
+  sessions: CoreSessions,
+  environmentId: string,
+  signal: AbortSignal,
+): Promise<CallerPane[]> {
+  const local = (await sessions.list(signal)).filter(
+    (target) => target.socketPath && !target.machine,
+  );
+  if (!local.length) throw new Error("No local core is available.");
+  const panes = await Promise.all(
+    local.map(async (target) => {
+      const directory = callerPaneSchema.parse(await target.readDirectory(signal));
+      if (directory.some((item) => item.state === "live" && item.reported && !item.pid))
+        throw new Error("Local Core is missing a reported pane process.");
+
+      return directory.flatMap((item) =>
+        item.state === "live" && item.pid
+          ? [
+              {
+                terminal: { environmentId, coreId: target.coreId, address: item.address },
+                rootPid: item.pid,
+                foregroundPid: item.foreground?.pid ?? null,
+                reported: item.reported,
+                agent: item.status?.state ? (item.status.app ?? null) : null,
+                createdAt: item.created_ms ?? null,
+              },
+            ]
+          : [],
+      );
+    }),
+  );
+  return panes.flat();
+}
+
 const coreTerminalListSchema = z.object({
   terminals: z.array(coreTerminalSchema).optional(),
 });
@@ -341,4 +399,49 @@ export async function readTerminalTail(
     .map((line) => line.trimEnd())
     .filter(Boolean)
     .slice(-count);
+}
+
+const DEFAULT_PREVIEW_LINES = 24;
+const MAX_PREVIEW_TEXT_CHARS = 4096;
+
+/** Trim empty trailing lines and cap length for lightweight pane-map thumbnail rendering. */
+function trimPreviewScreen(text: string, maxLines: number): string {
+  const lines = text.split("\n").map((line) => line.trimEnd());
+  while (lines.length > 0 && lines.at(-1) === "") lines.pop();
+  while (lines.length > 0 && lines[0] === "") lines.shift();
+  const sliced = lines.slice(-maxLines).join("\n");
+  return sliced.length > MAX_PREVIEW_TEXT_CHARS ? sliced.slice(-MAX_PREVIEW_TEXT_CHARS) : sliced;
+}
+
+/**
+ * Batch read-only terminal screen previews for Space detail / pane map thumbnails (decision 0061).
+ * Reads plain screen text without attaching a PTY stream or taking control; unavailable panes are omitted.
+ */
+export async function readTerminalPreviews(
+  coreSessions: CoreSessions,
+  environmentId: string,
+  references: readonly TerminalReference[],
+  signal: AbortSignal,
+  lines: number = DEFAULT_PREVIEW_LINES,
+): Promise<Record<string, string>> {
+  const previews: Record<string, string> = {};
+  const unique = new Map<string, TerminalReference>();
+  for (const reference of references) {
+    if (reference.environmentId !== environmentId) continue;
+    unique.set(`${reference.coreId}:${reference.address}`, reference);
+  }
+  await Promise.all(
+    [...unique.entries()].map(async ([key, reference]) => {
+      try {
+        const core = await coreSessions.find(reference.coreId, signal);
+        if (!core) return;
+        const text = await core.screen(reference.address, signal, 0);
+        if (text === undefined) return;
+        previews[key] = trimPreviewScreen(text, lines);
+      } catch {
+        // Skip individually unreachable or ended terminals so other panes in the tab still render thumbnails.
+      }
+    }),
+  );
+  return previews;
 }

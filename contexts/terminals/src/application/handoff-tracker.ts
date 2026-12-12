@@ -14,7 +14,7 @@ export interface HandoffTrackerOptions {
   ttlMs?: number;
 }
 
-/** Source of projections carrying Inbox state (in Companion, the Agent projection wrapped with Inbox markers). */
+/** Source of projections carrying Inbox state (in Host daemon, the Agent projection wrapped with Inbox markers). */
 export interface InboxProjectionSource<T extends { inbox: TerminalInbox }> {
   current(): T | undefined;
   subscribe(listener: () => void): () => void;
@@ -29,7 +29,7 @@ function sameTarget(a: TerminalTarget, b: TerminalTarget) {
  * Desktop reports the last focused terminal (with focus start time) and away/return via the host channel;
  * if focus lasted long enough on departure, resolves the terminal title once to create a handoff entry,
  * which clears on expiry, upon returning to the computer, or when another device opens the terminal.
- * All timestamps come from the same computer's clock, so re-reporting after a host restarts Companion yields the same result.
+ * All timestamps come from the same computer's clock, so re-reporting after a host restarts Host daemon yields the same result.
  */
 export class HandoffTracker {
   readonly #environmentId: string;
@@ -99,7 +99,7 @@ export class HandoffTracker {
     );
   }
 
-  /** A device opened a terminal via this Companion: clear the handoff if it points to this terminal. */
+  /** A device opened a terminal via this Host daemon: clear the handoff if it points to this terminal. */
   opened(target: TerminalTarget): void {
     if (this.#pending && sameTarget(this.#pending.target, target)) this.#cancelPending();
     if (this.#handoff && sameTarget(this.#handoff.reference, target)) this.#set(undefined);

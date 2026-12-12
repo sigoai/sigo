@@ -3,6 +3,7 @@ import {
   decodeDownstreamRecord,
   encodeTerminalRecord,
   TerminalRecordReader,
+  TERMINAL_RECORDS_RESUME_VERSION,
   type ChannelEndReason,
   type ControlHolder,
   type ControlRecord,
@@ -12,6 +13,7 @@ import {
   type TerminalGrid,
   type TerminalImageType,
   type TerminalReference,
+  type TerminalResumeCursor,
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
@@ -28,7 +30,7 @@ import { proveDevice } from "./environment/join.ts";
 // directly to the local data channel on the computer. One channel and one mount per terminal screen; raw bytes go straight to native
 // expo-libghostty without JSON / base64 encoding.
 // Take control and RESIZE share a single take record reconciled by takeId; input and resize carry the epoch from the receipt.
-// Each input and image chunk carries a sequence number and Companion acknowledges each chunk (SIGO-300): when rejected (e.g. stale epoch),
+// Each input and image chunk carries a sequence number and Host daemon acknowledges each chunk (SIGO-300): when rejected (e.g. stale epoch),
 // bytes are not written and `InputRejected` is raised to the caller while preserving the draft.
 // takeId, sequence numbers, and chunking are reconciled by `MountUplink` from `@sigo/terminals/client` (shared with Web's data channel worker).
 
@@ -44,6 +46,7 @@ export interface ChannelControl {
 
 export type ChannelEvent =
   | ({ kind: "control" } & ChannelControl)
+  | ({ kind: "resume_started"; snapshot: boolean } & TerminalResumeCursor)
   | { kind: "resize"; cols: number; rows: number }
   | { kind: "data"; data: Uint8Array };
 
@@ -56,7 +59,7 @@ export class TakeRefused extends Error {
   }
 }
 
-/** Input or image chunk rejected by Companion; bytes were not written to the terminal (SIGO-300). */
+/** Input or image chunk rejected by Host daemon; bytes were not written to the terminal (SIGO-300). */
 export class InputRejected extends Error {
   readonly reason: InputRejection;
   constructor(reason: InputRejection) {
@@ -65,7 +68,7 @@ export class InputRejected extends Error {
   }
 }
 
-/** Channel has ended (terminal screen closed, tunnel disconnected, or Companion closed the channel). */
+/** Channel has ended (terminal screen closed, tunnel disconnected, or Host daemon closed the channel). */
 export class ChannelClosed extends Error {
   constructor() {
     super("Terminal channel closed.");
@@ -82,7 +85,7 @@ export interface TerminalChannel {
   /** Yields control, resize, and terminal byte events in order; returns when the channel ends normally, or throws `EnvironmentError` on terminal failure. Single-read only. */
   readonly events: AsyncGenerator<ChannelEvent, ChannelEndReason | undefined>;
   /** Take control with `grid`: resolves with the new control state when the receipt arrives, or rejects with `TakeRefused` on conflict/unavailable. */
-  take(grid: TerminalGrid): Promise<ChannelControl>;
+  take(grid: TerminalGrid, resume?: true): Promise<ChannelControl>;
   /**
    * Write bytes with `epoch` (chunked to the per-record limit and sent together). Pass an array of chunks to choose the record boundaries
    * yourself (each chunk no larger than the per-record limit becomes exactly one record). Resolves only when all chunks are written to the terminal;
@@ -91,9 +94,9 @@ export interface TerminalChannel {
   input(epoch: number, bytes: Uint8Array | readonly Uint8Array[]): Promise<void>;
   /** Resize while holding input ownership. */
   resize(epoch: number, grid: TerminalGrid): Promise<void>;
-  /** Terminal screen visibility (not visible when backgrounded or overlaid by home; Companion prevents taking control from hidden mounts). */
+  /** Terminal screen visibility (not visible when backgrounded or overlaid by home; Host daemon prevents taking control from hidden mounts). */
   setVisible(visible: boolean): void;
-  /** Paste an image with `epoch`: sends chunks and waits for Companion's result; sends cancel when `signal` aborts. */
+  /** Paste an image with `epoch`: sends chunks and waits for Host daemon's result; sends cancel when `signal` aborts. */
   pasteImage(epoch: number, image: TerminalImage, signal: AbortSignal): Promise<PasteResult>;
   close(): void;
 }
@@ -132,7 +135,7 @@ function unmountedError(reason: Extract<DownstreamRecord, { kind: "unmounted" }>
 
 /**
  * Open a streaming tunnel (the terminal records channel by default) with an observe proof-of-possession. When there is no AccessSession (first open, cold start, or expired session),
- * the challenge returns 401 or Companion cannot reach the local data channel, so join the environment and retry once;
+ * the challenge returns 401 or Host daemon cannot reach the local data channel, so join the environment and retry once;
  * genuine rejections like revocation throw 401 / `AccessRefused` during join.
  * Challenge retrieval and tunnel opening share the same session lease (bound to the issuing session) so concurrent joins on cold start do not invalidate the proof.
  */
@@ -171,6 +174,7 @@ export async function openTerminalChannel(
   reference: TerminalReference,
   visible: boolean,
   signal: AbortSignal,
+  cursor?: TerminalResumeCursor,
 ): Promise<TerminalChannel> {
   const tunnel = await openObserveTunnel(environment, signal);
   const reader = new TerminalRecordReader(decodeDownstreamRecord);
@@ -235,10 +239,16 @@ export async function openTerminalChannel(
     return buffered.shift();
   }
 
-  // Mount immediately without waiting for hello: the Relay bridge starts forwarding only after returning 200, so hello may arrive early and be dropped (see SIGO-294 evidence); version is fixed by subprotocol.
   try {
-    // The bounded core history gives a reconnecting observer a window that can overlap its last capture.
-    await send({ kind: "mount", mountId: MOUNT_ID, visible, reference });
+    const hello = await nextRecord();
+    if (hello?.kind !== "hello") throw new ChannelClosed();
+    await send({
+      kind: "mount",
+      mountId: MOUNT_ID,
+      visible,
+      reference,
+      ...(hello.version >= TERMINAL_RECORDS_RESUME_VERSION && { resume: cursor ? { cursor } : {} }),
+    });
   } catch (error) {
     close();
     throw error;
@@ -254,6 +264,9 @@ export async function openTerminalChannel(
             return record.reason;
           case "hello":
           case "mounted":
+            break;
+          case "resume_started":
+            yield record;
             break;
           case "unmounted":
             throw unmountedError(record.reason);
@@ -302,11 +315,11 @@ export async function openTerminalChannel(
 
   return {
     events: events(),
-    async take(grid) {
+    async take(grid, resume) {
       const record = uplink.take(grid);
       const pending = deferred<ChannelControl>();
       if (record.kind === "take") takes.set(record.takeId, pending);
-      await send(record);
+      await send(resume ? { ...record, resume } : record);
       return pending.promise;
     },
     async input(epoch, bytes) {

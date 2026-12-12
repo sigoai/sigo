@@ -65,7 +65,7 @@ const directory = {
 };
 
 /**
- * Environment stub following Companion's rules: challenges bind to the issuing session and are single use; every
+ * Environment stub following Host daemon's rules: challenges bind to the issuing session and are single use; every
  * `/api/connect` creates a new session while older sessions stay valid.
  */
 function fakeEnvironment(afterChallenge?: (purpose: string) => Promise<void>) {
@@ -103,6 +103,11 @@ function fakeEnvironment(afterChallenge?: (purpose: string) => Promise<void>) {
   async function request({ path, body: text, session }: TunnelRequest) {
     await hop();
     const body: unknown = JSON.parse(text);
+    if (path === "/api/protocol/hello")
+      return reply(200, {
+        daemon: { protocolVersion: [1], appVersion: "1.0.0", features: [] },
+        result: { kind: "compatible", protocolVersion: 1, features: [] },
+      });
     if (path === "/api/challenge") {
       const { purpose } = body as { purpose: string };
       if (purpose !== "connect" && !(session && sessions.has(session)))
@@ -130,7 +135,7 @@ function fakeEnvironment(afterChallenge?: (purpose: string) => Promise<void>) {
     return reply(404, { error: "not_found" });
   }
 
-  /** The data channel handshake the worker performs with an offer (Companion answers 403 -> Relay 502 on mismatch). */
+  /** The data channel handshake the worker performs with an offer (Host daemon answers 403 -> Relay 502 on mismatch). */
   function openRecords(offer: { session: string | null; proof: string }) {
     const accepted =
       offer.session !== null &&

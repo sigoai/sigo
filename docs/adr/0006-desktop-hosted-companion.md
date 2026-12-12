@@ -4,7 +4,7 @@ status: accepted
 
 # Desktop-Hosted Companion Shares One Implementation with the CLI
 
-> The "workbench connects directly to core" item was superseded by [ADR-0014](./0014-one-environment-service-per-computer.md): the desktop workbench is now a client of the local Companion, and the main process no longer connects to core. The single-instance item was also revised so Desktop attaches to an already-running CLI Companion instead of halting. All other items remain in effect.
+> [ADR-0062](./0062-os-managed-host-daemon.md) supersedes the process model, including Desktop hosting and quit behavior. The OS owns the Host daemon lifecycle, and [ADR-0063](./0063-sigo-cli.md) defines the new CLI entry point and sign-in flow. [ADR-0014](./0014-one-environment-service-per-computer.md) superseded the direct core connection and established one Environment service. The core selection and state directory exclusivity decisions still apply.
 
 The design calls for the desktop app to bundle Companion and run it in the background, while headless servers sign in via `sigo login`. HERD-41 already hosted Companion inside an Electron utility process so it stays online after windows close and stops cleanly on quit. This ADR defines the remaining operational boundaries: which process runs Companion on a computer, who owns process lifecycles, how background availability survives reboot, and how desktop and CLI share one implementation.
 
