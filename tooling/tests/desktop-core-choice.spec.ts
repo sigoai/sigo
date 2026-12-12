@@ -128,10 +128,10 @@ test("desktop core switch updates workbench and managed Host daemon and persists
   await window.goto(workbench);
 
   // Stopping selected core enters "Can't reach local core" and allows switching to core-a.
+  await window.clock.install();
   await coreB.stop();
   cores.splice(cores.indexOf(coreB), 1);
   await window.reload();
-  await window.clock.install();
   await expect(window.getByRole("status").filter({ hasText: /^Reconnecting…$/ })).toHaveCount(1, {
     timeout: 20_000,
   });

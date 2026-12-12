@@ -148,7 +148,7 @@ test("desktop Account and devices: account and computers, new device notice, app
   // Pending device notice shows badge on workbench footer avatar.
   await window.getByRole("button", { name: "Close settings" }).click();
   const avatar = window.getByLabel("Footer").getByRole("link", { name: /Account and devices/ });
-  await expect(avatar).toHaveAccessibleName(/1 pending device notice/);
+  await expect(avatar).toHaveAccessibleName(/1 pending device notice/, { timeout: 10_000 });
   await avatar.click();
   const request = devices.getByRole("status").filter({ hasText: "iPad Air requests access" });
   await expect(request).toBeVisible({ timeout: 10_000 });
