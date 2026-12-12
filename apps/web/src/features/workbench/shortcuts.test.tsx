@@ -17,6 +17,7 @@ import {
   useShortcutHint,
   useShortcutTargets,
 } from "./shortcuts.ts";
+import { WORKBENCH_COMMANDS } from "./workbench-commands.ts";
 
 // jsdom takes the non-Apple branch, so split-right is Ctrl+Shift+O.
 
@@ -1304,3 +1305,92 @@ test.each([
     }
   },
 );
+
+test("palette, custom key, and native menu all run the registered toggle-sidebar Command (SIGO-735)", async () => {
+  const platform = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Macintosh");
+  const key = "sigo:keyboard:desktop:macos";
+  const previous = localStorage.getItem(key);
+  // A binding stored under the legacy ShortcutId keeps working once the action is a Command.
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      version: 3,
+      host: "desktop",
+      platform: "macos",
+      autoCopy: false,
+      bindings: [
+        {
+          action: "toggle-sidebar",
+          scope: "workbench",
+          kind: "bind",
+          trigger: { kind: "character", key: "y", modifiers: ["Control", "Meta"] },
+        },
+      ],
+    }),
+  );
+  const source = new EventTarget();
+  Object.defineProperty(source, "getLayoutMap", {
+    value: async () =>
+      new Map([
+        ["KeyB", "b"],
+        ["KeyY", "y"],
+      ]),
+  });
+  Object.defineProperty(navigator, "keyboard", { value: source, configurable: true });
+  const command = WORKBENCH_COMMANDS.get("toggle-sidebar");
+  if (!command) throw new Error("toggle-sidebar must be a registered Command");
+  const commandRun = vi.spyOn(command, "run");
+  const sync = vi.fn(async (_snapshot: DesktopShortcutSnapshot) => {});
+  const result = vi.fn(async (_result: unknown) => {});
+  let deliver: (command: unknown) => void = () => {};
+  const stop = startShortcuts({
+    shortcuts: {
+      sync,
+      result,
+      onCommand: (handler) => {
+        deliver = handler;
+        return () => {};
+      },
+    },
+  });
+  const toggle = vi.fn();
+  function Sidebar() {
+    useShortcut("toggle-sidebar", toggle);
+    return <button type="button">Collapse sidebar</button>;
+  }
+  try {
+    const { getByRole } = render(<Sidebar />);
+    const button = getByRole("button", { name: "Collapse sidebar" });
+    button.focus();
+    const snapshot = () => sync.mock.calls.at(-1)?.[0];
+    await waitFor(() => expect(snapshot()?.available).toContain("toggle-sidebar"));
+    expect(snapshot()?.bindings).toContainEqual({ action: "toggle-sidebar", labels: ["⌃⌘Y"] });
+
+    // Palette path.
+    expect(runShortcut("toggle-sidebar")).toBe(true);
+    // Effective custom key; the replaced default no longer runs it.
+    const custom = { key: "y", code: "KeyY", metaKey: true, ctrlKey: true };
+    expect(fireEvent.keyDown(button, custom)).toBe(false);
+    expect(fireEvent.keyUp(button, custom)).toBe(false);
+    const replaced = { key: "b", code: "KeyB", metaKey: true };
+    fireEvent.keyDown(button, replaced);
+    fireEvent.keyUp(button, replaced);
+    // Native menu path.
+    const { document, generation } = snapshot()!;
+    deliver({ document, generation, request: 1, action: "toggle-sidebar" });
+    await waitFor(() =>
+      expect(result).toHaveBeenCalledWith(
+        expect.objectContaining({ request: 1, outcome: "executed" }),
+      ),
+    );
+    expect(toggle).toHaveBeenCalledTimes(3);
+    expect(commandRun).toHaveBeenCalledTimes(3);
+  } finally {
+    stop();
+    commandRun.mockRestore();
+    platform.mockRestore();
+    Reflect.deleteProperty(navigator, "keyboard");
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
+  }
+});

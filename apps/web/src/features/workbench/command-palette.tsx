@@ -1,5 +1,5 @@
 import type { BotSummary } from "@sigo/bots/contract";
-import { isNavigationShortcut, type ShortcutId } from "@sigo/keymap";
+import { isNavigationShortcut, isShortcutId, type ShortcutId } from "@sigo/keymap";
 import type { InboxEntry } from "@sigo/terminals/contract";
 import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -65,7 +65,7 @@ import {
 // "Visible computers" follows the sidebar's "All computers" filter (SIGO-112); the pill on the right of the input shows the current scope.
 // "New tab" directly creates a login-shell tab in the current Space (same as Cmd+T); "New terminal" opens DeskNewTerminal.
 // Pressing Cmd+Enter (Ctrl+Enter on Windows/Linux) on a terminal row opens it to the right of the main area's focused pane (split-pane), limited to the main area's core.
-import { useActionPresentation, type PresentedAction } from "./use-action-presentation.ts";
+import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
 import { useOpenScene } from "./use-open-scene.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
@@ -292,10 +292,20 @@ export function CommandPalette({
       ? { targetLabel: spaceHome.directory.name || "This computer" }
       : { unavailableReason: "No available core" }),
   });
-  const actions = useActionPresentation({
-    canCreateBot: Boolean(onNewBot),
+  // Commands group rows come from the Workbench Command registry (ADR-0065, SIGO-735).
+  const commands = useWorkbenchCommands({
     botsHidden,
+    palette: {
+      addPhone: () => {
+        closeAction.current = { generation };
+        setAddingPhone(generation);
+        onOpenChange();
+      },
+      newBot: onNewBot && closeThen(onNewBot),
+      showBots: onShowBots && closeThen(onShowBots),
+    },
   });
+  const actions = commands.actions;
   const botRows = filterPaletteRows(
     bots.map((bot) => ({
       id: `bot:${bot.environmentId}:${bot.id}`,
@@ -370,27 +380,19 @@ export function CommandPalette({
     });
   }
 
+  /** Close the palette (keeping focus for the follow-up) before running a palette-only Command. */
+  function closeThen(run: () => void) {
+    return () => {
+      closeAction.current = { generation };
+      onOpenChange();
+      run();
+    };
+  }
+
   function chooseAction(row: PresentedAction) {
     if (row.unavailable || row.local) return;
-    if (row.id === "add-phone") {
-      closeAction.current = { generation };
-      setAddingPhone(generation);
-      onOpenChange();
-      return;
-    }
-    if (row.id === "new-bot") {
-      closeAction.current = { generation };
-      onOpenChange();
-      onNewBot?.();
-      return;
-    }
-    if (row.id === "show-bots") {
-      closeAction.current = { generation };
-      onOpenChange();
-      onShowBots?.();
-      return;
-    }
-    chooseShortcut(row.id);
+    if (isShortcutId(row.id)) chooseShortcut(row.id);
+    else commands.run(row.id);
   }
 
   function chooseBot(bot: BotSummary) {

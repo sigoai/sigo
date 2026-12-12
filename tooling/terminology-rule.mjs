@@ -75,6 +75,8 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/security\/access-scopes\.ts$/,
   /^apps\/web\/src\/features\/workbench\/(?:command-palette|workbench-(?:chrome|links|page|sidebar))\.tsx?$/,
   /^apps\/web\/src\/ui\/limit-notice\.tsx$/,
+  // Palette item refs (ADR-0065) identify Tasks, Projects, and Documents by their Workspace.
+  /^packages\/commands\/src\/item-ref\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
   /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,
   /^apps\/mobile\/src\/inbox\//,

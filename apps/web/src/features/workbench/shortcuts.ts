@@ -1,3 +1,4 @@
+import { runCommand } from "@sigo/commands";
 import {
   desktopPageZoomAction,
   explicitlyPassesShortcut,
@@ -38,6 +39,7 @@ import {
   resetOptionLayout,
 } from "./terminal-option-keys.ts";
 import { WindowSceneRole } from "./window-scene.ts";
+import { WORKBENCH_COMMANDS, type WorkbenchCommandContext } from "./workbench-commands.ts";
 import { useOptionalWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 
 export const isApple = isAppleKeyboard(navigator.userAgent);
@@ -485,9 +487,25 @@ function executeShortcut(
 ): "executed" | "unavailable" | "failed" {
   const target = shortcutTarget(id, stores);
   if (!target) return "unavailable";
+  // Palette, keys, and native menus all run the same registered Command, which checks availability again now.
+  const context: WorkbenchCommandContext = {
+    platform:
+      configuration.environment.platform === "other" ? "linux" : configuration.environment.platform,
+    handler: (command) => {
+      if (command !== id) return shortcutTarget(command, stores);
+      return {
+        ...target,
+        available: target.availableNow?.() ?? target.available,
+        run: () => target.run(),
+      };
+    },
+    localComputer: false,
+    botsHidden: false,
+  };
   try {
-    if (!(target.availableNow?.() ?? target.available)) return "unavailable";
-    return target.run() === false ? "unavailable" : "executed";
+    return runCommand(WORKBENCH_COMMANDS, id, context).status === "executed"
+      ? "executed"
+      : "unavailable";
   } catch {
     toast.error("Could not confirm shortcut action result.");
     return "failed";
