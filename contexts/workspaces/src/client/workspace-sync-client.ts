@@ -1,5 +1,4 @@
 import { createORPCClient } from "@orpc/client";
-import { RPCLink as FetchRPCLink } from "@orpc/client/fetch";
 import { RPCLink as WebSocketRPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
 import { createCollection, type Collection } from "@tanstack/db";
@@ -10,7 +9,6 @@ import {
   WORKSPACE_SYNC_PROTOCOL,
   workspaceSyncEventSchema,
   workspaceSyncPath,
-  workspaceSyncRpcBasePath,
   type WorkspaceChangeRecord,
   type WorkspaceMutateInput,
   type WorkspaceMutateOutput,
@@ -18,6 +16,7 @@ import {
   type WorkspaceSyncContract,
   type WorkspaceSyncEvent,
 } from "../sync-contract.ts";
+import { createWorkspaceHttpClient } from "./workspace-http-client.ts";
 
 // Headless Workspace sync client (ADR-0059).
 // Wraps TanStack DB behind a narrow collection interface so callers never import `@tanstack/db` directly.
@@ -724,14 +723,12 @@ export function openWorkspaceSyncSession(
   }
 
   async function mutateOverHttp(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput> {
-    const token = await getToken();
-    const fetchImpl = options.fetch ?? globalThis.fetch;
-    const link = new FetchRPCLink({
-      url: new URL(workspaceSyncRpcBasePath(workspaceId), serviceOrigin).href,
-      headers: () => ({ Authorization: `Bearer ${token}` }),
-      fetch: (request, init) => fetchImpl(request, init),
+    const client = createWorkspaceHttpClient({
+      serviceOrigin,
+      workspaceId,
+      getToken,
+      fetch: options.fetch,
     });
-    const client: SyncRpcClient = createORPCClient(link);
     return client.mutate(input);
   }
 

@@ -1,11 +1,22 @@
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
+  COMMENT_TASK_MUTATION,
+  CREATE_TASK_MUTATION,
+  UPDATE_TASK_MUTATION,
+  commentTaskInputSchema,
+  createTaskInputSchema,
+  taskCommentSchema,
   taskPrioritySchema,
   taskRowSchema,
   taskStatusRowSchema,
+  updateTaskInputSchema,
+  type CommentTaskInput,
+  type CreateTaskInput,
+  type TaskComment,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
+  type UpdateTaskInput,
 } from "@sigo/tasks/contract";
 import {
   accountIdSchema,
@@ -41,10 +52,43 @@ export type WorkspaceReplicaRead =
   | { action: "catalog" }
   | { action: "select"; id: string }
   | { action: "task_list"; id: string; filters: ReplicaTaskFilters }
-  | { action: "task_view"; id: string; number: number };
+  | { action: "task_view"; id: string; number?: number | undefined; taskId?: string | undefined };
+
+export type ReplicaMutation = { mutationId: string } & (
+  | { type: typeof CREATE_TASK_MUTATION; payload: CreateTaskInput }
+  | { type: typeof UPDATE_TASK_MUTATION; payload: UpdateTaskInput }
+  | { type: typeof COMMENT_TASK_MUTATION; payload: CommentTaskInput }
+);
+
+export const replicaMutationSchema: z.ZodType<ReplicaMutation> = z.discriminatedUnion("type", [
+  z.strictObject({
+    mutationId: z.uuid(),
+    type: z.literal(CREATE_TASK_MUTATION),
+    payload: createTaskInputSchema,
+  }),
+  z.strictObject({
+    mutationId: z.uuid(),
+    type: z.literal(UPDATE_TASK_MUTATION),
+    payload: updateTaskInputSchema,
+  }),
+  z.strictObject({
+    mutationId: z.uuid(),
+    type: z.literal(COMMENT_TASK_MUTATION),
+    payload: commentTaskInputSchema,
+  }),
+]);
+
+export type WorkspaceReplicaMutation = {
+  action: "mutate";
+  id: string;
+  mutation: ReplicaMutation;
+  wait: boolean;
+};
+
+export type WorkspaceOperation = WorkspaceReplicaRead | WorkspaceReplicaMutation;
 
 export type WorkspaceReplicaRequest =
-  | (ReplicaServiceCredential & WorkspaceReplicaRead)
+  | (ReplicaServiceCredential & WorkspaceOperation)
   | { action: "forget"; service: string; accountId: string; receiptId: string };
 
 export const workspaceReplicaRequest: z.ZodType<WorkspaceReplicaRequest> = z.discriminatedUnion(
@@ -67,11 +111,21 @@ export const workspaceReplicaRequest: z.ZodType<WorkspaceReplicaRequest> = z.dis
         search: z.string().trim().min(1).max(500).optional(),
       }),
     }),
+    z
+      .strictObject({
+        ...accountCredential.shape,
+        action: z.literal("task_view"),
+        id: workspaceIdSchema,
+        number: z.number().int().positive().optional(),
+        taskId: z.string().min(1).max(64).optional(),
+      })
+      .refine((input) => (input.number === undefined) !== (input.taskId === undefined)),
     z.strictObject({
       ...accountCredential.shape,
-      action: z.literal("task_view"),
+      action: z.literal("mutate"),
       id: workspaceIdSchema,
-      number: z.number().int().positive(),
+      mutation: replicaMutationSchema,
+      wait: z.boolean(),
     }),
     z.strictObject({
       action: z.literal("forget"),
@@ -101,6 +155,10 @@ export const replicaTaskListRowSchema: z.ZodObject<
 type ReplicaTaskListRow = Omit<TaskRow, "descriptionMarkdown">;
 type ReplicaAge = z.infer<typeof workspaceReplicaAge>;
 
+export type ReplicaMutationReply =
+  | { type: "mutation"; mutationId: string; queued: true }
+  | { type: "mutation"; mutationId: string; queued: false; result: unknown };
+
 export type ReplicaTasksRead =
   | {
       type: "task_list";
@@ -114,6 +172,7 @@ export type ReplicaTasksRead =
       workspace: Workspace;
       task: TaskRow;
       status: TaskStatusRow | null;
+      comments?: TaskComment[] | undefined;
       cache: ReplicaAge;
     };
 
@@ -125,6 +184,7 @@ export type WorkspaceReplicaReply =
       cache: z.infer<typeof workspaceReplicaAge>;
     }
   | ReplicaTasksRead
+  | ReplicaMutationReply
   | { type: "ok" }
   | {
       type: "error";
@@ -148,8 +208,22 @@ export const workspaceReplicaReply: z.ZodType<WorkspaceReplicaReply> = z.discrim
       workspace: workspaceSchema,
       task: taskRowSchema,
       status: taskStatusRowSchema.nullable(),
+      comments: z.array(taskCommentSchema).optional(),
       cache: workspaceReplicaAge,
     }),
+    z.discriminatedUnion("queued", [
+      z.strictObject({
+        type: z.literal("mutation"),
+        mutationId: z.uuid(),
+        queued: z.literal(true),
+      }),
+      z.strictObject({
+        type: z.literal("mutation"),
+        mutationId: z.uuid(),
+        queued: z.literal(false),
+        result: z.unknown(),
+      }),
+    ]),
     z.strictObject({ type: z.literal("ok") }),
     z.strictObject({
       type: z.literal("error"),

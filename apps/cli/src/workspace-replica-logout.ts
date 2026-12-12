@@ -6,6 +6,7 @@ import {
 import type { CliContext } from "./context.ts";
 import { credentialReceipt, type StoredAccountCredential } from "./credential-store.ts";
 import { CliFailure } from "./output.ts";
+import { forgetWorkspaceDefault } from "./workspace-default.ts";
 
 export async function forgetLocalReplica(
   context: CliContext,
@@ -18,6 +19,7 @@ export async function forgetLocalReplica(
     receiptId: credentialReceipt(credential),
   };
   try {
+    await forgetWorkspaceDefault(context.stateDirectory, service.origin, credential.accountId);
     const reply = await requestWorkspaceReplica(context.stateDirectory, {
       action: "forget",
       ...scope,

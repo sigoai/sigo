@@ -69,5 +69,19 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         CREATE INDEX task_events_task_created_idx ON task_events (task_id, created_at, id);
       `,
     },
+    {
+      version: 3,
+      name: "create_task_comments",
+      sql: `
+        CREATE TABLE task_comments (
+          id TEXT PRIMARY KEY,
+          task_id TEXT NOT NULL REFERENCES task_items(id) ON DELETE CASCADE,
+          body TEXT NOT NULL,
+          author_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX task_comments_task_created_idx ON task_comments (task_id, created_at, id);
+      `,
+    },
   ],
 };

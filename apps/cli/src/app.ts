@@ -21,6 +21,7 @@ import type { DaemonAction } from "./daemon-service.ts";
 import { CliFailure, CliOutputWriter } from "./output.ts";
 import type { TaskFlags } from "./task-command.ts";
 import type { WorkspaceFlags } from "./workspace-command.ts";
+import type { TaskFields, TaskWriteFlags } from "./workspace-task-write.ts";
 
 type NoFlags = Record<string, never>;
 
@@ -172,8 +173,25 @@ const workspace = buildRouteMap({
   },
 });
 
+const taskArgument = { ...textFlag("Task number, such as PAY-41."), placeholder: "task" } as const;
+const taskWriteFlags = {
+  workspace: workspaceFlag,
+  noWait: {
+    kind: "boolean",
+    default: false,
+    brief: "Queue the write without waiting for the Service.",
+  },
+} as const;
+const taskFields = {
+  ...taskWriteFlags,
+  status: { ...textFlag("Status name or ID."), optional: true },
+  priority: { ...textFlag("Task priority."), optional: true },
+  owner: { ...textFlag("Owner account ID, or unassigned."), optional: true },
+  dueDate: { ...textFlag("Due date in YYYY-MM-DD format, or none."), optional: true },
+} as const;
+
 const task = buildRouteMap({
-  docs: { brief: "Read Tasks from the local Workspace replica." },
+  docs: { brief: "Read and write Workspace Tasks." },
   routes: {
     list: command<TaskFlags>(
       "List Tasks from the local replica.",
@@ -195,7 +213,42 @@ const task = buildRouteMap({
         flags: { workspace: workspaceFlag },
         positional: {
           kind: "tuple",
-          parameters: [{ ...textFlag("Task number, such as PAY-41."), placeholder: "task" }],
+          parameters: [taskArgument],
+        },
+      },
+    ),
+    create: command<TaskFields, [string]>(
+      "Create a Task in a Workspace.",
+      () => import("./workspace-task-write.ts").then((module) => module.createTask),
+      {
+        flags: taskFields,
+        positional: {
+          kind: "tuple",
+          parameters: [{ ...textFlag("Task title."), placeholder: "title" }],
+        },
+      },
+    ),
+    edit: command<TaskFields & { title: string | undefined }, [string]>(
+      "Edit Task fields.",
+      () => import("./workspace-task-write.ts").then((module) => module.editTask),
+      {
+        flags: { ...taskFields, title: { ...textFlag("New Task title."), optional: true } },
+        positional: { kind: "tuple", parameters: [taskArgument] },
+      },
+    ),
+    close: command<TaskWriteFlags, [string]>(
+      "Move a Task to a completed status.",
+      () => import("./workspace-task-write.ts").then((module) => module.closeTask),
+      { flags: taskWriteFlags, positional: { kind: "tuple", parameters: [taskArgument] } },
+    ),
+    comment: command<TaskWriteFlags, [string, string]>(
+      "Post a comment on a Task.",
+      () => import("./workspace-task-write.ts").then((module) => module.commentTask),
+      {
+        flags: taskWriteFlags,
+        positional: {
+          kind: "tuple",
+          parameters: [taskArgument, { ...textFlag("Comment text."), placeholder: "text" }],
         },
       },
     ),

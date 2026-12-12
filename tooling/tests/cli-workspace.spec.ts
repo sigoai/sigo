@@ -2,11 +2,13 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import {
+  COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
   UPDATE_TASK_MUTATION,
@@ -26,16 +28,277 @@ async function mutateTask(
   headers: Record<string, string>,
   type: string,
   payload: object,
+  mutationId: string = crypto.randomUUID(),
 ) {
   return service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
     method: "POST",
     headers,
-    body: JSON.stringify({ json: { mutationId: crypto.randomUUID(), type, payload } }),
+    body: JSON.stringify({ json: { mutationId, type, payload } }),
   });
 }
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
 test.setTimeout(60_000);
+
+test("compiled CLI reads and writes Workspace Tasks without a daemon", async () => {
+  const root = mkdtempSync("/tmp/sigo-cli-daemonless-");
+  const { service } = await startLocalService({ webOrigin: "https://web.example.test" });
+  try {
+    const account = await createTestAccount(await service.d1());
+    const headers = {
+      Authorization: `Bearer ${account.sessionToken}`,
+      "Content-Type": "application/json",
+    };
+    const created = await service.fetch("/v1/workspaces", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    });
+    expect(created.status).toBe(201);
+    const { id } = workspaceSchema.parse(await created.json());
+    expect(
+      (
+        await mutateTask(service, id, headers, CREATE_TASK_MUTATION, {
+          id: "seed",
+          title: "Seed Task",
+        })
+      ).status,
+    ).toBe(200);
+    const issued = await service.fetch("/api/auth/personal-access-token/create", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Daemonless acceptance", expiresInDays: 30 }),
+    });
+    expect(issued.status).toBe(200);
+    const { token } = createdPersonalAccessTokenSchema.parse(await issued.json());
+    const env = {
+      ...process.env,
+      HOME: root,
+      HC_SOCKET: join(root, "unused-core.sock"),
+      SIGO_CORE_SOCKETS: "[]",
+      SIGO_STATE_DIR: join(root, "state"),
+      SIGO_SERVICE_ORIGIN: service.origin.origin,
+      SIGO_TOKEN: token,
+      SIGO_WORKSPACE: undefined,
+    };
+    const selected = runSigoCapture(env, ["workspace", "use", "PAY", "--json"]);
+    expect(selected.code, selected.output).toBe(0);
+    expect(JSON.parse(selected.stdout)).toMatchObject({ workspace: { key: "PAY" }, cache: null });
+    const list = runSigoCapture(env, ["task", "list", "--json"]);
+    expect(list.code, list.output).toBe(0);
+    expect(JSON.parse(list.stdout)).toMatchObject({
+      tasks: [{ identifier: "PAY-1", title: "Seed Task" }],
+      cache: null,
+    });
+    const create = runSigoCapture(env, ["task", "create", "Reconcile accounts", "--json"]);
+    expect(create.code, create.output).toBe(0);
+    expect(JSON.parse(create.stdout)).toMatchObject({
+      queued: false,
+      task: { identifier: "PAY-2", title: "Reconcile accounts" },
+    });
+    const edit = runSigoCapture(env, [
+      "task",
+      "edit",
+      "PAY-2",
+      "--title",
+      "Match invoices",
+      "--json",
+    ]);
+    expect(edit.code, edit.output).toBe(0);
+    expect(JSON.parse(edit.stdout)).toMatchObject({
+      queued: false,
+      task: { title: "Match invoices" },
+    });
+    const close = runSigoCapture(env, ["task", "close", "PAY-2", "--json"]);
+    expect(close.code, close.output).toBe(0);
+    expect(JSON.parse(close.stdout)).toMatchObject({
+      queued: false,
+      task: { statusId: "status_accepted" },
+    });
+    const offline = runSigoCapture(env, ["open", "--print", "--json"]);
+    expect(offline.code, offline.output).toBe(5);
+    expect(JSON.parse(offline.stdout)).toMatchObject({ error: { next: "sigo daemon run" } });
+  } finally {
+    await service.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("compiled Workspace outbox preserves offline effects and reuses mutation IDs after restart", async () => {
+  const root = mkdtempSync("/tmp/sigo-cli-outbox-");
+  const { service } = await startLocalService({
+    webOrigin: "https://web.example.test",
+    persistRoot: join(root, "service"),
+  });
+  const { SIGO_TOKEN: _token, ...inherited } = process.env;
+  const env = {
+    ...inherited,
+    HOME: root,
+    HC_SOCKET: join(root, "unused-core.sock"),
+    SIGO_CORE_SOCKETS: "[]",
+    SIGO_DAEMON_MANAGED: "",
+    SIGO_PORT: "0",
+    SIGO_STATE_DIR: join(root, "state"),
+    SIGO_SERVICE_ORIGIN: service.origin.origin,
+    SIGO_WORKSPACE: "PAY",
+  };
+  let daemon: ReturnType<typeof runHostDaemon> | undefined;
+  try {
+    const account = await createTestAccount(await service.d1());
+    const headers = {
+      Authorization: `Bearer ${account.sessionToken}`,
+      "Content-Type": "application/json",
+    };
+    const created = await service.fetch("/v1/workspaces", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    });
+    expect(created.status).toBe(201);
+    const { id } = workspaceSchema.parse(await created.json());
+    const taskId = "seed-task";
+    expect(
+      (
+        await mutateTask(service, id, headers, CREATE_TASK_MUTATION, {
+          id: taskId,
+          title: "Seed Task",
+        })
+      ).status,
+    ).toBe(200);
+
+    const issued = await service.fetch("/api/auth/personal-access-token/create", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Outbox acceptance", expiresInDays: 30 }),
+    });
+    expect(issued.status).toBe(200);
+    const { token } = createdPersonalAccessTokenSchema.parse(await issued.json());
+    const cliEnv = { ...env, SIGO_TOKEN: token };
+    daemon = runHostDaemon(cliEnv, 15_000);
+    await daemon.origin;
+    await expect
+      .poll(() => runSigoCapture(cliEnv, ["task", "view", "PAY-1"]).stdout)
+      .toContain("Seed Task");
+
+    const onlineEdit = runSigoCapture(cliEnv, [
+      "task",
+      "edit",
+      "PAY-1",
+      "--title",
+      "Confirmed title",
+      "--json",
+    ]);
+    expect(onlineEdit.code, onlineEdit.output).toBe(0);
+    expect(JSON.parse(onlineEdit.stdout)).toMatchObject({
+      queued: false,
+      task: { title: "Confirmed title" },
+    });
+
+    const queuedWrite = z.object({ id: z.uuid(), mutationId: z.uuid(), queued: z.literal(true) });
+    const body = "A queued comment survives its acknowledgement being lost.";
+    const following = "The later write is delivered after replay.";
+    let replay: z.infer<typeof queuedWrite> | undefined;
+    await service.restart(async () => {
+      const create = runSigoCapture(cliEnv, [
+        "task",
+        "create",
+        "Queued Task",
+        "--no-wait",
+        "--json",
+      ]);
+      expect(create.code, create.output).toBe(0);
+      const pending = queuedWrite.parse(JSON.parse(create.stdout));
+      const optimistic = runSigoCapture(cliEnv, ["task", "view", pending.id, "--json"]);
+      expect(optimistic.code, optimistic.output).toBe(0);
+      expect(JSON.parse(optimistic.stdout)).toMatchObject({
+        task: { id: pending.id, title: "Queued Task", number: null },
+      });
+
+      const edit = runSigoCapture(cliEnv, [
+        "task",
+        "edit",
+        "PAY-1",
+        "--title",
+        "Offline edits converge",
+        "--json",
+      ]);
+      expect(edit.code, edit.output).toBe(0);
+      expect(JSON.parse(edit.stdout)).toMatchObject({ queued: true });
+
+      const comment = runSigoCapture(cliEnv, [
+        "task",
+        "comment",
+        "PAY-1",
+        body,
+        "--no-wait",
+        "--json",
+      ]);
+      expect(comment.code, comment.output).toBe(0);
+      replay = queuedWrite.parse(JSON.parse(comment.stdout));
+      const viewed = runSigoCapture(cliEnv, ["task", "view", "PAY-1", "--json"]);
+      expect(JSON.parse(viewed.stdout)).toMatchObject({
+        task: { title: "Offline edits converge" },
+        comments: [{ id: replay.id, body }],
+      });
+      const next = runSigoCapture(cliEnv, [
+        "task",
+        "comment",
+        "PAY-1",
+        following,
+        "--no-wait",
+        "--json",
+      ]);
+      expect(next.code, next.output).toBe(0);
+      expect(JSON.parse(next.stdout)).toMatchObject({ queued: true });
+      await daemon?.stop();
+      daemon = undefined;
+    });
+
+    if (!replay) throw new Error("Missing queued comment.");
+    const accepted = await mutateTask(
+      service,
+      id,
+      headers,
+      COMMENT_TASK_MUTATION,
+      { id: replay.id, taskId, body },
+      replay.mutationId,
+    );
+    expect(accepted.status).toBe(200);
+    daemon = runHostDaemon(cliEnv, 15_000);
+    await daemon.origin;
+    await expect
+      .poll(() => runSigoCapture(cliEnv, ["task", "view", "PAY-2", "--json"]).stdout)
+      .toContain("Queued Task");
+    await expect
+      .poll(() => runSigoCapture(cliEnv, ["task", "view", "PAY-1", "--json"]).stdout)
+      .toContain("Offline edits converge");
+    const liveEnv = { ...cliEnv, SIGO_STATE_DIR: join(root, "daemonless-state") };
+    await expect
+      .poll(() => runSigoCapture(liveEnv, ["task", "view", "PAY-1", "--json"]).stdout)
+      .toContain(following);
+    const final = JSON.parse(runSigoCapture(liveEnv, ["task", "view", "PAY-1", "--json"]).stdout);
+    expect(final.comments).toEqual([
+      { id: replay.id, taskId, body, authorId: account.accountId, createdAt: expect.any(Number) },
+      expect.objectContaining({ body: following }),
+    ]);
+    const repeated = await mutateTask(
+      service,
+      id,
+      headers,
+      COMMENT_TASK_MUTATION,
+      { id: replay.id, taskId, body },
+      replay.mutationId,
+    );
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toMatchObject({
+      json: { deduplicated: true, result: { comment: { id: replay.id } } },
+    });
+  } finally {
+    await daemon?.stop();
+    await service.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("compiled CLI keeps Task reads offline, applies Service changes, and isolates replica data", async () => {
   const root = mkdtempSync("/tmp/sigo-cli-workspace-");
@@ -154,6 +417,17 @@ test("compiled CLI keeps Task reads offline, applies Service changes, and isolat
     expect(guest.code, guest.output).toBe(0);
     expect(guest.stdout).toContain(otherTask.title);
     expect(guest.stdout).toContain("Guest (can view only)");
+    const rejectedComment = runSigoCapture(env, [
+      "task",
+      "comment",
+      "OPS-1",
+      "Refused comment",
+      "--json",
+    ]);
+    expect(rejectedComment.code).toBe(2);
+    expect(JSON.parse(rejectedComment.stdout)).toMatchObject({
+      error: { message: "Guests can only view this Workspace." },
+    });
     expect(
       (
         await mutateTask(service, id, headers, UPDATE_TASK_MUTATION, {

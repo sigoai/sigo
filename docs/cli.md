@@ -30,13 +30,17 @@ The install selects a Service and a canonical state directory from `SIGO_SERVICE
 
 The standalone executable lives at `~/.sigo/runtime/versions/<version>/sigo`. The channel-independent shim at `apps/cli/shim/sigo` executes the version selected by the `~/.sigo/runtime/current` symlink. Runtime installation and recovery use `sigo update` from a trusted installer. Development can use the build output directly with `sigo daemon run`. See [SIGO-697](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for the signed store writer and [SIGO-692](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for supervisor-managed version selection. An installed service starts its pinned executable, so changing `current` alone affects new shim invocations. During development you can rebind a test service to a different staged runtime by uninstalling it and installing it again.
 
-## Read Workspaces and Tasks
+## Workspaces and Tasks
 
 Run `sigo workspace list` to see your Workspaces and roles. Save a default with `sigo workspace use PAY` and read its details with `sigo workspace view`. Use a key, name, unique prefix, or ID to select a Workspace. The `--workspace` flag takes precedence over `SIGO_WORKSPACE`, which takes precedence over the saved default.
 
 Run the Host daemon with the same state directory. Once synchronization completes, Workspace commands read its SQLite replica and report when the data last synchronized. The replica remains available offline, including after restarting the daemon. The daemon first verifies a process-supplied `SIGO_TOKEN` online and keeps its identity in memory until it stops. Guest output indicates that the role can view Workspace content.
 
-Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a Task using its current Workspace key. Filter the list with `--status`, `--priority`, `--owner` (an Account ID, `me`, or `unassigned`), or `--search`. Task reads show data freshness for the Workspace and work offline after the first Task sync.
+Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a Task using its current Workspace key. Filter the list with `--status`, `--priority`, `--owner` (an Account ID, `me`, or `unassigned`), or `--search`. Task reads show data freshness for the Workspace and work offline after the first Task sync. A new queued Task has an ID you can use with `task view` and `task edit` until the Service assigns its number.
+
+Create with `sigo task create "Reconcile invoices"`, edit fields with `sigo task edit PAY-41 --title "Reconcile receipts"`, close with `sigo task close PAY-41`, and comment with `sigo task comment PAY-41 "Payment confirmed"`. Guests can view Tasks. The Host daemon commits writes to its local outbox and displays their local effects immediately. It waits up to two seconds for the Service unless you pass `--no-wait`. Each `task_write` JSON result includes the `mutationId` and `queued`. A result with `queued: false` includes the Service's confirmed Task or comment. A result with `queued: true` represents a saved local write. The Host daemon retries delivery with the original mutation ID on reconnect. Use the Task view to check the resulting data.
+
+Without a Host daemon, Workspace and Task commands use the Service directly. For example, set `SIGO_TOKEN` and `SIGO_WORKSPACE=PAY` in CI. Remote reads report live data and `cache: null` in JSON. Writes require connectivity. Start the Computer service to use `--no-wait` or work offline. Use `sigo daemon run` for commands such as `sigo open` that need the local Computer service.
 
 ## Diagnose this computer
 
