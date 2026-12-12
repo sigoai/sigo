@@ -105,6 +105,17 @@ export async function listSpaces(context: CliContext, { computer }: ListFlags): 
   );
 }
 
+function browserOriginForService(service: string | undefined): URL | undefined {
+  switch (service) {
+    case "https://api.sigo.sh":
+      return new URL("https://sigo.sh");
+    case "https://api.staging.sigo.sh":
+      return new URL("https://staging.sigo.sh");
+    default:
+      return undefined;
+  }
+}
+
 export async function openSpace(
   context: CliContext,
   { print }: { print: boolean },
@@ -124,13 +135,14 @@ export async function openSpace(
   if (!space || !targetId || !spaceId)
     throw new CliFailure("failed", "The selected Space is unavailable.", "sigo space list");
   const local = catalog.computers.some((computer) => computer.id === computerId && computer.local);
-  const url = local
-    ? await readLocalWorkbenchUrl(context.stateDirectory)
-    : new URL("https://sigo.sh");
+  const service = catalog.account?.service.origin;
+  const officialOrigin = local ? undefined : browserOriginForService(service);
+  const url =
+    officialOrigin ?? (await readLocalWorkbenchUrl(context.stateDirectory, { owner: local }));
   url.pathname = `/computers/${encodeURIComponent(computerId)}`;
   url.searchParams.set("core", targetId);
   url.searchParams.set("space", spaceId);
-  if (!local && catalog.account) url.searchParams.set("service", catalog.account.service.origin);
+  if (!local && service) url.searchParams.set("service", service);
   await context.output.result({ type: "space_open", space, url: url.href }, url.href);
   if (!print) openInBrowser(url);
 }

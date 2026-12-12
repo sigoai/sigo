@@ -8,6 +8,7 @@ import { ENVIRONMENT_RPC_PATH } from "@sigo/environment/contract";
 import { expect, test } from "vitest";
 import { WebSocket } from "ws";
 
+import { CLI_WORKBENCH_FEATURE } from "../src/cli-workbench-contract.ts";
 import { startHostDaemon } from "../src/daemon.ts";
 import type { nativeProtocolContract } from "../src/native-protocol-contract.ts";
 import { environmentSocketPath } from "../src/protocol-client.ts";
@@ -43,12 +44,20 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
           daemon: {
             protocolVersion: [1],
             appVersion: "2.0.0",
-            features: ["host-daemon-diagnostics", REMOTE_COMPUTER_FEATURE, "owner-device-command"],
+            features: expect.arrayContaining([
+              CLI_WORKBENCH_FEATURE,
+              "host-daemon-diagnostics",
+              REMOTE_COMPUTER_FEATURE,
+              "owner-device-command",
+            ]),
           },
           result: { kind: "compatible", protocolVersion: 1, features: [] },
         });
         await expect(peer.hello(compatible)).rejects.toMatchObject({ code: "CONFLICT" });
         await expect(peer.diagnostics(undefined)).rejects.toMatchObject({
+          code: "PRECONDITION_FAILED",
+        });
+        await expect(peer.ownerWorkbench({ kind: "catalog" })).rejects.toMatchObject({
           code: "PRECONDITION_FAILED",
         });
         await expect(peer.ownerDevice({ action: "list" })).rejects.toMatchObject({
@@ -91,6 +100,17 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
         await expect(peer.remoteComputer(remoteRequest)).resolves.toEqual({
           kind: "error",
           code: "account_mismatch",
+        });
+      });
+      await withPeer(path, async (peer) => {
+        await expect(
+          peer.hello({ ...compatible, features: [CLI_WORKBENCH_FEATURE] }),
+        ).resolves.toMatchObject({
+          result: { kind: "compatible", features: [CLI_WORKBENCH_FEATURE] },
+        });
+        await expect(peer.ownerWorkbench({ kind: "catalog" })).resolves.toEqual({
+          kind: "unavailable",
+          reason: "core_unavailable",
         });
       });
       await withPeer(path, async (peer) => {

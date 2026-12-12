@@ -132,12 +132,17 @@ export function openInBrowser(url: URL): void {
   child.unref();
 }
 
-export async function readLocalWorkbenchUrl(stateDirectory: string): Promise<URL> {
+export async function readLocalWorkbenchUrl(
+  stateDirectory: string,
+  { owner = true }: { owner?: boolean } = {},
+): Promise<URL> {
   const holder = await readInstanceHolder(stateDirectory);
   const credential = holder && readLocalCredential(stateDirectory);
   if (!credential)
     throw new CliFailure("computer_offline", "Computer service is not running.", "sigo daemon run");
-  return localWorkbenchUrl(credential, issueLocalOwnerToken(credential));
+  return owner
+    ? localWorkbenchUrl(credential, issueLocalOwnerToken(credential))
+    : credential.origin;
 }
 
 export async function open(context: CliContext, { print }: { print: boolean }): Promise<void> {
