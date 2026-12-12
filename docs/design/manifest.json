@@ -2,6 +2,42 @@
   "$comment": "Design manifest: board × state × platform → landing point, implementation status and explicit exceptions. Status is computed from docs/design/conformance-results.json once a record has compared states; until then it is hand-maintained, and legacyDeviations (migrated hand notes, never skip comparison) stay as initial notes. For schema and checks see tooling/design; run pnpm design:generate after editing.",
   "entries": [
     {
+      "board": "DeskCliInstall",
+      "state": { "state": "menu" },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shortcuts.ts#createDesktopShortcutMenu"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "menu" },
+          "what": "Native application menu surface",
+          "reason": "The board crops the first group to show the install action. The operating system controls native menu metrics, focus, and colors.",
+          "ticket": "SIGO-697"
+        }
+      ]
+    },
+    {
+      "board": "DeskCliInstall",
+      "state": { "state": "installed|error" },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/install-host-daemon.ts#installSigoCommand"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "installed|error" },
+          "what": "Native result dialog surface",
+          "reason": "The board specifies the result message and shell guidance. The operating system renders the message box and its standard button.",
+          "ticket": "SIGO-697"
+        }
+      ]
+    },
+    {
       "board": "DeskComputerService",
       "platform": "desktop",
       "state": {
