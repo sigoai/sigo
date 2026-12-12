@@ -277,8 +277,8 @@ describe("Host daemon CLI English copy", () => {
     expect(on.output).not.toMatch(HAN);
 
     const off = runMain(["devices", "approval", "off", "--yes"]);
-    expect(off.code).toBe(0);
-    expect(off.output).toContain("New-device approval disabled");
+    expect(off.code).toBe(5);
+    expect(off.output).toContain("Changing device access requires the Computer service.");
     expect(off.output).not.toMatch(HAN);
 
     const badUsage = runMain(["devices", "unknown"]);
