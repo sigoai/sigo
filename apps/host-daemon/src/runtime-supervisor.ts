@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { PreviewProxyRequest, PreviewProxyResponse } from "@sigo/cloud-environments/contract";
 import type { BotPushSource } from "@sigo/notifications/server";
 
+import { AccessUnavailable } from "./access-authority.ts";
+import type { AccessSupervisor, PreparedAccess } from "./access-supervisor.ts";
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
 import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
 import { reject } from "./http-io.ts";
@@ -63,6 +65,7 @@ export function createRuntimeSupervisor(
   config: WorkerConfig,
   log: (message: string) => void,
   streams: StreamsSupervisor,
+  access: Pick<AccessSupervisor, "prepareUpgrade">,
 ): RuntimeSupervisor {
   const shutdown = new AbortController();
   let active: RuntimeWorker | undefined;
@@ -188,9 +191,10 @@ export function createRuntimeSupervisor(
     const previous = active;
     const target = await options.currentExecutable?.();
     if (!previous || !target || target === executable || target === rejectedExecutable) return;
-    log("Checking the candidate Runtime and Streams workers.");
+    log("Checking the candidate Runtime, Streams, and Access workers.");
     let candidate: RuntimeWorker | undefined;
     let candidateStreams: PreparedStreams | undefined;
+    let candidateAccess: PreparedAccess | undefined;
     let transferring = false;
     try {
       candidate = await prepare(target);
@@ -199,18 +203,28 @@ export function createRuntimeSupervisor(
           "The Runtime schema changed and requires a new installed service executable.",
         );
       candidateStreams = await streams.prepare(target);
+      candidateAccess = await access.prepareUpgrade(target);
       transferring = true;
       // Stop admission while the old generation drains. It still owns the store until quiesce acknowledges.
       active = undefined;
       await previous.process.quiesce();
       await candidate.process.activate();
+      await candidateAccess.activate();
+      candidateAccess.assertReady();
+      candidate.process.signal.throwIfAborted();
       candidateStreams.promote();
+      candidateAccess.publish();
       publish(candidate);
       rejectedExecutable = undefined;
     } catch (error) {
-      rejectedExecutable = target;
-      await candidate?.process.stop();
-      await candidateStreams?.dispose();
+      if (!(error instanceof AccessUnavailable)) rejectedExecutable = target;
+      for (const result of await Promise.allSettled([
+        candidate?.process.stop(),
+        candidateStreams?.dispose(),
+        candidateAccess?.rollback(),
+      ])) {
+        if (result.status === "rejected") log(String(result.reason));
+      }
       log(
         `Runtime worker upgrade rolled back: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -224,8 +238,13 @@ export function createRuntimeSupervisor(
       }
       return;
     }
-    log("Promoted the candidate Runtime and Streams workers.");
-    await previous.process.stop().catch((error: unknown) => log(String(error)));
+    log("Promoted the candidate Runtime, Streams, and Access workers.");
+    for (const result of await Promise.allSettled([
+      previous.process.stop(),
+      candidateAccess?.retire(),
+    ])) {
+      if (result.status === "rejected") log(String(result.reason));
+    }
   }
 
   async function forward(

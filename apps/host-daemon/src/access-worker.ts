@@ -1,3 +1,4 @@
+import { mkdtemp, rm } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 
 import {
@@ -5,9 +6,13 @@ import {
   ownerDeviceActionSchema,
   pendingApprovalSchema,
 } from "@sigo/access/contract";
-import { Access } from "@sigo/access/server";
+import { Access, checkAccessStorage } from "@sigo/access/server";
 import { loadAccountLink, readAccountLinkStatus } from "@sigo/environment/server";
-import { pruneUntrustedRegistrations, PUSH_REGISTRATION_CASCADE } from "@sigo/notifications/server";
+import {
+  Notifications,
+  pruneUntrustedRegistrations,
+  PUSH_REGISTRATION_CASCADE,
+} from "@sigo/notifications/server";
 import { z } from "zod";
 
 import { handleAccessWorkerCommand } from "./access-worker-commands.ts";
@@ -54,6 +59,24 @@ function responseLifetime(response: ServerResponse, worker: AbortSignal): AbortS
   return AbortSignal.any([worker, disconnected.signal, AbortSignal.timeout(15_000)]);
 }
 
+async function checkStorage(environmentId: string): Promise<string> {
+  const directory = await mkdtemp("/tmp/sigo-access-check-");
+  try {
+    // Access writes to the attached push database. Include the gateway schema even on a direct push host.
+    const notifications = new Notifications(directory, {
+      gateway: {
+        environmentId,
+        service: () => undefined,
+        sign: () => Promise.reject(new Error("The Access storage probe cannot sign requests.")),
+      },
+    });
+    notifications.close();
+    return checkAccessStorage(directory, [PUSH_REGISTRATION_CASCADE]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 export async function runAccessWorker(path: string, config: WorkerConfig): Promise<void> {
   const { stateDirectory, environmentId } = config;
   let active:
@@ -62,6 +85,7 @@ export async function runAccessWorker(path: string, config: WorkerConfig): Promi
   const pending = new Set<Promise<object | undefined>>();
   await runAuxiliaryWorker(path, {
     role: "access",
+    storage: await checkStorage(environmentId),
     async activate(request) {
       if (active) return;
       const { environmentKey, gatewayCredentials } = activationSchema.parse(

@@ -47,6 +47,11 @@ export interface RevocationCascade {
 }
 
 const IDENTIFIER = /^[a-z_]+$/;
+const REMOVE_LEGACY_INVITES = `
+  DROP TABLE IF EXISTS invites;
+  DELETE FROM sessions WHERE device_id IN (SELECT id FROM devices WHERE added_via = '${LEGACY_ADDITION}');
+  DELETE FROM devices WHERE added_via = '${LEGACY_ADDITION}';
+`;
 
 /** Access database filename in the state directory (WAL, journal, and sibling files share this prefix). */
 export const ACCESS_DATABASE_FILE = "access.sqlite";
@@ -86,7 +91,8 @@ export function openAccessDatabase(
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   assertPrivateStateDirectory(directory);
   const db = new DatabaseSync(join(directory, ACCESS_DATABASE_FILE));
-  db.exec(`
+  try {
+    db.exec(`
     PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY);
@@ -110,31 +116,45 @@ export function openAccessDatabase(
       digest TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, redeemed_at INTEGER, device_id TEXT
     );
   `);
-  for (const { name, table, column } of cascades) {
-    if (![name, table, column].every((part) => IDENTIFIER.test(part)) || name === "main")
-      throw new Error("Invalid revocation cascade.");
+    for (const { name, table, column } of cascades) {
+      if (![name, table, column].every((part) => IDENTIFIER.test(part)) || name === "main")
+        throw new Error("Invalid revocation cascade.");
+    }
+    for (const { name, file } of cascades) {
+      db.prepare(`ATTACH DATABASE ? AS ${name}`).run(join(directory, file));
+    }
+    const existing = new Set(
+      db
+        .prepare("PRAGMA table_info(devices)")
+        .all()
+        .map(({ name }) => name),
+    );
+    for (const [column, definition] of Object.entries(DEVICE_COLUMNS)) {
+      if (!existing.has(column)) db.exec(`ALTER TABLE devices ADD COLUMN ${definition}`);
+    }
+    // Legacy local-pairing data: drop the invites table; the local direct-connect entrypoint for
+    // devices added that way no longer exists, so clear those devices and their sessions (they can
+    // re-join via Account later).
+    db.exec(REMOVE_LEGACY_INVITES);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
   }
-  for (const { name, file } of cascades) {
-    db.prepare(`ATTACH DATABASE ? AS ${name}`).run(join(directory, file));
-  }
-  const existing = new Set(
-    db
-      .prepare("PRAGMA table_info(devices)")
-      .all()
-      .map(({ name }) => name),
+}
+
+/** Run migrations in a disposable directory and describe both stores Access writes atomically. */
+export function checkAccessStorage(
+  directory: string,
+  cascades: readonly RevocationCascade[],
+): string {
+  using database = openAccessDatabase(directory, cascades);
+  const schemas = ["main", ...cascades.map(({ name }) => name)].map((name) =>
+    database.prepare(`SELECT type, name, sql FROM ${name}.sqlite_schema ORDER BY type, name`).all(),
   );
-  for (const [column, definition] of Object.entries(DEVICE_COLUMNS)) {
-    if (!existing.has(column)) db.exec(`ALTER TABLE devices ADD COLUMN ${definition}`);
-  }
-  // Legacy local-pairing data: drop the invites table; the local direct-connect entrypoint for
-  // devices added that way no longer exists, so clear those devices and their sessions (they can
-  // re-join via Account later).
-  db.exec(`
-    DROP TABLE IF EXISTS invites;
-    DELETE FROM sessions WHERE device_id IN (SELECT id FROM devices WHERE added_via = '${LEGACY_ADDITION}');
-    DELETE FROM devices WHERE added_via = '${LEGACY_ADDITION}';
-  `);
-  return db;
+  return createHash("sha256")
+    .update(JSON.stringify({ schemas, cascades, cleanup: REMOVE_LEGACY_INVITES }))
+    .digest("hex");
 }
 
 /** Execute inside an IMMEDIATE transaction; rolls back on throw. */
