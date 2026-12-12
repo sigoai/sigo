@@ -127,6 +127,8 @@ interface Subscription {
   id: number;
   readonly reference: TerminalReference;
   state: ConversationState;
+  /** Publish the first open state with its settings when Companion sends them in the next frame. */
+  opening?: Extract<ConversationState, { status: "open" }>;
   readonly listeners: Set<(state: ConversationState) => void>;
 }
 
@@ -169,6 +171,7 @@ export function createConversationsClient(
     flush();
   };
   const setState = (subscription: Subscription, state: ConversationState): void => {
+    delete subscription.opening;
     subscription.state = state;
     for (const listener of subscription.listeners) listener(state);
   };
@@ -319,13 +322,15 @@ export function createConversationsClient(
     const subscription = bySubscriptionId(frame.id);
     if (!subscription) return;
     if (frame.op === "opened") {
-      setState(subscription, {
+      const opened: ConversationState = {
         status: "open",
         conversationId: frame.conversationId,
         entries: frame.entries,
         ...(frame.more && { older: "available" as const }),
         ...(frame.images === false && { images: false as const }),
-      });
+      };
+      if (frame.configFollows) subscription.opening = opened;
+      else setState(subscription, opened);
     } else if (frame.op === "older") {
       const state = subscription.state;
       if (state.status !== "open") return;
@@ -339,8 +344,9 @@ export function createConversationsClient(
         ...(state.config && { config: state.config }),
       });
     } else if (frame.op === "config") {
-      if (subscription.state.status !== "open") return;
-      setState(subscription, { ...subscription.state, config: frame.options });
+      const state = subscription.opening ?? subscription.state;
+      if (state.status !== "open") return;
+      setState(subscription, { ...state, config: frame.options });
     } else if (frame.op === "entries") {
       if (subscription.state.status !== "open") return;
       const seen = new Set(subscription.state.entries.map(({ id }) => id));

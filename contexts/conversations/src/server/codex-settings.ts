@@ -1,11 +1,11 @@
-import { open, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { z } from "zod";
 
 import { CONVERSATIONS_MAX_CONFIG_CHOICES, type ConversationConfigOption } from "../contract.ts";
-import { parseJson } from "./agent-settings.ts";
+import { parseJson, settingsReader } from "./agent-settings.ts";
 
 // Codex's Model, Effort and Permissions for Chat (decision 0114). Models and their effort levels come from its model
 // catalog (`models_cache.json`), in its own words; the current values from the newest settings record of its rollout:
@@ -96,9 +96,6 @@ export interface CodexCurrent {
   readonly permissions?: string | undefined;
 }
 
-/** How much of a rollout is read at a time. */
-const CHUNK_BYTES = 1024 * 1024;
-
 /** Codex's home for a rollout it keeps under `<home>/sessions/` (or `archived_sessions/`); else `~/.codex`. */
 export function codexHomeOf(transcriptPath: string): string {
   const at = /\/(?:archived_)?sessions\//.exec(transcriptPath)?.index;
@@ -128,44 +125,11 @@ function settingsOf(line: string, seen: number): CodexCurrent | undefined {
   };
 }
 
-/**
- * Follows what Codex runs with through its rollout: the whole rollout the first time, then only what was added since,
- * as a long turn can leave its settings records megabytes back. A new rollout starts over; reads take turns.
- */
 export function codexSettingsReader(): (transcriptPath: string) => Promise<CodexCurrent> {
-  let path: string | undefined;
-  let offset = 0;
-  let current: CodexCurrent = {};
-  async function read(transcriptPath: string): Promise<CodexCurrent> {
-    if (transcriptPath !== path) [path, offset, current] = [transcriptPath, 0, {}];
-    const handle = await open(transcriptPath, "r").catch(() => undefined);
-    if (!handle) return current;
-    try {
-      const { size } = await handle.stat();
-      if (size < offset) [offset, current] = [0, {}];
-      let carried = Buffer.alloc(0);
-      while (offset + carried.length < size) {
-        const chunk = Buffer.alloc(Math.min(CHUNK_BYTES, size - offset - carried.length));
-        await handle.read(chunk, 0, chunk.length, offset + carried.length);
-        const bytes = Buffer.concat([carried, chunk]);
-        // Only complete lines: a record still being written is read again next time.
-        const end = bytes.lastIndexOf(0x0a) + 1;
-        for (const line of bytes.subarray(0, end).toString("utf8").split("\n"))
-          current = settingsOf(line, (current.seen ?? 0) + 1) ?? current;
-        offset += end;
-        carried = bytes.subarray(end);
-      }
-      return current;
-    } finally {
-      await handle.close();
-    }
-  }
-  let turn: Promise<unknown> = Promise.resolve();
-  return (transcriptPath) => {
-    const next = turn.then(() => read(transcriptPath));
-    turn = next.catch(() => undefined);
-    return next;
-  };
+  return settingsReader<CodexCurrent>(
+    {},
+    (line, current) => settingsOf(line, (current.seen ?? 0) + 1) ?? current,
+  );
 }
 
 /** Codex's settings as Chat shows them; one whose current value is unknown is left out. */

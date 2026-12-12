@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { decodeConversationsResponse, type ConversationsResponse } from "./contract.ts";
-import { claudeModelLabel, claudeSettings } from "./server/claude-settings.ts";
+import {
+  claudeModelLabel,
+  claudeSettings,
+  claudeSettingsReader,
+} from "./server/claude-settings.ts";
+import { startCodexFeed } from "./server/codex-feed.ts";
 import {
   codexSettingCommand,
   codexSettings,
@@ -92,7 +97,8 @@ describe("Claude Code settings", () => {
     const transcript = join(home, "t.jsonl");
     await writeFile(transcript, reply("a1", "claude-opus-5-5", "high"));
 
-    const [model, effort] = await claudeSettings(claudeHome, transcript);
+    const read = claudeSettingsReader();
+    const [model, effort] = await claudeSettings(claudeHome, await read(transcript));
     expect(model).toMatchObject({ id: "model", value: "opus", label: "Opus 5.5" });
     expect(model?.choices.map((choice) => choice.name)).toEqual([
       "Default",
@@ -115,15 +121,31 @@ describe("Claude Code settings", () => {
       stdout("u1", "Set model to `Fable 5.2` and saved as your default for new sessions") +
         stdout("u2", "Set effort level to max (this session only): Maximum capability"),
     );
-    const [switched, raised] = await claudeSettings(claudeHome, transcript);
+    const [switched, raised] = await claudeSettings(claudeHome, await read(transcript));
     expect(switched).toMatchObject({ value: "claude-fable-5-2[1m]", label: "Fable 5.2" });
     expect(raised).toMatchObject({ value: "max" });
+  });
+
+  it("keeps the last Claude Code settings when Chat opens after a long tool result", async () => {
+    const transcript = join(home, "t.jsonl");
+    await writeFile(
+      transcript,
+      reply("a1", "claude-opus-5-5", "high") + stdout("u1", "x".repeat(600_000)),
+    );
+    expect(
+      await claudeSettings(join(home, ".claude"), await claudeSettingsReader()(transcript)),
+    ).toMatchObject([
+      { id: "model", value: "opus" },
+      { id: "effort", value: "high" },
+    ]);
   });
 
   it("shows nothing before Claude Code names a model", async () => {
     const transcript = join(home, "t.jsonl");
     await writeFile(transcript, stdout("u1", "Hello"));
-    expect(await claudeSettings(join(home, ".claude"), transcript)).toEqual([]);
+    expect(
+      await claudeSettings(join(home, ".claude"), await claudeSettingsReader()(transcript)),
+    ).toEqual([]);
   });
 });
 
@@ -205,6 +227,50 @@ describe("Codex settings", () => {
       effort: "xhigh",
       permissions: ":read-only",
     });
+  });
+
+  it("shows Codex settings written after Chat opens without waiting for another message", async () => {
+    const rollout = await codexHome();
+    await writeFile(rollout, "");
+    const onEntries = vi.fn();
+    const onConfig = vi.fn();
+    const feed = await startCodexFeed({
+      reportPath: join(home, "report.json"),
+      sessionId: SESSION,
+      transcriptPath: rollout,
+      latestCount: 50,
+      pollMs: 20,
+      onEntries,
+      onConfig,
+      onUnreadable: () => undefined,
+      type: async () => "sent",
+    });
+    try {
+      expect(feed.config?.()).toEqual([]);
+      await appendFile(rollout, turn("t1", "gpt-astra", "high", ":workspace"));
+      await vi.waitFor(
+        () =>
+          expect(onConfig).toHaveBeenCalledWith([
+            expect.objectContaining({ id: "model", value: "gpt-astra" }),
+            expect.objectContaining({ id: "effort", value: "high" }),
+            expect.objectContaining({ id: "permissions", value: ":workspace" }),
+          ]),
+        { timeout: 2500 },
+      );
+      await appendFile(rollout, applied("gpt-sol", "low", ":read-only"));
+      await vi.waitFor(
+        () =>
+          expect(feed.config?.()).toMatchObject([
+            { id: "model", value: "gpt-sol" },
+            { id: "effort", value: "low" },
+            { id: "permissions", value: ":read-only" },
+          ]),
+        { timeout: 2500 },
+      );
+      expect(onEntries).not.toHaveBeenCalled();
+    } finally {
+      feed.stop();
+    }
   });
 
   it("switches the model keeping the effort it supports, else the model's default", async () => {

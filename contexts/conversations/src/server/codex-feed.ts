@@ -28,11 +28,13 @@ async function startRollout(
   transcriptPath: string,
   onEntries: (entries: readonly ConversationEntry[]) => void,
   onUnreadable: () => void,
+  onAppend: () => void,
 ): Promise<{ readonly history: readonly ConversationEntry[]; readonly tail: TranscriptTail }> {
   const base = await codexBaseHistory(transcriptPath);
   const tail = await startTranscriptTail(transcriptPath, onEntries, {
     parse: codexLineParser(),
     onUnreadable,
+    onAppend,
   });
   return { history: [...base, ...tail.initial], tail };
 }
@@ -54,7 +56,7 @@ export async function startCodexFeed(options: {
   /** Types a command into Codex's input, as a Chat message goes. */
   readonly type: (text: string) => Promise<"sent" | ConversationSendFailure>;
 }): Promise<ConversationFeed> {
-  const { reportPath, latestCount, pollMs, onUnreadable } = options;
+  const { reportPath, latestCount, pollMs, onUnreadable, onEntries } = options;
   let stopped = false;
   let current = options.sessionId;
   let transcriptPath = options.transcriptPath;
@@ -66,12 +68,10 @@ export async function startCodexFeed(options: {
     if (sent && recorded.seen !== sent.after) sent = undefined;
     return codexSettings(transcriptPath, sent?.next ?? recorded);
   }, options.onConfig);
-  const onEntries = (entries: readonly ConversationEntry[]): void => {
-    options.onEntries(entries);
-    void settings.refresh();
-  };
+  // Codex can write settings without a message. Start following the rollout before taking the first snapshot.
+  const onAppend = () => void settings.refresh();
+  const opened = await startRollout(transcriptPath, onEntries, onUnreadable, onAppend);
   await settings.refresh();
-  const opened = await startRollout(options.transcriptPath, onEntries, onUnreadable);
   let tail: TranscriptTail | undefined = opened.tail;
   const { history } = opened;
   const latest = latestWithinBudget(history, latestCount);
@@ -84,7 +84,7 @@ export async function startCodexFeed(options: {
       const resolved = await resolveCodexConversation(reportPath);
       if (stopped || current !== target) return;
       if (resolved.ok && resolved.sessionId === target) {
-        const next = await startRollout(resolved.transcriptPath, onEntries, onUnreadable);
+        const next = await startRollout(resolved.transcriptPath, onEntries, onUnreadable, onAppend);
         if (stopped || current !== target) return next.tail.stop();
         tail = next.tail;
         transcriptPath = resolved.transcriptPath;

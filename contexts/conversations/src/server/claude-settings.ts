@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 
 import type { ConversationConfigOption } from "../contract.ts";
-import { lastLines, parseJson } from "./agent-settings.ts";
+import { parseJson, settingsReader } from "./agent-settings.ts";
 
 // Claude Code's Model and Effort for Chat (decision 0114). The choices are the names `/model` and `/effort` take, in
 // Claude Code's own words, plus the extra models it lists for the account in `.claude.json`; the current values come
@@ -91,38 +91,40 @@ export function claudeModelLabel(model: string): string {
   return `${family} ${id[2]}${id[3] ? `.${id[3]}` : ""}`;
 }
 
-/** The model and effort Claude Code runs with now, newest record first; either can be unknown. */
-export async function claudeCurrent(
-  transcriptPath: string,
-): Promise<{ model?: string; effort?: string }> {
-  let model: string | undefined;
-  let effort: string | undefined;
-  for (const line of await lastLines(transcriptPath)) {
-    if (model && effort) break;
-    // Only replies and the user's own records carry these; skip the rest unparsed.
+interface ClaudeCurrent {
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
+}
+
+export function claudeSettingsReader(): (transcriptPath: string) => Promise<ClaudeCurrent> {
+  return settingsReader<ClaudeCurrent>({}, (line, current) => {
     if (!line.includes('"type":"assistant"') && !line.includes("<local-command-stdout>Set "))
-      continue;
+      return current;
     const record = recordSchema.safeParse(parseJson(line));
-    if (!record.success || record.data.isSidechain) continue;
-    const { type, message } = record.data;
+    if (!record.success || record.data.isSidechain) return current;
+    const { type, message, effort } = record.data;
     if (type === "assistant") {
-      // `<synthetic>` stands for a reply Claude Code wrote itself, such as an interruption.
-      if (!model && message?.model && !message.model.startsWith("<")) model = message.model;
-      effort ??= record.data.effort;
-    } else if (type === "user" && typeof message?.content === "string") {
-      model ??= SET_MODEL.exec(message.content)?.[1];
-      effort ??= SET_EFFORT.exec(message.content)?.[1];
+      // A synthetic reply, such as an interruption, does not name a model.
+      return {
+        model: message?.model && !message.model.startsWith("<") ? message.model : current.model,
+        effort: effort ?? current.effort,
+      };
     }
-  }
-  return { ...(model && { model }), ...(effort && { effort }) };
+    if (type === "user" && typeof message?.content === "string") {
+      return {
+        model: SET_MODEL.exec(message.content)?.[1] ?? current.model,
+        effort: SET_EFFORT.exec(message.content)?.[1] ?? current.effort,
+      };
+    }
+    return current;
+  });
 }
 
 /** Claude Code's settings as Chat shows them, each once a reply or its command named the current value. */
 export async function claudeSettings(
   claudeHome: string,
-  transcriptPath: string,
+  current: ClaudeCurrent,
 ): Promise<ConversationConfigOption[]> {
-  const current = await claudeCurrent(transcriptPath);
   const options: ConversationConfigOption[] = [];
   if (current.model) {
     const models = [...MODELS, ...(await extraModels(claudeHome))];

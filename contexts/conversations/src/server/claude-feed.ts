@@ -14,7 +14,7 @@ import type {
 } from "../contract.ts";
 import { configOutcome, followAgentSettings, offered } from "./agent-settings.ts";
 import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
-import { claudeSettingCommand, claudeSettings } from "./claude-settings.ts";
+import { claudeSettingCommand, claudeSettings, claudeSettingsReader } from "./claude-settings.ts";
 import { startConversationTail } from "./claude-subagents.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
 import type { ChatImageOutcome } from "./image-uploads.ts";
@@ -82,21 +82,22 @@ export async function startClaudeFeed(options: {
   let current = options.sessionId;
   let transcriptPath = options.transcriptPath;
   // The record names each reply's model and confirms `/model` and `/effort` at once, so it is read again as it grows.
+  const claudeCurrent = claudeSettingsReader();
   const settings = followAgentSettings(
-    () => claudeSettings(claudeHome, transcriptPath),
+    async () => claudeSettings(claudeHome, await claudeCurrent(transcriptPath)),
     options.onConfig,
   );
   const onEntries = (entries: readonly ConversationEntry[]): void => {
     options.onEntries(entries);
     void settings.refresh();
   };
-  await settings.refresh();
   let tail: TranscriptTail | undefined = await startConversationTail(
     options.transcriptPath,
     onEntries,
     pollMs,
     onUnreadable,
   );
+  await settings.refresh();
   // The first conversation's history when Chat opened; `from` is the earliest entry of it sent so far.
   const history = tail.initial;
   const latest = latestWithinBudget(history, latestCount);

@@ -51,9 +51,12 @@ export async function startTranscriptTail(
   onEntries: (entries: readonly ConversationEntry[]) => void,
   {
     parse = parseClaudeLine,
+    onAppend,
     onUnreadable,
   }: {
     readonly parse?: ((line: string) => TranscriptLineResult) | undefined;
+    /** Complete records were appended, even if none produced a visible entry. */
+    readonly onAppend?: (() => void) | undefined;
     /** Called once when the transcript turns unreadable after the tail started; nothing streams after it. */
     readonly onUnreadable?: (() => void) | undefined;
   } = {},
@@ -110,12 +113,14 @@ export async function startTranscriptTail(
     try {
       for (;;) {
         dirty = false;
+        const before = offset;
         const fresh = consume(await readFrom(path, offset));
         if (unreadable && !stopped) {
           stopped = true;
           onUnreadable?.();
         }
         if (!stopped && fresh.length > 0) onEntries(fresh);
+        if (!stopped && offset !== before) onAppend?.();
         if (!dirty || stopped) break;
       }
     } catch {

@@ -94,6 +94,39 @@ describe("conversations client", () => {
     client.dispose();
   });
 
+  it("publishes known settings with the first open state each time Chat is shown", async () => {
+    const { client } = connected();
+    try {
+      for (const effort of ["high", "low"]) {
+        await appendFile(
+          transcript,
+          JSON.stringify({
+            type: "assistant",
+            uuid: effort,
+            effort,
+            message: {
+              role: "assistant",
+              model: "claude-opus-5-5",
+              content: [{ type: "text", text: "done" }],
+            },
+          }) + "\n",
+        );
+        const states: ConversationState[] = [];
+        const stop = client.watch(REF, (state) => states.push(state));
+        await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+        expect(states.find((state) => state.status === "open")).toMatchObject({
+          config: [
+            { id: "model", value: "opus" },
+            { id: "effort", value: effort },
+          ],
+        });
+        stop();
+      }
+    } finally {
+      client.dispose();
+    }
+  });
+
   it("pages earlier entries in front, one page at a time, until none are left", async () => {
     // Chat opens with the latest 200; five more are earlier.
     await writeFile(
@@ -366,7 +399,23 @@ describe("conversations client", () => {
     // A shutdown end reconnects too; only lost access or a protocol error closes for good.
     connections[1].message(JSON.stringify({ id: 0, op: "end", reason: "shutdown" }));
     expect(client.getState(REF).status).toBe("loading");
-    await vi.waitFor(() => expect(connections).toHaveLength(3));
+    await vi.waitFor(() => expect(sent[2]).toHaveLength(1));
+
+    // A disconnect between the two opening frames must discard the partial conversation.
+    connections[2].message(
+      JSON.stringify({
+        id: sent[2][0].id,
+        op: "opened",
+        conversationId: SESSION,
+        entries: [],
+        configFollows: true,
+      }),
+    );
+    expect(client.getState(REF).status).toBe("loading");
+    connections[2].close();
+    await vi.waitFor(() => expect(sent[3]).toHaveLength(1));
+    connections[3].message(JSON.stringify({ id: sent[3][0].id, op: "config", options: [] }));
+    expect(client.getState(REF).status).toBe("loading");
     client.dispose();
     expect(client.getState(REF).status).toBe("closed");
   });

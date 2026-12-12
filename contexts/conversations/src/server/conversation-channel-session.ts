@@ -268,6 +268,8 @@ export function createConversationChannelSession(
   ): Promise<void> {
     let unreadable = false;
     const reference = references.get(id);
+    // The transcript is already live while the feed reads its initial settings.
+    const early: ConversationEntry[][] = [];
     const feed = await start({
       type: (text) =>
         (reference && options.send?.(reference, text, lifetime.signal)) ??
@@ -275,7 +277,10 @@ export function createConversationChannelSession(
       latestCount,
       pollMs: notStartedPollMs,
       onEntries: (entries) => {
-        for (const chunk of chunkWithinBudget(entries)) send({ id, op: "entries", entries: chunk });
+        for (const chunk of chunkWithinBudget(entries)) {
+          if (feeds.has(id)) send({ id, op: "entries", entries: chunk });
+          else if (opening.has(id)) early.push(chunk);
+        }
       },
       onConfig: (options) => {
         if (feeds.has(id)) send({ id, op: "config", options: [...options] });
@@ -294,6 +299,7 @@ export function createConversationChannelSession(
     }
     feeds.set(id, feed);
     const { conversationId, entries, more } = feed.opening;
+    const config = feed.config?.() ?? [];
     send({
       id,
       op: "opened",
@@ -301,9 +307,11 @@ export function createConversationChannelSession(
       entries: [...entries],
       ...(more && { more }),
       ...(feed.refusesImages && { images: false as const }),
+      ...(config.length > 0 && { configFollows: true as const }),
     });
-    const config = feed.config?.() ?? [];
     if (config.length > 0) send({ id, op: "config", options: [...config] });
+    for (const chunk of early) send({ id, op: "entries", entries: chunk });
+    early.length = 0;
   }
 
   /** The page before the earliest entry sent; nothing for a subscription that is not open. */

@@ -306,6 +306,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       entries: z.ZodArray<typeof conversationEntrySchema>;
       more: z.ZodOptional<z.ZodLiteral<true>>;
       images: z.ZodOptional<z.ZodLiteral<false>>;
+      configFollows: z.ZodOptional<z.ZodLiteral<true>>;
     }>,
     z.ZodObject<{
       id: z.ZodNumber;
@@ -401,6 +402,8 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     more: z.literal(true).optional(),
     /** The agent takes no images (a Chat bridge whose agent does not declare image input), so Chat attaches none. */
     images: z.literal(false).optional(),
+    /** Initial settings follow immediately in their own frame so the entries keep their full byte budget. */
+    configFollows: z.literal(true).optional(),
   }),
   z.object({
     id: requestIdSchema,
