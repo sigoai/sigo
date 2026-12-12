@@ -15,7 +15,7 @@ import {
   type HostDaemonDiagnostics,
   type HostDaemonHolder,
 } from "@sigo/environment/contract";
-import { WebSocketServer } from "ws";
+import { type WebSocket, WebSocketServer } from "ws";
 
 import { CLI_AGENT_FEATURE, agentCallTimeout } from "./cli-agent-contract.ts";
 import type { AgentProcedure } from "./cli-agent-remote.ts";
@@ -24,7 +24,9 @@ import {
   type CliWorkbenchOperation,
   type CliWorkbenchReply,
 } from "./cli-workbench-contract.ts";
+import { CLI_TERMINAL_ATTACH_PATH, type NativeCaller } from "./native-caller.ts";
 import { nativeProtocolContract } from "./native-protocol-contract.ts";
+import { privatePeerHttp } from "./peer-http.ts";
 import { replyToHello } from "./protocol-http.ts";
 import {
   ensurePrivateSocketDirectory,
@@ -38,20 +40,31 @@ import {
 } from "./remote-computer-contract.ts";
 
 interface ConnectionContext {
+  caller: NativeCaller;
   helloReceived: boolean;
   lifetime: AbortSignal;
   protocol?: EnvironmentProtocol;
 }
 
-interface NativeProcedures {
+export interface NativeProcedures {
+  ownerAttach?: ((peer: WebSocket, caller: NativeCaller) => void) | undefined;
   agentCommand?: AgentProcedure | undefined;
-  remoteComputer?: ((command: RemoteComputerCommand) => Promise<RemoteComputerResult>) | undefined;
+  remoteComputer?:
+    | ((command: RemoteComputerCommand, caller: NativeCaller) => Promise<RemoteComputerResult>)
+    | undefined;
   ownerWorkbench?:
-    | ((operation: CliWorkbenchOperation, signal: AbortSignal) => Promise<CliWorkbenchReply>)
+    | ((
+        operation: CliWorkbenchOperation,
+        signal: AbortSignal,
+        caller: NativeCaller,
+      ) => Promise<CliWorkbenchReply>)
     | undefined;
   diagnostics?: (() => Promise<HostDaemonDiagnostics>) | undefined;
   ownerDevice?:
-    | ((command: OwnerDeviceCommand) => OwnerDeviceResult | Promise<OwnerDeviceResult>)
+    | ((
+        command: OwnerDeviceCommand,
+        caller: NativeCaller,
+      ) => OwnerDeviceResult | Promise<OwnerDeviceResult>)
     | undefined;
 }
 
@@ -90,7 +103,7 @@ function nativeHandler(
           throw new ORPCError("PRECONDITION_FAILED", {
             message: "Negotiate remote Computer access first.",
           });
-        return remoteComputer(input);
+        return remoteComputer(input, context.caller);
       }),
       ownerWorkbench: rpc.ownerWorkbench.handler(({ input, context, signal }) => {
         if (!ownerWorkbench || !context.protocol?.features.includes(CLI_WORKBENCH_FEATURE))
@@ -98,7 +111,11 @@ function nativeHandler(
             message: "Negotiate Local owner workbench access first.",
           });
         const timeout = AbortSignal.timeout(10_000);
-        return ownerWorkbench(input, signal ? AbortSignal.any([timeout, signal]) : timeout);
+        return ownerWorkbench(
+          input,
+          signal ? AbortSignal.any([timeout, signal]) : timeout,
+          context.caller,
+        );
       }),
       agentCommand: rpc.agentCommand.handler(({ input, context, signal }) => {
         if (!agentCommand || !context.protocol?.features.includes(CLI_AGENT_FEATURE))
@@ -112,6 +129,7 @@ function nativeHandler(
             ...(signal ? [signal] : []),
             AbortSignal.timeout(agentCallTimeout(input)),
           ]),
+          context.caller,
         );
       }),
       ownerDevice: rpc.ownerDevice.handler(({ input, context }) => {
@@ -119,7 +137,7 @@ function nativeHandler(
           throw new ORPCError("PRECONDITION_FAILED", {
             message: "Negotiate Local owner device management first.",
           });
-        return ownerDevice(input);
+        return ownerDevice(input, context.caller);
       }),
     }),
   );
@@ -162,10 +180,16 @@ export async function startProtocolSocketAt(
 ): Promise<() => Promise<void>> {
   await preparePath(path);
   const server = createServer((_request, response) => response.writeHead(404).end());
+  const listener = await privatePeerHttp(server, path);
   const connections = new WebSocketServer({
     noServer: true,
     perMessageDeflate: false,
     maxPayload: ENVIRONMENT_HELLO_MAX_BYTES,
+  });
+  const attachments = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: 128 * 1024,
   });
   const features = [
     ...new Set([
@@ -180,6 +204,13 @@ export async function startProtocolSocketAt(
   const handler = nativeHandler({ ...daemon, features }, holder, procedures);
   let ready = false;
   server.on("upgrade", (request, socket, head) => {
+    const caller = listener.caller(request.socket);
+    if (ready && request.url === CLI_TERMINAL_ATTACH_PATH && procedures.ownerAttach) {
+      attachments.handleUpgrade(request, socket, head, (peer) => {
+        procedures.ownerAttach?.(peer, caller);
+      });
+      return;
+    }
     if (!ready || request.url !== ENVIRONMENT_RPC_PATH) {
       socket.destroy();
       return;
@@ -188,7 +219,7 @@ export async function startProtocolSocketAt(
       const lifetime = new AbortController();
       peer.once("close", () => lifetime.abort());
       void handler
-        .upgrade(peer, { context: { helloReceived: false, lifetime: lifetime.signal } })
+        .upgrade(peer, { context: { caller, helloReceived: false, lifetime: lifetime.signal } })
         .catch(() => peer.terminate());
     });
   });
@@ -197,20 +228,13 @@ export async function startProtocolSocketAt(
     ready = false;
     for (const peer of connections.clients) peer.terminate();
     await new Promise<void>((resolve) => connections.close(() => resolve()));
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve());
-      server.closeAllConnections();
-    });
+    for (const peer of attachments.clients) peer.terminate();
+    await new Promise<void>((resolve) => attachments.close(() => resolve()));
+    await listener.stop();
   }
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(path, () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
+    await listener.start();
     await chmod(path, 0o600);
     ready = true;
   } catch (error) {
