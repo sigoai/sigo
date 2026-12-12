@@ -448,3 +448,9 @@ export function parseDeletedTaskConflict(error: unknown): DeletedTaskConflictDat
   const parsed = deletedTaskConflictDataSchema.safeParse(data);
   return parsed.success ? parsed.data : null;
 }
+
+export {
+  searchWorkspaceTasks,
+  TaskSearchError,
+  type SearchWorkspaceTasksOptions,
+} from "./task-search-client.ts";

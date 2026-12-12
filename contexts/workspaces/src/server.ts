@@ -72,7 +72,9 @@ export {
 export {
   findWorkspace,
   findWorkspacesByKeyOrAlias,
+  listMemberWorkspaceRosters,
   listWorkspaces,
+  type MemberWorkspaceRoster,
   type WorkspaceKeyMatch,
   type WorkspacesDatabase,
   type WriteContext,

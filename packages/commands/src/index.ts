@@ -25,11 +25,13 @@ export {
   matchItem,
   matchText,
   normalizeQuery,
+  prepareQuery,
   type ItemMatch,
   type MatchableItem,
   type MatchField,
   type MatchResult,
   type MatchTier,
+  type PreparedQuery,
 } from "./matching.ts";
 export {
   authorizeOwners,
@@ -130,3 +132,10 @@ export {
 
 // SIGO-741: item action panel and the shared alternate-open check.
 export { alternateOpenAction, itemActions, type ItemAction } from "./item-actions.ts";
+
+// SIGO-742: local and remote sources join one list; selection holds by full item reference.
+export {
+  mergePaletteItems,
+  paletteSelection,
+  type PaletteSelectionInput,
+} from "./palette-sources.ts";

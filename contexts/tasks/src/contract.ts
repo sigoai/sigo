@@ -386,4 +386,31 @@ export {
 
 export { taskStatusRowSchema as taskStatusSchema };
 
-export { OPEN_TASK_COMMAND, taskPaletteItems, type TaskPaletteSnapshot } from "./palette-items.ts";
+export {
+  OPEN_TASK_COMMAND,
+  taskPaletteItems,
+  taskPaletteTitle,
+  taskSearchPaletteItems,
+  type TaskPaletteSnapshot,
+} from "./palette-items.ts";
+
+export {
+  SEARCH_TASKS_QUERY,
+  TASK_SEARCH_PREFERRED_LIMIT,
+  TASK_SEARCH_QUERY_MAX_LENGTH,
+  TASK_SEARCH_RESULT_LIMIT,
+  TASK_SEARCH_WORKSPACE_LIMIT,
+  TASK_SEARCH_WORKSPACE_TIMEOUT_MS,
+  TASKS_SEARCH_PATH,
+  isTaskSearchQuery,
+  searchTasksInputSchema,
+  searchTasksResultSchema,
+  taskSearchHitSchema,
+  taskSearchResponseSchema,
+  workspaceTaskHitSchema,
+  type SearchTasksInput,
+  type SearchTasksResult,
+  type TaskSearchHit,
+  type TaskSearchResponse,
+  type WorkspaceTaskHit,
+} from "./task-search.ts";

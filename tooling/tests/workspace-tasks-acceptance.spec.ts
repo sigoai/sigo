@@ -654,7 +654,10 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       });
       await expect(paletteDialog.getByText("PAY-10000")).toBeVisible();
       await expect(paletteDialog.getByText("Perf needle task #10000")).toBeVisible();
+      // Esc clears the query first, then closes (ADR-0065).
       await ownerPage.keyboard.press("Escape");
+      await ownerPage.keyboard.press("Escape");
+      await expect(paletteDialog).toBeHidden();
       expect(searchMs).toBeLessThanOrEqual(50);
 
       // 4. BUDGET 4: Online remote edit visible <= 1,000 ms (with 10,000 Tasks loaded in BOTH contexts!).

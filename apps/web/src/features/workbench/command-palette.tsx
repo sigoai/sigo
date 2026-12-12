@@ -5,7 +5,9 @@ import {
   itemActions,
   itemScope,
   itemsInScope,
+  mergePaletteItems,
   paletteHome,
+  paletteSelection,
   rankPaletteItems,
   scopeKey,
   scopeLabel,
@@ -32,8 +34,8 @@ import {
 } from "../../ui/index.ts";
 import { AddPhoneDialog } from "../devices/desktop-add-phone.tsx";
 import { computerClient } from "../environment/environment-api.ts";
-import { useTaskPaletteSource } from "../tasks/index.ts";
-import { useCachedWorkspaceMemberships } from "../workspaces/workspaces-api.ts";
+import { useTaskPaletteSource, useTaskSearchSource } from "../tasks/index.ts";
+import { useCachedWorkspaceMembershipList } from "../workspaces/workspaces-api.ts";
 import { newSpaceTarget, newSpaceUnavailableReason } from "./command-palette.ts";
 import { visibleComputers, type Computer } from "./computers.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
@@ -127,6 +129,8 @@ export function CommandPalette({
   const current = useCurrentDestination();
   // Whether the user moved the selection since the query last changed; cmdk's own auto-selection is ignored when empty.
   const moved = useRef(false);
+  // Last pointer position over the list: rows sliding under a still pointer (late results) must not select themselves.
+  const pointer = useRef("");
   useEffect(() => {
     if (!open) return;
     // A destination still settling counts before the palette reads Recent.
@@ -146,7 +150,15 @@ export function CommandPalette({
   const filtered = visible.length !== computers.length;
   const sources = useComputerPaletteItems(computers, open);
   const tasks = useTaskPaletteSource();
-  const memberships = useCachedWorkspaceMemberships();
+  const memberships = useCachedWorkspaceMembershipList();
+  // Tasks of Workspaces not open here, searched while typing (SIGO-742); opening the palette sends nothing.
+  const taskSearch = useTaskSearchSource({
+    open,
+    query,
+    scope,
+    accountId: account?.accountId,
+    memory,
+  });
   // New Space targets the filtered computer, or the local computer under "All computers"; within a computer, prefer the focused terminal's core.
   const stores = useWorkbenchStores();
   const focus = useFocusedTerminal();
@@ -172,17 +184,24 @@ export function CommandPalette({
       newBot: onNewBot && closeThen(onNewBot),
       showBots: onShowBots && closeThen(onShowBots),
     },
-    items: usePaletteItemHandlers({ closeForNavigation, routeKey: tasks.routeKey }),
+    items: usePaletteItemHandlers({
+      closeForNavigation,
+      routeKey: (taskId) => tasks.routeKey(taskId) ?? taskSearch.routeKey(taskId),
+    }),
   });
   const actions = new Map<string, PresentedAction>(
     commands.actions.map((action) => [action.id, action]),
   );
   const items = open
-    ? [...sources.items, ...tasks.items, ...commandPaletteItems(commands.actions)]
+    ? mergePaletteItems(
+        [...sources.items, ...tasks.items, ...commandPaletteItems(commands.actions)],
+        taskSearch.items,
+      )
     : [];
   const isOwnerAuthorized = authorizeOwners({
     environmentIds: sources.environmentIds,
-    workspaceIds: memberships,
+    // Until the Workspace list is cached, the search response (checked by the service) vouches for its Workspaces.
+    workspaceIds: memberships ?? taskSearch.workspaceIds,
   });
   // Empty root palette: Recent, Needs you, Favorites (DeskPalette `empty`); a query or a Scope shows Results.
   const home =
@@ -204,7 +223,12 @@ export function CommandPalette({
       : [];
   const userPick = picked.key === search.searchKey ? picked.id : "";
   const fallback = home ? (home.preselected ?? NO_SELECTION) : (results[0]?.id ?? "");
-  const selected = results.some(({ id }) => id === userPick) ? userPick : fallback;
+  // A picked row stays selected while late results reorder; if it leaves, nothing is selected (SIGO-742).
+  const selected =
+    paletteSelection(
+      results.map(({ id }) => id),
+      { picked: userPick, fallback },
+    ) ?? NO_SELECTION;
   const selectedResult = results.find(({ id }) => id === selected);
   const { platform } = commands.context;
   // One alternate-open check feeds the footer hint, the action panel, and Cmd+Enter.
@@ -409,11 +433,24 @@ export function CommandPalette({
             label="Command palette"
             value={selected}
             onValueChange={(id) => {
-              if (home && !moved.current) return;
+              // cmdk selects rows on its own (first row, list changes); only a user move counts as a pick.
+              if (!moved.current) return;
               setPicked({ key: search.searchKey, id });
             }}
-            onPointerMoveCapture={() => {
+            onPointerMoveCapture={(event) => {
+              const at = `${String(event.clientX)},${String(event.clientY)}`;
+              if (at === pointer.current) {
+                // The browser replays a pointer move when the list shifts under a still pointer; that is no pick.
+                event.stopPropagation();
+                return;
+              }
+              pointer.current = at;
               moved.current = true;
+              // Pointing at the row that is already selected pins it too; cmdk reports no change for it.
+              const row =
+                event.target instanceof Element ? event.target.closest("[cmdk-item]") : null;
+              const id = row?.getAttribute("data-value");
+              if (id && id !== userPick) setPicked({ key: search.searchKey, id });
             }}
             onKeyDown={itemKeys}
             onKeyDownCapture={(event) => {
@@ -422,7 +459,12 @@ export function CommandPalette({
                 event.stopPropagation();
                 return;
               }
-              if (SELECTION_KEYS.has(event.key)) moved.current = true;
+              if (SELECTION_KEYS.has(event.key)) {
+                moved.current = true;
+                // A move key pins the selection even where cmdk cannot move (one row, list edge).
+                if (selectedResult && !userPick)
+                  setPicked({ key: search.searchKey, id: selectedResult.id });
+              }
               if (event.key === "Enter" && !canRunShortcut(event.nativeEvent)) {
                 event.stopPropagation();
                 return;

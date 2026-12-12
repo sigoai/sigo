@@ -19,6 +19,7 @@ import {
   LIST_TASK_EVENTS_QUERY,
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   RESOLVE_TASK_BY_NUMBER_QUERY,
+  SEARCH_TASKS_QUERY,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
   TASK_COMMENTS_COLLECTION,
@@ -54,6 +55,7 @@ import {
   type TaskStatusRow,
 } from "../contract.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
+import { handleSearchTasksQuery } from "./task-search-query.ts";
 
 // Full Task content module for `WorkspaceStore` (SIGO-652, ADR-0059, ADR-0060, Decision 0124).
 // Executes mutations inside single SQLite transactions, emits entity lifecycle events through the kernel hook bus,
@@ -993,6 +995,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
       [GET_DELETED_TASK_INFO_QUERY]: handleGetDeletedInfoQuery,
       [RESOLVE_TASK_BY_NUMBER_QUERY]: handleResolveByNumberQuery,
+      [SEARCH_TASKS_QUERY]: handleSearchTasksQuery,
     },
     bodyAdapters: [
       {
