@@ -244,10 +244,17 @@ test("an offline Desktop can reopen This computer without Local or Account servi
     const settings = page.getByRole("region", { name: "This computer" });
     await expect(settings).toContainText("Computer offline");
     expect(await page.evaluate(async () => (await fetch("/api/layout")).status)).toBe(503);
-    await settings.getByRole("button", { name: "Remove Sigo..." }).click();
+    const remove = settings.getByRole("button", { name: "Remove Sigo..." });
+    await expect(remove).toBeVisible();
+    await expect(remove).toBeEnabled();
+    await remove.press("Enter");
     const confirmation = page.getByRole("alertdialog", { name: "Remove Sigo from this computer?" });
     await expect(confirmation).toContainText("removes its system registration");
-    await confirmation.getByRole("button", { name: "Cancel" }).click();
+    const cancel = confirmation.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeVisible();
+    await expect(cancel).toBeEnabled();
+    await cancel.press("Enter");
+    await expect(confirmation).toHaveCount(0);
     await sizeOfflineCapture(app);
     for (const theme of ["dark", "light"] as const) {
       await page.emulateMedia({ colorScheme: theme });
