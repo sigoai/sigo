@@ -225,12 +225,18 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
       expectedKeys += data.toString("hex");
       phone.send({ kind: "input", mountId: 1, epoch: control.epoch, seq, data });
       await expect
-        .poll(() =>
-          phone.records.find((record) => record.kind === "input_receipt" && record.seq === seq),
-        )
-        .toMatchObject({ mountId: 1, seq, result: "accepted" });
-      await expect.poll(readProbe).toMatchObject({ pid: original.pid, keys: expectedKeys });
-      await expect.poll(() => phone.output(1).includes(`KEYS[${expectedKeys}]`)).toBe(true);
+        .poll(async () => ({
+          receipt: phone.records.find(
+            (record) => record.kind === "input_receipt" && record.seq === seq,
+          ),
+          probe: await readProbe(),
+          echoed: phone.output(1).includes(`KEYS[${expectedKeys}]`),
+        }))
+        .toMatchObject({
+          receipt: { mountId: 1, seq, result: "accepted" },
+          probe: { pid: original.pid, keys: expectedKeys },
+          echoed: true,
+        });
     };
 
     await sendPhoneInput(1, "phone-before-desktop-quit");
