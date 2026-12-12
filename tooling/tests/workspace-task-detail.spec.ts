@@ -222,7 +222,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await expect(page.getByRole("menu")).toHaveCount(0);
 
       await page.keyboard.press("Shift+D");
-      await page.getByRole("button", { name: "Today", exact: true }).click();
+      await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
       await expect(page.locator('[data-slot="task-toast"]')).toContainText("PAY-1 due");
       await expect(page.getByRole("dialog")).toHaveCount(0);
 

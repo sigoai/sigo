@@ -78,6 +78,8 @@ export interface ServiceOptions extends ServiceFaults {
   email?: "recording";
   /** Runs `test/workers/collab-host.ts` (real CollabRoom + WorkspaceStore with fast revision idle alarm and test Task body host). */
   collabHost?: boolean;
+  /** Runs `test/workers/bulk-tasks-host.ts` (real WorkspaceStore + CollabRoom with fast `/__test/seed-tasks` seeder for 10k-task perf tests). */
+  bulkTasksHost?: boolean;
 }
 
 export interface ServiceRequest {
@@ -183,6 +185,7 @@ const recordedEmailsSchema = z.array(
 export type RecordedEmail = z.infer<typeof recordedEmailsSchema>[number];
 
 function serverBundle(options: ServiceOptions) {
+  if (options.bulkTasksHost) return "test-bulk-tasks/bulk-tasks-host.js";
   if (options.collabHost) return "test-collab/collab-host.js";
   if (options.workspaceEntitlement === "deny" && options.email === "recording")
     throw new Error("Pick one test-only API build: workspaceEntitlement or email.");

@@ -15,10 +15,15 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260730.1",
+    "@sigo/collab": "workspace:*",
+    "@sigo/tasks": "workspace:*",
     "@sigo/typescript-config": "workspace:*",
+    "@sigo/workspaces": "workspace:*",
     "@types/node": "^26.0.0",
+    "fake-indexeddb": "6.2.9",
     "miniflare": "4.20260730.0",
     "vitest": "5.1.1",
-    "wrangler": "4.116.0"
+    "wrangler": "4.116.0",
+    "zod": "^4.6.7"
   }
 }
