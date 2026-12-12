@@ -2343,6 +2343,11 @@
           "ticket": "SIGO-738"
         },
         {
+          "what": "Inside a Space (`inside`) the footer also shows `⌘K Actions` and `Keyboard shortcuts`; rows keep the terminal's own initial tile; an agent row's subtitle is its canonical state (`Needs you`); tab rows show `Select tab` shortcuts only inside the current Space and only where bound (none on Web)",
+          "reason": "The action panel works on terminal rows, terminal rows share the Results row, and a tab shortcut acts on the current Space only (decision 0130: show keys that work)",
+          "ticket": "SIGO-743"
+        },
+        {
           "what": "Adds the shortcut section entry, action conditions and unavailable reasons, effective bindings and aliases. When the sidebar is collapsed, the tab bar keeps the palette entry",
           "reason": "The existing board has no corresponding content state; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
@@ -2390,6 +2395,11 @@
           "what": "The empty palette footer shows `↵ Open` and `⌘K Actions` only while a row is selected; with no openable previous destination nothing is selected, so only `↑↓ Select` remains",
           "reason": "The footer shows only keys that work for the current selection, and Enter does nothing without a previous destination (decision 0130)",
           "ticket": "SIGO-738"
+        },
+        {
+          "what": "Inside a Space (`inside`) the footer also shows `⌘K Actions` and `Keyboard shortcuts`; rows keep the terminal's own initial tile; an agent row's subtitle is its canonical state (`Needs you`); tab rows show `Select tab` shortcuts only inside the current Space and only where bound (none on Web)",
+          "reason": "The action panel works on terminal rows, terminal rows share the Results row, and a tab shortcut acts on the current Space only (decision 0130: show keys that work)",
+          "ticket": "SIGO-743"
         },
         {
           "what": "Adds the shortcut section entry, action conditions and unavailable reasons, effective bindings and aliases. When the sidebar is collapsed, the tab bar keeps the palette entry",

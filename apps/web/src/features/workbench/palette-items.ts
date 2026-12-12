@@ -1,5 +1,5 @@
 import { botPaletteItems, type BotSummary } from "@sigo/bots/contract";
-import type { PaletteItem } from "@sigo/commands";
+import { itemRefKey, type ItemRef, type PaletteItem, type PaletteSection } from "@sigo/commands";
 import { spacePaletteItems } from "@sigo/layout/contract";
 import { terminalPaletteItems } from "@sigo/terminals/contract";
 import { useQueries } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import { useInboxSnapshots } from "../inbox/inbox-api.ts";
 import { computerSpaces } from "./computer-spaces.ts";
 import type { Computer } from "./computers.ts";
 import { layoutQuery } from "./layout-api.ts";
+import { spaceTabSections } from "./palette-inside.ts";
 import { terminalSpaceKey, terminalSpaceNames } from "./terminal-spaces.ts";
 import type { PresentedAction } from "./use-action-presentation.ts";
 import { useWorkbench } from "./workbench-context.ts";
@@ -31,6 +32,8 @@ export interface ComputerPaletteSource {
   readonly environmentIds: readonly string[];
   /** Cached Bot summary behind a Bot item, for its avatar. */
   readonly bot: (environmentId: string, botId: string) => BotSummary | undefined;
+  /** Sections listed inside a container item (a Space's terminals by tab); undefined when its snapshot is not cached. */
+  readonly inside: (container: ItemRef) => readonly PaletteSection[] | undefined;
 }
 
 /** Spaces, terminals, and Bots of all authorized computers, regardless of the sidebar computer filter. */
@@ -76,7 +79,7 @@ export function useComputerPaletteItems(
   );
   const botsByKey = new Map(bots.map((bot) => [`${bot.environmentId}\n${bot.id}`, bot]));
   const bot = (environmentId: string, botId: string) => botsByKey.get(`${environmentId}\n${botId}`);
-  if (!open) return { items: [], environmentIds, bot };
+  if (!open) return { items: [], environmentIds, bot, inside: () => undefined };
 
   const layoutOf = new Map(
     cores.map(({ environmentId, core }, index) => [
@@ -115,7 +118,27 @@ export function useComputerPaletteItems(
       botItems,
     );
   });
-  return { items, environmentIds, bot };
+  const byKey = new Map(items.map((item) => [itemRefKey(item.ref), item]));
+  /** A Space's terminals grouped by tab, from the same cached layout and directory as its items (DeskPalette inside). */
+  const inside = (container: ItemRef) => {
+    if (container.kind !== "space") return undefined;
+    const { environmentId, coreId, spaceId } = container;
+    const index = shown.findIndex((computer) => computer.environmentId === environmentId);
+    const core = directories[index]?.cores.find((entry) => entry.coreId === coreId);
+    const view = layoutOf.get(`${environmentId}\n${coreId}`);
+    const space = view?.value?.spaces.find(({ id }) => id === spaceId);
+    if (!core || !space) return undefined;
+    return spaceTabSections({
+      environmentId,
+      coreId,
+      space,
+      terminals: core.terminals,
+      items: byKey,
+      home: view?.home,
+      offline: shown[index]?.status === "offline",
+    });
+  };
+  return { items, environmentIds, bot, inside };
 }
 
 /** Command items from the registry presentation: unavailable Commands stay listed with their reason. */

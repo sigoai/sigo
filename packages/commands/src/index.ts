@@ -130,3 +130,10 @@ export {
 
 // SIGO-741: item action panel and the shared alternate-open check.
 export { alternateOpenAction, itemActions, type ItemAction } from "./item-actions.ts";
+
+// SIGO-743: rows inside a container Scope, grouped by section (a Space's tabs).
+export {
+  paletteSections,
+  type PaletteSection,
+  type PaletteSectionGroup,
+} from "./palette-sections.ts";
