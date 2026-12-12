@@ -157,16 +157,19 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     assert.equal(maxUsage.remainingSeconds, 14_400);
     assert.equal(maxUsage.exhausted, false);
 
-    // Direct D1 ledger rollover test across two UTC days: day 1 exhausts, day 2 resets cleanly.
+    // Keep the simulated UTC ledger days isolated from the HTTP plan changes above.
+    const ledgerAccount = await createTestAccount(d1);
+    const ledgerEnv = createEnvironment();
+    assert.equal((await link(service, ledgerAccount, ledgerEnv, "cloud-ledger-check")).status, 200);
     const db = openDatabase(d1);
     const day1Ms = Date.UTC(2026, 11, 11, 22, 0, 0);
     const day2Ms = Date.UTC(2026, 11, 12, 1, 0, 0);
-    await setAccountPlan(db, { accountId: account.accountId, plan: "pro" }, day1Ms);
+    await setAccountPlan(db, { accountId: ledgerAccount.accountId, plan: "pro" }, day1Ms);
 
     const at80 = await recordRuntimeUsage(db, {
       settlementId: "rollover-day1-80",
-      accountId: account.accountId,
-      environmentId: env.id,
+      accountId: ledgerAccount.accountId,
+      environmentId: ledgerEnv.id,
       seconds: 2880,
       nowMs: day1Ms,
     });
@@ -181,8 +184,8 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
 
     const at100 = await recordRuntimeUsage(db, {
       settlementId: "rollover-day1-100",
-      accountId: account.accountId,
-      environmentId: env.id,
+      accountId: ledgerAccount.accountId,
+      environmentId: ledgerEnv.id,
       seconds: 720,
       nowMs: day1Ms + 60_000,
     });
@@ -190,7 +193,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     assert.equal(at100.usage.exhausted, true);
     assert.equal(at100.usage.remainingSeconds, 0);
 
-    const day2Usage = await getCloudUsage(db, account.accountId, day2Ms);
+    const day2Usage = await getCloudUsage(db, ledgerAccount.accountId, day2Ms);
     assert.equal(day2Usage.day, "2026-12-12");
     assert.equal(day2Usage.usedSeconds, 0);
     assert.equal(day2Usage.remainingSeconds, 3600);
@@ -200,11 +203,11 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
 
     // Same-day Pro -> Max upgrade re-arms 80% warning and 100% exhaustion thresholds on today's bucket.
     const upgradeDayMs = Date.UTC(2026, 11, 13, 10, 0, 0);
-    await setAccountPlan(db, { accountId: account.accountId, plan: "pro" }, upgradeDayMs);
+    await setAccountPlan(db, { accountId: ledgerAccount.accountId, plan: "pro" }, upgradeDayMs);
     const proExhausted = await recordRuntimeUsage(db, {
       settlementId: "upgrade-pro-100",
-      accountId: account.accountId,
-      environmentId: env.id,
+      accountId: ledgerAccount.accountId,
+      environmentId: ledgerEnv.id,
       seconds: 3600,
       nowMs: upgradeDayMs,
     });
@@ -212,8 +215,12 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     assert.equal(proExhausted.justExhausted, true);
     assert.equal(proExhausted.usage.exhausted, true);
 
-    await setAccountPlan(db, { accountId: account.accountId, plan: "max" }, upgradeDayMs + 60_000);
-    const afterUpgrade = await getCloudUsage(db, account.accountId, upgradeDayMs + 60_000);
+    await setAccountPlan(
+      db,
+      { accountId: ledgerAccount.accountId, plan: "max" },
+      upgradeDayMs + 60_000,
+    );
+    const afterUpgrade = await getCloudUsage(db, ledgerAccount.accountId, upgradeDayMs + 60_000);
     assert.equal(afterUpgrade.plan, "max");
     assert.equal(afterUpgrade.usedSeconds, 3600);
     assert.equal(afterUpgrade.limitSeconds, 14_400);
@@ -223,8 +230,8 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     // Reaching 80% of Max (11_520s = 3600 + 7920) fires justReachedWarning80 again.
     const maxAt80 = await recordRuntimeUsage(db, {
       settlementId: "upgrade-max-80",
-      accountId: account.accountId,
-      environmentId: env.id,
+      accountId: ledgerAccount.accountId,
+      environmentId: ledgerEnv.id,
       seconds: 7920,
       nowMs: upgradeDayMs + 120_000,
     });
@@ -236,8 +243,8 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     // Reaching 100% of Max (14_400s = 11_520 + 2880) fires justExhausted again.
     const maxAt100 = await recordRuntimeUsage(db, {
       settlementId: "upgrade-max-100",
-      accountId: account.accountId,
-      environmentId: env.id,
+      accountId: ledgerAccount.accountId,
+      environmentId: ledgerEnv.id,
       seconds: 2880,
       nowMs: upgradeDayMs + 180_000,
     });
