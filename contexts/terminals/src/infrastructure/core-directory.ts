@@ -342,3 +342,48 @@ export async function readTerminalTail(
     .filter(Boolean)
     .slice(-count);
 }
+
+const DEFAULT_PREVIEW_LINES = 24;
+const MAX_PREVIEW_TEXT_CHARS = 4096;
+
+/** Trim empty trailing lines and cap length for lightweight pane-map thumbnail rendering. */
+function trimPreviewScreen(text: string, maxLines: number): string {
+  const lines = text.split("\n").map((line) => line.trimEnd());
+  while (lines.length > 0 && lines.at(-1) === "") lines.pop();
+  while (lines.length > 0 && lines[0] === "") lines.shift();
+  const sliced = lines.slice(-maxLines).join("\n");
+  return sliced.length > MAX_PREVIEW_TEXT_CHARS ? sliced.slice(-MAX_PREVIEW_TEXT_CHARS) : sliced;
+}
+
+/**
+ * Batch read-only terminal screen previews for Space detail / pane map thumbnails (decision 0061).
+ * Reads plain screen text without attaching a PTY stream or taking control; unavailable panes are omitted.
+ */
+export async function readTerminalPreviews(
+  coreSessions: CoreSessions,
+  environmentId: string,
+  references: readonly TerminalReference[],
+  signal: AbortSignal,
+  lines: number = DEFAULT_PREVIEW_LINES,
+): Promise<Record<string, string>> {
+  const previews: Record<string, string> = {};
+  const unique = new Map<string, TerminalReference>();
+  for (const reference of references) {
+    if (reference.environmentId !== environmentId) continue;
+    unique.set(`${reference.coreId}:${reference.address}`, reference);
+  }
+  await Promise.all(
+    [...unique.entries()].map(async ([key, reference]) => {
+      try {
+        const core = await coreSessions.find(reference.coreId, signal);
+        if (!core) return;
+        const text = await core.screen(reference.address, signal, 0);
+        if (text === undefined) return;
+        previews[key] = trimPreviewScreen(text, lines);
+      } catch {
+        // Skip individually unreachable or ended terminals so other panes in the tab still render thumbnails.
+      }
+    }),
+  );
+  return previews;
+}

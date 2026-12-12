@@ -201,6 +201,7 @@ function ComputerSpaces({
         banner={banner}
         machineIssue={resolveSpaceMachineIssue(projection, openedSpace.coreId)}
         active={active}
+        showInlineHeader
         onRetry={layouts.retry}
         onBack={() => setOpened(undefined)}
         onOpenTerminal={onOpenTerminal}
@@ -218,7 +219,7 @@ function ComputerSpaces({
       notice={closedNotice ? "This Space was closed on another device." : undefined}
       onRetry={layouts.retry}
       approvals={approvals}
-      onOpenSpace={setOpened}
+      onOpenSpace={({ coreId, spaceId }) => setOpened({ coreId, spaceId })}
       onOpenTerminal={onOpenTerminal}
     />
   );

@@ -64,6 +64,8 @@ vi.mock("./push-preference-sync.ts", () => ({
 }));
 vi.mock("../push-notifications.ts", () => ({ syncPushPreference: async () => undefined }));
 vi.mock("../account/service-choice.ts", () => ({ isOfficial: () => true }));
+vi.mock("../account/device-confirm.tsx", () => ({ DeviceConfirmScreen: "DeviceConfirmScreen" }));
+vi.mock("../account/account-deletion.tsx", () => ({ DeleteAccountGroup: "DeleteAccountGroup" }));
 vi.mock("./use-mobile-cloud-usage.ts", () => ({
   useMobileCloudUsage: () => ({
     usage: { plan: "free" },

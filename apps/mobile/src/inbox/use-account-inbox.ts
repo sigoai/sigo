@@ -9,6 +9,7 @@ import { relayConnectionFor } from "../environment/relay.ts";
 import { clearStalePresented } from "../push-notifications.ts";
 import { createMobileInboxSnapshotCache } from "../security/access-scopes.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
+import { accountInboxesStore } from "./account-inboxes-store.ts";
 
 /** Inputs for notification reconciliation: which computers are connected and which Needs you requests each still holds. */
 function pendingRequestsKey(inboxes: readonly ComputerInbox[]) {
@@ -59,6 +60,12 @@ export function useAccountInbox(
     if (computers) feed.sync(computers);
   }, [feed, computers]);
   const inboxes = useInbox(feed);
+  useEffect(() => {
+    accountInboxesStore.setState(inboxes);
+    return () => {
+      accountInboxesStore.setState([]);
+    };
+  }, [inboxes]);
   // Reconcile presented notifications against Inbox on app open: clear requests from Notification Center if the connected computer no longer has them.
   // Re-run only when connected computers or their Needs you requests change, avoiding per-frame decryption.
   const reconcileKey = active ? pendingRequestsKey(inboxes) : undefined;

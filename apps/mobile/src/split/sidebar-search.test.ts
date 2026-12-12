@@ -52,7 +52,7 @@ const inboxes: ComputerInbox[] = [
 
 describe("侧栏「跳转到终端或 Space」", () => {
   test("空查询不列结果", () => {
-    expect(searchSidebar(inboxes, "  ")).toEqual({ terminals: [], computers: [] });
+    expect(searchSidebar(inboxes, "  ")).toEqual({ spaces: [], terminals: [], computers: [] });
   });
 
   test("按标题、目录名不区分大小写命中终端", () => {
@@ -65,8 +65,36 @@ describe("侧栏「跳转到终端或 Space」", () => {
     ]);
   });
 
+  test("按 Space 名称、分支名或电脑名命中 Space", () => {
+    const indexedSpaces = [
+      {
+        environmentId: "mac",
+        computerName: "MacBook Pro",
+        coreId: "core",
+        spaceId: "sp-13",
+        name: "sigo-13",
+        branch: "feat/sigo-13-component-library",
+        offline: false,
+      },
+    ];
+    expect(searchSidebar(inboxes, "component-library", indexedSpaces).spaces).toEqual([
+      {
+        target: {
+          environmentId: "mac",
+          computerName: "MacBook Pro",
+          coreId: "core",
+          spaceId: "sp-13",
+          spaceName: "sigo-13",
+          branch: "feat/sigo-13-component-library",
+        },
+        offline: false,
+      },
+    ]);
+  });
+
   test("按电脑名命中电脑和它的全部终端，离线照实标出", () => {
     expect(searchSidebar(inboxes, "tokyo")).toEqual({
+      spaces: [],
       terminals: [
         {
           reference: { environmentId: "vps", coreId: "c2", address: "t9" },
@@ -80,7 +108,7 @@ describe("侧栏「跳转到终端或 Space」", () => {
     });
   });
 
-  test("没有命中时两组都为空", () => {
-    expect(searchSidebar(inboxes, "不存在")).toEqual({ terminals: [], computers: [] });
+  test("没有命中时三组都为空", () => {
+    expect(searchSidebar(inboxes, "不存在")).toEqual({ spaces: [], terminals: [], computers: [] });
   });
 });

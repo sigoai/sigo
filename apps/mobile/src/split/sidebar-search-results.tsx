@@ -1,26 +1,29 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ScrollViewProps } from "react-native";
 
+import type { OpenedSpaceTarget } from "../account/space-list.tsx";
+import { TerminalTile } from "../account/terminal-tile.tsx";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { EmptyState, FormScrollView, SettingsGroup, SettingsRow } from "../ui/index.ts";
 import type { SidebarSearchResult } from "./sidebar-search.ts";
 
-// Results overlaying Inbox / Spaces when sidebar search has input: one group for Terminals, one for Computers;
-// tapping a terminal opens it in the right pane, tapping a computer opens it in Spaces. The phone Spaces tab reuses it
-// for its navigation bar search (SIGO-660) and passes the page scroll props (system insets, Android elevation).
+// Results overlaying Inbox / Spaces when sidebar search has input: Spaces, Terminals, and Computers;
+// tapping a Space pushes SpaceDetail, tapping a terminal opens it, tapping a computer focuses it in Spaces.
 
 export function SidebarSearchResults({
   result,
+  onOpenSpace,
   onOpenTerminal,
   onOpenComputer,
   scrollProps,
 }: {
   result: SidebarSearchResult;
+  onOpenSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
   onOpenTerminal: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
   onOpenComputer: (computer: { id: string; name: string }) => void;
   scrollProps?: ScrollViewProps | undefined;
 }) {
-  const { terminals, computers } = result;
+  const { spaces, terminals, computers } = result;
   return (
     <FormScrollView
       className="bg-surface-grouped"
@@ -28,12 +31,33 @@ export function SidebarSearchResults({
       testID="sidebar-search-results"
       {...scrollProps}
     >
-      {terminals.length === 0 && computers.length === 0 && (
+      {spaces.length === 0 && terminals.length === 0 && computers.length === 0 && (
         <EmptyState
           icon="search"
           title="No results"
-          text="Try a different terminal title, directory, or computer name."
+          text="Try a different Space, branch, terminal, or computer name."
         />
+      )}
+      {spaces.length > 0 && onOpenSpace && (
+        <SettingsGroup caption="Spaces">
+          {spaces.map(({ target, offline }) => {
+            const sub = [target.branch, target.computerName, offline ? "Reconnecting" : undefined]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <SettingsRow
+                key={`${target.environmentId}:${target.coreId}:${target.spaceId}`}
+                label={target.spaceName}
+                sub={sub}
+                leading={<TerminalTile label={target.spaceName} size="sm" />}
+                chevron
+                accessibilityRole="button"
+                testID={`sidebar-search-space-${target.environmentId}-${target.spaceId}`}
+                onPress={() => onOpenSpace(target)}
+              />
+            );
+          })}
+        </SettingsGroup>
       )}
       {terminals.length > 0 && (
         <SettingsGroup caption="Terminals">

@@ -78,6 +78,9 @@ import {
   SCRATCH_SUMMON_PATH,
   scratchReferenceRequestSchema,
   scratchSummonRequestSchema,
+  TERMINAL_PREVIEWS_PATH,
+  terminalPreviewsRequestSchema,
+  terminalPreviewsResponseSchema,
   terminalReferenceSchema,
   type ControlHolder,
   type ScratchRemoveReceipt,
@@ -88,6 +91,7 @@ import {
 import {
   listTerminals,
   readFinishedTerminalScreen,
+  readTerminalPreviews,
   ScratchTerminals,
   type TerminalControl,
   TerminalUnavailable,
@@ -611,6 +615,8 @@ export async function handleWorkbenchApi(
       return removeScratch(request, options, access);
     case FINISHED_TERMINAL_SCREEN_PATH:
       return finishedScreen(request, options, access);
+    case TERMINAL_PREVIEWS_PATH:
+      return terminalPreviews(request, options, access);
     default:
       return reject(404, "not_found");
   }
@@ -648,6 +654,36 @@ async function finishedScreen(
     if (error instanceof CoreRpcError && error.kind === "not_found")
       return reject(404, "terminal_unavailable");
     return reject(503, "core_unavailable");
+  } finally {
+    unwatch();
+  }
+}
+
+async function terminalPreviews(
+  request: WorkbenchRequest,
+  { coreSessions, environmentId }: WorkbenchOptions,
+  access: WorkbenchAccess,
+): Promise<Response> {
+  if (!access.active()) return reject(401, "session_required");
+  const body = await request.json();
+  if (access.authorize("observe", body)) return reject(403, "invalid_proof");
+  const parsed = terminalPreviewsRequestSchema.safeParse(body);
+  if (!parsed.success) return reject(400, "invalid_request");
+  const controller = new AbortController();
+  const unwatch = access.watch(controller);
+  const signal = request.signal
+    ? AbortSignal.any([request.signal, controller.signal])
+    : controller.signal;
+  try {
+    const previews = await readTerminalPreviews(
+      coreSessions,
+      environmentId,
+      parsed.data.references,
+      signal,
+      parsed.data.lines,
+    );
+    if (!access.active() || controller.signal.aborted) return reject(401, "session_required");
+    return send(200, terminalPreviewsResponseSchema.parse({ previews }));
   } finally {
     unwatch();
   }

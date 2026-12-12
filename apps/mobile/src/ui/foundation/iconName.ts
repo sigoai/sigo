@@ -66,6 +66,7 @@ export const ICON_SF_SYMBOLS = {
   "flashlight-outline": "flashlight.off.fill",
   "folder-open-outline": "folder",
   "gift-outline": "gift",
+  "git-branch-outline": "arrow.triangle.branch",
   "globe-outline": "globe",
   "hardware-chip-outline": "cpu",
   "help-circle-outline": "questionmark.circle",

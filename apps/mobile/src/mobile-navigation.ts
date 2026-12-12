@@ -1,10 +1,11 @@
+import type { OpenedSpaceTarget } from "./account/space-list.tsx";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { HomeTab } from "./home-tabs.tsx";
 import type { MobileDestination } from "./mobile-launch.ts";
 import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
 // UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Spaces) with
-// pushed detail screens up to depth 2: [], [bot], [terminal], or [bot, terminal].
+// pushed detail screens up to depth 2: [], [bot], [space], [terminal], [bot, terminal], or [space, terminal].
 // Each detail entry carries a stable `key` so native ScreenStack Push/Pop transitions (SIGO-616)
 // can render `state.stack` directly without reshaping state.
 
@@ -16,6 +17,12 @@ export interface MobileBotDetail {
   readonly online: boolean;
 }
 
+export interface MobileSpaceDetail {
+  readonly kind: "space";
+  readonly key: string;
+  readonly target: OpenedSpaceTarget;
+}
+
 export interface MobileTerminalDetail {
   readonly kind: "terminal";
   readonly key: string;
@@ -25,7 +32,7 @@ export interface MobileTerminalDetail {
   readonly fromInbox: boolean;
 }
 
-export type MobileDetailEntry = MobileBotDetail | MobileTerminalDetail;
+export type MobileDetailEntry = MobileBotDetail | MobileSpaceDetail | MobileTerminalDetail;
 
 export interface MobileNavigationState {
   readonly tab: HomeTab;
@@ -54,13 +61,32 @@ export interface OpenTerminalFromBotInput {
 
 let nextDetailKey = 0;
 
-function allocateDetailKey(prefix: "bot" | "terminal", identity: string): string {
+function allocateDetailKey(prefix: "bot" | "space" | "terminal", identity: string): string {
   nextDetailKey += 1;
   return `${prefix}:${nextDetailKey}:${identity}`;
 }
 
 function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
   return a.environmentId === b.environmentId && a.botId === b.botId;
+}
+
+function sameSpaceTarget(a: OpenedSpaceTarget, b: OpenedSpaceTarget): boolean {
+  return a.environmentId === b.environmentId && a.coreId === b.coreId && a.spaceId === b.spaceId;
+}
+
+function spaceEntry(
+  existing: MobileSpaceDetail | undefined,
+  target: OpenedSpaceTarget,
+): MobileSpaceDetail {
+  const key =
+    existing && sameSpaceTarget(existing.target, target)
+      ? existing.key
+      : allocateDetailKey("space", `${target.environmentId}:${target.coreId}:${target.spaceId}`);
+  return {
+    kind: "space",
+    key,
+    target,
+  };
 }
 
 function botEntry(
@@ -112,6 +138,10 @@ function singleBotDetail(state: MobileNavigationState): MobileBotDetail | undefi
   return state.stack.length === 1 && state.stack[0]?.kind === "bot" ? state.stack[0] : undefined;
 }
 
+function singleSpaceDetail(state: MobileNavigationState): MobileSpaceDetail | undefined {
+  return state.stack.length === 1 && state.stack[0]?.kind === "space" ? state.stack[0] : undefined;
+}
+
 export function initialMobileNavigation(
   destination: MobileDestination | undefined,
 ): MobileNavigationState {
@@ -161,6 +191,39 @@ export function openBotFromHome(
   return {
     tab: state.tab,
     stack: [botEntry(singleBotDetail(state), input)],
+  };
+}
+
+export function openSpaceFromHome(
+  state: MobileNavigationState,
+  target: OpenedSpaceTarget,
+): MobileNavigationState {
+  return {
+    tab: "spaces",
+    stack: [spaceEntry(singleSpaceDetail(state), target)],
+  };
+}
+
+export function openTerminalFromSpace(
+  state: MobileNavigationState,
+  input: OpenTerminalFromBotInput,
+): MobileNavigationState {
+  const space = state.stack[0]?.kind === "space" ? state.stack[0] : undefined;
+  const existingTerminal = space
+    ? state.stack[1]?.kind === "terminal"
+      ? state.stack[1]
+      : undefined
+    : singleTerminalDetail(state);
+  const entry = terminalEntry(existingTerminal, input.link, false, input.title, input.place);
+  if (space) {
+    return {
+      tab: state.tab,
+      stack: [space, entry],
+    };
+  }
+  return {
+    tab: state.tab,
+    stack: [entry],
   };
 }
 
@@ -249,13 +312,15 @@ export function clearMobileNavigationService(state: MobileNavigationState): Mobi
   return { tab: "inbox", stack: [] };
 }
 
-/** Remove Bot conversations for a revoked Environment while leaving TerminalScreen mounted to display its refusal UI. */
+/** Remove Bot and Space detail screens for a revoked Environment while leaving TerminalScreen mounted to display its refusal UI. */
 export function clearMobileNavigationEnvironment(
   state: MobileNavigationState,
   environmentId: string,
 ): MobileNavigationState {
   const next = state.stack.filter(
-    (entry) => !(entry.kind === "bot" && entry.ref.environmentId === environmentId),
+    (entry) =>
+      !(entry.kind === "bot" && entry.ref.environmentId === environmentId) &&
+      !(entry.kind === "space" && entry.target.environmentId === environmentId),
   );
   if (next.length === state.stack.length) return state;
   return {

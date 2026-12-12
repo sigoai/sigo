@@ -2860,40 +2860,17 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/account/space-list.tsx#SpaceList"
+        "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
+      "status": "implemented",
+      "exceptions": [
         {
-          "what": "Phone Spaces first lists authorized computers; after entering a computer, it lists real Spaces on each core and hc machine target of that computer; this is not the board's single-page multi-computer list",
-          "reason": "Phones still connect grouped by 'My computers'; approval and offline state belong to each single computer (SIGO-201)",
-          "ticket": "SIGO-201"
-        },
-        {
-          "what": "The inline pane mini-map draws only neutral cells, not colored by agent state; after tapping a Space, the detail page lists tabs and pane terminals",
-          "reason": "On phone this time we only do browsing and resuming; the list does not subscribe to each computer's Inbox state (SIGO-201)",
-          "ticket": "SIGO-201"
-        },
-        {
-          "what": "The Spaces list adds a connection-status row for hc machine targets: when a target is disconnected, needs re-login, or its layout is temporarily unreadable, the machine name and status are written above the Space list",
-          "reason": "Machine targets are reached through the local core; disconnection must be shown separately from a Space being closed, and it re-reads automatically after recovery (SIGO-200/SIGO-201; the board does not draw machine status)",
-          "ticket": "SIGO-200"
-        },
-        {
-          "what": "A machine target that is online but has no Space yet gets an extra row 'Online · no Space yet'; targets whose layout read failed do not show this row, to avoid duplicating the status row",
-          "reason": "Machine targets need a visible entry, and the same machine must not show both 'Layout temporarily unreadable' and 'No Space yet' (SIGO-200 review)",
-          "ticket": "SIGO-200"
-        },
-        {
-          "what": "The end of the Spaces list adds a 'Terminals not in a Space' group, listing terminals that are still running in the directory but not referenced by any Space pane",
-          "reason": "Phones must be able to reach temporary terminals started by `hc run`; the board only draws the Space list (SIGO-201 review)",
-          "ticket": "SIGO-201"
-        },
-        {
-          "what": "The navigation bar search field searches terminals and computers (results replace the list, like the iPad sidebar 'Jump to terminal or Space'); Spaces themselves are not indexed. Inside an opened computer the bar adds a leading 'My computers' back item",
-          "reason": "Search does not index layouts across computers (SIGO-201); the computer-first phone flow needs an in-tab back, which moved from content into the native bar (SIGO-660)",
-          "ticket": "SIGO-660"
+          "state": {
+            "scroll": "top"
+          },
+          "what": "Primary checkout Space rows also render live status-colored tab mini-maps when they have open tabs, and extra rows show remote hc machine status or unplaced hc run terminals; mobile connections currently show cross-network relay until LAN direct is built",
+          "reason": "Users working directly on a primary checkout without worktrees need the same live agent status visibility, remote hc machine failures and unplaced terminals must remain reachable, and mobile currently routes through the encrypted Relay"
         }
       ]
     },
@@ -2907,19 +2884,7 @@
         "component": "apps/mobile/src/account/spaces-page.tsx#SpacesPage"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The list under the collapsed bar is the computer-first phone Spaces flow (see scroll=top deviations), not the board's single-page multi-computer list",
-          "reason": "Same content as scroll=top; only the bar state differs (SIGO-201)",
-          "ticket": "SIGO-201"
-        },
-        {
-          "what": "The navigation bar search field searches terminals and computers (results replace the list, like the iPad sidebar 'Jump to terminal or Space'); Spaces themselves are not indexed. Inside an opened computer the bar adds a leading 'My computers' back item",
-          "reason": "Search does not index layouts across computers (SIGO-201); the computer-first phone flow needs an in-tab back, which moved from content into the native bar (SIGO-660)",
-          "ticket": "SIGO-660"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSSpaceDetail",
@@ -2927,8 +2892,20 @@
         "tab": "split|single"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/account/space-detail.tsx#SpaceDetail"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "split|single"
+          },
+          "what": "SpaceDetail pushes onto the native navigation stack (decision 0118/0126) so the bottom tab bar hides while browsing a Space's live pane map and system swipe-back returns to Spaces",
+          "reason": "Native push/pop gives Space detail full vertical height for live pane thumbnails and keeps back navigation symmetric with Bot chat and Terminal"
+        }
+      ]
     },
     {
       "board": "IOSSearch",

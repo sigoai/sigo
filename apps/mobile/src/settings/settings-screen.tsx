@@ -5,8 +5,11 @@ import { useEffect, useState } from "react";
 import { Modal, StyleSheet, View } from "react-native";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
+import { DeleteAccountGroup } from "../account/account-deletion.tsx";
 import { computerStatus } from "../account/computer-status.ts";
+import { DeviceConfirmScreen } from "../account/device-confirm.tsx";
 import { isOfficial } from "../account/service-choice.ts";
+import { SpacesScrollContext } from "../account/spaces-scroll.tsx";
 import type { Computer } from "../account/use-computers.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { useNativeHeaderConfig } from "../page-header/native-header-config.tsx";
@@ -48,7 +51,7 @@ import { useMobileCloudUsage } from "./use-mobile-cloud-usage.ts";
 // pops any open subpage first, then closes Settings ahead of the navigation shell.
 // See docs/design/manifest.json for remaining transport/OS exceptions (LAN direct, ADR-0007 Needs you system link).
 
-type SettingsSubpage = "plan" | "models" | "key-bar";
+type SettingsSubpage = "account" | "device-confirm" | "plan" | "models" | "key-bar";
 
 const fontSizeOptions = [10, 11, 12, 13, 14, 16, 18, 20, 24];
 
@@ -211,11 +214,20 @@ function subpageHeader(
   onDone: () => void,
   scrolled: boolean,
 ): PageHeader {
-  const title = subpage === "plan" ? "Plan" : subpage === "models" ? "Models" : "Key bar";
+  const title =
+    subpage === "account"
+      ? "Account"
+      : subpage === "device-confirm"
+        ? "Confirm sign-in"
+        : subpage === "plan"
+          ? "Plan"
+          : subpage === "models"
+            ? "Models"
+            : "Key bar";
   return {
     title,
     titleMode: "standard",
-    backTitle: "Settings",
+    backTitle: subpage === "device-confirm" ? "Account" : "Settings",
     right: [
       {
         kind: "button",
@@ -233,15 +245,23 @@ function subpageHeader(
 function SettingsSubpageItem({
   subpage,
   service,
+  account,
   computers,
   currentPlan,
+  onConfirmDevice,
+  onSignOut,
+  onDeleteAccount,
   onBack,
   onDone,
 }: {
   readonly subpage: SettingsSubpage;
   readonly service: URL;
+  readonly account: { name: string; email: string };
   readonly computers: readonly Computer[] | undefined;
   readonly currentPlan: "free" | "pro" | "max";
+  readonly onConfirmDevice: () => void;
+  readonly onSignOut?: (() => void) | undefined;
+  readonly onDeleteAccount?: (() => Promise<void>) | undefined;
   readonly onBack: () => void;
   readonly onDone: () => void;
 }) {
@@ -257,7 +277,55 @@ function SettingsSubpageItem({
       fullScreenSwipeEnabled={false}
       onDismissed={onBack}
     >
-      {subpage === "plan" ? (
+      {subpage === "account" ? (
+        <FormScrollView
+          testID="settings-account-screen"
+          style={styles.screen}
+          className="bg-surface-grouped"
+          contentContainerClassName="px-4 py-4 gap-5"
+          {...scrollProps}
+        >
+          <SettingsGroup caption="Account">
+            <SettingsRow label={account.name} sub={`${account.email} · ${service.host}`} />
+            <SettingsRow
+              label="Confirm computer sign-in"
+              sub="Enter the device code shown by sigo login"
+              chevron
+              accessibilityRole="button"
+              onPress={onConfirmDevice}
+              testID="confirm-device-code"
+            />
+          </SettingsGroup>
+          {onSignOut && (
+            <SettingsGroup>
+              <SettingsRow
+                label="Sign out"
+                destructive
+                onPress={() => {
+                  onDone();
+                  onSignOut();
+                }}
+                accessibilityRole="button"
+                testID="settings-sign-out"
+              />
+            </SettingsGroup>
+          )}
+          {onDeleteAccount && (
+            <DeleteAccountGroup
+              name={account.name}
+              computers={computers?.length}
+              onDelete={async () => {
+                await onDeleteAccount();
+                onDone();
+              }}
+            />
+          )}
+        </FormScrollView>
+      ) : subpage === "device-confirm" ? (
+        <SpacesScrollContext value={scrollProps}>
+          <DeviceConfirmScreen service={service} accountName={account.name} onDone={onBack} />
+        </SpacesScrollContext>
+      ) : subpage === "plan" ? (
         <PaywallScreen currentPlan={currentPlan} onDone={onBack} scrollProps={scrollProps} />
       ) : subpage === "models" ? (
         <ModelsScreen service={service} computers={computers} scrollProps={scrollProps} />
@@ -277,6 +345,8 @@ export function SettingsScreen({
   onDone,
   onOpenAccount,
   onOpenComputer,
+  onSignOut,
+  onDeleteAccount,
 }: {
   service: URL;
   account: { name: string; email: string };
@@ -285,9 +355,11 @@ export function SettingsScreen({
   readAt: number;
   inboxes: readonly ComputerInbox[];
   onDone: () => void;
-  /** Account row: opens the existing account screen ("My computers" under Spaces). */
-  onOpenAccount: () => void;
+  /** Legacy callback when account actions are hosted outside Settings; if signOut/delete handlers are provided, pushes Account subpage inside Settings. */
+  onOpenAccount?: (() => void) | undefined;
   onOpenComputer: (computer: Computer) => void;
+  onSignOut?: (() => void) | undefined;
+  onDeleteAccount?: (() => Promise<void>) | undefined;
 }) {
   const preferences = usePreferences();
   const notificationStatus = useNotificationStatus();
@@ -328,6 +400,10 @@ export function SettingsScreen({
   }
 
   function handleRequestClose() {
+    if (subpage === "device-confirm") {
+      setSubpage("account");
+      return;
+    }
     if (subpage !== undefined) {
       setSubpage(undefined);
       return;
@@ -367,7 +443,10 @@ export function SettingsScreen({
                 leading={<AccountBadge />}
                 chevron
                 accessibilityRole="button"
-                onPress={onOpenAccount}
+                onPress={() => {
+                  if (onSignOut || onDeleteAccount) setSubpage("account");
+                  else onOpenAccount?.();
+                }}
                 testID="settings-account"
               />
               <SettingsRow
@@ -481,9 +560,13 @@ export function SettingsScreen({
           <SettingsSubpageItem
             subpage={subpage}
             service={service}
+            account={account}
             computers={computers}
             currentPlan={cloudUsage.usage?.plan ?? "free"}
-            onBack={() => setSubpage(undefined)}
+            onConfirmDevice={() => setSubpage("device-confirm")}
+            onSignOut={onSignOut}
+            onDeleteAccount={onDeleteAccount}
+            onBack={() => setSubpage(subpage === "device-confirm" ? "account" : undefined)}
             onDone={onDone}
           />
         )}
