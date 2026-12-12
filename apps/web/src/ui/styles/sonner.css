@@ -1,0 +1,46 @@
+/* Desktop CSP requires external stylesheets. Keep the toaster clickable above Radix modals. */
+@import "sonner/dist/styles.css";
+
+[data-sonner-toaster] {
+  pointer-events: auto;
+}
+[data-sonner-toast] {
+  align-items: start !important;
+}
+[data-sonner-toast]:has([data-button]) {
+  display: grid !important;
+  grid-template-columns: auto auto 1fr;
+  gap: 12px 8px !important;
+}
+[data-sonner-toast]:has([data-button]):has([data-icon]) {
+  grid-template-columns: auto auto auto 1fr;
+}
+[data-sonner-toast]:has([data-button]) > [data-icon] {
+  grid-area: 1/1;
+}
+[data-sonner-toast]:has([data-button]) > [data-content] {
+  grid-area: 1/1/auto/-1;
+}
+[data-sonner-toast]:has([data-button]):has([data-icon]) > [data-content] {
+  grid-column: 2/-1;
+}
+[data-sonner-toast]:has([data-button]) > [data-cancel] {
+  grid-row: 2;
+  grid-column: 1;
+}
+[data-sonner-toast]:has([data-button]) > [data-action] {
+  grid-row: 2;
+  grid-column: 2;
+}
+[data-sonner-toast]:has([data-button]):has([data-icon]) > [data-cancel] {
+  grid-column: 2;
+}
+[data-sonner-toast]:has([data-button]):has([data-icon]) > [data-action] {
+  grid-column: 3;
+}
+[data-sonner-toast]:has([data-button]):not(:has([data-cancel])) > [data-action] {
+  grid-column: 1;
+}
+[data-sonner-toast]:has([data-button]):has([data-icon]):not(:has([data-cancel])) > [data-action] {
+  grid-column: 2;
+}

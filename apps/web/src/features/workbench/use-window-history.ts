@@ -91,8 +91,20 @@ function sameAddress(left: Location, right: Location) {
 export function useWindowHistory(stores: WorkbenchStores) {
   const { scene } = stores;
   const router = useRouter();
-  const [initial] = useState(() => readAddress(router, router.history.location)?.target);
+  const [initial, setInitial] = useState(
+    () => readAddress(router, router.history.location)?.target,
+  );
   useLayoutEffect(() => {
+    // Start may replace the SPA's initial history entry during hydration. Restore the Desktop tab
+    // when the canonical Workbench route mounts, before subscribing to later navigations.
+    const location = router.history.location;
+    const restoredTab = searchId.parse(router.options.context.host?.updates?.resumeTab?.());
+    const target = restoredTab ? readAddress(router, location)?.target : undefined;
+    if (restoredTab && target?.kind === "workbench") {
+      router.history.replace(location.href, { ...location.state, tabId: restoredTab });
+      // oxlint-disable-next-line react/set-state-in-effect -- The native handoff is an external, one-use input.
+      setInitial({ ...target, tabId: restoredTab });
+    }
     let committed = router.history.location;
     let restoring = false;
     const stop = router.history.subscribe(({ location, action }) => {

@@ -77,13 +77,12 @@ export class QuitGuard {
   }
 
   /**
-   * Controlled restart path for explicit in-app update installation: skips the online quit
-   * confirmation dialog, hides visible windows, awaits `beforeExit()`, releases the single-instance
-   * lock so the relaunched version is not blocked, and invokes `install()`.
-   * Returns `false` if another quit or confirmation flow is already in progress.
+   * Controlled update installation skips confirmation, hides visible windows, awaits `beforeExit()`,
+   * releases the single-instance lock, and invokes `install()`.
+   * Returns `false` during shutdown or an existing quit flow.
    */
   async quitForUpdate(install: () => void | Promise<void>): Promise<boolean> {
-    if (this.#pending || this.#ready) return false;
+    if (this.#pending || this.#ready || this.#systemEnding) return false;
     this.#pending = true;
     this.#restartingForUpdate = true;
     const visibleWindows = BrowserWindow.getAllWindows().filter((window) => window.isVisible());

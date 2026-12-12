@@ -133,6 +133,11 @@ export interface DesktopWorkbench {
     dismissVersion(version: string): Promise<unknown>;
     openReleaseNotes(): Promise<void>;
     openDownloadPage(): Promise<void>;
+    resumeTab?(): unknown;
+    resumeFrame?(): Promise<unknown>;
+    frameShown?(): Promise<void>;
+    takeCompletion?(): Promise<unknown>;
+    openInstalledReleaseNotes?(): Promise<void>;
     onChange(listener: (snapshot: unknown) => void): () => void;
   };
   /** Authenticated Live Preview window (Decision 0050): opens an isolated separate BrowserWindow with a one-time Host daemon grant. */

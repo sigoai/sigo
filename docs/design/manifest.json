@@ -3,7 +3,9 @@
   "entries": [
     {
       "board": "DeskCliInstall",
-      "state": { "state": "menu" },
+      "state": {
+        "state": "menu"
+      },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/shortcuts.ts#createDesktopShortcutMenu"
@@ -12,7 +14,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "menu" },
+          "state": {
+            "state": "menu"
+          },
           "what": "Native application menu surface",
           "reason": "The board crops the first group to show the install action. The operating system controls native menu metrics, focus, and colors.",
           "ticket": "SIGO-697"
@@ -21,7 +25,9 @@
     },
     {
       "board": "DeskCliInstall",
-      "state": { "state": "installed|error" },
+      "state": {
+        "state": "installed|error"
+      },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/install-host-daemon.ts#installSigoCommand"
@@ -30,10 +36,30 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "installed|error" },
+          "state": {
+            "state": "installed|error"
+          },
           "what": "Native result dialog surface",
           "reason": "The board specifies the result message and shell guidance. The operating system renders the message box and its standard button.",
           "ticket": "SIGO-697"
+        }
+      ]
+    },
+    {
+      "board": "DeskUpdateComplete",
+      "state": {},
+      "platform": "desktop",
+      "status": "implemented",
+      "target": {
+        "component": "apps/web/src/features/desktop/desktop-update-prompts.tsx#DesktopUpdateCompletion"
+      },
+      "fixture": "e2e:tooling/tests/desktop-updates.spec.ts#verified updates install silently when idle and announce completion once @desktop",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "Native Desktop font and icon rasterization",
+          "reason": "Desktop notifications use the system font and shared Sonner icons. The board renderer uses a deterministic fallback font and its icon strokes render differently. The content, actions, colors, and layout match.",
+          "ticket": "SIGO-696"
         }
       ]
     },
