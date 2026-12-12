@@ -171,7 +171,8 @@ async function requestAgent(
       "sigo status",
     );
   }
-  if (final.kind === "error" || final.kind === "pending") rejectRemoteComputer(final, computerId);
+  if (final.kind === "error" || final.kind === "pending" || final.kind === "approval_required")
+    rejectRemoteComputer(final, computerId);
   if (final.kind === "agent_error") throw agentFailure(final);
   return final;
 }

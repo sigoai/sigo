@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const NATIVE_OPERATION_APPROVAL_FEATURE = "native-operation-approval";
+
 export const CLI_TERMINAL_ATTACH_PATH = "/cli/terminal/attach";
 
 export const nativeCallerSchema: z.ZodNullable<

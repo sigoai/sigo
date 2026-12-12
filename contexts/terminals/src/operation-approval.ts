@@ -47,6 +47,8 @@ export const operationApprovalSchema: z.ZodType<OperationApproval> = z.strictObj
   decidedBy: z.string().min(1).max(160).optional(),
 });
 
+export const OPERATION_APPROVAL_PATH = "/api/inbox/approval";
+
 export type OperationApprovalDecision = "approve" | "decline";
 
 export const operationApprovalDecisionSchema: z.ZodObject<{
@@ -56,3 +58,22 @@ export const operationApprovalDecisionSchema: z.ZodObject<{
   requestId: operationApprovalIdSchema,
   decision: z.enum(["approve", "decline"]),
 });
+
+export function operationApprovalStatus({ state, decidedBy }: OperationApproval): string {
+  switch (state) {
+    case "pending":
+      return "Approval required";
+    case "executing":
+      return "Approved. Applying operation.";
+    case "approved":
+      return decidedBy ? `Approved on ${decidedBy}` : "Approved";
+    case "declined":
+      return decidedBy ? `Declined on ${decidedBy}` : "Declined";
+    case "expired":
+      return "Expired";
+    case "unavailable":
+      return "Unavailable";
+    case "outcome_unknown":
+      return "Could not confirm the outcome";
+  }
+}

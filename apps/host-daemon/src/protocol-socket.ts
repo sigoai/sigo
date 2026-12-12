@@ -30,7 +30,11 @@ import {
   type CliWorkbenchOperation,
   type CliWorkbenchReply,
 } from "./cli-workbench-contract.ts";
-import { CLI_TERMINAL_ATTACH_PATH, type NativeCaller } from "./native-caller.ts";
+import {
+  CLI_TERMINAL_ATTACH_PATH,
+  NATIVE_OPERATION_APPROVAL_FEATURE,
+  type NativeCaller,
+} from "./native-caller.ts";
 import { nativeProtocolContract } from "./native-protocol-contract.ts";
 import { privatePeerHttp } from "./peer-http.ts";
 import { replyToHello } from "./protocol-http.ts";
@@ -229,6 +233,7 @@ export async function startProtocolSocketAt(
   const features = [
     ...new Set([
       ...daemon.features,
+      NATIVE_OPERATION_APPROVAL_FEATURE,
       ...(procedures.terminalWrite ? [CLI_TERMINAL_WRITE_FEATURE] : []),
       ...(procedures.agentCommand ? [CLI_AGENT_FEATURE] : []),
       ...(procedures.diagnostics ? [HOST_DAEMON_DIAGNOSTICS_FEATURE] : []),
