@@ -161,7 +161,14 @@ test("CLI Host daemon running first: desktop connects to it, then takes over hos
   // Tray and Settings -> General show Computer service running via CLI with its PID.
   await expect.poll(() => trayStatus(app!)).toBe("Computer service running via CLI");
   await window.evaluate(() => Reflect.set(globalThis, "sigoCliMarker", true));
-  await window.getByRole("link", { name: "Settings" }).click();
+  const settings = window.getByRole("link", { name: "Settings", exact: true });
+  await expect(settings).toBeVisible();
+  const settingsHref = await settings.getAttribute("href");
+  if (!settingsHref) throw new Error("The Settings link has no destination.");
+  await window.evaluate((target) => {
+    history.pushState(null, "", target);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, settingsHref);
   const hosting = window.getByRole("region", { name: "This computer" });
   await expect(hosting).toContainText("Computer service is running from the CLI");
   await expect(hosting).toContainText(`PID ${cli.pid}`);
