@@ -5,7 +5,7 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import type { WorkspaceMember } from "@sigo/workspaces/contract";
+import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Calendar as CalendarIcon } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
@@ -22,6 +22,7 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
+import { TaskProjectLabel, TaskProjectPicker } from "./task-project-picker.tsx";
 
 // Task Detail Properties column (wide viewport) and folded chips row (narrow viewport)
 // matching DeskTaskDetail (`planned`, `owner-cleared`, `guest`, `width=narrow`; Decision 0066, 0072, 0124).
@@ -40,6 +41,10 @@ export interface TaskDetailPropertiesProps {
   readonly onChangePriority: (priority: TaskPriority) => void;
   readonly onChangeOwner: (ownerId: string | null) => void;
   readonly onChangeDueDate: (dueDate: string | null) => void;
+  readonly projects: readonly WorkspaceProject[];
+  readonly project: WorkspaceProject | undefined;
+  readonly parentIdentifier: string | null;
+  readonly onChangeProject: (projectId: string | null) => void;
   /** Optional creator display name fallback resolved from the `created` Activity event when departed. */
   readonly creatorFallbackName?: string | undefined;
 }
@@ -67,6 +72,38 @@ function resolveCreatorLabel(
   return creatorFallbackName ? `${datePart} by ${creatorFallbackName}` : datePart;
 }
 
+function DetailProjectProperty({
+  task,
+  projects,
+  project,
+  parentIdentifier,
+  canMutate,
+  onChangeProject,
+}: Pick<
+  TaskDetailPropertiesProps,
+  "task" | "projects" | "project" | "parentIdentifier" | "canMutate" | "onChangeProject"
+>) {
+  if (canMutate && task.parentTaskId === null) {
+    return (
+      <TaskProjectPicker
+        projects={projects}
+        projectId={project?.id ?? null}
+        onChange={onChangeProject}
+      />
+    );
+  }
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 text-label text-fg-muted">
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <TaskProjectLabel project={project} />
+      </span>
+      {task.parentTaskId !== null && (
+        <span className="text-fg-subtle">Follows {parentIdentifier ?? "parent Task"}</span>
+      )}
+    </span>
+  );
+}
+
 /** Right-hand Properties sidebar shown on wide viewports. */
 export function TaskDetailPropertiesSidebar({
   task,
@@ -81,6 +118,7 @@ export function TaskDetailPropertiesSidebar({
   onChangeOwner,
   onChangeDueDate,
   creatorFallbackName,
+  ...projectProps
 }: TaskDetailPropertiesProps) {
   const currentStatus = statuses.find((status) => status.id === task.statusId) ?? statuses[0];
   const statusLabel = currentStatus?.name ?? "Planned";
@@ -127,6 +165,13 @@ export function TaskDetailPropertiesSidebar({
               </button>
             }
           />
+        </span>
+      </div>
+
+      <div className="flex min-h-8 items-center gap-3 py-1">
+        <span className="w-19 flex-none text-label leading-5 text-fg-subtle">Project</span>
+        <span className="min-w-0 flex-1">
+          <DetailProjectProperty task={task} canMutate={canMutate} {...projectProps} />
         </span>
       </div>
 
@@ -251,6 +296,8 @@ export function TaskDetailPropertyChips({
   onChangePriority,
   onChangeOwner,
   onChangeDueDate,
+  creatorFallbackName: _creatorFallbackName,
+  ...projectProps
 }: TaskDetailPropertiesProps) {
   const currentStatus = statuses.find((status) => status.id === task.statusId) ?? statuses[0];
   const statusLabel = currentStatus?.name ?? "Planned";
@@ -276,6 +323,9 @@ export function TaskDetailPropertyChips({
       >
         <li className="inline-flex h-6.5 items-center text-label text-fg-muted">
           Status: {statusLabel}
+        </li>
+        <li className="inline-flex items-center">
+          <DetailProjectProperty task={task} canMutate={false} {...projectProps} />
         </li>
         <li className="inline-flex h-6.5 items-center text-label text-fg-muted">
           Priority: {priorityLabel}
@@ -321,6 +371,9 @@ export function TaskDetailPropertyChips({
             </button>
           }
         />
+      </li>
+      <li className="inline-flex items-center">
+        <DetailProjectProperty task={task} canMutate {...projectProps} />
       </li>
       <li>
         <TaskPriorityPicker

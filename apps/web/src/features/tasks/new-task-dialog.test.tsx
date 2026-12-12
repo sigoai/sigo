@@ -1,5 +1,10 @@
 import { DEFAULT_TASK_STATUSES } from "@sigo/tasks/contract";
-import type { Workspace, WorkspaceMember } from "@sigo/workspaces/contract";
+import {
+  createProjectInputSchema,
+  createWorkspaceProject,
+  type Workspace,
+  type WorkspaceMember,
+} from "@sigo/workspaces/contract";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -93,6 +98,34 @@ describe("NewTaskDialog", () => {
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(readNewTaskDraft(origin, WORKSPACE.id)).toBeNull();
+  });
+
+  it("prefills a Project and submits the changed association", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn();
+    const makeProject = (id: string, name: string) =>
+      createWorkspaceProject(createProjectInputSchema.parse({ id, name }), "acc-zio", 1000);
+    const payments = makeProject("660a1cdc-c11b-4c1f-98ac-ba8c680e45f9", "Payments v2");
+    const checkout = makeProject("770a1cdc-c11b-4c1f-98ac-ba8c680e45f9", "Checkout");
+
+    render(
+      <NewTaskDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        serviceOrigin={origin}
+        statuses={DEFAULT_TASK_STATUSES}
+        members={MEMBERS}
+        projects={[payments, checkout]}
+        initialProjectId={payments.id}
+        onCreate={onCreate}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Project: Payments v2" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Checkout" }));
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "Add ledger support");
+    await user.click(screen.getByRole("button", { name: /Create Task/ }));
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ projectId: checkout.id }));
   });
 
   it("supports Create more without closing the dialog and announces each created Task", async () => {

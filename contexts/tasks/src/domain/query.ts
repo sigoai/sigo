@@ -23,6 +23,7 @@ export interface TaskListFilters {
   readonly statusIds?: readonly string[] | undefined;
   readonly categories?: readonly TaskStatusCategory[] | undefined;
   readonly priorities?: readonly TaskPriority[] | undefined;
+  readonly projectIds?: readonly string[] | undefined;
   readonly ownerIds?: readonly (string | null)[] | undefined;
   readonly dueDate?: TaskDueDateFilter | undefined;
 }
@@ -289,6 +290,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     filters?.categories && filters.categories.length > 0 ? new Set(filters.categories) : null;
   const prioritySet =
     filters?.priorities && filters.priorities.length > 0 ? new Set(filters.priorities) : null;
+  const projectIdSet = filters?.projectIds?.length ? new Set(filters.projectIds) : null;
   const ownerIdSet =
     filters?.ownerIds && filters.ownerIds.length > 0 ? new Set(filters.ownerIds) : null;
   const dueDateFilter = filters?.dueDate;
@@ -322,6 +324,8 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     if (statusIdSet !== null && !statusIdSet.has(task.statusId)) continue;
     if (prioritySet !== null && !prioritySet.has(task.priority)) continue;
     if (ownerIdSet !== null && !ownerIdSet.has(task.ownerId)) continue;
+    if (projectIdSet !== null && (task.projectId === null || !projectIdSet.has(task.projectId)))
+      continue;
     if (
       dueDateFilter !== undefined &&
       !matchesDueDateFilter(task.dueDate, dueDateFilter, todayIso, soonEndIso)

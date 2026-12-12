@@ -4,7 +4,7 @@ import {
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, GitBranch, Link2, MoreHorizontal } from "lucide-react";
+import { ChevronRight, GitBranch, Link2, MoreHorizontal, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 
 import {
@@ -282,7 +282,8 @@ export function ProjectDetail({
   metrics: typeof emptyProjectMetrics;
 }) {
   const workspaceContext = useWorkspaceTasksSession();
-  const { workspace, canMutate } = workspaceContext;
+  const { workspace, canMutate, openNewTask } = workspaceContext;
+  const [tab, setTab] = useState("overview");
   const update = useUpdateProject();
   const props: ProjectDetailSlotProps = {
     project,
@@ -294,7 +295,10 @@ export function ProjectDetail({
   return (
     <article
       data-slot="project-detail"
-      className="@container min-h-0 flex-1 overflow-y-auto px-5 pt-3"
+      className={cn(
+        "@container min-h-0 flex-1 px-5 pt-3",
+        tab === "tasks" ? "flex flex-col overflow-hidden" : "overflow-y-auto",
+      )}
     >
       <header data-slot="project-detail-header" className="flex flex-col gap-3.5">
         <div className="flex min-h-6.5 items-center justify-between gap-2">
@@ -313,7 +317,17 @@ export function ProjectDetail({
               {project.name}
             </span>
           </nav>
-          {canMutate && <ProjectDetailActions project={project} />}
+          {canMutate && (
+            <div className="flex flex-none items-center gap-1.5">
+              <ProjectDetailActions project={project} />
+              {tab === "tasks" && (
+                <Button size="small" onClick={() => openNewTask(undefined, project.id)}>
+                  <Plus aria-hidden="true" className="size-3" />
+                  New Task
+                </Button>
+              )}
+            </div>
+          )}
         </div>
         <div className="flex items-start gap-3">
           {canMutate ? (
@@ -354,7 +368,11 @@ export function ProjectDetail({
         </div>
         <ProjectProperties {...props} projects={projects} />
       </header>
-      <Tabs defaultValue="overview" className="mt-3.5">
+      <Tabs
+        value={tab}
+        onValueChange={setTab}
+        className={cn("mt-3.5", tab === "tasks" && "min-h-0 flex-1")}
+      >
         <TabsList
           variant="line"
           aria-label="Project tabs"
@@ -373,7 +391,7 @@ export function ProjectDetail({
         <TabsContent value="overview">
           <ProjectOverviewSlot {...props} />
         </TabsContent>
-        <TabsContent value="tasks">
+        <TabsContent value="tasks" className="flex min-h-0 flex-col data-[state=inactive]:hidden">
           <ProjectTasksSlot {...props} />
         </TabsContent>
         <TabsContent value="documents">

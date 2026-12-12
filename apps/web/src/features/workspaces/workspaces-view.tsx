@@ -438,6 +438,7 @@ function SignedInWorkspacesView({
             key={activeWorkspace.id}
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
             onOpenTask={(taskKey) => void navigate(taskLink(activeWorkspace.id, taskKey))}
+            onOpenProject={(project) => void navigate(projectLink(activeWorkspace.id, project))}
             onCloseTask={() => void navigate(closeTaskLink())}
             onCanonicalizeTask={(workspaceId, taskKey) =>
               void navigate({ ...taskLink(workspaceId, taskKey), replace: true })

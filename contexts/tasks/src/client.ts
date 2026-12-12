@@ -187,8 +187,12 @@ export function createTaskOptimistically(
   const priority = input.priority ?? "none";
   const ownerId = input.ownerId ?? null;
   const dueDate = input.dueDate ?? null;
-  const projectId = input.projectId ?? null;
+  const collection = session.getCollection(tasksCollectionDescriptor);
   const parentTaskId = input.parentTaskId ?? null;
+  const projectId =
+    parentTaskId === null
+      ? (input.projectId ?? null)
+      : (collection.get(parentTaskId)?.projectId ?? null);
 
   const optimisticTask: TaskRow = {
     id,
@@ -209,8 +213,6 @@ export function createTaskOptimistically(
     deletedAt: null,
     deletedBy: null,
   };
-
-  session.getCollection(tasksCollectionDescriptor);
 
   const payload: Record<string, unknown> = {
     id,
@@ -259,6 +261,41 @@ export interface UpdateTaskOptimisticallyHandle {
   readonly confirmed: Promise<TaskRow>;
 }
 
+function optimisticProjectMoves(
+  tasks: readonly TaskRow[],
+  rootId: string,
+  projectId: string | null,
+) {
+  const childrenByParent = new Map<string, TaskRow[]>();
+  for (const task of tasks) {
+    if (task.parentTaskId === null) continue;
+    const children = childrenByParent.get(task.parentTaskId);
+    if (children) children.push(task);
+    else childrenByParent.set(task.parentTaskId, [task]);
+  }
+
+  const pending = [rootId];
+  const visited = new Set<string>();
+  const moved = [];
+  while (pending.length > 0) {
+    const id = pending.pop();
+    if (id === undefined || visited.has(id)) continue;
+    visited.add(id);
+    for (const child of childrenByParent.get(id) ?? []) {
+      if (visited.has(child.id)) continue;
+      pending.push(child.id);
+      if (child.projectId !== projectId) {
+        moved.push({
+          collection: TASKS_COLLECTION,
+          op: "upsert" as const,
+          item: { ...child, projectId },
+        });
+      }
+    }
+  }
+  return moved;
+}
+
 /**
  * Applies a per-field patch optimistically in the same tick and sends ONLY the patched fields to
  * `WorkspaceStore` so concurrent edits to other fields survive under per-field LWW (ADR-0059).
@@ -284,26 +321,33 @@ export function updateTaskOptimistically(
     ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
   };
 
-  const optimistic =
-    current !== undefined
-      ? [
-          {
-            collection: TASKS_COLLECTION,
-            op: "upsert" as const,
-            item: {
-              ...current,
-              ...(trimmedTitle !== undefined && { title: trimmedTitle }),
-              ...(input.statusId !== undefined && { statusId: input.statusId }),
-              ...(input.priority !== undefined && { priority: input.priority }),
-              ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
-              ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
-              ...(input.projectId !== undefined && { projectId: input.projectId }),
-              ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
-              updatedAt: now,
-            } satisfies TaskRow,
-          },
-        ]
-      : undefined;
+  const parentTaskId =
+    input.parentTaskId === undefined ? current?.parentTaskId : input.parentTaskId;
+  let projectId = current?.projectId ?? null;
+  if (parentTaskId === null && input.projectId !== undefined) projectId = input.projectId;
+  if (input.parentTaskId) projectId = collection.get(input.parentTaskId)?.projectId ?? null;
+  const optimistic = current
+    ? [
+        {
+          collection: TASKS_COLLECTION,
+          op: "upsert" as const,
+          item: {
+            ...current,
+            ...(trimmedTitle !== undefined && { title: trimmedTitle }),
+            ...(input.statusId !== undefined && { statusId: input.statusId }),
+            ...(input.priority !== undefined && { priority: input.priority }),
+            ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
+            ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
+            ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
+            projectId,
+            updatedAt: now,
+          } satisfies TaskRow,
+        },
+        ...(current.projectId !== projectId
+          ? optimisticProjectMoves(collection.list(), input.id, projectId)
+          : []),
+      ]
+    : undefined;
 
   const confirmed = session
     .mutate({

@@ -94,8 +94,11 @@ export interface WorkspaceTasksContextValue {
   readonly toastNotice: TaskToastNotice | null;
   readonly newTaskOpen: boolean;
   readonly newTaskInitialTitle: string | undefined;
+  readonly newTaskInitialProjectId: string | undefined;
+  readonly taskProjectFilterId: string | undefined;
+  readonly setTaskProjectFilterId: (id: string | undefined) => void;
   readonly setNewTaskOpen: (open: boolean) => void;
-  readonly openNewTask: (initialTitle?: string) => void;
+  readonly openNewTask: (initialTitle?: string, initialProjectId?: string) => void;
   readonly createTask: (input: CreateTaskOptimisticallyInput) => CreateTaskOptimisticallyHandle;
   readonly updateTask: (
     task: TaskRow,
@@ -418,13 +421,22 @@ function ActiveWorkspaceTasksSyncProvider({
 }) {
   const [newTaskOpen, setNewTaskOpenState] = useState(false);
   const [newTaskInitialTitle, setNewTaskInitialTitle] = useState<string | undefined>(undefined);
+  const [newTaskInitialProjectId, setNewTaskInitialProjectId] = useState<string | undefined>(
+    undefined,
+  );
+  const [projectFilter, setProjectFilter] = useState<{ workspaceId: string; id: string } | null>(
+    null,
+  );
   const [browserOnline, setBrowserOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
 
   function setNewTaskOpen(open: boolean) {
     setNewTaskOpenState(open);
-    if (!open) setNewTaskInitialTitle(undefined);
+    if (!open) {
+      setNewTaskInitialTitle(undefined);
+      setNewTaskInitialProjectId(undefined);
+    }
   }
 
   const [store] = useState(() =>
@@ -770,6 +782,7 @@ function ActiveWorkspaceTasksSyncProvider({
       openNewTask: (initialTitle) => {
         if (!canMutate || !taskCreationEnabled) return;
         setNewTaskInitialTitle(initialTitle);
+        setNewTaskInitialProjectId(undefined);
         setNewTaskOpenState(true);
       },
     });
@@ -1058,10 +1071,16 @@ function ActiveWorkspaceTasksSyncProvider({
           toastNotice: activeState.toastNotice,
           newTaskOpen,
           newTaskInitialTitle,
+          newTaskInitialProjectId,
+          taskProjectFilterId:
+            projectFilter?.workspaceId === workspace.id ? projectFilter.id : undefined,
+          setTaskProjectFilterId: (id) =>
+            setProjectFilter(id ? { workspaceId: workspace.id, id } : null),
           setNewTaskOpen,
-          openNewTask: (initialTitle) => {
+          openNewTask: (initialTitle, initialProjectId) => {
             if (!canMutate) return;
             setNewTaskInitialTitle(initialTitle);
+            setNewTaskInitialProjectId(initialProjectId);
             setNewTaskOpenState(true);
           },
           createTask,
