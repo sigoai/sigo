@@ -6,6 +6,7 @@ import {
   scopeKey,
   splitScopePrefix,
   type PaletteKeyAction,
+  type PaletteKeyState,
   type Scope,
   type ScopeStack,
 } from "@sigo/commands";
@@ -77,9 +78,14 @@ export function usePaletteSearch(open: boolean, initialScope: Scope | undefined)
   /**
    * What a key does in the palette; `undefined` keeps the key's normal behavior (including IME composition).
    * `actionsOpen` is whether the action panel is shown: its Result may have left the Results since it opened.
+   * `selected` is the selected row's item; `Tab` goes inside it when it is enterable (SIGO-743).
    */
-  function keyAction(event: KeyboardEvent, actionsOpen: boolean): PaletteKeyAction | undefined {
-    return resolvePaletteKey(paletteKeyPress(event), { query, stack, actionsOpen });
+  function keyAction(
+    event: KeyboardEvent,
+    actionsOpen: boolean,
+    selected?: PaletteKeyState["selected"],
+  ): PaletteKeyAction | undefined {
+    return resolvePaletteKey(paletteKeyPress(event), { query, stack, actionsOpen, selected });
   }
 
   /** Runs a palette key action; returns false for `close`, which the dialog performs itself. */

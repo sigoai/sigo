@@ -13,6 +13,15 @@ const press = (key: string, extra: Partial<PaletteKeyPress> = {}): PaletteKeyPre
   ...extra,
 });
 const spaces = [itemScope("space")];
+const sigo = {
+  ref: { kind: "space", environmentId: "env-1", coreId: "core-1", spaceId: "sp-1" },
+  enterable: true,
+} as const;
+const shell = {
+  ref: { kind: "terminal", environmentId: "env-1", coreId: "core-1", address: "t1" },
+  enterable: false,
+} as const;
+const insideSigo = [{ kind: "inside", container: sigo.ref }] as const;
 
 describe("resolvePaletteKey", () => {
   it("Esc clears the query, then goes back one Scope, then closes", () => {
@@ -39,6 +48,38 @@ describe("resolvePaletteKey", () => {
       resolvePaletteKey(press("Tab", { shiftKey: true }), { query: "Spaces", stack: [] }),
     ).toBeUndefined();
     expect(resolvePaletteKey(press("Tab"), { query: "Spaces", stack: spaces })).toBeUndefined();
+  });
+
+  it("Tab on a selected Space goes inside it, from the root or the Spaces Scope (SIGO-743)", () => {
+    const inside = { kind: "push-scope", scope: { kind: "inside", container: sigo.ref } };
+    expect(resolvePaletteKey(press("Tab"), { query: "", stack: [], selected: sigo })).toEqual(
+      inside,
+    );
+    expect(resolvePaletteKey(press("Tab"), { query: "si", stack: spaces, selected: sigo })).toEqual(
+      inside,
+    );
+  });
+
+  it("Tab prefers a typed Scope name over the selected item, and keeps focus movement on items without an inside", () => {
+    expect(resolvePaletteKey(press("Tab"), { query: "Spaces", stack: [], selected: sigo })).toEqual(
+      { kind: "push-scope", scope: itemScope("space") },
+    );
+    expect(
+      resolvePaletteKey(press("Tab"), { query: "", stack: insideSigo, selected: shell }),
+    ).toBeUndefined();
+    expect(
+      resolvePaletteKey(press("Tab", { shiftKey: true }), { query: "", stack: [], selected: sigo }),
+    ).toBeUndefined();
+  });
+
+  it("Esc inside a Space clears the query, goes back to where Tab entered, then closes (SIGO-743)", () => {
+    const stack = [...spaces, ...insideSigo];
+    expect(resolvePaletteKey(press("Escape"), { query: "co", stack })).toEqual({
+      kind: "clear-query",
+    });
+    expect(resolvePaletteKey(press("Escape"), { query: "", stack })).toEqual({
+      kind: "pop-scope",
+    });
   });
 
   it("Backspace on an empty query removes the chip; otherwise it edits text", () => {
@@ -96,5 +137,7 @@ describe("escapeHint", () => {
     expect(escapeHint({ query: "", stack: spaces })).toBe("⌫ All results");
     expect(escapeHint({ query: "", stack: [] })).toBe("esc Close");
     expect(escapeHint({ query: "sig", stack: spaces, actionsOpen: true })).toBe("esc Back");
+    expect(escapeHint({ query: "", stack: insideSigo })).toBe("esc Back");
+    expect(escapeHint({ query: "co", stack: insideSigo })).toBe("esc Clear");
   });
 });

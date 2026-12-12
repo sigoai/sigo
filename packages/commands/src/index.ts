@@ -139,3 +139,10 @@ export {
   paletteSelection,
   type PaletteSelectionInput,
 } from "./palette-sources.ts";
+
+// SIGO-743: rows inside a container Scope, grouped by section (a Space's tabs).
+export {
+  paletteSections,
+  type PaletteSection,
+  type PaletteSectionGroup,
+} from "./palette-sections.ts";
