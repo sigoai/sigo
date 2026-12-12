@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 
 import { inboxSnapshotStorageKey } from "../storage/inbox-snapshot-cache.ts";
 import { botDrafts, terminalDrafts } from "../terminal-drafts.ts";
+import { terminalHistory } from "../terminal-history.ts";
 import {
   authorizeMobileEnvironment,
   authorizeMobileService,
@@ -334,7 +335,7 @@ it("keeps the access fence closed when offline Inbox cache deletion throws until
   }
 });
 
-it("synchronously clears in-memory terminal, chat, and bot drafts on Environment revocation and Service sign-out without writing plaintext to SQLite or SecureStore (SIGO-613)", async () => {
+it("synchronously clears terminal, chat, and bot drafts on Environment revocation and Service sign-out, and erases the stored message box drafts and send history (SIGO-613, SIGO-716)", async () => {
   terminalDrafts.clearAll();
   botDrafts.clearAll();
   const originA = "https://drafts-a.test";
@@ -380,9 +381,26 @@ it("synchronously clears in-memory terminal, chat, and bot drafts on Environment
     botDrafts.set(victimBot, "revoked bot secret");
     botDrafts.set(siblingBot, "sibling bot draft");
     botDrafts.set(otherServiceBot, "other service bot draft");
+    terminalHistory.record(victimTarget, "revoked send");
+    terminalHistory.record(siblingTarget, "sibling send");
+    terminalHistory.record(otherServiceTarget, "other service send");
 
-    // Drafts stay strictly in memory: neither SQLite nor SecureStore receives any writes.
-    expect([...sqlite.entries()]).toEqual([...sqliteBefore.entries()]);
+    // Only the terminal view's message box draft and send history reach SQLite; Chat and Bot drafts stay in memory
+    // and SecureStore receives nothing.
+    const stored = () =>
+      [...sqlite.entries()]
+        .filter(([key]) => !sqliteBefore.has(key) && !key.startsWith("sigo.access-fence."))
+        .map(([, value]) => value);
+    expect(stored().toSorted()).toEqual(
+      [
+        "revoked terminal secret",
+        "sibling terminal draft",
+        "other service draft",
+        JSON.stringify(["revoked send"]),
+        JSON.stringify(["sibling send"]),
+        JSON.stringify(["other service send"]),
+      ].toSorted(),
+    );
     expect([...storage.entries()]).toEqual([...secureBefore.entries()]);
 
     // Single-environment revocation clears only that environment's drafts synchronously.
@@ -399,6 +417,15 @@ it("synchronously clears in-memory terminal, chat, and bot drafts on Environment
     expect(botDrafts.get(siblingBot)).toBe("sibling bot draft");
     expect(botDrafts.get(otherServiceBot)).toBe("other service bot draft");
     await envCleanup;
+    expect(stored().toSorted()).toEqual(
+      [
+        "sibling terminal draft",
+        "other service draft",
+        JSON.stringify(["sibling send"]),
+        JSON.stringify(["other service send"]),
+      ].toSorted(),
+    );
+    expect(terminalHistory.entries(victimTarget)).toEqual([]);
 
     // Late writes to the closed environment are ignored fail-closed until re-authorized.
     terminalDrafts.set(victimTarget, "terminal", "late terminal write");
@@ -424,6 +451,9 @@ it("synchronously clears in-memory terminal, chat, and bot drafts on Environment
     expect(botDrafts.get(siblingBot)).toBe("");
     expect(botDrafts.get(otherServiceBot)).toBe("other service bot draft");
     await serviceCleanup;
+    expect(stored().toSorted()).toEqual(
+      ["other service draft", JSON.stringify(["other service send"])].toSorted(),
+    );
 
     // Late writes under the signed-out service are ignored fail-closed.
     terminalDrafts.set(siblingTarget, "chat", "late service write");
@@ -436,6 +466,7 @@ it("synchronously clears in-memory terminal, chat, and bot drafts on Environment
     expect(terminalDrafts.get(otherServiceTarget, "terminal")).toBe("");
     expect(botDrafts.get(otherServiceBot)).toBe("");
     await authorizeMobileService(originB);
+    expect(stored()).toEqual([]);
   } finally {
     terminalDrafts.clearAll();
     botDrafts.clearAll();

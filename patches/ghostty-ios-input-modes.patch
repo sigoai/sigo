@@ -1,0 +1,38 @@
+diff --git a/include/ghostty.h b/include/ghostty.h
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -1181,6 +1181,7 @@
+                                               ghostty_text_s*);
+ GHOSTTY_API void ghostty_surface_set_terminal_replies(ghostty_surface_t, bool);
+ GHOSTTY_API bool ghostty_surface_read_observer_snapshot(ghostty_surface_t, ghostty_text_s*);
++GHOSTTY_API uint32_t ghostty_surface_input_modes(ghostty_surface_t);
+ GHOSTTY_API void ghostty_surface_free_text(ghostty_surface_t, ghostty_text_s*);
+ 
+ #ifdef __APPLE__
+diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -1781,6 +1781,23 @@
+         return true;
+     }
+ 
++    /// Screen and input modes the host needs to encode sends, packed as bits:
++    /// 1 alternate screen, 2 bracketed paste (2004), 4 application cursor keys
++    /// (DECCKM), and bits 8-15 the active kitty keyboard flags.
++    export fn ghostty_surface_input_modes(surface: *Surface) u32 {
++        const core = &surface.core_surface;
++        core.renderer_state.mutex.lock();
++        defer core.renderer_state.mutex.unlock();
++
++        const term = &core.io.terminal;
++        var modes: u32 = 0;
++        if (term.screens.active_key == .alternate) modes |= 1;
++        if (term.modes.get(.bracketed_paste)) modes |= 2;
++        if (term.modes.get(.cursor_keys)) modes |= 4;
++        modes |= @as(u32, term.screens.active.kitty_keyboard.current().int()) << 8;
++        return modes;
++    }
++
+     export fn ghostty_surface_free_text(_: *Surface, ptr: *Text) void {
+         ptr.deinit();
+     }

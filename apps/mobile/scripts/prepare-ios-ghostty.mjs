@@ -23,8 +23,9 @@ const zigPlatforms = {
   x64: ["x86_64", "375b6909fc1495d16fc2c7db9538f707456bfc3373b14ee83fdd3e22b3d43f7f"],
 };
 
-const patch = fileURLToPath(
-  new URL("../../../patches/ghostty-ios-observer-snapshot.patch", import.meta.url),
+// Applied in order; the Android parser build shares only the first one.
+const patches = ["ghostty-ios-observer-snapshot.patch", "ghostty-ios-input-modes.patch"].map(
+  (name) => fileURLToPath(new URL(`../../../patches/${name}`, import.meta.url)),
 );
 const frameworkName = "GhosttyKit.xcframework";
 
@@ -87,7 +88,7 @@ function macSdkShim(workspace) {
   return [shim, sdk];
 }
 
-async function buildFramework(output, patchBytes) {
+async function buildFramework(output, patchContents) {
   const workspace = mkdtempSync(join(tmpdir(), "sigo-ghostty-ios-"));
   try {
     const compiler = await prepareZig(workspace);
@@ -97,9 +98,11 @@ async function buildFramework(output, patchBytes) {
     checkout("https://github.com/ghostty-org/ghostty.git", ghostty, source);
     checkout("https://github.com/Lakr233/libghostty-spm.git", ghosttySpm, spm);
     run(join(spm, "Script/apply-patches.sh"), [source]);
-    const sourcePatch = join(workspace, "sigo-ghostty.patch");
-    writeFileSync(sourcePatch, patchBytes);
-    run("git", ["-C", source, "apply", sourcePatch]);
+    for (const [index, bytes] of patchContents.entries()) {
+      const sourcePatch = join(workspace, `sigo-ghostty-${index}.patch`);
+      writeFileSync(sourcePatch, bytes);
+      run("git", ["-C", source, "apply", sourcePatch]);
+    }
 
     const env = {
       ...process.env,
@@ -137,8 +140,8 @@ async function buildFramework(output, patchBytes) {
 
 export async function prepareIosGhostty(packageRoot) {
   // Include the build recipe so compiler, script, or SDK compatibility fixes invalidate the cache.
-  const patchBytes = readFileSync(patch);
-  const stamp = `sigo-${checksum(Buffer.concat([patchBytes, readFileSync(new URL(import.meta.url))]))}`;
+  const patchContents = patches.map((patch) => readFileSync(patch));
+  const stamp = `sigo-${checksum(Buffer.concat([...patchContents, readFileSync(new URL(import.meta.url))]))}`;
   const frameworkRoot = join(packageRoot, "ios", "vendor", "Frameworks");
   const installed = join(frameworkRoot, frameworkName);
   const checksumFile = join(frameworkRoot, ".checksum");
@@ -153,7 +156,7 @@ export async function prepareIosGhostty(packageRoot) {
   const cache = join(homedir(), ".cache", "sigo", "ghostty-ios");
   mkdirSync(cache, { recursive: true });
   const output = join(cache, stamp);
-  if (!existsSync(output)) await buildFramework(output, patchBytes);
+  if (!existsSync(output)) await buildFramework(output, patchContents);
   mkdirSync(frameworkRoot, { recursive: true });
   rmSync(installed, { recursive: true, force: true });
   cpSync(output, installed, { recursive: true });

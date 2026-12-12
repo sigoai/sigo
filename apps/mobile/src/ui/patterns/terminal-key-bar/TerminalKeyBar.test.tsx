@@ -3,6 +3,7 @@ import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
 import { TerminalKeyBar } from "./TerminalKeyBar.tsx";
+import { DEFAULT_TERMINAL_MODES } from "./terminalModes.ts";
 
 const { appStateHandlers } = vi.hoisted(() => ({
   appStateHandlers: [] as ((state: string) => void)[],
@@ -21,6 +22,10 @@ vi.mock("react-native", () => ({
   View: "View",
 }));
 vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
+vi.mock("react-native-reanimated", async () => {
+  const { createReanimatedMock } = await import("../../../test/reanimated.ts");
+  return createReanimatedMock();
+});
 vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({ fg: "#FG", accent: "#ACCENT" }),
 }));
@@ -56,6 +61,35 @@ describe("TerminalKeyBar", () => {
     expect(onKeys).toHaveBeenLastCalledWith([0x7f]);
     press(renderer, "terminal-key-bar-enter");
     expect(onKeys).toHaveBeenLastCalledWith([0x0d]);
+
+    act(() => renderer.unmount());
+  });
+
+  it("with the input switch, the switch leads the row in place of the trailing Enter key, as on the board", () => {
+    const onKeys = vi.fn();
+    const onPress = vi.fn();
+    const renderer = render(
+      <TerminalKeyBar onKeys={onKeys} inputSwitch={{ way: "messageBox", onPress }} />,
+    );
+
+    const inputSwitch = byTestID(renderer, "terminal-key-bar-switch");
+    expect(inputSwitch.props.accessibilityLabel).toBe("Type in terminal");
+    press(renderer, "terminal-key-bar-switch");
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onKeys).not.toHaveBeenCalled();
+    expect(
+      renderer.container.queryAll((element) => element.props.testID === "terminal-key-bar-enter"),
+    ).toHaveLength(0);
+
+    act(() =>
+      renderer.render(
+        <TerminalKeyBar onKeys={onKeys} disabled inputSwitch={{ way: "directTyping", onPress }} />,
+      ),
+    );
+    const back = byTestID(renderer, "terminal-key-bar-switch");
+    expect(back.props.accessibilityLabel).toBe("Use message box");
+    // Switching never needs control, so it stays available while the keys are disabled.
+    expect(back.props.disabled).toBeFalsy();
 
     act(() => renderer.unmount());
   });
@@ -126,7 +160,7 @@ describe("TerminalKeyBar", () => {
     const onKeys = vi.fn();
     const renderer = render(
       <TerminalKeyBar
-        modes={{ applicationCursorKeys: true, kittyKeyboardFlags: 0 }}
+        modes={{ ...DEFAULT_TERMINAL_MODES, applicationCursorKeys: true }}
         onKeys={onKeys}
       />,
     );
@@ -142,7 +176,7 @@ describe("TerminalKeyBar", () => {
 
     const kitty = render(
       <TerminalKeyBar
-        modes={{ applicationCursorKeys: false, kittyKeyboardFlags: 1 }}
+        modes={{ ...DEFAULT_TERMINAL_MODES, kittyKeyboardFlags: 1 }}
         onKeys={onKeys}
       />,
     );

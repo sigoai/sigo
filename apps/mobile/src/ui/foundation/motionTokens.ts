@@ -29,6 +29,8 @@ export const motionDurations = {
   sheetExit: D.base,
   /** Sheet enter */
   sheetEnter: D.moderate,
+  /** Terminal input switch: message box and switch glyph crossfade (IOSTerminal `overlay=switching`, about 200 ms). */
+  inputSwitch: D.base,
   /** Global drawer fade in/out under "Reduce Motion" (ADR-0286 section 5: fade 200ms without translation). */
   drawerFade: D.base,
 } as const;

@@ -1,4 +1,3 @@
-import { readRelayOrigin } from "@sigo/relay/contract";
 import { createKeyedStore } from "@sigo/state";
 import {
   useKeyedStore,
@@ -7,14 +6,20 @@ import {
   type RemoteAccessScope,
 } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useEffectEvent, type Dispatch, type SetStateAction } from "react";
 
+import {
+  terminalInputStorage,
+  type TerminalInputStorage,
+} from "./storage/terminal-input-storage.ts";
 import type { TerminalLink } from "./terminal-link.ts";
+import { inputPaneKey, normalizeServiceOrigin, terminalInputPane } from "./terminal-pane-key.ts";
 
-// In-memory per-terminal and per-Bot draft stores (SIGO-612/613): hold unsent composer text
-// across screen unmounts, detail switches, and narrow <-> iPad split resizes. Drafts stay
-// strictly in process memory (never persisted to SQLite or SecureStore) and are cleared
-// synchronously on confirmed send, Environment revocation, or Service sign-out.
+// Per-terminal and per-Bot draft stores (SIGO-612/613): hold unsent composer text across screen
+// unmounts, detail switches, and narrow <-> iPad split resizes, and are cleared synchronously on
+// confirmed send, Environment revocation, or Service sign-out. The terminal view's message box
+// draft is also kept on the device (SIGO-716, decision 0129 §7) so it survives app restarts; its
+// stored copy is erased with the scope by `mobileAccess`. Chat and Bot drafts stay in memory.
 
 export type TerminalDraftView = "terminal" | "chat";
 
@@ -71,29 +76,41 @@ export interface BotDraftStore {
   ): readonly [string, Dispatch<SetStateAction<string>>];
 }
 
+/** Device copy of a draft; read once per key and process, written on every change. */
+interface DraftPersistence {
+  load(): string;
+  save(value: string): void;
+}
+
 interface DraftAddress {
   readonly key: string;
   readonly scope: RemoteAccessScope;
+  readonly persist?: DraftPersistence | undefined;
 }
 
-function normalizeOrigin(origin: string): string {
-  const trimmed = origin.trim();
-  if (trimmed === "") return "";
-  return readRelayOrigin(trimmed)?.origin ?? trimmed;
-}
+export type TerminalDraftPersistence = Pick<TerminalInputStorage, "loadDraft" | "saveDraft">;
 
-function resolveTerminalDraft(target: TerminalDraftTarget, view: TerminalDraftView): DraftAddress {
-  const origin = normalizeOrigin(target.serviceOrigin);
-  const { environmentId } = target;
-  const { environmentId: refEnvironmentId, coreId, address } = target.reference;
+function resolveTerminalDraft(
+  target: TerminalDraftTarget,
+  view: TerminalDraftView,
+  persistence?: TerminalDraftPersistence,
+): DraftAddress {
+  const pane = terminalInputPane(target);
   return {
-    key: JSON.stringify([origin, environmentId, refEnvironmentId, coreId, address, view]),
-    scope: { origin, environmentId },
+    key: `${view}:${inputPaneKey(pane)}`,
+    scope: pane.scope,
+    persist:
+      persistence && view === "terminal"
+        ? {
+            load: () => persistence.loadDraft(pane),
+            save: (value) => persistence.saveDraft(pane, value),
+          }
+        : undefined,
   };
 }
 
 function resolveBotDraft(target: BotDraftTarget): DraftAddress {
-  const origin = normalizeOrigin(target.serviceOrigin);
+  const origin = normalizeServiceOrigin(target.serviceOrigin);
   const { environmentId, botId } = target;
   return {
     key: JSON.stringify(["bot", origin, environmentId, botId]),
@@ -102,6 +119,14 @@ function resolveBotDraft(target: BotDraftTarget): DraftAddress {
 }
 
 const identity = (value: string): string => value;
+
+function savePersisted(persist: DraftPersistence | undefined, value: string): void {
+  try {
+    persist?.save(value);
+  } catch {
+    // The in-memory draft stays authoritative for this process when device storage fails.
+  }
+}
 
 export function terminalDraftTargetFromLink(link: TerminalLink): TerminalDraftTarget {
   return {
@@ -116,10 +141,56 @@ function createScopedDraftBucket() {
   const scopes = new Map<string, RemoteAccessScope>();
   let boundAccess: TerminalDraftAccessPort | undefined;
   let unlisten: (() => void) | undefined;
+  /** Keys whose device copy was already read in this process. */
+  const loaded = new Set<string>();
+  /** Device copies of the keys seen so far, so key-only paths (access abort) also remove them. */
+  const persisters = new Map<string, DraftPersistence>();
+
+  function writable(scope: RemoteAccessScope, accessSignal?: AbortSignal): boolean {
+    // Fail closed if service origin is empty (un-scoped drafts cannot be cleared on sign-out) or scope is closed.
+    return scope.origin !== "" && !accessSignal?.aborted && !boundAccess?.isClosed(scope);
+  }
+
+  /** The draft as it reads now, without writing: the device copy stands in until `hydrate` restores it. */
+  function peek(entry: DraftAddress): string {
+    const value = store.get(entry.key);
+    if (value !== undefined || !entry.persist || loaded.has(entry.key) || !writable(entry.scope))
+      return value ?? "";
+    try {
+      return entry.persist.load();
+    } catch {
+      // Unreadable device storage starts this pane without a restored draft.
+      return "";
+    }
+  }
+
+  /** Restore the device copy into memory the first time a key is written or shown (never during render). */
+  function hydrate(entry: DraftAddress): void {
+    if (!entry.persist || loaded.has(entry.key)) return;
+    loaded.add(entry.key);
+    persisters.set(entry.key, entry.persist);
+    if (store.get(entry.key) !== undefined || !writable(entry.scope)) return;
+    let value = "";
+    try {
+      value = entry.persist.load();
+    } catch {
+      // Unreadable device storage starts this pane without a restored draft.
+    }
+    if (value === "") return;
+    scopes.set(entry.key, entry.scope);
+    store.set(entry.key, value);
+  }
 
   function clearKey(key: string): void {
+    loaded.add(key);
     scopes.delete(key);
     store.delete(key);
+    savePersisted(persisters.get(key), "");
+  }
+
+  function clearEntry(entry: DraftAddress): void {
+    if (entry.persist) persisters.set(entry.key, entry.persist);
+    clearKey(entry.key);
   }
 
   function write(
@@ -127,22 +198,21 @@ function createScopedDraftBucket() {
     next: SetStateAction<string>,
     accessSignal?: AbortSignal,
   ): void {
+    hydrate(entry);
     const current = store.get(entry.key) ?? "";
     const value = typeof next === "function" ? next(current) : next;
     if (value === "") {
-      clearKey(entry.key);
+      clearEntry(entry);
       return;
     }
-    // Fail closed if service origin is empty (un-scoped drafts cannot be cleared on sign-out) or scope is closed.
-    if (entry.scope.origin === "" || accessSignal?.aborted || boundAccess?.isClosed(entry.scope)) {
-      return;
-    }
+    if (!writable(entry.scope, accessSignal)) return;
     scopes.set(entry.key, entry.scope);
     store.set(entry.key, value);
+    savePersisted(entry.persist, value);
   }
 
   function clearScope(scope: AccessScopeCleanup): void {
-    const origin = normalizeOrigin(scope.origin);
+    const origin = normalizeServiceOrigin(scope.origin);
     store.batch(() => {
       for (const [key, entry] of scopes) {
         if (entry.origin !== origin) continue;
@@ -153,8 +223,11 @@ function createScopedDraftBucket() {
     });
   }
 
+  /** Forget every in-memory draft; device copies are read again on next use (as after a restart). */
   function clearAll(): void {
     scopes.clear();
+    loaded.clear();
+    persisters.clear();
     store.clear();
   }
 
@@ -187,7 +260,13 @@ function createScopedDraftBucket() {
     const enabled = options?.enabled ?? true;
     const accessSignal = options?.accessSignal;
     const { key } = entry;
-    const draft = useKeyedStore(store, key, identity, enabled) ?? "";
+    const stored = useKeyedStore(store, key, identity, enabled);
+    const draft = stored ?? (enabled ? peek(entry) : "");
+    const restore = useEffectEvent(() => hydrate(entry));
+
+    useEffect(() => {
+      if (enabled) restore();
+    }, [enabled, key]);
 
     useEffect(() => {
       if (!enabled || !accessSignal) return;
@@ -208,9 +287,9 @@ function createScopedDraftBucket() {
   }
 
   return {
-    get: (key: string) => store.get(key) ?? "",
+    get: peek,
     write,
-    clearKey,
+    clearEntry,
     batch: (fn: () => void) => store.batch(fn),
     clearScope,
     clearAll,
@@ -219,24 +298,32 @@ function createScopedDraftBucket() {
   };
 }
 
-export function createTerminalDraftStore(): TerminalDraftStore {
+/**
+ * `persistence` keeps the terminal view's draft on the device; without it every draft lives in memory only.
+ * Erasing the device copy for a closed scope belongs to the access cleanup (`eraseKeys` in `access-scopes.ts`).
+ */
+export function createTerminalDraftStore(options?: {
+  persistence?: TerminalDraftPersistence | undefined;
+}): TerminalDraftStore {
   const bucket = createScopedDraftBucket();
+  const persistence = options?.persistence;
+  const resolve = (target: TerminalDraftTarget, view: TerminalDraftView) =>
+    resolveTerminalDraft(target, view, persistence);
 
   return {
-    get: (target, view) => bucket.get(resolveTerminalDraft(target, view).key),
-    set: (target, view, next) => bucket.write(resolveTerminalDraft(target, view), next),
-    clear: (target, view) => bucket.clearKey(resolveTerminalDraft(target, view).key),
+    get: (target, view) => bucket.get(resolve(target, view)),
+    set: (target, view, next) => bucket.write(resolve(target, view), next),
+    clear: (target, view) => bucket.clearEntry(resolve(target, view)),
     clearTerminal: (target) => {
       bucket.batch(() => {
-        bucket.clearKey(resolveTerminalDraft(target, "terminal").key);
-        bucket.clearKey(resolveTerminalDraft(target, "chat").key);
+        bucket.clearEntry(resolve(target, "terminal"));
+        bucket.clearEntry(resolve(target, "chat"));
       });
     },
     clearScope: bucket.clearScope,
     clearAll: bucket.clearAll,
     bindAccess: bucket.bindAccess,
-    useDraft: (target, view, options) =>
-      bucket.useEntry(resolveTerminalDraft(target, view), options),
+    useDraft: (target, view, options) => bucket.useEntry(resolve(target, view), options),
   };
 }
 
@@ -244,9 +331,9 @@ export function createBotDraftStore(): BotDraftStore {
   const bucket = createScopedDraftBucket();
 
   return {
-    get: (target) => bucket.get(resolveBotDraft(target).key),
+    get: (target) => bucket.get(resolveBotDraft(target)),
     set: (target, next) => bucket.write(resolveBotDraft(target), next),
-    clear: (target) => bucket.clearKey(resolveBotDraft(target).key),
+    clear: (target) => bucket.clearEntry(resolveBotDraft(target)),
     clearScope: bucket.clearScope,
     clearAll: bucket.clearAll,
     bindAccess: bucket.bindAccess,
@@ -254,7 +341,7 @@ export function createBotDraftStore(): BotDraftStore {
   };
 }
 
-export const terminalDrafts = createTerminalDraftStore();
+export const terminalDrafts = createTerminalDraftStore({ persistence: terminalInputStorage });
 export const botDrafts = createBotDraftStore();
 
 export function useTerminalDraft(

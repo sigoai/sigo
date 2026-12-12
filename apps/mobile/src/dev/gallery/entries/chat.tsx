@@ -142,22 +142,48 @@ function ComposerAttachmentDemo() {
 
 function TerminalComposerDemo() {
   const [value, setValue] = useState("Continue");
-  const [expanded, setExpanded] = useState(true);
+  const [way, setWay] = useState<"messageBox" | "directTyping">("messageBox");
   return (
     <ChatComposer
       value={value}
       onChangeText={setValue}
-      placeholder="Reply"
+      placeholder="Message"
       onSend={noop}
       onStop={noop}
       busy={false}
       ready
+      allowEmptySend
+      returnSends
       leadingAction={
         <GlassIconButton name="clipboard-outline" accessibilityLabel="Paste" onPress={noop} />
       }
-      keysExpanded={expanded}
-      onToggleKeys={() => setExpanded((current) => !current)}
-      header={expanded ? <TerminalKeyBar onKeys={noop} /> : undefined}
+      inputHidden={way === "directTyping"}
+      sendOptions={[
+        {
+          label: "Insert without Enter",
+          detail: "Then type in terminal",
+          onPress: () => {
+            setValue("");
+            setWay("directTyping");
+          },
+        },
+      ]}
+      history={{
+        label: "History",
+        listLabel: "Recent sends to this pane",
+        load: () => ["Wait, I'll test Android tonight", "Run pnpm check:affected", "/compact"],
+        onChoose: setValue,
+      }}
+      footer={
+        <TerminalKeyBar
+          onKeys={noop}
+          inputSwitch={{
+            way,
+            onPress: () =>
+              setWay((current) => (current === "messageBox" ? "directTyping" : "messageBox")),
+          }}
+        />
+      }
       sendLabel="Send"
       stopLabel="Stop"
       placement="inline"

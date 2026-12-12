@@ -122,6 +122,8 @@ export const ICON_SF_SYMBOLS = {
   "swap-horizontal-outline": "arrow.left.arrow.right",
   "swap-vertical": "arrow.up.arrow.down",
   "terminal-outline": "terminal",
+  // Same "T" glyph as `text-outline` on Android; iOS shows a text cursor for the key bar's "Use message box" switch.
+  text: "character.cursor.ibeam",
   "text-outline": "textformat",
   "time-outline": "clock",
   "timer-outline": "timer",

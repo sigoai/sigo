@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:ccbda0691042580b`
+- Source hash: `sha256:e258260992e5d1f1`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -23,20 +23,26 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `scroll` | enum | top / scrolled | "top" |
 | `input` | enum | box / keys | "box" |
 | `composer` | enum | line / expanded | "line" |
+| `keyboard` | enum | up / down | "up" |
+| `overlay` | enum | none / sendMenu / history / switching | "none" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| mode=observe / control, input=box, composer=line, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 2 |
+| mode=observe / control, input=box, composer=line, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 4 |
 | mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | android | partial | 1 |
 | prompt=jump / unavailable, pinch=false, scroll=top | ios | not-started | 0 |
 | interrupted=resume / shellOnly, pinch=false, scroll=top | ios | not-started | 0 |
 | pinch=true, scroll=top | ios | partial | 1 |
 | mode=observe / control, scroll=scrolled | ios | partial | 0 |
 | mode=observe, scroll=scrolled | android | partial | 0 |
-| mode=observe / control, input=keys, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
-| mode=control, input=box, composer=expanded, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
+| mode=observe / control, input=keys, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
+| mode=control, input=box, composer=expanded, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 3 |
+| mode=control, input=box / keys, composer=line, keyboard=down, overlay=none, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
+| mode=control, input=box, composer=line, keyboard=up, overlay=sendMenu, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 1 |
+| mode=control, input=box, composer=expanded, keyboard=up, overlay=history, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 1 |
+| mode=control, input=box, composer=line, keyboard=up, overlay=switching, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 
@@ -68,6 +74,16 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=keys | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-keys.light.png` |
 | mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=expanded | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-expanded.dark.png` |
 | mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=expanded | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-expanded.light.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line, keyboard=down, overlay=none | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line__keyboard-down__overlay-none.dark.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line, keyboard=down, overlay=none | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line__keyboard-down__overlay-none.light.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=keys, composer=line, keyboard=down, overlay=none | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-keys__composer-line__keyboard-down__overlay-none.dark.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=keys, composer=line, keyboard=down, overlay=none | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-keys__composer-line__keyboard-down__overlay-none.light.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line, keyboard=up, overlay=sendMenu | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line__keyboard-up__overlay-sendMenu.dark.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line, keyboard=up, overlay=sendMenu | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line__keyboard-up__overlay-sendMenu.light.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=expanded, keyboard=up, overlay=history | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-expanded__keyboard-up__overlay-history.dark.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=expanded, keyboard=up, overlay=history | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-expanded__keyboard-up__overlay-history.light.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line, keyboard=up, overlay=switching | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line__keyboard-up__overlay-switching.dark.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line, keyboard=up, overlay=switching | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line__keyboard-up__overlay-switching.light.png` |
 
 ## Shared components
 
@@ -75,7 +91,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-terminal`, `--surface-tooltip`
+`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--surface-terminal`, `--surface-tooltip`
 
 ## Structure
 
@@ -155,9 +171,18 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button type=“button”
           - “{{c.num}}”
           - “{{c.label}}”
+  - if `{{showSwitchNote}}`
+    - aside aria-label=“Motion note”
+      - “Switching the way of typing”
+      - “The message box and the switch glyph crossfade (about 200 ms, ease-in-out). The keyboard stays up and the key bar does not move; the terminal viewport takes up or gives back the message box row once the fade ends.”
+      - “A light haptic plays when the switch takes effect. With Reduce Motion the swap is instant; the haptic still plays.”
+  - if `{{showSendMenu}}`
+    - div role=“menu” aria-label=“Send options”
+      - button role=“menuitem” type=“button”
+        - svg
+        - “Insert without Enter”
+        - “Then type in terminal”
   - if `{{showBoxLine}}`
-    - button aria-label=“Type in terminal” type=“button”
-      - svg
     - span role=“textbox” aria-label=“Message to SIGO-13 wrap-up”
       - “{{boxText}}”
       - if `{{boxCaret}}`
@@ -167,13 +192,19 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{boxEmpty}}`
       - button aria-label=“Dictate” type=“button”
         - svg
+  - if `{{showHistory}}`
+    - div role=“menu” aria-label=“Recent sends to this pane”
+      - each `{{historyItems}}` as `h`
+        - button role=“menuitem” type=“button”
+          - “{{h.text}}”
+          - “{{h.when}}”
   - if `{{showBoxExpanded}}`
     - section aria-label=“Message to SIGO-13 wrap-up”
       - a aria-label=“Open full height” → IOSCompose
       - span role=“textbox” aria-label=“Message” “Don't move to done yet. Tonight on Pixel I'll re-test: 1. PTY size stays the same while observing 2. CJK candidates confirm before sending”
       - div role=“img” aria-label=“Screenshot 1” “PNG”
       - div role=“toolbar” aria-label=“Message tools”
-        - button aria-label=“Type in terminal” type=“button”
+        - button aria-label=“History” aria-expanded=“{{historyExpanded}}” type=“button”
           - svg
         - button aria-label=“Paste” type=“button”
           - svg
@@ -183,6 +214,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
         - button aria-label=“Send” type=“button”
           - svg
+  - button aria-label=“{{switchLabel}}” type=“button”
+    - svg
+    - svg
   - div role=“toolbar” aria-label=“{{toolbarLabel}}”
     - if `{{showKeysPage1}}`
       - each `{{keys}}` as `k`
@@ -197,9 +231,6 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button aria-label=“Next command” type=“button”
         - svg
     - each `{{pageDots}}` as `dot`
-  - if `{{keysMode}}`
-    - button aria-label=“Use message box” type=“button”
-      - svg
 - if `{{showInterrupted}}`
   - section
     - svg
@@ -258,22 +289,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “This phone only”
 - “This shell did not report command positions”
 - “Answer the question”
-- “Type in terminal”
+- “Motion note”
+- “Switching the way of typing”
+- “The message box and the switch glyph crossfade (about 200 ms, ease-in-out). The keyboard stays up and the key bar does not move; the terminal viewport takes up or gives back the message box row once the fade ends.”
+- “A light haptic plays when the switch takes effect. With Reduce Motion the swap is instant; the haptic still plays.”
+- “Send options”
+- “Insert without Enter”
+- “Then type in terminal”
 - “Message to SIGO-13 wrap-up”
 - “Send”
 - “Dictate”
+- “Recent sends to this pane”
 - “Open full height”
 - “Message”
 - “Don't move to done yet. Tonight on Pixel I'll re-test: 1. PTY size stays the same while observing 2. CJK candidates confirm before sending”
 - “Screenshot 1”
 - “PNG”
 - “Message tools”
+- “History”
 - “Paste”
 - “Photos”
 - “Arrow keys, hold to drag”
 - “Previous command”
 - “Next command”
-- “Use message box”
 - “No resumable conversation found”
 - “Resume Claude conversation”
 - “Open shell in original directory”
@@ -299,6 +337,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Last terminal frame (interrupted)”
 - “Terminal frame”
 - “Wait, I'll test Android tonight”
+- “Run pnpm check:affected and fix what fails”
+- “Yesterday”
+- “Use message box”
+- “Type in terminal”
 - “Message · sending takes control”
 - “Message”
 - “Terminal keys, page 2 of 3”

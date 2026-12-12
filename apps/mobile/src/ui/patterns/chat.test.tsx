@@ -22,6 +22,10 @@ vi.mock("react-native-reanimated", () => ({
     createAnimatedComponent: (component: unknown) => component,
   },
   useAnimatedStyle: (read: () => object) => ({ read }),
+  cubicBezier: () => "cubicBezier",
+  FadeIn: { duration: () => "FadeIn" },
+  FadeOut: { duration: () => "FadeOut" },
+  LayoutAnimationConfig: ({ children }: { children?: ReactElement }) => children,
 }));
 vi.mock("react-native-gesture-handler/ReanimatedSwipeable", () => ({
   default: function Swipeable({ children, testID }: { children: ReactElement; testID?: string }) {
@@ -353,82 +357,97 @@ describe("ChatComposer", () => {
     expect(onSend).toHaveBeenCalledTimes(1);
   });
 
-  it("终端按键入口展开态可见；发送中发送键转圈并禁止重复发送", () => {
-    const onToggleKeys = vi.fn();
+  it("terminal text settings turn off autocorrect, spell check and smart punctuation, and Return never sends", () => {
     const onSend = vi.fn();
     const renderer = render(
       <ChatComposer
         testID="composer"
-        value="回复"
+        value="中文"
         onChangeText={vi.fn()}
-        placeholder="回复"
+        placeholder="Reply"
         onSend={onSend}
         onStop={vi.fn()}
         busy={false}
         ready
-        keysExpanded={false}
-        onToggleKeys={onToggleKeys}
-        sendLabel="发送"
-        stopLabel="停止"
+        sendLabel="Send"
+        stopLabel="Stop"
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        smartPunctuation={false}
       />,
     );
-    const keys = byTestID(renderer, "composer-keys");
-    expect(keys.props.accessibilityLabel).toBe("Show terminal keys");
-    expect(keys.props.accessibilityState).toMatchObject({ expanded: false });
-    act(() => (keys.props.onPress as () => void)());
-    expect(onToggleKeys).toHaveBeenCalledTimes(1);
-
-    act(() =>
-      renderer.render(
-        <ChatComposer
-          testID="composer"
-          value="回复"
-          onChangeText={vi.fn()}
-          placeholder="回复"
-          onSend={onSend}
-          onStop={vi.fn()}
-          busy={false}
-          ready
-          keysExpanded
-          onToggleKeys={onToggleKeys}
-          sending
-          sendLabel="发送"
-          stopLabel="停止"
-        />,
-      ),
-    );
-    expect(byTestID(renderer, "composer-keys").props.accessibilityLabel).toBe("Hide terminal keys");
-    const send = byTestID(renderer, "composer-send");
-    expect(send.props.accessibilityLabel).toBe("Sending");
-    expect(send.props.accessibilityState).toMatchObject({ disabled: true });
-    expect(send.props.disabled).toBe(true);
+    const input = byTestID(renderer, "composer-input");
+    expect(input.props).toMatchObject({
+      autoCapitalize: "none",
+      autoCorrect: false,
+      spellCheck: false,
+      smartInsertDelete: false,
+      multiline: true,
+    });
+    // Return inserts a newline or commits marked IME text; only the Send button sends.
+    expect(input.props.onSubmitEditing).toBeUndefined();
+    expect(input.props.submitBehavior).toBeUndefined();
+    // IME and dictation need a plain text keyboard.
+    expect(input.props.keyboardType).toBeUndefined();
+    expect(input.props.secureTextEntry).toBeUndefined();
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it("发送中保持 fill-primary 底（转圈对比达标），按键入口与发送键命中区补到 44", () => {
+  it("in line mode the keyboard Return key is labeled send and sends; marked IME text never reaches submit", () => {
+    const onSend = vi.fn();
+    const props = {
+      testID: "composer",
+      value: "git status",
+      onChangeText: vi.fn(),
+      placeholder: "Message",
+      onSend,
+      onStop: vi.fn(),
+      busy: false,
+      ready: true,
+      sendLabel: "Send",
+      stopLabel: "Stop",
+    };
+    const renderer = render(<ChatComposer {...props} returnSends />);
+    const input = byTestID(renderer, "composer-input");
+    // Submit (not newline) on Return; iOS and Android IMEs commit marked text without a submit event.
+    expect(input.props).toMatchObject({ returnKeyType: "send", submitBehavior: "submit" });
+    act(() => (input.props.onSubmitEditing as () => void)());
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    act(() => renderer.render(<ChatComposer {...props} returnSends ready={false} />));
+    act(() => (byTestID(renderer, "composer-input").props.onSubmitEditing as () => void)());
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    act(() => renderer.render(<ChatComposer {...props} />));
+    expect(byTestID(renderer, "composer-input").props.onSubmitEditing).toBeUndefined();
+  });
+
+  it("while sending, Send spins, stays on fill-primary, keeps a 44pt target, and blocks repeat sends", () => {
+    const onSend = vi.fn();
     const renderer = render(
       <ChatComposer
         testID="composer"
-        value="回复"
+        value="reply"
         onChangeText={vi.fn()}
-        placeholder="回复"
-        onSend={vi.fn()}
+        placeholder="Message"
+        onSend={onSend}
         onStop={vi.fn()}
         busy={false}
         ready
         sending
-        keysExpanded
-        onToggleKeys={vi.fn()}
-        sendLabel="发送"
-        stopLabel="停止"
+        returnSends
+        sendLabel="Send"
+        stopLabel="Stop"
       />,
     );
     const send = byTestID(renderer, "composer-send");
+    expect(send.props.accessibilityLabel).toBe("Sending");
+    expect(send.props.accessibilityState).toMatchObject({ disabled: true });
     expect(send.props.className).toContain("bg-fill-primary");
-    expect(send.props.className).not.toContain("bg-fill-strong");
     expect(36 + 2 * send.props.hitSlop).toBeGreaterThanOrEqual(44);
-    const keys = byTestID(renderer, "composer-keys");
-    expect(36 + 2 * keys.props.hitSlop).toBeGreaterThanOrEqual(44);
+    act(() => (byTestID(renderer, "composer-input").props.onSubmitEditing as () => void)());
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("readOnly 保留草稿原文但不可编辑、不可发送", () => {
@@ -538,6 +557,241 @@ describe("ChatComposer", () => {
     act(() => (byTestID(renderer, "composer-upload-pick").props.onPress as () => void)());
     expect(onPickUpload).toHaveBeenCalledTimes(1);
     expect(textOf(byTestID(renderer, "composer-upload-note"))).toBe("将随消息发送");
+  });
+
+  describe("send options and history (SIGO-718)", () => {
+    const base = {
+      testID: "composer",
+      value: "git commit -m",
+      onChangeText: vi.fn(),
+      placeholder: "Message",
+      onSend: vi.fn(),
+      onStop: vi.fn(),
+      busy: false,
+      ready: true,
+      sendLabel: "Send",
+      stopLabel: "Stop",
+    };
+    const menuOf = (renderer: Root) =>
+      renderer.container.queryAll((node) => node.props.testID === "composer-send-menu");
+
+    it("long-pressing Send opens the send options; choosing one closes the menu without sending", () => {
+      const insert = vi.fn();
+      const onSend = vi.fn();
+      const renderer = render(
+        <ChatComposer
+          {...base}
+          onSend={onSend}
+          sendOptions={[
+            { label: "Insert without Enter", detail: "Then type in terminal", onPress: insert },
+          ]}
+        />,
+      );
+      expect(menuOf(renderer)).toHaveLength(0);
+      act(() => (byTestID(renderer, "composer-send").props.onLongPress as () => void)());
+      const menu = byTestID(renderer, "composer-send-menu");
+      expect(menu.props).toMatchObject({
+        accessibilityRole: "menu",
+        accessibilityLabel: "Send options",
+      });
+      const item = byTestID(renderer, "composer-send-option-0");
+      expect(item.props.accessibilityRole).toBe("menuitem");
+      expect(textOf(item)).toBe("Insert without EnterThen type in terminal");
+
+      act(() => (item.props.onPress as () => void)());
+      expect(insert).toHaveBeenCalledTimes(1);
+      expect(onSend).not.toHaveBeenCalled();
+      expect(menuOf(renderer)).toHaveLength(0);
+    });
+
+    it("screen readers reach the send options as a Send action; a disabled Send offers none", () => {
+      const renderer = render(
+        <ChatComposer
+          {...base}
+          sendOptions={[{ label: "Insert without Enter", onPress: vi.fn() }]}
+        />,
+      );
+      const send = byTestID(renderer, "composer-send");
+      expect(send.props.accessibilityActions).toEqual([
+        { name: "longpress", label: "Send options" },
+      ]);
+      act(() =>
+        (send.props.onAccessibilityAction as (event: object) => void)({
+          nativeEvent: { actionName: "longpress" },
+        }),
+      );
+      expect(menuOf(renderer)).toHaveLength(1);
+
+      // The menu closes as soon as sending is no longer possible.
+      act(() =>
+        renderer.render(
+          <ChatComposer
+            {...base}
+            ready={false}
+            sendOptions={[{ label: "Insert without Enter", onPress: vi.fn() }]}
+          />,
+        ),
+      );
+      expect(menuOf(renderer)).toHaveLength(0);
+      expect(byTestID(renderer, "composer-send").props.onLongPress).toBeUndefined();
+    });
+
+    it("History lists recent sends newest first; choosing one hands it back and closes the list", () => {
+      const onChoose = vi.fn();
+      const load = vi.fn(() => ["git status", "pnpm test"]);
+      const renderer = render(
+        <ChatComposer
+          {...base}
+          value=""
+          expandable
+          history={{ label: "History", listLabel: "Recent sends to this pane", load, onChoose }}
+        />,
+      );
+      act(() => (byTestID(renderer, "composer-expand").props.onPress as () => void)());
+      const button = () => byTestID(renderer, "composer-history");
+      expect(button().props).toMatchObject({
+        accessibilityRole: "button",
+        accessibilityLabel: "History",
+        accessibilityState: { expanded: false },
+      });
+      expect(load).not.toHaveBeenCalled();
+
+      act(() => (button().props.onPress as () => void)());
+      expect(button().props.accessibilityState).toEqual({ expanded: true });
+      const list = byTestID(renderer, "composer-history-list");
+      expect(list.props).toMatchObject({
+        accessibilityRole: "menu",
+        accessibilityLabel: "Recent sends to this pane",
+      });
+      expect(textOf(byTestID(renderer, "composer-history-item-0"))).toBe("git status");
+      expect(textOf(byTestID(renderer, "composer-history-item-1"))).toBe("pnpm test");
+
+      act(() => (byTestID(renderer, "composer-history-item-1").props.onPress as () => void)());
+      expect(onChoose).toHaveBeenCalledExactlyOnceWith("pnpm test");
+      expect(
+        renderer.container.queryAll((node) => node.props.testID === "composer-history-list"),
+      ).toHaveLength(0);
+    });
+
+    it("History says when the pane has no sends yet, and closes when pressed again", () => {
+      const renderer = render(
+        <ChatComposer
+          {...base}
+          value={"git status\n"}
+          expandable
+          history={{
+            label: "History",
+            listLabel: "Recent sends to this pane",
+            load: () => [],
+            onChoose: vi.fn(),
+          }}
+        />,
+      );
+      act(() => (byTestID(renderer, "composer-history").props.onPress as () => void)());
+      expect(textOf(byTestID(renderer, "composer-history-list"))).toBe("No sends yet");
+      act(() => (byTestID(renderer, "composer-history").props.onPress as () => void)());
+      expect(
+        renderer.container.queryAll((node) => node.props.testID === "composer-history-list"),
+      ).toHaveLength(0);
+    });
+  });
+});
+
+describe("ChatComposer expanded message box (decision 0128 section 5)", () => {
+  const base = {
+    testID: "composer",
+    onChangeText: vi.fn(),
+    placeholder: "Message",
+    onStop: vi.fn(),
+    busy: false,
+    ready: true,
+    sendLabel: "Send",
+    stopLabel: "Stop",
+    expandable: true,
+    returnSends: true,
+    history: {
+      label: "History",
+      listLabel: "Recent sends to this pane",
+      load: () => [],
+      onChoose: vi.fn(),
+    },
+  };
+  const has = (renderer: Root, testID: string) =>
+    renderer.container.queryAll((node) => node.props.testID === testID).length > 0;
+
+  it("expands on request: Return then inserts a newline, Send sends the same draft, and History is in its toolbar", () => {
+    const onSend = vi.fn();
+    const renderer = render(<ChatComposer {...base} value="git status" onSend={onSend} />);
+    expect(byTestID(renderer, "composer-input").props.returnKeyType).toBe("send");
+    expect(has(renderer, "composer-history")).toBe(false);
+
+    const expand = byTestID(renderer, "composer-expand");
+    expect(expand.props).toMatchObject({
+      accessibilityRole: "button",
+      accessibilityLabel: "Expand message box",
+    });
+    act(() => (expand.props.onPress as () => void)());
+
+    const input = byTestID(renderer, "composer-input");
+    expect(input.props.value).toBe("git status");
+    expect(input.props.onSubmitEditing).toBeUndefined();
+    expect(input.props.returnKeyType).toBeUndefined();
+    expect(byTestID(renderer, "composer-toolbar").props).toMatchObject({
+      accessibilityRole: "toolbar",
+      accessibilityLabel: "Message tools",
+    });
+    expect(has(renderer, "composer-history")).toBe(true);
+    act(() => (byTestID(renderer, "composer-send").props.onPress as () => void)());
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    act(() => (byTestID(renderer, "composer-collapse").props.onPress as () => void)());
+    expect(byTestID(renderer, "composer-input").props.returnKeyType).toBe("send");
+    expect(has(renderer, "composer-toolbar")).toBe(false);
+  });
+
+  it("a draft with a newline (a multi-line paste) opens expanded and stays expanded until it is one line", () => {
+    const renderer = render(<ChatComposer {...base} value={"one\ntwo"} onSend={vi.fn()} />);
+    expect(has(renderer, "composer-toolbar")).toBe(true);
+    expect(has(renderer, "composer-collapse")).toBe(false);
+    expect(byTestID(renderer, "composer-input").props.onSubmitEditing).toBeUndefined();
+
+    act(() => renderer.render(<ChatComposer {...base} value="one" onSend={vi.fn()} />));
+    expect(has(renderer, "composer-toolbar")).toBe(false);
+  });
+
+  it("a composer that is not expandable keeps one shape and offers no expand control", () => {
+    const renderer = render(
+      <ChatComposer {...base} expandable={false} value={"one\ntwo"} onSend={vi.fn()} />,
+    );
+    expect(has(renderer, "composer-expand")).toBe(false);
+    expect(has(renderer, "composer-toolbar")).toBe(false);
+  });
+
+  it("shows the answer slot above the input at line height only", () => {
+    const answers = <Text testID="answer-chips">1. Yes</Text>;
+    const renderer = render(<ChatComposer {...base} value="" onSend={vi.fn()} answers={answers} />);
+    expect(has(renderer, "answer-chips")).toBe(true);
+    act(() => (byTestID(renderer, "composer-expand").props.onPress as () => void)());
+    expect(has(renderer, "answer-chips")).toBe(false);
+  });
+
+  it("reports how much taller than one line the input area grew", () => {
+    const onInputGrowth = vi.fn();
+    const renderer = render(
+      <ChatComposer {...base} value="" onSend={vi.fn()} onInputGrowth={onInputGrowth} />,
+    );
+    const area = byTestID(renderer, "composer-input-area");
+    act(() =>
+      (area.props.onLayout as (event: object) => void)({
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 48 } },
+      }),
+    );
+    act(() =>
+      (area.props.onLayout as (event: object) => void)({
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 180 } },
+      }),
+    );
+    expect(onInputGrowth.mock.calls).toEqual([[0], [132]]);
   });
 });
 

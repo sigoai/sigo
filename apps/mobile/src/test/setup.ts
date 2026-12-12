@@ -5,7 +5,9 @@ import { vi } from "vitest";
 
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
-    getAllKeysSync: () => Object.keys(localStorage),
+    // Node's Web Storage exposes its methods to `Object.keys`, so list keys through `key(index)`.
+    getAllKeysSync: () =>
+      Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? ""),
     getItemSync: (key: string) => localStorage.getItem(key),
     setItemSync: (key: string, value: string) => localStorage.setItem(key, value),
     removeItemSync: (key: string) => localStorage.removeItem(key),
@@ -16,6 +18,24 @@ vi.mock("expo-secure-store", () => ({
   getItemAsync: async (key: string) => localStorage.getItem(key),
   setItemAsync: async (key: string, value: string) => localStorage.setItem(key, value),
   deleteItemAsync: async (key: string) => localStorage.removeItem(key),
+}));
+
+// Message box history keys wrap a native view; tests drive `onKey` on this host element instead.
+vi.mock("../terminal-history-keys.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    TerminalHistoryKeys: (props: Record<string, unknown>) =>
+      createElement("TerminalHistoryKeys", props),
+  };
+});
+
+// The hardware keyboard signal is a native module; tests see no keyboard unless they mock `../hardware-keyboard.ts`.
+vi.mock("../../modules/hardware-keyboard/index.ts", () => ({ HardwareKeyboardNative: null }));
+
+// Haptics are a native module; the terminal input switch plays one per switch.
+vi.mock("expo-haptics", () => ({
+  impactAsync: vi.fn(async () => undefined),
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
 }));
 
 // Icon host acts as a placeholder node in tests; real @expo/vector-icons imports unmocked RN modules.

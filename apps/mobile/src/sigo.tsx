@@ -114,6 +114,7 @@ import {
   type TerminalPlace,
 } from "./terminal-link.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
+import { forgetClosedPanes, livePaneSignature } from "./terminal-pane-input.ts";
 import { Button, Callout, Card, FormScrollView } from "./ui/index.ts";
 import { SheetPresenceProvider } from "./ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 import { WorkspaceJoinSheet } from "./workspaces/workspace-join-sheet.tsx";
@@ -188,6 +189,20 @@ function TerminalScreen({
     accessSignal?.addEventListener("abort", resetTransientState, { once: true });
     return () => accessSignal?.removeEventListener("abort", resetTransientState);
   }, [accessSignal]);
+  // A pane that a fresh directory no longer lists has closed: drop its stored draft and send history (SIGO-716).
+  const directory =
+    projection.state.phase === "ready" ? projection.state.projection?.directory : undefined;
+  const livePanes = livePaneSignature(directory);
+  const forgetClosed = useEffectEvent(() => {
+    if (!directory) return;
+    forgetClosedPanes(
+      { origin: draftTarget.serviceOrigin, environmentId: draftTarget.environmentId },
+      directory,
+    );
+  });
+  useEffect(() => {
+    if (livePanes !== "") forgetClosed();
+  }, [livePanes]);
 
   async function reconnectRefused() {
     try {

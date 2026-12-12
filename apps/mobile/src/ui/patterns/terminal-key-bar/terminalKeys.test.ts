@@ -81,7 +81,7 @@ describe("terminalKeys", () => {
   });
 
   it("kitty 键盘协议下带修饰的 Tab / Enter / Esc / 退格走 CSI-u", () => {
-    const kitty: TerminalModes = { applicationCursorKeys: false, kittyKeyboardFlags: 1 };
+    const kitty: TerminalModes = { ...DEFAULT_TERMINAL_MODES, kittyKeyboardFlags: 1 };
     expect(encodeTerminalKey(key("tab"), CTRL, kitty)).toEqual(ascii(`\x1b[9;5u`));
     expect(encodeTerminalKey(TERMINAL_ENTER_KEY, CTRL, kitty)).toEqual(ascii(`\x1b[13;5u`));
     expect(encodeTerminalKey(key("shift-tab"), NONE, kitty)).toEqual(ascii(`\x1b[9;2u`));
