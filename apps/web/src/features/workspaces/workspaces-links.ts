@@ -108,6 +108,16 @@ export function projectsLink(workspaceId: string) {
   } as const;
 }
 
+export function documentLink(workspaceId: string, id: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceContent(previous),
+      ...workspaceBrowserSearch(workspaceId, { kind: "page", id }),
+    }),
+  } as const;
+}
+
 export function projectLink(
   workspaceId: string,
   project: string | Parameters<typeof projectLinkReference>[0],

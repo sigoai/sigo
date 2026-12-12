@@ -35,7 +35,7 @@ import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-conte
 import { projectsLink } from "../workspaces-links.ts";
 import { ProjectDeletedSlot } from "./project-deleted-slot.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
-import { ProjectDocumentsSlot } from "./project-documents-slot.tsx";
+import { ProjectDocumentsSlot, useProjectDocuments } from "./project-documents-slot.tsx";
 import { repositorySuggestions } from "./project-model.ts";
 import { ProjectOverviewSlot } from "./project-overview-slot.tsx";
 import { ProjectAppearancePicker, ProjectStatusPicker } from "./project-pickers.tsx";
@@ -290,6 +290,7 @@ export function ProjectDetail({
     metrics,
     updateProject: (patch) => update(project.id, patch),
   };
+  const { items: workspaceDocuments, documents } = useProjectDocuments(props);
   if (project.deletedAt !== null) return <ProjectDeletedSlot {...props} />;
   return (
     <article
@@ -367,7 +368,7 @@ export function ProjectDetail({
             Tasks <span className="text-fg-subtle tabular-nums">{String(metrics.taskCount)}</span>
           </TabsTrigger>
           <TabsTrigger value="documents" className="flex-none px-2 font-medium">
-            Documents
+            Documents <span className="text-fg-subtle tabular-nums">{documents.length}</span>
           </TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
@@ -377,7 +378,7 @@ export function ProjectDetail({
           <ProjectTasksSlot {...props} />
         </TabsContent>
         <TabsContent value="documents">
-          <ProjectDocumentsSlot {...props} />
+          <ProjectDocumentsSlot {...props} items={workspaceDocuments} documents={documents} />
         </TabsContent>
       </Tabs>
     </article>

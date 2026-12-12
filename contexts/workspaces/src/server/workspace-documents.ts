@@ -1,3 +1,4 @@
+import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import {
@@ -5,15 +6,48 @@ import {
   DOCUMENTS_COLLECTION,
   GET_DOCUMENT_QUERY,
   LIST_DOCUMENTS_QUERY,
-  workspaceDocumentListItemSchema,
+  SET_DOCUMENT_PROJECT_MUTATION,
   createDocumentInputSchema,
+  createWorkspaceDocument,
+  setDocumentProjectInputSchema,
+  workspaceDocumentListItemSchema,
   workspaceDocumentSchema,
+  type WorkspaceDocument,
 } from "../document-contract.ts";
-import { WorkspaceStoreError, type WorkspaceContentModule } from "./workspace-store-kernel.ts";
+import { readProject } from "./workspace-projects.ts";
+import {
+  WorkspaceStoreError,
+  type WorkspaceContentModule,
+  type WorkspaceMutationContext,
+} from "./workspace-store-kernel.ts";
 
 const documentListColumns = `id, title, parent_id AS parentId, project_id AS projectId,
   created_at AS createdAt, updated_at AS updatedAt`;
 const documentColumns = `${documentListColumns}, markdown`;
+
+function readDocument(tx: SqliteExecutor, id: string): WorkspaceDocument | null {
+  const raw = tx.get(`SELECT ${documentColumns} FROM documents WHERE id = ?`, id);
+  return raw ? workspaceDocumentSchema.parse(raw) : null;
+}
+
+function assertActiveProject(tx: SqliteExecutor, projectId: string): void {
+  const project = readProject(tx, projectId);
+  if (!project || project.deletedAt !== null) {
+    throw new WorkspaceStoreError("NOT_FOUND", "No active Project matches that ID.");
+  }
+}
+
+function emitDocument(
+  ctx: Pick<WorkspaceMutationContext, "emitChange">,
+  document: WorkspaceDocument,
+): void {
+  ctx.emitChange({
+    collection: DOCUMENTS_COLLECTION,
+    entityId: document.id,
+    op: "upsert",
+    payload: document,
+  });
+}
 
 export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
   return {
@@ -55,37 +89,54 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
       [CREATE_DOCUMENT_MUTATION]: (ctx, payload) => {
         const parsed = createDocumentInputSchema.safeParse(payload);
         if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Document.");
-        const { id, title, parentId } = parsed.data;
+        const { id, parentId, projectId } = parsed.data;
+        if (parentId && projectId) {
+          throw new WorkspaceStoreError(
+            "INVALID_MUTATION",
+            "Child Documents follow their root Document.",
+          );
+        }
+        if (projectId) assertActiveProject(ctx.tx, projectId);
         if (ctx.tx.get("SELECT id FROM documents WHERE id = ?", id)) {
           throw new WorkspaceStoreError("CONFLICT", "Document ID already exists.");
         }
         if (parentId && !ctx.tx.get("SELECT id FROM documents WHERE id = ?", parentId)) {
           throw new WorkspaceStoreError("NOT_FOUND", "Parent Document not found.");
         }
-        const document = {
-          id,
-          title,
-          parentId: parentId ?? null,
-          projectId: null,
-          markdown: "",
-          createdAt: ctx.now,
-          updatedAt: ctx.now,
-        };
+        const document = createWorkspaceDocument(parsed.data, ctx.now);
         ctx.tx.run(
-          "INSERT INTO documents (id, title, parent_id, markdown, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO documents (id, title, parent_id, project_id, markdown, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
           document.id,
           document.title,
           document.parentId,
+          document.projectId,
           document.markdown,
           document.createdAt,
           document.updatedAt,
         );
-        ctx.emitChange({
-          collection: DOCUMENTS_COLLECTION,
-          entityId: id,
-          op: "upsert",
-          payload: document,
-        });
+        emitDocument(ctx, document);
+        return { document };
+      },
+      [SET_DOCUMENT_PROJECT_MUTATION]: (ctx, payload) => {
+        const parsed = setDocumentProjectInputSchema.safeParse(payload);
+        if (!parsed.success) {
+          throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Document Project.");
+        }
+        const { id, projectId } = parsed.data;
+        const current = readDocument(ctx.tx, id);
+        if (!current) throw new WorkspaceStoreError("NOT_FOUND", "Document not found.");
+        if (current.parentId !== null) {
+          throw new WorkspaceStoreError(
+            "INVALID_MUTATION",
+            "Child Documents follow their root Document.",
+          );
+        }
+        if (projectId !== null) assertActiveProject(ctx.tx, projectId);
+        if (current.projectId === projectId) return { document: current };
+
+        const document = { ...current, projectId };
+        ctx.tx.run("UPDATE documents SET project_id = ? WHERE id = ?", projectId, id);
+        emitDocument(ctx, document);
         return { document };
       },
     },
@@ -94,11 +145,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         store
           .all(`SELECT ${documentListColumns} FROM documents ORDER BY title COLLATE NOCASE, id`)
           .map((raw) => workspaceDocumentListItemSchema.parse(raw)),
-      [GET_DOCUMENT_QUERY]: ({ store }, input) => {
-        const id = z.uuid().parse(input);
-        const raw = store.get(`SELECT ${documentColumns} FROM documents WHERE id = ?`, id);
-        return raw ? workspaceDocumentSchema.parse(raw) : null;
-      },
+      [GET_DOCUMENT_QUERY]: ({ store }, input) => readDocument(store, z.uuid().parse(input)),
     },
     readSnapshot: (tx) => [
       {
@@ -118,10 +165,8 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         },
         applyBodyMarkdownSnapshot(ctx, { entityId, bodyKind, markdown }) {
           if (bodyKind !== "body") return;
-          const raw = ctx.tx.get(`SELECT ${documentColumns} FROM documents WHERE id = ?`, entityId);
-          if (!raw) return;
-          const current = workspaceDocumentSchema.parse(raw);
-          if (current.markdown === markdown) return;
+          const current = readDocument(ctx.tx, entityId);
+          if (!current || current.markdown === markdown) return;
           const document = { ...current, markdown, updatedAt: ctx.now };
           ctx.tx.run(
             "UPDATE documents SET markdown = ?, updated_at = ? WHERE id = ?",
@@ -129,12 +174,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
             ctx.now,
             entityId,
           );
-          ctx.emitChange({
-            collection: DOCUMENTS_COLLECTION,
-            entityId,
-            op: "upsert",
-            payload: document,
-          });
+          emitDocument(ctx, document);
         },
       },
     ],

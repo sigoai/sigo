@@ -2,11 +2,13 @@ import { z } from "zod";
 
 export const DOCUMENTS_COLLECTION = "documents" as const;
 export const CREATE_DOCUMENT_MUTATION = "documents.create" as const;
+export const SET_DOCUMENT_PROJECT_MUTATION = "documents.set_project" as const;
 
 export interface CreateDocumentInput {
   id: string;
   title: string;
   parentId?: string | undefined;
+  projectId?: string | undefined;
 }
 export type WorkspaceDocumentListItem = {
   id: string;
@@ -27,6 +29,17 @@ export const createDocumentInputSchema: z.ZodType<CreateDocumentInput> = z.objec
   id: z.uuid(),
   title: z.string().trim().min(1).max(256),
   parentId: z.uuid().optional(),
+  projectId: z.uuid().optional(),
+});
+
+export interface SetDocumentProjectInput {
+  id: string;
+  projectId: string | null;
+}
+
+export const setDocumentProjectInputSchema: z.ZodType<SetDocumentProjectInput> = z.object({
+  id: z.uuid(),
+  projectId: z.uuid().nullable(),
 });
 
 const documentListItem = z.object({
@@ -45,3 +58,18 @@ export const workspaceDocumentSchema: z.ZodType<WorkspaceDocument> = documentLis
 export const createDocumentResultSchema: z.ZodType<{ document: WorkspaceDocument }> = z.object({
   document: workspaceDocumentSchema,
 });
+
+export function createWorkspaceDocument(
+  input: CreateDocumentInput,
+  now: number,
+): WorkspaceDocument {
+  return {
+    id: input.id,
+    title: input.title,
+    parentId: input.parentId ?? null,
+    projectId: input.projectId ?? null,
+    markdown: "",
+    createdAt: now,
+    updatedAt: now,
+  };
+}
