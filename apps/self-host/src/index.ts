@@ -6,7 +6,7 @@ import {
 } from "@sigo/relay-worker/relay";
 import { handleApiRequest, sweepApi, type ApiEnv, type RelayControlPort } from "@sigo/server/api";
 
-export { CloudEnvironmentDO, WorkspaceStore } from "@sigo/server/api";
+export { CloudEnvironmentDO, CollabRoom, WorkspaceStore } from "@sigo/server/api";
 export { EnvironmentRelay } from "@sigo/relay-worker/relay";
 
 /**

@@ -76,6 +76,8 @@ export interface ServiceOptions extends ServiceFaults {
   workspaceEntitlement?: "deny" | "plan";
   /** `recording` runs the test-only API build (`test/workers/recording-email.ts`) whose emails `sentEmails()` reads. */
   email?: "recording";
+  /** Runs `test/workers/collab-host.ts` (real CollabRoom + WorkspaceStore with fast revision idle alarm and test Task body host). */
+  collabHost?: boolean;
 }
 
 export interface ServiceRequest {
@@ -181,6 +183,7 @@ const recordedEmailsSchema = z.array(
 export type RecordedEmail = z.infer<typeof recordedEmailsSchema>[number];
 
 function serverBundle(options: ServiceOptions) {
+  if (options.collabHost) return "test-collab/collab-host.js";
   if (options.workspaceEntitlement === "deny" && options.email === "recording")
     throw new Error("Pick one test-only API build: workspaceEntitlement or email.");
   if (options.workspaceEntitlement === "deny") return "test/workspace-entitlement-denied.js";

@@ -42,10 +42,13 @@ const IDENTIFIER_SCOPE = /^(?:apps\/[^/]+\/src\/|contexts\/[^/]+\/src\/|packages
 const WORKSPACE_HOME = [
   /^contexts\/workspaces\//,
   /^contexts\/tasks\//,
+  /^packages\/collab\//,
   /^apps\/web\/src\/features\/workspaces\//,
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api\.ts$/,
   /^apps\/server\/src\/workspace-store\.ts$/,
+  /^apps\/server\/src\/collab-room\.ts$/,
+  /^apps\/server\/src\/collab-rooms-module\.ts$/,
 ];
 
 /**

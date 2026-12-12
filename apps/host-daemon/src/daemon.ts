@@ -322,6 +322,7 @@ async function runHostDaemon(
   lock: InstanceLock,
 ): Promise<HostDaemon> {
   const log = options.log ?? console.log;
+  const shutdown = new AbortController();
   const { stateDirectory } = options;
   // Where the hook Sigo adds to Codex says which conversation it is in (ADR-0012); private to this user.
   const codexReports = join(stateDirectory, "codex-chat");
@@ -368,6 +369,7 @@ async function runHostDaemon(
       executable: options.workers.executable,
       config: { stateDirectory, environmentId },
       activation: { environmentKey: identity.publicKey, gatewayCredentials: !directExpo },
+      signal: shutdown.signal,
       log,
       onEvent(event) {
         switch (event.type) {
@@ -514,7 +516,6 @@ async function runHostDaemon(
       terminalControl.retainRecords(projected.inbox.entries.map(({ reference }) => reference));
   });
   const pendingApi = new Set<Promise<void>>();
-  const shutdown = new AbortController();
   // Bot runtime (ADR-0049 decision 8): a Desktop-hosted Host daemon boots without it and builds it once, on the first
   // Bot/Skills/Connectors/Model access/Routines request or Relay webhook, or right after listening when an earlier run
   // left an enabled Bot or Routine (`botRuntimeNeededAtBoot`). A CLI Host daemon builds it during startup as before.
@@ -540,7 +541,14 @@ async function runHostDaemon(
   const runtimeSupervisor =
     options.workers &&
     streamsSupervisor &&
-    createRuntimeSupervisor(options.workers, workerConfig, log, streamsSupervisor);
+    accessSupervisor &&
+    createRuntimeSupervisor(
+      options.workers,
+      workerConfig,
+      log,
+      streamsSupervisor,
+      accessSupervisor,
+    );
   if (runtimeSupervisor) botPush.attach(runtimeSupervisor.pushSource);
   let botRuntime: BotRuntime | undefined;
   let botRuntimeLoading: Promise<BotRuntime> | undefined;

@@ -2,6 +2,9 @@ import { RPCHandler as FetchRPCHandler } from "@orpc/server/fetch";
 import { encodeHibernationRPCEvent, HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
 import { readAccountProfiles } from "@sigo/accounts/server";
+import type { CollabAdmissionResult } from "@sigo/collab/room";
+import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
+import type { CollabRevisionStore } from "@sigo/collab/server";
 import { openDurableObjectSqliteStore, type DurableObjectSqliteStorage } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
 import {
@@ -24,6 +27,11 @@ import {
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
+import type { CollabRoom } from "./collab-room.ts";
+import {
+  createCollabRevisionStore,
+  createCollabRoomsWorkspaceModule,
+} from "./collab-rooms-module.ts";
 import { openDatabase } from "./database.ts";
 
 // Per-Workspace SQLite-backed Durable Object (ADR-0059).
@@ -37,6 +45,7 @@ export const WORKSPACE_STORE_HEADER_ROSTER_VERSION = "x-sigo-roster-version";
 export interface WorkspaceStoreBindings {
   DB: D1Database;
   CLOUD_STORAGE?: R2Bucket;
+  COLLAB_ROOM?: DurableObjectNamespace<CollabRoom>;
 }
 
 const socketAttachmentSchema = z.object({
@@ -95,12 +104,25 @@ function hasProtocol(request: Request, protocol: string): boolean {
  * Stage 2 modules (`CollabRoom` hooks in SIGO-651, full Tasks in SIGO-652) plug into this list
  * through `WorkspaceContentModule` without calling one another directly.
  */
-function defaultWorkspaceContentModules(): readonly WorkspaceContentModule[] {
-  return [createTasksWorkspaceModule()];
+function defaultWorkspaceContentModules(
+  env: WorkspaceStoreBindings,
+): readonly WorkspaceContentModule[] {
+  return [
+    createTasksWorkspaceModule(),
+    ...(env.COLLAB_ROOM
+      ? [
+          createCollabRoomsWorkspaceModule({
+            collabRooms: env.COLLAB_ROOM,
+            cloudStorage: env.CLOUD_STORAGE,
+          }),
+        ]
+      : []),
+  ];
 }
 
 export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   private readonly kernel: WorkspaceStoreKernel;
+  private readonly revisions: CollabRevisionStore;
   private readonly wsRpcHandler: WebSocketRPCHandler<{
     readonly kernel: WorkspaceStoreKernel;
     readonly accountId: string | undefined;
@@ -116,12 +138,17 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   private migratedInInstance = false;
   private syncedD1InInstance = false;
 
+  protected contentModules(env: WorkspaceStoreBindings): readonly WorkspaceContentModule[] {
+    return defaultWorkspaceContentModules(env);
+  }
+
   constructor(ctx: DurableObjectState, env: WorkspaceStoreBindings) {
     super(ctx, env);
     const store = openDurableObjectSqliteStore(adaptStorage(ctx.storage));
+    this.revisions = createCollabRevisionStore(store, env.CLOUD_STORAGE);
     this.kernel = new WorkspaceStoreKernel({
       store,
-      modules: defaultWorkspaceContentModules(),
+      modules: this.contentModules(env),
       alarmScheduler: createAlarmScheduler(ctx.storage),
       onBroadcastChanges: (changes, excludeSocketId) => {
         for (const ws of this.ctx.getWebSockets()) {
@@ -316,6 +343,98 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   }): Promise<WorkspaceRoomRecord[]> {
     await this.ensureMigrated();
     return this.kernel.listRooms(filter);
+  }
+
+  /** Evaluates member role and entity body state for `CollabRoom` self-admission (ADR-0060). */
+  async getCollabAdmission(
+    workspaceId: string,
+    accountId: string,
+    entityType: string,
+    entityId: string,
+    bodyKind: string,
+  ): Promise<CollabAdmissionResult> {
+    await this.ensureReady(workspaceId);
+    const role = this.kernel.getMemberRole(accountId);
+    if (!role) return { allowed: false, reason: "not_member" };
+    const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
+    if (!bodyState.exists || bodyState.deleted) {
+      return { allowed: false, reason: bodyState.deleted ? "entity_deleted" : "entity_not_found" };
+    }
+    return {
+      allowed: true,
+      role,
+      seedMarkdown: bodyState.seedMarkdown,
+    };
+  }
+
+  /** Reads optional markdown seed for a cold `CollabRoom` wake (Bot/API/import bodies only). */
+  async getCollabSeedMarkdown(
+    workspaceId: string,
+    entityType: string,
+    entityId: string,
+    bodyKind: string,
+  ): Promise<string | null> {
+    await this.ensureReady(workspaceId);
+    const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
+    if (!bodyState.exists || bodyState.deleted) return null;
+    return bodyState.seedMarkdown;
+  }
+
+  /** Writes a derived markdown snapshot from `CollabRoom` back to the owning content module and broadcasts it. */
+  async applyBodyMarkdownSnapshot(
+    workspaceId: string,
+    input: {
+      readonly entityType: string;
+      readonly entityId: string;
+      readonly bodyKind: string;
+      readonly markdown: string;
+    },
+  ): Promise<boolean> {
+    await this.ensureReady(workspaceId);
+    return this.kernel.applyEntityBodySnapshot(input);
+  }
+
+  /** Persists a closed Description revision in `collab_revisions` (offloading oversized bodies to R2). */
+  async recordCollabRevision(
+    workspaceId: string,
+    input: {
+      readonly roomId: string;
+      readonly entityType: string;
+      readonly entityId: string;
+      readonly markdown: string;
+      readonly editorAccountIds: readonly string[];
+    },
+  ): Promise<CollabRevisionSummary> {
+    await this.ensureReady(workspaceId);
+    return this.revisions.recordRevision({
+      workspaceId,
+      roomId: input.roomId,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      markdown: input.markdown,
+      editorAccountIds: input.editorAccountIds,
+      now: Date.now(),
+    });
+  }
+
+  /** Lists Description revisions for a room (newest first). */
+  async listCollabRevisions(
+    workspaceId: string,
+    roomId: string,
+    limit?: number,
+  ): Promise<CollabRevisionSummary[]> {
+    await this.ensureReady(workspaceId);
+    return this.revisions.listRevisions(roomId, limit);
+  }
+
+  /** Reads a single Description revision (including R2-stored bodies). */
+  async getCollabRevision(
+    workspaceId: string,
+    revisionId: string,
+    roomId?: string,
+  ): Promise<CollabRevisionDetail | null> {
+    await this.ensureReady(workspaceId);
+    return this.revisions.getRevision(revisionId, roomId);
   }
 
   override async fetch(request: Request): Promise<Response> {

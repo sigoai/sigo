@@ -11,6 +11,7 @@ import {
 
 interface AuxiliaryWorkerAdapter {
   readonly role: "relay" | "replica" | "access";
+  readonly storage?: string;
   activate(request: IncomingMessage): Promise<void>;
   quiesce(): Promise<void>;
   handle?(request: IncomingMessage, response: ServerResponse): Promise<void>;
@@ -23,7 +24,11 @@ export async function runAuxiliaryWorker(
 ): Promise<void> {
   let accepting = false;
   let transition = Promise.resolve();
-  const health: WorkerHealth = { protocol: WORKER_PROTOCOL, role: adapter.role, storage: "" };
+  const health: WorkerHealth = {
+    protocol: WORKER_PROTOCOL,
+    role: adapter.role,
+    storage: adapter.storage ?? "",
+  };
   const server = await listenPrivateWorkerSocket(path, (request, response) => {
     if (request.method !== "POST") return reject(response, 405, "method_not_allowed");
     if (request.url === "/health") return send(response, 200, health);

@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { PreviewProxyRequest, PreviewProxyResponse } from "@sigo/cloud-environments/contract";
 import type { BotPushSource } from "@sigo/notifications/server";
 
+import { AccessUnavailable } from "./access-authority.ts";
+import type { AccessSupervisor, PreparedAccess } from "./access-supervisor.ts";
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
 import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
 import { reject } from "./http-io.ts";
@@ -65,6 +67,7 @@ export function createRuntimeSupervisor(
   config: WorkerConfig,
   log: (message: string) => void,
   streams: StreamsSupervisor,
+  access: Pick<AccessSupervisor, "prepareUpgrade">,
 ): RuntimeSupervisor {
   const shutdown = new AbortController();
   let active: RuntimeWorker | undefined;
@@ -226,9 +229,13 @@ export function createRuntimeSupervisor(
     const previous = active;
     const target = await options.currentExecutable?.();
     if (!previous || !target || target === executable || target === rejectedExecutable) return;
-    log("Checking the candidate Runtime and Streams workers.");
+    const roles = replica
+      ? "Runtime, Streams, Access, and Replica"
+      : "Runtime, Streams, and Access";
+    log(`Checking the candidate ${roles} workers.`);
     let candidate: RuntimeWorker | undefined;
     let candidateStreams: PreparedStreams | undefined;
+    let candidateAccess: PreparedAccess | undefined;
     let candidateReplica: WorkerProcess | undefined;
     const previousReplica = replica?.current;
     let transferring = false;
@@ -239,27 +246,32 @@ export function createRuntimeSupervisor(
           "The Runtime schema changed and requires a new installed service executable.",
         );
       candidateStreams = await streams.prepare(target);
+      candidateAccess = await access.prepareUpgrade(target);
       candidateReplica = await replica?.prepare(target);
       transferring = true;
-      // Stop admission while the old generation drains. It still owns the store until quiesce acknowledges.
+      // Stop admission while the old generation drains. The old workers retain their stores until quiesce acknowledges.
       active = undefined;
       await previous.process.quiesce();
       await previousReplica?.quiesce();
       await candidate.process.activate();
       await candidateReplica?.activate();
-      if (candidateReplica?.signal.aborted) throw new Error("Candidate Replica worker exited.");
+      await candidateAccess.activate();
+      candidateAccess.assertReady();
+      candidate.process.signal.throwIfAborted();
+      candidateReplica?.signal.throwIfAborted();
       candidateStreams.promote();
+      candidateAccess.publish();
       publish(candidate);
       if (candidateReplica) replica?.publish(candidateReplica);
       rejectedExecutable = undefined;
     } catch (error) {
-      rejectedExecutable = target;
-      const cleanup = await Promise.allSettled([
+      if (!(error instanceof AccessUnavailable)) rejectedExecutable = target;
+      for (const result of await Promise.allSettled([
         candidate?.process.stop(),
         candidateStreams?.dispose(),
+        candidateAccess?.rollback(),
         candidateReplica?.stop(),
-      ]);
-      for (const result of cleanup) {
+      ])) {
         if (result.status === "rejected") log(String(result.reason));
       }
       log(
@@ -280,12 +292,14 @@ export function createRuntimeSupervisor(
       ]);
       return;
     }
-    log("Promoted the candidate Runtime and Streams workers.");
-    await Promise.all(
-      [previous.process, previousReplica]
-        .filter((process) => process !== undefined)
-        .map((process) => process.stop().catch((error: unknown) => log(String(error)))),
-    );
+    log(`Promoted the candidate ${roles} workers.`);
+    for (const result of await Promise.allSettled([
+      previous.process.stop(),
+      candidateAccess?.retire(),
+      previousReplica?.stop(),
+    ])) {
+      if (result.status === "rejected") log(String(result.reason));
+    }
   }
 
   async function forward(

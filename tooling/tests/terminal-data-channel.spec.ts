@@ -556,6 +556,7 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
     await expect.poll(hostDaemon.output).toContain("Runtime worker upgrade rolled back:");
     expect(hostDaemon.output().match(/Streams worker active/g)).toHaveLength(1);
     expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(1);
+    expect(hostDaemon.output().match(/Access worker active/g)).toHaveLength(1);
 
     stageWorkerRelease(root, "candidate");
     const disconnect = initial.disconnected();
@@ -600,6 +601,7 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
     expect(await page.evaluate(() => Reflect.get(globalThis, "workerUpgradeNotices"))).toEqual([]);
     expect(hostDaemon.output().match(/Streams worker active/g)).toHaveLength(2);
     expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(2);
+    expect(hostDaemon.output().match(/Access worker active/g)).toHaveLength(2);
     expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${pid}`);
     await resumed.close();
     await test.info().attach("worker-promotion", {

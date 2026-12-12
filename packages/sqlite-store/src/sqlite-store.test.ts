@@ -407,4 +407,28 @@ describe("Durable Object SQLite store", () => {
       close();
     }
   });
+
+  test("ignores Cloudflare Durable Object internal _cf_* tables during prefix checks", () => {
+    const store = openNodeSqliteStore(":memory:");
+    try {
+      store.exec("CREATE TABLE _cf_KV (key TEXT PRIMARY KEY, value BLOB)");
+      store.exec("CREATE TABLE _cf_METADATA (key TEXT PRIMARY KEY, value TEXT)");
+      const result = runNamespaceMigrations(store, [
+        {
+          namespace: "collab-room",
+          prefix: "collab_",
+          migrations: [
+            {
+              version: 1,
+              name: "init",
+              sql: "CREATE TABLE collab_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+            },
+          ],
+        },
+      ]);
+      expect(result.applied).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
 });

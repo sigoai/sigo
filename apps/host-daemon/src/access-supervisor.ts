@@ -2,7 +2,11 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { TrustedDevice } from "@sigo/access/contract";
 
-import type { AccessAuthority, PushRegistrationAuthority } from "./access-authority.ts";
+import {
+  AccessUnavailable,
+  type AccessAuthority,
+  type PushRegistrationAuthority,
+} from "./access-authority.ts";
 import { AccessSessionWatches } from "./access-session-watches.ts";
 import { createAccessWorkerClient } from "./access-worker-commands.ts";
 import {
@@ -17,69 +21,145 @@ interface AccessSupervisorOptions {
   readonly executable: string;
   readonly config: WorkerConfig;
   readonly activation: AccessWorkerActivation;
+  readonly signal: AbortSignal;
   readonly log: (message: string) => void;
   readonly onEvent: (event: AccessWorkerEvent) => void;
   readonly onUnavailable: () => void;
 }
 
+export interface PreparedAccess {
+  activate(): Promise<void>;
+  assertReady(): void;
+  publish(): void;
+  rollback(): Promise<void>;
+  retire(): Promise<void>;
+}
+
 export interface AccessSupervisor extends PushRegistrationAuthority {
   readonly access: AccessAuthority;
   start(): Promise<void>;
+  prepareUpgrade(executable: string): Promise<PreparedAccess>;
   stop(): Promise<void>;
 }
 
 export function createAccessSupervisor(options: AccessSupervisorOptions): AccessSupervisor {
-  const lifetime = new AbortController();
+  const closing = new AbortController();
+  const lifetime = AbortSignal.any([closing.signal, options.signal]);
   const sessions = new AccessSessionWatches(options.config.stateDirectory);
   let active: WorkerProcess | undefined;
+  let transferring: WorkerProcess | undefined;
   let replacement: Promise<void> | undefined;
   const rpc = createAccessWorkerClient(() => active);
 
-  async function start(): Promise<void> {
-    let candidate: WorkerProcess;
-    candidate = await prepareWorker({
-      executable: options.executable,
+  async function prepare(executable: string): Promise<WorkerProcess> {
+    let candidate: WorkerProcess | undefined;
+    const prepared = await prepareWorker({
+      executable,
       role: "access",
       config: options.config,
-      signal: lifetime.signal,
+      signal: lifetime,
       onMessage(value) {
-        if (active !== candidate || candidate.signal.aborted || lifetime.signal.aborted) return;
+        if (!candidate || active !== candidate || candidate.signal.aborted || lifetime.aborted)
+          return;
         const event = accessWorkerEventSchema.safeParse(value);
         if (event.success) options.onEvent(event.data);
       },
     });
+    candidate = prepared;
+    void prepared.exited.then((reason) => {
+      if (active !== prepared || transferring === prepared || lifetime.aborted) return;
+      active = undefined;
+      options.onUnavailable();
+      options.log(`Access worker exited (${reason}); restarting.`);
+      scheduleRestart(prepared);
+    });
+    return prepared;
+  }
+
+  function publish(candidate: WorkerProcess): void {
+    active = candidate;
+    transferring = undefined;
+    options.log(`Access worker active (pid ${candidate.pid}).`);
+    options.onEvent({ type: "push_changed" });
+  }
+
+  async function start(executable: string): Promise<void> {
+    const candidate = await prepare(executable);
     try {
       await candidate.activate(options.activation);
-      lifetime.signal.throwIfAborted();
+      lifetime.throwIfAborted();
       candidate.signal.throwIfAborted();
-      active = candidate;
-      options.log(`Access worker active (pid ${candidate.pid}).`);
-      options.onEvent({ type: "push_changed" });
+      publish(candidate);
     } catch (error) {
       await candidate.stop();
       throw error;
     }
-    void candidate.exited.then((reason) => {
-      if (active !== candidate || lifetime.signal.aborted) return;
-      active = undefined;
-      options.onUnavailable();
-      options.log(`Access worker exited (${reason}); restarting.`);
-      replacement = restart(candidate).catch(() => undefined);
-    });
+  }
+
+  function scheduleRestart(previous: WorkerProcess): void {
+    replacement = restart(previous).catch(() => undefined);
   }
 
   async function restart(previous: WorkerProcess): Promise<void> {
     await previous.stop();
-    while (!lifetime.signal.aborted) {
-      await delay(100, undefined, { signal: lifetime.signal });
+    while (!lifetime.aborted) {
+      await delay(100, undefined, { signal: lifetime });
       try {
-        await start();
+        await start(previous.executable);
         return;
       } catch {
-        if (!lifetime.signal.aborted) options.log("Access worker restart failed; retrying.");
-        await delay(750, undefined, { signal: lifetime.signal });
+        if (!lifetime.aborted) options.log("Access worker restart failed; retrying.");
+        await delay(750, undefined, { signal: lifetime });
       }
     }
+  }
+
+  async function prepareUpgrade(executable: string): Promise<PreparedAccess> {
+    const previous = active;
+    if (!previous) throw new AccessUnavailable();
+    const candidate = await prepare(executable);
+    if (!candidate.health.storage || candidate.health.storage !== previous.health.storage) {
+      await candidate.stop();
+      throw new Error("The Access schema changed and requires a new installed service executable.");
+    }
+    return {
+      async activate() {
+        if (active !== previous || previous.signal.aborted) throw new AccessUnavailable();
+        transferring = previous;
+        await previous.quiesce();
+        active = undefined;
+        await candidate.activate(options.activation);
+      },
+      assertReady() {
+        lifetime.throwIfAborted();
+        candidate.signal.throwIfAborted();
+      },
+      publish: () => publish(candidate),
+      async rollback() {
+        await candidate.stop().catch((error: unknown) => {
+          if (!candidate.signal.aborted) throw error;
+          options.log(`Access candidate cleanup failed: ${String(error)}`);
+        });
+        if (transferring !== previous) return;
+        if (lifetime.aborted) {
+          await previous.stop();
+          transferring = undefined;
+          return;
+        }
+        try {
+          await previous.activate(options.activation);
+          previous.signal.throwIfAborted();
+          publish(previous);
+        } catch {
+          active = undefined;
+          transferring = undefined;
+          options.onUnavailable();
+          options.log("Access worker could not reactivate after rollback; restarting.");
+          scheduleRestart(previous);
+        }
+      },
+      retire: () => previous.stop(),
+    };
   }
 
   function withOnline<T extends { devices: TrustedDevice[] }>(state: T): T {
@@ -127,9 +207,10 @@ export function createAccessSupervisor(options: AccessSupervisorOptions): Access
       },
     },
     registerPush: (session, proof, registration) => rpc.registerPush(session, proof, registration),
-    start,
+    start: () => start(options.executable),
+    prepareUpgrade,
     async stop() {
-      lifetime.abort();
+      closing.abort();
       await replacement;
       await active?.stop();
       sessions.close();
