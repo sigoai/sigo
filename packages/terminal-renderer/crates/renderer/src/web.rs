@@ -375,6 +375,7 @@ impl LocalFont {
 pub struct WebRenderer {
     gpu: Rc<RefCell<GpuRenderer>>,
     grid: Grid,
+    alternate_screen: bool,
     scene: Scene,
     /// Glyph atlas, font stack, and browser glyph rasterizer: shared by panes with identical glyph metrics in `registry` (SIGO-286, SIGO-462).
     glyphs: Option<Rc<RefCell<GlyphCache>>>,
@@ -401,6 +402,7 @@ impl WebRenderer {
         Ok(WebRenderer {
             gpu,
             grid: Grid::default(),
+            alternate_screen: false,
             scene: Scene::default(),
             glyphs: None,
             registry,
@@ -718,7 +720,7 @@ impl WebRenderer {
             .map_err(js_error)
     }
 
-    /// Screen SAB header (SIGO-285): grid size (clears and awaits full screen on change), cursor, and mode bits. Followed by per-row `applyRow`.
+    /// Screen SAB header (SIGO-285): grid size, cursor, mode bits, and active screen. Followed by per-row `applyRow`.
     #[wasm_bindgen(js_name = setScreen)]
     #[allow(clippy::too_many_arguments)]
     pub fn set_screen(
@@ -730,7 +732,9 @@ impl WebRenderer {
         cursor_flags: u32,
         cursor_style: u32,
         modes: u32,
+        alternate_screen: bool,
     ) {
+        self.alternate_screen = alternate_screen;
         crate::packed::set_screen(
             &mut self.grid,
             &crate::packed::Screen {
@@ -1282,12 +1286,17 @@ impl WebSurface {
         {
             frame.submit_partial(&self.shared);
         }
+        let background = if pane.alternate_screen {
+            pane.theme.alternate_screen_background(&pane.grid)
+        } else {
+            pane.theme.background
+        };
         if pane.gpu.borrow_mut().prepare_draw(
             clip,
             origin,
             radius,
             scale,
-            pane.theme.background,
+            background,
             &pane.metrics,
         ) {
             frame.draws.push(PendingDraw {

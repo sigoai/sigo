@@ -91,7 +91,7 @@ export class WebRenderer {
   setMatches(spans: Uint32Array, active: number): void;
   /** Predictive echo (SIGO-191): cell encoding matches preedit, `cursor` is `[col, row]` or empty; throws on invalid input. */
   setPrediction(cells: Uint32Array, text: string, cursor: Uint32Array): void;
-  /** Screen SAB header (SIGO-285): grid dimensions, cursor (flags: 2 visible; style: 0 bar, 1 block, 2 underline, 3 hollow), and mode bits. */
+  /** Screen SAB header (SIGO-285): grid dimensions, cursor (flags: 2 visible; style: 0 bar, 1 block, 2 underline, 3 hollow), mode bits, and active screen. */
   setScreen(
     cols: number,
     rows: number,
@@ -100,6 +100,7 @@ export class WebRenderer {
     cursorFlags: number,
     cursorStyle: number,
     modes: number,
+    alternateScreen: boolean,
   ): void;
   /** One row of packed cells from screen SAB (cols * 4 u32s) and its extras buffer; throws on invalid input. */
   applyRow(y: number, cells: Uint32Array, extras: Uint32Array): void;

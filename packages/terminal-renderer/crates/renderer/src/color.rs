@@ -8,7 +8,7 @@
 
 use std::sync::OnceLock;
 
-use crate::grid::{Cell, Color, attrs};
+use crate::grid::{Cell, Color, Grid, attrs};
 
 /// Unpacked 0xRRGGBB color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +132,42 @@ impl Theme {
         }
     }
 
+    /// Extend a background only when it covers at least two thirds of the sampled perimeter.
+    pub fn alternate_screen_background(&self, grid: &Grid) -> Rgb {
+        let cols = grid.cols();
+        let rows = grid.rows();
+        let mut backgrounds = [Rgb::BLACK; 16];
+        let mut count = 0;
+        for y in edge_samples(rows) {
+            let row = grid.row(y);
+            for x in edge_samples(cols) {
+                if y != 0 && y != rows - 1 && x != 0 && x != cols - 1 {
+                    continue;
+                }
+                let cell = &row[usize::from(x)];
+                // Inverse highlights do not vote. Default and black use the pane surface.
+                if cell.attrs & attrs::INVERSE == 0 {
+                    backgrounds[count] = self.resolve(cell.bg, Rgb::BLACK);
+                }
+                count += 1;
+            }
+        }
+        let backgrounds = &backgrounds[..count];
+        backgrounds
+            .iter()
+            .copied()
+            .find(|&color| {
+                color != Rgb::BLACK
+                    && backgrounds
+                        .iter()
+                        .filter(|&&sample| sample == color)
+                        .count()
+                        * 3
+                        >= count * 2
+            })
+            .unwrap_or(self.background)
+    }
+
     /// Resolved colors actually painted for a cell.
     pub fn paint(&self, cell: &Cell) -> Paint {
         let fg = self.resolve(cell.fg, self.foreground);
@@ -174,6 +210,13 @@ impl Theme {
             coverage,
         }
     }
+}
+
+/// At most five evenly spaced cell indexes along one edge, including both ends.
+fn edge_samples(size: u16) -> impl Iterator<Item = u16> {
+    let steps = size.min(5).saturating_sub(1);
+    (0..size.min(5))
+        .map(move |i| ((u32::from(i) * u32::from(size - 1)) / u32::from(steps.max(1))) as u16)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

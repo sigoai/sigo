@@ -1,3 +1,4 @@
+import { INFO } from "@sigo/terminal-vt/layout";
 import { EXTRA_USED_MASK, HEADER, ScreenRows, type RowStamp } from "@sigo/terminal-vt/screen";
 
 // Screen SAB input (ADR-0028, ADR-0049 decisions 4 and 6): panes read directly from the shared screen written by the parser worker.
@@ -25,8 +26,6 @@ export interface PaneScreen {
   placements: Uint32Array;
 }
 
-/** info slot indices (must match @sigo/terminal-vt layout.ts INFO). */
-const INFO = { cursorX: 4, cursorY: 5, cursorFlags: 6, cursorStyle: 7, modes: 8 } as const;
 const EMPTY_U32 = new Uint32Array(0);
 /**
  * Seqlock attempts per pull: one. Under a flood the writer publishes continuously, so extra attempts mostly copy rows that are
@@ -117,6 +116,7 @@ export function pullScreen(screen: PaneScreen, target: WebRenderer): Uint32Array
     info[INFO.cursorFlags] ?? 0,
     info[INFO.cursorStyle] ?? 1,
     info[INFO.modes] ?? 0,
+    Boolean(info[INFO.altScreen]),
   );
   const count = rowIndexes.length;
   if (count === 1) {
