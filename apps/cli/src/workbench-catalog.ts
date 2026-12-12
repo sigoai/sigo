@@ -31,6 +31,11 @@ interface CatalogOptions {
   selector?: string | undefined;
   kind?: "pane" | "space";
   command: string;
+  prepareRemote?: (
+    account: ComputerCatalog,
+    entry: ComputerCatalog["entries"][number],
+    read: (signal?: AbortSignal, requireTerminal?: boolean) => Promise<CliWorkbenchCatalog>,
+  ) => Promise<CliWorkbenchCatalog>;
 }
 
 interface ComputerEntry {
@@ -93,21 +98,25 @@ export async function requestWorkbench(
   { account, computers }: WorkbenchCatalog,
   computerId: string,
   operation: CliWorkbenchOperation,
+  signal?: AbortSignal,
 ): Promise<CliWorkbenchReply> {
   const computer = computers.find(({ id }) => id === computerId);
   if (computer?.local) return ownerWorkbench(context, operation);
   if (!computer?.entry || !account)
     throw new CliFailure("sign_in_required", "Sign in to reach another Computer.", "sigo login");
-  if (!computer.entry.computer.online)
+  if (!signal && !computer.entry.computer.online)
     throw new CliFailure(
       "computer_offline",
       "The selected Computer is offline.",
       "sigo computer list",
     );
-  const reply = await remoteComputer(context, account, computer.entry, {
-    action: "workbench",
-    operation,
-  });
+  const reply = await remoteComputer(
+    context,
+    account,
+    computer.entry,
+    { action: "workbench", operation },
+    signal,
+  );
   if (reply.kind !== "workbench") throw new Error("Unexpected Computer workbench reply.");
   return reply.data;
 }
@@ -298,13 +307,27 @@ export async function readWorkbenchCatalog(
     result.computers.map(async (computer) => {
       const { id, name, local: isLocal } = computer;
       try {
-        const snapshot = isLocal
-          ? local
-          : await requestWorkbench(context, result, id, { kind: "catalog" });
-        if (snapshot instanceof CliFailure) throw snapshot;
-        if (snapshot.kind === "unavailable") throw unavailableWorkbench(snapshot);
-        if (snapshot.kind !== "catalog" || snapshot.environmentId !== id)
-          throw new Error("Unexpected Computer catalog reply.");
+        const read = async (signal?: AbortSignal, requireTerminal = false) => {
+          const reply = isLocal
+            ? local
+            : await requestWorkbench(context, result, id, { kind: "catalog" }, signal);
+          if (reply instanceof CliFailure) throw reply;
+          if (reply.kind === "unavailable") throw unavailableWorkbench(reply);
+          if (reply.kind !== "catalog" || reply.environmentId !== id)
+            throw new Error("Unexpected Computer catalog reply.");
+          if (requireTerminal && !usableAttachmentCatalog(result, computer, reply, options))
+            throw unavailableWorkbench({ kind: "unavailable", reason: "core_unavailable" });
+          return reply;
+        };
+        const snapshot =
+          computerPart &&
+          !isLocal &&
+          !(local instanceof CliFailure) &&
+          accountData &&
+          computer.entry &&
+          options.prepareRemote
+            ? await options.prepareRemote(accountData, computer.entry, read)
+            : await read();
         computer.snapshot = snapshot;
       } catch (error: unknown) {
         const unavailable = failure(error);
@@ -326,6 +349,33 @@ export async function readWorkbenchCatalog(
   }
   for (const computer of result.computers) projectCatalog(result, computer, kind);
   return result;
+}
+
+function usableAttachmentCatalog(
+  result: WorkbenchCatalog,
+  computer: ComputerEntry,
+  snapshot: CliWorkbenchCatalog,
+  { selector }: CatalogOptions,
+): boolean {
+  const projected = { ...result, catalog: [], terminalRows: [], spaceRows: [], issues: [] };
+  projectCatalog(projected, { ...computer, snapshot }, "pane");
+  const selection = resolveReference({
+    kind: "pane",
+    catalog: projected.catalog,
+    ...(selector !== undefined && { selector }),
+    context: result.referenceContext,
+  });
+  if (selection.kind !== "resolved")
+    return (
+      selection.kind === "ambiguous" ||
+      (selection.kind === "missing" && selection.candidates.length > 0)
+    );
+  return snapshot.targets.some(
+    ({ id, status, terminals }) =>
+      id === selection.location.targetId &&
+      status === "ready" &&
+      terminals.some(({ address }) => address === selection.location.terminalAddress),
+  );
 }
 
 export async function requireWorkbenchReference(

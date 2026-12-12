@@ -189,10 +189,7 @@ export function requestNativeRemoteComputer(
           ]),
         ],
       };
-      const protocol = acceptEnvironmentHello(
-        descriptor,
-        await client.hello(descriptor, { signal }),
-      );
+      const protocol = acceptEnvironmentHello(descriptor, await client.hello(descriptor));
       if (
         !protocol.features.includes(REMOTE_COMPUTER_FEATURE) ||
         (isRemoteComputerWrite(command) &&
@@ -201,7 +198,8 @@ export function requestNativeRemoteComputer(
         throw new NativeRemoteComputerUnavailable();
       if (command.action === "workbench" && !protocol.features.includes(CLI_WORKBENCH_FEATURE))
         throw new NativeWorkbenchUnavailable();
-      return remoteComputerResultSchema.parse(await client.remoteComputer(input, { signal }));
+      // Closing the private socket cancels its peer calls. Sending a second abort frame can race the close.
+      return remoteComputerResultSchema.parse(await client.remoteComputer(input));
     },
   );
 }

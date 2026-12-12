@@ -320,6 +320,22 @@ export async function requireLocalDeviceComputer(
   );
 }
 
+export class RemoteComputerAccessUnconfirmed extends CliFailure {
+  constructor() {
+    super("failed", "Could not confirm access to the selected Computer.", "sigo computer list");
+  }
+}
+
+export class LocalRemoteComputerUnavailable extends CliFailure {
+  constructor() {
+    super(
+      "computer_offline",
+      "Could not confirm the request with the local Computer service.",
+      "sigo status",
+    );
+  }
+}
+
 function reportRemoteFailure(code: RemoteComputerError, id: string): never {
   switch (code) {
     case "caller_identity_unavailable":
@@ -380,11 +396,7 @@ function reportRemoteFailure(code: RemoteComputerError, id: string): never {
         `Run sigo computer connect ${id} to check its version.`,
       );
     case "failed":
-      throw new CliFailure(
-        "failed",
-        "Could not confirm access to the selected Computer.",
-        "sigo computer list",
-      );
+      throw new RemoteComputerAccessUnconfirmed();
   }
 }
 
@@ -421,13 +433,14 @@ export async function remoteComputer(
   catalog: ComputerCatalog,
   selected: ComputerCatalog["entries"][number],
   action: RemoteComputerAction,
+  signal = AbortSignal.timeout(16_000),
 ): Promise<Exclude<RemoteComputerResult, RemoteComputerRejection>> {
   const routing = requireRemoteRouting(catalog, selected);
   const reply = await requestNativeRemoteComputer(
     context.stateDirectory,
     environmentHello(context.runtime.release?.version ?? cli.version),
     { ...action, ...routing },
-    AbortSignal.timeout(16_000),
+    signal,
   ).catch((error: unknown) => {
     if (error instanceof NativeWorkbenchUnavailable)
       throw new CliFailure(
@@ -446,11 +459,7 @@ export async function remoteComputer(
           ? "sigo update"
           : "Update Sigo and restart the local Computer service.",
       );
-    throw new CliFailure(
-      "computer_offline",
-      "Could not confirm the request with the local Computer service.",
-      "sigo status",
-    );
+    throw new LocalRemoteComputerUnavailable();
   });
   if (
     reply.kind === "error" &&

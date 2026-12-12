@@ -93,6 +93,23 @@ async function checkArtifact(path: string, artifact: RuntimeArtifact, bundled = 
     throw new Error("The Sigo runtime digest did not match.");
 }
 
+/** Authenticate the versioned release artifact before a distribution channel can execute it. */
+export async function verifyBundledRuntimeRelease(
+  path: string,
+  manifest: unknown,
+  key: string,
+  version: string,
+) {
+  const release = verifyRuntimeManifest(manifest, key);
+  if (release.version !== runtimeVersionSchema.parse(version))
+    throw new Error("The signed Sigo release does not match the requested version.");
+  const artifact = release.artifacts.find(
+    ({ platform, arch }) => platform === process.platform && arch === process.arch,
+  );
+  if (!artifact) throw new Error("This Sigo release does not support this platform.");
+  await checkArtifact(path, artifact, true);
+}
+
 interface StageOptions {
   readonly origin?: URL;
   readonly verifyPlatform: (file: string) => Promise<void>;

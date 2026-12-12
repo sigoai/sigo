@@ -5,6 +5,7 @@ import { expect } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import type { TestService } from "../../apps/server/test/service.ts";
 import { AccountApi } from "../../contexts/accounts/src/client.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
@@ -23,6 +24,7 @@ const catalog = z.object({
 });
 type Run = (env: NodeJS.ProcessEnv, ...args: string[]) => ReturnType<typeof runSigoCapture>;
 interface Computers {
+  service: TestService;
   from: NodeJS.ProcessEnv;
   to: NodeJS.ProcessEnv;
   id: string;
@@ -37,6 +39,7 @@ interface Computers {
   runNew: Run;
   runAsync(env: NodeJS.ProcessEnv, ...args: string[]): ReturnType<typeof startSigoCapture>;
   restartSource(env?: NodeJS.ProcessEnv): Promise<void>;
+  stopSource(): Promise<void>;
   restartDestination(env?: NodeJS.ProcessEnv): Promise<void>;
   stopDestination(): Promise<void>;
   trustSourceDevice(): Promise<{ target: EnvironmentTarget; device: TestDevice; session: string }>;
@@ -44,10 +47,18 @@ interface Computers {
 
 export async function withComputers(
   check: (fixture: Computers) => Promise<void>,
-  fixture: { destinationProbeMode?: "bracketed-paste" } = {},
+  fixture: {
+    destinationProbeMode?: "bracketed-paste";
+    bindings?: Record<string, string>;
+    persistService?: boolean;
+  } = {},
 ) {
   const root = mkdtempSync("/tmp/sigo-remote-");
-  const { service } = await startLocalService({ webOrigin: "https://web.example.test" });
+  const { service } = await startLocalService({
+    webOrigin: "https://web.example.test",
+    ...(fixture.bindings && { bindings: fixture.bindings }),
+    ...(fixture.persistService && { persistRoot: join(root, "service") }),
+  });
   let source: ReturnType<typeof runHostDaemon> | undefined;
   let destination: ReturnType<typeof runHostDaemon> | undefined;
   let sourceCore: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -111,6 +122,7 @@ export async function withComputers(
       .toBe(true);
 
     await check({
+      service,
       from,
       to,
       id,
@@ -129,6 +141,9 @@ export async function withComputers(
         await source?.stop();
         source = runHostDaemon(env, 15_000);
         await source.origin;
+      },
+      async stopSource() {
+        await source?.stop();
       },
       async trustSourceDevice() {
         const api = new AccountApi(service.origin, { bearer: () => account.sessionToken });

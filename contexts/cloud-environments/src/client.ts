@@ -80,6 +80,7 @@ export async function fetchCloudEnvironmentStatus(
     new URL(cloudEnvironmentPath(environmentId), options.serviceOrigin),
     {
       headers: { Authorization: `Bearer ${options.bearerToken}` },
+      redirect: "error",
       ...(signal && { signal }),
     },
   );
@@ -122,6 +123,7 @@ export async function wakeCloudEnvironment(
   options: CloudClientOptions,
   environmentId: string,
   reason?: string,
+  { signal, linkGeneration }: { signal?: AbortSignal; linkGeneration?: string } = {},
 ): Promise<
   { ok: true; status: CloudEnvironmentStatus } | { ok: false; reason: "quota_exhausted" }
 > {
@@ -129,18 +131,23 @@ export async function wakeCloudEnvironment(
     new URL(cloudEnvironmentWakePath(environmentId), options.serviceOrigin),
     {
       method: "POST",
+      redirect: "error",
       headers: {
         Authorization: `Bearer ${options.bearerToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(reason ? { reason } : {}),
+      body: JSON.stringify({ reason, linkGeneration }),
+      ...(signal && { signal }),
     },
   );
   if (response.status === 402) {
     return { ok: false, reason: "quota_exhausted" };
   }
   if (!response.ok) {
-    throw new Error(`Failed to wake cloud environment (${response.status}).`);
+    throw new CloudRequestError(
+      `Failed to wake cloud environment (${response.status}).`,
+      response.status,
+    );
   }
   return { ok: true, status: cloudEnvironmentStatusSchema.parse(await response.json()) };
 }

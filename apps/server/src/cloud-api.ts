@@ -346,6 +346,15 @@ export async function handleCloudEnvironmentAction(
   if (route.action === "wake") {
     const parsed = cloudWakeRequestSchema.safeParse(parsedJson);
     if (!parsed.success) return jsonResponse({ error: "invalid_request" }, 400, headers);
+    if (parsed.data.linkGeneration !== undefined) {
+      const link = await findEnvironmentLinkState(deps.db, route.environmentId);
+      if (
+        link?.accountId !== authorizedAccountId ||
+        link.unlinking ||
+        link.generation !== parsed.data.linkGeneration
+      )
+        return jsonResponse({ error: "link_changed" }, 412, headers);
+    }
     const result = await stub.wake(parsed.data.reason);
     if (!result.ok) {
       return jsonResponse({ error: "quota_exhausted", status: result.status }, 402, headers);

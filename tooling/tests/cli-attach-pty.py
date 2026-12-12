@@ -21,11 +21,13 @@ def main():
     resize(101, 31)
     args = sys.argv[1:]
     structured = "--json" in args
-    child = subprocess.Popen(args, stdin=slave, stdout=None if structured else slave, stderr=slave)
+    child = subprocess.Popen(args, stdin=slave, stdout=None if structured else slave,
+                             stderr=slave if structured else None)
     channels = selectors.DefaultSelector()
     channels.register(0, selectors.EVENT_READ)
     channels.register(master, selectors.EVENT_READ)
     commands = b""
+    stopping = False
 
     def forward():
         os.write(2 if structured else 1, os.read(master, 65536))
@@ -39,7 +41,9 @@ def main():
                 data = os.read(0, 4096)
                 if not data:
                     channels.unregister(0)
-                    child.terminate()
+                    if not stopping:
+                        child.terminate()
+                        stopping = True
                     continue
                 commands += data
                 while b"\n" in commands:
@@ -50,8 +54,9 @@ def main():
                     elif kind == b"resize":
                         resize(*map(int, value))
                         child.send_signal(signal.SIGWINCH)
-                    elif kind == b"stop":
+                    elif kind == b"stop" and not stopping:
                         child.send_signal(signal.SIGTERM)
+                        stopping = True
         for ready, _ in channels.select(0):
             if ready.fd == master:
                 forward()

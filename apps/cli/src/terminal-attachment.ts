@@ -23,6 +23,7 @@ import {
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
+import { cloudTerminalTimeout } from "./cloud-terminal-attach.ts";
 import { rejectRemoteComputer } from "./computers.ts";
 import type { CliContext } from "./context.ts";
 import type { CliOutput } from "./contract.ts";
@@ -33,7 +34,7 @@ const reconnectDelays = [100, 250, 500, 1_000, 2_000];
 const maxQueuedInput = 16 * 1024;
 const inputLifetimeMs = 10_000;
 const reconnectWindowMs = 30_000;
-const signals = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
+export const attachSignals = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
 
 function writeOutput(output: Writable, data: Uint8Array | string) {
   // Resolve only once the writable completed the bytes. The resume offset is advanced afterward.
@@ -88,12 +89,13 @@ class Attachment {
     this.#geometry = geometry;
   }
 
-  async run(signal: AbortSignal) {
+  async run(signal: AbortSignal, deadline?: AbortSignal) {
     let attempts = 0;
     let reconnectUntil = 0;
     while (!signal.aborted) {
+      if (!this.#cursor && deadline?.aborted) throw cloudTerminalTimeout();
       try {
-        const ended = await this.#connect(signal);
+        const ended = await this.#connect(signal, this.#cursor ? undefined : deadline);
         if (ended) return;
       } catch (error) {
         if (signal.aborted) break;
@@ -112,36 +114,51 @@ class Attachment {
       }
       if (signal.aborted) break;
       if (this.#approval) throw this.#approval;
+      if (!this.#cursor && deadline?.aborted) throw cloudTerminalTimeout();
       if (this.#mounted) {
         attempts = 0;
         reconnectUntil = Date.now() + reconnectWindowMs;
         this.#report("reconnecting");
       }
       this.#lost();
-      const wait = reconnectDelays[attempts++] ?? (Date.now() < reconnectUntil ? 2_000 : undefined);
+      const waitingForCloud = !this.#cursor && deadline !== undefined;
+      const wait =
+        reconnectDelays[attempts++] ??
+        (waitingForCloud || Date.now() < reconnectUntil ? 2_000 : undefined);
       if (wait === undefined)
         throw new CliFailure(
           "computer_offline",
           "Could not connect to the selected Terminal.",
           "sigo status",
         );
-      await delay(wait, undefined, { signal }).catch((error: unknown) => {
-        if (!signal.aborted) throw error;
+      const pauseSignal = waitingForCloud ? AbortSignal.any([signal, deadline]) : signal;
+      await delay(wait, undefined, { signal: pauseSignal }).catch((error: unknown) => {
+        if (!pauseSignal.aborted) throw error;
       });
     }
     if (this.#approval) throw this.#approval;
   }
 
-  async #connect(signal: AbortSignal): Promise<boolean> {
-    const link = await openNativeTerminalAttach(this.#context.stateDirectory, this.#call, signal);
-    this.#link = link;
-    // A transport with no accepted mount eventually falls through to the reconnect backoff.
-    const readiness = setTimeout(() => link.close(), 20_000).unref();
+  async #connect(signal: AbortSignal, deadline?: AbortSignal): Promise<boolean> {
+    const pending = new AbortController();
+    const expire = () => pending.abort();
+    const attempt = deadline ? AbortSignal.any([signal, pending.signal]) : signal;
+    deadline?.addEventListener("abort", expire, { once: true });
+    if (deadline?.aborted) expire();
+    let readiness: ReturnType<typeof setTimeout> | undefined;
     let hello = false;
     try {
+      const link = await openNativeTerminalAttach(
+        this.#context.stateDirectory,
+        this.#call,
+        attempt,
+      );
+      this.#link = link;
+      // A transport with no accepted mount eventually falls through to the reconnect backoff.
+      readiness = setTimeout(() => link.close(), 20_000).unref();
       for await (const message of link.messages) {
         if (!message.binary) {
-          this.#status(message.bytes);
+          this.#status(message.bytes, deadline !== undefined);
           continue;
         }
         for (const record of decodeTerminalRecords(message.bytes, "down")) {
@@ -164,7 +181,10 @@ class Attachment {
             });
             continue;
           }
-          if (record.kind === "resume_started") clearTimeout(readiness);
+          if (record.kind === "resume_started") {
+            clearTimeout(readiness);
+            deadline?.removeEventListener("abort", expire);
+          }
           const result = await this.#receive(record);
           if (result !== undefined) return result;
         }
@@ -172,10 +192,11 @@ class Attachment {
       return false;
     } finally {
       clearTimeout(readiness);
+      deadline?.removeEventListener("abort", expire);
     }
   }
 
-  #status(bytes: Buffer) {
+  #status(bytes: Buffer, waitingForCloud: boolean) {
     const status = terminalAttachStatusSchema.parse(JSON.parse(bytes.toString("utf8")));
     if (status.kind === "approval_required") {
       this.#approval = new CliFailure(
@@ -192,7 +213,8 @@ class Attachment {
       switch (code) {
         case "computer_offline":
         case "failed":
-          if (this.#cursor) throw new Error("Terminal route is temporarily unavailable.");
+          if (this.#cursor || waitingForCloud)
+            throw new Error("Terminal route is temporarily unavailable.");
           break;
         case "invalid_request":
           throw new CliFailure(
@@ -429,6 +451,7 @@ export async function runTerminalAttachment(
   input: ReadStream,
   output: Writable,
   geometry: WriteStream | undefined,
+  deadline?: AbortSignal,
 ): Promise<void> {
   const attachment = new Attachment(context, call, input, output, geometry);
   const lifetime = new AbortController();
@@ -438,7 +461,7 @@ export async function runTerminalAttachment(
   const onData = (value: Buffer) => attachment.input(value);
   const onResize = () => attachment.resize();
   try {
-    for (const signal of signals) process.on(signal, stop);
+    for (const signal of attachSignals) process.on(signal, stop);
     geometry?.on("resize", onResize);
     output.on("error", stop);
     input.once("end", stop);
@@ -446,7 +469,7 @@ export async function runTerminalAttachment(
     input.setRawMode(true);
     input.on("data", onData);
     input.resume();
-    await attachment.run(lifetime.signal);
+    await attachment.run(lifetime.signal, deadline);
   } finally {
     lifetime.abort();
     input.off("data", onData);
@@ -454,7 +477,7 @@ export async function runTerminalAttachment(
     input.off("error", stop);
     geometry?.off("resize", onResize);
     output.off("error", stop);
-    for (const signal of signals) process.off(signal, stop);
+    for (const signal of attachSignals) process.off(signal, stop);
     input.setRawMode(wasRaw);
     if (wasPaused) input.pause();
     else input.unref();

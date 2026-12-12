@@ -26,6 +26,7 @@
     "@clack/prompts": "1.9.0",
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
+    "@sigo/cloud-environments": "workspace:*",
     "@sigo/collab": "workspace:*",
     "@sigo/conversations": "workspace:*",
     "@sigo/environment": "workspace:*",

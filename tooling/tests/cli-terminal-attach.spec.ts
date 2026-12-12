@@ -19,7 +19,13 @@ import { z } from "zod";
 
 import { cliOutputSchema } from "../../apps/cli/src/contract.ts";
 import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-socket-path.ts";
+import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
 import { readLocalCredential } from "../../contexts/access/src/server.ts";
+import {
+  createCloudEnvironment,
+  fetchCloudEnvironmentStatus,
+  updateCloudPlan,
+} from "../../contexts/cloud-environments/src/client.ts";
 import {
   OPERATION_APPROVAL_PATH,
   operationApprovalSchema,
@@ -90,6 +96,182 @@ function select(list: ReturnType<typeof runSigoCapture>, name: string) {
   if (!item) throw new Error(`Terminal ${name} was absent from the catalog.`);
   return item.selector;
 }
+
+test("compiled attach wakes only the selected Cloud Computer and waits for the original Terminal", async () => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires two isolated real cores and PTYs.");
+  test.setTimeout(120_000);
+  await withComputers(
+    async ({
+      service,
+      browserAccountSession,
+      from,
+      to,
+      id,
+      run,
+      clientEnv,
+      stopSource,
+      restartSource,
+      stopDestination,
+      restartDestination,
+      destinationProbe,
+    }) => {
+      expect(run(from, "computer", "connect", id).code).toBe(6);
+      const item = devices.parse(JSON.parse(run(to, "device", "list").stdout)).pending[0];
+      if (!item) throw new Error("Missing device enrollment.");
+      expect(run(to, "device", "approve", item.deviceId, "--yes").code).toBe(0);
+      const selector = select(
+        run(from, "terminal", "list", "--computer", id),
+        "destination-terminal",
+      );
+      const before = await readyProbe(destinationProbe);
+      await stopDestination();
+      await expect.poll(() => run(from, "terminal", "list", "--computer", id).code).toBe(5);
+
+      const offline = attach(clientEnv(from), selector, true);
+      try {
+        expect((await offline.exit).code).toBe(5);
+        expect(offline.stderr()).toBe("");
+      } finally {
+        await offline.stop();
+      }
+
+      const cloud = { serviceOrigin: service.origin.origin, bearerToken: browserAccountSession };
+      const plan = { ...cloud, adminSecret: TEST_CLOUD_ADMIN_SECRET };
+      const status = () => fetchCloudEnvironmentStatus(cloud, id);
+      const hibernate = async () => {
+        const response = await service.fetch(`/v1/cloud/environments/${id}/hibernate`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${browserAccountSession}`,
+            "Content-Type": "application/json",
+          },
+          body: "{}",
+        });
+        expect(response.status).toBe(200);
+        const current = await status();
+        expect(current.state).toBe("hibernated");
+        return current;
+      };
+      await updateCloudPlan(plan, { plan: "pro" });
+      await createCloudEnvironment(cloud, { environmentId: id, name: "Cloud smoke Computer" });
+      expect((await status()).state).toBe("hibernated");
+      const stale = await service.fetch(`/v1/cloud/environments/${id}/wake`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${browserAccountSession}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ reason: "terminal_attach", linkGeneration: "legacy-0" }),
+      });
+      expect(stale.status).toBe(412);
+      expect((await status()).state).toBe("hibernated");
+      expect(run(from, "terminal", "view", selector).code).toBe(5);
+      expect(run(from, "terminal", "list", "--computer", id).code).toBe(5);
+      expect((await status()).state).toBe("hibernated");
+
+      await stopSource();
+      const noOrigin = attach(clientEnv(from), selector, true);
+      try {
+        expect((await noOrigin.exit).code).toBe(5);
+        expect(noOrigin.stderr()).toBe("");
+        expect((await status()).state).toBe("hibernated");
+      } finally {
+        await noOrigin.stop();
+        await restartSource();
+      }
+
+      await updateCloudPlan(plan, { plan: "pro", dailyLimitSeconds: 0 });
+      const blocked = attach(clientEnv(from), selector, true);
+      try {
+        expect((await blocked.exit).code).toBe(10);
+        expect(blocked.stderr()).toContain("Waking Cloud Computer");
+        expect(blocked.records().at(-1)).toMatchObject({
+          type: "error",
+          error: {
+            code: "cloud_wake_failed",
+            message: expect.stringContaining("daily Cloud runtime"),
+          },
+        });
+        expect((await status()).state).toBe("hibernated");
+      } finally {
+        await blocked.stop();
+      }
+
+      await updateCloudPlan(plan, { plan: "pro" });
+      const cancelled = attach(clientEnv(from), selector, true);
+      try {
+        await expect.poll(cancelled.stderr).toContain("Waiting for the selected Terminal");
+        expect(
+          (await cancelled.stop()).code,
+          cancelled.output().toString() + cancelled.stderr(),
+        ).toBe(0);
+        expect(cancelled.records().map((record) => record.type)).toEqual([
+          "terminal_attach_status",
+          "terminal_attach_status",
+        ]);
+      } finally {
+        await cancelled.stop();
+      }
+
+      const stalled = attach(clientEnv(from), selector, true);
+      try {
+        await expect.poll(stalled.stderr).toContain("Waiting for the selected Terminal");
+        expect((await stalled.exit).code, stalled.output().toString() + stalled.stderr()).toBe(10);
+        expect(stalled.records().at(-1)).toMatchObject({
+          type: "error",
+          error: {
+            code: "cloud_wake_failed",
+            message: expect.stringContaining("did not become ready"),
+          },
+        });
+      } finally {
+        await stalled.stop();
+      }
+
+      await hibernate();
+      const attached = attach(clientEnv(from), selector);
+      try {
+        await expect.poll(attached.stderr).toContain("Waking Cloud Computer");
+        await expect.poll(attached.stderr).toContain("Waiting for the selected Terminal");
+        expect((await status()).state).toBe("running");
+        expect(attached.output()).toHaveLength(0);
+        await restartDestination({ ...to, SIGO_CLOUD_ENVIRONMENT: "1" });
+        await expect.poll(() => attached.output().includes("KEYS[]")).toBe(true);
+        expect(attached.output().toString()).not.toMatch(/Waking Cloud|Waiting for/);
+        attached.send("woke");
+        await expect
+          .poll(destinationProbe)
+          .toMatchObject({ pid: before.pid, keys: Buffer.from("woke").toString("hex") });
+        expect((await attached.stop()).code).toBe(0);
+      } finally {
+        await attached.stop();
+      }
+
+      await stopDestination();
+      expect((await hibernate()).activeBackupKey).toBeTruthy();
+      await service.reconfigure({ cloudStorageUnavailable: true });
+      const restoreFailed = attach(clientEnv(from), selector, true);
+      try {
+        expect(
+          (await restoreFailed.exit).code,
+          restoreFailed.output().toString() + restoreFailed.stderr(),
+        ).toBe(10);
+        expect(restoreFailed.stderr()).toContain("Waking Cloud Computer");
+        expect(restoreFailed.records().at(-1)).toMatchObject({
+          type: "error",
+          error: {
+            code: "cloud_wake_failed",
+            message: "The Service could not wake the selected Cloud Computer.",
+          },
+        });
+        expect((await status()).state).toBe("hibernated");
+      } finally {
+        await restoreFailed.stop();
+      }
+    },
+    { bindings: { SIGO_CLOUD_ADMIN_SECRET: TEST_CLOUD_ADMIN_SECRET }, persistService: true },
+  );
+});
 
 /** Interrupt only native client connections. The daemon, Relay and destination core remain live. */
 async function nativeProxy(stateDirectory: string) {

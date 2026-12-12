@@ -1,0 +1,9 @@
+[Unit]
+Description=Start the Sigo Cloud Host daemon after state restore
+
+[Path]
+PathChanged=/var/lib/sigo/boot-ready
+Unit=sigo-cloud-daemon.service
+
+[Install]
+WantedBy=multi-user.target

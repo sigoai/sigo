@@ -88,6 +88,9 @@ importers:
       '@sigo/accounts':
         specifier: workspace:*
         version: link:../../contexts/accounts
+      '@sigo/cloud-environments':
+        specifier: workspace:*
+        version: link:../../contexts/cloud-environments
       '@sigo/collab':
         specifier: workspace:*
         version: link:../../packages/collab

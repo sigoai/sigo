@@ -9,4 +9,5 @@ export const exitCodes = {
   remote_write_disabled: 7,
   document_conflict: 8,
   wait_timeout: 9,
+  cloud_wake_failed: 10,
 } as const;

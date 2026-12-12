@@ -26,7 +26,8 @@
                 "approval_required",
                 "remote_write_disabled",
                 "document_conflict",
-                "wait_timeout"
+                "wait_timeout",
+                "cloud_wake_failed"
               ]
             },
             "message": {
@@ -2870,7 +2871,8 @@
                       "approval_required",
                       "remote_write_disabled",
                       "document_conflict",
-                      "wait_timeout"
+                      "wait_timeout",
+                      "cloud_wake_failed"
                     ]
                   },
                   "message": {
@@ -3181,7 +3183,8 @@
                       "approval_required",
                       "remote_write_disabled",
                       "document_conflict",
-                      "wait_timeout"
+                      "wait_timeout",
+                      "cloud_wake_failed"
                     ]
                   },
                   "message": {
@@ -3818,7 +3821,8 @@
                       "approval_required",
                       "remote_write_disabled",
                       "document_conflict",
-                      "wait_timeout"
+                      "wait_timeout",
+                      "cloud_wake_failed"
                     ]
                   },
                   "message": {
@@ -3990,7 +3994,8 @@
                       "approval_required",
                       "remote_write_disabled",
                       "document_conflict",
-                      "wait_timeout"
+                      "wait_timeout",
+                      "cloud_wake_failed"
                     ]
                   },
                   "message": {
@@ -4257,7 +4262,15 @@
         },
         "state": {
           "type": "string",
-          "enum": ["observing", "controlling", "reconnecting", "approval_required", "notice"]
+          "enum": [
+            "waking",
+            "waiting_for_terminal",
+            "observing",
+            "controlling",
+            "reconnecting",
+            "approval_required",
+            "notice"
+          ]
         },
         "message": {
           "type": "string"

@@ -32,7 +32,9 @@ Pass a reference from the list to `sigo terminal view <reference>` to print exac
 
 Use `sigo terminal attach <reference>` from a TTY to follow a live Terminal. It starts in Observing at the running Terminal's size. Your first input takes control. Sigo then sizes the Terminal to fit your local window. A brief disconnect resumes at the last rendered byte where the Computer retains it. If the connection drops before input is confirmed, Sigo reports that uncertainty.
 
-With `--json`, attach requires a TTY on stdin and writes NDJSON records to stdout. Decode the base64 `data` of each `terminal_attach_data` record in order to recover the terminal bytes. `terminal_attach_status` records carry control and connection state, and errors use the standard CLI error envelope.
+An attach reference that explicitly selects a Hibernated Cloud Computer requests a wake through your linked Account. Sigo reports progress on stderr and waits up to 30 seconds for the selected Terminal. Press Ctrl-C to cancel the wait. If wake is denied, the Cloud allowance is exhausted, or the Terminal does not become ready, attach returns exit 10 with recovery guidance.
+
+With `--json`, attach requires a TTY on stdin and writes NDJSON records to stdout. Decode the base64 `data` of each `terminal_attach_data` record in order to recover the terminal bytes. `terminal_attach_status` records carry control and connection state, including `waking` and `waiting_for_terminal` for Cloud attach. Errors use the standard CLI error envelope.
 
 A Terminal reference uses `computer[:target]/space/tab.pane` and a Space reference uses `computer[:target]/space`. Use names, IDs, or unique prefixes, and percent-encode delimiters inside names. The CLI can infer omitted parts from the current pane or exact Git checkout. Terminals without a Pane still appear in the list with a selectable reference.
 
@@ -152,6 +154,7 @@ Prompts, warnings, and device-code progress go to stderr. Human output is the de
 |      7 | `remote_write_disabled` | Cross-Computer writes are disabled                                   |
 |      8 | `document_conflict`     | A concurrent edit needs a choice at the Document block               |
 |      9 | `wait_timeout`          | The agent did not reach Done before the timeout                      |
+|     10 | `cloud_wake_failed`     | Cloud wake failed or the selected Terminal did not become ready      |
 
 The Chat bridge preserves terminal signal exits (such as 130 for SIGINT). It reports an agent session failure with status 1.
 

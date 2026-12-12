@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -58,7 +58,14 @@ try {
         name: "sigo-embedded-assets",
         setup(build) {
           build.onResolve({ filter: /^sigo:workbench$/ }, () => ({ path: archive }));
-          build.onResolve({ filter: /^sigo:shim$/ }, () => ({ path: shim }));
+          build.onResolve({ filter: /^sigo:shim$/ }, () => ({
+            path: "shim",
+            namespace: "sigo-embed",
+          }));
+          build.onLoad({ filter: /^shim$/, namespace: "sigo-embed" }, async () => ({
+            contents: await readFile(shim, "utf8"),
+            loader: "text",
+          }));
           build.onResolve({ filter: /^sigo:release$/ }, () => ({
             path: "release",
             namespace: "sigo-embed",

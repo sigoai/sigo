@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 
 import type { TerminalAttachCall } from "@sigo/host-daemon/protocol-client";
 
+import { prepareCloudAttachment } from "./cloud-terminal-attach.ts";
 import { requireRemoteRouting } from "./computers.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
-import { runTerminalAttachment } from "./terminal-attachment.ts";
+import { attachSignals, runTerminalAttachment } from "./terminal-attachment.ts";
 import {
   readWorkbenchCatalog,
   requireWorkbenchReference,
@@ -27,7 +28,33 @@ export async function attachTerminal(
     );
 
   const command = "sigo terminal attach";
-  const catalog = await readWorkbenchCatalog(context, { selector, kind: "pane", command });
+  const cancellation = new AbortController();
+  const stop = () => cancellation.abort();
+  let deadline: AbortSignal | undefined;
+  for (const signal of attachSignals) process.on(signal, stop);
+  const catalog = await readWorkbenchCatalog(context, {
+    selector,
+    kind: "pane",
+    command,
+    async prepareRemote(account, entry, read) {
+      const prepared = await prepareCloudAttachment(
+        context,
+        account,
+        entry,
+        read,
+        cancellation.signal,
+      );
+      deadline = prepared.deadline;
+      return prepared.catalog;
+    },
+  })
+    .catch((error: unknown) => {
+      if (!cancellation.signal.aborted) throw error;
+    })
+    .finally(() => {
+      for (const signal of attachSignals) process.off(signal, stop);
+    });
+  if (!catalog || cancellation.signal.aborted) return;
   const { computerId, targetId, terminalAddress } = await requireWorkbenchReference(
     catalog,
     "pane",
@@ -58,5 +85,5 @@ export async function attachTerminal(
     : process.stderr.isTTY
       ? process.stderr
       : undefined;
-  await runTerminalAttachment(context, call, process.stdin, process.stdout, geometry);
+  await runTerminalAttachment(context, call, process.stdin, process.stdout, geometry, deadline);
 }
