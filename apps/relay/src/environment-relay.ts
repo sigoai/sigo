@@ -732,8 +732,8 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
   }
 
   async webSocketError(socket: WebSocket) {
-    await this.release(socket);
     if (socket.readyState !== WebSocket.CLOSED) socket.close(1011, "Relay connection failed");
+    await this.release(socket);
   }
 
   private async release(socket: WebSocket) {

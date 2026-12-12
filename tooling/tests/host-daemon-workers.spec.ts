@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-socket-path.ts";
 import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
-import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
+import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { createDevice, environmentRequest, proveDevice } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
@@ -355,16 +355,19 @@ test("Access recovery discards old proofs and resumes Relay output without movin
   }
 });
 
-test("Access promotion rolls back a refused activation and resumes the trusted terminal on success", async ({
+test("linked worker promotion retains Relay on rollback and resumes the trusted terminal on cutover", async ({
   browser,
+  page,
 }) => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
+  test.setTimeout(90_000);
   const root = mkdtempSync("/tmp/sigo-access-upgrade-");
   const core = await startCore(join(root, "core"), "access-upgrade-probe");
   let linked: LinkedEnvironment | undefined;
   let remote: RecordsChannel | undefined;
   let resumed: RecordsChannel | undefined;
   try {
+    await seedSinglePaneSpace(core.socketPath);
     linked = await startLinkedEnvironment({
       browser,
       root,
@@ -385,6 +388,24 @@ test("Access promotion rolls back a refused activation and resumes the trusted t
     const initial = remote;
     initial.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
     await expect.poll(() => initial.output(1).toString()).toContain("KEYS[]");
+    const screen = await captureScreen(page);
+    await linked.signIn(page);
+    await page.goto(linked.remoteHref);
+    await page.getByRole("link", { name: "access-upgrade-probe" }).click();
+    await linked.confirmDevices(page);
+    await expect.poll(screen).toContain("KEYS[]");
+    await page.evaluate(() => {
+      const notices: string[] = [];
+      Reflect.set(globalThis, "relayUpgradeNotices", notices);
+      new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            const text = node.textContent ?? "";
+            if (/Reconnecting|Connection lost/i.test(text)) notices.push(text);
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     const started = initial.records.find((record) => record.kind === "resume_started");
     if (!started) throw new Error("Missing Relay terminal cursor.");
     const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
@@ -407,6 +428,7 @@ test("Access promotion rolls back a refused activation and resumes the trusted t
       .toContain("Runtime worker upgrade rolled back: Worker /activate failed (503).");
     await expect.poll(accessPids).toEqual([baseline, baseline]);
     expect(activeWorkerPids(hostDaemon.output(), "Streams")).toHaveLength(1);
+    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual(relayPids);
     expect((await openDeviceRecords(target, null, session, beforeFailure)).status).toBe(502);
     await coreRpc(core.socketPath, "terminal.send", {
       terminal: "t7",
@@ -415,6 +437,7 @@ test("Access promotion rolls back a refused activation and resumes the trusted t
       wait: false,
     });
     await expect.poll(() => initial.output(1).toString()).toContain("KEYS[660d]");
+    await expect.poll(screen).toContain("KEYS[660d]");
     const beforeSuccess = await proveDevice(target, device, "observe", session);
 
     const disconnect = initial.closed;
@@ -422,7 +445,10 @@ test("Access promotion rolls back a refused activation and resumes the trusted t
     await expect.poll(accessPids).toHaveLength(3);
     expect(accessPids().at(-1)).not.toBe(baseline);
     await disconnect;
-    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual(relayPids);
+    const interruptedAt = performance.now();
+    const activeRelayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
+    await expect.poll(activeRelayPids).toHaveLength(2);
+    expect(activeRelayPids().at(-1)).not.toBe(relayPids[0]);
     expect((await openDeviceRecords(target, null, session, beforeSuccess)).status).toBe(502);
     const cursor = { id: started.id, offset: initial.output(1).length };
     await coreRpc(core.socketPath, "terminal.send", {
@@ -436,6 +462,8 @@ test("Access promotion rolls back a refused activation and resumes the trusted t
     const after = resumed;
     after.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
     await expect.poll(() => after.output(1).toString()).toContain("KEYS[660d730d]");
+    const reconnectMs = Math.round(performance.now() - interruptedAt);
+    expect(reconnectMs).toBeLessThan(2_000);
     expect(after.records).toContainEqual({
       kind: "resume_started",
       mountId: 1,
@@ -448,14 +476,57 @@ test("Access promotion rolls back a refused activation and resumes the trusted t
         .toString()
         .match(/KEYS\[660d730d\]/g),
     ).toHaveLength(1);
-    expect(after.output(1).toString()).not.toContain("KEYS[660d]");
+    // The browser may resize the PTY after reconnect, causing a fresh redraw of its previous state.
+    expect(after.output(1).toString()).not.toContain("KEYS[]");
+    await expect.poll(screen, { intervals: [20], timeout: 2_000 }).toContain("KEYS[660d730d]");
+    expect(await page.evaluate(() => Reflect.get(globalThis, "relayUpgradeNotices"))).toEqual([]);
     expect((await core.probe()).pid).toBe(corePid);
+    await test.info().attach("relay-promotion", {
+      body: JSON.stringify({
+        reconnectMs,
+        relayPids: activeRelayPids(),
+      }),
+      contentType: "application/json",
+    });
   } finally {
     remote?.close();
     resumed?.close();
     await cleanUp(
       () => linked?.dispose(),
       () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("a Service with legacy Relay keeps the old registration during local worker promotion", async ({
+  browser,
+}) => {
+  const root = mkdtempSync("/tmp/sigo-legacy-relay-");
+  let linked: LinkedEnvironment | undefined;
+  try {
+    linked = await startLinkedEnvironment({
+      browser,
+      root,
+      coreSocket: join(root, "absent-core.sock"),
+      env: { SIGO_DAEMON_MANAGED: "1" },
+      legacyRelay: true,
+    });
+    const { hostDaemon, target } = linked;
+    const relayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
+    const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
+    const oldPids = relayPids();
+    expect(oldPids).toHaveLength(1);
+    stageWorkerRelease(root, "legacy-relay-compatible");
+    await expect.poll(hostDaemon.output).toContain("Keeping the current Relay worker.");
+    await expect.poll(runtimePids).toHaveLength(2);
+    expect(relayPids()).toEqual(oldPids);
+    expect(
+      (await environmentRequest(target, "/api/challenge", { purpose: "connect" })).status,
+    ).toBe(200);
+  } finally {
+    await cleanUp(
+      () => linked?.dispose(),
       () => rmSync(root, { recursive: true, force: true }),
     );
   }

@@ -10,6 +10,7 @@ import type { AccessSupervisor, PreparedAccess } from "./access-supervisor.ts";
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
 import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
 import { reject } from "./http-io.ts";
+import type { PreparedRelay, RelaySupervisor } from "./relay-supervisor.ts";
 import {
   runtimeEventSchema,
   runtimePreviewReplySchema,
@@ -68,6 +69,7 @@ export function createRuntimeSupervisor(
   log: (message: string) => void,
   streams: StreamsSupervisor,
   access: Pick<AccessSupervisor, "prepareUpgrade">,
+  relay: Pick<RelaySupervisor, "start" | "prepare">,
 ): RuntimeSupervisor {
   const shutdown = new AbortController();
   let active: RuntimeWorker | undefined;
@@ -232,11 +234,12 @@ export function createRuntimeSupervisor(
     const roles = replica
       ? "Runtime, Streams, Access, and Replica"
       : "Runtime, Streams, and Access";
-    log(`Checking the candidate ${roles} workers.`);
+    log(`Checking the candidate ${roles} workers and Relay readiness.`);
     let candidate: RuntimeWorker | undefined;
     let candidateStreams: PreparedStreams | undefined;
     let candidateAccess: PreparedAccess | undefined;
     let candidateReplica: WorkerProcess | undefined;
+    let candidateRelay: PreparedRelay | undefined;
     const previousReplica = replica?.current;
     let transferring = false;
     try {
@@ -248,6 +251,7 @@ export function createRuntimeSupervisor(
       candidateStreams = await streams.prepare(target);
       candidateAccess = await access.prepareUpgrade(target);
       candidateReplica = await replica?.prepare(target);
+      candidateRelay = await relay.prepare(target);
       transferring = true;
       // Stop admission while the old generation drains. The old workers retain their stores until quiesce acknowledges.
       active = undefined;
@@ -256,13 +260,17 @@ export function createRuntimeSupervisor(
       await candidate.process.activate();
       await candidateReplica?.activate();
       await candidateAccess.activate();
+      // Relay keeps the previous registration until the state owners have activated.
+      await candidateRelay?.commit();
       candidateAccess.assertReady();
+      candidateRelay?.assertReady();
       candidate.process.signal.throwIfAborted();
       candidateReplica?.signal.throwIfAborted();
       candidateStreams.promote();
       candidateAccess.publish();
       publish(candidate);
       if (candidateReplica) replica?.publish(candidateReplica);
+      candidateRelay?.publish();
       rejectedExecutable = undefined;
     } catch (error) {
       if (!(error instanceof AccessUnavailable)) rejectedExecutable = target;
@@ -271,6 +279,7 @@ export function createRuntimeSupervisor(
         candidateStreams?.dispose(),
         candidateAccess?.rollback(),
         candidateReplica?.stop(),
+        candidateRelay?.rollback(),
       ])) {
         if (result.status === "rejected") log(String(result.reason));
       }
@@ -297,6 +306,7 @@ export function createRuntimeSupervisor(
       previous.process.stop(),
       candidateAccess?.retire(),
       previousReplica?.stop(),
+      candidateRelay?.retire(),
     ])) {
       if (result.status === "rejected") log(String(result.reason));
     }
@@ -409,6 +419,7 @@ export function createRuntimeSupervisor(
         await streams.start(executable);
         await startWorker(executable);
         await startReplica(executable);
+        await relay.start();
       });
       if (options.watchCurrent) {
         await upgrade();

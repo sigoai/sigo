@@ -538,16 +538,33 @@ async function runHostDaemon(
       ownerDevice: (command) => access.runOwnerDeviceCommand(command),
       log,
     });
+  const relaySupervisor =
+    options.workers &&
+    createRelaySupervisor({
+      executable: options.workers.executable,
+      config: workerConfig,
+      activation: () => ({
+        service: serviceOrigin()?.origin,
+        port,
+        tunnelKey,
+        streamRoutes,
+      }),
+      log,
+      onReady: onRelayReady,
+      onFrame: handleRelayControl,
+    });
   const runtimeSupervisor =
     options.workers &&
     streamsSupervisor &&
     accessSupervisor &&
+    relaySupervisor &&
     createRuntimeSupervisor(
       options.workers,
       workerConfig,
       log,
       streamsSupervisor,
       accessSupervisor,
+      relaySupervisor,
     );
   if (runtimeSupervisor) botPush.attach(runtimeSupervisor.pushSource);
   let botRuntime: BotRuntime | undefined;
@@ -909,21 +926,6 @@ async function runHostDaemon(
     ...(options.extraStreamChannels ?? []),
   ];
   const streamRoutes = streamChannels.map(({ route }) => route);
-  const relaySupervisor =
-    options.workers &&
-    createRelaySupervisor({
-      executable: options.workers.executable,
-      config: workerConfig,
-      activation: () => ({
-        service: serviceOrigin()?.origin,
-        port,
-        tunnelKey,
-        streamRoutes,
-      }),
-      log,
-      onReady: onRelayReady,
-      onFrame: handleRelayControl,
-    });
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, serve);
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     void handleStreamUpgrade(request, socket, head, streamChannels, {
@@ -1056,7 +1058,6 @@ async function runHostDaemon(
     origin = new URL(`http://127.0.0.1:${port}`);
     if (runtimeSupervisor) await runtimeSupervisor.start();
     else if (!lazyBotRuntime) await loadBotRuntime();
-    await relaySupervisor?.start();
     if (!streamsSupervisor)
       stopProtocolSocket = await startProtocolSocket(stateDirectory, protocol, lock.holder, {
         diagnostics: readDiagnostics,

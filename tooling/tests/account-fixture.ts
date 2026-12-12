@@ -52,6 +52,7 @@ export async function startLocalService(options: {
   persistRoot?: string;
   declaredOrigin?: string;
   email?: "recording";
+  legacyRelay?: boolean;
 }): Promise<{ service: TestService; address: URL }> {
   const port = await relayPort();
   const address = new URL(`http://127.0.0.1:${port}`);
@@ -64,6 +65,7 @@ export async function startLocalService(options: {
     ...(options.bindings && { bindings: options.bindings }),
     ...(options.persistRoot && { persistRoot: options.persistRoot }),
     ...(options.email && { email: options.email }),
+    ...(options.legacyRelay && { legacyRelay: true }),
   });
   return { service, address };
 }
@@ -106,6 +108,7 @@ export async function startAccountSite(
     github?: ReturnType<typeof fakeGitHub>;
     bindings?: Record<string, string>;
     persistRoot?: string;
+    legacyRelay?: boolean;
   } = {},
 ): Promise<AccountSite> {
   const webHost = startAccountWebHost();

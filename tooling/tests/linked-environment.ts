@@ -34,6 +34,8 @@ export interface LinkedEnvironmentOptions {
   accountName?: string;
   accountEmail?: string;
   github?: ReturnType<typeof fakeGitHub>;
+  /** Serve the old Relay registration contract. */
+  legacyRelay?: boolean;
   account?: { site: AccountSite; owner: TestAccount };
 }
 
@@ -113,6 +115,7 @@ export async function startLinkedEnvironment(
     (await startAccountSite({
       persistRoot: join(root, "service"),
       ...(options.github && { github: options.github }),
+      ...(options.legacyRelay && { legacyRelay: true }),
     }));
   let stopHostDaemon: (() => Promise<void>) | undefined;
   try {
