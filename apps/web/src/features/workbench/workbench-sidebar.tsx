@@ -1,3 +1,4 @@
+import { itemScope } from "@sigo/commands";
 import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useEffect, useState, type MouseEvent } from "react";
@@ -183,7 +184,8 @@ export function WorkbenchSidebar({
   const newBotTarget = onlineLocalComputer ??
     visible.find(({ local }) => local) ??
     visible[0] ?? { environmentId: workbench.environmentId, name: "This computer" };
-  const { paletteOpen, paletteGeneration, openPalette, closePalette } = useWorkbenchOverlays();
+  const { paletteOpen, paletteGeneration, paletteScope, openPalette, closePalette } =
+    useWorkbenchOverlays();
   const settingsOpen = useSearch({ strict: false, select: (search) => !!search.settings });
   const workspacesOpen = useSearch({
     strict: false,
@@ -192,6 +194,11 @@ export function WorkbenchSidebar({
   useShortcut("command-palette", () => {
     if (paletteOpen) closePalette();
     else return openPalette();
+  });
+  // Commands Scope (ADR-0065): opens the palette with the Commands chip, or closes it like the root shortcut.
+  useShortcut("search-commands", () => {
+    if (paletteOpen) closePalette();
+    else return openPalette(itemScope("command"));
   });
   // Decision 0124: while a Workspace is open, Cmd+K / Ctrl+K toggles the Command menu for Task search
   // without changing terminal Cmd+K behavior when outside Workspaces.
@@ -327,6 +334,7 @@ export function WorkbenchSidebar({
         <CommandPalette
           open={paletteOpen && !settingsOpen}
           generation={paletteGeneration}
+          initialScope={paletteScope}
           onOpenChange={closePalette}
           computers={computers}
           filter={signedIn ? filter : "all"}

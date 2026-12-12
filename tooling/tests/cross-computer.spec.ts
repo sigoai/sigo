@@ -1674,6 +1674,8 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(betaActions.getByRole("option")).toHaveText([/^Open↵$/, /^Add to Favorites/]);
     await window.keyboard.press("Escape");
     await expect(betaActions).toHaveCount(0);
+    // Esc clears the query first, then closes (ADR-0065).
+    await window.keyboard.press("Escape");
     await window.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
     // Filter persists per device: stays vps-tokyo after reload.
@@ -1771,6 +1773,8 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(newSpace).toHaveAttribute("aria-disabled", "true");
     await expect(newSpace).toContainText("Computer offline");
     await window.screenshot({ path: join(evidence, "cross-computer-offline-palette.png") });
+    // Esc clears the query first, then closes (ADR-0065).
+    await window.keyboard.press("Escape");
     await window.keyboard.press("Escape");
   });
 

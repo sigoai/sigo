@@ -5,6 +5,7 @@ import {
   isAppleKeyboard,
   isHardProtectedShortcut,
   isNavigationShortcut,
+  isPaletteEntry,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
   matchEffectiveShortcut,
@@ -579,7 +580,7 @@ export function startShortcuts(
           press,
           (id) =>
             (!viewportOnly || isTerminalViewShortcut(id)) &&
-            (!palette || id === "command-palette") &&
+            (!palette || isPaletteEntry(id)) &&
             (isTerminalEditShortcut(id) ? scope === "terminal" : shortcutAvailableNow(id)),
         ),
       passes: (press) =>

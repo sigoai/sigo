@@ -230,6 +230,8 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
           await input.fill("SIGO_SCRATCH_UNIQUE_605");
           await expect(palette.getByText("No results found")).toBeVisible();
 
+          // Esc clears the query first, then closes (ADR-0065).
+          await page.keyboard.press("Escape");
           await page.keyboard.press("Escape");
           await expect(palette).toBeHidden();
         };
@@ -267,6 +269,8 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
         await expect(
           promotedPalette.getByRole("option", { name: /SIGO_SCRATCH_UNIQUE_605/ }),
         ).toBeVisible({ timeout: 10_000 });
+        // Esc clears the query first, then closes (ADR-0065).
+        await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await expect(promotedPalette).toBeHidden();
       },
@@ -1181,6 +1185,8 @@ test.describe("SIGO-611: Scratch exit removal and Open as pane promotion", () =>
         await expect(palette.getByRole("option", { name: /SIGO_PROMOTED_611/ })).toBeVisible({
           timeout: 10_000,
         });
+        // Esc clears the query first, then closes (ADR-0065).
+        await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await expect(palette).toBeHidden();
 

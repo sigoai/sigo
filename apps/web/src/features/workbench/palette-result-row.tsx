@@ -96,9 +96,12 @@ function Lead({ result, bot }: { result: PaletteResult; bot: BotSummary | undefi
 export function PaletteResultRow({
   result,
   bot,
+  showKind = true,
   onSelect,
 }: {
   result: PaletteResult;
+  /** Kind label at the end of the row; hidden in a kind Scope, where every row has the same kind. */
+  showKind?: boolean;
   /** Cached Bot summary behind a Bot row, for its avatar. */
   bot?: BotSummary | undefined;
   onSelect: () => void;
@@ -129,12 +132,14 @@ export function PaletteResultRow({
         )}
       </span>
       {status && <StatusDot status={STATUS_DOT[status]} variant="dot" />}
-      <span
-        data-slot="palette-kind"
-        className="flex-none text-label text-fg-subtle group-data-[selected=true]:text-fg-muted"
-      >
-        {kind}
-      </span>
+      {showKind && (
+        <span
+          data-slot="palette-kind"
+          className="flex-none text-label text-fg-subtle group-data-[selected=true]:text-fg-muted"
+        >
+          {kind}
+        </span>
+      )}
       {shortcuts.map((binding, index) => (
         <CommandShortcut key={binding} className="ml-0">
           {index > 0 ? `Alias ${binding}` : binding}

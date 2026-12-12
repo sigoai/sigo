@@ -15,6 +15,7 @@ import {
   DESKTOP_MENU_ACTIONS,
   SHORTCUT_ACTIONS,
   desktopDefaultChords,
+  isPaletteEntry,
   isShortcutId,
   isTerminalEditShortcut,
   sidebarActionLabel,
@@ -93,7 +94,7 @@ function unavailable(reason: string): Availability {
 function handlerAvailability(id: ShortcutId, context: WorkbenchCommandContext): Availability {
   const handler = context.handler(id);
   if (handler?.available) return available;
-  if (id === "command-palette") return unavailable(PALETTE_UNAVAILABLE);
+  if (isPaletteEntry(id)) return unavailable(PALETTE_UNAVAILABLE);
   if (handler?.unavailableReason) return unavailable(handler.unavailableReason);
   if ((id === "new-tab" || id === "new-terminal") && !handler)
     return unavailable("No active Space");

@@ -1,10 +1,17 @@
 import {
   alternateOpenAction,
   authorizeOwners,
+  escapeHint,
   itemActions,
+  itemScope,
+  itemsInScope,
   rankPaletteItems,
+  scopeKey,
+  scopeLabel,
+  scopePlaceholder,
   type ItemAction,
   type PaletteResult,
+  type Scope,
 } from "@sigo/commands";
 import { isNavigationShortcut, isShortcutId, type ShortcutId } from "@sigo/keymap";
 import { useRef, useState, type KeyboardEvent } from "react";
@@ -48,6 +55,7 @@ import {
   useShortcut,
 } from "./shortcuts.ts";
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
+import { usePaletteSearch } from "./use-palette-search.ts";
 import { WORKBENCH_COMMANDS } from "./workbench-commands.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
@@ -63,6 +71,7 @@ import { useWorkbenchStores } from "./workbench-stores.tsx";
 export function CommandPalette({
   open,
   generation,
+  initialScope,
   onOpenChange,
   computers,
   filter,
@@ -73,6 +82,8 @@ export function CommandPalette({
 }: {
   open: boolean;
   generation: number;
+  /** Scope the palette opens in (`search-commands` opens Commands); the root when absent. */
+  initialScope?: Scope | undefined;
   onOpenChange: () => void;
   /** Every computer listed for the account; items come from those this device holds current Access to. */
   computers: readonly Computer[];
@@ -87,22 +98,11 @@ export function CommandPalette({
   /** Selected Space in the sidebar: New Space shares placement rules with the group header `+` (SIGO-195 review A2). */
   selectedSpace?: { environmentId: string; coreId: string } | undefined;
 }) {
-  const [query, setQuery] = useState("");
-  // Row the user moved to (by id); until then the first result is selected. Cmd+Enter acts on it too.
-  const [picked, setPicked] = useState("");
-  // Result id whose action panel is open (DeskPalette `actions`).
-  const [actionsFor, setActionsFor] = useState("");
-  const searchInput = useRef<HTMLInputElement>(null);
-  // Clear query when closing. Remount the focus trap by open generation so reopening during exit animation still focuses the search input.
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (!open) {
-      setQuery("");
-      setPicked("");
-      setActionsFor("");
-    }
-  }
+  // Query, Scope stack, and open action panel; each open starts fresh. Remount the focus trap by open generation so reopening during exit animation still focuses the search input.
+  const search = usePaletteSearch(open, initialScope);
+  const { query, scope, actionsFor } = search;
+  // Row the user moved to (by id) for the current query and Scope; until then the first result is selected. Cmd+Enter acts on it too.
+  const [picked, setPicked] = useState({ key: "", id: "" });
   const [addingPhone, setAddingPhone] = useState<number>();
   // Ranking clock for decayed Palette memory; Palette memory is wired by SIGO-738.
   const [now] = useState(Date.now);
@@ -153,9 +153,13 @@ export function CommandPalette({
   );
   const results = open
     ? rankPaletteItems(
-        [...sources.items, ...tasks.items, ...commandPaletteItems(commands.actions)],
+        itemsInScope(
+          [...sources.items, ...tasks.items, ...commandPaletteItems(commands.actions)],
+          scope,
+        ),
         {
           query,
+          scope: scopeKey(scope),
           now,
           isOwnerAuthorized: authorizeOwners({
             environmentIds: sources.environmentIds,
@@ -165,7 +169,8 @@ export function CommandPalette({
         },
       )
     : [];
-  const selected = results.some(({ id }) => id === picked) ? picked : (results[0]?.id ?? "");
+  const userPick = picked.key === search.searchKey ? picked.id : "";
+  const selected = results.some(({ id }) => id === userPick) ? userPick : (results[0]?.id ?? "");
   const selectedResult = results.find(({ id }) => id === selected);
   const { platform } = commands.context;
   // One alternate-open check feeds the footer hint, the action panel, and Cmd+Enter.
@@ -175,6 +180,7 @@ export function CommandPalette({
   // The panel belongs to the item it was opened on; it closes if that item leaves the Results.
   const actionTarget = actionsFor ? results.find(({ id }) => id === actionsFor) : undefined;
   const searchPrompt = "Search or run a command";
+  const inputRef = useRef<HTMLInputElement>(null);
 
   function change(next: boolean) {
     if (!next) onOpenChange();
@@ -191,7 +197,7 @@ export function CommandPalette({
     if (pressMatchesChord(actionPanelChord(platform), event)) {
       // Without a selected row Cmd+K does nothing, and it never closes the palette.
       event.preventDefault();
-      if (selectedResult) setActionsFor(selectedResult.id);
+      if (selectedResult) search.showActions(selectedResult.id);
       return;
     }
     if (event.key === "Enter" && (platform === "macos" ? event.metaKey : event.ctrlKey)) {
@@ -244,8 +250,12 @@ export function CommandPalette({
   }
 
   function closeActions() {
-    setActionsFor("");
-    requestAnimationFrame(() => searchInput.current?.focus());
+    search.showActions("");
+    focusSearch();
+  }
+
+  function focusSearch() {
+    requestAnimationFrame(() => inputRef.current?.focus());
   }
 
   /** Runs a row's primary Command. */
@@ -283,6 +293,11 @@ export function CommandPalette({
 
   function chooseAction(row: PresentedAction) {
     if (row.unavailable || row.local) return;
+    if (row.id === "search-commands") {
+      // Already in the palette: lock the Commands Scope instead of reopening it.
+      search.enter(itemScope("command"));
+      return;
+    }
     if (isShortcutId(row.id)) chooseShortcut(row.id);
     else commands.run(row.id);
   }
@@ -337,12 +352,15 @@ export function CommandPalette({
             else restoreFocus(generation);
           }}
           onEscapeKeyDown={(event) => {
-            if (isComposingKey(event)) event.preventDefault();
-            else if (actionTarget) {
-              // Esc in the action panel goes back to the list instead of closing the palette.
+            if (isComposingKey(event)) {
               event.preventDefault();
-              closeActions();
+              return;
             }
+            // Esc leaves the action panel, then clears the query, then goes back one Scope, and only then closes (ADR-0065).
+            const action = search.keyAction(event, !!actionTarget);
+            if (!action || !search.runKey(action)) return;
+            event.preventDefault();
+            if (action.kind === "close-actions") focusSearch();
           }}
           className="gap-0 overflow-hidden bg-surface-popover p-0 text-body-lg sm:top-32"
         >
@@ -354,7 +372,7 @@ export function CommandPalette({
             shouldFilter={false}
             label="Command palette"
             value={selected}
-            onValueChange={setPicked}
+            onValueChange={(id) => setPicked({ key: search.searchKey, id })}
             onKeyDown={itemKeys}
             onKeyDownCapture={(event) => {
               // Single key entry for the palette: while an IME composes, every key belongs to the IME (ADR-0065).
@@ -362,30 +380,49 @@ export function CommandPalette({
                 event.stopPropagation();
                 return;
               }
-              if (event.key === "Enter" && !canRunShortcut(event.nativeEvent))
+              if (event.key === "Enter" && !canRunShortcut(event.nativeEvent)) {
                 event.stopPropagation();
+                return;
+              }
+              // Esc reaches the dialog's onEscapeKeyDown first; Tab and Backspace go through the palette key grammar here.
+              if (event.key === "Escape" || event.target !== inputRef.current) return;
+              const action = search.keyAction(event.nativeEvent, !!actionTarget);
+              if (action && search.runKey(action)) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
             }}
           >
             <CommandInput
-              ref={searchInput}
+              ref={inputRef}
               value={query}
-              onValueChange={(next) => {
-                setQuery(next);
-                setPicked("");
-                setActionsFor("");
-              }}
-              placeholder={searchPrompt}
+              onValueChange={search.changeQuery}
+              placeholder={scope ? scopePlaceholder(scope) : searchPrompt}
               aria-label={searchPrompt}
               autoFocus
+              leading={
+                scope && (
+                  <ScopeChip
+                    label={scopeLabel(scope)}
+                    onRemove={() => {
+                      search.back();
+                      inputRef.current?.focus();
+                    }}
+                  />
+                )
+              }
             />
             <CommandList className={actionTarget ? "min-h-83" : undefined}>
               <CommandEmpty>No results found</CommandEmpty>
               {results.length > 0 && (
-                <CommandGroup heading={query.trim() ? "Results" : undefined}>
+                <CommandGroup
+                  heading={scope ? scopeLabel(scope) : query.trim() ? "Results" : undefined}
+                >
                   {results.map((result) => (
                     <PaletteResultRow
                       key={result.id}
                       result={result}
+                      showKind={scope?.kind !== "items"}
                       bot={botOf(result, sources.bot)}
                       onSelect={() => choose(result)}
                     />
@@ -393,7 +430,10 @@ export function CommandPalette({
                 </CommandGroup>
               )}
             </CommandList>
-            <div className="flex h-9.5 items-center gap-4 border-t border-line-hair px-5 text-caption text-fg-subtle">
+            <div
+              data-slot="palette-footer"
+              className="flex h-9.5 items-center gap-4 border-t border-line-hair px-5 text-caption text-fg-subtle"
+            >
               <span>↑↓ Select</span>
               {actionTarget ? (
                 <span>↵ Choose</span>
@@ -424,7 +464,7 @@ export function CommandPalette({
               >
                 Keyboard shortcuts
               </Button>
-              <span>{actionTarget ? "esc Back" : "esc Close"}</span>
+              <span>{escapeHint({ query, stack: search.stack, actionsOpen: !!actionTarget })}</span>
             </div>
           </Command>
           {actionTarget && (
@@ -447,6 +487,22 @@ export function CommandPalette({
         }}
       />
     </>
+  );
+}
+
+/** Scope chip left of the query (DeskPalette `spaces`); removing it goes back one Scope. */
+function ScopeChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Remove ${label} scope`}
+      data-slot="palette-scope-chip"
+      tabIndex={-1}
+      onClick={onRemove}
+      className="flex h-6.5 flex-none items-center rounded-capsule bg-fill-selected px-2.5 text-body font-medium text-fg"
+    >
+      {label}
+    </button>
   );
 }
 

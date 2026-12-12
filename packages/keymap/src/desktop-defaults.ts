@@ -69,6 +69,8 @@ export const DESKTOP_DEFAULTS = {
   "search-next": ["search", "Enter,Meta+g", "Enter", "Enter"],
   "search-previous": ["search", "Shift+Enter,Meta+Shift+g", "Shift+Enter", "Shift+Enter"],
   "command-palette": ["workbench", "Meta+Shift+p", "Ctrl+Shift+p", "Ctrl+Shift+p"],
+  // Commands Scope (ADR-0065) takes Meta+Shift+p / Ctrl+Shift+p once the root palette moves to Meta+k (SIGO-738).
+  "search-commands": ["workbench", "", "", ""],
   settings: ["workbench", "Meta+Comma", "Ctrl+Comma", ""],
   "keyboard-settings": ["workbench", "", "", ""],
   "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
@@ -110,6 +112,11 @@ export const DESKTOP_DEFAULTS = {
 } as const;
 
 export type ShortcutId = keyof typeof DESKTOP_DEFAULTS;
+
+/** Shortcuts that open the Command palette (at the root or in a Scope); they keep working while it has focus. */
+export function isPaletteEntry(id: ShortcutId): boolean {
+  return id === "command-palette" || id === "search-commands";
+}
 
 export const TERMINAL_EDIT_SHORTCUTS = [
   "word-left",

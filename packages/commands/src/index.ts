@@ -95,5 +95,28 @@ export {
   type PaletteResultsOptions,
 } from "./palette-results.ts";
 
+// SIGO-740: Scopes (the back stack) and the palette key grammar.
+export {
+  currentScope,
+  itemScope,
+  itemsInScope,
+  popScope,
+  pushScope,
+  ROOT_SCOPE_KEY,
+  scopeByName,
+  scopeKey,
+  scopeLabel,
+  scopePlaceholder,
+  splitScopePrefix,
+  type ScopeStack,
+} from "./scope.ts";
+export {
+  escapeHint,
+  resolvePaletteKey,
+  type PaletteKeyAction,
+  type PaletteKeyPress,
+  type PaletteKeyState,
+} from "./palette-keys.ts";
+
 // SIGO-741: item action panel and the shared alternate-open check.
 export { alternateOpenAction, itemActions, type ItemAction } from "./item-actions.ts";
