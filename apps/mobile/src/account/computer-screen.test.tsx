@@ -15,9 +15,11 @@ const { subscribeMock, listTerminalsMock, listLayoutMock, listDevicesMock } = vi
 vi.mock("react-native", () => ({
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Pressable: "Pressable",
+  ScrollView: "ScrollView",
   StyleSheet: { create: (styles: object) => styles, hairlineWidth: 1 },
   Text: "Text",
   View: "View",
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
 
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
@@ -25,8 +27,18 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
     accent: "#000",
     fg: "#000",
     fgSubtle: "#000",
+    line: "#000",
     lineHair: "#000",
+    fillKey: "#000",
+    fillKeyActive: "#000",
     fillStrong: "#000",
+    surfaceCard: "#000",
+    surfaceTerminal: "#000",
+    statusAttention: "#f00",
+    statusAttentionRing: "#f00",
+    statusActive: "#f90",
+    statusDone: "#0f0",
+    statusIdle: "#888",
   }),
 }));
 
@@ -79,6 +91,16 @@ vi.mock("../ui/index.ts", async () => {
     SettingsRow: ({ label, sub, testID }: { label?: string; sub?: string; testID?: string }) =>
       createElement("Text", { testID }, `${label ?? ""} ${sub ?? ""}`),
     SkeletonList: "SkeletonList",
+    Spinner: "Spinner",
+    StatusDot: "StatusDot",
+    statusColor: (status: string) =>
+      status === "attention"
+        ? "statusAttention"
+        : status === "active"
+          ? "statusActive"
+          : status === "done"
+            ? "statusDone"
+            : "statusIdle",
   };
 });
 

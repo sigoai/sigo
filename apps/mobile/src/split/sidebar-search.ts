@@ -1,11 +1,17 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 
+import type { OpenedSpaceTarget } from "../account/space-list.tsx";
+import type { IndexedSpace } from "../account/spaces-home.tsx";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { folderName, isOffline } from "../inbox/inbox-view.ts";
 
-// Sidebar top "Jump to terminal or Space" (IPadSplit): searches terminals across each account computer's Inbox
-// (including helper and degraded terminals without reported state), and searches computers in "My computers".
-// Real Spaces are browsed per computer first since search does not index layouts across all computers (SIGO-201), so Spaces still match computers only.
+// Sidebar top "Jump to terminal or Space" (IPadSplit) and phone Spaces navigation search (IOSSpaces):
+// searches Spaces (name, branch, computer), Terminals across every account computer's Inbox, and Computers.
+
+export interface SpaceHit {
+  readonly target: OpenedSpaceTarget;
+  readonly offline: boolean;
+}
 
 export interface TerminalHit {
   reference: TerminalReference;
@@ -23,23 +29,41 @@ export interface ComputerHit {
 }
 
 export interface SidebarSearchResult {
+  spaces: SpaceHit[];
   terminals: TerminalHit[];
   computers: ComputerHit[];
 }
 
-function matches(query: string, ...fields: (string | null)[]) {
+function matches(query: string, ...fields: (string | null | undefined)[]) {
   return fields.some((field) => field?.toLocaleLowerCase("en-US").includes(query));
 }
 
-/** Case-insensitive match across title, directory, terminal address, and computer name; empty query returns no results. */
+/** Case-insensitive match across Space names/branches, terminal titles/directories/addresses, and computer names. */
 export function searchSidebar(
   inboxes: readonly ComputerInbox[],
   rawQuery: string,
+  indexedSpaces: readonly IndexedSpace[] = [],
 ): SidebarSearchResult {
   const query = rawQuery.trim().toLocaleLowerCase("en-US");
-  if (!query) return { terminals: [], computers: [] };
+  if (!query) return { spaces: [], terminals: [], computers: [] };
+  const spaces: SpaceHit[] = [];
   const terminals: TerminalHit[] = [];
   const computers: ComputerHit[] = [];
+  for (const space of indexedSpaces) {
+    if (matches(query, space.name, space.branch, space.computerName)) {
+      spaces.push({
+        target: {
+          environmentId: space.environmentId,
+          computerName: space.computerName,
+          coreId: space.coreId,
+          spaceId: space.spaceId,
+          spaceName: space.name,
+          ...(space.branch !== undefined && { branch: space.branch }),
+        },
+        offline: space.offline,
+      });
+    }
+  }
   for (const inbox of inboxes) {
     const { computer } = inbox;
     const offline = isOffline(inbox);
@@ -67,5 +91,5 @@ export function searchSidebar(
           offline,
         });
   }
-  return { terminals, computers };
+  return { spaces, terminals, computers };
 }

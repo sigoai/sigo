@@ -160,6 +160,76 @@ describe("ChatThread", () => {
     expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
   });
 
+  test("a command shows only as the agent records it, so /clear leaves the next message nothing to wait for", () => {
+    const props = {
+      onKey: vi.fn(),
+      onTerminal: vi.fn(),
+      onSend: vi.fn(() => Promise.resolve(true)),
+    };
+    const { rerender } = render(<ChatThread {...props} entries={ENTRIES} />);
+    const input = screen.getByRole("textbox", { name: "Message claude" });
+    const send = (text: string) => {
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    };
+    const list = () => screen.getByRole("region", { name: "Conversation" });
+    send("/clear");
+    expect(within(list()).queryByText("/clear")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
+    send("!git status");
+    expect(within(list()).queryByText("!git status")).toBeNull();
+
+    // Claude Code records nothing for /clear: the new conversation starts with the next message.
+    const cleared = [
+      ...ENTRIES,
+      { kind: "separator", id: "s2", label: "New conversation" } as const,
+    ];
+    rerender(<ChatThread {...props} entries={cleared} />);
+    send("after clear");
+    expect(within(list()).getByText("after clear")).toBeInTheDocument();
+    rerender(
+      <ChatThread
+        {...props}
+        entries={[...cleared, { kind: "user", id: "u2", text: "after clear" }]}
+      />,
+    );
+    expect(within(list()).getAllByText("after clear")).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Running" })).toBeNull();
+
+    // A message that starts with a path is still a message.
+    send("/Users/me/notes.md says hi");
+    expect(within(list()).getByText("/Users/me/notes.md says hi")).toBeInTheDocument();
+  });
+
+  test("the agent's suggestion fills the empty field, Tab takes it, and it is gone while the agent works (decision 0127)", () => {
+    const props = {
+      onKey: vi.fn(),
+      onTerminal: vi.fn(),
+      onSend: vi.fn(() => Promise.resolve(true)),
+      composer: { suggestion: "run the tests" },
+    };
+    const { rerender } = render(<ChatThread {...props} entries={ENTRIES} />);
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
+    expect(input).toHaveAttribute("placeholder", "run the tests");
+    expect(input).toHaveAccessibleDescription("Press Tab to use the suggestion");
+
+    // A draft of the user's own is never replaced.
+    fireEvent.change(input, { target: { value: "my own" } });
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("my own");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("run the tests");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.onSend).toHaveBeenCalledWith("run the tests");
+    // Sent, it waits for the agent's record: the field is back to its own placeholder.
+    expect(input).toHaveAttribute("placeholder", "Message claude");
+
+    rerender(<ChatThread {...props} entries={ENTRIES} activity={{ detail: "2s" }} />);
+    expect(input).toHaveAttribute("placeholder", "Message claude");
+    expect(input).not.toHaveAccessibleDescription();
+  });
+
   test("a message's images sit above it as thumbnails and its @ files are chips, each opening in the file peek (decision 0089)", () => {
     const image = "/Users/me/.local/state/herdr-core/default/files/t70/sigo-chat.png";
     const onOpenFile = vi.fn();

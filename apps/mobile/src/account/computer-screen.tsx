@@ -1,5 +1,4 @@
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
-import { useConnectionNotice } from "@sigo/environment/headless";
 import { computerSpaces } from "@sigo/layout/client";
 import type { TerminalDirectory, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useState, type ReactNode } from "react";
@@ -21,7 +20,11 @@ import { SpaceList } from "./space-list.tsx";
 import { findOpenedSpace } from "./space-views.ts";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
-import { useApprovalRequests, useComputerAccess } from "./use-computer.ts";
+import {
+  useApprovalRequests,
+  useComputerAccess,
+  useComputerConnectionNotice,
+} from "./use-computer.ts";
 
 // Opens a computer: subscribes to the unified Environment projection stream via Relay (Trusted devices connect
 // directly; first access gets an Account-signed grant) and lists its Terminals.
@@ -173,19 +176,13 @@ function ComputerSpaces({
   const [opened, setOpened] = useState<{ coreId: string; spaceId: string }>();
   const [closedNotice, setClosedNotice] = useState(false);
   // Pause layout polling and keep the cached layout when Environment transport drops or the local core disconnects; recoveries triggers an immediate refetch.
-  const interrupted = banner?.scope === "transport" || banner?.scope === "local_core";
-  const layoutsActive = active && !interrupted;
-  const phase = useConnectionNotice(
-    interrupted,
-    projection?.localCore.lastErrorCode === "identity_changed",
+  const { interrupted, connectionBanner, retryNotice } = useComputerConnectionNotice(
+    banner,
+    projection,
+    retryConnection,
+    terminalShowsConnection,
   );
-  const connectionBanner = !interrupted
-    ? banner
-    : terminalShowsConnection || phase === "grace"
-      ? undefined
-      : phase === "reconnecting"
-        ? { ...banner, title: "Reconnecting…", detail: "", tone: "neutral" as const }
-        : banner;
+  const layoutsActive = active && !interrupted;
   const layouts = useComputerLayouts(connection, directory.cores, layoutsActive, recoveries);
   const rows = computerSpaces(directory.cores, layouts.views);
   const openedSpace = findOpenedSpace(rows, opened);
@@ -217,9 +214,10 @@ function ComputerSpaces({
         loading={layouts.loading}
         failed={layouts.failed && !interrupted}
         banner={connectionBanner}
-        retryConnection={phase === "warning" ? retryConnection : undefined}
+        retryConnection={retryNotice}
         machineIssue={resolveSpaceMachineIssue(projection, openedSpace.coreId)}
         active={active}
+        showInlineHeader
         onRetry={layouts.retry}
         onBack={() => setOpened(undefined)}
         onOpenTerminal={onOpenTerminal}
@@ -233,11 +231,11 @@ function ComputerSpaces({
       failed={layouts.failed && !interrupted}
       failedCoreIds={layouts.failedCoreIds}
       banner={connectionBanner}
-      retryConnection={phase === "warning" ? retryConnection : undefined}
+      retryConnection={retryNotice}
       notice={closedNotice ? "This Space was closed on another device." : undefined}
       onRetry={layouts.retry}
       approvals={approvals}
-      onOpenSpace={setOpened}
+      onOpenSpace={({ coreId, spaceId }) => setOpened({ coreId, spaceId })}
       onOpenTerminal={onOpenTerminal}
     />
   );

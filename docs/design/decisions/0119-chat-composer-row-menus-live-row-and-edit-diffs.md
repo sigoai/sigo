@@ -82,6 +82,7 @@ All three sit at the bottom of the reading column, left-aligned like the stream 
 - **Every message shows at the end of the stream the moment it is sent.** While the agent works it is queued, as before (0117 §4). Otherwise it is a plain user bubble straight away, and the live row (§3) starts under it with `Working` and the time since it was sent.
 - **When the agent's transcript records it**, the transcript's message takes its place without moving or animating. A message that did not go out leaves the stream and goes back to the composer, as a failed send does now.
 - **In a new conversation**, the `No conversation yet` block gives way to the stream as the message is sent: the bubble and the live row, with nothing fading or rising in.
+- **A command is not a message.** A `/name` command or `!` shell input shows only once the agent records it, as a command row ([0089](./0089-chat-message-blocks.md)). Some never land in the transcript: `/clear` starts a new conversation, and its divider is all that shows. A message that starts with a path, such as `/Users/…`, is still a message.
 
 ### 8. Stop before the answer hands the message back
 

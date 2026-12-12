@@ -10,6 +10,7 @@ import type {
 import {
   useBotConversationSubscription,
   useBotMutations,
+  type BotConversationFailure,
   type BotConversationViewState,
 } from "@sigo/bots/headless";
 import { randomUUID } from "expo-crypto";
@@ -22,7 +23,8 @@ export interface BotConversationActions {
   readonly state: BotConversationViewState;
   readonly liveConversation: BotConversationStore;
   readonly loading: boolean;
-  readonly error: string | null;
+  readonly failure: BotConversationFailure | null;
+  readonly retry: () => void;
   readonly sending: boolean;
   readonly stopping: boolean;
   readonly answeringCardId: string | null;
@@ -74,25 +76,23 @@ export function useBotConversation({
   const readOnlySource = avoidWake || snapshot ? "snapshot" : "live";
   const latestSeq = conversation.view.bot?.lastMessageSeq ?? 0;
   const unread = Boolean(conversation.view.bot?.unread);
+  const failed = conversation.failure !== null;
   const lastMarked = useRef<{ key: string; seq: number } | undefined>(undefined);
   const readKey = JSON.stringify([target.environmentKey, botId]);
   const markRead = mutations.markRead.mutate;
   useEffect(() => {
-    if (!active || !unread || readOnlySource === "snapshot") return;
+    if (!active || failed || !unread || readOnlySource === "snapshot") return;
     if (lastMarked.current?.key === readKey && lastMarked.current.seq >= latestSeq) return;
     lastMarked.current = { key: readKey, seq: latestSeq };
     markRead(latestSeq);
-  }, [active, unread, readOnlySource, readKey, latestSeq, markRead]);
+  }, [active, failed, unread, readOnlySource, readKey, latestSeq, markRead]);
 
   return {
     state: conversation.view,
     liveConversation: conversation.conversation,
     loading: conversation.isLoading,
-    error: conversation.isError
-      ? avoidWake
-        ? "Offline snapshot unavailable."
-        : "Connection paused. Reconnecting..."
-      : null,
+    failure: conversation.failure,
+    retry: conversation.retry,
     sending: mutations.sendMessage.isPending,
     stopping: mutations.stopTurn.isPending,
     answeringCardId: mutations.answerDecision.isPending

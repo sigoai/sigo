@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useTerminalPalette } from "../platform/theme/useTerminalPalette.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon, MIN_HIT_TARGET, SkeletonList, type IconName } from "../ui/index.ts";
 import type { AccountInboxFeed } from "./account-inbox-feed.ts";
@@ -79,6 +80,7 @@ export function QuickReply({
   inline?: boolean;
 }) {
   const colors = useThemeColors();
+  const terminalColors = useTerminalPalette();
   const [text, setText] = useState("");
   const inboxes = useAccountInbox(feed);
   const computer = inboxes.find(({ computer }) => computer.id === entry.reference.environmentId);
@@ -201,8 +203,8 @@ export function QuickReply({
             style={[
               styles.tail,
               {
-                backgroundColor: colors.surfaceTerminal,
-                color: colors.fgTerminal,
+                backgroundColor: terminalColors.background,
+                color: terminalColors.foreground,
               },
             ]}
             className="font-mono text-caption"

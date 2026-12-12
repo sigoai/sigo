@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:2f2f085b7fff2aa1`
+- Source hash: `sha256:ccbda0691042580b`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -21,27 +21,33 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `interrupted` | enum | none / resume / shellOnly | "none" |
 | `pinch` | boolean | true / false | false |
 | `scroll` | enum | top / scrolled | "top" |
+| `input` | enum | box / keys | "box" |
+| `composer` | enum | line / expanded | "line" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| mode=observe / control, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 2 |
+| mode=observe / control, input=box, composer=line, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 2 |
 | mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | android | partial | 1 |
 | prompt=jump / unavailable, pinch=false, scroll=top | ios | not-started | 0 |
 | interrupted=resume / shellOnly, pinch=false, scroll=top | ios | not-started | 0 |
 | pinch=true, scroll=top | ios | partial | 1 |
 | mode=observe / control, scroll=scrolled | ios | partial | 0 |
 | mode=observe, scroll=scrolled | android | partial | 0 |
+| mode=observe / control, input=keys, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
+| mode=control, input=box, composer=expanded, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
+| mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line | dark | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line.dark.png` |
+| mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line | light | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line.light.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line.dark.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line.light.png` |
 | mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | dark | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top.dark.png` |
 | mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | light | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top.light.png` |
-| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top.dark.png` |
-| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top.light.png` |
 | prompt=jump, pinch=false, scroll=top | dark | `IOSTerminal/prompt-jump__pinch-false__scroll-top.dark.png` |
 | prompt=jump, pinch=false, scroll=top | light | `IOSTerminal/prompt-jump__pinch-false__scroll-top.light.png` |
 | prompt=unavailable, pinch=false, scroll=top | dark | `IOSTerminal/prompt-unavailable__pinch-false__scroll-top.dark.png` |
@@ -56,6 +62,12 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | mode=observe, scroll=scrolled | light | `IOSTerminal/mode-observe__scroll-scrolled.light.png` |
 | mode=control, scroll=scrolled | dark | `IOSTerminal/mode-control__scroll-scrolled.dark.png` |
 | mode=control, scroll=scrolled | light | `IOSTerminal/mode-control__scroll-scrolled.light.png` |
+| mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top, input=keys | dark | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top__input-keys.dark.png` |
+| mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top, input=keys | light | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top__input-keys.light.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=keys | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-keys.dark.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=keys | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-keys.light.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=expanded | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-expanded.dark.png` |
+| mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=expanded | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-expanded.light.png` |
 
 ## Shared components
 
@@ -107,6 +119,13 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div aria-label=“Viewport position: left, 148 columns total”
 - if `{{agentFrame}}`
   - pre
+    - “●”
+    - “pnpm check”
+    - “lint ✓ types ✓ tests 412 passed”
+    - “●”
+    - “Subtask status”
+    - “SIGO-19 forms done”
+    - “SIGO-20 overlays done”
     - “SIGO-21 display done”
     - “SIGO-22 complete done”
     - “Ready to tick SIGO-13 in the issue tracker for acceptance. Android only verified to the pairing page, observing / take control / input untested on device.”
@@ -130,6 +149,40 @@ Only semantic elements, control flow (if / each) and component references are ke
     - svg
     - “This shell did not report command positions”
 - if `{{showBar}}`
+  - if `{{showChips}}`
+    - div role=“group” aria-label=“Answer the question”
+      - each `{{chips}}` as `c`
+        - button type=“button”
+          - “{{c.num}}”
+          - “{{c.label}}”
+  - if `{{showBoxLine}}`
+    - button aria-label=“Type in terminal” type=“button”
+      - svg
+    - span role=“textbox” aria-label=“Message to SIGO-13 wrap-up”
+      - “{{boxText}}”
+      - if `{{boxCaret}}`
+    - if `{{boxHasDraft}}`
+      - button aria-label=“Send” type=“button”
+        - svg
+    - if `{{boxEmpty}}`
+      - button aria-label=“Dictate” type=“button”
+        - svg
+  - if `{{showBoxExpanded}}`
+    - section aria-label=“Message to SIGO-13 wrap-up”
+      - a aria-label=“Open full height” → IOSCompose
+      - span role=“textbox” aria-label=“Message” “Don't move to done yet. Tonight on Pixel I'll re-test: 1. PTY size stays the same while observing 2. CJK candidates confirm before sending”
+      - div role=“img” aria-label=“Screenshot 1” “PNG”
+      - div role=“toolbar” aria-label=“Message tools”
+        - button aria-label=“Type in terminal” type=“button”
+          - svg
+        - button aria-label=“Paste” type=“button”
+          - svg
+        - button aria-label=“Photos” type=“button”
+          - svg
+        - button aria-label=“Dictate” type=“button”
+          - svg
+        - button aria-label=“Send” type=“button”
+          - svg
   - div role=“toolbar” aria-label=“{{toolbarLabel}}”
     - if `{{showKeysPage1}}`
       - each `{{keys}}` as `k`
@@ -144,10 +197,9 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button aria-label=“Next command” type=“button”
         - svg
     - each `{{pageDots}}` as `dot`
-  - button aria-label=“{{keyboardLabel}}” aria-pressed=“{{keyboardPressed}}” type=“button”
-    - svg
-  - a aria-label=“Compose” → IOSCompose
-    - svg
+  - if `{{keysMode}}`
+    - button aria-label=“Use message box” type=“button”
+      - svg
 - if `{{showInterrupted}}`
   - section
     - svg
@@ -196,16 +248,32 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “2 Wait for me to finish Android testing”
 - “3 Other reply…”
 - “Viewport position: left, 148 columns total”
+- “lint ✓ types ✓ tests 412 passed”
+- “SIGO-19 forms done”
+- “SIGO-20 overlays done”
 - “SIGO-21 display done”
 - “SIGO-22 complete done”
 - “⏎ confirm · esc cancel”
 - “13 pt”
 - “This phone only”
 - “This shell did not report command positions”
+- “Answer the question”
+- “Type in terminal”
+- “Message to SIGO-13 wrap-up”
+- “Send”
+- “Dictate”
+- “Open full height”
+- “Message”
+- “Don't move to done yet. Tonight on Pixel I'll re-test: 1. PTY size stays the same while observing 2. CJK candidates confirm before sending”
+- “Screenshot 1”
+- “PNG”
+- “Message tools”
+- “Paste”
+- “Photos”
 - “Arrow keys, hold to drag”
 - “Previous command”
 - “Next command”
-- “Compose”
+- “Use message box”
 - “No resumable conversation found”
 - “Resume Claude conversation”
 - “Open shell in original directory”
@@ -213,6 +281,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “⇧tab”
+- “Mark unverified”
+- “Wait”
+- “Other reply…”
 - “ABC”
 - “~/repos/sigo (main) ❯”
 - “tests 412 passed · 0 fail”
@@ -227,9 +298,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “design:check passed”
 - “Last terminal frame (interrupted)”
 - “Terminal frame”
+- “Wait, I'll test Android tonight”
+- “Message · sending takes control”
+- “Message”
 - “Terminal keys, page 2 of 3”
 - “Terminal keys, page 1 of 3”
-- “Hide keyboard”
-- “Type in terminal”
 - “Interrupted · computer restarted”
 - “Today 09:12 · ~/repos/sigo”

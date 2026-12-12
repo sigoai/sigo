@@ -4,6 +4,13 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import {
+  BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  botReplyText,
+  createBotResponseSchema,
+  getBotResponseSchema,
+} from "../../contexts/bots/src/contract.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
@@ -53,6 +60,119 @@ async function capturePair(page: Page, name: string) {
 test.describe("Bots (SIGO-370)", () => {
   test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
   test.setTimeout(90_000);
+
+  test("Bot conversation distinguishes protocol, response, connection, and missing Bot failures", async ({
+    browser,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-bot-protocol-e2e-");
+    const socket = join(root, "core.sock");
+    const core = isolatedCore(root, socket);
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      deviceScaleFactor: 2,
+    });
+    const page = await context.newPage();
+    let localEnv: LocalEnvironment | undefined;
+    try {
+      core.start();
+      localEnv = await startLocalEnvironment({ root, coreSocket: socket });
+      const owner = await localEnv.owner();
+      const created = createBotResponseSchema.parse(
+        await (
+          await owner(BOT_API_PATHS.create, {
+            name: "Iris",
+            preset: "blank",
+            avatar: { seed: 1, tone: 1 },
+          })
+        ).json(),
+      );
+      const botId = created.bot.id;
+      const conversation = getBotResponseSchema.parse(
+        await (
+          await owner(BOT_API_PATHS.get, {
+            botId,
+            protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+          })
+        ).json(),
+      );
+      const legacyItems: unknown[] = [];
+      for (const item of conversation.items) {
+        if (item.kind === "assistant_message") {
+          const { parts, ...reply } = item;
+          legacyItems.push({ ...reply, text: botReplyText(parts) });
+        } else {
+          legacyItems.push(item);
+        }
+      }
+      const legacyConversation = { ...conversation, items: legacyItems };
+      let failure: "incompatible" | "invalid" | "missing" | "connection" | "none" = "incompatible";
+      await page.route(`**${BOT_API_PATHS.get}`, (route) => {
+        expect(route.request().postDataJSON()).toMatchObject({
+          botId,
+          protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+        });
+        switch (failure) {
+          case "incompatible":
+            return route.fulfill({ json: legacyConversation });
+          case "invalid":
+            return route.fulfill({
+              json: { ...legacyConversation, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
+            });
+          case "missing":
+            return route.fulfill({ status: 404, json: { error: "bot_not_found" } });
+          case "connection":
+            return route.fulfill({ status: 503, json: { error: "computer_unavailable" } });
+          case "none":
+            return route.continue();
+        }
+      });
+      await page.route(`**${BOT_API_PATHS.stream}`, (route) =>
+        failure === "none"
+          ? route.continue()
+          : route.fulfill({ status: 503, json: { error: "computer_unavailable" } }),
+      );
+      await localEnv.signIn(page);
+      const botUrl = `${localEnv.href}/bots/${botId}`;
+      const cases = [
+        ["incompatible", "Bot conversation is incompatible"],
+        ["invalid", "Could not read the Bot conversation"],
+        ["connection", "Could not connect to the Bot"],
+        ["missing", "Bot is no longer available"],
+      ] as const;
+      for (const [kind, title] of cases) {
+        failure = kind;
+        await page.goto(botUrl);
+        await expect(page.getByRole("heading", { name: title })).toBeVisible();
+        await expect(sidebarOf(page).getByRole("link", { name: "Iris" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
+          kind === "missing" ? 0 : 1,
+        );
+        if (process.env.SIGO_DESIGN_SHOTS) {
+          for (const theme of ["dark", "light"] as const) {
+            await setTheme(page, theme);
+            await recordDesignShot(page, {
+              board: "DeskBotChat",
+              state: { platform: "desktop", panel: "closed", failure: kind },
+              theme,
+            });
+          }
+        }
+      }
+      failure = "connection";
+      await page.goto(botUrl);
+      await expect(
+        page.getByRole("heading", { name: "Could not connect to the Bot" }),
+      ).toBeVisible();
+      failure = "none";
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(page.getByRole("main", { name: "Iris session" })).toBeVisible();
+    } finally {
+      await context.close();
+      await localEnv?.dispose();
+      core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   test("Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete", async ({
     browser,

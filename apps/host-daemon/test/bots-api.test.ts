@@ -14,7 +14,12 @@ import {
   updateBot,
   type BotApiTransport,
 } from "@sigo/bots/client";
-import { botReplyText } from "@sigo/bots/contract";
+import {
+  BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  BOT_CONVERSATION_VERSION_MISMATCH,
+  botReplyText,
+} from "@sigo/bots/contract";
 import type { BotStreamEvent } from "@sigo/bots/contract";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
@@ -126,6 +131,44 @@ function createDeferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 describe("Host daemon Bots API & Pi brain integration", () => {
+  test("selects the conversation protocol before reading or opening the stream", async () => {
+    const { transport } = await startTestHostDaemon();
+    const { bot } = await createBot(transport, {
+      name: "Protocol test",
+      preset: "blank",
+      avatar: { seed: 1, tone: 1 },
+    });
+    for (const path of [BOT_API_PATHS.get, BOT_API_PATHS.stream]) {
+      for (const body of [{ botId: bot.id }, { botId: bot.id, protocolVersion: 1 }]) {
+        const response = await transport.openStream(path, body);
+        expect(response.status).toBe(409);
+        await expect(response.json()).resolves.toEqual({
+          error: BOT_CONVERSATION_VERSION_MISMATCH,
+        });
+      }
+      const missing = await transport.openStream(path, {
+        botId: "bot_ffffffffffff",
+        protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+      });
+      expect(missing.status).toBe(404);
+      await expect(missing.json()).resolves.toEqual({ error: "bot_not_found" });
+    }
+    const conversation = await getBot(transport, bot.id);
+    expect(conversation.bot.id).toBe(bot.id);
+    const controller = new AbortController();
+    await streamBots(transport, {
+      botId: bot.id,
+      signal: controller.signal,
+      onEvent(event) {
+        expect(event).toMatchObject({
+          kind: "snapshot",
+          conversation: { bot: { id: bot.id } },
+        });
+        controller.abort();
+      },
+    });
+  });
+
   test("creates Bot, streams memory-updating turn with receipt, steers active turn, persists across restart, and deletes cleanly", async () => {
     const firstStepStarted = createDeferred();
     const releaseFirstStep = createDeferred();

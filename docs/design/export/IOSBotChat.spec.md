@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:0a46febb29b28adb`
+- Source hash: `sha256:c9b620764657232e`
 - Page title: iOS · Bot conversation
 - Group: iOS
 - Preview size: 390 × 844
@@ -22,12 +22,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `model` | enum | ready / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
 | `turn` | enum | normal / modelError / interrupted | "normal" |
 | `scroll` | enum | top / scrolled | "top" |
+| `failure` | enum | none / incompatible / invalid / missing / offline / connection | "none" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal, scroll=top | ios | implemented | 1 |
+| page=chat, sheet=none, failure=incompatible / invalid / missing / offline / connection | ios | implemented | 0 |
+| page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal, scroll=top, failure=none | ios | implemented | 1 |
 | page=chat, sheet=none, voice=recording / transcribed, scroll=top | ios | partial | 0 |
 | page=card, scroll=top | ios | partial | 0 |
 | page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected, scroll=top | ios | implemented | 0 |
@@ -39,12 +41,22 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 
 | State | Theme | File |
 | --- | --- | --- |
-| page=chat, sheet=none, voice=idle, model=ready, turn=normal, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=idle, model=ready, turn=normal, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal__scroll-top.light.png` |
-| page=chat, sheet=half, voice=idle, model=ready, turn=normal, scroll=top | dark | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal__scroll-top.dark.png` |
-| page=chat, sheet=half, voice=idle, model=ready, turn=normal, scroll=top | light | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal__scroll-top.light.png` |
-| page=chat, sheet=full, voice=idle, model=ready, turn=normal, scroll=top | dark | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal__scroll-top.dark.png` |
-| page=chat, sheet=full, voice=idle, model=ready, turn=normal, scroll=top | light | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal__scroll-top.light.png` |
+| page=chat, sheet=none, failure=incompatible | dark | `IOSBotChat/page-chat__sheet-none__failure-incompatible.dark.png` |
+| page=chat, sheet=none, failure=incompatible | light | `IOSBotChat/page-chat__sheet-none__failure-incompatible.light.png` |
+| page=chat, sheet=none, failure=invalid | dark | `IOSBotChat/page-chat__sheet-none__failure-invalid.dark.png` |
+| page=chat, sheet=none, failure=invalid | light | `IOSBotChat/page-chat__sheet-none__failure-invalid.light.png` |
+| page=chat, sheet=none, failure=missing | dark | `IOSBotChat/page-chat__sheet-none__failure-missing.dark.png` |
+| page=chat, sheet=none, failure=missing | light | `IOSBotChat/page-chat__sheet-none__failure-missing.light.png` |
+| page=chat, sheet=none, failure=offline | dark | `IOSBotChat/page-chat__sheet-none__failure-offline.dark.png` |
+| page=chat, sheet=none, failure=offline | light | `IOSBotChat/page-chat__sheet-none__failure-offline.light.png` |
+| page=chat, sheet=none, failure=connection | dark | `IOSBotChat/page-chat__sheet-none__failure-connection.dark.png` |
+| page=chat, sheet=none, failure=connection | light | `IOSBotChat/page-chat__sheet-none__failure-connection.light.png` |
+| page=chat, sheet=none, voice=idle, model=ready, turn=normal, scroll=top, failure=none | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal__scroll-top__failure-none.dark.png` |
+| page=chat, sheet=none, voice=idle, model=ready, turn=normal, scroll=top, failure=none | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal__scroll-top__failure-none.light.png` |
+| page=chat, sheet=half, voice=idle, model=ready, turn=normal, scroll=top, failure=none | dark | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal__scroll-top__failure-none.dark.png` |
+| page=chat, sheet=half, voice=idle, model=ready, turn=normal, scroll=top, failure=none | light | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal__scroll-top__failure-none.light.png` |
+| page=chat, sheet=full, voice=idle, model=ready, turn=normal, scroll=top, failure=none | dark | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal__scroll-top__failure-none.dark.png` |
+| page=chat, sheet=full, voice=idle, model=ready, turn=normal, scroll=top, failure=none | light | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal__scroll-top__failure-none.light.png` |
 | page=chat, sheet=none, voice=recording, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-recording__scroll-top.dark.png` |
 | page=chat, sheet=none, voice=recording, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-recording__scroll-top.light.png` |
 | page=chat, sheet=none, voice=transcribed, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-transcribed__scroll-top.dark.png` |
@@ -191,6 +203,16 @@ Only semantic elements, control flow (if / each) and component references are ke
           - a
             - “Done 12”
             - svg
+- if `{{hasFailure}}`
+  - header aria-label=“Bot navigation bar”
+    - a aria-label=“Back to Bots” → IOSBotsList
+      - svg
+      - “Bots”
+  - main aria-label=“{{failureTitle}}”
+    - h1 “{{failureTitle}}”
+    - p “{{failureDescription}}”
+    - if `{{canRetry}}`
+      - button type=“button” “Try again”
 - if `{{isCard}}`
   - header aria-label=“Bot decision navigation bar”
     - a aria-label=“Back to Inbox” → IOSInbox
@@ -240,6 +262,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Tasks”
 - “Profile”
 - “Done 12”
+- “Try again”
 - “Bot decision navigation bar”
 - “Back to Inbox”
 - “Inbox”
@@ -249,6 +272,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “Bot conversation is incompatible”
+- “Update Sigo on this device and the Computer that hosts this Bot, then try again.”
+- “Could not read the Bot conversation”
+- “Sigo received conversation data in an unexpected format.”
+- “Bot is no longer available”
+- “This Bot could not be found on its Computer.”
+- “Offline conversation unavailable”
+- “Connect to the Computer that hosts this Bot to load its conversation.”
+- “Could not connect to the Bot”
+- “Check the connection to the Computer that hosts this Bot and try again.”
 - “Ready”
 - “No model”
 - “Not found”

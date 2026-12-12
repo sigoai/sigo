@@ -1,3 +1,4 @@
+import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { Workspace } from "@sigo/workspaces/contract";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -5,6 +6,7 @@ import { StyleSheet, View } from "react-native";
 
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { HomeTabs, type HomeTab } from "../home-tabs.tsx";
+import { accountInboxesStore } from "../inbox/account-inboxes-store.ts";
 import type { InboxVerification, InlineQuickReply } from "../inbox/inbox-screen.tsx";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, FormScrollView, LoadingPanel } from "../ui/index.ts";
@@ -12,20 +14,20 @@ import type {
   MobileJoinViewerSummary,
   MobileWorkspaceJoinTarget,
 } from "../workspaces/workspace-join-state.ts";
-import { ComputersScreen } from "./account-screens.tsx";
-import { ComputerScreen } from "./computer-screen.tsx";
 import { DeviceConfirmScreen } from "./device-confirm.tsx";
 import { serviceProblemText, ServiceSwitch } from "./service-switch.tsx";
+import type { OpenedSpaceTarget } from "./space-list.tsx";
+import { SpacesHome, type IndexedSpace } from "./spaces-home.tsx";
 import { useAccount } from "./use-account.ts";
 import type { Computer } from "./use-computers.ts";
 import { WelcomeScreen } from "./welcome-screen.tsx";
 
-/** Opened computer: either tapped from the list or opened directly after scanning a QR code. */
+/** Focused computer: either selected from Settings / search or paired via QR code. */
 export type OpenedComputer = Pick<Computer, "id" | "name">;
 
 /**
- * Home screen: shows Welcome and sign-in when signed out; when signed in shows Inbox / Spaces bottom tabs.
- * Spaces shows "My computers" and lists Terminals for an online computer; Inbox aggregates agents across all computers in the Account.
+ * Home screen: shows Welcome and sign-in when signed out; when signed in shows Inbox / Bots / Spaces tabs.
+ * Spaces shows all computers' real Spaces directly on one page (IOSSpaces); Account actions live in Settings -> Account.
  */
 export function AccountHome({
   service,
@@ -43,6 +45,7 @@ export function AccountHome({
   onTab,
   verification,
   initialComputer,
+  onOpenSpace,
   onOpenTerminal,
   onOpenBot,
   onChangeService,
@@ -77,8 +80,10 @@ export function AccountHome({
   onTab: (tab: HomeTab) => void;
   /** Request carried from tapping a push notification that should be verified first. */
   verification: InboxVerification | undefined;
-  /** Computer opened immediately after QR pairing completes. */
+  /** Computer prioritized immediately after QR pairing completes. */
   initialComputer?: OpenedComputer | undefined;
+  /** Push IOSSpaceDetail onto the navigation stack. */
+  onOpenSpace: (target: OpenedSpaceTarget) => void;
   /**
    * `viaInbox`: opened from Inbox so the Terminal screen prompts to verify the request first;
    * `title`: known Terminal title; `place`: real working directory and computer name for the Terminal screen subtitle.
@@ -106,8 +111,14 @@ export function AccountHome({
   onActiveWorkspaceRemoved?: ((workspaceName: string) => void) | undefined;
 }) {
   const account = useAccount(service);
-  const [computer, setComputer] = useState<OpenedComputer | undefined>(initialComputer);
+  const inboxes = useStore(accountInboxesStore, (value) => value);
+  const [focusedComputer, setFocusedComputer] = useState<OpenedComputer | undefined>(
+    initialComputer,
+  );
   const [confirmingDevice, setConfirmingDevice] = useState(false);
+  const [spacesByComputer, setSpacesByComputer] = useState<Record<string, readonly IndexedSpace[]>>(
+    {},
+  );
 
   const { state } = account;
   const signedIn = state.kind === "signed_in";
@@ -132,14 +143,23 @@ export function AccountHome({
       reportViewer(undefined);
     };
   }, [signedIn, viewerEmail, viewerName]);
-  /** Back from an opened computer or device confirmation to `My computers`. */
-  const closeSpacesChild =
-    confirmingDevice || computer
-      ? () => {
-          setConfirmingDevice(false);
-          setComputer(undefined);
+
+  const handleSpacesIndex = useEffectEvent(
+    (environmentId: string, spaces: readonly IndexedSpace[]) => {
+      setSpacesByComputer((current) => {
+        if (spaces.length === 0) {
+          if (!(environmentId in current)) return current;
+          const next = { ...current };
+          delete next[environmentId];
+          return next;
         }
-      : undefined;
+        return { ...current, [environmentId]: spaces };
+      });
+    },
+  );
+
+  const indexedSpaces = Object.values(spacesByComputer).flat();
+
   if (state.kind === "loading") return <LoadingPanel label="Loading account" />;
   if (state.kind === "unavailable")
     return (
@@ -182,34 +202,31 @@ export function AccountHome({
       tab={tab}
       onTab={onTab}
       verification={verification}
+      openSpace={onOpenSpace}
       openTerminal={(reference, title, place) => onOpenTerminal(reference, true, title, place)}
       openBot={onOpenBot}
       showInSpaces={(opened) => {
         setConfirmingDevice(false);
-        setComputer(opened);
+        setFocusedComputer(opened);
         onTab("spaces");
       }}
       account={{ name: state.name, email: state.email }}
-      onOpenAccount={() => {
-        setConfirmingDevice(false);
-        setComputer(undefined);
-        onTab("spaces");
-      }}
       onConfirmDevice={() => {
-        setComputer(undefined);
         setConfirmingDevice(true);
         if (split) onSpacesOpen(true);
         else onTab("spaces");
       }}
+      onSignOut={() => void account.signOut()}
+      onDeleteAccount={account.deleteAccount}
       onExpired={account.reload}
       activeWorkspace={activeWorkspace}
       onWorkspaceJoined={onWorkspaceJoined}
       onOpenWorkspaceJoin={onOpenWorkspaceJoin}
       onActiveWorkspaceRemoved={onActiveWorkspaceRemoved}
-      // Phone: the in-tab back lives in the Spaces native bar (SIGO-660); iPad: in the docked Spaces section header.
+      indexedSpaces={indexedSpaces}
       spacesBack={
-        closeSpacesChild !== undefined
-          ? { title: "My computers", onPress: closeSpacesChild }
+        confirmingDevice
+          ? { title: "Spaces", onPress: () => setConfirmingDevice(false) }
           : undefined
       }
       spaces={
@@ -221,32 +238,25 @@ export function AccountHome({
               onDone={() => setConfirmingDevice(false)}
             />
           </View>
-        ) : computer ? (
+        ) : (
           <View style={split ? styles.sidebarScreen : styles.screen}>
-            <ComputerScreen
+            <SpacesHome
               service={service}
-              environmentId={computer.id}
-              computerName={computer.name}
+              accountName={state.name}
+              inboxes={inboxes}
               active={spacesActive}
-              terminalShowsConnection={selected?.environmentId === computer.id}
+              terminalEnvironmentId={selected?.environmentId}
               networkEpoch={networkEpoch}
-              onLeave={() => setComputer(undefined)}
+              focusedComputerId={focusedComputer?.id}
+              onConfirmDevice={() => setConfirmingDevice(true)}
+              onOpenSpace={onOpenSpace}
               onOpenTerminal={(reference, title, place) =>
                 onOpenTerminal(reference, false, title, place)
               }
+              onExpired={account.reload}
+              onSpacesIndex={handleSpacesIndex}
             />
           </View>
-        ) : (
-          <ComputersScreen
-            service={service}
-            name={state.name}
-            email={state.email}
-            onOpen={setComputer}
-            onConfirmDevice={() => setConfirmingDevice(true)}
-            onSignOut={() => void account.signOut()}
-            onDelete={account.deleteAccount}
-            onExpired={account.reload}
-          />
         )
       }
     />

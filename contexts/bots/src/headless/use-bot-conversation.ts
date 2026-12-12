@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { useEffect, useState } from "react";
 
 import {
+  BotConversationError,
   createBotConversationStore,
   readBotSnapshot,
   runBotStream,
@@ -16,6 +17,7 @@ import {
   registerBotClientResource,
   setBotCatalog,
 } from "./bot-cache.ts";
+import { botConversationFailure, type BotConversationFailure } from "./bot-conversation-failure.ts";
 import {
   botDetailQueryOptions,
   botQueryKeys,
@@ -34,7 +36,8 @@ interface ConversationLease {
 export interface BotConversationSubscription extends BotConversationState {
   readonly conversation: BotConversationStore;
   readonly isLoading: boolean;
-  readonly isError: boolean;
+  readonly failure: BotConversationFailure | null;
+  readonly retry: () => void;
   readonly loadEarlierMessages: () => Promise<void>;
 }
 
@@ -69,6 +72,11 @@ export function useBotConversationSubscription(
     setLease(current);
   }
   const { conversation } = current;
+  const [streamFailure, setStreamFailure] = useState<{
+    conversation: BotConversationStore;
+    error: BotConversationError;
+  }>();
+  const [retryCount, setRetryCount] = useState(0);
   const selectTurn = useShallow((turn: BotConversationState["view"]["activeTurn"]) =>
     turn && !includeLiveReplyParts
       ? { turnId: turn.turnId, startedAt: turn.startedAt, parts: EMPTY_PARTS }
@@ -146,9 +154,13 @@ export function useBotConversationSubscription(
           }
         }
       },
-      onDisconnect() {
+      onDisconnect(error) {
         const wasOnline = conversation.store.getState().online;
         conversation.disconnect();
+        if (error) {
+          setStreamFailure({ conversation, error });
+          return;
+        }
         if (!wasOnline) return;
         const cached = queryClient.getQueryData(detailKey);
         const invalidate = () =>
@@ -179,13 +191,25 @@ export function useBotConversationSubscription(
       conversation.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the lease identity binds one environment and snapshot source; adapters are recreated by the shell.
-  }, [active, avoidWake, botId, conversation, queryClient]);
+  }, [active, avoidWake, botId, conversation, queryClient, retryCount]);
+
+  const streamError = streamFailure?.conversation === conversation ? streamFailure.error : null;
+  const queryError =
+    query.error instanceof BotConversationError || !state.read ? query.error : null;
+  const failure = active
+    ? botConversationFailure(state.view.deleted, streamError ?? queryError)
+    : null;
 
   return {
     ...state,
     conversation,
-    isLoading: active && query.isPending && !state.read && !state.view.deleted,
-    isError: active && query.isError && !state.read,
+    isLoading: active && !failure && query.isPending && !state.read,
+    failure,
+    retry() {
+      setStreamFailure(undefined);
+      setRetryCount((count) => count + 1);
+      void query.refetch();
+    },
     loadEarlierMessages: () => conversation.loadEarlier(client.snapshots, client.environmentId),
   };
 }

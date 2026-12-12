@@ -1,5 +1,11 @@
 import {
+  BotConversationError,
+  parseBotConversationData,
+  requireBotConversationVersion,
+} from "./client/bot-conversation-protocol.ts";
+import {
   BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
   answerDecisionCardResponseSchema,
   botInboxResponseSchema,
   botSnapshotKeyResponseSchema,
@@ -110,8 +116,19 @@ export async function getBot(
   botId: string,
   signal?: AbortSignal,
 ): Promise<GetBotResponse> {
-  const raw = await transport.postJson(BOT_API_PATHS.get, { botId }, signal);
-  return getBotResponseSchema.parse(raw);
+  let raw: unknown;
+  try {
+    raw = await transport.postJson(
+      BOT_API_PATHS.get,
+      { botId, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
+      signal,
+    );
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new BotConversationError("invalid_response", error);
+    throw error;
+  }
+  requireBotConversationVersion(raw, "protocolVersion");
+  return parseBotConversationData(getBotResponseSchema, raw);
 }
 
 export async function sendBotMessage(
@@ -502,6 +519,13 @@ export {
   type BotSnapshotReaderPort,
 } from "./client/bot-snapshots.client.ts";
 export { MAX_BOT_STREAM_LINE_BYTES, runBotStream, streamBots } from "./client/bot-stream.client.ts";
+export {
+  BotConversationError,
+  botConversationRejection,
+  parseBotArchivePage,
+  parseBotReadSnapshot,
+  type BotConversationErrorKind,
+} from "./client/bot-conversation-protocol.ts";
 export {
   createEnvironmentBotsStore,
   upsertBotSummary,

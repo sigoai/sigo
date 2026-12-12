@@ -1,5 +1,8 @@
+import { useStore } from "@sigo/state/react";
 import { requireOptionalNativeModule } from "expo";
 import { useEffect, useRef, useState } from "react";
+
+import { dictationModeStore } from "../storage/preferences-storage.ts";
 
 // Hold-to-dictate voice input for mobile BotConversation (Decision 0053, board IOSBotChat voice=idle|recording|transcribed).
 // Uses system dictation when available via an optional native module and strictly transcribes into the draft box without auto-sending.
@@ -96,6 +99,7 @@ export function useVoiceDictation({
   readonly onTranscript: (transcript: string) => void;
   readonly backend?: VoiceDictationBackend | undefined;
 }): VoiceDictationState {
+  const dictationMode = useStore(dictationModeStore, (value) => value);
   const [defaultBackend] = useState<VoiceDictationBackend>(() =>
     createSystemVoiceDictationBackend(),
   );
@@ -124,6 +128,18 @@ export function useVoiceDictation({
     setCanceling(false);
     setElapsedSeconds(0);
     const engine = activeBackend;
+    if (dictationMode === "off") {
+      setPhase("idle");
+      setNotice("Dictation is off. Turn it on in Settings > Input > Dictation.");
+      return;
+    }
+    if (dictationMode === "keyboard") {
+      setPhase("idle");
+      setNotice(
+        "Dictation is set to system keyboard. Use the keyboard microphone, or switch to on-device in Settings.",
+      );
+      return;
+    }
     if (!engine.isAvailable()) {
       setPhase("idle");
       setNotice(
@@ -194,7 +210,7 @@ export function useVoiceDictation({
     elapsedSeconds,
     canceling,
     notice,
-    available: activeBackend.isAvailable(),
+    available: dictationMode === "on_device" && activeBackend.isAvailable(),
     pressIn,
     moveDragY,
     release,

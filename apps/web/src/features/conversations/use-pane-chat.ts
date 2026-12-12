@@ -48,6 +48,11 @@ export interface PaneChat {
   readonly uploadImage: ChatImageUpload;
   /** The agent's slash commands for the composer's `/` menu. */
   readonly commands: () => Promise<readonly ConversationCommand[]>;
+  /**
+   * Reads the message the agent suggests sending next off its own input; only Claude Code drafts one (checked on
+   * 2.1.346; Codex 0.177 and Antigravity 1.5.29 have none, decision 0127).
+   */
+  readonly suggestion?: (() => Promise<string | undefined>) | undefined;
   /** Switches one of the agent's settings (a Chat bridge, decision 0109). */
   readonly setConfig: (
     configId: string,
@@ -143,6 +148,10 @@ export function usePaneChat(
     uploadImage: (image, signal) =>
       conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
     commands: () => conversations?.commands(reference) ?? Promise.resolve([]),
+    suggestion:
+      app === CLAUDE_CODE_APP
+        ? () => conversations?.suggestion(reference) ?? Promise.resolve(undefined)
+        : undefined,
     setConfig: (configId, value) =>
       conversations?.setConfig(reference, configId, value) ?? Promise.resolve("not_open"),
     loadOlder: () => conversations?.loadOlder(reference),

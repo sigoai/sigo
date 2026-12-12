@@ -124,6 +124,18 @@ _Avoid_: Read-only, read-only mode
 **Take control**:
 The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 
+**Message box**:
+The default way to type into a terminal on a phone: text is written and edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
+_Avoid_: Reply bar, compose box, input field (for this surface)
+
+**Direct typing**:
+The way of typing where every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor. Used for full-screen terminal programs and with a hardware keyboard. UI labels use `Type in terminal` ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
+_Avoid_: Raw mode, live input, keystroke mode
+
+**Key bar**:
+The row of terminal keys (esc, ctrl, alt, tab, arrows, symbols) above the phone keyboard. Its keys always go to the terminal immediately, in both the message box and direct typing.
+_Avoid_: Accessory bar, toolbar (for this row)
+
 **Redraw**:
 Triggering a full-screen repaint of the terminal program (`Redraw terminal`) when the current device holds control, fixing display corruption without clearing history or reconnecting. Unavailable while only observing.
 

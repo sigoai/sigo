@@ -6,6 +6,8 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useState, type ReactNode } from "react";
 import { StyleSheet, View, type ScrollViewProps } from "react-native";
 
+import type { OpenedSpaceTarget } from "../account/space-list.tsx";
+import type { IndexedSpace } from "../account/spaces-home.tsx";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import type { PageHeaderSearch } from "../page-header/page-header.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
@@ -29,15 +31,19 @@ export function useJumpSearch(placeholder: string): JumpSearch {
 export function JumpSearchLayout({
   jump,
   inboxes,
+  spaces,
   scrollProps,
+  onOpenSpace,
   onOpenTerminal,
   onOpenComputer,
   children,
 }: {
   readonly jump: JumpSearch;
   readonly inboxes: readonly ComputerInbox[];
+  readonly spaces?: readonly IndexedSpace[] | undefined;
   /** Page scroll props for the results list (system insets, Android bar elevation). */
   readonly scrollProps?: ScrollViewProps | undefined;
+  readonly onOpenSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -52,8 +58,16 @@ export function JumpSearchLayout({
       {/* Results come first so they are the bar's tracked ScrollView while searching. */}
       {searching && (
         <SidebarSearchResults
-          result={searchSidebar(inboxes, jump.query)}
+          result={searchSidebar(inboxes, jump.query, spaces)}
           scrollProps={scrollProps}
+          onOpenSpace={
+            onOpenSpace
+              ? (target) => {
+                  jump.clear();
+                  onOpenSpace(target);
+                }
+              : undefined
+          }
           onOpenTerminal={(reference, title, place) => {
             jump.clear();
             onOpenTerminal(reference, title, place);

@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
-import { Platform, useColorScheme, View } from "react-native";
+import { useStore } from "@sigo/state/react";
+import { useEffect, type ReactNode } from "react";
+import { Appearance, Platform, useColorScheme, View } from "react-native";
 
+import { appearancePreferenceStore } from "../../storage/preferences-storage.ts";
 import { paletteFor } from "./palette.ts";
-import { resolveTheme, type ResolvedTheme } from "./themePreference.ts";
+import { nativeColorSchemeFor, resolveTheme, type ResolvedTheme } from "./themePreference.ts";
 import { PlatformContext, ThemeContext, type MobilePlatform } from "./themeState.ts";
 import { themeVarStyles } from "./themeVarStyles.ts";
 
@@ -10,12 +12,28 @@ import { themeVarStyles } from "./themeVarStyles.ts";
 const PLATFORM: MobilePlatform = Platform.OS === "android" ? "android" : "ios";
 
 /**
- * Theme root: resolves OS appearance into dark/light and applies the platform-matched CSS variables to the subtree.
+ * Theme root: resolves the device-local appearance preference and OS appearance into dark/light,
+ * syncs native UIKit/Android chrome via `Appearance.setColorScheme`, and applies platform-matched CSS variables.
  * `className` consumers read `vars()`, while imperative callers read `useThemeColors()`; both share the same generated palette.
  */
-export function ThemeProvider({ children }: { readonly children: ReactNode }) {
+export function ThemeProvider({
+  children,
+  ignorePreference = false,
+}: {
+  readonly children: ReactNode;
+  /** Used by dev Gallery / capture screens that drive `Appearance.setColorScheme` directly. */
+  readonly ignorePreference?: boolean;
+}) {
   const scheme = useColorScheme();
-  const theme = resolveTheme(scheme);
+  const savedPreference = useStore(appearancePreferenceStore, (value) => value);
+  const preference = ignorePreference ? "system" : savedPreference;
+
+  useEffect(() => {
+    if (ignorePreference) return;
+    Appearance.setColorScheme(nativeColorSchemeFor(preference));
+  }, [ignorePreference, preference]);
+
+  const theme = resolveTheme(scheme, preference);
   return (
     <PlatformContext value={PLATFORM}>
       <ThemeContext value={theme}>

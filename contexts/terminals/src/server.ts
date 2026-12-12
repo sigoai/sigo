@@ -2,6 +2,7 @@ export {
   listTerminals,
   readCallerPanes,
   type CallerPane,
+  readTerminalPreviews,
   readTerminalTail,
   readFinishedTerminalScreen,
   rerunTerminal,

@@ -12,6 +12,10 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import {
+  BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+} from "../../contexts/bots/src/contract.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -254,9 +258,14 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       await expect
         .poll(
           async () => {
-            const view = z
-              .object({ modelReadiness: z.object({ state: z.string() }) })
-              .parse(await (await owner("/api/bots/get", { botId })).json());
+            const view = z.object({ modelReadiness: z.object({ state: z.string() }) }).parse(
+              await (
+                await owner(BOT_API_PATHS.get, {
+                  botId,
+                  protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+                })
+              ).json(),
+            );
             return view.modelReadiness.state;
           },
           { timeout: 20_000 },

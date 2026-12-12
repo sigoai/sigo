@@ -16,7 +16,8 @@ export const FAKE_CLAUDE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 
 /**
  * Stand-in for Claude Code: writes the PID file and transcript like the real program, appends a record on `a`, 250
- * on `p`, and on `/clear` moves to a new conversation whose transcript starts with the next message.
+ * on `p`, draws its input box with a suggestion on `s`, and on `/clear` moves to a new conversation whose transcript
+ * starts with the next message.
  * Arguments: home, fixture, session id, then optionally the reported `status.app` (default `claude-code`, what the
  * real program reports) and `no-pid-file` to skip the PID file, like an agent that has not started a session.
  */
@@ -53,6 +54,10 @@ for line in sys.stdin:
                 record = {'type': 'assistant', 'uuid': 'note-' + str(n), 'isSidechain': False,
                           'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'Earlier note ' + str(n)}]}}
                 f.write(json.dumps(record) + '\n')
+    elif line.strip() == 's':
+        # Like Claude Code after some turns, its input box holds a suggestion for the next message (decision 0127).
+        rule = '\u2500' * 40
+        print('\n' + rule + '\n\u276f\u00a0run the tests\n' + rule, flush=True)
     elif line.strip() == '/clear':
         session = str(uuid.uuid4())
         transcript = home + '/.claude/projects/-work-app/' + session + '.jsonl'

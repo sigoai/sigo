@@ -16,6 +16,8 @@ import {
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
+import type { OpenedSpaceTarget } from "./account/space-list.tsx";
+import type { IndexedSpace } from "./account/spaces-home.tsx";
 import { SpacesPage } from "./account/spaces-page.tsx";
 import { useComputers } from "./account/use-computers.ts";
 import { BotDecisionScreen } from "./bots/bot-decision-screen.tsx";
@@ -91,13 +93,17 @@ export function HomeTabs({
   onTab,
   verification,
   spaces,
+  indexedSpaces,
   spacesBack,
+  openSpace,
   openTerminal,
   openBot,
   showInSpaces,
   account,
   onOpenAccount,
   onConfirmDevice,
+  onSignOut,
+  onDeleteAccount,
   onExpired,
   activeWorkspace,
   onWorkspaceJoined,
@@ -124,20 +130,26 @@ export function HomeTabs({
   /** Request carried by tapping a push notification; verified upon entering Inbox. */
   verification: InboxVerification | undefined;
   spaces: ReactNode;
-  /** Phone Spaces in-tab back (e.g. `My computers` from an opened computer), shown in the native bar (SIGO-660). */
+  /** Indexed Spaces across connected computers for navigation-bar search. */
+  indexedSpaces?: readonly IndexedSpace[] | undefined;
+  /** Optional in-tab back action (e.g. leaving device confirmation). */
   spacesBack?: BackAction | undefined;
+  /** Push IOSSpaceDetail for the selected Space. */
+  openSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
   /** `title`: known terminal title when opened from sidebar; `place`: working directory and computer name for the right-pane subtitle. */
   openTerminal: (reference: TerminalReference, title?: string, place?: TerminalPlace) => void;
   /** Open a Bot conversation (full-screen on phone, right pane on iPad). */
   openBot: (ref: SelectedBotRef, environmentName: string, online: boolean) => void;
-  /** Switch to Spaces and open this computer. */
+  /** Switch to Spaces and focus this computer. */
   showInSpaces: (computer: { id: string; name: string }) => void;
   /** Account shown in the Settings account section. */
   account: { name: string; email: string };
-  /** Settings account row: switch to "My computers" in Spaces (account screen). */
-  onOpenAccount: () => void;
+  /** Legacy account row fallback when Settings does not host Sign out / Delete account. */
+  onOpenAccount?: (() => void) | undefined;
   /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
   onConfirmDevice: () => void;
+  onSignOut?: (() => void) | undefined;
+  onDeleteAccount?: (() => Promise<void>) | undefined;
   onExpired: () => void;
   /** Currently active Workspace in this mobile session; triggers removed state when access is revoked. */
   activeWorkspace?: { readonly id: string; readonly name: string } | undefined;
@@ -397,14 +409,20 @@ export function HomeTabs({
           readAt={readAt}
           inboxes={inboxes}
           onDone={() => setSettings(false)}
-          onOpenAccount={() => {
-            setSettings(false);
-            onOpenAccount();
-          }}
+          onOpenAccount={
+            onOpenAccount
+              ? () => {
+                  setSettings(false);
+                  onOpenAccount();
+                }
+              : undefined
+          }
           onOpenComputer={(computer) => {
             setSettings(false);
             showInSpaces(computer);
           }}
+          onSignOut={onSignOut}
+          onDeleteAccount={onDeleteAccount}
         />
       )}
       <View style={styles.root}>
@@ -419,7 +437,9 @@ export function HomeTabs({
             spaces={
               <SpacesPage
                 inboxes={inboxes}
+                indexedSpaces={indexedSpaces}
                 onSettings={() => setSettings(true)}
+                onOpenSpace={openSpace}
                 onOpenTerminal={openTerminal}
                 onOpenComputer={showInSpaces}
                 back={spacesBack}
@@ -431,11 +451,13 @@ export function HomeTabs({
         ) : (
           <SplitSidebar
             inboxes={inboxes}
+            indexedSpaces={indexedSpaces}
             inbox={inbox}
             spaces={spaces}
             spacesOpen={spacesOpen}
             onSpacesOpen={onSpacesOpen}
             spacesBack={spacesBack}
+            onOpenSpace={openSpace}
             onOpenTerminal={openTerminal}
             onOpenComputer={showInSpaces}
           />

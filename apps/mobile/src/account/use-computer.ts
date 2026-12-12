@@ -1,5 +1,6 @@
 import { trustedDevicesQueryOptions, useAccessMutation } from "@sigo/access/headless";
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
+import { useConnectionNotice } from "@sigo/environment/headless";
 import { useQuery } from "@tanstack/react-query";
 
 import { decideApproval, listDevices } from "../environment-api.ts";
@@ -15,6 +16,31 @@ export type ComputerState =
   | ComputerAccess
   | { kind: "loading" }
   | { kind: "failed"; message?: string };
+
+export function useComputerConnectionNotice(
+  banner: ComputerConnectionBanner | undefined,
+  projection: EnvironmentProjectionState | undefined,
+  retryConnection: () => void,
+  hidden = false,
+) {
+  const interrupted = banner?.scope === "transport" || banner?.scope === "local_core";
+  const phase = useConnectionNotice(
+    interrupted,
+    projection?.localCore.lastErrorCode === "identity_changed",
+  );
+  const connectionBanner = !interrupted
+    ? banner
+    : hidden || phase === "grace"
+      ? undefined
+      : phase === "reconnecting"
+        ? { ...banner, title: "Reconnecting…", detail: "", tone: "neutral" as const }
+        : banner;
+  return {
+    interrupted,
+    connectionBanner,
+    retryNotice: phase === "warning" ? retryConnection : undefined,
+  };
+}
 
 export interface ComputerAccessSnapshot {
   readonly state: ComputerState;

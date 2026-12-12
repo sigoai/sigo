@@ -229,16 +229,19 @@ function ChatThread({
                 setSends((count) => count + 1);
                 const sent = onSend(text);
                 const id = sends;
-                setQueue([
-                  ...pending,
-                  {
-                    id,
-                    text,
-                    after: shown.findLast((entry) => entry.kind === "user")?.id,
-                    place: pending.length + 1,
-                    queued: activity !== undefined,
-                  },
-                ]);
+                // A command is recorded as a command row (0089), or not at all (`/clear`), never as a user message, so
+                // a copy of it would wait forever and hold up the messages sent after it.
+                if (!COMMAND.test(text))
+                  setQueue([
+                    ...pending,
+                    {
+                      id,
+                      text,
+                      after: shown.findLast((entry) => entry.kind === "user")?.id,
+                      place: pending.length + 1,
+                      queued: activity !== undefined,
+                    },
+                  ]);
                 // A message that did not go out goes back to the field instead (ChatComposer).
                 void sent?.then((ok) => {
                   if (!ok) setQueue((all) => all.filter((message) => message.id !== id));
@@ -247,6 +250,8 @@ function ChatThread({
               }}
               onTerminal={onTerminal}
               {...composer}
+              // The agent's suggestion is for its next message: gone once one is on its way or the agent works.
+              suggestion={working || request ? undefined : composer?.suggestion}
               onStop={
                 composer?.onStop &&
                 (async () => {
@@ -299,6 +304,9 @@ interface Queued {
   /** Sent while the agent worked, so its input queued it (decision 0117). */
   readonly queued: boolean;
 }
+
+/** What the agent runs as a command: `!` shell input, or `/name` (a message starting with a path like `/Users/x` is not). */
+const COMMAND = /^(?:!|\/[^\s/]+(?:\s|$))/;
 
 function usersAfter(entries: readonly ChatEntry[], after: string | undefined): number {
   const from = after === undefined ? 0 : entries.findIndex((entry) => entry.id === after) + 1;

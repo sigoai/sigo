@@ -103,6 +103,11 @@ export interface ConversationsClient {
   loadOlder(reference: TerminalReference): void;
   /** The slash commands the watched terminal's agent takes, for the composer's `/` menu; empty when Chat is not open. */
   commands(reference: TerminalReference): Promise<readonly ConversationCommand[]>;
+  /**
+   * The message the watched terminal's agent suggests sending next, read from its own input (decision 0127); none when
+   * it shows none, Chat is not open, or the channel drops.
+   */
+  suggestion(reference: TerminalReference): Promise<string | undefined>;
   dispose(): void;
 }
 
@@ -152,6 +157,7 @@ export function createConversationsClient(
   const configs = new Map<number, (outcome: "set" | ConversationConfigFailure) => void>();
   const images = new Map<number, (outcome: { path: string } | ConversationImageFailure) => void>();
   const commandLists = new Map<number, (commands: readonly ConversationCommand[]) => void>();
+  const suggestions = new Map<number, (text: string | undefined) => void>();
 
   // Frames wait until the transport exists and has reported open; either can happen first.
   const flush = (): void => {
@@ -192,6 +198,8 @@ export function createConversationsClient(
     images.clear();
     for (const settle of commandLists.values()) settle([]);
     commandLists.clear();
+    for (const settle of suggestions.values()) settle(undefined);
+    suggestions.clear();
     if (final || disposed) {
       clearTimeout(reconnectTimer);
       reconnectTimer = undefined;
@@ -269,7 +277,8 @@ export function createConversationsClient(
       configs.get(frame.seq)?.("unavailable");
       images.get(frame.seq)?.("unavailable");
       commandLists.get(frame.seq)?.([]);
-      for (const pending of [sends, stops, configs, images, commandLists])
+      suggestions.get(frame.seq)?.(undefined);
+      for (const pending of [sends, stops, configs, images, commandLists, suggestions])
         pending.delete(frame.seq);
       return;
     }
@@ -295,6 +304,11 @@ export function createConversationsClient(
     if (frame.op === "commands") {
       commandLists.get(frame.seq)?.(frame.commands);
       commandLists.delete(frame.seq);
+      return;
+    }
+    if (frame.op === "suggestion") {
+      suggestions.get(frame.seq)?.(frame.text);
+      suggestions.delete(frame.seq);
       return;
     }
     if (frame.op === "image_saved" || frame.op === "image_failed") {
@@ -436,6 +450,14 @@ export function createConversationsClient(
       );
       sendFrame({ id: subscription.id, op: "commands", seq });
       return listed;
+    },
+    suggestion(reference) {
+      const subscription = subscriptions.get(conversationKey(reference));
+      if (subscription?.state.status !== "open") return Promise.resolve(undefined);
+      const seq = nextSeq++;
+      const read = new Promise<string | undefined>((resolve) => suggestions.set(seq, resolve));
+      sendFrame({ id: subscription.id, op: "suggestion", seq });
+      return read;
     },
     uploadImage(reference, { type, bytes }, signal) {
       const subscription = subscriptions.get(conversationKey(reference));

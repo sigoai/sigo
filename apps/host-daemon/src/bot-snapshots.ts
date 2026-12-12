@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type {
-  BotConversationItem,
-  BotPresenceSnapshotPlaintext,
-  BotReadArchivePagePlaintext,
-  BotReadArchivePageRef,
-  BotReadSnapshotPlaintext,
-  PublishBotSnapshotsResponse,
+import {
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  type BotConversationItem,
+  type BotPresenceSnapshotPlaintext,
+  type BotReadArchivePagePlaintext,
+  type BotReadArchivePageRef,
+  type BotReadSnapshotPlaintext,
+  type PublishBotSnapshotsResponse,
 } from "@sigo/bots/contract";
 import type { BotService } from "@sigo/bots/server";
 import {
@@ -118,7 +119,7 @@ export function splitConversationArchivePages(
     const last = chunk[chunk.length - 1];
     if (!first || !last) continue;
     archiveChunks.push({
-      pageId: `page-${first.seq}-${last.seq}`,
+      pageId: `v${BOT_CONVERSATION_PROTOCOL_VERSION}-page-${first.seq}-${last.seq}`,
       fromSeq: first.seq,
       toSeq: last.seq,
       items: chunk,
@@ -234,7 +235,7 @@ export function createBotSnapshotPublisher(
       }
 
       const archivePayload: BotReadArchivePagePlaintext = {
-        version: 1,
+        version: BOT_CONVERSATION_PROTOCOL_VERSION,
         environmentId: options.environmentId,
         botId,
         pageId: chunk.pageId,
@@ -273,7 +274,7 @@ export function createBotSnapshotPublisher(
     readSeqByBot.set(botId, nextSeq);
 
     const snapshotPayload: BotReadSnapshotPlaintext = {
-      version: 1,
+      version: BOT_CONVERSATION_PROTOCOL_VERSION,
       environmentId: options.environmentId,
       environmentName: options.environmentName,
       updatedAt,

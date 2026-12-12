@@ -1,4 +1,5 @@
 import { streamBots } from "@sigo/bots/client";
+import { BOT_CONVERSATION_PROTOCOL_VERSION } from "@sigo/bots/contract";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import type { InboxEntryIdentity } from "@sigo/terminals/contract";
 import { describe, expect, it, vi } from "vitest";
@@ -119,6 +120,15 @@ it("reads Bot stream messages with a native Response that does not expose a stre
         : {
             status: 200,
             async *chunks() {
+              yield encoder.encode(
+                JSON.stringify({
+                  kind: "snapshot",
+                  protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+                  environmentId: "env-1",
+                  revision: 0,
+                  bots: [],
+                }) + "\n",
+              );
               yield encoder.encode(JSON.stringify(event) + "\n");
             },
             discard: async () => undefined,

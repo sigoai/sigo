@@ -3,13 +3,19 @@ import {
   trustedDevicesSchema,
   type ProofPurpose,
 } from "@sigo/access/contract";
-import type { BotApiTransport } from "@sigo/bots/client";
+import { botConversationRejection, type BotApiTransport } from "@sigo/bots/client";
 import {
   ENVIRONMENT_STREAM_PATH,
   readEnvironmentStreamEvents,
   type EnvironmentStreamEvent,
 } from "@sigo/environment/contract";
 import { parseLayoutView, type LayoutView } from "@sigo/layout/client";
+import {
+  layoutReceiptSchema,
+  versionedLayoutSchema,
+  type LayoutIntent,
+  type VersionedLayout,
+} from "@sigo/layout/contract";
 import {
   inboxOpenResponseSchema,
   type InboxTarget,
@@ -26,12 +32,15 @@ import {
   type OperationApproval,
   type OperationApprovalDecision,
   readInboxEvents,
+  TERMINAL_PREVIEWS_PATH,
   terminalDirectorySchema,
+  terminalPreviewsResponseSchema,
   type InboxEntryIdentity,
   type InboxMarkAction,
   type InboxRequest,
   type QuickReplyInput,
   type TerminalInbox,
+  type TerminalReference,
 } from "@sigo/terminals/contract";
 
 import {
@@ -127,6 +136,98 @@ export async function listLayout(
 ): Promise<LayoutView> {
   const reply = await postWithDevice(environment, "/api/layout", "layout-read", { coreId }, signal);
   return parseLayoutView(await readJson(reply));
+}
+
+/** Layout write was dispatched but the HTTP receipt was lost; never auto-replay so terminals are not duplicated. */
+export class LayoutEditOutcomeUnknown extends Error {
+  constructor() {
+    super(
+      "The layout change was sent, but the response was lost. Check the Space before trying again.",
+    );
+  }
+}
+
+export interface LayoutEditReceipt {
+  readonly snapshot: VersionedLayout;
+  readonly obsolete: boolean;
+  readonly createdTabId?: string | undefined;
+  readonly createdPaneId?: string | undefined;
+  readonly focusedPaneId?: string | undefined;
+}
+
+/**
+ * Send a layout edit intent (e.g. `+ Terminal` in Space detail, decision 0061) with `layout-edit` proof and CAS retry on 409.
+ * Retries only when the server explicitly rejects stale version (409) or expired challenge/session (401 before write).
+ */
+export async function editLayout(
+  environment: EnvironmentConnection,
+  coreId: string,
+  version: number,
+  intent: LayoutIntent,
+  signal: AbortSignal,
+): Promise<LayoutEditReceipt> {
+  const device = await environment.device();
+  if (!device) throw new EnvironmentError(401);
+  let expected = version;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let lease = environment.lease();
+    const prove = () => proveDevice(lease.post, device, "layout-edit", signal);
+    const proof = await prove().catch(async (error: unknown) => {
+      if (!(error instanceof EnvironmentError) || error.status !== 401) throw error;
+      await environment.join(signal, lease);
+      lease = environment.lease();
+      return prove();
+    });
+    let reply: Awaited<ReturnType<SessionLease["post"]>>;
+    try {
+      reply = await lease.post(
+        "/api/layout/edit",
+        { ...proof, coreId, version: expected, intent },
+        signal,
+      );
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new LayoutEditOutcomeUnknown();
+    }
+    if (reply.status === 409) {
+      const current = versionedLayoutSchema.parse(await readJson(reply));
+      expected = current.version;
+      continue;
+    }
+    if (reply.status >= 500 && reply.status < 600) {
+      await reply.discard();
+      throw new LayoutEditOutcomeUnknown();
+    }
+    const ok = await expectOk(reply);
+    return layoutReceiptSchema.parse(await readJson(ok));
+  }
+  throw new EnvironmentError(409);
+}
+
+/**
+ * Batch read-only screen text previews for live Space detail thumbnails (decision 0061).
+ * Older Companions without `/api/terminal/previews` return 404; treat as an empty preview map.
+ */
+export async function readTerminalPreviews(
+  environment: EnvironmentConnection,
+  references: readonly TerminalReference[],
+  signal: AbortSignal,
+  lines?: number,
+): Promise<Record<string, string>> {
+  if (references.length === 0) return {};
+  try {
+    const reply = await postWithDevice(
+      environment,
+      TERMINAL_PREVIEWS_PATH,
+      "observe",
+      { references, ...(lines !== undefined && { lines }) },
+      signal,
+    );
+    return terminalPreviewsResponseSchema.parse(await readJson(reply)).previews;
+  } catch (error) {
+    if (error instanceof EnvironmentError && error.status === 404) return {};
+    throw error;
+  }
 }
 
 /** Pending device polls status using the token from `/api/grant` (not an AccessSession yet, so no proof is attached). */
@@ -297,15 +398,26 @@ export async function registerPush(
  * Uses the `bots` DPoP proof purpose with automatic 401 session re-join via `postWithDevice`.
  */
 export function createMobileBotTransport(environment: EnvironmentConnection): BotApiTransport {
+  async function postBot(path: string, body: object, signal: AbortSignal) {
+    try {
+      return await postWithDevice(environment, path, "bots", body, signal);
+    } catch (error) {
+      if (error instanceof EnvironmentError) {
+        throw botConversationRejection(path, error.status, error.code) ?? error;
+      }
+      throw error;
+    }
+  }
+
   return {
     async postJson(path, body, signal) {
       const effectiveSignal = signal ?? AbortSignal.timeout(25_000);
-      const reply = await postWithDevice(environment, path, "bots", body, effectiveSignal);
+      const reply = await postBot(path, body, effectiveSignal);
       return readJson(reply);
     },
     async openStream(path, body, signal) {
       const effectiveSignal = signal ?? new AbortController().signal;
-      const reply = await postWithDevice(environment, path, "bots", body, effectiveSignal);
+      const reply = await postBot(path, body, effectiveSignal);
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
           try {

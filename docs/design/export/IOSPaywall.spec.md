@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=buy / onWeb, plan=pro / max, period=yearly / monthly | ios | not-started | 0 |
+| state=buy / onWeb, plan=pro / max, period=yearly / monthly | ios | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSPaywall` into `docs/design/export/IOSPaywall/`, 2×, not committed):
 

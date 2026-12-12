@@ -85,6 +85,8 @@ const conversationImageCancelSchema: z.ZodObject<{
 
 /** Commands a `/` in the composer can offer; the rest are left out. */
 export const CONVERSATIONS_MAX_COMMANDS: number = 400;
+/** Longest next-message suggestion passed on; the agents' own are one short line. */
+export const CONVERSATIONS_MAX_SUGGESTION_CHARS: number = 500;
 
 /** Longest description and input hint a command keeps. */
 export const CONVERSATION_COMMAND_DESCRIPTION_CHARS: number = 300;
@@ -195,6 +197,7 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     typeof conversationImageSliceSchema,
     typeof conversationImageCancelSchema,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"commands">; seq: z.ZodNumber }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"suggestion">; seq: z.ZodNumber }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"older">; seq: z.ZodNumber }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"stop">; seq: z.ZodNumber }>,
     z.ZodObject<{
@@ -220,6 +223,8 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   conversationImageCancelSchema,
   /** The slash commands the agent of the subscription `id` takes, for the composer's `/` menu. */
   z.object({ id: requestIdSchema, op: z.literal("commands"), seq: requestIdSchema }),
+  /** The message the agent of the subscription `id` suggests sending next, read from its own input (decision 0127). */
+  z.object({ id: requestIdSchema, op: z.literal("suggestion"), seq: requestIdSchema }),
   /** The page of entries before the earliest one sent for the subscription `id` (scrolling up, ADR-0012). */
   z.object({ id: requestIdSchema, op: z.literal("older"), seq: requestIdSchema }),
   /** Stops the agent's current turn in the terminal of the subscription `id` with the program's own stop key (SIGO-511). */
@@ -362,6 +367,12 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     }>,
     z.ZodObject<{
       id: z.ZodNumber;
+      op: z.ZodLiteral<"suggestion">;
+      seq: z.ZodNumber;
+      text: z.ZodOptional<z.ZodString>;
+    }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
       op: z.ZodLiteral<"older">;
       seq: z.ZodNumber;
       entries: z.ZodArray<typeof conversationEntrySchema>;
@@ -440,6 +451,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("commands"),
     seq: requestIdSchema,
     commands: z.array(conversationCommandSchema).max(CONVERSATIONS_MAX_COMMANDS),
+  }),
+  /** What the agent's input suggests sending next, when it shows one; absent otherwise and for agents without any. */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("suggestion"),
+    seq: requestIdSchema,
+    text: z.string().min(1).max(CONVERSATIONS_MAX_SUGGESTION_CHARS).optional(),
   }),
   /** Entries just before the earliest sent, in transcript order; `more` while still earlier ones exist. */
   z.object({

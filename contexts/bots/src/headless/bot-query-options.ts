@@ -2,6 +2,7 @@ import { queryKeys } from "@sigo/state/react";
 import type { UseQueryOptions } from "@tanstack/react-query";
 
 import {
+  BotConversationError,
   getBot,
   listBotInbox,
   listBots,
@@ -130,9 +131,17 @@ export function botDetailQueryOptions(
         return { source: "live", conversation };
       } catch (error) {
         signal.throwIfAborted();
+        if (error instanceof BotConversationError) throw error;
         try {
           return await loadSnapshot();
-        } catch {
+        } catch (snapshotError) {
+          signal.throwIfAborted();
+          if (
+            snapshotError instanceof BotConversationError &&
+            snapshotError.kind !== "snapshot_unavailable"
+          ) {
+            throw snapshotError;
+          }
           throw error;
         }
       }

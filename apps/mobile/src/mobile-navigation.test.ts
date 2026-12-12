@@ -8,9 +8,11 @@ import {
   initialMobileNavigation,
   openBotFromHome,
   openBotFromPush,
+  openSpaceFromHome,
   openTerminalDeepLink,
   openTerminalFromBot,
   openTerminalFromHome,
+  openTerminalFromSpace,
   popMobileNavigation,
   resetMobileNavigationToTab,
   selectMobileTab,
@@ -325,5 +327,33 @@ describe("mobile-navigation", () => {
       online: false,
     });
     expect(topMobileDetail(botRefreshed)?.key).toBe(topMobileDetail(botOpened)?.key);
+  });
+
+  it("pops Spaces -> Space detail -> Terminal back to Space detail and clears revoked Spaces", () => {
+    const target = {
+      environmentId: "env-1",
+      computerName: "MacBook Pro",
+      coreId: "core-1",
+      spaceId: "sp-13",
+      spaceName: "sigo-13",
+      branch: "feat/sigo-13",
+    };
+    const inSpace = openSpaceFromHome(initialMobileNavigation(undefined), target);
+    expect(inSpace.tab).toBe("spaces");
+    expect(inSpace.stack).toHaveLength(1);
+    expect(topMobileDetail(inSpace)).toMatchObject({ kind: "space", target });
+
+    const link = makeLink("env-1", "t1");
+    const inTerminal = openTerminalFromSpace(inSpace, { link, title: "claude" });
+    expect(inTerminal.stack).toHaveLength(2);
+    expect(inTerminal.stack[0]?.kind).toBe("space");
+    expect(inTerminal.stack[1]?.kind).toBe("terminal");
+
+    const backToSpace = popMobileNavigation(inTerminal);
+    expect(backToSpace.stack).toHaveLength(1);
+    expect(topMobileDetail(backToSpace)?.kind).toBe("space");
+
+    const cleared = clearMobileNavigationEnvironment(backToSpace, "env-1");
+    expect(cleared.stack).toEqual([]);
   });
 });

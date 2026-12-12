@@ -60,6 +60,30 @@ export const finishedTerminalScreenSchema: z.ZodObject<{ text: z.ZodString }> = 
   text: z.string(),
 });
 
+/** Batch read-only screen text previews for Space detail / pane map thumbnails (decision 0061). */
+export const TERMINAL_PREVIEWS_PATH = "/api/terminal/previews";
+export const MAX_TERMINAL_PREVIEW_BATCH = 16;
+export const MAX_TERMINAL_PREVIEW_CHARS = 4096;
+export const terminalPreviewsRequestSchema: z.ZodObject<{
+  references: z.ZodArray<typeof terminalReferenceSchema>;
+  lines: z.ZodOptional<z.ZodNumber>;
+}> = z.object({
+  references: z.array(terminalReferenceSchema).min(1).max(MAX_TERMINAL_PREVIEW_BATCH),
+  lines: z.number().int().min(1).max(40).optional(),
+});
+export type TerminalPreviewsRequest = z.infer<typeof terminalPreviewsRequestSchema>;
+export const terminalPreviewsResponseSchema: z.ZodObject<{
+  previews: z.ZodRecord<z.ZodString, z.ZodString>;
+}> = z.object({
+  previews: z.record(z.string(), z.string()),
+});
+export type TerminalPreviewsResponse = z.infer<typeof terminalPreviewsResponseSchema>;
+
+/** Stable lookup key for a terminal preview within an environment (`<coreId>:<address>`). */
+export function terminalPreviewKey(coreId: string, address: string): string {
+  return `${coreId}:${address}`;
+}
+
 export const SCRATCH_SUMMON_PATH = "/api/scratch/summon";
 export const SCRATCH_REMOVE_PATH = "/api/scratch/remove";
 

@@ -35,6 +35,11 @@ export const BOTS_NAMESPACE = "bots" as const;
 /** Required SQLite table/index/trigger prefix for `@sigo/bots` in `bots.sqlite`. */
 export const BOTS_TABLE_PREFIX = "bot_" as const;
 
+/** Major version of the live and sealed Bot conversation formats. */
+export const BOT_CONVERSATION_PROTOCOL_VERSION = 2 as const;
+export const BOT_CONVERSATION_VERSION_MISMATCH = "bot_conversation_version_mismatch";
+const requestedBotConversationVersion = z.number().int().positive().optional();
+
 /** Host daemon HTTP API paths for the Bots vertical slice (POST-only per ADR-0014). */
 export const BOT_API_PATHS: {
   readonly list: "/api/bots";
@@ -598,10 +603,12 @@ export const listBotsResponseSchema: z.ZodType<ListBotsResponse> = z.object({
 
 export interface GetBotRequest {
   readonly botId: string;
+  readonly protocolVersion?: number | undefined;
 }
 
 export const getBotRequestSchema: z.ZodType<GetBotRequest> = z.object({
   botId: botIdSchema,
+  protocolVersion: requestedBotConversationVersion,
 });
 
 /**
@@ -1137,10 +1144,12 @@ export const botInboxResponseSchema: z.ZodType<BotInboxResponse> = z.object({
 
 export interface BotStreamRequest {
   readonly botId?: string | undefined;
+  readonly protocolVersion?: number | undefined;
 }
 
 export const botStreamRequestSchema: z.ZodType<BotStreamRequest> = z.object({
   botId: botIdSchema.optional(),
+  protocolVersion: requestedBotConversationVersion,
 });
 
 const botPartEventTargetSchema = {
@@ -1473,7 +1482,7 @@ export const botReadArchivePageRefSchema: z.ZodType<BotReadArchivePageRef> = z.o
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
-// Encrypted history can outlive the Companion that created it. Normalize it on read.
+// Migration bundles have a separate contract from the Bot conversation protocol.
 const legacyAssistantMessageSchema = z
   .strictObject({
     kind: z.literal("assistant_message"),
@@ -1490,13 +1499,13 @@ const legacyAssistantMessageSchema = z
     parts: [{ id: "reply", kind: "text", text }],
   }));
 
-const encryptedBotConversationItemSchema = z.union([
+const botMigrationConversationItemSchema = z.union([
   botConversationItemSchema,
   legacyAssistantMessageSchema,
 ]);
 
 export interface BotReadArchivePagePlaintext {
-  readonly version: 1;
+  readonly version: typeof BOT_CONVERSATION_PROTOCOL_VERSION;
   readonly environmentId: string;
   readonly botId: string;
   readonly pageId: string;
@@ -1506,17 +1515,17 @@ export interface BotReadArchivePagePlaintext {
 }
 
 export const botReadArchivePagePlaintextSchema: z.ZodType<BotReadArchivePagePlaintext> = z.object({
-  version: z.literal(1),
+  version: z.literal(BOT_CONVERSATION_PROTOCOL_VERSION),
   environmentId: z.string().min(1).max(128),
   botId: botIdSchema,
   pageId: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/),
   fromSeq: z.number().int().positive(),
   toSeq: z.number().int().positive(),
-  items: z.array(encryptedBotConversationItemSchema),
+  items: z.array(botConversationItemSchema),
 });
 
 export interface BotReadSnapshotPlaintext {
-  readonly version: 1;
+  readonly version: typeof BOT_CONVERSATION_PROTOCOL_VERSION;
   readonly environmentId: string;
   readonly environmentName: string;
   readonly updatedAt: number;
@@ -1531,12 +1540,12 @@ export interface BotReadSnapshotPlaintext {
 }
 
 export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext> = z.object({
-  version: z.literal(1),
+  version: z.literal(BOT_CONVERSATION_PROTOCOL_VERSION),
   environmentId: z.string().min(1).max(128),
   environmentName: z.string().min(1).max(128),
   updatedAt: z.number().int().nonnegative(),
   bot: botSummarySchema,
-  items: z.array(encryptedBotConversationItemSchema),
+  items: z.array(botConversationItemSchema),
   archivePages: z.array(botReadArchivePageRefSchema),
   documents: z.array(botDocumentSchema),
   tasks: z.array(botTaskSchema),
@@ -1575,7 +1584,7 @@ export const botCoreMigrationDataSchema: z.ZodType<BotCoreMigrationData> = z.obj
   nextTaskNumber: z.number().int().positive(),
   soul: z.string().max(256_000),
   memory: z.string().max(256_000),
-  items: z.array(encryptedBotConversationItemSchema),
+  items: z.array(botMigrationConversationItemSchema),
   tasks: z.array(botTaskSchema),
   decisionCards: z.array(botDecisionCardViewSchema),
   delegatedAnswers: z.array(botDelegatedAnswerSchema),
