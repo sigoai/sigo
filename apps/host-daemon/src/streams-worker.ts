@@ -8,6 +8,7 @@ import { WebSocket } from "ws";
 import { z } from "zod";
 
 import { readAgentRecords } from "./cli-agent-stream.ts";
+import { terminalWriteResultSchema } from "./cli-terminal-write-contract.ts";
 import { cliWorkbenchReplySchema } from "./cli-workbench-contract.ts";
 import { reject, send } from "./http-io.ts";
 import { CLI_TERMINAL_ATTACH_PATH, type NativeCaller } from "./native-caller.ts";
@@ -59,6 +60,17 @@ export async function runStreamsWorker(
                 "/diagnostics",
                 undefined,
                 AbortSignal.timeout(1250),
+              ),
+            )
+        : undefined,
+      terminalWrite: config.terminalWrite
+        ? async (command, caller, signal) =>
+            terminalWriteResultSchema.parse(
+              await requestWorkerJson(
+                config.bridgePath,
+                "/terminal-write",
+                { command, caller },
+                signal,
               ),
             )
         : undefined,

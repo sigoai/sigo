@@ -13,6 +13,10 @@ import { WebSocketServer } from "ws";
 
 import { agentCallSchema, agentCallTimeout } from "./cli-agent-contract.ts";
 import { writeAgentRecords } from "./cli-agent-stream.ts";
+import {
+  terminalWriteCallSchema,
+  TERMINAL_WRITE_TIMEOUT_MS,
+} from "./cli-terminal-write-contract.ts";
 import { cliWorkbenchOperationSchema } from "./cli-workbench-contract.ts";
 import { readJson, reject, send } from "./http-io.ts";
 import {
@@ -83,6 +87,7 @@ export function createStreamsSupervisor({
   diagnostics,
   ownerDevice,
   ownerAttach,
+  terminalWrite,
   agentCommand,
   remoteComputer,
   ownerWorkbench,
@@ -272,6 +277,7 @@ export function createStreamsSupervisor({
           diagnostics: diagnostics !== undefined,
           ownerDevice: true,
           ownerAttach: ownerAttach !== undefined,
+          terminalWrite: terminalWrite !== undefined,
           agentCommand: agentCommand !== undefined,
           remoteComputer: remoteComputer !== undefined,
           ownerWorkbench: ownerWorkbench !== undefined,
@@ -412,6 +418,25 @@ export function createStreamsSupervisor({
               );
             })
             .catch(() => reject(res, 503, "core_unavailable"));
+          return;
+        }
+        if (req.url === "/terminal-write" && terminalWrite) {
+          const closed = new AbortController();
+          res.once("close", () => closed.abort());
+          void readJson(req, MAX_WORKBENCH_BODY_BYTES)
+            .then(async (body) => {
+              if (res.destroyed) return;
+              if (activeWorker(req) !== generation) return reject(res, 403, "worker_unavailable");
+              const call = nativeCallEnvelope(terminalWriteCallSchema).safeParse(body);
+              if (!call.success) return reject(res, 400, "invalid_request");
+              const signal = AbortSignal.any([
+                closed.signal,
+                lifetime.signal,
+                AbortSignal.timeout(TERMINAL_WRITE_TIMEOUT_MS),
+              ]);
+              send(res, 200, await terminalWrite(call.data.command, call.data.caller, signal));
+            })
+            .catch(() => reject(res, 503, "terminal_unavailable"));
           return;
         }
         if (req.url === "/owner-device") {

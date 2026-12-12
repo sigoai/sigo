@@ -27,6 +27,7 @@ export interface WorkerConfig {
         agentCommand?: boolean | undefined;
         remoteComputer?: boolean | undefined;
         ownerWorkbench?: boolean | undefined;
+        terminalWrite?: boolean | undefined;
         ownerAttach?: boolean | undefined;
         ownerDevice?: boolean | undefined;
         holder: HostDaemonHolder;
@@ -45,6 +46,7 @@ export const workerConfigSchema: z.ZodType<WorkerConfig> = z.object({
       nativePath: z.string(),
       diagnostics: z.boolean().optional(),
       agentCommand: z.boolean().optional(),
+      terminalWrite: z.boolean().optional(),
       ownerAttach: z.boolean().optional(),
       ownerDevice: z.boolean().optional(),
       ownerWorkbench: z.boolean().optional(),
