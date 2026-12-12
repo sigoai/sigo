@@ -17,3 +17,62 @@ export {
   type RunOutcome,
 } from "./registry.ts";
 export type { PaletteItem, PaletteItemAccessories, Scope } from "./palette-item.ts";
+
+// SIGO-747: matching, ranking, Palette memory, and Favorites (pure, React-free).
+export {
+  compareMatchTiers,
+  MATCH_TIERS,
+  matchItem,
+  matchText,
+  normalizeQuery,
+  type ItemMatch,
+  type MatchableItem,
+  type MatchField,
+  type MatchResult,
+  type MatchTier,
+} from "./matching.ts";
+export { ownerKey, type IsOwnerAuthorized, type OwnerKey, type PaletteOwner } from "./owner.ts";
+export {
+  chosenItemId,
+  decayedScore,
+  emptyPaletteMemory,
+  forgetUnauthorized,
+  PALETTE_MEMORY_CHOICE_LIMIT,
+  PALETTE_MEMORY_HALF_LIFE_MS,
+  PALETTE_MEMORY_VISIT_LIMIT,
+  parsePaletteMemory,
+  recentVisits,
+  recordChoice,
+  recordVisit,
+  serializePaletteMemory,
+  visitScore,
+  visitScores,
+  type MemoryChoiceInput,
+  type MemoryItemRef,
+  type MemoryReadOptions,
+  type PaletteChoice,
+  type PaletteMemory,
+  type PaletteVisit,
+} from "./palette-memory.ts";
+export {
+  PALETTE_STATUS_BOOST,
+  rankItems,
+  type PaletteItemStatus,
+  type RankableItem,
+  type RankedItem,
+  type RankOptions,
+} from "./ranking.ts";
+export {
+  addFavorite,
+  emptyFavorites,
+  forgetUnauthorizedFavorites,
+  isFavorite,
+  listFavorites,
+  parseFavorites,
+  removeFavorite,
+  serializeFavorites,
+  type Favorite,
+  type Favorites,
+  type FavoritesReadOptions,
+} from "./favorites.ts";
+export { compareIds } from "./stored-value.ts";

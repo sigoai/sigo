@@ -62,6 +62,7 @@ const WORKSPACE_CONSUMERS = [
   /^contexts\/accounts\/src\/(?:client|contract)\.ts$/,
   /^contexts\/accounts\/src\/infrastructure\/auth\.ts$/,
   /^contexts\/notifications\/src\//,
+  /^packages\/commands\/src\/owner\.ts$/,
   /^apps\/server\/src\/(?:api|index|schema)\.ts$/,
   /^apps\/self-host\/src\/index\.ts$/,
   /^apps\/desktop\/src\/(?:deep-links|main)\.ts$/,
