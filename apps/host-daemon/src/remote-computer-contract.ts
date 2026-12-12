@@ -11,16 +11,18 @@ export const REMOTE_COMPUTER_FEATURE = "remote-computer";
 export const REMOTE_RUNTIME_UPDATE_FEATURE = "remote-runtime-update";
 export const REMOTE_RUNTIME_UPDATE_PATH = "/api/runtime/update";
 
-export interface RemoteComputerCommand {
-  action: "connect" | "devices" | "update";
+export interface RemoteComputerRouting {
   service: string;
   id: string;
   generation: string;
   bearer: string;
 }
 
-export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> = z.strictObject({
-  action: z.enum(["connect", "devices", "update"]),
+export interface RemoteComputerCommand extends RemoteComputerRouting {
+  action: "connect" | "devices" | "update";
+}
+
+export const remoteComputerRoutingSchema = z.strictObject({
   service: z
     .string()
     .max(512)
@@ -33,6 +35,9 @@ export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> = z.s
     .max(2048)
     .regex(/^[\x21-\x7e]+$/),
 });
+
+export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> =
+  remoteComputerRoutingSchema.extend({ action: z.enum(["connect", "devices", "update"]) });
 
 interface RemoteRuntimeUpdateRequest extends DeviceProof {
   generation: string;
@@ -67,6 +72,8 @@ export type RemoteComputerResult =
   | { kind: "devices"; state: TrustedDevices }
   | { kind: "update_started" }
   | { kind: "error"; code: RemoteComputerError };
+
+export type RemoteComputerRejection = Extract<RemoteComputerResult, { kind: "error" | "pending" }>;
 
 export const remoteComputerResultSchema: z.ZodType<RemoteComputerResult> = z.discriminatedUnion(
   "kind",

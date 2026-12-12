@@ -3,14 +3,18 @@ import { closeSync, lstatSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import type { TrustedDevices } from "@sigo/access/contract";
 import { AccountApi, AccountSessionExpired, GrantRefused } from "@sigo/accounts/client";
+import type { EnvironmentHelloReply } from "@sigo/environment/contract";
 import { loadAccountLink } from "@sigo/environment/server";
 import { z } from "zod";
 
 import {
   REMOTE_RUNTIME_UPDATE_FEATURE,
   type RemoteComputerCommand,
+  type RemoteComputerRejection,
   type RemoteComputerResult,
+  type RemoteComputerRouting,
 } from "./remote-computer-contract.ts";
 import {
   RemoteComputerFailure,
@@ -80,12 +84,29 @@ interface RemoteComputersOptions {
   shutdown: AbortSignal;
 }
 
-export function createRemoteComputers(
-  options: RemoteComputersOptions,
-): (command: RemoteComputerCommand) => Promise<RemoteComputerResult> {
-  const running = new Map<string, Promise<RemoteComputerResult>>();
+interface LinkIdentity {
+  id: string;
+  generation: string;
+}
 
-  async function execute(command: RemoteComputerCommand): Promise<RemoteComputerResult> {
+interface ReadyComputer {
+  kind: "ready";
+  peer: RemoteComputerPeer;
+  state: TrustedDevices;
+  hello: EnvironmentHelloReply;
+  session: string;
+  source: LinkIdentity;
+  target: LinkIdentity;
+}
+
+export function createRemoteComputers(options: RemoteComputersOptions) {
+  const running = new Map<string, Promise<unknown>>();
+
+  async function prepare(
+    command: RemoteComputerRouting,
+    lifetime: AbortSignal,
+    write: boolean,
+  ): Promise<ReadyComputer | RemoteComputerRejection> {
     const { stateDirectory, environmentId, identity } = options;
     const link = loadAccountLink(stateDirectory);
     if (
@@ -95,9 +116,8 @@ export function createRemoteComputers(
       command.id === environmentId
     )
       return { kind: "error", code: "account_mismatch" };
-    if (command.action === "update" && !options.allowWrites)
-      return { kind: "error", code: "remote_write_disabled" };
-    const signal = AbortSignal.any([options.shutdown, AbortSignal.timeout(14_000)]);
+    if (write && !options.allowWrites) return { kind: "error", code: "remote_write_disabled" };
+    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(14_000)]);
     const account = new AccountApi(new URL(link.service), {
       bearer: () => command.bearer,
       redirect: "error",
@@ -122,7 +142,7 @@ export function createRemoteComputers(
     if (!target.online) return { kind: "error", code: "computer_offline" };
 
     const assertCurrent = () => {
-      signal.throwIfAborted();
+      lifetime.throwIfAborted();
       const current = loadAccountLink(stateDirectory);
       if (
         !current ||
@@ -151,6 +171,7 @@ export function createRemoteComputers(
       target: { relay, credential, environmentId: target.id, pin: target.publicKey },
       identity,
       signal,
+      lifetime,
       assertCurrent,
     });
     using db = sessionStore(stateDirectory);
@@ -183,31 +204,34 @@ export function createRemoteComputers(
     }
     if (!stored || !state) return { kind: "error", code: "device_revoked" };
     const hello = await peer.hello(options.version(), stored.session);
-    if (
-      hello.result.kind === "incompatible" &&
-      (command.action !== "update" || hello.result.action === "update_client")
-    )
-      return { kind: "error", code: hello.result.action };
-    if (command.action === "devices") return { kind: "devices", state };
-    if (command.action === "connect")
-      return { kind: "connected", version: hello.daemon.appVersion };
-    if (!hello.daemon.features.includes(REMOTE_RUNTIME_UPDATE_FEATURE))
-      return { kind: "error", code: "update_unavailable" };
-    await peer.update(stored.session, target.generation, {
-      id: source.id,
-      generation: source.generation,
-    });
-    return { kind: "update_started" };
+    return {
+      kind: "ready",
+      peer,
+      state,
+      hello,
+      session: stored.session,
+      source: { id: source.id, generation: source.generation },
+      target: { id: target.id, generation: target.generation },
+    };
   }
 
-  return async (command) => {
-    // A target can hold only one pending request for this Environment key. Serialize enrollment and writes.
+  async function withPeer<T>(
+    command: RemoteComputerRouting,
+    signal: AbortSignal,
+    use: (ready: ReadyComputer) => T | Promise<T>,
+    write = false,
+  ): Promise<T | RemoteComputerRejection> {
+    // A target can hold one enrollment request for this Environment key. Serialize enrollment and writes.
+    // Stream callers return a lazy iterator from use so a watch never blocks writes or renewal.
     const key = JSON.stringify([command.service, command.id]);
     const previous = running.get(key);
-    const next = (async (): Promise<RemoteComputerResult> => {
+    const lifetime = AbortSignal.any([options.shutdown, signal]);
+    const next = (async (): Promise<T | RemoteComputerRejection> => {
       await previous;
       try {
-        return await execute(command);
+        lifetime.throwIfAborted();
+        const ready = await prepare(command, lifetime, write);
+        return ready.kind === "ready" ? await use(ready) : ready;
       } catch (error: unknown) {
         if (error instanceof RemoteComputerFailure) return { kind: "error", code: error.code };
         if (error instanceof AccountSessionExpired)
@@ -222,5 +246,29 @@ export function createRemoteComputers(
     } finally {
       if (running.get(key) === next) running.delete(key);
     }
-  };
+  }
+
+  function execute(command: RemoteComputerCommand): Promise<RemoteComputerResult> {
+    return withPeer<RemoteComputerResult>(
+      command,
+      options.shutdown,
+      async ({ hello, peer, state, session, source, target }) => {
+        if (
+          hello.result.kind === "incompatible" &&
+          (command.action !== "update" || hello.result.action === "update_client")
+        )
+          return { kind: "error", code: hello.result.action };
+        if (command.action === "devices") return { kind: "devices", state };
+        if (command.action === "connect")
+          return { kind: "connected", version: hello.daemon.appVersion };
+        if (!hello.daemon.features.includes(REMOTE_RUNTIME_UPDATE_FEATURE))
+          return { kind: "error", code: "update_unavailable" };
+        await peer.update(session, target.generation, source);
+        return { kind: "update_started" };
+      },
+      command.action === "update",
+    );
+  }
+
+  return Object.assign(execute, { withPeer });
 }
