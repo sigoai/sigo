@@ -25,9 +25,11 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=overview, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=tasks / documents / all-done / all-done-member / deleted / guest, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=guest, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=tasks / documents / all-done / all-done-member / deleted, width=wide / narrow, platform=desktop | desktop | not-started | 4 |
 | state=overview, width=wide / narrow, platform=web | web | partial | 1 |
-| state=tasks / documents / all-done / all-done-member / deleted / guest, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=guest, width=wide / narrow, platform=web | web | partial | 1 |
+| state=tasks / documents / all-done / all-done-member / deleted, width=wide / narrow, platform=web | web | not-started | 4 |
 
 State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/export/DeskProjectDetail/`, 2×, not committed):
 
@@ -37,6 +39,10 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 | platform=desktop, state=overview, width=wide | light | `DeskProjectDetail/platform-desktop__state-overview__width-wide.light.png` |
 | platform=desktop, state=overview, width=narrow | dark | `DeskProjectDetail/platform-desktop__state-overview__width-narrow.dark.png` |
 | platform=desktop, state=overview, width=narrow | light | `DeskProjectDetail/platform-desktop__state-overview__width-narrow.light.png` |
+| platform=desktop, state=guest, width=wide | dark | `DeskProjectDetail/platform-desktop__state-guest__width-wide.dark.png` |
+| platform=desktop, state=guest, width=wide | light | `DeskProjectDetail/platform-desktop__state-guest__width-wide.light.png` |
+| platform=desktop, state=guest, width=narrow | dark | `DeskProjectDetail/platform-desktop__state-guest__width-narrow.dark.png` |
+| platform=desktop, state=guest, width=narrow | light | `DeskProjectDetail/platform-desktop__state-guest__width-narrow.light.png` |
 | platform=desktop, state=tasks, width=wide | dark | `DeskProjectDetail/platform-desktop__state-tasks__width-wide.dark.png` |
 | platform=desktop, state=tasks, width=wide | light | `DeskProjectDetail/platform-desktop__state-tasks__width-wide.light.png` |
 | platform=desktop, state=tasks, width=narrow | dark | `DeskProjectDetail/platform-desktop__state-tasks__width-narrow.dark.png` |
@@ -57,14 +63,14 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 | platform=desktop, state=deleted, width=wide | light | `DeskProjectDetail/platform-desktop__state-deleted__width-wide.light.png` |
 | platform=desktop, state=deleted, width=narrow | dark | `DeskProjectDetail/platform-desktop__state-deleted__width-narrow.dark.png` |
 | platform=desktop, state=deleted, width=narrow | light | `DeskProjectDetail/platform-desktop__state-deleted__width-narrow.light.png` |
-| platform=desktop, state=guest, width=wide | dark | `DeskProjectDetail/platform-desktop__state-guest__width-wide.dark.png` |
-| platform=desktop, state=guest, width=wide | light | `DeskProjectDetail/platform-desktop__state-guest__width-wide.light.png` |
-| platform=desktop, state=guest, width=narrow | dark | `DeskProjectDetail/platform-desktop__state-guest__width-narrow.dark.png` |
-| platform=desktop, state=guest, width=narrow | light | `DeskProjectDetail/platform-desktop__state-guest__width-narrow.light.png` |
 | platform=web, state=overview, width=wide | dark | `DeskProjectDetail/platform-web__state-overview__width-wide.dark.png` |
 | platform=web, state=overview, width=wide | light | `DeskProjectDetail/platform-web__state-overview__width-wide.light.png` |
 | platform=web, state=overview, width=narrow | dark | `DeskProjectDetail/platform-web__state-overview__width-narrow.dark.png` |
 | platform=web, state=overview, width=narrow | light | `DeskProjectDetail/platform-web__state-overview__width-narrow.light.png` |
+| platform=web, state=guest, width=wide | dark | `DeskProjectDetail/platform-web__state-guest__width-wide.dark.png` |
+| platform=web, state=guest, width=wide | light | `DeskProjectDetail/platform-web__state-guest__width-wide.light.png` |
+| platform=web, state=guest, width=narrow | dark | `DeskProjectDetail/platform-web__state-guest__width-narrow.dark.png` |
+| platform=web, state=guest, width=narrow | light | `DeskProjectDetail/platform-web__state-guest__width-narrow.light.png` |
 | platform=web, state=tasks, width=wide | dark | `DeskProjectDetail/platform-web__state-tasks__width-wide.dark.png` |
 | platform=web, state=tasks, width=wide | light | `DeskProjectDetail/platform-web__state-tasks__width-wide.light.png` |
 | platform=web, state=tasks, width=narrow | dark | `DeskProjectDetail/platform-web__state-tasks__width-narrow.dark.png` |
@@ -85,10 +91,6 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 | platform=web, state=deleted, width=wide | light | `DeskProjectDetail/platform-web__state-deleted__width-wide.light.png` |
 | platform=web, state=deleted, width=narrow | dark | `DeskProjectDetail/platform-web__state-deleted__width-narrow.dark.png` |
 | platform=web, state=deleted, width=narrow | light | `DeskProjectDetail/platform-web__state-deleted__width-narrow.light.png` |
-| platform=web, state=guest, width=wide | dark | `DeskProjectDetail/platform-web__state-guest__width-wide.dark.png` |
-| platform=web, state=guest, width=wide | light | `DeskProjectDetail/platform-web__state-guest__width-wide.light.png` |
-| platform=web, state=guest, width=narrow | dark | `DeskProjectDetail/platform-web__state-guest__width-narrow.dark.png` |
-| platform=web, state=guest, width=narrow | light | `DeskProjectDetail/platform-web__state-guest__width-narrow.light.png` |
 
 ## Shared components
 

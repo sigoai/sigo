@@ -72,7 +72,7 @@ function normalizeProjectRepository(value: string): string | undefined {
   return remote.host + path;
 }
 
-const projectRepositorySchema = z
+export const projectRepositorySchema: z.ZodType<string, string> = z
   .string()
   .trim()
   .min(1)
@@ -122,7 +122,7 @@ export type UpdateProjectInput = Pick<WorkspaceProject, "id"> & OptionalFields<P
 
 export function createWorkspaceProject(
   input: CreateProjectInput,
-  actorId: string,
+  actorId: string | null,
   now: number,
 ): WorkspaceProject {
   return {

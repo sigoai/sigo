@@ -1908,6 +1908,7 @@ export {
   matchingWorkspaceProjects,
   projectEventSchema,
   projectMutationResultSchema,
+  projectRepositorySchema,
   projectStatusSchema,
   sortWorkspaceProjects,
   updateProjectInputSchema,
@@ -1921,3 +1922,14 @@ export {
 } from "./project-contract.ts";
 
 export { workspaceBrowserSearch, type WorkspaceBrowserResource } from "./browser-links.ts";
+
+export {
+  PROJECTS_RESOLVE_PATH,
+  RESOLVE_PROJECT_LINK_QUERY,
+  findLinkedProject,
+  parseProjectLinkReference,
+  projectLinkLookupSchema,
+  projectLinkReference,
+  resolvedProjectLinkSchema,
+  type ResolvedProjectLink,
+} from "./project-links.ts";

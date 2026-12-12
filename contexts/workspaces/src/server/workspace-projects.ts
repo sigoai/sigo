@@ -17,6 +17,11 @@ import {
   type WorkspaceProject,
 } from "../project-contract.ts";
 import {
+  projectLinkLookupSchema,
+  projectLinkReference,
+  RESOLVE_PROJECT_LINK_QUERY,
+} from "../project-links.ts";
+import {
   WorkspaceStoreError,
   type WorkspaceContentModule,
   type WorkspaceHookContext,
@@ -332,6 +337,16 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
     mutations: {
       [CREATE_PROJECT_MUTATION]: handleCreateProject,
       [UPDATE_PROJECT_MUTATION]: handleUpdateProject,
+    },
+    queries: {
+      [RESOLVE_PROJECT_LINK_QUERY]: ({ store }, input) => {
+        const lookup = projectLinkLookupSchema.parse(input);
+        const row =
+          lookup.by === "id"
+            ? store.get(`SELECT ${projectColumns} FROM projects WHERE id = ?`, lookup.value)
+            : store.get(`SELECT ${projectColumns} FROM projects WHERE short_id = ?`, lookup.value);
+        return row ? projectLinkReference(readStoredProject(row)) : null;
+      },
     },
     readSnapshot: (tx) => [
       { collection: PROJECTS_COLLECTION, items: readProjects(tx) },

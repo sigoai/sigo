@@ -34,6 +34,11 @@ import {
   WorkspacePaletteScopeBadge,
   useTaskSearchPalette,
 } from "../tasks/index.ts";
+import {
+  ProjectCommandSearchSection,
+  useProjectSearchPalette,
+} from "../workspaces/projects/project-command-search.tsx";
+import { projectLink } from "../workspaces/workspaces-links.ts";
 import { taskLink } from "../workspaces/workspaces-links.ts";
 import {
   filterPaletteRows,
@@ -313,6 +318,7 @@ export function CommandPalette({
   );
   const actionRows = filterPaletteRows(actions, query);
   const taskSearchPalette = useTaskSearchPalette(query);
+  const projectSearchPalette = useProjectSearchPalette(open ? query : null);
   const hasWorkspaceTaskSearch = taskSearchPalette !== null;
   const searchPrompt = hasWorkspaceTaskSearch
     ? "Search Tasks, terminals, Spaces, or commands"
@@ -509,6 +515,17 @@ export function CommandPalette({
                   query={query}
                   onSelectTask={chooseTask}
                   onCreateTask={chooseCreateTask}
+                  showNoTaskMatch={!projectSearchPalette?.matches.length}
+                />
+              )}
+              {projectSearchPalette && (
+                <ProjectCommandSearchSection
+                  palette={projectSearchPalette}
+                  query={query}
+                  onSelect={(workspaceId, project) => {
+                    closeForNavigation();
+                    void navigate(projectLink(workspaceId, project));
+                  }}
                 />
               )}
               {botRows.length > 0 && (

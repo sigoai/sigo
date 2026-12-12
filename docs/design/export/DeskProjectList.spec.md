@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=list / closed / empty / guest, platform=desktop | desktop | not-started | 0 |
-| state=list / closed / empty / guest, platform=web | web | not-started | 0 |
+| state=list / closed / empty / guest, platform=desktop | desktop | partial | 0 |
+| state=list / closed / empty / guest, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskProjectList` into `docs/design/export/DeskProjectList/`, 2×, not committed):
 

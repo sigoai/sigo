@@ -32,8 +32,8 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks / projects / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments / personal, primary=true / false, platform=web, offline=false, guest=false | web | partial | 0 |
 | tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, guest=true / false, platform=desktop | desktop | partial | 1 |
 | tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, guest=true / false, platform=web | web | partial | 1 |
-| tab=projects, menu=closed, workspace=payments, primary=true, platform=desktop, offline=false, guest=true | desktop | not-started | 0 |
-| tab=projects, menu=closed, workspace=payments, primary=true, platform=web, offline=false, guest=true | web | not-started | 0 |
+| tab=projects, menu=closed, workspace=payments, primary=true / false, platform=desktop, offline=true / false, guest=true / false | desktop | partial | 1 |
+| tab=projects, menu=closed, workspace=payments, primary=true / false, platform=web, offline=true / false, guest=true / false | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/export/DeskWorkspaceBar/`, 2×, not committed):
 
@@ -319,10 +319,30 @@ State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/e
 | platform=web, tab=tasks, menu=closed, workspace=payments, primary=false, offline=true, guest=false | light | `DeskWorkspaceBar/platform-web__tab-tasks__menu-closed__workspace-payments__primary-false__offline-true__guest-false.light.png` |
 | platform=web, tab=tasks, menu=closed, workspace=payments, primary=false, offline=false, guest=true | dark | `DeskWorkspaceBar/platform-web__tab-tasks__menu-closed__workspace-payments__primary-false__offline-false__guest-true.dark.png` |
 | platform=web, tab=tasks, menu=closed, workspace=payments, primary=false, offline=false, guest=true | light | `DeskWorkspaceBar/platform-web__tab-tasks__menu-closed__workspace-payments__primary-false__offline-false__guest-true.light.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=true, offline=true, guest=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-true__offline-true__guest-true.dark.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=true, offline=true, guest=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-true__offline-true__guest-true.light.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=true, offline=true, guest=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-true__offline-true__guest-false.dark.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=true, offline=true, guest=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-true__offline-true__guest-false.light.png` |
 | platform=desktop, tab=projects, menu=closed, workspace=payments, primary=true, offline=false, guest=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-true__offline-false__guest-true.dark.png` |
 | platform=desktop, tab=projects, menu=closed, workspace=payments, primary=true, offline=false, guest=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-true__offline-false__guest-true.light.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=false, offline=true, guest=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-false__offline-true__guest-true.dark.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=false, offline=true, guest=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-false__offline-true__guest-true.light.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=false, offline=true, guest=false | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-false__offline-true__guest-false.dark.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=false, offline=true, guest=false | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-false__offline-true__guest-false.light.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=false, offline=false, guest=true | dark | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-false__offline-false__guest-true.dark.png` |
+| platform=desktop, tab=projects, menu=closed, workspace=payments, primary=false, offline=false, guest=true | light | `DeskWorkspaceBar/platform-desktop__tab-projects__menu-closed__workspace-payments__primary-false__offline-false__guest-true.light.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=true, offline=true, guest=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-true__offline-true__guest-true.dark.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=true, offline=true, guest=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-true__offline-true__guest-true.light.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=true, offline=true, guest=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-true__offline-true__guest-false.dark.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=true, offline=true, guest=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-true__offline-true__guest-false.light.png` |
 | platform=web, tab=projects, menu=closed, workspace=payments, primary=true, offline=false, guest=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-true__offline-false__guest-true.dark.png` |
 | platform=web, tab=projects, menu=closed, workspace=payments, primary=true, offline=false, guest=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-true__offline-false__guest-true.light.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=false, offline=true, guest=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-false__offline-true__guest-true.dark.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=false, offline=true, guest=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-false__offline-true__guest-true.light.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=false, offline=true, guest=false | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-false__offline-true__guest-false.dark.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=false, offline=true, guest=false | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-false__offline-true__guest-false.light.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=false, offline=false, guest=true | dark | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-false__offline-false__guest-true.dark.png` |
+| platform=web, tab=projects, menu=closed, workspace=payments, primary=false, offline=false, guest=true | light | `DeskWorkspaceBar/platform-web__tab-projects__menu-closed__workspace-payments__primary-false__offline-false__guest-true.light.png` |
 
 ## Shared components
 

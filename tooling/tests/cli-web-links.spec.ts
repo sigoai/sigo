@@ -80,7 +80,9 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
       "--summary",
       "Update the fleet",
     ]);
-    const project = z.object({ id: z.uuid() }).parse(createdProject);
+    const project = z
+      .object({ project: z.object({ id: z.uuid(), shortId: z.string() }) })
+      .parse(createdProject).project;
 
     await signInAs(page, service, account.sessionToken);
     const openResource = async (args: string[], key?: string, value?: string) => {
@@ -113,12 +115,27 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
     await openResource(["project", "view", "Quarterly refresh"], "project", project.id);
     await expect(page.getByRole("heading", { name: "Quarterly refresh" })).toBeVisible();
     await expect(page.getByText("Update the fleet")).toBeVisible();
-    await recordDesignShot(page, {
-      board: "DeskProjectDetail",
-      state: { platform: "web", tab: "overview", done: "false", width: "wide" },
-      theme: "light",
+    const projectReference = `quarterly-refresh-${project.shortId}`;
+    await expect(page).toHaveURL(new RegExp(`project=${projectReference}(?:&|$)`));
+    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
+    const commands = page.getByRole("dialog", { name: "Command palette" });
+    await commands.getByRole("combobox").fill("Update the fleet");
+    await commands.getByRole("option", { name: "Quarterly refresh" }).click();
+    await expect(page).toHaveURL(new RegExp(`project=${projectReference}(?:&|$)`));
+    const renamedWorkspace = await service.fetch(`/v1/workspaces/${workspace.id}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ version: workspace.version, key: "FLOW" }),
     });
-
+    expect(renamedWorkspace.status).toBe(200);
+    const oldUrl = new URL(page.url());
+    oldUrl.searchParams.set("workspaces", "OPS");
+    oldUrl.searchParams.set("project", `retired-project-slug-${project.shortId}`);
+    await page.goto(oldUrl.href);
+    await expect(page.getByRole("heading", { name: "Quarterly refresh" })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("workspaces")).toBe(workspace.id);
+    expect(new URL(page.url()).searchParams.get("project")).toBe(projectReference);
     const other = await createTestAccount(await service.d1());
     const stranger = await page.context().browser()?.newContext();
     if (!stranger) throw new Error("Browser context is unavailable.");

@@ -148,7 +148,13 @@ export function highlightQueryTokens(text: string, query: string): readonly High
   return segments;
 }
 
-function HighlightedTokens({ text, query }: { readonly text: string; readonly query: string }) {
+export function HighlightedTokens({
+  text,
+  query,
+}: {
+  readonly text: string;
+  readonly query: string;
+}) {
   const segments = highlightQueryTokens(text, query);
   return (
     <>
@@ -263,7 +269,9 @@ export function TaskCommandSearchSections({
   query,
   onSelectTask,
   onCreateTask,
+  showNoTaskMatch = true,
 }: {
+  readonly showNoTaskMatch?: boolean;
   readonly palette: ActiveTaskSearchPalette;
   readonly query: string;
   readonly onSelectTask: (workspaceId: string, taskKey: string) => void;
@@ -320,7 +328,7 @@ export function TaskCommandSearchSections({
         </CommandGroup>
       )}
 
-      {noTaskMatch && (
+      {noTaskMatch && showNoTaskMatch && (
         <div
           data-slot="task-search-no-match"
           className="px-3 pt-4.5 pb-3.5 text-body leading-5 text-fg-muted"

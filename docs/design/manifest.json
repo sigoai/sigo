@@ -2364,6 +2364,11 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
+        },
+        {
+          "what": "The Workspace palette can also show a Projects result section.",
+          "reason": "Project search uses the existing command palette and the DeskTaskSearch result structure. DeskPalette depicts searches outside Workspaces.",
+          "ticket": "SIGO-726"
         }
       ]
     },
@@ -2401,6 +2406,11 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
+        },
+        {
+          "what": "The Workspace palette can also show a Projects result section.",
+          "reason": "Project search uses the existing command palette and the DeskTaskSearch result structure. DeskPalette depicts searches outside Workspaces.",
+          "ticket": "SIGO-726"
         }
       ]
     },
@@ -6243,9 +6253,9 @@
             "guest": "true|false",
             "platform": "desktop"
           },
-          "what": "Workspace top bar v1 renders only the Tasks tab in the segmented pill; Documents and Designs tabs are omitted.",
-          "reason": "Decision 0124 and SIGO-647 ship Tasks first; Documents and Designs tabs arrive in later milestones.",
-          "ticket": "SIGO-647"
+          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
+          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "ticket": "SIGO-726"
         }
       ]
     },
@@ -6277,9 +6287,9 @@
             "guest": "true|false",
             "platform": "web"
           },
-          "what": "Workspace top bar v1 renders only the Tasks tab in the segmented pill; Documents and Designs tabs are omitted.",
-          "reason": "Decision 0124 and SIGO-647 ship Tasks first; Documents and Designs tabs arrive in later milestones.",
-          "ticket": "SIGO-647"
+          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
+          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "ticket": "SIGO-726"
         }
       ]
     },
@@ -6289,14 +6299,27 @@
         "tab": "projects",
         "menu": "closed",
         "workspace": "payments",
-        "primary": "true",
+        "primary": "true|false",
         "platform": "desktop",
-        "offline": "false",
-        "guest": "true"
+        "offline": "true|false",
+        "guest": "true|false"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
+          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceBar",
@@ -6304,14 +6327,27 @@
         "tab": "projects",
         "menu": "closed",
         "workspace": "payments",
-        "primary": "true",
+        "primary": "true|false",
         "platform": "web",
-        "offline": "false",
-        "guest": "true"
+        "offline": "true|false",
+        "guest": "true|false"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
+          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
     },
     {
       "board": "DeskProjectList",
@@ -6320,8 +6356,11 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop"
     },
     {
       "board": "DeskProjectDetail",
@@ -6332,29 +6371,93 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop",
       "status": "partial",
       "exceptions": [
         {
-          "state": { "platform": "desktop" },
-          "what": "The exact Project link renders its overview header, summary, and stored metadata in the Workspace card",
-          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Full Project navigation, activity, and editing belong to the Project UI milestone.",
-          "ticket": "SIGO-708"
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "The Overview body and Activity are deferred.",
+          "reason": "The Overview milestone owns the Brief, its collaboration room, Activity, and completion banner.",
+          "ticket": "SIGO-728"
         }
       ]
     },
     {
       "board": "DeskProjectDetail",
       "state": {
-        "state": "tasks|documents|all-done|all-done-member|deleted|guest",
+        "state": "guest",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "The Overview body and Activity are deferred.",
+          "reason": "The Overview milestone owns the Brief, its collaboration room, Activity, and completion banner.",
+          "ticket": "SIGO-728"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "tasks|documents|all-done|all-done-member|deleted",
         "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "tasks",
+            "platform": "desktop"
+          },
+          "what": "The Tasks tab shows the tab frame.",
+          "reason": "The Tasks milestone owns the fixed Project Task scope.",
+          "ticket": "SIGO-727"
+        },
+        {
+          "state": {
+            "state": "documents",
+            "platform": "desktop"
+          },
+          "what": "The Documents tab shows the tab frame.",
+          "reason": "The Documents milestone owns Project Document actions and list.",
+          "ticket": "SIGO-730"
+        },
+        {
+          "state": {
+            "state": "all-done|all-done-member",
+            "platform": "desktop"
+          },
+          "what": "The completion banner and Overview body are deferred.",
+          "reason": "The Overview milestone owns derived completion and the Brief.",
+          "ticket": "SIGO-728"
+        },
+        {
+          "state": {
+            "state": "deleted",
+            "platform": "desktop"
+          },
+          "what": "The shell resolves a tombstone by exact link. Deletion metadata and Restore are deferred.",
+          "reason": "The deletion milestone implements the Project lifecycle actions and tombstone presentation.",
+          "ticket": "SIGO-729"
+        }
+      ]
     },
     {
       "board": "DeskNewProject",
@@ -6363,8 +6466,21 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "The dialog omits the Brief editor.",
+          "reason": "The Project Brief and its collaborative edit lifecycle belong to the Overview milestone.",
+          "ticket": "SIGO-728"
+        }
+      ]
     },
     {
       "board": "DeskProjectList",
@@ -6373,8 +6489,11 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback"
     },
     {
       "board": "DeskProjectDetail",
@@ -6385,29 +6504,93 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "fixture": "e2e:tooling/tests/cli-web-links.spec.ts#compiled Web links open the exact Workspace, Task, Document, and Project without a linked Computer",
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback",
       "status": "partial",
       "exceptions": [
         {
-          "state": { "platform": "web" },
-          "what": "The exact Project link renders its overview header, summary, and stored metadata in the Workspace card",
-          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Full Project navigation, activity, and editing belong to the Project UI milestone.",
-          "ticket": "SIGO-708"
+          "state": {
+            "platform": "web"
+          },
+          "what": "The Overview body and Activity are deferred.",
+          "reason": "The Overview milestone owns the Brief, its collaboration room, Activity, and completion banner.",
+          "ticket": "SIGO-728"
         }
       ]
     },
     {
       "board": "DeskProjectDetail",
       "state": {
-        "state": "tasks|documents|all-done|all-done-member|deleted|guest",
+        "state": "guest",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The Overview body and Activity are deferred.",
+          "reason": "The Overview milestone owns the Brief, its collaboration room, Activity, and completion banner.",
+          "ticket": "SIGO-728"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "tasks|documents|all-done|all-done-member|deleted",
         "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "tasks",
+            "platform": "web"
+          },
+          "what": "The Tasks tab shows the tab frame.",
+          "reason": "The Tasks milestone owns the fixed Project Task scope.",
+          "ticket": "SIGO-727"
+        },
+        {
+          "state": {
+            "state": "documents",
+            "platform": "web"
+          },
+          "what": "The Documents tab shows the tab frame.",
+          "reason": "The Documents milestone owns Project Document actions and list.",
+          "ticket": "SIGO-730"
+        },
+        {
+          "state": {
+            "state": "all-done|all-done-member",
+            "platform": "web"
+          },
+          "what": "The completion banner and Overview body are deferred.",
+          "reason": "The Overview milestone owns derived completion and the Brief.",
+          "ticket": "SIGO-728"
+        },
+        {
+          "state": {
+            "state": "deleted",
+            "platform": "web"
+          },
+          "what": "The shell resolves a tombstone by exact link. Deletion metadata and Restore are deferred.",
+          "reason": "The deletion milestone implements the Project lifecycle actions and tombstone presentation.",
+          "ticket": "SIGO-729"
+        }
+      ]
     },
     {
       "board": "DeskNewProject",
@@ -6416,8 +6599,21 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The dialog omits the Brief editor.",
+          "reason": "The Project Brief and its collaborative edit lifecycle belong to the Overview milestone.",
+          "ticket": "SIGO-728"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -6433,7 +6629,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "platform": "desktop" },
+          "state": {
+            "platform": "desktop"
+          },
           "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
           "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
           "ticket": "SIGO-708"
@@ -6454,7 +6652,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "platform": "web" },
+          "state": {
+            "platform": "web"
+          },
           "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
           "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
           "ticket": "SIGO-708"

@@ -1,7 +1,9 @@
 import { resolveTaskByIdentifier } from "@sigo/tasks/client";
 import { parseTaskIdentifier } from "@sigo/tasks/contract";
+import { resolveProjectByWorkspaceKey } from "@sigo/workspaces/client";
 import {
   WORKSPACE_ERROR_CODES,
+  workspaceKeySchema,
   type AccessRequestTarget,
   type WorkspaceRole,
   type WorkspaceBrowserResource,
@@ -36,6 +38,10 @@ import {
   WorkspaceTasksSyncProvider,
 } from "../tasks/index.ts";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
+import {
+  WorkspaceNewProjectButton,
+  WorkspaceProjectContent,
+} from "./projects/workspace-project-content.tsx";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
 import { WorkspaceResourceReader } from "./workspace-resource-reader.tsx";
@@ -47,6 +53,8 @@ import {
   closeTaskLink,
   closeWorkspacesLink,
   shownWorkspaceId,
+  projectLink,
+  projectsLink,
   taskLink,
   WORKSPACES_OPEN,
   workspaceSettingsLink,
@@ -68,12 +76,14 @@ export function WorkspacesView({
   requested,
   settings,
   resource,
+  tab,
 }: {
   requested: string;
   /** Workspace settings page open over the view, if any. */
   settings: WorkspaceSettingsPage | undefined;
   /** Linked Task, Document, or Design inside the requested Workspace, if any. */
   resource?: WorkspaceBrowserResource | undefined;
+  tab?: "projects" | undefined;
 }) {
   const api = useWorkspacesApi();
   if (!api) return null;
@@ -83,6 +93,7 @@ export function WorkspacesView({
       requested={requested}
       settings={settings}
       resource={resource}
+      tab={tab}
     />
   );
 }
@@ -92,11 +103,13 @@ function SignedInWorkspacesView({
   requested,
   settings,
   resource,
+  tab,
 }: {
   api: NonNullable<ReturnType<typeof useWorkspacesApi>>;
   requested: string;
   settings: WorkspaceSettingsPage | undefined;
   resource: WorkspaceBrowserResource | undefined;
+  tab: "projects" | undefined;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -106,6 +119,8 @@ function SignedInWorkspacesView({
   const deleted = useDeletedWorkspaces(api);
   const restore = useRestoreWorkspace(api);
   const [creating, setCreating] = useState(false);
+  const [newProjectWorkspace, setNewProjectWorkspace] = useState<string | null>(null);
+  const [foreignProjectCheckedKey, setForeignProjectCheckedKey] = useState<string | null>(null);
   const [foreignTaskCheckedKey, setForeignTaskCheckedKey] = useState<string | null>(null);
   const [liveRoleOverride, setLiveRoleOverride] = useState<
     { readonly workspaceId: string; readonly role: WorkspaceRole } | undefined
@@ -202,8 +217,47 @@ function SignedInWorkspacesView({
     };
   }, [bridge, foreignTaskKey, navigate, requested, resource, service]);
 
+  const foreignProjectReference =
+    isForeignLink &&
+    resource?.kind === "project" &&
+    workspaceKeySchema.safeParse(requested.toUpperCase()).success
+      ? resource.id
+      : undefined;
+  const foreignProjectKey = foreignProjectReference
+    ? `${requested}\n${foreignProjectReference}`
+    : null;
+  useEffect(() => {
+    if (!foreignProjectKey || !foreignProjectReference || !service) return;
+    const controller = new AbortController();
+    void resolveProjectByWorkspaceKey({
+      serviceOrigin: service.origin,
+      getToken: createAccountTokenProvider(service, bridge),
+      workspaceKey: requested,
+      reference: foreignProjectReference,
+      signal: controller.signal,
+    })
+      .then((resolved) => {
+        if (controller.signal.aborted) return;
+        if (resolved) {
+          void navigate({
+            ...projectLink(resolved.workspaceId, resolved.reference),
+            replace: true,
+          });
+        } else {
+          setForeignProjectCheckedKey(foreignProjectKey);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setForeignProjectCheckedKey(foreignProjectKey);
+      });
+    return () => controller.abort();
+  }, [bridge, foreignProjectKey, foreignProjectReference, navigate, requested, service]);
+
   if (isForeignLink) {
-    if (foreignTaskKey && foreignTaskCheckedKey !== foreignTaskKey) {
+    if (
+      (foreignTaskKey && foreignTaskCheckedKey !== foreignTaskKey) ||
+      (foreignProjectKey && foreignProjectCheckedKey !== foreignProjectKey)
+    ) {
       return (
         <div data-slot="workspaces-view" className="workspaces-view">
           <section className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair">
@@ -259,8 +313,10 @@ function SignedInWorkspacesView({
             (effectiveLiveRole === "member" && baseWorkspace.membersCanInvite),
         }
       : baseWorkspace;
-  const linkedReader =
-    resource?.kind === "page" || resource?.kind === "project" ? resource : undefined;
+  const linkedDocument = resource?.kind === "page" ? resource : undefined;
+  const projectReference = resource?.kind === "project" ? resource.id : undefined;
+  const showProjects = Boolean(projectReference || (!resource && tab === "projects"));
+  const activeTab = linkedDocument ? "Documents" : showProjects ? "Projects" : "Tasks";
   const members = membersQuery.data ?? [];
   const paused = workspaces.fetchStatus === "paused";
   const status: WorkspacesStatusKind | undefined = activeWorkspace
@@ -303,7 +359,15 @@ function SignedInWorkspacesView({
         {activeWorkspace && (
           <WorkspaceTabsPill
             workspaceName={activeWorkspace.name}
-            tab={linkedReader?.kind === "page" ? "Documents" : linkedReader ? "Project" : "Tasks"}
+            tab={activeTab}
+            onTabChange={(next) => {
+              setNewProjectWorkspace(null);
+              void navigate(
+                next === "Projects"
+                  ? projectsLink(activeWorkspace.id)
+                  : workspacesLink(activeWorkspace.id),
+              );
+            }}
           />
         )}
         {restore.isError &&
@@ -322,7 +386,10 @@ function SignedInWorkspacesView({
             onManageMembers={() => void navigate(workspaceSettingsLink("members"))}
           />
         )}
-        {activeWorkspace && !linkedReader && <WorkspaceNewTaskButton />}
+        {activeWorkspace && activeTab === "Tasks" && <WorkspaceNewTaskButton />}
+        {activeWorkspace && showProjects && !projectReference && (
+          <WorkspaceNewProjectButton onClick={() => setNewProjectWorkspace(activeWorkspace.id)} />
+        )}
       </header>
       {restore.isError &&
         workspaceErrorCode(restore.error) === WORKSPACE_ERROR_CODES.limitReached && (
@@ -335,11 +402,8 @@ function SignedInWorkspacesView({
           </div>
         )}
       <section
-        aria-label={
-          activeWorkspace
-            ? `${activeWorkspace.name} ${linkedReader?.kind === "page" ? "Documents" : linkedReader ? "Project" : "Tasks"}`
-            : "Workspaces"
-        }
+        id="workspace-content-panel"
+        aria-label={activeWorkspace ? `${activeWorkspace.name} ${activeTab}` : "Workspaces"}
         className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
         {workspaces.isPending && !paused && !activeWorkspace && <WorkspacesLoading />}
@@ -351,18 +415,25 @@ function SignedInWorkspacesView({
             onNewWorkspace={() => setCreating(true)}
           />
         )}
-        {activeWorkspace && linkedReader && service && (
+        {activeWorkspace && linkedDocument && service && (
           <WorkspaceResourceReader
-            key={`${activeWorkspace.id}:${linkedReader.kind}:${linkedReader.id}`}
+            key={`${activeWorkspace.id}:${linkedDocument.id}`}
             workspaceId={activeWorkspace.id}
-            kind={linkedReader.kind === "page" ? "page" : "project"}
-            id={linkedReader.id}
+            id={linkedDocument.id}
             service={service}
-            members={membersQuery.data}
             onBack={() => void navigate(workspacesLink(activeWorkspace.id))}
           />
         )}
-        {activeWorkspace && !linkedReader && (
+        {activeWorkspace && showProjects && (
+          <WorkspaceProjectContent
+            key={activeWorkspace.id}
+            reference={projectReference}
+            newOpen={newProjectWorkspace === activeWorkspace.id}
+            closeNew={() => setNewProjectWorkspace(null)}
+            openNew={() => setNewProjectWorkspace(activeWorkspace.id)}
+          />
+        )}
+        {activeWorkspace && activeTab === "Tasks" && (
           <WorkspaceTasksCardContent
             key={activeWorkspace.id}
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
@@ -404,6 +475,7 @@ function SignedInWorkspacesView({
     <WorkspaceTasksSyncProvider
       workspace={activeWorkspace}
       members={members}
+      taskCreationEnabled={activeTab === "Tasks"}
       onRoleChanged={(nextRole) => {
         if (!activeWorkspace) return;
         setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });

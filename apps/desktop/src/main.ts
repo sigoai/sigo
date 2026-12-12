@@ -544,6 +544,7 @@ async function start() {
         lifetime: window.lifetime.signal,
       },
     relay: discoveredRelay,
+    service: () => account.service,
   });
   records.install(desktopSession);
   desktopSession.protocol.handle(scheme, async (request) => {

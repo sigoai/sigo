@@ -4,6 +4,7 @@ import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headles
 import { CloudOff, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
 import { NewTaskDialog } from "./new-task-dialog.tsx";
 import { TaskDeletedView } from "./task-deleted-view.tsx";
 import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
@@ -19,26 +20,43 @@ import {
 
 export function WorkspaceTabsPill({
   workspaceName,
-  tab = "Tasks",
+  tab,
+  onTabChange,
 }: {
   readonly workspaceName: string;
-  readonly tab?: "Tasks" | "Documents" | "Project";
+  readonly tab: "Tasks" | "Documents" | "Projects";
+  readonly onTabChange: (tab: "Tasks" | "Projects") => void;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label={`${workspaceName} tabs`}
-      className="flex h-8.5 min-w-0 items-center gap-0.5 overflow-hidden rounded-capsule bg-fill-regular p-0.75"
+    <Tabs
+      value={tab}
+      activationMode="manual"
+      onValueChange={(next) => {
+        if (next === "Tasks" || next === "Projects") onTabChange(next);
+      }}
     >
-      <button
-        type="button"
-        role="tab"
-        aria-selected="true"
-        className="flex h-7 cursor-default items-center rounded-capsule border-0 bg-fill-segment-on px-3 text-body font-semibold whitespace-nowrap text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-      >
-        {tab}
-      </button>
-    </div>
+      <TabsList aria-label={`${workspaceName} tabs`} className="h-8.5 min-w-0 gap-0.5 p-0.75">
+        {(["Tasks", "Projects"] as const).map((label) => (
+          <TabsTrigger
+            key={label}
+            value={label}
+            aria-controls="workspace-content-panel"
+            className="h-7 px-3 data-[state=active]:bg-fill-segment-on data-[state=active]:font-semibold"
+          >
+            {label}
+          </TabsTrigger>
+        ))}
+        {tab === "Documents" && (
+          <TabsTrigger
+            value="Documents"
+            aria-controls="workspace-content-panel"
+            className="h-7 px-3 data-[state=active]:bg-fill-segment-on data-[state=active]:font-semibold"
+          >
+            Documents
+          </TabsTrigger>
+        )}
+      </TabsList>
+    </Tabs>
   );
 }
 

@@ -45,3 +45,9 @@ export {
   projectEventsCollectionDescriptor,
   projectsCollectionDescriptor,
 } from "./client/workspace-content-collections.ts";
+
+export {
+  createProjectOptimistically,
+  resolveProjectByWorkspaceKey,
+  updateProjectOptimistically,
+} from "./client/project-client.ts";
