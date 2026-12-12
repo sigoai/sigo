@@ -227,6 +227,8 @@ export function createRuntimeSupervisor(
     }
   }
 
+  class RuntimeSelectionChanged extends Error {}
+
   async function rollForward() {
     const previous = active;
     const target = await options.currentExecutable?.();
@@ -252,6 +254,8 @@ export function createRuntimeSupervisor(
       candidateAccess = await access.prepareUpgrade(target);
       candidateReplica = await replica?.prepare(target);
       candidateRelay = await relay.prepare(target);
+      if ((await options.currentExecutable?.()) !== target)
+        throw new RuntimeSelectionChanged("The selected runtime changed during readiness.");
       transferring = true;
       // Stop admission while the old generation drains. The old workers retain their stores until quiesce acknowledges.
       active = undefined;
@@ -260,8 +264,12 @@ export function createRuntimeSupervisor(
       await candidate.process.activate();
       await candidateReplica?.activate();
       await candidateAccess.activate();
+      if ((await options.currentExecutable?.()) !== target)
+        throw new RuntimeSelectionChanged("The selected runtime changed during activation.");
       // Relay keeps the previous registration until the state owners have activated.
       await candidateRelay?.commit();
+      if ((await options.currentExecutable?.()) !== target)
+        throw new RuntimeSelectionChanged("The selected runtime changed during Relay commit.");
       candidateAccess.assertReady();
       candidateRelay?.assertReady();
       candidate.process.signal.throwIfAborted();
@@ -273,7 +281,13 @@ export function createRuntimeSupervisor(
       candidateRelay?.publish();
       rejectedExecutable = undefined;
     } catch (error) {
-      if (!(error instanceof AccessUnavailable || error instanceof RelayUnavailable))
+      if (
+        !(
+          error instanceof AccessUnavailable ||
+          error instanceof RelayUnavailable ||
+          error instanceof RuntimeSelectionChanged
+        )
+      )
         rejectedExecutable = target;
       for (const result of await Promise.allSettled([
         candidate?.process.stop(),

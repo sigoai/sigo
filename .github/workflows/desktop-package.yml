@@ -144,12 +144,16 @@ jobs:
       - name: Sign and notarize the compiled CLI
         shell: bash
         env:
+          SIGO_RUNTIME_RELEASE_VERSION: ${{ needs.release-tag.outputs.version }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ vars.SIGO_RUNTIME_PUBLIC_KEY }}
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: bash apps/cli/build/package-macos.sh "$ARCH" "$RUNNER_TEMP/$ARCHIVE"
+        run: |
+          test -n "$SIGO_RUNTIME_PUBLIC_KEY"
+          bash apps/cli/build/package-macos.sh "$ARCH" "$RUNNER_TEMP/$ARCHIVE"
       - name: Verify and run the staged executable
         shell: bash
         run: |
@@ -237,7 +241,14 @@ jobs:
         if: matrix.platform == 'linux'
       - name: Compile the Linux Host daemon runtime
         if: matrix.platform == 'linux'
-        run: pnpm --filter @sigo/cli build:binary "$PWD/apps/desktop/dist/host-daemon-release/sigo"
+        env:
+          SIGO_RUNTIME_RELEASE_VERSION: ${{ env.VERSION }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ github.event_name == 'push' && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test -n "$SIGO_RUNTIME_PUBLIC_KEY"
+          fi
+          pnpm --filter @sigo/cli build:binary "$PWD/apps/desktop/dist/host-daemon-release/sigo"
 
       - name: Sign, notarize and verify macOS DMG
         if: matrix.platform == 'mac' && github.event_name == 'push'
@@ -318,6 +329,21 @@ jobs:
           SIGO_TEST_DESKTOP_EXECUTABLE="$RUNNER_TEMP/squashfs-root/AppRun" \
             SIGO_TEST_DESKTOP_RUNTIME="$RUNNER_TEMP/squashfs-root/resources/host-daemon/sigo" \
             xvfb-run -a pnpm exec playwright test --config tooling/tests/playwright.config.ts --project=desktop tooling/tests/desktop-package.spec.ts
+
+      - name: Stage the exact packaged Linux CLI
+        if: matrix.platform == 'linux' && github.event_name == 'push'
+        run: |
+          packaged="$RUNNER_TEMP/squashfs-root/resources/host-daemon/sigo"
+          cmp "$packaged" apps/desktop/dist/host-daemon-release/sigo
+          cp "$packaged" "$RUNNER_TEMP/sigo-linux-$ARCH"
+      - name: Upload the exact packaged Linux CLI
+        if: matrix.platform == 'linux' && github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cli-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sigo-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          compression-level: 0
 
       - name: Upload verified macOS package set
         if: matrix.platform == 'mac'
@@ -450,7 +476,7 @@ jobs:
           subject-path: installers/*.AppImage
 
   publish:
-    needs: [plan, release-tag, package, attest-linux]
+    needs: [plan, release-tag, package, attest-linux, cli-macos]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.plan.result == 'success' &&
           needs.release-tag.result == 'success' && needs.package.result == 'success' &&
@@ -475,6 +501,23 @@ jobs:
           pattern: desktop-installer-*
           merge-multiple: true
           path: installers
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: cli-artifacts
+      - name: Stage the shared signed CLI release
+        env:
+          VERSION: ${{ needs.release-tag.outputs.version }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ vars.SIGO_RUNTIME_PUBLIC_KEY }}
+          SIGO_RUNTIME_SIGNING_KEY: ${{ secrets.SIGO_RUNTIME_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            unzip -p "cli-artifacts/sigo-darwin-$arch.zip" sigo > "cli-artifacts/sigo-darwin-$arch"
+            test -s "cli-artifacts/sigo-darwin-$arch"
+          done
+          node apps/cli/build/stage-runtime-release.mjs "$VERSION" cli-artifacts cli-updates-stage
       - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         id: repository-settings
         with:
@@ -532,6 +575,32 @@ jobs:
           R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
           R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET || secrets.R2_UPDATES_BUCKET }}
         run: node apps/desktop/scripts/r2-updates.ts publish --dir updates-stage
+      - name: Publish the signed CLI feed
+        env:
+          VERSION: ${{ needs.release-tag.outputs.version }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
+          R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
+          R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET || secrets.R2_UPDATES_BUCKET }}
+        run: node apps/desktop/scripts/publish-runtime-release.ts cli-updates-stage "$VERSION"
+      - name: Verify the live signed CLI manifest
+        env:
+          VERSION: ${{ needs.release-tag.outputs.version }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ vars.SIGO_RUNTIME_PUBLIC_KEY }}
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if curl -fsS --max-time 20 https://updates.sigo.sh/cli/latest.json | \
+                node --input-type=module -e '
+                  import { readFileSync } from "node:fs";
+                  import { verifyRuntimeManifest } from "./apps/cli/src/runtime-manifest.ts";
+                  const release = verifyRuntimeManifest(JSON.parse(readFileSync(0, "utf8")), process.env.SIGO_RUNTIME_PUBLIC_KEY);
+                  process.exitCode = release.version === process.env.VERSION ? 0 : 1;
+                '; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
       - name: Verify live auto-update manifest
         env:
           VERSION: ${{ needs.release-tag.outputs.version }}

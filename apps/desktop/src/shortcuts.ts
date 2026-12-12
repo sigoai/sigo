@@ -65,6 +65,7 @@ function installAppMenu(
   dispatch: (id: DesktopMenuAction) => void,
   zoom: (action: DesktopPageZoom) => void,
   updateItem: MenuItemConstructorOptions | undefined,
+  installCommand: (() => void) | undefined,
 ): void {
   const template: MenuItemConstructorOptions[] = [
     {
@@ -72,6 +73,9 @@ function installAppMenu(
       submenu: [
         { role: "about", label: "About Sigo" },
         ...(updateItem ? [updateItem] : []),
+        ...(installCommand
+          ? [{ id: "install-sigo-command", label: "Install sigo command", click: installCommand }]
+          : []),
         { type: "separator" },
         ...menuItems("app", snapshot, dispatch),
         { type: "separator" },
@@ -115,6 +119,7 @@ function installAppMenu(
 export interface DesktopShortcutMenuOptions {
   /** Dynamic update action rendered immediately below "About Sigo" and preserved across rebuilds. */
   readonly updateItem?: MenuItemConstructorOptions;
+  readonly installCommand?: () => void;
 }
 
 /** Native key events go straight to the page; this only dispatches explicit menu selections. */
@@ -140,6 +145,7 @@ export function createDesktopShortcutMenu(options?: DesktopShortcutMenuOptions) 
       },
       (action) => pageZoom(target, action),
       currentUpdateItem,
+      options?.installCommand,
     );
   }
 

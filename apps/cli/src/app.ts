@@ -319,6 +319,25 @@ const root = buildRouteMap({
         },
       },
     ),
+    update: command<{ bootstrap: boolean; installCommand: boolean; binDir: string | undefined }>(
+      "Verify and install the current signed Sigo release.",
+      () => import("./update-command.ts").then((module) => module.updateCommand),
+      {
+        flags: {
+          bootstrap: {
+            kind: "boolean",
+            default: false,
+            brief: "Initialize an empty runtime store from this installed executable.",
+          },
+          installCommand: {
+            kind: "boolean",
+            default: false,
+            brief: "Install the sigo command shim on PATH.",
+          },
+          binDir: { ...textFlag("Directory for the command shim."), optional: true },
+        },
+      },
+    ),
     overview: command<NoFlags>(
       "Show the local computer using cached state.",
       () => import("./local.ts").then((module) => module.overview),

@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
@@ -5,6 +6,7 @@ import { createConnection } from "node:net";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { expect, test } from "@playwright/test";
 
@@ -20,7 +22,7 @@ import {
   type UpstreamRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { runSigoCapture } from "./host-daemon-fixture.ts";
+import { compiledSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { stageWorkerRelease } from "./worker-upgrade-fixture.ts";
 
@@ -515,6 +517,13 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
   const core = await startCore(join(root, "core"), "live-worker-probe");
   let local: LocalEnvironment | undefined;
   try {
+    const updater = process.env.SIGO_TEST_CLI_UPDATE;
+    const run = promisify(execFile);
+    if (updater) {
+      await run(compiledSigo(), ["update", "--bootstrap", "--json"], {
+        env: { ...process.env, HOME: root },
+      });
+    }
     await seedSinglePaneSpace(core.socketPath);
     local = await startLocalEnvironment({
       root,
@@ -552,14 +561,19 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
     });
     const before = await core.probe();
 
-    stageWorkerRelease(root, "broken", false);
-    await expect.poll(hostDaemon.output).toContain("Runtime worker upgrade rolled back:");
-    expect(hostDaemon.output().match(/Streams worker active/g)).toHaveLength(1);
-    expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(1);
-    expect(hostDaemon.output().match(/Access worker active/g)).toHaveLength(1);
+    if (!updater) {
+      stageWorkerRelease(root, "broken", false);
+      await expect.poll(hostDaemon.output).toContain("Runtime worker upgrade rolled back:");
+      expect(hostDaemon.output().match(/Streams worker active/g)).toHaveLength(1);
+      expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(1);
+      expect(hostDaemon.output().match(/Access worker active/g)).toHaveLength(1);
+    }
 
-    stageWorkerRelease(root, "candidate");
     const disconnect = initial.disconnected();
+    const updated = updater
+      ? run(updater, ["status", "--json"], { env, timeout: 35_000 })
+      : undefined;
+    if (!updated) stageWorkerRelease(root, "candidate");
     await disconnect;
     const interruptedAt = performance.now();
     const cursor = { id: started.id, offset: initial.output(1).length };
@@ -603,6 +617,11 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
     expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(2);
     expect(hostDaemon.output().match(/Access worker active/g)).toHaveLength(2);
     expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${pid}`);
+    if (updated) {
+      const result = await updated;
+      expect(result.stderr.trim()).toBe("Updating the Host daemon.");
+      expect(result.stdout).toContain(`"pid":${pid}`);
+    }
     await resumed.close();
     await test.info().attach("worker-promotion", {
       body: JSON.stringify({

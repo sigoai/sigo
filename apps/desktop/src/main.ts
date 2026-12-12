@@ -18,6 +18,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   ipcMain,
   powerMonitor,
   protocol,
@@ -55,7 +56,7 @@ import {
 } from "./host-daemon-client.ts";
 import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
 import { HostDaemonManager } from "./host-daemon-manager.ts";
-import { installHostDaemon } from "./install-host-daemon.ts";
+import { installHostDaemon, installSigoCommand } from "./install-host-daemon.ts";
 import { openLocalFileInEditor, revealLocalFileInFolder } from "./local-file-actions.ts";
 import { launchedAtLogin, LoginItem } from "./login-item.ts";
 import { ManagedHostDaemon } from "./managed-host-daemon.ts";
@@ -853,7 +854,33 @@ async function start() {
       }),
     );
   }
-  const shortcutMenu = createDesktopShortcutMenu({ updateItem: desktopUpdates.menuItem() });
+  const shortcutMenu = createDesktopShortcutMenu({
+    updateItem: desktopUpdates.menuItem(),
+    ...(hasBundledRuntime && {
+      installCommand: () => {
+        void installSigoCommand({
+          executable: bundledRuntime,
+          stateDirectory,
+          service: officialService(),
+          signal: AbortSignal.timeout(90_000),
+        })
+          .then(
+            () =>
+              dialog.showMessageBox({
+                message: "Installed the sigo command",
+                detail: "Run sigo from a shell with ~/.local/bin on PATH.",
+              }),
+            () =>
+              dialog.showMessageBox({
+                type: "error",
+                message: "Could not install the sigo command",
+                detail: "Check that ~/.local/bin is writable and has no other command named sigo.",
+              }),
+          )
+          .catch((error: unknown) => console.error(error));
+      },
+    }),
+  });
   syncUpdateMenu = () => {
     shortcutMenu.setUpdateItem(desktopUpdates.menuItem());
     syncTrayUpdate();
