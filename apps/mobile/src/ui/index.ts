@@ -213,9 +213,8 @@ export {
 } from "./patterns/chat-composer/ChatComposer.tsx";
 export { TerminalKeyBar } from "./patterns/terminal-key-bar/TerminalKeyBar.tsx";
 export {
-  createTerminalModeTracker,
   DEFAULT_TERMINAL_MODES,
-  type TerminalModeTracker,
+  decodeTerminalModes,
   type TerminalModes,
 } from "./patterns/terminal-key-bar/terminalModes.ts";
 export {

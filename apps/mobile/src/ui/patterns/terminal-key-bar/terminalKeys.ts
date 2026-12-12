@@ -5,7 +5,7 @@
 // and plain printable UTF-8 characters; no new protocol is added and no TUI state is simulated locally.
 //
 // Modifiers act as one-shot locks: tapping Ctrl / Alt highlights the key, applies it to the next key press, then releases; tapping again cancels.
-// When DECCKM or the kitty keyboard protocol is active, arrow keys / modified functional keys switch encodings based on modes mirrored from PTY output by TerminalModeTracker.
+// When DECCKM or the kitty keyboard protocol is active, arrow keys / modified functional keys switch encodings based on the modes the native terminal view reports.
 
 import { DEFAULT_TERMINAL_MODES, type TerminalModes } from "./terminalModes.ts";
 

@@ -32,6 +32,7 @@ import {
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
+import type { TerminalModes } from "./ui/patterns/terminal-key-bar/terminalModes.ts";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
 const tools = vi.hoisted(() => ({ open: vi.fn() }));
@@ -153,6 +154,8 @@ vi.mock("./terminal-other-input.tsx", () => ({
 vi.mock("./terminal-link.ts", () => ({ terminalPlaceSubtitle: () => "place" }));
 vi.mock("./ui/index.ts", async () => {
   const { createElement } = await import("react");
+  const { DEFAULT_TERMINAL_MODES, decodeTerminalModes } =
+    await import("./ui/patterns/terminal-key-bar/terminalModes.ts");
   return {
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
@@ -162,10 +165,8 @@ vi.mock("./ui/index.ts", async () => {
       ...props
     }: { header?: ReactNode; leadingAction?: ReactNode } & Record<string, unknown>) =>
       createElement("ChatComposer", props, header, leadingAction),
-    // The real tracker, so terminal output such as `ESC[?2004h` turns bracketed paste on for send tests.
-    createTerminalModeTracker: (await import("./ui/patterns/terminal-key-bar/terminalModes.ts"))
-      .createTerminalModeTracker,
-    DEFAULT_TERMINAL_MODES: { cursorApplication: false, kitty: false },
+    DEFAULT_TERMINAL_MODES,
+    decodeTerminalModes,
     Divider: "Divider",
     Spinner: "Spinner",
     StatePanel: "StatePanel",
@@ -270,6 +271,7 @@ interface HarnessProps {
   pageHeader?: PageHeader;
   headerHidden?: boolean;
   onSpaces?: () => void;
+  onTerminalModes?: (modes: TerminalModes) => void;
 }
 
 function Harness({
@@ -287,6 +289,7 @@ function Harness({
   pageHeader,
   headerHidden = false,
   onSpaces,
+  onTerminalModes,
 }: HarnessProps) {
   const [draft, setDraft] = useState(initialDraft);
   const [replyUnconfirmed, setReplyUnconfirmed] = useState(initialUnconfirmed);
@@ -324,6 +327,7 @@ function Harness({
       headerHidden={headerHidden}
       {...(pageHeader && { pageHeader })}
       {...(onSpaces && { onSpaces })}
+      {...(onTerminalModes && { onTerminalModes })}
     />
   );
 }
@@ -1345,8 +1349,11 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
   });
 
-  /** Render with `draft`, let the terminal print `output`, then tap Send; resolves once take control and input ran. */
-  async function sendDraftAfter(output: string, draft: string) {
+  /**
+   * Render with `draft`, let the terminal print `output` and the native view report `bracketedPaste`, then tap Send;
+   * resolves once take control and input ran.
+   */
+  async function sendDraftAfter(output: string, draft: string, bracketedPaste = false) {
     const stream = new TerminalStream();
     vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
     channel.take.mockImplementation(async () => {
@@ -1368,6 +1375,16 @@ describe("TerminalObserver 断线保帧", () => {
       stream.push({ kind: "data", data: new TextEncoder().encode(output) });
     });
     await flush();
+    act(() => {
+      byTestID(renderer, "native-terminal").props.onTerminalModes({
+        nativeEvent: {
+          alternateScreen: false,
+          bracketedPaste,
+          applicationCursorKeys: false,
+          kittyKeyboardFlags: 0,
+        },
+      });
+    });
     act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
     await flush();
     await flush();
@@ -1378,6 +1395,7 @@ describe("TerminalObserver 断线保帧", () => {
     const { renderer, stream } = await sendDraftAfter(
       "\x1b[?2004h$ ",
       "explain this error\nthen fix it",
+      true,
     );
     expect(channel.input).toHaveBeenCalledExactlyOnceWith(2, [
       new TextEncoder().encode("\x1b[200~explain this error\rthen fix it\x1b[201~\r"),
@@ -1389,7 +1407,7 @@ describe("TerminalObserver 断线保帧", () => {
 
   it("sends a draft longer than one transport record as several records of one paste, without a length error", async () => {
     const line = "长".repeat(30_000);
-    const { renderer, stream } = await sendDraftAfter("\x1b[?2004h", `${line}\n${line}`);
+    const { renderer, stream } = await sendDraftAfter("\x1b[?2004h", `${line}\n${line}`, true);
     expect(channel.input).toHaveBeenCalledTimes(1);
     const chunks = channel.input.mock.calls[0]?.[1] as readonly Uint8Array[];
     // 180014 bytes (6 + 90000 + 1 + 90000 + 6 + 1) need three 64 KiB records. The first ends one byte early: the
@@ -2084,6 +2102,148 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     await flush();
     expect(openTerminalChannel).toHaveBeenCalledTimes(2);
     expect(mounts.count).toBe(1);
+    act(() => renderer.unmount());
+  });
+});
+
+describe("terminal modes reported by the native view", () => {
+  const primary: TerminalModes = {
+    alternateScreen: false,
+    bracketedPaste: false,
+    applicationCursorKeys: false,
+    kittyKeyboardFlags: 0,
+  };
+  const vim: TerminalModes = {
+    alternateScreen: true,
+    bracketedPaste: true,
+    applicationCursorKeys: true,
+    kittyKeyboardFlags: 0,
+  };
+
+  beforeEach(() => {
+    readObserverSnapshot.mockReset().mockResolvedValue(null);
+    writeTerminal.mockReset().mockResolvedValue(undefined);
+    for (const fn of Object.values(channel)) fn.mockClear();
+    channel.take.mockReset();
+    vi.mocked(openTerminalChannel).mockReset();
+  });
+
+  async function observe(onTerminalModes = vi.fn<(modes: TerminalModes) => void>()) {
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() =>
+      renderer.render(
+        <Harness
+          environment={environment()}
+          onAccessRequired={vi.fn()}
+          onTerminalModes={onTerminalModes}
+        />,
+      ),
+    );
+    await openTerminal(renderer);
+    layoutTerminal(renderer);
+    act(() => {
+      stream.push(controlEvent("other"));
+      stream.push(resizeEvent);
+      stream.push(dataEvent);
+    });
+    await flush();
+    const report = (nativeEvent: unknown) => {
+      act(() => {
+        byTestID(renderer, "native-terminal").props.onTerminalModes({ nativeEvent });
+      });
+    };
+    return { renderer, stream, report, onTerminalModes };
+  }
+
+  it("follows alternate and primary screen changes as full-screen programs open and close", async () => {
+    const { renderer, stream, report, onTerminalModes } = await observe();
+    expect(onTerminalModes).not.toHaveBeenCalled();
+
+    report(vim);
+    report(primary);
+    report({ ...vim, applicationCursorKeys: false, bracketedPaste: false });
+    report(primary);
+    expect(onTerminalModes.mock.calls.map(([modes]) => modes.alternateScreen)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    act(() => stream.end());
+    await flush();
+    act(() => renderer.unmount());
+  });
+
+  it("takes the first native report after a replay as the state of an already running program", async () => {
+    const { renderer, stream, report, onTerminalModes } = await observe();
+    // The core replay of a running vim contains `ESC [ ? 1049 h`; the page itself does not parse it.
+    act(() => stream.push({ kind: "data", data: new TextEncoder().encode("\u001b[?1049h") }));
+    await flush();
+    expect(onTerminalModes).not.toHaveBeenCalled();
+
+    report(vim);
+    expect(onTerminalModes).toHaveBeenCalledExactlyOnceWith(vim);
+    act(() => stream.end());
+    await flush();
+    act(() => renderer.unmount());
+  });
+
+  it("ignores malformed native reports", async () => {
+    const { renderer, stream, report, onTerminalModes } = await observe();
+    report({ alternateScreen: "yes" });
+    report(undefined);
+    expect(onTerminalModes).not.toHaveBeenCalled();
+    act(() => stream.end());
+    await flush();
+    act(() => renderer.unmount());
+  });
+
+  it("hands the native input modes to the key bar", async () => {
+    const { renderer, stream, report } = await observe();
+    act(() => (byTestID(renderer, "terminal-composer").props.onToggleKeys as () => void)());
+    const keyBar = () => {
+      const matches = renderer.container.queryAll((node) => node.type === "TerminalKeyBar");
+      expect(matches).toHaveLength(1);
+      return matches[0] as TestInstance;
+    };
+    expect(keyBar().props.modes).toEqual(primary);
+
+    report({ ...primary, applicationCursorKeys: true, kittyKeyboardFlags: 1 });
+    expect(keyBar().props.modes).toEqual({
+      ...primary,
+      applicationCursorKeys: true,
+      kittyKeyboardFlags: 1,
+    });
+    act(() => stream.end());
+    await flush();
+    act(() => renderer.unmount());
+  });
+
+  it.each([
+    ["the native view reports it", true, true],
+    ["only the output stream enables it", false, false],
+  ])("wraps a pasted image in bracketed paste only when %s", async (_name, native, bracketed) => {
+    channel.take.mockReset().mockResolvedValue({ owner: "self", epoch: 2, viewers: [] });
+    channel.pasteImage.mockReset().mockResolvedValue("done");
+    const { renderer, stream, report } = await observe();
+    act(() => stream.push({ kind: "data", data: new TextEncoder().encode("\u001b[?2004h") }));
+    await flush();
+    if (native) report({ ...primary, bracketedPaste: true });
+
+    const paste = renderer.container.queryAll((node) => node.type === "TerminalSystemPaste")[0];
+    const operation: TerminalClipboardOperation | undefined = paste?.props.onStart();
+    if (!operation) throw new Error("The terminal did not offer paste.");
+    const receipt = operation.complete({ kind: "image", type: "image/png", data: "AAEC" });
+    await flush();
+    await act(async () => {
+      await receipt.catch(() => undefined);
+    });
+    expect(channel.pasteImage).toHaveBeenCalledTimes(1);
+    expect(channel.pasteImage.mock.calls[0]?.[1]).toMatchObject({ bracketed });
+    act(() => stream.end());
+    await flush();
     act(() => renderer.unmount());
   });
 });
