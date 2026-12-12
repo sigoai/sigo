@@ -1,10 +1,18 @@
 import "fake-indexeddb/auto";
+import { openDB } from "idb";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  COLLAB_IDB_NAME,
+  COLLAB_IDB_VERSION,
   clearAllCollabStorage,
   clearWorkspaceCollabStorage,
+  createCollabBindingExtensions,
+  createIndexedDbCollabPersistence,
+  hasLocalCollabDocument,
   openCollabDocument,
+  persistLocalCollabMarkdown,
+  sanitizeCollabCaretColor,
 } from "./client.ts";
 import { formatTaskDescriptionRoomId } from "./schema.ts";
 
@@ -93,5 +101,133 @@ describe("@sigo/collab/client", () => {
     expect(session.caretProvider.awareness).toBe(session.awareness);
 
     await session.destroy();
+  });
+
+  it("seeds local Yjs state for client-created New Tasks, reports IndexedDB cache presence, and builds Tiptap binding extensions", async () => {
+    const workspaceId = "ws-new-task-1";
+    const roomId = formatTaskDescriptionRoomId("task-new-1");
+
+    expect(await hasLocalCollabDocument(workspaceId, roomId)).toBe(false);
+
+    await persistLocalCollabMarkdown(
+      workspaceId,
+      roomId,
+      "Initial overview\n\n- [ ] Verify Safari\n- [x] Verify Chrome",
+    );
+
+    expect(await hasLocalCollabDocument(workspaceId, roomId)).toBe(true);
+
+    const session = openCollabDocument({
+      workspaceId,
+      roomId,
+      serviceOrigin: "https://api.sigo.test",
+      getToken: () => "test-token",
+      online: false,
+      user: { name: "Leen", color: "var(--label-violet)" },
+    });
+    await session.localReady;
+
+    expect(session.getMarkdown()).toContain("Initial overview");
+    expect(session.getMarkdown()).toContain("- [ ] Verify Safari");
+    expect(session.getMarkdown()).toContain("- [x] Verify Chrome");
+
+    const bindings = createCollabBindingExtensions({
+      session,
+      user: { name: "Leen", color: "var(--label-violet)" },
+    });
+    expect(bindings.map((ext) => ext.name)).toEqual(["collaboration", "collaborationCaret"]);
+
+    await session.destroy();
+    await clearWorkspaceCollabStorage(workspaceId);
+    expect(await hasLocalCollabDocument(workspaceId, roomId)).toBe(false);
+  });
+
+  it("sanitizes untrusted remote awareness colors against CSS injection and fails closed to var(--label-violet)", async () => {
+    expect(sanitizeCollabCaretColor("#f0a")).toBe("#f0a");
+    expect(sanitizeCollabCaretColor("#7C3AED")).toBe("#7C3AED");
+    expect(sanitizeCollabCaretColor("var(--label-blue)")).toBe("var(--label-blue)");
+    expect(sanitizeCollabCaretColor("var(--accent)")).toBe("var(--accent)");
+
+    // Malicious CSS injection payloads must all fail closed.
+    const maliciousPayloads: readonly unknown[] = [
+      "red; background-image: url(https://evil.test/exfil)",
+      "var(--label-violet); position: fixed; inset: 0",
+      "expression(alert(1))",
+      "var(--surface-canvas)",
+      "#gggggg",
+      "#12345",
+      "rgb(255, 0, 0)",
+      "",
+      null,
+      42,
+      { toString: () => "#ffffff" },
+    ];
+    for (const payload of maliciousPayloads) {
+      expect(sanitizeCollabCaretColor(payload)).toBe("var(--label-violet)");
+    }
+
+    // Verify default selectionRender on the CollaborationCaret extension uses sanitized output.
+    const session = openCollabDocument({
+      workspaceId: "ws-css-sec",
+      roomId: formatTaskDescriptionRoomId("task-css-sec"),
+      serviceOrigin: "https://api.sigo.test",
+      getToken: () => "test-token",
+      online: false,
+    });
+    await session.localReady;
+    const bindings = createCollabBindingExtensions({
+      session,
+      user: { name: "Attacker", color: "red; background: url(https://evil.test/x)" },
+    });
+    const caretExt = bindings.find((ext) => ext.name === "collaborationCaret");
+    expect(caretExt).toBeDefined();
+    const caretOptions = (
+      caretExt as unknown as {
+        readonly options: {
+          readonly user: Record<string, unknown>;
+          readonly selectionRender: (user: Record<string, unknown>) => Record<string, unknown>;
+        };
+      }
+    ).options;
+    expect(caretOptions.user["color"]).toBe("var(--label-violet)");
+    const attrs = caretOptions.selectionRender({
+      name: "Peer",
+      color: "red; background-image: url(https://evil.test/leak)",
+    });
+    expect(attrs["style"]).toBe("--collab-caret-color: var(--label-violet)");
+    await session.destroy();
+  });
+
+  it("validates IndexedDB records with Zod and fails closed by evicting corrupt entries", async () => {
+    const persistence = createIndexedDbCollabPersistence();
+    const workspaceId = "ws-corrupt-1";
+    const roomId = formatTaskDescriptionRoomId("task-corrupt-1");
+    const key = `${workspaceId}/${roomId}`;
+
+    // Initialize DB via normal save first, then overwrite with corrupt records directly.
+    await persistence.save(workspaceId, roomId, new Uint8Array([1, 2, 3]));
+    expect(await persistence.load(workspaceId, roomId)).toEqual(new Uint8Array([1, 2, 3]));
+
+    const db = await openDB(COLLAB_IDB_NAME, COLLAB_IDB_VERSION);
+    try {
+      await db.put("documents", {
+        key,
+        workspaceId,
+        roomId,
+        state: "not-a-uint8array",
+        updatedAt: Date.now(),
+      });
+    } finally {
+      db.close();
+    }
+
+    // Corrupt record returns null without throwing and is evicted from IndexedDB.
+    expect(await persistence.load(workspaceId, roomId)).toBeNull();
+    const dbCheck = await openDB(COLLAB_IDB_NAME, COLLAB_IDB_VERSION);
+    try {
+      expect(await dbCheck.get("documents", key)).toBeUndefined();
+    } finally {
+      dbCheck.close();
+    }
   });
 });

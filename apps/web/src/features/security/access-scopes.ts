@@ -1,6 +1,7 @@
 import { accountSessionCleanup } from "@sigo/accounts/headless";
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
+import { clearAllCollabStorage, clearWorkspaceCollabStorage } from "@sigo/collab/client";
 import {
   createAccessLifecycle,
   createAccessScopeCoordinator,
@@ -12,11 +13,24 @@ import {
   type RemoteAccessScope,
   useStore,
 } from "@sigo/state/react";
-import { workspacesCleanup } from "@sigo/workspaces/headless";
+import {
+  deleteWorkspaceSyncReplica,
+  WORKSPACE_SYNC_IDB_PREFIX,
+  workspacesCleanup,
+} from "@sigo/workspaces/headless";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { readRemoteRefusal, RemoteAccessRefused } from "../environment/remote-refusal.ts";
 import { getBrowserFilesSnapshotCache } from "../files/files-snapshot-idb.ts";
+import {
+  clearAllNewTaskDrafts,
+  clearAllPendingNewTaskCollabIds,
+  clearCachedWorkspaces,
+  clearNewTaskDraft,
+  clearPendingNewTaskCollabIds,
+  removeCachedWorkspace,
+  takeSyncedWorkspaceIds,
+} from "../tasks/task-draft-storage.ts";
 
 const LEGACY_KEY_PREFIX = "sigo:snapshot-key:";
 const SNAPSHOT_KEY_PREFIX = "sigo:snapshot-key-v2:";
@@ -58,12 +72,58 @@ async function eraseFilesSnapshots(scope: AccessScopeCleanup) {
   await Promise.all(matches.map(({ rootKey }) => cache.delete(rootKey)));
 }
 
+async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<void> {
+  if (scope.kind !== "service") return;
+  clearAllNewTaskDrafts(scope.origin);
+  clearAllPendingNewTaskCollabIds(scope.origin);
+  clearCachedWorkspaces(scope.origin);
+  const trackedIds = takeSyncedWorkspaceIds(scope.origin);
+  const dbNames = new Set<string>();
+  const prefix = `${WORKSPACE_SYNC_IDB_PREFIX}${encodeURIComponent(scope.origin)}:`;
+  if (typeof indexedDB !== "undefined" && typeof indexedDB.databases === "function") {
+    try {
+      const databases = await indexedDB.databases();
+      for (const info of databases) {
+        if (typeof info.name === "string" && info.name.startsWith(prefix)) {
+          dbNames.add(info.name);
+        }
+      }
+    } catch {
+      // Fall back to the recorded Workspace index when `indexedDB.databases()` is unsupported.
+    }
+  }
+  await Promise.allSettled([
+    clearAllCollabStorage(),
+    ...trackedIds.map((workspaceId) =>
+      deleteWorkspaceSyncReplica({ serviceOrigin: scope.origin, workspaceId }),
+    ),
+    ...[...dbNames].map((dbName) =>
+      deleteWorkspaceSyncReplica({ serviceOrigin: scope.origin, workspaceId: "", dbName }),
+    ),
+  ]);
+}
+
+/** Erases one Workspace's local Task IndexedDB replica, Yjs docs, and unsent New Task draft on removal or departure. */
+export async function eraseWorkspaceTaskStorage(
+  serviceOrigin: string,
+  workspaceId: string,
+): Promise<void> {
+  clearNewTaskDraft(serviceOrigin, workspaceId);
+  clearPendingNewTaskCollabIds(serviceOrigin, workspaceId);
+  removeCachedWorkspace(serviceOrigin, workspaceId);
+  await Promise.allSettled([
+    deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId }),
+    clearWorkspaceCollabStorage(workspaceId),
+  ]);
+}
+
 export const webAccess = createAccessScopeCoordinator((scope, affected) =>
   withWebSnapshotLock(scope.origin, async () => {
     // Another renderer may already have erased this epoch and completed sign-in.
     if (restoredAuthorization(scope)) return;
     const results = await Promise.allSettled([
       eraseFilesSnapshots(scope),
+      eraseWorkspaceTaskReplicas(scope),
       Promise.resolve().then(() => eraseSnapshotKeys(scope, affected)),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;

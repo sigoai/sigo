@@ -18,9 +18,18 @@ test("merges repeated conversation sequence numbers and projects the active turn
   for (const seq of [3, 1, 3]) {
     conversation.apply({ kind: "conversation_item", botId, revision: seq, item: item(seq) });
   }
-  conversation.apply({ kind: "turn_delta", botId, revision: 4, turnId: "turn_1", text: "Working" });
+  conversation.apply({
+    kind: "part_started",
+    botId,
+    revision: 4,
+    turnId: "turn_1",
+    startedAt: 4,
+    part: { kind: "text", id: "reply", text: "Working" },
+  });
   expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([1, 3]);
-  expect(conversation.getState().view.activeTurn?.partialText).toBe("Working");
+  expect(conversation.getState().view.activeTurn?.parts).toEqual([
+    { kind: "text", id: "reply", text: "Working" },
+  ]);
 });
 
 test("resubscribes at exponential delays after disconnect and stops on abort", async () => {

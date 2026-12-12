@@ -1,6 +1,10 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 
+import { z, ZodError } from "zod";
+
+import { createClaudeStreamDecoder, InvalidClaudeOutput } from "./claude-stream.ts";
 import {
   startCliMcpBridge,
   type CliMcpBridgeHandle,
@@ -78,6 +82,9 @@ export interface CliSubprocessUsage {
 export type CliSubprocessEvent =
   | { readonly kind: "session"; readonly cliSessionId: string }
   | { readonly kind: "text_delta"; readonly delta: string }
+  | { readonly kind: "thinking_started" }
+  | { readonly kind: "tool_started"; readonly id: string; readonly name: string }
+  | { readonly kind: "tool_finished"; readonly id: string; readonly name: string }
   | {
       readonly kind: "tool_call";
       readonly id: string;
@@ -132,6 +139,34 @@ export interface CliLaunchRequest {
 }
 
 const STDERR_TAIL_LINES = 20;
+const MAX_CLAUDE_EVENT_BYTES = 4 * 1024 * 1024;
+
+async function* readClaudeLines(stdout: Readable): AsyncIterable<string> {
+  let parts: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of stdout.iterator({ destroyOnReturn: false })) {
+    if (!Buffer.isBuffer(chunk)) throw new InvalidClaudeOutput();
+    let start = 0;
+    while (start < chunk.length) {
+      const newline = chunk.indexOf(0x0a, start);
+      const end = newline < 0 ? chunk.length : newline;
+      bytes += end - start;
+      if (bytes > MAX_CLAUDE_EVENT_BYTES) throw new InvalidClaudeOutput();
+      parts.push(chunk.subarray(start, end));
+      if (newline < 0) break;
+      yield Buffer.concat(parts, bytes).toString("utf8");
+      parts = [];
+      bytes = 0;
+      start = newline + 1;
+    }
+  }
+  if (bytes > 0) yield Buffer.concat(parts, bytes).toString("utf8");
+}
+
+const claudeResultSchema = z.union([
+  z.object({ result: z.string(), is_error: z.boolean().optional() }),
+  z.object({ is_error: z.literal(true), errors: z.array(z.string()).min(1) }),
+]);
 
 /** How to start a coding plan process: program, argv, and the complete environment it gets. */
 export interface CliLaunch {
@@ -200,6 +235,7 @@ function buildCliArgs(request: CliSubprocessRequest, mcpConfigPath?: string): st
       "--output-format",
       "stream-json",
       "--verbose",
+      "--include-partial-messages",
       "--tools",
       "",
       "--disallowedTools",
@@ -373,12 +409,18 @@ export function createNodeCliSubprocessPort(
         env: launch.env,
       });
 
-      yield { kind: "spawned", executable: launch.executable };
-
+      const exited = new Promise<number | null>((resolve) => {
+        child.once("close", (code) => resolve(code));
+      });
       const onAbort = () => {
-        child.kill("SIGTERM");
+        const signal =
+          request.adapter === "claude-agent-sdk" || request.adapter === "codex-app-server"
+            ? "SIGINT"
+            : "SIGTERM";
+        child.kill(signal);
       };
-      request.signal?.addEventListener("abort", onAbort, { once: true });
+      if (request.signal?.aborted) onAbort();
+      else request.signal?.addEventListener("abort", onAbort, { once: true });
 
       const stderrChunks: string[] = [];
       child.stderr.on("data", (chunk: Buffer) => {
@@ -398,16 +440,23 @@ export function createNodeCliSubprocessPort(
       let capturedSessionId = request.cliSessionId;
       let terminalEvent: CliSubprocessEvent | undefined;
       let emittedText = false;
-      const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+      const claude =
+        request.adapter === "claude-agent-sdk" ? createClaudeStreamDecoder() : undefined;
+      let sawClaudePartial = false;
 
       try {
+        yield { kind: "spawned", executable: launch.executable };
+        const lines = claude
+          ? readClaudeLines(child.stdout)
+          : createInterface({ input: child.stdout, crlfDelay: Infinity });
         for await (const line of lines) {
+          if (request.signal?.aborted) continue;
           const obj = parseJsonLine(line);
           if (!obj) {
-            if (line.trim().length > 0) {
-              emittedText = true;
-              yield { kind: "text_delta", delta: line };
-            }
+            if (line.trim().length === 0) continue;
+            if (claude) throw new InvalidClaudeOutput();
+            emittedText = true;
+            yield { kind: "text_delta", delta: line };
             continue;
           }
 
@@ -497,7 +546,22 @@ export function createNodeCliSubprocessPort(
           ) {
             continue;
           }
-          if (eventType === "text_delta" && typeof obj["delta"] === "string") {
+          if (claude && typeof obj["parent_tool_use_id"] === "string") continue;
+          if (claude && eventType === "result") {
+            const result = claudeResultSchema.parse(obj);
+            if ("errors" in result) obj["result"] = result.errors.join("\n");
+          }
+
+          if (claude && eventType === "stream_event") {
+            sawClaudePartial = true;
+            const event = claude.takePartial(obj);
+            if (event) {
+              if (event.kind === "text_delta") emittedText = true;
+              yield event;
+            }
+          } else if (claude && eventType === "user") {
+            yield* claude.takeUser(obj);
+          } else if (eventType === "text_delta" && typeof obj["delta"] === "string") {
             emittedText = true;
             yield { kind: "text_delta", delta: obj["delta"] };
           } else if (eventType === "assistant") {
@@ -516,10 +580,17 @@ export function createNodeCliSubprocessPort(
               };
               continue;
             }
-            const assistantText = extractClaudeAssistantText(obj);
-            if (assistantText && assistantText.length > 0) {
-              emittedText = true;
-              yield { kind: "text_delta", delta: assistantText };
+            if (claude) {
+              for (const event of claude.takeAssistant(obj)) {
+                emittedText = true;
+                yield event;
+              }
+            } else {
+              const assistantText = extractClaudeAssistantText(obj);
+              if (assistantText && assistantText.length > 0) {
+                emittedText = true;
+                yield { kind: "text_delta", delta: assistantText };
+              }
             }
           } else if (eventType === "item.completed") {
             // Codex (`codex exec --json`) item completion event.
@@ -599,10 +670,8 @@ export function createNodeCliSubprocessPort(
         }
 
         // Wait for the CLI process to exit and release its session/thread lock before emitting the terminal event.
-        const exitCode = await new Promise<number | null>((resolve) => {
-          if (child.exitCode !== null) resolve(child.exitCode);
-          else child.once("close", (code) => resolve(code));
-        });
+        const exitCode = await exited;
+        if (claude) yield* claude.finishTools();
 
         if (request.signal?.aborted) {
           yield { kind: "error", code: "aborted", message: "CLI brain turn aborted." };
@@ -635,14 +704,37 @@ export function createNodeCliSubprocessPort(
           };
           return;
         }
+        if (sawClaudePartial) {
+          yield {
+            kind: "error",
+            code: "process_error",
+            message: "Claude CLI stream ended before its result.",
+          };
+          return;
+        }
         yield {
           kind: "done",
           ...(capturedSessionId !== undefined && { cliSessionId: capturedSessionId }),
           stopReason: "stop",
         };
+      } catch (error: unknown) {
+        if (!claude || (!(error instanceof ZodError) && !(error instanceof InvalidClaudeOutput))) {
+          throw error;
+        }
+        child.kill("SIGKILL");
+        child.stdout.destroy();
+        child.stderr.destroy();
+        await exited;
+        yield* claude.finishTools();
+        yield request.signal?.aborted
+          ? { kind: "error", code: "aborted", message: "CLI brain turn aborted." }
+          : {
+              kind: "error",
+              code: "process_error",
+              message: "Claude CLI produced an invalid or oversized stream event.",
+            };
       } finally {
         request.signal?.removeEventListener("abort", onAbort);
-        lines.close();
         await mcpBridge?.close();
       }
     },

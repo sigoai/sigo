@@ -122,36 +122,35 @@ function buildSnippet(
   return { snippet, matchStart, matchEnd };
 }
 
-function matchTaskSearch(task: TaskRow, normalizedQuery: string): TaskSearchMatch | null {
+function matchTaskSearch(
+  task: TaskRow,
+  normalizedQuery: string,
+  tokens: readonly string[],
+): TaskSearchMatch | null {
   const queryLen = normalizedQuery.length;
 
   // 1. Identifier or numeric match (`PAY-41` or `41`).
-  if (task.identifier !== null) {
-    const idLower = task.identifier.toLowerCase();
+  const idLower =
+    task.identifier !== null
+      ? task.identifier.toLowerCase()
+      : task.number !== null
+        ? String(task.number)
+        : "";
+  if (idLower.length > 0) {
     const idIdx = idLower.indexOf(normalizedQuery);
     if (idIdx >= 0) {
       return {
         field: "identifier",
-        snippet: task.identifier,
+        snippet: task.identifier ?? idLower,
         matchStart: idIdx,
         matchEnd: idIdx + queryLen,
       };
     }
-  } else if (task.number !== null) {
-    const numStr = String(task.number);
-    const numIdx = numStr.indexOf(normalizedQuery);
-    if (numIdx >= 0) {
-      return {
-        field: "identifier",
-        snippet: numStr,
-        matchStart: numIdx,
-        matchEnd: numIdx + queryLen,
-      };
-    }
   }
 
-  // 2. Title match.
-  const titleIdx = task.title.toLowerCase().indexOf(normalizedQuery);
+  // 2. Title exact-phrase match.
+  const titleLower = task.title.toLowerCase();
+  const titleIdx = titleLower.indexOf(normalizedQuery);
   if (titleIdx >= 0) {
     return {
       field: "title",
@@ -161,9 +160,11 @@ function matchTaskSearch(task: TaskRow, normalizedQuery: string): TaskSearchMatc
     };
   }
 
-  // 3. Description markdown snapshot match.
-  if (task.descriptionMarkdown.length > 0) {
-    const descIdx = task.descriptionMarkdown.toLowerCase().indexOf(normalizedQuery);
+  // 3. Description exact-phrase match.
+  const descLower =
+    task.descriptionMarkdown.length > 0 ? task.descriptionMarkdown.toLowerCase() : "";
+  if (descLower.length > 0) {
+    const descIdx = descLower.indexOf(normalizedQuery);
     if (descIdx >= 0) {
       const { snippet, matchStart, matchEnd } = buildSnippet(
         task.descriptionMarkdown,
@@ -179,7 +180,64 @@ function matchTaskSearch(task: TaskRow, normalizedQuery: string): TaskSearchMatc
     }
   }
 
-  return null;
+  // 4. Multi-word token match (every whitespace-separated token must appear across identifier, title, or description).
+  if (tokens.length <= 1) return null;
+
+  let firstTitleIdx = -1;
+  let firstTitleLen = 0;
+  let firstDescIdx = -1;
+  let firstDescLen = 0;
+  let allInTitleOrId = true;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (!token) continue;
+    const inId = idLower.length > 0 && idLower.includes(token);
+    const tIdx = titleLower.indexOf(token);
+    const inTitle = tIdx >= 0;
+    const dIdx = descLower.length > 0 ? descLower.indexOf(token) : -1;
+    const inDesc = dIdx >= 0;
+    if (!inId && !inTitle && !inDesc) return null;
+    if (inTitle && (firstTitleIdx < 0 || tIdx < firstTitleIdx)) {
+      firstTitleIdx = tIdx;
+      firstTitleLen = token.length;
+    }
+    if (!inId && !inTitle) {
+      allInTitleOrId = false;
+    }
+    if (inDesc && (firstDescIdx < 0 || dIdx < firstDescIdx)) {
+      firstDescIdx = dIdx;
+      firstDescLen = token.length;
+    }
+  }
+
+  if (allInTitleOrId && firstTitleIdx >= 0) {
+    return {
+      field: "title",
+      snippet: task.title,
+      matchStart: firstTitleIdx,
+      matchEnd: firstTitleIdx + firstTitleLen,
+    };
+  }
+  if (firstDescIdx >= 0) {
+    const { snippet, matchStart, matchEnd } = buildSnippet(
+      task.descriptionMarkdown,
+      firstDescIdx,
+      firstDescLen,
+    );
+    return {
+      field: "description",
+      snippet,
+      matchStart,
+      matchEnd,
+    };
+  }
+  return {
+    field: "identifier",
+    snippet: task.identifier ?? idLower,
+    matchStart: 0,
+    matchEnd: 0,
+  };
 }
 
 function compareTasksByPriority(a: TaskRow, b: TaskRow): number {
@@ -241,6 +299,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
 
   const normalizedSearch = options.search ? options.search.trim().toLowerCase() : "";
   const hasSearch = normalizedSearch.length > 0;
+  const searchTokens = hasSearch ? normalizedSearch.split(/\s+/).filter(Boolean) : [];
 
   const buckets: Record<TaskStatusCategory, TaskRow[]> = {
     started: [],
@@ -274,7 +333,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     if (categorySet !== null && !categorySet.has(category)) continue;
 
     if (hasSearch) {
-      const match = matchTaskSearch(task, normalizedSearch);
+      const match = matchTaskSearch(task, normalizedSearch, searchTokens);
       if (match === null) continue;
       matchesByTaskId.set(task.id, match);
     }
@@ -329,6 +388,7 @@ export function searchTasks(
 ): readonly TaskSearchHit[] {
   const normalizedQuery = rawQuery.trim().toLowerCase();
   if (normalizedQuery.length === 0) return [];
+  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
 
   const identifierHits: TaskSearchHit[] = [];
   const titleHits: TaskSearchHit[] = [];
@@ -337,7 +397,7 @@ export function searchTasks(
   for (let i = 0; i < tasks.length; i += 1) {
     const task = tasks[i];
     if (!task || task.deletedAt !== null) continue;
-    const match = matchTaskSearch(task, normalizedQuery);
+    const match = matchTaskSearch(task, normalizedQuery, tokens);
     if (!match) continue;
     const hit: TaskSearchHit = { task, match };
     if (match.field === "identifier") {

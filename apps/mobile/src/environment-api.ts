@@ -300,10 +300,12 @@ export function createMobileBotTransport(environment: EnvironmentConnection): Bo
           void reply.discard().catch(() => undefined);
         },
       });
-      return new Response(stream, {
+      // React Native's Response constructor does not expose a ReadableStream body.
+      const response = new Response(null, {
         status: reply.status,
         headers: { "Content-Type": "application/x-ndjson" },
       });
+      return Object.defineProperty(response, "body", { value: stream });
     },
   };
 }

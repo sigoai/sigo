@@ -8,6 +8,7 @@ import {
   IMAGE_SOURCE,
   RECORDS_CONNECT_SOURCE,
   relayConnectSource,
+  serviceConnectSources,
   WORKBENCH_HEADERS,
 } from "./workbench-headers.ts";
 
@@ -56,17 +57,25 @@ export function readDevWorkbench(
  * styles (CSS HMR injects `<style>`) required by Vite dev pages.
  * Used only for pages and static files from the dev server; `/api` replies still carry prod headers.
  */
-export function devContentSecurityPolicy(webOrigin: string, relay?: URL): string {
+export function devContentSecurityPolicy(webOrigin: string, relay?: URL, service?: URL): string {
   const hmr = new URL(webOrigin);
   hmr.protocol = "ws:";
-  // Allow the discovered Relay WebSocket just like in production (SIGO-167: renderer connects to other Environments via Relay).
-  const source = relay ? ` ${relayConnectSource(relay)}` : "";
+  const connectSources = ["'self'", RECORDS_CONNECT_SOURCE, hmr.origin];
+  if (relay) {
+    const relaySource = relayConnectSource(relay);
+    if (!connectSources.includes(relaySource)) connectSources.push(relaySource);
+  }
+  if (service) {
+    for (const source of serviceConnectSources(service)) {
+      if (!connectSources.includes(source)) connectSources.push(source);
+    }
+  }
   return [
     "default-src 'self'",
     IMAGE_SOURCE,
     "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
-    `connect-src 'self' ${RECORDS_CONNECT_SOURCE} ${hmr.origin}${source}`,
+    `connect-src ${connectSources.join(" ")}`,
     "base-uri 'none'",
     "frame-ancestors 'none'",
     "frame-src 'none'",
@@ -96,6 +105,7 @@ export async function serveDevPage(
   request: Request,
   webOrigin: string,
   relay?: URL,
+  service?: URL,
 ): Promise<Response> {
   const url = new URL(request.url);
   const target = new URL(url.pathname + url.search, webOrigin);
@@ -107,7 +117,7 @@ export async function serveDevPage(
   const policy = {
     ...WORKBENCH_HEADERS,
     ...CROSS_ORIGIN_ISOLATION_HEADERS,
-    "Content-Security-Policy": devContentSecurityPolicy(webOrigin, relay),
+    "Content-Security-Policy": devContentSecurityPolicy(webOrigin, relay, service),
   };
   let reply: Response;
   try {

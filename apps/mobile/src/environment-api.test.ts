@@ -1,8 +1,14 @@
+import { streamBots } from "@sigo/bots/client";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import type { InboxEntryIdentity } from "@sigo/terminals/contract";
 import { describe, expect, it, vi } from "vitest";
 
-import { markInboxEntry, replyInboxRequest, subscribeEnvironment } from "./environment-api.ts";
+import {
+  createMobileBotTransport,
+  markInboxEntry,
+  replyInboxRequest,
+  subscribeEnvironment,
+} from "./environment-api.ts";
 import {
   EnvironmentError,
   InboxConnectionChanged,
@@ -95,6 +101,45 @@ describe("Inbox 写入只在发起时的连接上发送", () => {
       expect(completed).toBe(during === "同一连接上的 401 重试");
       expect(dispatched).toEqual(expected);
     });
+  }
+});
+
+it("reads Bot stream messages with a native Response that does not expose a stream body", async () => {
+  const event = { kind: "heartbeat", revision: 1, at: 200 };
+  const encoder = new TextEncoder();
+  const environment: EnvironmentConnection = {
+    id: "env-1",
+    device: async () => ({
+      key: { kty: "EC", crv: "P-256", x: "x".repeat(43), y: "y".repeat(43) },
+      sign: async () => new Uint8Array(64),
+    }),
+    post: async (path) =>
+      path === "/api/challenge"
+        ? response(200, { challenge: "c".repeat(43) })
+        : {
+            status: 200,
+            async *chunks() {
+              yield encoder.encode(JSON.stringify(event) + "\n");
+            },
+            discard: async () => undefined,
+          },
+    lease: () => ({ session: null, post: environment.post }),
+    join: async () => undefined,
+  };
+  const onEvent = vi.fn();
+  vi.stubGlobal(
+    "Response",
+    class NativeResponse extends Response {
+      constructor(_body: BodyInit | null, init: ResponseInit) {
+        super(null, init);
+      }
+    },
+  );
+  try {
+    await streamBots(createMobileBotTransport(environment), { onEvent });
+    expect(onEvent).toHaveBeenCalledWith(event);
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
 

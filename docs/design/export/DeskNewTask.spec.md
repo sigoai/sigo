@@ -23,10 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=blank / filled, platform=desktop | desktop | not-started | 0 |
-| state=blank / filled, platform=web | web | not-started | 0 |
-| state=create-more / draft-restored, platform=desktop | desktop | not-started | 0 |
-| state=create-more / draft-restored, platform=web | web | not-started | 0 |
+| state=blank / filled, platform=desktop | desktop | partial | 1 |
+| state=blank / filled, platform=web | web | partial | 1 |
+| state=create-more / draft-restored, platform=desktop | desktop | partial | 1 |
+| state=create-more / draft-restored, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export/DeskNewTask/`, 2×, not committed):
 

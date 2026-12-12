@@ -27,7 +27,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal, scroll=top | ios | implemented | 0 |
+| page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal, scroll=top | ios | implemented | 1 |
 | page=chat, sheet=none, voice=recording / transcribed, scroll=top | ios | partial | 0 |
 | page=card, scroll=top | ios | partial | 0 |
 | page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected, scroll=top | ios | implemented | 0 |

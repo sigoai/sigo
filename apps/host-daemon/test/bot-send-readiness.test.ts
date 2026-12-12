@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createBot, getBot, sendBotMessage, type BotApiTransport } from "@sigo/bots/client";
-import { BOT_API_PATHS } from "@sigo/bots/contract";
+import { botReplyText, BOT_API_PATHS } from "@sigo/bots/contract";
 import {
   getModelAccessOverview,
   updateModelSlots,
@@ -216,7 +216,8 @@ describe("sending to a Bot whose model is not Ready (ADR-0057)", () => {
     await expect
       .poll(async () =>
         (await getBot(api, bot.id)).items.some(
-          (item) => item.kind === "assistant_message" && item.text === "Hi, I am here.",
+          (item) =>
+            item.kind === "assistant_message" && botReplyText(item.parts) === "Hi, I am here.",
         ),
       )
       .toBe(true);
@@ -286,7 +287,8 @@ describe("a new Bot picks its model (ADR-0057)", () => {
     await expect
       .poll(async () =>
         (await getBot(api, bot.id)).items.some(
-          (item) => item.kind === "assistant_message" && item.text === "Ready to help.",
+          (item) =>
+            item.kind === "assistant_message" && botReplyText(item.parts) === "Ready to help.",
         ),
       )
       .toBe(true);

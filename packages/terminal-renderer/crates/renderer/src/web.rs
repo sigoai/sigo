@@ -1218,6 +1218,7 @@ impl WebSurface {
         radius_bl: f32,
         scale_x: f32,
         scale_y: f32,
+        alternate_screen: bool,
     ) -> Result<(), JsError> {
         let Some(frame) = &mut self.frame else {
             return Err(js_error("画面还没开始这一帧"));
@@ -1282,12 +1283,17 @@ impl WebSurface {
         {
             frame.submit_partial(&self.shared);
         }
+        let background = if alternate_screen {
+            pane.theme.alternate_screen_background(&pane.grid)
+        } else {
+            pane.theme.background
+        };
         if pane.gpu.borrow_mut().prepare_draw(
             clip,
             origin,
             radius,
             scale,
-            pane.theme.background,
+            background,
             &pane.metrics,
         ) {
             frame.draws.push(PendingDraw {

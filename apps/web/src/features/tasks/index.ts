@@ -1,0 +1,160 @@
+export {
+  clearActiveWorkspaceTasksBridge,
+  setActiveWorkspaceTasksBridge,
+  useActiveWorkspaceTasksBridge,
+  type ActiveWorkspaceTasksBridgeState,
+} from "./active-workspace-tasks-bridge.ts";
+export { NewTaskDialog } from "./new-task-dialog.tsx";
+export type { NewTaskDialogProps, NewTaskSubmitPayload } from "./new-task-dialog.tsx";
+export { TaskActivityTimeline, type TaskActivityTimelineProps } from "./task-activity-timeline.tsx";
+export {
+  TaskCommandSearchSections,
+  WorkspacePaletteScopeBadge,
+  highlightQueryTokens,
+  useTaskSearchPalette,
+  type ActiveTaskSearchPalette,
+  type HighlightSegment,
+} from "./task-command-search.tsx";
+export {
+  extractWorkspaceAttachmentPath,
+  fetchWorkspaceAttachmentObjectUrl,
+  pickCollabPresenceColor,
+  uploadWorkspaceAttachment,
+  validateAttachmentFile,
+  type UploadWorkspaceAttachmentOptions,
+} from "./task-attachments.ts";
+export {
+  TaskCollabDescriptionEditor,
+  type TaskCollabDescriptionEditorProps,
+  type TaskDescriptionHistoryPreview,
+} from "./task-collab-description-editor.tsx";
+export {
+  TaskAttachmentImage,
+  TaskAttachmentUploadCard,
+  withAuthenticatedCollabImages,
+  type PendingAttachmentUpload,
+  type TaskAttachmentImageProps,
+} from "./task-collab-image.tsx";
+export {
+  buildRevisionPreviewMeta,
+  formatRevisionAuthors,
+  formatRevisionTimestamp,
+  TaskDescriptionHistoryPanel,
+  type FormattedRevisionAuthors,
+  type TaskDescriptionHistoryPanelProps,
+} from "./task-description-history.tsx";
+export {
+  TaskDetailCollabShell,
+  type TaskDetailCollabShellProps,
+} from "./task-detail-collab-shell.tsx";
+export {
+  TaskRichDescriptionInput,
+  type TaskRichDescriptionInputProps,
+} from "./task-rich-description-input.tsx";
+export {
+  applySlashBlockItem,
+  filterSlashBlockItems,
+  findActiveSlashCommand,
+  SLASH_BLOCK_ITEMS,
+  TaskSlashMenu,
+  type ActiveSlashCommand,
+  type SlashBlockId,
+  type SlashBlockItem,
+  type TaskSlashMenuProps,
+} from "./task-slash-menu.tsx";
+export { TaskDeletedView, type TaskDeletedViewProps } from "./task-deleted-view.tsx";
+export {
+  TaskDescriptionSection,
+  type TaskDescriptionSectionProps,
+} from "./task-description-section.tsx";
+export {
+  buildTaskShareUrl,
+  copyTextToClipboard,
+  formatTaskDetailDate,
+  formatTaskDetailRelativeTime,
+  parseInlineMarkdown,
+  parseMarkdownBlocks,
+  waitForConfirmedTaskNumber,
+  type ConfirmedTaskNumber,
+  type InlineMarkdownToken,
+  type MarkdownBlock,
+} from "./task-detail-helpers.ts";
+export {
+  TaskDetailPropertiesSidebar,
+  TaskDetailPropertyChips,
+  type DetailPickerKind,
+  type TaskDetailPropertiesProps,
+} from "./task-detail-properties.tsx";
+export {
+  TaskDetailView,
+  type TaskDetailDescriptionSlotProps,
+  type TaskDetailViewProps,
+} from "./task-detail-view.tsx";
+export {
+  clearAllNewTaskDrafts,
+  clearCachedWorkspaces,
+  clearNewTaskDraft,
+  createBlankNewTaskDraft,
+  hasNewTaskDraftContent,
+  NEW_TASK_DRAFT_STORAGE_PREFIX,
+  newTaskDraftKey,
+  newTaskDraftSchema,
+  readCachedWorkspaces,
+  readNewTaskDraft,
+  rememberSyncedWorkspaceId,
+  removeCachedWorkspace,
+  takeSyncedWorkspaceIds,
+  WORKSPACE_SYNC_REGISTRY_PREFIX,
+  WORKSPACES_CACHE_STORAGE_PREFIX,
+  writeCachedWorkspaces,
+  writeNewTaskDraft,
+  type NewTaskDraft,
+} from "./task-draft-storage.ts";
+export {
+  formatShortDueDate,
+  formatTaskUpdatedTime,
+  TaskOwnerAvatar,
+  TaskPriorityIcon,
+  TaskStatusGlyph,
+} from "./task-glyphs.tsx";
+export { TaskListRow, type ActiveRowPickerKind, type TaskListRowProps } from "./task-list-row.tsx";
+export {
+  hasActiveTaskFilters,
+  TaskListToolbar,
+  type TaskListToolbarProps,
+} from "./task-list-toolbar.tsx";
+export { TaskListView, type TaskListViewProps } from "./task-list-view.tsx";
+export {
+  TaskDueDatePicker,
+  TaskOwnerPicker,
+  TaskPriorityPicker,
+  TaskStatusPicker,
+  type TaskDueDatePickerProps,
+  type TaskOwnerPickerProps,
+  type TaskPriorityPickerProps,
+  type TaskStatusPickerProps,
+} from "./task-pickers.tsx";
+export {
+  createTaskUndoStack,
+  isAppleTaskKeyboard,
+  isEditableShortcutTarget,
+  isTaskComposingKey,
+  type TaskUndoEntry,
+  type TaskUndoStack,
+} from "./task-undo-stack.ts";
+export { TaskUndoToast } from "./task-undo-toast.tsx";
+export {
+  WorkspaceNewTaskButton,
+  WorkspaceOfflineStatus,
+  WorkspaceTabsPill,
+  WorkspaceTasksCardContent,
+} from "./workspace-task-bar-controls.tsx";
+export {
+  formatMutationRejectionMessage,
+  useOptionalWorkspaceTasksSession,
+  useWorkspaceTasksSession,
+  WorkspaceTasksSyncProvider,
+  type TaskToastNotice,
+  type WorkspaceTasksContextValue,
+  type WorkspaceTasksSyncProviderProps,
+} from "./workspace-tasks-sync-context.tsx";

@@ -151,7 +151,7 @@ export function interruptedTurnCardPayload(input: {
   readonly turnId: string;
   readonly botName: string;
   readonly computerName: string;
-  readonly userItem: BotConversationItem & { readonly kind: "user_message" };
+  readonly userItem?: (BotConversationItem & { readonly kind: "user_message" }) | undefined;
 }): ErrorDecisionPayload {
   return {
     title: "Your message was interrupted",
@@ -161,7 +161,9 @@ export function interruptedTurnCardPayload(input: {
     cause: "interrupted",
     turnId: input.turnId,
     failureCode: "interrupted",
-    retryItemId: input.userItem.id,
-    quote: clip(input.userItem.text, MAX_QUOTE),
+    ...(input.userItem !== undefined && {
+      retryItemId: input.userItem.id,
+      quote: clip(input.userItem.text, MAX_QUOTE),
+    }),
   };
 }

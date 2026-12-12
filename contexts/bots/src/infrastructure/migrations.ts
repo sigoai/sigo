@@ -242,5 +242,18 @@ export const BOT_MIGRATIONS: NamespaceMigrationSet = {
           ON bot_delivery_proofs (task_id, created_at DESC);
       `,
     },
+    {
+      version: 4,
+      name: "migrate_assistant_messages_to_parts",
+      sql: `
+        UPDATE bot_conversation_items
+        SET payload_json = json_set(
+          json_remove(payload_json, '$.text'),
+          '$.parts',
+          json_array(json_object('kind', 'text', 'id', 'reply', 'text', json_extract(payload_json, '$.text')))
+        )
+        WHERE kind = 'assistant_message' AND json_type(payload_json, '$.text') = 'text';
+      `,
+    },
   ],
 };

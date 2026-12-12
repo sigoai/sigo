@@ -4,9 +4,11 @@ import {
   wrapUntrustedContent,
   type BrainBotConfig,
   type BrainEnginePort,
+  type BrainStreamEvent,
   type BrainModelRef,
   type BrainPromptSection,
   type BrainSubmissionHandle,
+  type BrainSubmissionRequest,
   type CompactionMirrorRecord,
 } from "@sigo/bot-tooling";
 import {
@@ -39,6 +41,8 @@ import {
   type BotDocumentKind,
   type BotModelReadiness,
   type BotTurnTerminalStatus,
+  type BotReplyPart,
+  botReplyText,
   isTurnErrorCard,
   type BotLivePreviewSpec,
   type BotRuntimeTarget,
@@ -58,6 +62,8 @@ import {
   type SaveBotDocumentResponse,
   type SendBotMessageRequest,
   type SendBotMessageResponse,
+  type StopBotTurnRequest,
+  type StopBotTurnResponse,
   type SubmitDeliveryProofRequest,
   type SubmitDeliveryProofResponse,
   type UpdateBotPolicyRequest,
@@ -100,6 +106,7 @@ import {
 export { BotModelNotReadyError, BotServiceError, type BotServiceErrorCode };
 
 const CLOSE_SETTLEMENT_GRACE_MS = 1_000;
+const RETRY_OPERATION_PREFIX = "retry_";
 export type {
   BotTurnFailureDescription,
   BotTurnFailureInput,
@@ -183,18 +190,36 @@ export interface BotServiceOptions {
    * `Ready`, so an agent installed or signed in outside Sigo is noticed by that send (ADR-0057).
    */
   readonly refreshModelReadiness?: () => Promise<void>;
+  readonly onRecoveryFailure?: (botId: string, phase: "read" | "abort", error: unknown) => void;
   readonly now?: () => number;
 }
 
 interface ActiveTurnTracker {
   readonly turnId: string;
-  readonly startedAt: number;
-  partialText: string;
-  readonly activities: BotActivityEntry[];
-  readonly handles: Set<BrainSubmissionHandle>;
+  startedAt: number;
+  readonly parts: Map<string, BotReplyPart>;
+  generationOwnerId: string | undefined;
+  started: boolean;
+  readonly bufferedEvents: BrainStreamEvent[];
+  readonly activated: Promise<void>;
+  activate(): void;
+  readonly openingActivities: BotActivityEntry[];
+  readonly partAttempts: Map<string, number>;
+  finished: BotTurnTerminalStatus | undefined;
+  stop: Promise<StopBotTurnResponse> | undefined;
+  stoppedPartial: string | undefined;
+  readonly tools: Map<string, Extract<BotReplyPart, { kind: "activity" }>>;
+  readonly openToolParts: Set<string>;
+  readonly activeTools: Map<string, string>;
+  phase: "thinking" | "writing";
+  readonly handles: Map<BrainSubmissionHandle, Promise<void>>;
+  readonly admissions: Set<Promise<BrainSubmissionHandle>>;
   readonly settledAnswerIds: Set<string>;
-  inFlightCount: number;
-  unsubscribeStream: (() => Promise<void>) | undefined;
+}
+
+interface TrackedSubmission {
+  readonly turnId: string;
+  tracker: ActiveTurnTracker;
 }
 
 export interface BotService {
@@ -208,6 +233,8 @@ export interface BotService {
   readonly taskStore: BotTaskStore;
   /** Authoritative `bot_delivery_proofs` store. */
   readonly proofStore: BotProofStore;
+  /** Wait for startup reconciliation before publishing conversation snapshots. */
+  ready(): Promise<void>;
   getRevision(): number;
   listBots(): BotSummary[];
   getBot(botId: string): GetBotResponse | undefined;
@@ -218,6 +245,7 @@ export interface BotService {
   publishModelReadiness(botIds?: readonly string[]): void;
   createBot(input: CreateBotRequest): Promise<CreateBotResponse>;
   sendMessage(input: SendBotMessageRequest): Promise<SendBotMessageResponse>;
+  stopTurn(input: StopBotTurnRequest): Promise<StopBotTurnResponse>;
   markRead(botId: string, readSeq: number): BotSummary | undefined;
   updateBot(input: UpdateBotRequest): BotSummary | undefined;
   getDocument(botId: string, kind: BotDocumentKind): BotDocument | undefined;
@@ -329,7 +357,11 @@ export function createBotService(options: BotServiceOptions): BotService {
   let revision = 0;
   const listeners = new Set<(event: BotStreamEvent) => void>();
   const activeTurns = new Map<string, ActiveTurnTracker>();
+  const turnTrackers = new Map<string, Set<ActiveTurnTracker>>();
+  const subscriptions = new Map<string, Promise<() => Promise<void>>>();
+  const trackedSubmissions = new WeakMap<BrainSubmissionHandle, TrackedSubmission>();
   const pendingSettlements = new Set<Promise<void>>();
+  const recoveryBlocked = new Set<string>();
   let closed = false;
 
   function nextRev(): number {
@@ -366,21 +398,20 @@ export function createBotService(options: BotServiceOptions): BotService {
     }),
     onFallbackBrainMessage: async ({ botId, text, operationId }) => {
       const bot = options.store.getBot(botId);
-      if (!bot || bot.status !== "active") return;
+      if (!bot || bot.status !== "active" || recoveryBlocked.has(botId)) return;
       await options.onBotCreated?.(bot);
       await options.engine.ensureBotSession(botId, buildBrainConfig(bot));
       const timestamp = clock();
       const turnId = `turn_${randomUUID().slice(0, 12)}`;
       startTurnMeta({ botId, turnId, kind: "system", modelSlot: "brain", startedAt: timestamp });
       const tracker = await ensureTracker(botId, turnId, timestamp);
-      const handle = await options.engine.submitEvent({
+      await submitTracked(turnId, tracker, {
         botId,
         operationId,
         content: text,
         whenBusy: "steer",
         metadata: { turnId, steered: false },
       });
-      trackSettlement(botId, turnId, tracker, handle);
     },
   });
   orchestrator.recoverPendingDecisions();
@@ -431,10 +462,29 @@ export function createBotService(options: BotServiceOptions): BotService {
     }
   }
 
-  function emitTurnFinished(botId: string, turnId: string, status: BotTurnTerminalStatus): void {
+  function emitTurnFinished(
+    botId: string,
+    turnId: string,
+    status: BotTurnTerminalStatus,
+    tracker?: ActiveTurnTracker,
+  ): void {
     const bot = options.store.getBot(botId);
     if (!bot || closed) return;
-    emit({ kind: "turn_finished", revision: nextRev(), botId, turnId, status, bot });
+    if (tracker) {
+      if (tracker.finished || activeTurns.get(botId) !== tracker) return;
+      tracker.finished = status;
+      completeOpenToolParts(botId, tracker);
+    }
+    const streamStatus =
+      status === "aborted" ? "stopped" : status === "unanswered" ? "done" : status;
+    emit({
+      kind: "turn_finished",
+      revision: nextRev(),
+      botId,
+      turnId: tracker?.turnId ?? turnId,
+      status: streamStatus,
+      bot,
+    });
   }
 
   function finishTurnWithoutAnswer(
@@ -442,14 +492,148 @@ export function createBotService(options: BotServiceOptions): BotService {
     turnId: string,
     status: "aborted" | "unanswered",
     finishedAt: number,
+    tracker: ActiveTurnTracker,
   ): void {
     options.store.settleTurn(turnId, status, finishedAt);
-    emitTurnFinished(botId, turnId, status);
+    if (tracker.handles.size === 1 && !tracker.finished && activeTurns.get(botId) === tracker) {
+      persistTerminalActivity(botId, tracker, finishedAt);
+      emitTurnFinished(botId, turnId, status, tracker);
+    }
     recordTurnSettled(botId, turnId, status, finishedAt);
+  }
+
+  function persistStoppedReply(
+    botId: string,
+    tracker: ActiveTurnTracker,
+    finishedAt: number,
+    submissionTurnId: string,
+  ): void {
+    const { turnId } = tracker;
+    const textParts = [...tracker.parts.values()].filter((part) => part.kind === "text");
+    if (tracker.stoppedPartial !== undefined) {
+      const last = textParts.at(-1);
+      const part = { kind: "text", id: last?.id ?? "reply", text: tracker.stoppedPartial } as const;
+      if (last) textParts[textParts.length - 1] = part;
+      else textParts.push(part);
+    }
+    const parts = textParts.filter((part) => part.text.length > 0);
+    const preview = botReplyText(parts);
+    const items = options.store.sqlite.transaction((tx) => {
+      const items: BotConversationItem[] = [
+        appendActivitySummary(botId, tracker, finishedAt, tx).item,
+      ];
+      if (parts.length > 0) {
+        items.push(
+          options.store.appendItem(
+            botId,
+            {
+              kind: "assistant_message",
+              id: `item_${randomUUID().slice(0, 12)}`,
+              turnId,
+              parts,
+              durationMs: Math.max(0, finishedAt - tracker.startedAt),
+              createdAt: finishedAt,
+            },
+            { preview: truncatePreview(preview), activityAt: finishedAt },
+            tx,
+          ).item,
+        );
+      }
+      items.push(
+        options.store.appendItem(
+          botId,
+          {
+            kind: "system_notice",
+            id: `item_${randomUUID().slice(0, 12)}`,
+            code: "stopped",
+            text: "Stopped",
+            createdAt: finishedAt,
+          },
+          { activityAt: finishedAt },
+          tx,
+        ).item,
+      );
+      options.store.settleTurn(submissionTurnId, "aborted", finishedAt, tx);
+      return items;
+    });
+    for (const part of parts) completeReplyPart(botId, tracker, part);
+    for (const item of items) {
+      emit({ kind: "conversation_item", revision: nextRev(), botId, item });
+    }
+    emitTurnFinished(botId, turnId, "aborted", tracker);
+    emit({ kind: "bots_updated", revision: nextRev(), bots: listBots() });
+  }
+
+  async function stopTurn({ botId, turnId }: StopBotTurnRequest): Promise<StopBotTurnResponse> {
+    const tracker = activeTurns.get(botId);
+    if (!tracker) {
+      return options.store.getRunningTurn(botId)?.id === turnId
+        ? { status: "failed", reason: "starting" }
+        : { status: "noop" };
+    }
+    if (tracker.turnId !== turnId || tracker.finished) return { status: "noop" };
+    if (tracker.stop) return tracker.stop;
+    if (tracker.handles.size === 0 && tracker.admissions.size === 0) {
+      return { status: "failed", reason: "starting" };
+    }
+
+    let timedOut = false;
+    let issued = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<StopBotTurnResponse>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        if (!issued) tracker.stop = undefined;
+        resolve({ status: "failed", reason: "still_working" });
+      }, 10_000);
+    });
+    const command = Promise.resolve().then(async (): Promise<StopBotTurnResponse> => {
+      await Promise.allSettled(tracker.admissions);
+      const handles = [...tracker.handles];
+      if (timedOut) return { status: "failed", reason: "still_working" };
+      if (handles.length === 0 || activeTurns.get(botId) !== tracker || tracker.finished) {
+        return { status: "failed", reason: "finished" };
+      }
+      issued = true;
+      const results = await Promise.allSettled(handles.map(async ([handle]) => handle.abort()));
+      if (results.every((result) => result.status === "rejected")) {
+        return { status: "failed", reason: "unavailable" };
+      }
+      await Promise.allSettled(handles.map(([, settled]) => settled));
+      return tracker.finished === "aborted"
+        ? { status: "stopped" }
+        : { status: "failed", reason: "finished" };
+    });
+    const stop = Promise.race([command, deadline]);
+    tracker.stop = stop;
+    const releaseStop = () => {
+      clearTimeout(timer);
+      if (tracker.stop === stop) tracker.stop = undefined;
+    };
+    void command.then(releaseStop, releaseStop);
+    return stop;
+  }
+
+  async function waitForStop(botId: string): Promise<void> {
+    const tracker = activeTurns.get(botId);
+    if (!tracker?.stop) return;
+    await tracker.stop;
+    const current = activeTurns.get(botId);
+    if (current?.stop && !current.finished) {
+      throw new BotServiceError("bot_stop_pending", "The previous Stop is still pending.");
+    }
   }
 
   function userItemOfTurn(botId: string, turnId: string) {
     const item = options.store.findItemByTurnAndKind(botId, turnId, "user_message");
+    return item?.kind === "user_message" ? item : undefined;
+  }
+
+  function retryUserItem(card: BotDecisionCardView | undefined) {
+    if (card?.kind !== "error" || !card.payload.retryItemId) return undefined;
+    const item = options.store
+      .listItems(card.botId)
+      .find((candidate) => candidate.id === card.payload.retryItemId);
     return item?.kind === "user_message" ? item : undefined;
   }
 
@@ -462,12 +646,19 @@ export function createBotService(options: BotServiceOptions): BotService {
       /** Item Retry sends again when it differs from the turn's own user message (a retried turn). */
       readonly retryItem?: BotConversationItem | undefined;
     },
+    tracker?: ActiveTurnTracker,
   ): void {
     const { retryItem, ...input } = failure;
     const finishedAt = clock();
     const description =
       options.describeTurnFailure?.(input) ?? defaultTurnFailureDescription(input);
+    const finishesLiveTurn =
+      tracker &&
+      tracker.handles.size === 1 &&
+      !tracker.finished &&
+      activeTurns.get(input.botId) === tracker;
     options.store.settleTurn(input.turnId, "failed", finishedAt);
+    if (finishesLiveTurn) persistTerminalActivity(input.botId, tracker, finishedAt);
     const meta = turnMeta.get(input.turnId);
     // A Routine turn's prompt is not stored, so its card has no Retry.
     const userItem =
@@ -484,7 +675,9 @@ export function createBotService(options: BotServiceOptions): BotService {
         payload: modelFailureCardPayload({ turnId: input.turnId, description, userItem }),
       });
     }
-    emitTurnFinished(input.botId, input.turnId, "failed");
+    if (!tracker || finishesLiveTurn) {
+      emitTurnFinished(input.botId, input.turnId, "failed", tracker);
+    }
     recordTurnSettled(input.botId, input.turnId, "failed", finishedAt, description);
   }
 
@@ -497,54 +690,98 @@ export function createBotService(options: BotServiceOptions): BotService {
     }
   }
 
-  /**
-   * Restart reconciliation (ADR-0057): a turn still `running` in `bots.sqlite` was cut off by a
-   * Host daemon or computer restart. Mark it `interrupted`, open an `Error` card with Retry for user
-   * turns, and abort the engine's leftover work so nothing reruns on its own.
-   */
-  function reconcileInterruptedTurns(): Promise<void> {
-    const interruptedBots = new Set<string>();
-    for (const turn of options.store.listRunningTurns()) {
-      const finishedAt = clock();
-      options.store.settleTurn(turn.id, "interrupted", finishedAt);
-      interruptedBots.add(turn.botId);
+  /** Recover the last durable reply before aborting work left by a Host daemon restart. */
+  async function reconcileInterruptedTurns(): Promise<void> {
+    const turns = options.store.listRunningTurns();
+    if (turns.length === 0) return;
+    const finishedAt = clock();
+    for (const turn of turns) {
       const bot = options.store.getBot(turn.botId);
-      const userItem = userItemOfTurn(turn.botId, turn.id);
-      const computerName = options.environmentName || "this computer";
-      const payload =
-        turn.kind === "system"
-          ? interruptedRoutineTurnCardPayload({
-              turnId: turn.id,
-              botName: bot?.name ?? "",
-              computerName,
-            })
-          : userItem
-            ? interruptedTurnCardPayload({
-                turnId: turn.id,
-                botName: bot?.name ?? "",
-                computerName,
-                userItem,
-              })
-            : undefined;
-      if (bot && payload) {
-        orchestrator.openDecisionCard({
-          botId: turn.botId,
-          kind: "error",
-          intentKey: `turn_interrupted:${turn.id}`,
-          payload,
-        });
+      if (!bot) continue;
+      let text: string | undefined;
+      try {
+        text = await options.engine.readLiveReply?.(turn.botId, turn.operationId);
+      } catch (error: unknown) {
+        recoveryBlocked.add(turn.botId);
+        options.onRecoveryFailure?.(turn.botId, "read", error);
       }
+      // A second restart can occur after this write but before the engine abort or turn settlement.
+      if (text && !options.store.findItemByTurnAndKind(turn.botId, turn.id, "assistant_message")) {
+        options.store.appendItem(
+          turn.botId,
+          {
+            kind: "assistant_message",
+            id: `item_${randomUUID().slice(0, 12)}`,
+            turnId: turn.id,
+            parts: [{ id: "reply", kind: "text", text }],
+            durationMs: Math.max(0, finishedAt - turn.startedAt),
+            createdAt: finishedAt,
+          },
+          { preview: truncatePreview(text), activityAt: finishedAt },
+        );
+      }
+    }
+
+    const abortFailed = new Set<string>();
+    const botIds = new Set(turns.map((turn) => turn.botId));
+    function recordAbortFailure(botId: string, error: unknown): void {
+      abortFailed.add(botId);
+      recoveryBlocked.add(botId);
+      options.onRecoveryFailure?.(botId, "abort", error);
+    }
+    if (options.engine.abortBotTurns) {
+      for (const botId of botIds) {
+        try {
+          await options.engine.abortBotTurns([botId]);
+        } catch (error: unknown) {
+          recordAbortFailure(botId, error);
+        }
+      }
+      // Waiting resumes the Pi scheduler. First mark every interrupted Bot's work,
+      // then let successful cancellations drain before admitting another submission.
+      await Promise.all(
+        [...botIds].map(async (botId) => {
+          if (abortFailed.has(botId)) return;
+          try {
+            await options.engine.waitForIdle(botId);
+          } catch (error: unknown) {
+            recordAbortFailure(botId, error);
+          }
+        }),
+      );
+    }
+    for (const turn of turns) {
+      // Keep the durable row eligible for recovery on the next startup.
+      if (abortFailed.has(turn.botId)) continue;
+      const bot = options.store.getBot(turn.botId);
+      if (!bot) continue;
+      const retryCard = turn.operationId.startsWith(RETRY_OPERATION_PREFIX)
+        ? orchestrator
+            .listDecisionCards(turn.botId)
+            .find((card) => card.id === turn.operationId.slice(RETRY_OPERATION_PREFIX.length))
+        : undefined;
+      const userItem = userItemOfTurn(turn.botId, turn.id) ?? retryUserItem(retryCard);
+      const cardContext = {
+        turnId: turn.id,
+        botName: bot.name,
+        computerName: options.environmentName || "this computer",
+      };
+      orchestrator.openDecisionCard({
+        botId: turn.botId,
+        kind: "error",
+        intentKey: `turn_interrupted:${turn.id}`,
+        payload:
+          turn.kind === "system"
+            ? interruptedRoutineTurnCardPayload(cardContext)
+            : interruptedTurnCardPayload({ ...cardContext, userItem }),
+      });
+      options.store.settleTurn(turn.id, "interrupted", finishedAt);
       turnMeta.set(turn.id, { kind: turn.kind, modelSlot: "brain", startedAt: turn.startedAt });
       recordTurnSettled(turn.botId, turn.id, "interrupted", finishedAt, {
         failureCode: "interrupted",
         summary: "The computer service restarted while the turn was running.",
       });
     }
-    const abortBotTurns = options.engine.abortBotTurns?.bind(options.engine);
-    if (!abortBotTurns || interruptedBots.size === 0) return Promise.resolve();
-    return Promise.allSettled([...interruptedBots].map((botId) => abortBotTurns(botId))).then(
-      () => undefined,
-    );
   }
   const reconciled = reconcileInterruptedTurns();
 
@@ -591,13 +828,20 @@ export function createBotService(options: BotServiceOptions): BotService {
   }
 
   function activeTurnSnapshot(botId: string): ActiveBotTurn | null {
+    if (recoveryBlocked.has(botId)) return null;
     const tracker = activeTurns.get(botId);
-    if (!tracker) return null;
-    return {
-      turnId: tracker.turnId,
-      startedAt: tracker.startedAt,
-      partialText: tracker.partialText,
-    };
+    if (tracker) {
+      return tracker.finished
+        ? null
+        : {
+            turnId: tracker.turnId,
+            startedAt: tracker.startedAt,
+            parts: [...tracker.parts.values()],
+          };
+    }
+    if (turnTrackers.has(botId)) return null;
+    const running = options.store.getRunningTurn(botId);
+    return running ? { turnId: running.id, startedAt: running.startedAt, parts: [] } : null;
   }
 
   function listBots(): BotSummary[] {
@@ -630,6 +874,12 @@ export function createBotService(options: BotServiceOptions): BotService {
    * that still showed `Ready` shows the fix card.
    */
   async function requireReadyModel(bot: BotSummary): Promise<void> {
+    if (recoveryBlocked.has(bot.id)) {
+      throw new BotServiceError(
+        "bot_recovery_unavailable",
+        "The previous Bot turn could not be recovered.",
+      );
+    }
     const readinessOf = options.modelReadiness;
     if (!readinessOf || readinessOf(bot.id).state === "ready") return;
     await options.refreshModelReadiness?.().catch(() => undefined);
@@ -717,7 +967,7 @@ export function createBotService(options: BotServiceOptions): BotService {
           kind: "assistant_message",
           id: `item_${randomUUID().slice(0, 12)}`,
           turnId: openingTurnId,
-          text: openingText,
+          parts: [{ id: "reply", kind: "text", text: openingText }],
           createdAt: timestamp,
         },
         {
@@ -752,58 +1002,410 @@ export function createBotService(options: BotServiceOptions): BotService {
     };
   }
 
+  function startReplyPart(botId: string, tracker: ActiveTurnTracker, part: BotReplyPart): void {
+    tracker.parts.set(part.id, part);
+    emit({
+      kind: "part_started",
+      revision: nextRev(),
+      botId,
+      turnId: tracker.turnId,
+      startedAt: tracker.startedAt,
+      part,
+    });
+  }
+
+  function completeReplyPart(botId: string, tracker: ActiveTurnTracker, part: BotReplyPart): void {
+    tracker.parts.set(part.id, part);
+    emit({ kind: "part_completed", revision: nextRev(), botId, turnId: tracker.turnId, part });
+  }
+
+  function appendActivitySummary(
+    botId: string,
+    tracker: ActiveTurnTracker,
+    finishedAt: number,
+    tx?: SqliteExecutor,
+  ) {
+    const durationMs = Math.max(0, finishedAt - tracker.startedAt);
+    return options.store.appendItem(
+      botId,
+      {
+        kind: "activity_summary",
+        id: `item_${randomUUID().slice(0, 12)}`,
+        turnId: tracker.turnId,
+        label: formatWorkedDuration(durationMs),
+        durationMs,
+        entries: [...tracker.parts.values()].flatMap((part) =>
+          part.kind === "activity" ? part.entries : [],
+        ),
+        createdAt: finishedAt,
+      },
+      { activityAt: finishedAt },
+      tx,
+    );
+  }
+
+  function persistTerminalActivity(botId: string, tracker: ActiveTurnTracker, finishedAt: number) {
+    const { item } = appendActivitySummary(botId, tracker, finishedAt);
+    emit({ kind: "conversation_item", revision: nextRev(), botId, item });
+  }
+
+  function publishActivity(
+    botId: string,
+    tracker: ActiveTurnTracker,
+    entry: BotActivityEntry,
+  ): void {
+    if (tracker.finished) return;
+    const part = { kind: "activity", id: `activity_${randomUUID()}`, entries: [entry] } as const;
+    completeReplyPart(botId, tracker, part);
+  }
+
+  function publishStatus(botId: string, tracker: ActiveTurnTracker): void {
+    const toolName = [...tracker.activeTools.values()].at(-1);
+    const status = toolName ? "tool" : tracker.phase;
+    const current = tracker.parts.get("status");
+    if (current?.kind === "status" && current.status === status && current.toolName === toolName) {
+      return;
+    }
+    completeReplyPart(botId, tracker, {
+      id: "status",
+      kind: "status",
+      status,
+      ...(toolName && { toolName }),
+    });
+  }
+
+  function updateTool(
+    tracker: ActiveTurnTracker,
+    { botId, callId, name, status }: Extract<BrainStreamEvent, { kind: "tool" }>,
+  ): void {
+    const toolName = name.slice(0, 128);
+    if (!toolName) return;
+    let part = tracker.tools.get(callId);
+    if (!part) {
+      const id = `tool_${randomUUID()}`;
+      part = {
+        kind: "activity",
+        id,
+        entries: [{ kind: "tool_activity", id, toolName, summary: toolName, createdAt: clock() }],
+      };
+      tracker.tools.set(callId, part);
+      tracker.openToolParts.add(part.id);
+      startReplyPart(botId, tracker, part);
+      if (status !== "done") {
+        tracker.phase = "thinking";
+        tracker.activeTools.set(callId, toolName);
+      }
+    }
+    if (status === "done" && tracker.openToolParts.delete(part.id)) {
+      tracker.activeTools.delete(callId);
+      completeReplyPart(botId, tracker, part);
+    }
+    publishStatus(botId, tracker);
+  }
+
+  function completeOpenToolParts(botId: string, tracker: ActiveTurnTracker): void {
+    for (const id of tracker.openToolParts) {
+      const part = tracker.parts.get(id);
+      if (part) completeReplyPart(botId, tracker, part);
+    }
+    tracker.openToolParts.clear();
+  }
+
+  function setReplyPhase(botId: string, tracker: ActiveTurnTracker, phase: "thinking" | "writing") {
+    tracker.activeTools.clear();
+    tracker.phase = phase;
+    publishStatus(botId, tracker);
+  }
+
+  function updateReplyText(
+    tracker: ActiveTurnTracker,
+    { botId, partId, attempt, text }: Extract<BrainStreamEvent, { kind: "partial" }>,
+  ): void {
+    const priorAttempt = tracker.partAttempts.get(partId);
+    if (priorAttempt !== undefined && attempt < priorAttempt) return;
+    const retried = priorAttempt !== undefined && attempt !== priorAttempt;
+    if (retried) completeOpenToolParts(botId, tracker);
+    tracker.partAttempts.set(partId, attempt);
+    const existing = tracker.parts.get(partId);
+    let previous = existing?.kind === "text" ? existing.text : "";
+    if (text !== previous || retried) {
+      setReplyPhase(botId, tracker, text ? "writing" : "thinking");
+    }
+    if (!existing) {
+      if (!text) return;
+      startReplyPart(botId, tracker, { id: partId, kind: "text", text: "" });
+    }
+    if (previous && (priorAttempt !== attempt || !text.startsWith(previous))) {
+      previous = "";
+      tracker.parts.set(partId, { id: partId, kind: "text", text: "" });
+      emit({ kind: "part_reset", revision: nextRev(), botId, turnId: tracker.turnId, partId });
+    }
+    const delta = text.slice(previous.length);
+    if (!delta) return;
+
+    tracker.parts.set(partId, { id: partId, kind: "text", text });
+    emit({
+      kind: "part_delta",
+      revision: nextRev(),
+      botId,
+      turnId: tracker.turnId,
+      partId,
+      offset: previous.length,
+      delta,
+    });
+  }
+
+  function applyBrainEvent(tracker: ActiveTurnTracker, event: BrainStreamEvent): void {
+    if (event.kind === "partial") updateReplyText(tracker, event);
+    if (event.kind === "tool") updateTool(tracker, event);
+    if (event.kind === "thinking") setReplyPhase(event.botId, tracker, "thinking");
+  }
+
+  function activateTracker(botId: string, tracker: ActiveTurnTracker): void {
+    tracker.started = true;
+    activeTurns.set(botId, tracker);
+    startReplyPart(botId, tracker, { id: "status", kind: "status", status: "thinking" });
+    for (const entry of tracker.openingActivities.splice(0)) publishActivity(botId, tracker, entry);
+    for (const event of tracker.bufferedEvents.splice(0)) applyBrainEvent(tracker, event);
+    tracker.activate();
+  }
+
+  function activatePendingTracker(botId: string): void {
+    const active = activeTurns.get(botId);
+    if (active && !active.finished) return;
+    const next = [...(turnTrackers.get(botId) ?? [])].find(
+      (tracker) => !tracker.finished && tracker.started,
+    );
+    if (next) activateTracker(botId, next);
+  }
+
+  function createTracker(
+    trackers: Set<ActiveTurnTracker>,
+    turnId: string,
+    startedAt: number,
+    activityOnStart?: BotActivityEntry,
+  ): ActiveTurnTracker {
+    let activate: (() => void) | undefined;
+    const activated = new Promise<void>((resolve) => {
+      activate = resolve;
+    });
+    const tracker: ActiveTurnTracker = {
+      turnId,
+      startedAt,
+      parts: new Map(),
+      generationOwnerId: undefined,
+      started: false,
+      bufferedEvents: [],
+      activated,
+      activate: () => activate?.(),
+      openingActivities: activityOnStart ? [activityOnStart] : [],
+      partAttempts: new Map(),
+      finished: undefined,
+      stop: undefined,
+      stoppedPartial: undefined,
+      tools: new Map(),
+      openToolParts: new Set(),
+      activeTools: new Map(),
+      phase: "thinking",
+      handles: new Map(),
+      admissions: new Set(),
+      settledAnswerIds: new Set(),
+    };
+    trackers.add(tracker);
+    return tracker;
+  }
+
+  function moveGenerationInputs(
+    botId: string,
+    tracker: ActiveTurnTracker,
+    handles: readonly BrainSubmissionHandle[],
+  ): void {
+    for (const handle of handles) {
+      const submission = trackedSubmissions.get(handle);
+      if (!submission || submission.tracker === tracker) continue;
+      const source = submission.tracker;
+      const task = source.handles.get(handle);
+      if (!task) continue;
+      source.handles.delete(handle);
+      tracker.handles.set(handle, task);
+      submission.tracker = tracker;
+      if (activeTurns.get(botId) === tracker) {
+        for (const entry of source.openingActivities.splice(0))
+          publishActivity(botId, tracker, entry);
+      } else {
+        tracker.openingActivities.push(...source.openingActivities.splice(0));
+      }
+      void releaseIdleTracker(botId, source);
+    }
+  }
+
+  function acceptBrainEvent(botId: string, event: BrainStreamEvent, afterAdmission = false): void {
+    const trackers = turnTrackers.get(botId);
+    if (closed || !trackers) return;
+
+    let tracker = activeTurns.get(botId);
+    const ownerId = event.ownerSubmissionId;
+    if (ownerId) {
+      const handles = [...trackers].flatMap((candidate) => Array.from(candidate.handles.keys()));
+      const byId = new Map(handles.map((handle) => [handle.submissionId, handle]));
+      const ownerHandle = byId.get(ownerId);
+      const owner = ownerHandle && trackedSubmissions.get(ownerHandle);
+      const inputIds = event.kind === "generation_inputs" ? event.submissionIds : [ownerId];
+      if (!afterAdmission && inputIds.some((id) => !byId.has(id))) {
+        const admissions = [...trackers].flatMap((candidate) => Array.from(candidate.admissions));
+        if (admissions.length) {
+          // The watch can publish a placement before its submission handle reaches the service.
+          void Promise.allSettled(admissions).then(() => acceptBrainEvent(botId, event, true));
+          return;
+        }
+      }
+      if (!owner) return;
+
+      tracker = owner.tracker;
+      if (tracker.generationOwnerId !== undefined && tracker.generationOwnerId !== ownerId) {
+        // A steer placed at the final boundary can own the next run.
+        tracker = createTracker(
+          trackers,
+          owner.turnId,
+          turnMeta.get(owner.turnId)?.startedAt ?? clock(),
+        );
+      }
+      tracker.generationOwnerId = ownerId;
+      moveGenerationInputs(
+        botId,
+        tracker,
+        inputIds.flatMap((id) => {
+          const handle = byId.get(id);
+          return handle ? [handle] : [];
+        }),
+      );
+    }
+    if (!tracker || tracker.finished) return;
+    if (!tracker.started) {
+      tracker.started = true;
+      tracker.startedAt = clock();
+    }
+    if (activeTurns.get(botId) === tracker) applyBrainEvent(tracker, event);
+    else {
+      if (event.kind !== "generation_inputs") tracker.bufferedEvents.push(event);
+      activatePendingTracker(botId);
+    }
+  }
+
   async function ensureTracker(
     botId: string,
     turnId: string,
     startedAt: number,
+    followUp = false,
+    activityOnStart?: BotActivityEntry,
   ): Promise<ActiveTurnTracker> {
+    await waitForStop(botId);
     const existing = activeTurns.get(botId);
-    if (existing) return existing;
-
-    const tracker: ActiveTurnTracker = {
-      turnId,
-      startedAt,
-      partialText: "",
-      activities: [],
-      handles: new Set(),
-      settledAnswerIds: new Set(),
-      inFlightCount: 0,
-      unsubscribeStream: undefined,
-    };
-    activeTurns.set(botId, tracker);
-
-    if (options.engine.subscribeBotStream) {
-      tracker.unsubscribeStream = await options.engine.subscribeBotStream(botId, (streamEvent) => {
-        if (activeTurns.get(botId) !== tracker) return;
-        if (streamEvent.kind === "partial") {
-          tracker.partialText = streamEvent.text;
-          emit({
-            kind: "turn_delta",
-            revision: nextRev(),
-            botId,
-            turnId: tracker.turnId,
-            text: streamEvent.text,
-          });
-        }
-      });
+    const trackers = turnTrackers.get(botId) ?? new Set<ActiveTurnTracker>();
+    if (!followUp) {
+      if (existing && !existing.finished) return existing;
+      // An already admitted follow-up has priority at the next engine boundary.
+      const pending = [...trackers].find((tracker) => !tracker.finished);
+      if (pending) return pending;
     }
+
+    const canStart = !existing && trackers.size === 0;
+    const tracker = createTracker(trackers, turnId, startedAt, activityOnStart);
+    turnTrackers.set(botId, trackers);
+    if (canStart) activateTracker(botId, tracker);
+
+    if (options.engine.subscribeBotStream && !subscriptions.has(botId)) {
+      subscriptions.set(
+        botId,
+        options.engine.subscribeBotStream(botId, (event) => acceptBrainEvent(botId, event)),
+      );
+    }
+    await subscriptions.get(botId);
     return tracker;
+  }
+
+  async function submitTracked(
+    turnId: string,
+    tracker: ActiveTurnTracker,
+    request: BrainSubmissionRequest,
+  ): Promise<BrainSubmissionHandle> {
+    if (tracker.stop || tracker.finished || !turnTrackers.get(request.botId)?.has(tracker)) {
+      tracker = await ensureTracker(request.botId, turnId, clock());
+    }
+    const admission = options.engine.submitEvent(request).then((handle) => {
+      if (tracker.turnId === turnId) tracker.generationOwnerId ??= handle.submissionId;
+      trackSettlement(request.botId, turnId, tracker, handle);
+      return handle;
+    });
+    tracker.admissions.add(admission);
+    try {
+      return await admission;
+    } finally {
+      tracker.admissions.delete(admission);
+      await releaseIdleTracker(request.botId, tracker);
+    }
+  }
+
+  async function removeTracker(botId: string, tracker: ActiveTurnTracker): Promise<void> {
+    if (activeTurns.get(botId) === tracker) activeTurns.delete(botId);
+    const trackers = turnTrackers.get(botId);
+    trackers?.delete(tracker);
+    tracker.activate();
+    if (trackers?.size === 0) {
+      turnTrackers.delete(botId);
+      await unsubscribeBot(botId);
+    }
+  }
+
+  async function releaseIdleTracker(botId: string, tracker: ActiveTurnTracker): Promise<void> {
+    if (tracker.finished) activatePendingTracker(botId);
+    if (tracker.handles.size !== 0 || tracker.admissions.size !== 0) return;
+    await removeTracker(botId, tracker);
+    activatePendingTracker(botId);
+  }
+
+  async function activateForSettlement(
+    botId: string,
+    submission: TrackedSubmission,
+  ): Promise<void> {
+    while (true) {
+      if (closed) return;
+      const { tracker } = submission;
+      if (
+        tracker.finished ||
+        activeTurns.get(botId) === tracker ||
+        !turnTrackers.get(botId)?.has(tracker)
+      )
+        return;
+      // An engine can settle without publishing a live part.
+      if (!tracker.started) {
+        tracker.started = true;
+        tracker.startedAt = clock();
+      }
+      activatePendingTracker(botId);
+      await tracker.activated;
+    }
   }
 
   function trackSettlement(
     botId: string,
     turnId: string,
-    tracker: ActiveTurnTracker,
+    initial: ActiveTurnTracker,
     handle: BrainSubmissionHandle,
   ): void {
-    tracker.handles.add(handle);
-    tracker.inFlightCount += 1;
+    const submission = { turnId, tracker: initial };
+    trackedSubmissions.set(handle, submission);
 
     const task = (async () => {
       try {
         const outcome = await handle.wait();
+        if (!submission.tracker.finished && activeTurns.get(botId) !== submission.tracker) {
+          await activateForSettlement(botId, submission);
+        }
+        const { tracker } = submission;
         const finishedAt = clock();
-        if (closed || !options.store.getBot(botId)) return;
+        if (closed || !turnTrackers.get(botId)?.has(tracker) || !options.store.getBot(botId))
+          return;
 
         if (outcome.status === "done") {
           const answerKey = outcome.answerId ?? `${turnId}:${outcome.answerText}`;
@@ -812,39 +1414,31 @@ export function createBotService(options: BotServiceOptions): BotService {
 
           if (!alreadyPersisted) {
             const elapsedMs = Math.max(0, finishedAt - tracker.startedAt);
-            const activitiesToPersist = tracker.activities.splice(0, tracker.activities.length);
+            const replyText = outcome.answerText.trim();
+            const textParts = [...tracker.parts.values()].filter((part) => part.kind === "text");
+            const replyPart = {
+              id: textParts.at(-1)?.id ?? "reply",
+              kind: "text",
+              text: replyText,
+            } as const;
             const appendedItems: BotConversationItem[] = [];
             let latestBot = options.store.getBot(botId);
 
             options.store.sqlite.transaction((tx) => {
-              if (activitiesToPersist.length > 0) {
-                const activityResult = options.store.appendItem(
-                  botId,
-                  {
-                    kind: "activity_summary",
-                    id: `item_${randomUUID().slice(0, 12)}`,
-                    turnId,
-                    label: formatWorkedDuration(elapsedMs),
-                    durationMs: elapsedMs,
-                    entries: activitiesToPersist,
-                    createdAt: finishedAt,
-                  },
-                  { activityAt: finishedAt },
-                  tx,
-                );
+              if (!tracker.finished && activeTurns.get(botId) === tracker) {
+                const activityResult = appendActivitySummary(botId, tracker, finishedAt, tx);
                 appendedItems.push(activityResult.item);
                 latestBot = activityResult.bot;
               }
 
-              const replyText = outcome.answerText.trim();
               if (replyText.length > 0) {
                 const assistantResult = options.store.appendItem(
                   botId,
                   {
                     kind: "assistant_message",
                     id: `item_${randomUUID().slice(0, 12)}`,
-                    turnId,
-                    text: replyText,
+                    turnId: tracker.turnId,
+                    parts: [replyPart],
                     durationMs: elapsedMs,
                     createdAt: finishedAt,
                   },
@@ -860,6 +1454,16 @@ export function createBotService(options: BotServiceOptions): BotService {
               options.store.settleTurn(turnId, "done", finishedAt, tx);
             });
 
+            if (
+              !tracker.finished &&
+              activeTurns.get(botId) === tracker &&
+              (replyText || textParts.length)
+            ) {
+              for (const part of textParts.slice(0, -1)) {
+                completeReplyPart(botId, tracker, { ...part, text: "" });
+              }
+              completeReplyPart(botId, tracker, replyPart);
+            }
             for (const item of appendedItems) {
               emit({
                 kind: "conversation_item",
@@ -869,14 +1473,7 @@ export function createBotService(options: BotServiceOptions): BotService {
               });
             }
             if (latestBot) {
-              emit({
-                kind: "turn_finished",
-                revision: nextRev(),
-                botId,
-                turnId,
-                status: "done",
-                bot: latestBot,
-              });
+              emitTurnFinished(botId, turnId, "done", tracker);
               emit({
                 kind: "bots_updated",
                 revision: nextRev(),
@@ -890,33 +1487,41 @@ export function createBotService(options: BotServiceOptions): BotService {
           supersedeStaleTurnCards(botId, turnId);
         } else if (isBenignUnansweredReason(outcome.reason)) {
           const status = outcome.reason === "aborted" ? "aborted" : "unanswered";
-          finishTurnWithoutAnswer(botId, turnId, status, finishedAt);
+          if (outcome.partialText !== undefined) tracker.stoppedPartial = outcome.partialText;
+          if (
+            status === "aborted" &&
+            tracker.handles.size === 1 &&
+            !tracker.finished &&
+            activeTurns.get(botId) === tracker
+          ) {
+            persistStoppedReply(botId, tracker, finishedAt, turnId);
+            recordTurnSettled(botId, turnId, status, finishedAt);
+          } else {
+            finishTurnWithoutAnswer(botId, turnId, status, finishedAt, tracker);
+          }
         } else {
-          failTurn({
-            botId,
-            turnId,
-            reason: engineFailureReason(outcome.reason),
-            ...(outcome.detail !== undefined && { detail: outcome.detail }),
-          });
+          failTurn(
+            {
+              botId,
+              turnId,
+              reason: engineFailureReason(outcome.reason),
+              ...(outcome.detail !== undefined && { detail: outcome.detail }),
+            },
+            tracker,
+          );
         }
       } catch (error: unknown) {
         if (!closed && options.store.getBot(botId)) {
-          failTurn({ botId, turnId, ...thrownFailure(error) });
+          failTurn({ botId, turnId, ...thrownFailure(error) }, submission.tracker);
         }
       } finally {
+        const { tracker } = submission;
         tracker.handles.delete(handle);
-        tracker.inFlightCount -= 1;
-        if (tracker.inFlightCount <= 0 && activeTurns.get(botId) === tracker) {
-          activeTurns.delete(botId);
-          const unsub = tracker.unsubscribeStream;
-          tracker.unsubscribeStream = undefined;
-          if (unsub) {
-            await unsub().catch(() => undefined);
-          }
-        }
+        await releaseIdleTracker(botId, tracker);
       }
     })();
 
+    initial.handles.set(handle, task);
     pendingSettlements.add(task);
     void task.finally(() => {
       pendingSettlements.delete(task);
@@ -929,6 +1534,13 @@ export function createBotService(options: BotServiceOptions): BotService {
    * with an `Error` card, which is how the owner learns about it. Sends whose Bot model is not
    * `Ready` never get here (`requireReadyModel`).
    */
+  async function discardUnsubmittedTracker(botId: string, turnId: string): Promise<void> {
+    const tracker = [...(turnTrackers.get(botId) ?? [])].find((turn) => turn.turnId === turnId);
+    if (!tracker || tracker.handles.size > 0 || tracker.admissions.size > 0) return;
+    await removeTracker(botId, tracker);
+    activatePendingTracker(botId);
+  }
+
   async function submitUserTurn(input: {
     readonly bot: BotSummary;
     readonly turnId: string;
@@ -942,19 +1554,18 @@ export function createBotService(options: BotServiceOptions): BotService {
     readonly retryItem?: BotConversationItem | undefined;
   }): Promise<void> {
     const botId = input.bot.id;
-    let submitted = false;
     try {
       await options.engine.ensureBotSession(botId, buildBrainConfig(input.bot));
       const tracker = await ensureTracker(botId, input.turnId, input.startedAt);
       if (input.steered) {
-        tracker.activities.push({
+        publishActivity(botId, tracker, {
           kind: "turn_steered",
           id: `steer_${randomUUID().slice(0, 12)}`,
           summary: `Steered active turn with: ${truncatePreview(input.steerSummary, 80)}`,
           createdAt: input.startedAt,
         });
       }
-      const handle = await options.engine.submitEvent({
+      await submitTracked(input.turnId, tracker, {
         botId,
         operationId: input.operationId,
         content: input.content,
@@ -966,15 +1577,8 @@ export function createBotService(options: BotServiceOptions): BotService {
           ...(input.taintSource !== undefined && { taintSource: input.taintSource }),
         },
       });
-      submitted = true;
-      trackSettlement(botId, input.turnId, tracker, handle);
     } catch (error: unknown) {
-      if (submitted) throw error;
-      const tracker = activeTurns.get(botId);
-      if (tracker && tracker.inFlightCount <= 0 && tracker.turnId === input.turnId) {
-        activeTurns.delete(botId);
-        await tracker.unsubscribeStream?.().catch(() => undefined);
-      }
+      await discardUnsubmittedTracker(botId, input.turnId);
       failTurn({
         botId,
         turnId: input.turnId,
@@ -993,11 +1597,11 @@ export function createBotService(options: BotServiceOptions): BotService {
     await reconciled;
     const bot = options.store.getBot(card.botId);
     if (!bot || bot.status !== "active") return;
-    const item = options.store
-      .listItems(card.botId)
-      .find((candidate) => candidate.id === card.payload.retryItemId);
-    if (item?.kind !== "user_message") return;
-    const operationId = `retry_${card.id}`;
+    if (recoveryBlocked.has(bot.id)) return;
+    await waitForStop(bot.id);
+    const item = retryUserItem(card);
+    if (!item) return;
+    const operationId = `${RETRY_OPERATION_PREFIX}${card.id}`;
     if (options.store.getTurnByOperationId(operationId)) return;
     const timestamp = clock();
     const turnId = `turn_${randomUUID().slice(0, 12)}`;
@@ -1078,7 +1682,9 @@ export function createBotService(options: BotServiceOptions): BotService {
     await requireReadyModel(bot);
 
     const timestamp = clock();
-    const runningTracker = activeTurns.get(input.botId);
+    await waitForStop(input.botId);
+    const candidate = activeTurns.get(input.botId);
+    const runningTracker = candidate?.finished ? undefined : candidate;
     const steered = runningTracker !== undefined;
     const turnId = `turn_${randomUUID().slice(0, 12)}`;
 
@@ -1268,7 +1874,7 @@ export function createBotService(options: BotServiceOptions): BotService {
   ): Promise<void> {
     const tracker = activeTurns.get(botId);
     if (tracker) {
-      tracker.activities.push(receipt);
+      publishActivity(botId, tracker, receipt);
     }
     const bot = options.store.getBot(botId);
     if (!bot) return;
@@ -1290,7 +1896,7 @@ export function createBotService(options: BotServiceOptions): BotService {
   async function recordActivityEntry(botId: string, entry: BotActivityEntry): Promise<void> {
     const tracker = activeTurns.get(botId);
     if (tracker) {
-      tracker.activities.push(entry);
+      publishActivity(botId, tracker, entry);
     }
     await refreshBotPrompt(botId);
   }
@@ -1326,6 +1932,8 @@ export function createBotService(options: BotServiceOptions): BotService {
     const bot = options.store.getBot(input.botId);
     if (!bot) return { executed: false, reason: "bot_not_found" };
     if (bot.status !== "active") return { executed: false, reason: "bot_paused" };
+    if (recoveryBlocked.has(bot.id)) return { executed: false, reason: "bot_recovery_unavailable" };
+    await waitForStop(input.botId);
 
     const existing = options.store.getTurnByOperationId(input.operationId);
     if (existing) {
@@ -1337,7 +1945,9 @@ export function createBotService(options: BotServiceOptions): BotService {
       return {
         executed: true,
         turnId: existing.id,
-        ...(existingReply?.kind === "assistant_message" && { outputText: existingReply.text }),
+        ...(existingReply?.kind === "assistant_message" && {
+          outputText: botReplyText(existingReply.parts),
+        }),
       };
     }
 
@@ -1369,21 +1979,25 @@ export function createBotService(options: BotServiceOptions): BotService {
         sections: input.promptSectionsOverride,
       }),
     };
-    let tracker: ActiveTurnTracker;
     let handle: BrainSubmissionHandle;
     try {
       await options.engine.ensureBotSession(input.botId, routineConfig);
-      tracker = await ensureTracker(input.botId, turnId, timestamp);
-      if (input.activitySummary) {
-        tracker.activities.push({
-          kind: "tool_activity",
-          id: `sys_${randomUUID().slice(0, 12)}`,
-          toolName: "routine",
-          summary: input.activitySummary,
-          createdAt: timestamp,
-        });
-      }
-      handle = await options.engine.submitEvent({
+      const tracker = await ensureTracker(
+        input.botId,
+        turnId,
+        timestamp,
+        true,
+        input.activitySummary
+          ? {
+              kind: "tool_activity",
+              id: `sys_${randomUUID().slice(0, 12)}`,
+              toolName: "routine",
+              summary: input.activitySummary,
+              createdAt: timestamp,
+            }
+          : undefined,
+      );
+      handle = await submitTracked(turnId, tracker, {
         botId: input.botId,
         operationId: input.operationId,
         content: input.promptText,
@@ -1396,11 +2010,11 @@ export function createBotService(options: BotServiceOptions): BotService {
         },
       });
     } catch (error: unknown) {
+      await discardUnsubmittedTracker(input.botId, turnId);
       failTurn({ botId: input.botId, turnId, ...thrownFailure(error) });
       throw error;
     }
 
-    trackSettlement(input.botId, turnId, tracker, handle);
     const outcome = await handle.wait();
     await waitForTurnIdle(input.botId);
 
@@ -1440,18 +2054,7 @@ export function createBotService(options: BotServiceOptions): BotService {
     const existing = options.store.getBot(botId);
     if (!existing) return false;
 
-    const tracker = activeTurns.get(botId);
-    if (tracker) {
-      activeTurns.delete(botId);
-      const unsub = tracker.unsubscribeStream;
-      tracker.unsubscribeStream = undefined;
-      if (unsub) {
-        await unsub().catch(() => undefined);
-      }
-      for (const handle of tracker.handles) {
-        await handle.abort().catch(() => undefined);
-      }
-    }
+    await withdrawBotTrackers(botId);
 
     await options.engine.deleteBotSession(botId);
     options.store.deleteBot(botId);
@@ -1480,6 +2083,7 @@ export function createBotService(options: BotServiceOptions): BotService {
   }
 
   async function waitForTurnIdle(botId?: string): Promise<void> {
+    await reconciled;
     if (pendingSettlements.size > 0) {
       await Promise.allSettled(pendingSettlements);
     }
@@ -1489,21 +2093,31 @@ export function createBotService(options: BotServiceOptions): BotService {
     }
   }
 
+  async function unsubscribeBot(botId: string): Promise<void> {
+    const subscription = subscriptions.get(botId);
+    subscriptions.delete(botId);
+    await subscription?.then((unsubscribe) => unsubscribe()).catch(() => undefined);
+  }
+
+  async function withdrawBotTrackers(botId: string): Promise<void> {
+    const trackers = turnTrackers.get(botId);
+    if (!trackers) return;
+    turnTrackers.delete(botId);
+    activeTurns.delete(botId);
+    await unsubscribeBot(botId);
+    await Promise.allSettled(
+      [...trackers].map(async (tracker) => {
+        await removeTracker(botId, tracker);
+        await Promise.allSettled(
+          [...tracker.handles.keys()].map(async (handle) => handle.abort({ queuedOnly: true })),
+        );
+      }),
+    );
+  }
+
   async function close(): Promise<void> {
     closed = true;
-    const handlesToAbort: BrainSubmissionHandle[] = [];
-    for (const tracker of activeTurns.values()) {
-      const unsub = tracker.unsubscribeStream;
-      tracker.unsubscribeStream = undefined;
-      if (unsub) {
-        await unsub().catch(() => undefined);
-      }
-      for (const handle of tracker.handles) {
-        handlesToAbort.push(handle);
-      }
-    }
-    activeTurns.clear();
-    await Promise.allSettled(handlesToAbort.map((handle) => handle.abort()));
+    await Promise.allSettled([...turnTrackers.keys()].map(withdrawBotTrackers));
     if (pendingSettlements.size > 0) {
       // A generation already in flight cannot be withdrawn and settles only once the engine closes.
       // Its turn stays `running` and is reconciled to `interrupted` on the next start (ADR-0057).
@@ -1527,18 +2141,7 @@ export function createBotService(options: BotServiceOptions): BotService {
     readonly interruptedTaskIds: readonly string[];
     readonly preservedPendingAcceptanceCount: number;
   }> {
-    const tracker = activeTurns.get(botId);
-    if (tracker) {
-      activeTurns.delete(botId);
-      const unsub = tracker.unsubscribeStream;
-      tracker.unsubscribeStream = undefined;
-      if (unsub) {
-        await unsub().catch(() => undefined);
-      }
-      for (const handle of tracker.handles) {
-        await handle.abort().catch(() => undefined);
-      }
-    }
+    await withdrawBotTrackers(botId);
 
     const now = clock();
     const tasks = taskStore.listTasks(botId);
@@ -1833,12 +2436,14 @@ export function createBotService(options: BotServiceOptions): BotService {
     decisionStore,
     taskStore,
     proofStore,
+    ready: () => reconciled,
     getRevision: () => revision,
     listBots,
     getBot,
     publishModelReadiness,
     createBot,
     sendMessage,
+    stopTurn,
     markRead,
     updateBot,
     getDocument,

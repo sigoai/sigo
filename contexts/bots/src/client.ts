@@ -21,6 +21,9 @@ import {
   replyDecisionCardResponseSchema,
   saveBotDocumentResponseSchema,
   sendBotMessageResponseSchema,
+  stopBotTurnResponseSchema,
+  type StopBotTurnRequest,
+  type StopBotTurnResponse,
   submitDeliveryProofResponseSchema,
   updateBotPolicyResponseSchema,
   updateBotResponseSchema,
@@ -127,6 +130,15 @@ export async function sendBotMessage(
     signal,
   );
   return sendBotMessageResponseSchema.parse(raw);
+}
+
+export async function stopBotTurn(
+  transport: BotApiTransport,
+  { botId, turnId }: StopBotTurnRequest,
+  signal?: AbortSignal,
+): Promise<StopBotTurnResponse> {
+  const response = await transport.postJson(BOT_API_PATHS.stop, { botId, turnId }, signal);
+  return stopBotTurnResponseSchema.parse(response);
 }
 
 export async function markBotRead(

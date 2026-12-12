@@ -1,0 +1,649 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+
+import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import { signInAs, startLocalService } from "./account-fixture.ts";
+import { startCore } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+
+// Workspace Tasks v1 — Web Task detail, URL routing, Deleted Task page, Guest view,
+// and offline `Cmd+K` Task search (SIGO-654, Decision 0066, 0072, 0075, 0124).
+
+const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const SHOT_DPR = process.env.SIGO_DESIGN_SHOTS ? 2 : 1;
+
+test.use({
+  viewport: { width: 1440, height: 900 },
+  deviceScaleFactor: SHOT_DPR,
+});
+
+async function openWorkspaceUrl(
+  page: Page,
+  localEnv: LocalEnvironment,
+  service: Awaited<ReturnType<typeof startLocalService>>["service"],
+  sessionToken: string,
+  workspaceId: string,
+  taskKey?: string,
+) {
+  await localEnv.signIn(page);
+  await signInAs(page, service, sessionToken);
+  const url = new URL(localEnv.href);
+  url.searchParams.set("service", service.origin.origin);
+  url.searchParams.set("workspaces", workspaceId);
+  if (taskKey) url.searchParams.set("task", taskKey);
+  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+}
+
+async function createTaskViaRpc(
+  service: Awaited<ReturnType<typeof startLocalService>>["service"],
+  sessionToken: string,
+  workspaceId: string,
+  payload: Record<string, unknown>,
+) {
+  const res = await service.fetch(`/v1/workspaces/${workspaceId}/sync/rpc/mutate`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${sessionToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      json: {
+        mutationId: `seed-${crypto.randomUUID()}`,
+        type: "tasks.create",
+        payload: {
+          id: crypto.randomUUID(),
+          ...payload,
+        },
+      },
+    }),
+  });
+  expect(res.status).toBe(200);
+  const parsed = (await res.json()) as {
+    json?: { result?: { task?: { id: string; identifier: string; number: number } } };
+  };
+  const task = parsed.json?.result?.task;
+  expect(task).toBeDefined();
+  return task!;
+}
+
+test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, and offline Cmd+K", () => {
+  test.setTimeout(150_000);
+
+  test("opens from list/link/Cmd+K keeping workbench mounted, edits inline with Undo, folds narrow chips, renders Activity & Former member, and handles offline Cmd+K description search", async ({
+    browser,
+    page,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-workspace-task-detail-main-");
+    const core = await startCore(join(root, "core"), "workspace-task-detail-main");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    let guestContext: BrowserContext | undefined;
+
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({ webOrigin: localEnv.origin });
+      disposeService = () => service.dispose();
+      const d1 = await service.d1();
+
+      const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+      const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+      const departing = await createTestAccount(d1, { name: "Tariq", email: "tariq@example.com" });
+      const guest = await createTestAccount(d1, { name: "Sam Guest", email: "sam@example.com" });
+
+      const createdWs = await service.fetch("/v1/workspaces", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${owner.sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      });
+      expect(createdWs.status).toBe(201);
+      const workspace = (await createdWs.json()) as { id: string };
+
+      await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: owner });
+      await addWorkspaceMember(d1, workspace.id, departing, { invitedBy: owner });
+      await addWorkspaceMember(d1, workspace.id, guest, { role: "guest", via: "link" });
+
+      // Seed PAY-1 (markdown-sourced description with checklist + description-only search token).
+      const pay1 = await createTaskViaRpc(service, mei.sessionToken, workspace.id, {
+        title: "Fix Safari pay click",
+        statusId: "status_planned",
+        priority: "high",
+        ownerId: mei.accountId,
+        dueDate: "2026-12-12",
+        descriptionSource: "markdown",
+        descriptionMarkdown: [
+          "The pay button on the checkout page does not respond to clicks in **Safari 17**. Customers on Safari cannot complete payment.",
+          "",
+          "- [x] Safari 17: the pay window opens within 300 ms of a click",
+          "- [ ] Chrome and Firefox behavior unchanged",
+          "- [ ] VoiceOver reads the button label and price",
+        ].join("\n"),
+      });
+      expect(pay1.identifier).toBe("PAY-1");
+
+      // Seed PAY-2 with description-only keyword `quasar-offline-token` and owned by departing member Tariq.
+      const pay2 = await createTaskViaRpc(service, departing.sessionToken, workspace.id, {
+        title: "Checkout button redesign",
+        statusId: "status_in_review",
+        priority: "medium",
+        ownerId: departing.accountId,
+        descriptionSource: "markdown",
+        descriptionMarkdown:
+          "Double click guard with quasar-offline-token kept for Safari 17 webviews.",
+      });
+      expect(pay2.identifier).toBe("PAY-2");
+
+      // Remove Tariq via Workspace API so WorkspaceStore clears owner on PAY-2 & writes Owner cleared event!
+      const removeRes = await service.fetch(
+        `/v1/workspaces/${workspace.id}/members/${departing.accountId}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${owner.sessionToken}` },
+        },
+      );
+      expect(removeRes.status).toBe(200);
+
+      // 1. Open Workspace list and verify workbench layer is mounted underneath.
+      await openWorkspaceUrl(page, localEnv, service, owner.sessionToken, workspace.id);
+      await expect(page.getByText("Fix Safari pay click")).toBeVisible({ timeout: 15_000 });
+      const workbenchLayer = page.locator('[data-slot="workbench-layer"], .terminal-viewport');
+      const hadWorkbenchBefore = (await workbenchLayer.count()) > 0;
+
+      // Open PAY-1 from the list -> detail view opens, URL has `?workspaces=...&task=PAY-1`.
+      await page.getByRole("link", { name: "Fix Safari pay click" }).click();
+      await expect(page).toHaveURL(/task=PAY-1/);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
+      ).toBeVisible();
+      if (hadWorkbenchBefore) {
+        expect(await workbenchLayer.count()).toBeGreaterThan(0);
+      }
+
+      // Description renders markdown & interactive checklist with NO visible "Description" heading.
+      const descRegion = page.getByRole("region", { name: "Description" });
+      await expect(descRegion).toContainText(
+        "The pay button on the checkout page does not respond",
+      );
+      await expect(descRegion.getByRole("checkbox").first()).toBeChecked();
+      await expect(descRegion.getByRole("heading", { name: "Description" })).toHaveCount(0);
+
+      // Capture DeskTaskDetail `planned` (wide).
+      await recordDesignShot(page, {
+        board: "DeskTaskDetail",
+        state: { platform: "web", state: "planned", width: "wide" },
+        theme: "light",
+      });
+
+      // Capture DeskTaskDetail `menu` (wide) and verify out-of-scope `Copy branch name` is absent.
+      await page.getByRole("button", { name: "More actions" }).click();
+      await expect(page.getByRole("menu", { name: "More actions" })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: /Copy branch name/ })).toHaveCount(0);
+      await recordDesignShot(page, {
+        board: "DeskTaskDetail",
+        state: { platform: "web", state: "menu", width: "wide" },
+        theme: "light",
+      });
+      await page.keyboard.press("Escape");
+
+      // 2. Inline title edit + Undo/Cmd+Z.
+      await page.getByRole("button", { name: "Fix Safari pay click" }).click();
+      const titleInput = page.getByRole("textbox", { name: "Task title" });
+      await titleInput.fill("Fix Safari 17 pay click");
+      await titleInput.press("Enter");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Fix Safari 17 pay click" }),
+      ).toBeVisible();
+      await expect(page.locator('[data-slot="task-toast"]')).toContainText("PAY-1 renamed");
+      await page.keyboard.press(`${MOD}+z`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
+      ).toBeVisible();
+
+      // 3. Edit all 4 properties via shortcuts (S, P, A, Shift+D) to generate > 3 Activity system lines
+      //    including `marked accepted without review`, verifying Guest excluded from Owner picker!
+      await page.keyboard.press("p");
+      await page.getByRole("menuitem", { name: "Urgent" }).click();
+      await expect(page.locator('[data-slot="task-toast"]')).toContainText(
+        "PAY-1 priority set to Urgent",
+      );
+      await expect(page.getByRole("menu")).toHaveCount(0);
+
+      await page.keyboard.press("a");
+      await expect(page.getByRole("menuitem", { name: /Sam Guest/ })).toHaveCount(0);
+      await page.getByRole("menuitem", { name: /Leen/ }).click();
+      await expect(page.locator('[data-slot="task-toast"]')).toContainText(
+        "PAY-1 assigned to Leen",
+      );
+      await expect(page.getByRole("menu")).toHaveCount(0);
+
+      await page.keyboard.press("Shift+D");
+      await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+      await expect(page.locator('[data-slot="task-toast"]')).toContainText("PAY-1 due");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+
+      await page.keyboard.press("s");
+      await page.getByRole("menuitem", { name: "Accepted" }).click();
+      await expect(page.locator('[data-slot="task-toast"]')).toContainText(
+        "PAY-1 moved to Accepted",
+      );
+
+      // Activity timeline collapses > 3 consecutive system lines and shows `marked accepted without review`.
+      const activity = page.getByRole("region", { name: "Activity" });
+      await expect(activity).toContainText("marked accepted without review", { timeout: 10_000 });
+      const foldButton = activity.getByRole("button", { name: /Show \d+ earlier events/ });
+      await expect(foldButton).toBeVisible();
+      await foldButton.click();
+      await expect(activity).toContainText("created the Task");
+      await expect(activity).toContainText("set priority to Urgent");
+
+      // 4. Narrow viewport folds Properties into chips beneath the title.
+      await page.setViewportSize({ width: 1100, height: 900 });
+      await expect(page.getByRole("complementary", { name: "Properties" })).toHaveCount(0);
+      const narrowChips = page.getByRole("list", { name: "Properties" });
+      await expect(narrowChips).toBeVisible();
+      await expect(narrowChips.getByRole("button", { name: /Status: Accepted/ })).toBeVisible();
+      await recordDesignShot(page, {
+        board: "DeskTaskDetail",
+        state: { platform: "desktop", state: "planned", width: "narrow" },
+        theme: "light",
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // 5. Open PAY-2 directly via URL link -> shows `Owner cleared: Tariq left the Workspace` & `Former member`.
+      await openWorkspaceUrl(page, localEnv, service, owner.sessionToken, workspace.id, "PAY-2");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Checkout button redesign" }),
+      ).toBeVisible({ timeout: 15_000 });
+      const pay2Props = page.getByRole("complementary", { name: "Properties" });
+      await expect(pay2Props).toContainText("Unassigned");
+      const pay2Activity = page.getByRole("region", { name: "Activity" });
+      await expect(pay2Activity).toContainText("Owner cleared:");
+      await expect(pay2Activity).toContainText("Tariq left the Workspace");
+      await expect(pay2Activity).toContainText("Former member");
+      await recordDesignShot(page, {
+        board: "DeskTaskDetail",
+        state: { platform: "web", state: "owner-cleared", width: "wide" },
+        theme: "light",
+      });
+
+      // Return to list via breadcrumb.
+      await page
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("button", { name: "Payments" })
+        .click();
+      await expect(page).not.toHaveURL(/task=/);
+      await expect(page.getByText("Checkout button redesign")).toBeVisible();
+
+      // 6. Offline `Cmd+K` search: finds PAY-2 by description-only keyword `quasar-offline-token`,
+      //    opens Task detail directly, and shows noMatch fallback!
+      await page.context().setOffline(true);
+      await page.keyboard.press(`${MOD}+k`);
+      const paletteDialog = page.locator("[data-command-palette]");
+      await expect(paletteDialog).toBeVisible();
+      const paletteInput = paletteDialog.getByRole("combobox");
+      await paletteInput.fill("safari");
+      await expect(paletteDialog.getByText("PAY-1")).toBeVisible();
+      await expect(paletteDialog.getByText("PAY-2")).toBeVisible();
+      await expect(paletteDialog.locator('mark[data-slot="palette-hit"]').first()).toBeVisible();
+      await recordDesignShot(page, {
+        board: "DeskTaskSearch",
+        state: { platform: "web", state: "results" },
+        theme: "light",
+      });
+
+      // Description-only keyword offline!
+      await paletteInput.fill("quasar-offline-token");
+      await expect(paletteDialog.getByText("Checkout button redesign")).toBeVisible();
+      await expect(paletteDialog.locator('mark[data-slot="palette-hit"]').first()).toHaveText(
+        "quasar-offline-token",
+      );
+      await paletteDialog.getByText("Checkout button redesign").click();
+      await expect(paletteDialog).toBeHidden();
+      await expect(page).toHaveURL(/task=PAY-2/);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Checkout button redesign" }),
+      ).toBeVisible();
+
+      // No-match state offers `New Task "<query>"`.
+      await page.keyboard.press(`${MOD}+k`);
+      await expect(paletteDialog).toBeVisible();
+      await paletteDialog.getByRole("combobox").fill("refund webhook retries");
+      await expect(
+        paletteDialog.getByText("No Tasks match \u201Crefund webhook retries\u201D in Payments."),
+      ).toBeVisible();
+      await expect(
+        paletteDialog.getByText("New Task \u201Crefund webhook retries\u201D"),
+      ).toBeVisible();
+      await recordDesignShot(page, {
+        board: "DeskTaskSearch",
+        state: { platform: "web", state: "noMatch" },
+        theme: "light",
+      });
+      await page.keyboard.press("Escape");
+      await page.context().setOffline(false);
+
+      // 7. Guest detail presentation matches `DeskTaskDetail` `guest` state.
+      guestContext = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: SHOT_DPR,
+      });
+      const guestPage = await guestContext.newPage();
+      await openWorkspaceUrl(
+        guestPage,
+        localEnv,
+        service,
+        guest.sessionToken,
+        workspace.id,
+        "PAY-1",
+      );
+      await expect(
+        guestPage.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
+      ).toBeVisible({ timeout: 15_000 });
+      const guestHeading = guestPage.getByRole("heading", {
+        level: 1,
+        name: "Fix Safari pay click",
+      });
+      await expect(guestHeading.getByRole("button")).toHaveCount(0);
+      const guestProps = guestPage.getByRole("complementary", { name: "Properties" });
+      await expect(guestProps.getByRole("button")).toHaveCount(0);
+      await expect(guestProps.locator("[disabled]")).toHaveCount(0);
+      await guestPage.keyboard.press("s");
+      await expect(guestPage.getByRole("menu")).toHaveCount(0);
+      await recordDesignShot(guestPage, {
+        board: "DeskTaskDetail",
+        state: { platform: "web", state: "guest", width: "wide" },
+        theme: "light",
+      });
+    } finally {
+      await guestContext?.close();
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("Copy link/ID wait on pending number, former key & stale Workspace ID rewrite canonically, non-members see no-access parity, and Deleted Task restores with same number & permissions", async ({
+    browser,
+  }) => {
+    const root = mkdtempSync("/tmp/sigo-workspace-task-detail-links-");
+    const core = await startCore(join(root, "core"), "workspace-task-detail-links");
+    let localEnv: LocalEnvironment | undefined;
+    let disposeService: (() => Promise<void>) | undefined;
+    let ownerContext: BrowserContext | undefined;
+    let meiContext: BrowserContext | undefined;
+    let devContext: BrowserContext | undefined;
+    let outsiderContext: BrowserContext | undefined;
+
+    try {
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({ webOrigin: localEnv.origin });
+      disposeService = () => service.dispose();
+      const d1 = await service.d1();
+
+      const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+      const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+      const dev = await createTestAccount(d1, { name: "Dev", email: "dev@example.com" });
+      const outsider = await createTestAccount(d1, { name: "Outsider", email: "out@example.com" });
+
+      // Create Workspace with initial key `OLD`.
+      const createdWs = await service.fetch("/v1/workspaces", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${owner.sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "Payments", key: "OLD", color: "tile-1" }),
+      });
+      expect(createdWs.status).toBe(201);
+      const workspace = (await createdWs.json()) as { id: string; version: number };
+
+      await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: owner });
+      await addWorkspaceMember(d1, workspace.id, dev, { invitedBy: owner });
+
+      const seeded = await createTaskViaRpc(service, mei.sessionToken, workspace.id, {
+        title: "Fix Safari pay click",
+        statusId: "status_planned",
+        priority: "high",
+      });
+      expect(seeded.identifier).toBe("OLD-1");
+
+      // Rename Workspace key `OLD` -> `PAY` so `OLD` becomes a key alias.
+      const renameRes = await service.fetch(`/v1/workspaces/${workspace.id}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${owner.sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ key: "PAY", version: workspace.version }),
+      });
+      expect(renameRes.status).toBe(200);
+
+      // 1. Former key `OLD-1` opens the same Task and rewrites address bar to `PAY-1`!
+      ownerContext = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: SHOT_DPR,
+      });
+      const ownerPage = await ownerContext.newPage();
+      await ownerPage.addInitScript(() => {
+        const written: string[] = [];
+        Object.defineProperty(window, "__copiedValues", { value: written, configurable: true });
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (value: string) => {
+              written.push(value);
+            },
+          },
+        });
+      });
+
+      await openWorkspaceUrl(
+        ownerPage,
+        localEnv,
+        service,
+        owner.sessionToken,
+        workspace.id,
+        "OLD-1",
+      );
+      await expect(
+        ownerPage.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(ownerPage).toHaveURL(/task=PAY-1/);
+
+      // Stale Workspace ID + former key `OLD-1` redirects canonically to real Workspace ID + `PAY-1`!
+      await openWorkspaceUrl(
+        ownerPage,
+        localEnv,
+        service,
+        owner.sessionToken,
+        "00000000-0000-7000-8000-000000000000",
+        "OLD-1",
+      );
+      await expect(
+        ownerPage.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(ownerPage).toHaveURL(new RegExp(`workspaces=${workspace.id}.*task=PAY-1`));
+
+      // 2. Copy link / Copy ID wait until pending number resolves when created offline!
+      await ownerPage
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("button", { name: "Payments" })
+        .click();
+      await expect(ownerPage.getByText("Fix Safari pay click")).toBeVisible();
+
+      await ownerContext.setOffline(true);
+      await ownerPage.keyboard.press("c");
+      const newDialog = ownerPage.getByRole("dialog", { name: "New Task" });
+      await newDialog.getByRole("textbox", { name: "Title" }).fill("Offline pending copy task");
+      await newDialog.getByRole("textbox", { name: "Title" }).press(`${MOD}+Enter`);
+      await expect(newDialog).toBeHidden();
+      await ownerPage.getByRole("link", { name: "Offline pending copy task" }).click();
+      await expect(ownerPage.getByLabel("Number pending", { exact: true })).toHaveText(
+        "PAY-\u2026",
+      );
+
+      // Click Copy ID while offline -> clipboard must remain empty until number confirms!
+      await ownerPage.getByRole("button", { name: "More actions" }).click();
+      await ownerPage.getByRole("menuitem", { name: /Copy ID/ }).click();
+      await ownerPage.waitForTimeout(250);
+      const copiedWhileOffline = await ownerPage.evaluate(
+        () => (window as unknown as { __copiedValues: string[] }).__copiedValues,
+      );
+      expect(copiedWhileOffline).toEqual([]);
+
+      // Reconnect -> Task gets confirmed PAY-2 and clipboard receives PAY-2!
+      await ownerContext.setOffline(false);
+      await expect
+        .poll(
+          async () =>
+            ownerPage.evaluate(
+              () => (window as unknown as { __copiedValues: string[] }).__copiedValues,
+            ),
+          { timeout: 10_000 },
+        )
+        .toEqual(["PAY-2"]);
+      await expect(ownerPage).toHaveURL(/task=PAY-2/);
+
+      // Also verify Copy link waits until pending number resolves!
+      await ownerPage
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("button", { name: "Payments" })
+        .click();
+      await ownerContext.setOffline(true);
+      await ownerPage.keyboard.press("c");
+      await newDialog.getByRole("textbox", { name: "Title" }).fill("Offline copy link task");
+      await newDialog.getByRole("textbox", { name: "Title" }).press(`${MOD}+Enter`);
+      await expect(newDialog).toBeHidden();
+      await ownerPage.getByRole("link", { name: "Offline copy link task" }).click();
+      await ownerPage.getByRole("button", { name: "More actions" }).click();
+      await ownerPage.getByRole("menuitem", { name: /Copy link/ }).click();
+      await ownerPage.waitForTimeout(250);
+      const copiedBeforeLinkOnline = await ownerPage.evaluate(
+        () => (window as unknown as { __copiedValues: string[] }).__copiedValues,
+      );
+      expect(copiedBeforeLinkOnline).toEqual(["PAY-2"]);
+      await ownerContext.setOffline(false);
+      await expect
+        .poll(
+          async () =>
+            ownerPage.evaluate(
+              () => (window as unknown as { __copiedValues: string[] }).__copiedValues[1] ?? "",
+            ),
+          { timeout: 10_000 },
+        )
+        .toContain(`workspaces=${workspace.id}&task=PAY-3`);
+
+      // 3. Non-member opening Task link sees exact same no-access page as nonexistent Workspace.
+      outsiderContext = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: SHOT_DPR,
+      });
+      const outsiderPage = await outsiderContext.newPage();
+      await openWorkspaceUrl(
+        outsiderPage,
+        localEnv,
+        service,
+        outsider.sessionToken,
+        workspace.id,
+        "PAY-1",
+      );
+      await expect(outsiderPage.getByRole("button", { name: "Request access" })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(outsiderPage.getByText("Fix Safari pay click")).toHaveCount(0);
+
+      // 4. Mei deletes PAY-1 from detail view -> Deleted Task page permissions & Restore preserving PAY-1!
+      meiContext = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: SHOT_DPR,
+      });
+      const meiPage = await meiContext.newPage();
+      await openWorkspaceUrl(meiPage, localEnv, service, mei.sessionToken, workspace.id, "PAY-1");
+      await expect(
+        meiPage.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await meiPage.getByRole("button", { name: "More actions" }).click();
+      await meiPage.getByRole("menuitem", { name: /Delete Task/ }).click();
+      await expect(meiPage.locator('[data-slot="task-toast"]')).toContainText("PAY-1 deleted");
+
+      // Wait until WorkspaceStore confirms deletion.
+      await expect
+        .poll(async () => {
+          const res = await service.fetch(
+            `/v1/workspaces/tasks/resolve?identifier=PAY-1&workspaceId=${encodeURIComponent(workspace.id)}`,
+            { headers: { Authorization: `Bearer ${owner.sessionToken}` } },
+          );
+          if (!res.ok) return null;
+          const body = (await res.json()) as { status?: string };
+          return body.status ?? null;
+        })
+        .toBe("deleted");
+
+      // Deleter (Mei) sees Deleted Task page WITH Restore button.
+      await openWorkspaceUrl(meiPage, localEnv, service, mei.sessionToken, workspace.id, "PAY-1");
+      await expect(
+        meiPage.getByRole("heading", { level: 1, name: "PAY-1 was deleted" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(meiPage.getByText(/Mei deleted Fix Safari pay click on/)).toBeVisible();
+      await expect(meiPage.getByRole("button", { name: "Restore" })).toBeVisible();
+
+      // Another non-owner Member (Dev) sees Deleted Task page WITHOUT Restore button!
+      devContext = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: SHOT_DPR,
+      });
+      const devPage = await devContext.newPage();
+      await openWorkspaceUrl(devPage, localEnv, service, dev.sessionToken, workspace.id, "PAY-1");
+      await expect(
+        devPage.getByRole("heading", { level: 1, name: "PAY-1 was deleted" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(devPage.getByRole("button", { name: "Restore" })).toHaveCount(0);
+
+      // Workspace Owner (Leen) sees Deleted Task page WITH Restore button -> restores with SAME number PAY-1!
+      await openWorkspaceUrl(
+        ownerPage,
+        localEnv,
+        service,
+        owner.sessionToken,
+        workspace.id,
+        "PAY-1",
+      );
+      await expect(
+        ownerPage.getByRole("heading", { level: 1, name: "PAY-1 was deleted" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await recordDesignShot(ownerPage, {
+        board: "DeskTaskDetail",
+        state: { platform: "web", state: "deleted", width: "wide" },
+        theme: "light",
+      });
+      await ownerPage.getByRole("button", { name: "Restore" }).click();
+
+      await expect(
+        ownerPage.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(ownerPage.getByRole("navigation", { name: "Breadcrumb" })).toContainText(
+        "PAY-1",
+      );
+      await expect(ownerPage.getByRole("region", { name: "Activity" })).toContainText(
+        "restored the Task",
+        { timeout: 10_000 },
+      );
+    } finally {
+      await ownerContext?.close();
+      await meiContext?.close();
+      await devContext?.close();
+      await outsiderContext?.close();
+      await localEnv?.dispose();
+      await disposeService?.();
+      await core.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

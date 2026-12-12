@@ -16,6 +16,7 @@ import {
   replyDecisionCardRequestSchema,
   saveBotDocumentRequestSchema,
   sendBotMessageRequestSchema,
+  stopBotTurnRequestSchema,
   updateBotPolicyRequestSchema,
   updateBotRequestSchema,
   updateBotTaskRequestSchema,
@@ -70,7 +71,10 @@ function handleBotError(
     if (error.code === "bot_not_found" || error.code === "task_not_found") {
       return reject(response, 404, error.code);
     }
-    if (error.code === "bot_paused") return reject(response, 409, error.code);
+    if (error.code === "bot_recovery_unavailable") return reject(response, 503, error.code);
+    if (error.code === "bot_paused" || error.code === "bot_stop_pending") {
+      return reject(response, 409, error.code);
+    }
     return reject(response, 400, error.code);
   }
   if (error instanceof ModelAccessError) {
@@ -164,7 +168,10 @@ function streamBotEvents(
           if (botId !== undefined) {
             if (
               (event.kind === "conversation_item" ||
-                event.kind === "turn_delta" ||
+                event.kind === "part_started" ||
+                event.kind === "part_delta" ||
+                event.kind === "part_reset" ||
+                event.kind === "part_completed" ||
                 event.kind === "turn_finished" ||
                 event.kind === "documents_updated" ||
                 event.kind === "task_updated" ||
@@ -452,6 +459,11 @@ export const BOT_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [BOT_API_PATHS.message]: createBotScopeRoute((_req, res, options, body) =>
     handleMessage(res, options, body),
   ),
+  [BOT_API_PATHS.stop]: createBotScopeRoute(async (_req, res, options, body) => {
+    const parsed = stopBotTurnRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    return send(res, 200, await options.bots.stopTurn(parsed.data));
+  }),
   [BOT_API_PATHS.stream]: createBotScopeRoute(async (req, res, options, body, access) => {
     const parsed = botStreamRequestSchema.safeParse(body ?? {});
     if (!parsed.success) return reject(res, 400, "invalid_request");

@@ -49,6 +49,48 @@ export const COLLAB_SNAPSHOT_DEBOUNCE_MS: number = 2_000;
 /** Revision body size above which markdown is stored in R2 under `workspaces/<id>/revisions/`. */
 export const COLLAB_REVISION_R2_THRESHOLD_BYTES: number = 32 * 1024;
 
+/** Maximum size in bytes for a single Workspace description image attachment (10 MB). */
+export const COLLAB_ATTACHMENT_MAX_BYTES: number = 10 * 1024 * 1024;
+
+/** Allowed raster image MIME types for Workspace description attachments (SVG excluded to prevent script execution). */
+export const COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES: readonly [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+] = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
+
+export type WorkspaceAttachmentRouteMatch =
+  | {
+      readonly workspaceId: string;
+      readonly mode: "upload";
+    }
+  | {
+      readonly workspaceId: string;
+      readonly attachmentId: string;
+      readonly mode: "get";
+    };
+
+export const workspaceAttachmentUploadResponseSchema: z.ZodObject<{
+  id: z.ZodString;
+  workspaceId: z.ZodString;
+  url: z.ZodString;
+  contentType: z.ZodString;
+  byteLength: z.ZodNumber;
+  filename: z.ZodString;
+}> = z.object({
+  id: z.string().min(1),
+  workspaceId: z.string().min(1),
+  url: z.string().min(1),
+  contentType: z.string().min(1),
+  byteLength: z.number().int().positive(),
+  filename: z.string().min(1),
+});
+export type WorkspaceAttachmentUploadResponse = z.infer<
+  typeof workspaceAttachmentUploadResponseSchema
+>;
+
 export const collabEntityTypeSchema: z.ZodEnum<{ task: "task"; document: "document" }> = z.enum([
   "task",
   "document",
@@ -150,6 +192,7 @@ export const collabRevisionSummarySchema: z.ZodObject<{
   revisionNumber: z.ZodNumber;
   byteLength: z.ZodNumber;
   editorAccountIds: z.ZodArray<z.ZodString>;
+  editorNames: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
   createdAt: z.ZodNumber;
 }> = z.object({
   id: z.string().min(1),
@@ -159,6 +202,7 @@ export const collabRevisionSummarySchema: z.ZodObject<{
   revisionNumber: z.number().int().positive(),
   byteLength: z.number().int().nonnegative(),
   editorAccountIds: z.array(z.string()),
+  editorNames: z.record(z.string(), z.string()).optional(),
   createdAt: z.number().int(),
 });
 export type CollabRevisionSummary = z.infer<typeof collabRevisionSummarySchema>;
@@ -171,6 +215,7 @@ export const collabRevisionDetailSchema: z.ZodObject<{
   revisionNumber: z.ZodNumber;
   byteLength: z.ZodNumber;
   editorAccountIds: z.ZodArray<z.ZodString>;
+  editorNames: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
   createdAt: z.ZodNumber;
   markdown: z.ZodString;
 }> = collabRevisionSummarySchema.extend({
@@ -220,6 +265,66 @@ export function collabRoomPath(workspaceId: string, roomId: string): string {
 /** R2 object key for an overflowed Description revision body (`workspaces/<id>/revisions/<revId>.md`). */
 export function collabRevisionR2Key(workspaceId: string, revisionId: string): string {
   return `workspaces/${workspaceId}/revisions/${revisionId}.md`;
+}
+
+/** API-origin upload path for a Workspace attachment (`/v1/workspaces/:id/attachments`). */
+export function workspaceAttachmentUploadPath(workspaceId: string): string {
+  return `${WORKSPACES_BASE_PATH}/${encodeURIComponent(workspaceId)}/attachments`;
+}
+
+/** API-origin fetch path for a Workspace attachment (`/v1/workspaces/:id/attachments/:attachmentId`). */
+export function workspaceAttachmentPath(workspaceId: string, attachmentId: string): string {
+  return `${WORKSPACES_BASE_PATH}/${encodeURIComponent(workspaceId)}/attachments/${encodeURIComponent(attachmentId)}`;
+}
+
+/** R2 object key for a Workspace attachment (`workspaces/<id>/attachments/<attachmentId>`). */
+export function workspaceAttachmentR2Key(workspaceId: string, attachmentId: string): string {
+  return `workspaces/${workspaceId}/attachments/${attachmentId}`;
+}
+
+/** R2 prefix for all Workspace attachments (`workspaces/<id>/attachments/`). */
+export function workspaceAttachmentR2Prefix(workspaceId: string): string {
+  return `workspaces/${workspaceId}/attachments/`;
+}
+
+/** Returns whether a MIME type is permitted for Workspace description image attachments. */
+export function isAllowedCollabAttachmentMimeType(contentType: string): boolean {
+  const normalized = (contentType.split(";")[0] ?? "").trim().toLowerCase();
+  return (COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES as readonly string[]).includes(normalized);
+}
+
+const SAFE_ATTACHMENT_ID = /^[A-Za-z0-9_-]{8,128}$/;
+
+/** Returns whether an attachment ID is a safe opaque token without path traversal characters. */
+export function isValidWorkspaceAttachmentId(attachmentId: string): boolean {
+  return SAFE_ATTACHMENT_ID.test(attachmentId);
+}
+
+/**
+ * Parses `/v1/workspaces/:id/attachments` and `/v1/workspaces/:id/attachments/:attachmentId`.
+ */
+export function readWorkspaceAttachmentRoute(
+  pathname: string,
+): WorkspaceAttachmentRouteMatch | undefined {
+  const prefix = `${WORKSPACES_BASE_PATH}/`;
+  if (!pathname.startsWith(prefix)) return undefined;
+  const parts = pathname.slice(prefix.length).split("/");
+  if (parts.length < 2 || parts[1] !== "attachments") return undefined;
+
+  const rawWorkspaceId = parts[0];
+  if (!rawWorkspaceId) return undefined;
+  const workspaceId = decodeSegment(rawWorkspaceId);
+  if (!workspaceId) return undefined;
+
+  if (parts.length === 2) {
+    return { workspaceId, mode: "upload" };
+  }
+  if (parts.length === 3 && parts[2]) {
+    const attachmentId = decodeSegment(parts[2]);
+    if (!attachmentId || !isValidWorkspaceAttachmentId(attachmentId)) return undefined;
+    return { workspaceId, attachmentId, mode: "get" };
+  }
+  return undefined;
 }
 
 function decodeSegment(segment: string): string | undefined {

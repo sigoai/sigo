@@ -1,8 +1,3 @@
-import {
-  DESKTOP_WORKBENCH_ORIGIN,
-  isAllowedWebOrigin,
-  MOBILE_APP_ORIGIN,
-} from "@sigo/accounts/contract";
 import { createAccountService, readAccountServiceConfig } from "@sigo/accounts/server";
 import {
   BaseCollabRoom,
@@ -16,6 +11,11 @@ import {
 } from "@sigo/collab/schema";
 
 import { openDatabase } from "./database.ts";
+import {
+  authenticateWorkspaceToken,
+  isAllowedWorkspaceOrigin,
+  readWebSocketCredential,
+} from "./workspace-auth.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 // Per-rich-text-body SQLite-backed Durable Object (ADR-0060).
@@ -40,45 +40,20 @@ export interface CollabRoomBindings extends Cloudflare.Env {
   APPLE_PRIVATE_KEY?: string;
 }
 
-function readBearerToken(request: Request): string | undefined {
-  const header = request.headers.get("Authorization");
-  if (header) {
-    const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
-    if (match?.[1]) return match[1];
-  }
-  const rawProtocol = request.headers.get("Sec-WebSocket-Protocol");
-  if (!rawProtocol) return undefined;
-  const protocols = rawProtocol.split(",").map((entry) => entry.trim());
-  if (protocols.length === 2 && protocols[0] === COLLAB_ROOM_PROTOCOL && protocols[1]) {
-    return protocols[1];
-  }
-  return undefined;
-}
-
 export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
   protected override async authenticateRequest(request: Request): Promise<string | null> {
     const config = readAccountServiceConfig(this.roomEnv);
     if (!config) return null;
 
-    const origin = request.headers.get("Origin");
-    if (
-      origin !== null &&
-      !isAllowedWebOrigin(config.webOrigin, origin) &&
-      origin !== MOBILE_APP_ORIGIN &&
-      origin !== DESKTOP_WORKBENCH_ORIGIN
-    ) {
+    if (!isAllowedWorkspaceOrigin(config.webOrigin, request.headers.get("Origin"))) {
       return null;
     }
 
-    const token = readBearerToken(request);
+    const token = readWebSocketCredential(request, COLLAB_ROOM_PROTOCOL);
     if (!token) return null;
 
     const accounts = createAccountService(openDatabase(this.roomEnv.DB), config);
-    const sessionAccount = await accounts.authenticate({
-      headers: new Headers({ Authorization: `Bearer ${token}` }),
-    });
-    if (sessionAccount) return sessionAccount;
-    return (await accounts.verifyAccountToken(token)) ?? null;
+    return (await authenticateWorkspaceToken(accounts, token)) ?? null;
   }
 
   protected override async admitMember(
@@ -111,6 +86,16 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     });
   }
 
+  protected override async setRoomOpenState(
+    identity: CollabRoomIdentity,
+    open: boolean,
+  ): Promise<void> {
+    await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).setRoomOpen(
+      identity.roomId,
+      open,
+    );
+  }
+
   protected override async writeMarkdownSnapshot(
     identity: CollabRoomIdentity,
     markdown: string,
@@ -128,7 +113,11 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
 
   protected override async recordRevision(
     identity: CollabRoomIdentity,
-    input: { readonly markdown: string; readonly editorAccountIds: readonly string[] },
+    input: {
+      readonly markdown: string;
+      readonly editorAccountIds: readonly string[];
+      readonly editorNames?: Readonly<Record<string, string>> | undefined;
+    },
   ): Promise<CollabRevisionSummary> {
     return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).recordCollabRevision(
       identity.workspaceId,
@@ -138,6 +127,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
         entityId: identity.entityId,
         markdown: input.markdown,
         editorAccountIds: [...input.editorAccountIds],
+        ...(input.editorNames !== undefined && { editorNames: { ...input.editorNames } }),
       },
     );
   }

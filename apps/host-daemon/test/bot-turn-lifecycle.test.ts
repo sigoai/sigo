@@ -7,9 +7,15 @@ import {
   createBot,
   getBot,
   sendBotMessage,
+  stopBotTurn,
   type BotApiTransport,
 } from "@sigo/bots/client";
-import { BOT_API_PATHS, type BotDecisionCardView, type GetBotResponse } from "@sigo/bots/contract";
+import {
+  botReplyText,
+  BOT_API_PATHS,
+  type BotDecisionCardView,
+  type GetBotResponse,
+} from "@sigo/bots/contract";
 import {
   detectCliAgents,
   updateModelSlots,
@@ -321,6 +327,45 @@ async function createTestBot(transport: BotApiTransport) {
 }
 
 describe("Bot turn lifecycle (ADR-0057)", () => {
+  test("Stop cancels an API key request after the stream subscriber disconnects", async () => {
+    const endpoint = hangingEndpoint("stall_after_text");
+    const env = await startTestHostDaemon({
+      codingPlan: createScriptedCodingPlan(),
+      fetchFn: endpoint.fetchFn,
+    });
+    const botId = await createTestBot(env.transport);
+    await selectCustomEndpoint(env.transport, botId);
+    const { turnId } = await sendBotMessage(env.transport, {
+      botId,
+      text: "Start",
+      operationId: "stop-api-key",
+    });
+    const subscriber = new AbortController();
+    const stream = await env.transport.openStream(
+      BOT_API_PATHS.stream,
+      { botId },
+      subscriber.signal,
+    );
+    expect(stream.ok).toBe(true);
+    await stream.body?.getReader().read();
+    subscriber.abort();
+    await expect
+      .poll(async () => botReplyText((await getBot(env.transport, botId)).activeTurn?.parts ?? []))
+      .toBe("Thinking");
+    expect(endpoint.aborted).toEqual([]);
+
+    const stop = { botId, turnId };
+    await expect(stopBotTurn(env.transport, stop)).resolves.toEqual({ status: "stopped" });
+    expect(endpoint.aborted).toEqual(["stall_after_text"]);
+    await expect(stopBotTurn(env.transport, stop)).resolves.toEqual({ status: "noop" });
+    const detail = await getBot(env.transport, botId);
+    expect(detail.activeTurn).toBeNull();
+    expect(detail.items.slice(-2)).toMatchObject([
+      { kind: "assistant_message", turnId, parts: [{ kind: "text", text: "Thinking" }] },
+      { kind: "system_notice", code: "stopped", text: "Stopped" },
+    ]);
+  });
+
   test("a coding plan that exits with an error ends the turn with an Error card, not an assistant message", async () => {
     const codingPlan = createScriptedCodingPlan();
     codingPlan.queue({
@@ -396,7 +441,9 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     const detail = await getBot(env.transport, botId);
     expect(detail.activeTurn).toBeNull();
     expect(
-      detail.items.some((item) => item.kind === "assistant_message" && item.text === "Thinking"),
+      detail.items.some(
+        (item) => item.kind === "assistant_message" && botReplyText(item.parts) === "Thinking",
+      ),
     ).toBe(false);
   });
 
@@ -422,7 +469,8 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     await expect
       .poll(async () =>
         (await getBot(env.transport, botId)).items.some(
-          (item) => item.kind === "assistant_message" && item.text === "Second try worked.",
+          (item) =>
+            item.kind === "assistant_message" && botReplyText(item.parts) === "Second try worked.",
         ),
       )
       .toBe(true);
@@ -469,16 +517,38 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     expect(readTurnLog(env.stateDirectory)).toHaveLength(1);
   });
 
-  test("a turn still running when Host daemon restarts becomes interrupted with a Retry card and is not rerun", async () => {
+  test.each([
+    { label: "with a partial reply", partial: "  **Draft** \u{1f331}\n\n" },
+    { label: "before producing a partial reply", partial: "" },
+  ])("recovers a turn interrupted by restart $label without rerunning it", async ({ partial }) => {
     const codingPlan = createScriptedCodingPlan();
-    codingPlan.queue({ kind: "silent" });
+    codingPlan.queue(partial ? { kind: "stall_after_text", text: partial } : { kind: "silent" });
     const first = await startTestHostDaemon({
       codingPlan,
       deadlines: { firstEventMs: 60_000, idleMs: 60_000 },
     });
     const botId = await createTestBot(first.transport);
-    await sendBotMessage(first.transport, { botId, text: "Long job", operationId: "op-restart" });
+    const { turnId } = await sendBotMessage(first.transport, {
+      botId,
+      text: "Long job",
+      operationId: "op-restart",
+    });
     await expect.poll(() => codingPlan.requests.length).toBe(1);
+    const expected = partial ? [partial] : [];
+    await expect
+      .poll(async () => {
+        const detail = await getBot(first.transport, botId);
+        return detail.activeTurn?.parts.flatMap((part) =>
+          part.kind === "text" ? [part.text] : [],
+        );
+      })
+      .toEqual(expected);
+    const queued = await sendBotMessage(first.transport, {
+      botId,
+      text: "One more detail",
+      operationId: "op-restart-steer",
+    });
+    expect(queued.steered).toBe(true);
     await first.stop();
 
     const restartedPlan = createScriptedCodingPlan();
@@ -490,13 +560,25 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
       quote: "Long job",
     });
 
+    const recovered = await getBot(second.transport, botId);
+    expect(recovered.activeTurn).toBeNull();
+    const replies = recovered.items.flatMap((item) =>
+      item.kind === "assistant_message" && item.turnId === turnId ? [botReplyText(item.parts)] : [],
+    );
+    expect(replies).toEqual(expected);
+    expect(recovered.items).not.toContainEqual(
+      expect.objectContaining({ kind: "assistant_message", turnId: queued.turnId }),
+    );
+    expect(restartedPlan.requests).toHaveLength(0);
+
     // Nothing reruns on its own, even once the engine is busy again with a new message.
     restartedPlan.queue({ kind: "reply", text: "Fresh answer." });
     await sendBotMessage(second.transport, { botId, text: "New message", operationId: "op-new" });
     await expect
       .poll(async () =>
         (await getBot(second.transport, botId)).items.some(
-          (item) => item.kind === "assistant_message" && item.text === "Fresh answer.",
+          (item) =>
+            item.kind === "assistant_message" && botReplyText(item.parts) === "Fresh answer.",
         ),
       )
       .toBe(true);
@@ -509,6 +591,48 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     const settled = detail.decisionCards.find((c) => c.id === card.id);
     expect(settled?.status).toBe("superseded");
     expect(readTurnLog(second.stateDirectory).map((line) => line.status)).toContain("interrupted");
+  });
+
+  test("recovery links an interrupted manual Retry to the original message", async () => {
+    const codingPlan = createScriptedCodingPlan();
+    codingPlan.queue(
+      { kind: "exit", exitCode: 1, stderrTail: ["stream disconnected"] },
+      { kind: "stall_after_text", text: "Retried draft" },
+    );
+    const first = await startTestHostDaemon({ codingPlan });
+    const botId = await createTestBot(first.transport);
+    const { userItem } = await sendBotMessage(first.transport, {
+      botId,
+      text: "Draft a plan",
+      operationId: "op-manual-retry",
+    });
+    const failed = await waitForErrorCard(first.transport, botId);
+    await answerDecisionCard(first.transport, {
+      botId,
+      cardId: failed.id,
+      expectedVersion: failed.version,
+      answer: { decision: "retry" },
+    });
+    await expect
+      .poll(async () => (await getBot(first.transport, botId)).activeTurn?.parts)
+      .toContainEqual({ id: "reply", kind: "text", text: "Retried draft" });
+    await first.stop();
+
+    const restarted = createScriptedCodingPlan();
+    const second = await startTestHostDaemon({ codingPlan: restarted });
+    const snapshot = await getBot(second.transport, botId);
+    expect(snapshot.decisionCards).toContainEqual(
+      expect.objectContaining({
+        kind: "error",
+        status: "pending",
+        payload: expect.objectContaining({
+          cause: "interrupted",
+          quote: "Draft a plan",
+          retryItemId: userItem.id,
+        }),
+      }),
+    );
+    expect(restarted.requests).toHaveLength(0);
   });
 
   test("a Routine turn whose model fails opens an Error card without Retry", async () => {
@@ -632,7 +756,9 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     const detail = await getBot(env.transport, botId);
     expect(detail.activeTurn).toBeNull();
     expect(
-      detail.items.some((item) => item.kind === "assistant_message" && item.text === "Thinking"),
+      detail.items.some(
+        (item) => item.kind === "assistant_message" && botReplyText(item.parts) === "Thinking",
+      ),
     ).toBe(false);
   });
 });

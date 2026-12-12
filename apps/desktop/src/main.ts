@@ -501,6 +501,7 @@ async function start() {
           dirname(fileURLToPath(import.meta.resolve("@sigo/web/assets"))),
           {
             ...(relay && { relay }),
+            ...(account.service && { service: account.service }),
             ...(local && { environmentId: local.id }),
           },
         );
@@ -555,7 +556,8 @@ async function start() {
     if (!isApiPath(url.pathname)) {
       if (request.method !== "GET") return refuse(405);
       // Dev mode: forward pages and static files to Vite (HMR); packaged builds never enter here.
-      if (dev) return serveDevPage(request, dev.webOrigin, await discoveredRelay());
+      if (dev)
+        return serveDevPage(request, dev.webOrigin, await discoveredRelay(), account.service);
       try {
         return await (await workbenchAssets()).serve(url.pathname);
       } catch (error: unknown) {

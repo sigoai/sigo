@@ -26,9 +26,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, panel=closed / tasks / library, env=online, model=ready, turn=normal | desktop | implemented | 0 |
+| platform=desktop, panel=closed / tasks / library, env=online, model=ready, turn=normal | desktop | implemented | 2 |
 | platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 0 |
-| platform=web, panel=tasks, env=online | web | implemented | 0 |
+| platform=web, panel=tasks, env=online | web | implemented | 2 |
 | platform=desktop, panel=closed, env=online, model=noModel / notFound / signIn / limitReached / keyRejected | desktop | implemented | 0 |
 | platform=desktop, panel=settings, env=online, model=ready / noModel / notFound / signIn / limitReached / keyRejected | desktop | implemented | 1 |
 | platform=desktop, panel=closed, env=online, turn=modelError / interrupted | desktop | not-started | 0 |

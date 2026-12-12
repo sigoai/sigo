@@ -1,4 +1,4 @@
-import { formatCollabRoomObjectName } from "@sigo/collab/schema";
+import { formatCollabRoomObjectName, workspaceAttachmentR2Prefix } from "@sigo/collab/schema";
 import {
   COLLAB_REVISIONS_MIGRATIONS,
   CollabRevisionStore,
@@ -52,7 +52,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
     migrations: COLLAB_REVISIONS_MIGRATIONS,
     hooks: {
       async onMemberRemoved(ctx, event) {
-        const rooms = ctx.rooms.list();
+        const rooms = ctx.rooms.list({ openOnly: true });
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
@@ -63,7 +63,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
       },
 
       async onMemberRoleChanged(ctx, event) {
-        const rooms = ctx.rooms.list();
+        const rooms = ctx.rooms.list({ openOnly: true });
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
@@ -77,6 +77,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         const rooms = ctx.rooms.list({
           entityType: event.entityType,
           entityId: event.entityId,
+          openOnly: true,
         });
         await Promise.allSettled(
           rooms.map((room) =>
@@ -107,7 +108,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
       },
 
       async onWorkspaceDeleted(ctx) {
-        const rooms = ctx.rooms.list();
+        const rooms = ctx.rooms.list({ openOnly: true });
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
@@ -128,6 +129,21 @@ export function createCollabRoomsWorkspaceModule(deps: {
         );
         const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
         await revisions.purgeAllRevisions();
+        if (cloudStorage) {
+          const prefix = workspaceAttachmentR2Prefix(ctx.workspaceId);
+          let cursor: string | undefined;
+          for (;;) {
+            const listed = await cloudStorage.list({
+              prefix,
+              ...(cursor !== undefined && { cursor }),
+            });
+            if (listed.objects.length > 0) {
+              await cloudStorage.delete(listed.objects.map((object) => object.key));
+            }
+            if (!listed.truncated || !listed.cursor) break;
+            cursor = listed.cursor;
+          }
+        }
       },
     },
   };

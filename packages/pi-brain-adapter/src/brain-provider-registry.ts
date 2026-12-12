@@ -9,6 +9,7 @@ import { superviseModelStream, type ModelTurnSupervision } from "./model-turn-su
 import {
   createSubscriptionCliProvider,
   type CliSessionCursor,
+  type CliActivity,
   type SessionScopeResolver,
   type SubscriptionCliProviderController,
 } from "./subscription-cli-provider.ts";
@@ -66,24 +67,21 @@ export interface BrainProviderRegistryHandle {
 }
 
 interface InternalRegistryBinding {
-  readonly models: MutableModels;
+  readonly models: Models;
   /** Add a provider to the registry; test support uses it to register a scripted provider. */
   addProvider(provider: Provider): void;
   setSessionScopeResolver(resolver: SessionScopeResolver): void;
   setBridgeToolExecutor(executor: CliMcpToolExecutor | undefined): void;
+  subscribeCliActivity(botId: string, listener: (event: CliActivity) => void): () => void;
   invalidateBotCliSessions(botId: string, keepEpoch?: number): Promise<void>;
 }
 
 const registryBindings = new WeakMap<BrainProviderRegistryHandle, InternalRegistryBinding>();
 
 /** Internal lookup used by `createPiBrainAdapter` to obtain the bound `pi-ai` `Models` collection. */
-export function resolveProviderRegistryBinding(handle: BrainProviderRegistryHandle): {
-  readonly models: Models;
-  addProvider(provider: Provider): void;
-  setSessionScopeResolver(resolver: SessionScopeResolver): void;
-  setBridgeToolExecutor(executor: CliMcpToolExecutor | undefined): void;
-  invalidateBotCliSessions(botId: string, keepEpoch?: number): Promise<void>;
-} {
+export function resolveProviderRegistryBinding(
+  handle: BrainProviderRegistryHandle,
+): InternalRegistryBinding {
   const binding = registryBindings.get(handle);
   if (!binding) {
     throw new Error(
@@ -128,6 +126,7 @@ export function createBrainProviderRegistry(
   const models: MutableModels = createModels();
   const supervision = registryOptions.modelTurnSupervision ?? {};
   const cliControllers = new Map<SubscriptionCliAdapterKind, SubscriptionCliProviderController>();
+  const activityListeners = new Map<string, Set<(event: CliActivity) => void>>();
 
   let scopeResolver: SessionScopeResolver = defaultScopeResolver;
   let bridgeToolExecutor: CliMcpToolExecutor | undefined;
@@ -178,6 +177,15 @@ export function createBrainProviderRegistry(
           defaultModels: spec.defaultModels,
           resolveSessionScope: dynamicScopeResolver,
           executeBridgeTool: dynamicBridgeToolExecutor,
+          onActivity(botId, event) {
+            for (const listener of activityListeners.get(botId) ?? []) {
+              try {
+                listener(event);
+              } catch {
+                // A disconnected activity consumer must not fail the model turn.
+              }
+            }
+          },
           ...(options.mcpBridgeSocketPath !== undefined && {
             mcpBridgeSocketPath: options.mcpBridgeSocketPath,
           }),
@@ -370,6 +378,17 @@ export function createBrainProviderRegistry(
     },
     setBridgeToolExecutor(executor) {
       bridgeToolExecutor = executor;
+    },
+    subscribeCliActivity(botId, listener) {
+      const listeners = activityListeners.get(botId) ?? new Set();
+      listeners.add(listener);
+      activityListeners.set(botId, listeners);
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0 && activityListeners.get(botId) === listeners) {
+          activityListeners.delete(botId);
+        }
+      };
     },
     invalidateBotCliSessions: (botId, keepEpoch) =>
       handle.invalidateBotCliSessions(botId, keepEpoch),

@@ -1,3 +1,4 @@
+import { INFO } from "@sigo/terminal-vt/layout";
 import { EXTRA_USED_MASK, HEADER, ScreenRows, type RowStamp } from "@sigo/terminal-vt/screen";
 
 // Screen SAB input (ADR-0028, ADR-0049 decisions 4 and 6): panes read directly from the shared screen written by the parser worker.
@@ -15,6 +16,8 @@ export interface PaneScreen {
   stamp: RowStamp | undefined;
   /** Frame number already handed to wasm (-1 = none). */
   applied: number;
+  /** Alternate-screen mode of the frame applied to the current renderer slot. */
+  alternateScreen: boolean;
   /** Replaced or pane closed: stop the wait loop. */
   stopped: boolean;
   /** Watcher armed only while the pane is placed on a visible stage with a renderer slot. */
@@ -25,8 +28,6 @@ export interface PaneScreen {
   placements: Uint32Array;
 }
 
-/** info slot indices (must match @sigo/terminal-vt layout.ts INFO). */
-const INFO = { cursorX: 4, cursorY: 5, cursorFlags: 6, cursorStyle: 7, modes: 8 } as const;
 const EMPTY_U32 = new Uint32Array(0);
 /**
  * Seqlock attempts per pull: one. Under a flood the writer publishes continuously, so extra attempts mostly copy rows that are
@@ -70,6 +71,7 @@ export function openScreen(buffer: SharedArrayBuffer): PaneScreen {
     words: new Int32Array(buffer),
     stamp: undefined,
     applied: -1,
+    alternateScreen: false,
     stopped: false,
     watching: false,
     resume: undefined,
@@ -86,6 +88,7 @@ export function screenChanged(screen: PaneScreen): boolean {
 export function resetScreenSync(screen: PaneScreen): void {
   screen.stamp = undefined;
   screen.applied = -1;
+  screen.alternateScreen = false;
   screen.placements = EMPTY_U32;
 }
 
@@ -159,6 +162,7 @@ export function pullScreen(screen: PaneScreen, target: WebRenderer): Uint32Array
   }
   screen.stamp = read.stamp;
   screen.applied = read.frame;
+  screen.alternateScreen = Boolean(info[INFO.altScreen]);
   return placements;
 }
 

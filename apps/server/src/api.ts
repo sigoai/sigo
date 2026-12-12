@@ -201,6 +201,7 @@ async function routeAccount(
       email,
       workspaceStore: env.WORKSPACE_STORE,
       collabRooms: env.COLLAB_ROOM,
+      cloudStorage: env.CLOUD_STORAGE,
       expoAccessToken: env.EXPO_ACCESS_TOKEN,
     });
   }

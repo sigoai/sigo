@@ -84,6 +84,13 @@ export const COLLAB_REVISIONS_MIGRATIONS: NamespaceMigrationSet = {
         CREATE INDEX collab_revisions_entity_idx ON collab_revisions (entity_type, entity_id);
       `,
     },
+    {
+      version: 2,
+      name: "add_collab_revision_editor_names",
+      sql: `
+        ALTER TABLE collab_revisions ADD COLUMN editor_names_json TEXT NOT NULL DEFAULT '{}';
+      `,
+    },
   ],
 };
 
@@ -100,6 +107,7 @@ const maxSeqRowSchema = z.object({
   max_seq: z.number().int().nullable(),
 });
 const stringArraySchema = z.array(z.string());
+const editorNamesRecordSchema = z.record(z.string(), z.string());
 const revisionRowSchema = z.object({
   id: z.string(),
   room_id: z.string(),
@@ -110,6 +118,7 @@ const revisionRowSchema = z.object({
   r2_key: z.string().nullable(),
   byte_length: z.number().int().nonnegative(),
   editor_account_ids_json: z.string(),
+  editor_names_json: z.string().optional(),
   created_at: z.number().int(),
 });
 const r2KeyRowSchema = z.object({ r2_key: z.string().nullable() });
@@ -140,8 +149,22 @@ function writeMeta(tx: SqliteExecutor, key: string, value: string): void {
 
 function parseEditorsJson(raw: string | undefined): string[] {
   if (!raw) return [];
-  const parsed = stringArraySchema.safeParse(JSON.parse(raw));
-  return parsed.success ? parsed.data : [];
+  try {
+    const parsed = stringArraySchema.safeParse(JSON.parse(raw) as unknown);
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseEditorNamesJson(raw: string | undefined): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const parsed = editorNamesRecordSchema.safeParse(JSON.parse(raw) as unknown);
+    return parsed.success ? parsed.data : {};
+  } catch {
+    return {};
+  }
 }
 
 function parseOptionalInt(raw: string | undefined): number | null {
@@ -238,6 +261,7 @@ export interface LoadedCollabState {
   readonly revisionDirty: boolean;
   readonly snapshotDirty: boolean;
   readonly revisionEditors: readonly string[];
+  readonly revisionEditorNames: Readonly<Record<string, string>>;
   readonly lastEditAt: number | null;
 }
 
@@ -245,6 +269,7 @@ export interface CollabRevisionPendingState {
   readonly dirty: boolean;
   readonly snapshotDirty: boolean;
   readonly editors: readonly string[];
+  readonly editorNames: Readonly<Record<string, string>>;
   readonly lastEditAt: number | null;
 }
 
@@ -322,6 +347,7 @@ export class CollabRoomStorage {
       const revisionDirty = readMeta(tx, "revision_dirty") === "1";
       const snapshotDirty = readMeta(tx, "snapshot_dirty") === "1";
       const revisionEditors = parseEditorsJson(readMeta(tx, "revision_editors_json"));
+      const revisionEditorNames = parseEditorNamesJson(readMeta(tx, "revision_editor_names_json"));
       const lastEditAt = parseOptionalInt(readMeta(tx, "revision_last_edit_at"));
 
       return {
@@ -331,6 +357,7 @@ export class CollabRoomStorage {
         revisionDirty,
         snapshotDirty,
         revisionEditors,
+        revisionEditorNames,
         lastEditAt,
       };
     });
@@ -385,6 +412,7 @@ export class CollabRoomStorage {
   appendUpdate(input: {
     readonly update: Uint8Array;
     readonly actorAccountId: string | null;
+    readonly actorName?: string | null | undefined;
     readonly now: number;
   }): { readonly seq: number } {
     this.ensureMigrated();
@@ -399,8 +427,15 @@ export class CollabRoomStorage {
       const seq = (maxRaw ? maxSeqRowSchema.parse(maxRaw).max_seq : null) ?? 1;
 
       const editors = parseEditorsJson(readMeta(tx, "revision_editors_json"));
-      if (input.actorAccountId && !editors.includes(input.actorAccountId)) {
-        editors.push(input.actorAccountId);
+      const editorNames = parseEditorNamesJson(readMeta(tx, "revision_editor_names_json"));
+      if (input.actorAccountId) {
+        if (!editors.includes(input.actorAccountId)) {
+          editors.push(input.actorAccountId);
+        }
+        const trimmedName = input.actorName?.trim();
+        if (trimmedName) {
+          editorNames[input.actorAccountId] = trimmedName;
+        }
       }
 
       writeMeta(tx, "seeded", "1");
@@ -408,6 +443,7 @@ export class CollabRoomStorage {
       writeMeta(tx, "revision_dirty", "1");
       writeMeta(tx, "revision_last_edit_at", String(input.now));
       writeMeta(tx, "revision_editors_json", JSON.stringify(editors));
+      writeMeta(tx, "revision_editor_names_json", JSON.stringify(editorNames));
 
       return { seq };
     });
@@ -448,6 +484,7 @@ export class CollabRoomStorage {
       dirty: readMeta(tx, "revision_dirty") === "1",
       snapshotDirty: readMeta(tx, "snapshot_dirty") === "1",
       editors: parseEditorsJson(readMeta(tx, "revision_editors_json")),
+      editorNames: parseEditorNamesJson(readMeta(tx, "revision_editor_names_json")),
       lastEditAt: parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
     }));
   }
@@ -461,15 +498,20 @@ export class CollabRoomStorage {
   }
 
   /** Atomically clears pending revision state and returns editors if a revision was dirty. */
-  consumePendingRevision(now: number): { readonly editors: readonly string[] } | null {
+  consumePendingRevision(now: number): {
+    readonly editors: readonly string[];
+    readonly editorNames: Readonly<Record<string, string>>;
+  } | null {
     this.ensureMigrated();
     return this.store.transaction((tx) => {
       if (readMeta(tx, "revision_dirty") !== "1") return null;
       const editors = parseEditorsJson(readMeta(tx, "revision_editors_json"));
+      const editorNames = parseEditorNamesJson(readMeta(tx, "revision_editor_names_json"));
       writeMeta(tx, "revision_dirty", "0");
       writeMeta(tx, "revision_editors_json", "[]");
+      writeMeta(tx, "revision_editor_names_json", "{}");
       writeMeta(tx, "last_revision_closed_at", String(now));
-      return { editors };
+      return { editors, editorNames };
     });
   }
 
@@ -527,6 +569,7 @@ export class CollabRevisionStore {
     readonly entityId: string;
     readonly markdown: string;
     readonly editorAccountIds: readonly string[];
+    readonly editorNames?: Readonly<Record<string, string>> | undefined;
     readonly now: number;
   }): Promise<CollabRevisionSummary> {
     this.ensureMigrated(() => input.now);
@@ -540,6 +583,13 @@ export class CollabRevisionStore {
     }
 
     const dedupedEditors = [...new Set(input.editorAccountIds)];
+    const sanitizedNames: Record<string, string> = {};
+    if (input.editorNames) {
+      for (const accountId of dedupedEditors) {
+        const name = input.editorNames[accountId]?.trim();
+        if (name) sanitizedNames[accountId] = name;
+      }
+    }
     const revisionNumber = this.store.transaction((tx) => {
       const maxRow = tx.get(
         "SELECT MAX(revision_number) AS max_rev FROM collab_revisions WHERE room_id = ?",
@@ -549,8 +599,8 @@ export class CollabRevisionStore {
       tx.run(
         `INSERT INTO collab_revisions (
           id, room_id, entity_type, entity_id, revision_number,
-          markdown, r2_key, byte_length, editor_account_ids_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          markdown, r2_key, byte_length, editor_account_ids_json, editor_names_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         input.roomId,
         input.entityType,
@@ -560,6 +610,7 @@ export class CollabRevisionStore {
         r2Key,
         byteLength,
         JSON.stringify(dedupedEditors),
+        JSON.stringify(sanitizedNames),
         input.now,
       );
       return nextRev;
@@ -573,6 +624,7 @@ export class CollabRevisionStore {
       revisionNumber,
       byteLength,
       editorAccountIds: dedupedEditors,
+      ...(Object.keys(sanitizedNames).length > 0 && { editorNames: sanitizedNames }),
       createdAt: input.now,
     };
   }
@@ -581,7 +633,7 @@ export class CollabRevisionStore {
     this.ensureMigrated();
     const rows = this.store.all(
       `SELECT id, room_id, entity_type, entity_id, revision_number,
-              markdown, r2_key, byte_length, editor_account_ids_json, created_at
+              markdown, r2_key, byte_length, editor_account_ids_json, editor_names_json, created_at
        FROM collab_revisions
        WHERE room_id = ?
        ORDER BY revision_number DESC
@@ -591,16 +643,31 @@ export class CollabRevisionStore {
     );
     return rows.map((raw) => {
       const row = revisionRowSchema.parse(raw);
-      return {
-        id: row.id,
-        roomId: row.room_id,
-        entityType: row.entity_type,
-        entityId: row.entity_id,
-        revisionNumber: row.revision_number,
-        byteLength: row.byte_length,
-        editorAccountIds: parseEditorsJson(row.editor_account_ids_json),
-        createdAt: row.created_at,
-      };
+      const editorNames = parseEditorNamesJson(row.editor_names_json);
+      const summary: CollabRevisionSummary =
+        Object.keys(editorNames).length > 0
+          ? {
+              id: row.id,
+              roomId: row.room_id,
+              entityType: row.entity_type,
+              entityId: row.entity_id,
+              revisionNumber: row.revision_number,
+              byteLength: row.byte_length,
+              editorAccountIds: parseEditorsJson(row.editor_account_ids_json),
+              editorNames,
+              createdAt: row.created_at,
+            }
+          : {
+              id: row.id,
+              roomId: row.room_id,
+              entityType: row.entity_type,
+              entityId: row.entity_id,
+              revisionNumber: row.revision_number,
+              byteLength: row.byte_length,
+              editorAccountIds: parseEditorsJson(row.editor_account_ids_json),
+              createdAt: row.created_at,
+            };
+      return summary;
     });
   }
 
@@ -610,7 +677,7 @@ export class CollabRevisionStore {
       roomId !== undefined
         ? this.store.get(
             `SELECT id, room_id, entity_type, entity_id, revision_number,
-                    markdown, r2_key, byte_length, editor_account_ids_json, created_at
+                    markdown, r2_key, byte_length, editor_account_ids_json, editor_names_json, created_at
              FROM collab_revisions
              WHERE id = ? AND room_id = ?`,
             revisionId,
@@ -618,7 +685,7 @@ export class CollabRevisionStore {
           )
         : this.store.get(
             `SELECT id, room_id, entity_type, entity_id, revision_number,
-                    markdown, r2_key, byte_length, editor_account_ids_json, created_at
+                    markdown, r2_key, byte_length, editor_account_ids_json, editor_names_json, created_at
              FROM collab_revisions
              WHERE id = ?`,
             revisionId,
@@ -636,6 +703,7 @@ export class CollabRevisionStore {
       markdown = loaded;
     }
 
+    const editorNames = parseEditorNamesJson(row.editor_names_json);
     return {
       id: row.id,
       roomId: row.room_id,
@@ -644,6 +712,7 @@ export class CollabRevisionStore {
       revisionNumber: row.revision_number,
       byteLength: row.byte_length,
       editorAccountIds: parseEditorsJson(row.editor_account_ids_json),
+      ...(Object.keys(editorNames).length > 0 && { editorNames }),
       createdAt: row.created_at,
       markdown,
     };

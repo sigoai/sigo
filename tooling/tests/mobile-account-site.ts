@@ -105,6 +105,9 @@ const web = createServer((incoming, outgoing) => {
         outgoing.writeHead(200, {
           "Content-Type": TYPES[extname(file)] ?? "text/html; charset=utf-8",
           "Referrer-Policy": "no-referrer",
+          "Cross-Origin-Opener-Policy": "same-origin",
+          "Cross-Origin-Embedder-Policy": "require-corp",
+          "Cross-Origin-Resource-Policy": "same-origin",
         });
         outgoing.end(body);
       },

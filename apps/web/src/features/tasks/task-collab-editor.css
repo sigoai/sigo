@@ -1,0 +1,257 @@
+/* Collaborative Tiptap 3 description editor styles matching DeskTaskDetail (Decision 0075, 0124, SIGO-655). */
+
+.sigo-collab-editor .ProseMirror {
+  outline: none;
+  color: var(--fg);
+  font-size: var(--text-body-lg);
+  line-height: var(--text-body-lg--line-height);
+  min-height: 44px;
+  word-wrap: break-word;
+}
+
+.sigo-collab-editor[data-compact="true"] .ProseMirror {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  min-height: 96px;
+}
+
+.sigo-collab-editor .ProseMirror > * + * {
+  margin-top: 8px;
+}
+
+.sigo-collab-editor .ProseMirror p {
+  margin: 0;
+  color: var(--fg);
+}
+
+.sigo-collab-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--fg-subtle);
+  pointer-events: none;
+}
+
+.sigo-collab-editor .ProseMirror h1 {
+  margin: 0;
+  font-size: var(--text-headline);
+  line-height: var(--text-headline--line-height);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.sigo-collab-editor .ProseMirror h2 {
+  margin: 0;
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.sigo-collab-editor .ProseMirror h3,
+.sigo-collab-editor .ProseMirror h4,
+.sigo-collab-editor .ProseMirror h5,
+.sigo-collab-editor .ProseMirror h6 {
+  margin: 0;
+  font-size: var(--text-body-lg);
+  line-height: var(--text-body-lg--line-height);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.sigo-collab-editor .ProseMirror ul:not([data-type="taskList"]) {
+  margin: 0;
+  padding-left: 20px;
+  list-style: disc;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sigo-collab-editor .ProseMirror ol {
+  margin: 0;
+  padding-left: 20px;
+  list-style: decimal;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sigo-collab-editor .ProseMirror li > p {
+  margin: 0;
+}
+
+/* Interactive `- [ ]` / `- [x]` acceptance checklists (Decision 0075, DeskTaskDetail) */
+.sigo-collab-editor .ProseMirror ul[data-type="taskList"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sigo-collab-editor .ProseMirror ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.sigo-collab-editor .ProseMirror ul[data-type="taskList"] li > label {
+  flex: none;
+  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.sigo-collab-editor .ProseMirror ul[data-type="taskList"] li > label > input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: var(--radius-inner);
+  border: 1.5px solid var(--line-control);
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+  display: grid;
+  place-items: center;
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    border var(--duration-fast) var(--ease-standard);
+}
+
+.sigo-collab-editor
+  .ProseMirror
+  ul[data-type="taskList"]
+  li
+  > label
+  > input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: 1px;
+}
+
+.sigo-collab-editor
+  .ProseMirror
+  ul[data-type="taskList"]
+  li
+  > label
+  > input[type="checkbox"]:checked {
+  border: 1.5px solid var(--status-done);
+  background: var(--status-done);
+}
+
+.sigo-collab-editor
+  .ProseMirror
+  ul[data-type="taskList"]
+  li
+  > label
+  > input[type="checkbox"]:checked::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid var(--fg-on-accent);
+  border-bottom: 2px solid var(--fg-on-accent);
+  transform: rotate(-45deg) translate(0.5px, -1px);
+}
+
+.sigo-collab-editor[data-readonly="true"]
+  .ProseMirror
+  ul[data-type="taskList"]
+  li
+  > label
+  > input[type="checkbox"] {
+  cursor: default;
+  pointer-events: none;
+}
+
+.sigo-collab-editor .ProseMirror ul[data-type="taskList"] li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.sigo-collab-editor .ProseMirror blockquote {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-control);
+  color: var(--fg-muted);
+}
+
+.sigo-collab-editor .ProseMirror code {
+  border-radius: var(--radius-inner);
+  background: var(--fill-regular);
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  color: var(--fg);
+}
+
+.sigo-collab-editor .ProseMirror pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  border-radius: var(--radius-inner);
+  background: var(--fill-faint);
+  box-shadow: inset 0 0 0 1px var(--line-hair);
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  line-height: var(--text-body-sm--line-height);
+  color: var(--fg);
+}
+
+.sigo-collab-editor .ProseMirror pre code {
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+}
+
+.sigo-collab-editor .ProseMirror a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sigo-collab-editor .ProseMirror hr {
+  border: 0;
+  border-top: 1px solid var(--line-hair);
+  margin: 12px 0;
+}
+
+/* Live co-editing carets and selections matching DeskTaskDetail `co-editing` state */
+.sigo-collab-caret {
+  position: relative;
+  display: inline-block;
+  width: 2px;
+  height: 18px;
+  margin: 0 -1px;
+  vertical-align: -3px;
+  background: var(--collab-caret-color, var(--label-violet));
+  pointer-events: none;
+  word-break: normal;
+}
+
+.sigo-collab-caret-label {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  padding: 0 5px;
+  border-radius: var(--radius-inner);
+  background: var(--collab-caret-color, var(--label-violet));
+  color: var(--fg-on-accent);
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: 600;
+  font-style: normal;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+.sigo-collab-selection {
+  border-radius: var(--radius-inner);
+  background: color-mix(in srgb, var(--collab-caret-color, var(--label-violet)) 24%, transparent);
+}

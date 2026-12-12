@@ -13,10 +13,13 @@ import {
   createRegistry,
   defineDoc,
   defineExtension,
+  type EntryId,
   type Extension,
   Harness,
   hook,
   type JsonObject,
+  LiveDoc,
+  type TaskId,
   ProviderDoc,
   section,
   type Wake,
@@ -223,15 +226,25 @@ function extractAssistantText(message: Message | undefined): string {
   return message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 }
 
-function extractPartialLiveText(docs: Readonly<Record<string, JsonObject>>): string {
-  const live = docs["pi.live"];
-  if (!live || typeof live !== "object" || Array.isArray(live)) return "";
-  const generation = live["generation"];
-  if (!generation || typeof generation !== "object" || Array.isArray(generation)) return "";
+function extractLiveInputs(run: JsonValue | undefined): string[] {
+  if (!run || typeof run !== "object" || Array.isArray(run)) return [];
+  const inputs = run["inputs"];
+  return Array.isArray(inputs)
+    ? inputs.flatMap((id) => (typeof id === "number" ? [String(id)] : []))
+    : [];
+}
+
+function extractPartialLiveText(
+  generation: JsonValue | undefined,
+): { attempt: number; text: string; thinking: boolean } | undefined {
+  if (!generation || typeof generation !== "object" || Array.isArray(generation)) return;
+  const attempt = generation["attempt"];
+  if (typeof attempt !== "number") return;
   const message = generation["message"];
-  if (!message || typeof message !== "object" || Array.isArray(message)) return "";
+  if (!message || typeof message !== "object" || Array.isArray(message))
+    return { attempt, text: "", thinking: false };
   const content = message["content"];
-  if (!Array.isArray(content)) return "";
+  if (!Array.isArray(content)) return { attempt, text: "", thinking: false };
   const parts: string[] = [];
   for (const block of content) {
     if (
@@ -244,7 +257,13 @@ function extractPartialLiveText(docs: Readonly<Record<string, JsonObject>>): str
       parts.push(block["text"]);
     }
   }
-  return parts.join("\n");
+  const tail = content.at(-1);
+  const thinking =
+    typeof tail === "object" &&
+    tail !== null &&
+    !Array.isArray(tail) &&
+    tail["type"] === "thinking";
+  return { attempt, text: parts.join("\n"), thinking };
 }
 
 function extractLiveTools(docs: Readonly<Record<string, JsonObject>>): Array<{
@@ -790,7 +809,10 @@ export async function createPiBrainAdapter(
     ): Promise<() => Promise<void>> {
       const conversation = await requireConversation(botId);
       const watch = await conversation.watch(BACKGROUND_CONTEXT);
-      let lastPartial = extractPartialLiveText(watch.value.docs);
+      let lastPartial = extractPartialLiveText(watch.value.docs["pi.live"]?.["generation"]);
+      let inputs = extractLiveInputs(watch.value.docs["pi.live"]?.["run"]);
+      let ownerSubmissionId = inputs[0];
+      let replyAttempt = 0;
       const lastToolStatus = new Map<string, string>();
       for (const tool of extractLiveTools(watch.value.docs)) {
         lastToolStatus.set(tool.callId, tool.status);
@@ -798,13 +820,44 @@ export async function createPiBrainAdapter(
 
       watch.start(async (call) => {
         if (call.kind !== "value") return;
-        const partial = extractPartialLiveText(call.value.docs);
-        if (partial.length > 0 && partial !== lastPartial) {
-          lastPartial = partial;
-          listener({ kind: "partial", botId, text: partial });
-        } else if (partial.length === 0) {
-          lastPartial = "";
+        const live = call.value.docs["pi.live"];
+        const submissionIds = extractLiveInputs(live?.["run"]);
+        const owner = submissionIds[0];
+        if (owner !== ownerSubmissionId) {
+          ownerSubmissionId = owner;
+          lastPartial = undefined;
+          lastToolStatus.clear();
         }
+        const inputsChanged =
+          inputs.length !== submissionIds.length ||
+          inputs.some((id, index) => id !== submissionIds[index]);
+        inputs = submissionIds;
+        if (!owner) return;
+        if (inputsChanged) {
+          listener({ kind: "generation_inputs", botId, ownerSubmissionId: owner, submissionIds });
+        }
+        const partial = extractPartialLiveText(live?.["generation"]);
+        if (
+          partial &&
+          (partial.attempt !== lastPartial?.attempt || partial.text !== lastPartial.text)
+        ) {
+          if (partial.attempt !== lastPartial?.attempt) replyAttempt += 1;
+          listener({
+            kind: "partial",
+            botId,
+            ownerSubmissionId: owner,
+            partId: "reply",
+            text: partial.text,
+            attempt: replyAttempt,
+          });
+        }
+        if (
+          partial?.thinking &&
+          (!lastPartial?.thinking || partial.attempt !== lastPartial.attempt)
+        ) {
+          listener({ kind: "thinking", botId, ownerSubmissionId: owner });
+        }
+        lastPartial = partial;
         const tools = extractLiveTools(call.value.docs);
         for (const tool of tools) {
           if (lastToolStatus.get(tool.callId) !== tool.status) {
@@ -812,6 +865,7 @@ export async function createPiBrainAdapter(
             listener({
               kind: "tool",
               botId,
+              ownerSubmissionId: owner,
               callId: tool.callId,
               name: tool.name,
               status: tool.status,
@@ -820,15 +874,48 @@ export async function createPiBrainAdapter(
         }
       });
 
+      const stopCliActivity = registryBinding.subscribeCliActivity(botId, (activity) => {
+        listener({ botId, ...activity, ...(ownerSubmissionId && { ownerSubmissionId }) });
+      });
       return async () => {
+        stopCliActivity();
         await watch.stop();
       };
     },
 
-    async abortBotTurns(botId: string): Promise<void> {
-      if (!botToConversationId.has(botId)) return;
-      const conversation = await requireConversation(botId);
-      await conversation.abort(BACKGROUND_CONTEXT);
+    async readLiveReply(botId: string, operationId: string): Promise<string | undefined> {
+      const conversationId = botToConversationId.get(botId);
+      if (conversationId === undefined) return undefined;
+      const live = await harness.snapshot(LiveDoc, conversationId, BACKGROUND_CONTEXT);
+      const firstInputId = live?.run?.inputs[0];
+      const partial = extractPartialLiveText(live?.generation);
+      if (firstInputId === undefined || !partial?.text) return undefined;
+
+      // The first input owns the reply. Additional inputs can steer the same Pi run.
+      const submission = await harness.submission(firstInputId, BACKGROUND_CONTEXT);
+      const record = await submission?.status(BACKGROUND_CONTEXT);
+      return record?.requestId === operationId ? partial.text : undefined;
+    },
+
+    async abortBotTurns(botIds: readonly string[]): Promise<void> {
+      const conversationIds = new Set(
+        botIds.map((botId) => botToConversationId.get(botId)).filter((id) => id !== undefined),
+      );
+      if (conversationIds.size === 0) return;
+
+      // Mark interrupted work while scheduling is paused. Conversation.abort would
+      // resume the whole scheduler before the other Bots have been reconciled.
+      const { submissions, tasks } = await harness.inspect(BACKGROUND_CONTEXT);
+      for (const submission of submissions) {
+        if (submission.status === "queued" && conversationIds.has(submission.conversationId)) {
+          await harness.abortSubmission(submission.id, BACKGROUND_CONTEXT);
+        }
+      }
+      for (const { record } of tasks) {
+        if (conversationIds.has(record.conversationId)) {
+          await harness.abortTask(record.id, BACKGROUND_CONTEXT);
+        }
+      }
     },
 
     async submitEvent(request: BrainSubmissionRequest): Promise<BrainSubmissionHandle> {
@@ -863,6 +950,7 @@ export async function createPiBrainAdapter(
         BACKGROUND_CONTEXT,
       );
 
+      let abortBoundary: EntryId | undefined;
       return {
         submissionId: String(submission.id),
         operationId: request.operationId,
@@ -887,16 +975,65 @@ export async function createPiBrainAdapter(
                 : typeof settled.detail === "string"
                   ? settled.detail
                   : JSON.stringify(settled.detail);
+            let partialText: string | undefined;
+            if (settled.reason === "aborted" && settled.entry !== undefined) {
+              const failure = await conversation.commit(async (tx) => {
+                const { runFailure } = await tx.doc(LiveDoc, conversation.id);
+                if (runFailure?.inputs.includes(submission.id)) {
+                  return { taskId: runFailure.taskId, first: runFailure.first };
+                }
+                return undefined;
+              }, BACKGROUND_CONTEXT);
+              if (failure) {
+                // Retry attempts can leave older aborted entries in the same generation task.
+                const query = { minEntryId: abortBoundary ?? failure.first ?? settled.entry };
+                let cursor: Awaited<ReturnType<Conversation["entries"]>>["next"];
+                do {
+                  const page = await conversation.entries(query, 32, cursor, BACKGROUND_CONTEXT);
+                  const assistant = page.items.find(
+                    (entry) =>
+                      entry.id !== abortBoundary &&
+                      entry.kind === AssistantEntry.kind &&
+                      entry.byTaskId === failure.taskId,
+                  )?.model?.[0];
+                  if (assistant) {
+                    if (assistant.role === "assistant" && assistant.stopReason === "aborted") {
+                      partialText = extractAssistantText(assistant);
+                    }
+                    break;
+                  }
+                  cursor = page.next;
+                } while (cursor);
+              }
+            }
             return {
               status: "unanswered",
               reason: settled.reason,
+              ...(partialText !== undefined && { partialText }),
               ...(detail !== undefined && { detail }),
             };
           }
           return { status: "done", answerText: "" };
         },
-        async abort(): Promise<string> {
-          return submission.abort(BACKGROUND_CONTEXT);
+        async abort(options?: { readonly queuedOnly?: boolean }): Promise<string> {
+          const result = await submission.abort(BACKGROUND_CONTEXT);
+          if (options?.queuedOnly || result !== "already_placed") return result;
+
+          // Match the owning generation before signalling it; a late Stop cannot abort a newer run.
+          let previous: TaskId | undefined;
+          while (true) {
+            const target = await conversation.commit(async (tx) => {
+              const { run } = await tx.doc(LiveDoc, conversation.id);
+              if (!run?.inputs.includes(submission.id)) return undefined;
+              return { taskId: run.taskId, lastEntry: await tx.latestEntryId(conversation.id) };
+            }, BACKGROUND_CONTEXT);
+            if (!target || target.taskId === previous) return "settled";
+            abortBoundary = target.lastEntry;
+            if ((await harness.abortTask(target.taskId, BACKGROUND_CONTEXT)) === "marked") {
+              return "aborted";
+            }
+            previous = target.taskId;
+          }
         },
       };
     },
@@ -1000,6 +1137,7 @@ export async function createPiBrainAdapter(
 
     async waitForIdle(botId?: string): Promise<void> {
       if (botId !== undefined) {
+        if (!botToConversationId.has(botId)) return;
         const conversation = await requireConversation(botId);
         await conversation.waitForIdle(BACKGROUND_CONTEXT);
         return;

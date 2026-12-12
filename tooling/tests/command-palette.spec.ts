@@ -415,6 +415,7 @@ test("本机页面键盘访问快捷键设置和命令面板", async ({ page }) 
     await query.press("Enter");
     await expect(heading).toBeVisible();
     expect(new URL(page.url()).searchParams.get("settings")).toBe("keyboard");
+    await expect(settings.getByRole("button", { name: "Open command palette" })).toHaveCount(0);
 
     const evidence = process.env.SIGO_EVIDENCE_DIR;
     for (const colorScheme of ["light", "dark"] as const) {
@@ -425,9 +426,11 @@ test("本机页面键盘访问快捷键设置和命令面板", async ({ page }) 
       await expectModalAxe(page, '[role="dialog"][data-state="open"]');
       if (evidence)
         await page.screenshot({ path: join(evidence, `keyboard-settings-${colorScheme}.png`) });
-      await settings.getByRole("button", { name: "Open command palette" }).press("Enter");
-      await expect(query).toBeFocused();
+      await settings.getByRole("button", { name: "Close settings" }).press("Enter");
       await expect(settings).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await trigger.press("Enter");
+      await expect(query).toBeFocused();
       await expectModalAxe(page, "[data-command-palette]");
       if (evidence)
         await page.screenshot({ path: join(evidence, `keyboard-palette-${colorScheme}.png`) });
@@ -455,8 +458,8 @@ test("本机页面键盘访问快捷键设置和命令面板", async ({ page }) 
     );
     await page.goto(url.href);
     await expect(page.getByText("Reopen local workbench")).toBeAttached();
-    await expect(settings.getByRole("button", { name: "Open command palette" })).toBeDisabled();
-    await expect(settings).toContainText("This computer's terminal directory is not available yet");
+    await expect(heading).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Open command palette" })).toHaveCount(0);
     expect(new URL(page.url()).searchParams.get("settings")).toBe("keyboard");
   } finally {
     try {

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "75680222-2813-47e7-9158-58416e683db6",
+  "id": "cf580b7b-4873-4e16-b304-db35eb5d1d8c",
   "prevId": "bf75c286-b9d7-4607-bedc-8ff63b6b10d6",
   "tables": {
     "environment_links": {
@@ -2883,7 +2883,9 @@
   "_meta": {
     "schemas": {},
     "tables": {},
-    "columns": {}
+    "columns": {
+      "\"cloud_account_plans\".\"monthly_limit_seconds\"": "\"cloud_account_plans\".\"daily_limit_seconds\""
+    }
   },
   "internal": {
     "indexes": {}

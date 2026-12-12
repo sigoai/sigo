@@ -1,10 +1,12 @@
 // Agent prose on the phone (decision 0094): reads the Markdown agents write into blocks the Chat view draws natively.
-// shortcut: a line-based subset (headings, paragraphs, lists, fenced code, pipe tables, quotes, rules; code, bold,
-// emphasis and link text inline), not CommonMark; switch to a full parser if agents' answers render wrong.
+// The agent Chat uses its existing line-based Markdown subset.
 
 export type ChatInline = {
   readonly kind: "text" | "code" | "bold" | "em" | "link";
   readonly text: string;
+  readonly href?: string;
+  readonly bold?: true;
+  readonly italic?: true;
 };
 
 export interface ChatListItem {
@@ -23,10 +25,11 @@ export type ChatBlock =
       readonly kind: "table";
       readonly header: readonly (readonly ChatInline[])[];
       readonly rows: readonly (readonly (readonly ChatInline[])[])[];
+      readonly align?: readonly ("left" | "center" | "right")[];
     }
   | { readonly kind: "rule" };
 
-const FENCE = /^\s*(```|~~~)/;
+const FENCE = /^\s*(`{3,}|~{3,})/;
 const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
@@ -60,6 +63,10 @@ const cells = (line: string): string[] =>
     .split("|")
     .map((cell) => cell.trim());
 
+function isTableHeader(line: string, next: string | undefined): boolean {
+  return line.includes("|") && next !== undefined && TABLE_DIVIDER.test(next);
+}
+
 /** Whether a line ends the paragraph or list item before it. */
 const startsBlock = (line: string, next: string | undefined): boolean =>
   line.trim() === "" ||
@@ -68,7 +75,7 @@ const startsBlock = (line: string, next: string | undefined): boolean =>
   RULE.test(line) ||
   ITEM.test(line) ||
   QUOTE.test(line) ||
-  (line.includes("|") && next !== undefined && TABLE_DIVIDER.test(next));
+  isTableHeader(line, next);
 
 export function parseChatMarkdown(source: string): ChatBlock[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
@@ -76,30 +83,35 @@ export function parseChatMarkdown(source: string): ChatBlock[] {
   let index = 0;
 
   while (index < lines.length) {
+    let block: ChatBlock;
     const line = lines[index] ?? "";
     const next = lines[index + 1];
+    const fence = FENCE.exec(line)?.[0].trim();
     if (line.trim() === "") {
       index += 1;
-    } else if (FENCE.test(line)) {
+      continue;
+    } else if (fence) {
       const body: string[] = [];
       index += 1;
       while (index < lines.length && !FENCE.test(lines[index] ?? ""))
         body.push(lines[index++] ?? "");
       index += 1;
-      blocks.push({ kind: "code", text: body.join("\n") });
+      block = { kind: "code", text: body.join("\n") };
     } else if (HEADING.test(line)) {
-      blocks.push({ kind: "heading", inlines: parseInlines(HEADING.exec(line)?.[1] ?? "") });
+      block = { kind: "heading", inlines: parseInlines(HEADING.exec(line)?.[1] ?? "") };
       index += 1;
     } else if (RULE.test(line)) {
-      blocks.push({ kind: "rule" });
+      block = { kind: "rule" };
       index += 1;
-    } else if (line.includes("|") && next !== undefined && TABLE_DIVIDER.test(next)) {
+    } else if (isTableHeader(line, next)) {
       const header = cells(line).map(parseInlines);
       const rows: ChatInline[][][] = [];
       index += 2;
-      while (index < lines.length && (lines[index] ?? "").includes("|"))
-        rows.push(cells(lines[index++] ?? "").map(parseInlines));
-      blocks.push({ kind: "table", header, rows });
+      while (index < lines.length && (lines[index] ?? "").includes("|")) {
+        const row = cells(lines[index++] ?? "").map(parseInlines);
+        rows.push(row);
+      }
+      block = { kind: "table", header, rows };
     } else if (ITEM.test(line)) {
       const items: ChatListItem[] = [];
       const ordered = /\d/.test(ITEM.exec(line)?.[2] ?? "");
@@ -118,19 +130,20 @@ export function parseChatMarkdown(source: string): ChatBlock[] {
           inlines: parseInlines(body),
         });
       }
-      blocks.push({ kind: "list", items });
+      block = { kind: "list", items };
     } else if (QUOTE.test(line)) {
       const quoted: string[] = [];
       while (index < lines.length && QUOTE.test(lines[index] ?? ""))
         quoted.push(QUOTE.exec(lines[index++] ?? "")?.[1] ?? "");
-      blocks.push({ kind: "quote", inlines: parseInlines(quoted.join(" ").trim()) });
+      block = { kind: "quote", inlines: parseInlines(quoted.join(" ").trim()) };
     } else {
       const paragraph = [line.trim()];
       index += 1;
       while (index < lines.length && !startsBlock(lines[index] ?? "", lines[index + 1]))
         paragraph.push((lines[index++] ?? "").trim());
-      blocks.push({ kind: "paragraph", inlines: parseInlines(paragraph.join(" ")) });
+      block = { kind: "paragraph", inlines: parseInlines(paragraph.join(" ")) };
     }
+    blocks.push(block);
   }
   return blocks;
 }

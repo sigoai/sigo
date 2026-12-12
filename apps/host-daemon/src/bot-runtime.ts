@@ -506,12 +506,22 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     },
     onTurnStarted: (record) => botTurnLog.recordTurnStarted(record),
     onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
+    onRecoveryFailure: (botId, phase, error) =>
+      console.error(`Bot ${botId} turn recovery (${phase}) failed:`, error),
     modelReadiness: (botId) => modelAccess.botModelReadiness(botId),
     refreshModelReadiness: async () => {
       await modelAccess.refreshHostRuntimes();
     },
   });
   botsRef = bots;
+  try {
+    await bots.ready();
+  } catch (error) {
+    modelAccess.close();
+    await botBrainEngine.close();
+    botsSqlite.close();
+    throw error;
+  }
   const botSnapshots = createBotSnapshotPublisher({
     stateDirectory,
     environmentId,

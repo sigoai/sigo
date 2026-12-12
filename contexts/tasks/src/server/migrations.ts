@@ -71,6 +71,14 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     },
     {
       version: 3,
+      name: "add_task_event_owner_names",
+      sql: `
+        ALTER TABLE task_events ADD COLUMN previous_owner_name TEXT;
+        ALTER TABLE task_events ADD COLUMN next_owner_name TEXT;
+      `,
+    },
+    {
+      version: 4,
       name: "create_task_comments",
       sql: `
         CREATE TABLE task_comments (

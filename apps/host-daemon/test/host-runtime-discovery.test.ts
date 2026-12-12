@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createBot, getBot, sendBotMessage, type BotApiTransport } from "@sigo/bots/client";
+import { botReplyText } from "@sigo/bots/contract";
 import { AGENT_AVAILABILITY_PATH } from "@sigo/layout/contract";
 import { getModelAccessOverview, updateModelSlots } from "@sigo/model-access/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -191,7 +192,7 @@ test("Host daemon started with PATH=/usr/bin:/bin finds a coding agent through t
         (await getBot(transport, created.bot.id)).items.some(
           (item) =>
             item.kind === "assistant_message" &&
-            item.text.includes("Reply from the login shell codex"),
+            botReplyText(item.parts).includes("Reply from the login shell codex"),
         ),
       { timeout: 20_000 },
     )

@@ -39,6 +39,8 @@ export const taskEventSchema: z.ZodObject<{
   actorName: z.ZodNullable<z.ZodString>;
   fromValue: z.ZodNullable<z.ZodString>;
   toValue: z.ZodNullable<z.ZodString>;
+  previousOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  nextOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   note: z.ZodNullable<z.ZodString>;
   createdAt: z.ZodNumber;
 }> = z.object({
@@ -49,6 +51,8 @@ export const taskEventSchema: z.ZodObject<{
   actorName: z.string().nullable(),
   fromValue: z.string().nullable(),
   toValue: z.string().nullable(),
+  previousOwnerName: z.string().nullable().optional(),
+  nextOwnerName: z.string().nullable().optional(),
   note: z.string().nullable(),
   createdAt: z.number().int(),
 });
@@ -88,9 +92,16 @@ export function formatTaskEventSummary(
     case "owner_changed":
       return event.toValue === null
         ? `${actor} cleared the Task owner`
-        : `${actor} assigned to ${memberLabel(event.toValue)}`;
+        : `${actor} assigned to ${options?.memberNames?.get(event.toValue) ?? event.nextOwnerName ?? event.toValue}`;
     case "owner_cleared":
-      return event.note ?? formatOwnerClearedNote(memberLabel(event.fromValue));
+      return (
+        event.note ??
+        formatOwnerClearedNote(
+          (event.fromValue ? options?.memberNames?.get(event.fromValue) : undefined) ??
+            event.previousOwnerName ??
+            memberLabel(event.fromValue),
+        )
+      );
     case "due_date_changed":
       return event.toValue === null
         ? `${actor} cleared due date`

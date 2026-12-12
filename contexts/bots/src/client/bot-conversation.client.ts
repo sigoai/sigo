@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from "@sigo/state";
 
-import type { BotConversationItem, BotStreamEvent } from "../contract.ts";
+import type { BotConversationItem, BotReplyPart, BotStreamEvent } from "../contract.ts";
 import type { BotConversationRead, BotSnapshotReaderPort } from "./bot-snapshots.client.ts";
 import {
   applyBotConversationEvent,
@@ -21,18 +21,35 @@ interface ArchivePage {
   readonly items: readonly BotConversationItem[];
 }
 
-interface ConversationUpdates {
+type TextPart = Extract<BotReplyPart, { kind: "text" }>;
+type AssistantMessage = Extract<BotConversationItem, { kind: "assistant_message" }>;
+
+interface ReplyBaseline {
+  readonly text: string;
+  readonly completed: boolean;
+}
+
+interface ConversationProjection {
   readonly live: BotConversationViewState;
   readonly online: boolean;
   readonly pages: ReadonlyMap<string, ArchivePage>;
   readonly loadingPage: object | undefined;
 }
 
+interface ConversationUpdates extends ConversationProjection {
+  readonly replyBaselines: ReadonlyMap<string, ReplyBaseline>;
+  readonly completedReply: AssistantMessage | undefined;
+}
+
+function replyBaseline(part: TextPart, completed = false): readonly [string, ReplyBaseline] {
+  return [part.id, { text: part.text, completed }];
+}
+
 export interface BotConversationStore {
   readonly store: StoreApi<ConversationUpdates>;
   getState(): BotConversationState;
   project(
-    updates: ConversationUpdates,
+    updates: ConversationProjection,
     read: BotConversationRead | undefined,
   ): BotConversationState;
   apply(event: BotStreamEvent): void;
@@ -40,6 +57,24 @@ export interface BotConversationStore {
   disconnect(): void;
   reset(): void;
   loadEarlier(reader: BotSnapshotReaderPort, environmentId: string): Promise<void>;
+}
+
+function project(updates: ConversationProjection, read: BotConversationRead | undefined) {
+  const { online, live, pages, loadingPage } = updates;
+  const refs = read?.source === "snapshot" ? read.snapshot.archivePages : [];
+  const earlier = refs.flatMap(({ pageId, contentHash }) => {
+    const page = pages.get(pageId);
+    return page?.contentHash === contentHash ? page.items : [];
+  });
+  const base =
+    online || live.deleted || !read ? live : initialBotConversationViewState(read.conversation);
+  return {
+    view: earlier.length ? { ...base, items: mergeBotItems(earlier, base.items) } : base,
+    read,
+    online,
+    loadingEarlier: loadingPage !== undefined && read?.source === "snapshot",
+    hasEarlierMessages: refs.some((ref) => pages.get(ref.pageId)?.contentHash !== ref.contentHash),
+  };
 }
 
 export function createBotConversationStore(
@@ -51,26 +86,25 @@ export function createBotConversationStore(
     online: false,
     pages: new Map(),
     loadingPage: undefined,
+    replyBaselines: new Map(),
+    completedReply: undefined,
   }));
 
-  function project(updates: ConversationUpdates, read: BotConversationRead | undefined) {
-    const { online, live, pages, loadingPage } = updates;
-    const refs = read?.source === "snapshot" ? read.snapshot.archivePages : [];
-    const earlier = refs.flatMap(({ pageId, contentHash }) => {
-      const page = pages.get(pageId);
-      return page?.contentHash === contentHash ? page.items : [];
-    });
-    const base =
-      online || live.deleted || !read ? live : initialBotConversationViewState(read.conversation);
-    return {
-      view: earlier.length ? { ...base, items: mergeBotItems(earlier, base.items) } : base,
-      read,
-      online,
-      loadingEarlier: loadingPage !== undefined && read?.source === "snapshot",
-      hasEarlierMessages: refs.some(
-        (ref) => pages.get(ref.pageId)?.contentHash !== ref.contentHash,
-      ),
-    };
+  const announcedReplies = new Set<string>();
+
+  function completedReply(
+    state: ConversationUpdates,
+    live: BotConversationViewState,
+  ): AssistantMessage | undefined {
+    const turnId = state.live.activeTurn?.turnId;
+    if (!turnId || turnId === live.activeTurn?.turnId) return state.completedReply;
+    const reply = live.items.findLast(
+      (item): item is AssistantMessage =>
+        item.kind === "assistant_message" && item.turnId === turnId,
+    );
+    if (!reply || announcedReplies.has(reply.id)) return state.completedReply;
+    announcedReplies.add(reply.id);
+    return reply;
   }
 
   return {
@@ -109,12 +143,40 @@ export function createBotConversationStore(
             : live;
         store.setState({
           live: reconciled,
+          completedReply: completedReply(state, reconciled),
           online: true,
           pages: new Map(),
           loadingPage: undefined,
+          replyBaselines: new Map(
+            reconciled.activeTurn?.parts.flatMap((part) =>
+              part.kind === "text" ? [replyBaseline(part)] : [],
+            ),
+          ),
         });
       } else if (live !== state.live) {
-        store.setState({ live });
+        const turnChanged = live.activeTurn?.turnId !== state.live.activeTurn?.turnId;
+        const baselinePart =
+          event.kind === "part_started" || event.kind === "part_completed"
+            ? event.part
+            : event.kind === "part_reset"
+              ? live.activeTurn?.parts.find(({ id }) => id === event.partId)
+              : undefined;
+        const replyBaselines = turnChanged
+          ? new Map<string, ReplyBaseline>()
+          : state.replyBaselines;
+        const nextBaselines =
+          baselinePart?.kind === "text"
+            ? new Map(replyBaselines).set(baselinePart.id, {
+                text: baselinePart.text,
+                completed: event.kind === "part_completed",
+              })
+            : replyBaselines;
+        store.setState({
+          live,
+          replyBaselines: nextBaselines,
+          completedReply:
+            event.kind === "turn_finished" ? completedReply(state, live) : state.completedReply,
+        });
       }
     },
     patch(update) {
@@ -125,6 +187,7 @@ export function createBotConversationStore(
       if (store.getState().online) store.setState({ online: false });
     },
     reset() {
+      announcedReplies.clear();
       store.setState(store.getInitialState(), true);
     },
     async loadEarlier(reader, environmentId) {

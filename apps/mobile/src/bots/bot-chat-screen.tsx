@@ -2,6 +2,7 @@
 // Features live streaming, collapsed activity expansion with "Correct" on DelegatedAnswers,
 // top Bot name capsule opening the two-detent BotHomeSheet (phone) or collapsible right column (iPad),
 // "Open terminal" handoff, in-app authenticated Live Preview WebView, and hold-to-dictate voice input (draft only).
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
   BOT_CONVERSATION_STARTERS,
   DEFAULT_GUARDRAILS_SUMMARY,
@@ -15,13 +16,16 @@ import {
   type BotProofMedia,
   type GetProofDiffResponse,
   BOT_MODEL_NOT_READY_STATUS,
+  botReplyText,
 } from "@sigo/bots/contract";
+import { useBotLiveActivity } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
+  ActivityIndicator,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -42,9 +46,13 @@ import {
   Callout,
   Icon,
   LoadingPanel,
+  SkeletonBlocks,
   useSheet,
 } from "../ui/index.ts";
+import { FlashList, type FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
+import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import { BotHomeContent, BotHomeSheet } from "./bot-home-sheet.tsx";
+import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotModelFixCard, BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import {
@@ -54,6 +62,7 @@ import {
   type ActiveLivePreviewGrant,
 } from "./live-preview-sheet.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
+import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import {
   formatRecordingElapsed,
@@ -98,12 +107,41 @@ function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined 
   return undefined;
 }
 
-function ActivitySummaryBlock({
-  item,
-  onCorrectDelegated,
-}: {
-  readonly item: Extract<BotConversationItem, { readonly kind: "activity_summary" }>;
+interface ActivityCorrection {
   readonly onCorrectDelegated: (delegatedAnswerId: string, correction: string) => Promise<void>;
+}
+
+function BotLiveActivity({
+  conversation,
+  turnId,
+  onCorrectDelegated,
+}: ActivityCorrection & {
+  readonly conversation: BotConversationStore;
+  readonly turnId: string;
+}) {
+  const { visible, label, entries } = useBotLiveActivity(conversation, turnId);
+  return visible ? (
+    <ActivitySummaryBlock
+      id={turnId}
+      label={label}
+      entries={entries}
+      live
+      onCorrectDelegated={onCorrectDelegated}
+    />
+  ) : null;
+}
+
+function ActivitySummaryBlock({
+  id,
+  label,
+  entries,
+  live = false,
+  onCorrectDelegated,
+}: ActivityCorrection & {
+  readonly id: string;
+  readonly label: string;
+  readonly entries: readonly BotActivityEntry[];
+  readonly live?: boolean;
 }) {
   const colors = useThemeColors();
   const [expanded, setExpanded] = useState(false);
@@ -125,16 +163,23 @@ function ActivitySummaryBlock({
   }
 
   return (
-    <View testID={`bot-activity-${item.id}`} className="gap-2">
+    <View testID={`bot-activity-${id}`} className="gap-2">
       <Pressable
-        testID={`bot-activity-toggle-${item.id}`}
+        testID={`bot-activity-toggle-${id}`}
         accessibilityRole="button"
+        accessibilityLabel={label}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded((current) => !current)}
         className="min-h-[32px] flex-row items-center gap-1.5 self-start"
       >
-        <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
-        <Text className="text-body text-fg-subtle">{formatWorkedDuration(item.durationMs)}</Text>
+        {live ? (
+          <SkeletonBlocks>
+            <View className="size-1.5 rounded-full bg-fg-muted" />
+          </SkeletonBlocks>
+        ) : (
+          <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
+        )}
+        <Text className="text-body text-fg-subtle">{label}</Text>
         <Icon
           accessible={false}
           name={expanded ? "chevron-down" : "chevron-forward"}
@@ -143,12 +188,12 @@ function ActivitySummaryBlock({
         />
       </Pressable>
 
-      {expanded && (
+      {expanded && entries.length > 0 && (
         <View
-          testID={`bot-activity-entries-${item.id}`}
+          testID={`bot-activity-entries-${id}`}
           className="gap-2 rounded-card border border-line-hair bg-surface-card p-3"
         >
-          {item.entries.map((entry: BotActivityEntry) => {
+          {entries.map((entry: BotActivityEntry) => {
             const detail = formatActivityEntryDetail(entry);
             return (
               <View key={entry.id} className="gap-1">
@@ -208,24 +253,18 @@ function ActivitySummaryBlock({
   );
 }
 
-export function BotChatScreen({
-  service,
-  environmentId,
-  environmentName,
-  online = true,
-  quotaExhausted: quotaExhaustedProp = false,
-  resetTimeLabel,
-  botId,
-  active,
-  tablet = false,
-  now,
-  onOpenTerminal,
-  onDeleted,
-  onViewPlans,
-  onMoveBackToLocal,
-  onMoveToCloud,
-  voiceBackend,
-}: {
+type BotTimelineItem =
+  | BotConversationItem
+  | { readonly kind: "starters"; readonly id: string }
+  | { readonly kind: "live_reply"; readonly id: string; readonly turnId: string };
+
+const STARTER_ITEM: BotTimelineItem = { kind: "starters", id: "starters" };
+
+function BotTimelineGap() {
+  return <View className="h-3" />;
+}
+
+interface BotChatScreenProps {
   readonly service: URL;
   readonly environmentId: string;
   readonly environmentName: string;
@@ -244,7 +283,26 @@ export function BotChatScreen({
   readonly onMoveToCloud?: (() => void) | undefined;
   /** Injectable voice dictation backend for deterministic component tests. */
   readonly voiceBackend?: VoiceDictationBackend | undefined;
-}) {
+}
+
+export function BotChatScreen({
+  service,
+  environmentId,
+  environmentName,
+  online = true,
+  quotaExhausted: quotaExhaustedProp = false,
+  resetTimeLabel,
+  botId,
+  active,
+  tablet = false,
+  now,
+  onOpenTerminal,
+  onDeleted,
+  onViewPlans,
+  onMoveBackToLocal,
+  onMoveToCloud,
+  voiceBackend,
+}: BotChatScreenProps) {
   const colors = useThemeColors();
   const homeSheet = useSheet();
   const [tabletHomeOpen, setTabletHomeOpen] = useState(false);
@@ -255,6 +313,7 @@ export function BotChatScreen({
     botId,
   });
   const [notice, setNotice] = useState<string | null>(null);
+  const [stopNotice, setStopNotice] = useState<string | null>(null);
   const [activePreview, setActivePreview] = useState<ActiveLivePreviewGrant | undefined>(undefined);
   const [diffState, setDiffState] = useState<{
     readonly visible: boolean;
@@ -272,9 +331,9 @@ export function BotChatScreen({
     | undefined
   >(undefined);
 
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const list = useRef<FlashListRef<BotTimelineItem>>(null);
+  const timeline = useBotTimelineScroll(list);
   const { scrolled, scrollProps } = usePageScrolled();
-  const cardOffsetsRef = useRef<Map<string, number>>(new Map());
   const dragOriginY = useRef<number | null>(null);
 
   const conv = useBotConversation({
@@ -294,6 +353,17 @@ export function BotChatScreen({
 
   const { state } = conv;
   const bot = state.bot;
+  const liveTurnId = state.activeTurn?.turnId;
+  const { liveConversation } = conv;
+  useEffect(() => {
+    if (!active) return;
+    return liveConversation.store.subscribe((next, previous) => {
+      const reply = next.completedReply;
+      if (!reply || reply.id === previous.completedReply?.id) return;
+      const text = botReplyText(reply.parts);
+      if (text) AccessibilityInfo.announceForAccessibility(text);
+    });
+  }, [active, liveConversation]);
   // Model readiness stays current on its own: returning to the app refreshes discovery (ADR-0057).
   useDiscoveryRefreshOnForeground(service, environmentId);
   const codingPlanSignIn = useCodingPlanSignIn(
@@ -316,10 +386,21 @@ export function BotChatScreen({
     state.decisionCards.map((card) => [card.id, card]),
   );
 
+  async function handleStop() {
+    if (!state.activeTurn || conv.stopping || readOnly) return;
+    setStopNotice(null);
+    try {
+      await conv.stopTurn(state.activeTurn.turnId);
+    } catch (error) {
+      if (error instanceof Error) setStopNotice(error.message);
+    }
+  }
+
   async function handleSend() {
     const trimmed = draft.trim();
     if (!trimmed || conv.sending || !online) return;
     setNotice(null);
+    setStopNotice(null);
     voice.clearTranscribedHint();
     setDraft("");
     try {
@@ -369,13 +450,11 @@ export function BotChatScreen({
     const matchingCard = state.decisionCards.reduce<
       (typeof state.decisionCards)[number] | undefined
     >((latest, card) => (card.taskId === taskId ? card : latest), undefined);
-    if (matchingCard) {
-      const y = cardOffsetsRef.current.get(matchingCard.id);
-      if (y !== undefined) {
-        // Rows scroll under the translucent bar, so keep the card 16pt below it.
-        scrollRef.current?.scrollTo({ y: Math.max(-barInset, y - 16 - barInset), animated: true });
-      }
-    }
+    if (!matchingCard) return;
+    const index = state.items.findIndex(
+      (item) => item.kind === "decision_card" && item.cardId === matchingCard.id,
+    );
+    if (index >= 0) timeline.scrollToItem(index, barInset);
   }
 
   function handleMicPressIn(event: GestureResponderEvent) {
@@ -505,12 +584,20 @@ export function BotChatScreen({
   const modelNotReady = modelReadiness !== undefined && modelReadiness.state !== "ready";
   const canSend =
     !readOnly && !isQuotaExhausted && !modelNotReady && !conv.sending && draft.trim().length > 0;
+  const showStop = !readOnly && !draft.trim() && (state.activeTurn !== null || conv.stopping);
   const startersDisabled = readOnly || isQuotaExhausted || modelNotReady || conv.sending;
   const isFirstMessage = isBotFirstMessageState({
     items: state.items,
     activeTurn: state.activeTurn,
     hasEarlierMessages: conv.hasEarlierMessages,
   });
+
+  const timelineItems: readonly BotTimelineItem[] = isFirstMessage
+    ? [...state.items, STARTER_ITEM]
+    : liveTurnId &&
+        !state.items.some((item) => item.kind === "assistant_message" && item.turnId === liveTurnId)
+      ? [...state.items, { kind: "live_reply", id: `live:${liveTurnId}`, turnId: liveTurnId }]
+      : state.items;
 
   async function handleSelectStarter(starter: string) {
     if (startersDisabled) return;
@@ -531,42 +618,128 @@ export function BotChatScreen({
     <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
       <View className="flex-1">
         {/* Conversation timeline */}
-        <ScrollView
-          ref={scrollRef}
+        <FlashList
+          ref={list}
+          data={timelineItems}
+          keyExtractor={(item) => item.id}
+          getItemType={(item) => item.kind}
+          maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
           {...scrollProps}
-          contentContainerClassName="gap-3 px-4 pb-6 pt-2"
+          onScroll={(event) => {
+            scrollProps.onScroll(event);
+            timeline.onScroll(event);
+          }}
+          onScrollBeginDrag={timeline.onUserScrollBegin}
+          onScrollEndDrag={timeline.onUserScrollEnd}
+          onMomentumScrollBegin={timeline.onUserScrollBegin}
+          onMomentumScrollEnd={timeline.onUserScrollEnd}
+          onContentSizeChange={timeline.onContentSizeChange}
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="px-4 pb-6 pt-2"
           testID="bot-chat-timeline"
-        >
-          {conv.error !== null && (
-            <Callout tone="warning" testID="bot-chat-stream-error">
-              {conv.error}
-            </Callout>
-          )}
-          {notice !== null && (
-            <Callout tone="warning" alert testID="bot-chat-notice">
-              {notice}
-            </Callout>
-          )}
+          ItemSeparatorComponent={BotTimelineGap}
+          ListHeaderComponent={
+            <View className="gap-3">
+              {conv.error !== null && (
+                <Callout tone="warning" testID="bot-chat-stream-error">
+                  {conv.error}
+                </Callout>
+              )}
+              {notice !== null && (
+                <Callout tone="warning" alert testID="bot-chat-notice">
+                  {notice}
+                </Callout>
+              )}
 
-          {conv.hasEarlierMessages && conv.loadEarlierMessages && (
-            <View className="items-center pb-1">
-              <Button
-                size="small"
-                variant="secondary"
-                testID="bot-load-earlier"
-                disabled={Boolean(conv.loadingEarlier)}
-                onPress={() => void conv.loadEarlierMessages?.()}
-              >
-                {conv.loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
-              </Button>
+              {conv.hasEarlierMessages && conv.loadEarlierMessages && (
+                <View className="items-center pb-1">
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    testID="bot-load-earlier"
+                    disabled={Boolean(conv.loadingEarlier)}
+                    onPress={() => void conv.loadEarlierMessages?.()}
+                  >
+                    {conv.loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
+                  </Button>
+                </View>
+              )}
             </View>
-          )}
+          }
+          renderItem={({ item }) => {
+            if (item.kind === "starters") {
+              return (
+                <View className="gap-3">
+                  <View
+                    testID="bot-first-message-starters"
+                    accessibilityLabel="Starters"
+                    className="items-start gap-2"
+                  >
+                    {BOT_CONVERSATION_STARTERS.map((starter, index) => (
+                      <Pressable
+                        key={starter}
+                        testID={`bot-starter-${index}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: startersDisabled }}
+                        disabled={startersDisabled}
+                        onPress={() => void handleSelectStarter(starter)}
+                        style={[
+                          styles.starterPill,
+                          {
+                            backgroundColor: colors.fillRegular,
+                            opacity: startersDisabled ? 0.5 : 1,
+                          },
+                        ]}
+                      >
+                        <Text className="text-body text-fg">{starter}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
 
-          {state.items.map((item) => {
+                  <View
+                    testID="bot-first-message-guardrails"
+                    className="flex-row items-center gap-1.5"
+                  >
+                    <Icon
+                      accessible={false}
+                      name="shield-outline"
+                      size={13}
+                      color={colors.fgMuted}
+                    />
+                    <Text className="flex-1 text-label text-fg-muted">
+                      {DEFAULT_GUARDRAILS_SUMMARY}
+                    </Text>
+                    <Pressable
+                      testID="bot-guardrails-view-button"
+                      accessibilityRole="button"
+                      onPress={openBotSettings}
+                      hitSlop={8}
+                    >
+                      <Text className="text-label font-medium text-accent">View</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            }
+            if (item.kind === "live_reply") {
+              return (
+                <View key={item.turnId} className="gap-3">
+                  <BotLiveActivity
+                    turnId={item.turnId}
+                    conversation={conv.liveConversation}
+                    onCorrectDelegated={conv.correctDelegated}
+                  />
+                  <BotLiveReply
+                    turnId={item.turnId}
+                    conversation={conv.liveConversation}
+                    active={active}
+                  />
+                </View>
+              );
+            }
             if (item.kind === "user_message") {
               return (
                 <View
-                  key={item.id}
                   testID={`bot-msg-user-${item.seq}`}
                   className="max-w-[82%] self-end rounded-[20px] bg-accent px-3.5 py-2.5"
                 >
@@ -576,8 +749,12 @@ export function BotChatScreen({
             }
             if (item.kind === "assistant_message") {
               return (
-                <View key={item.id} testID={`bot-msg-assistant-${item.seq}`} className="gap-1">
-                  <Text className="text-body text-fg">{item.text}</Text>
+                <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1">
+                  {item.parts.map(
+                    (part) =>
+                      part.kind === "text" &&
+                      part.text && <BotMarkdown key={part.id} text={part.text} />,
+                  )}
                 </View>
               );
             }
@@ -585,7 +762,9 @@ export function BotChatScreen({
               return (
                 <ActivitySummaryBlock
                   key={item.id}
-                  item={item}
+                  id={item.id}
+                  label={formatWorkedDuration(item.durationMs)}
+                  entries={item.entries}
                   onCorrectDelegated={conv.correctDelegated}
                 />
               );
@@ -601,13 +780,9 @@ export function BotChatScreen({
                   ? card.payload.terminalRef
                   : undefined;
               return (
-                <View
-                  key={item.id}
-                  onLayout={(event) => {
-                    cardOffsetsRef.current.set(card.id, event.nativeEvent.layout.y);
-                  }}
-                >
+                <View>
                   <BotDecisionCard
+                    key={card.id}
                     card={card}
                     currentDeviceLabel={mobileDeviceLabel().name}
                     timeLabel={formatBotRelativeTime(card.createdAt, now)}
@@ -654,9 +829,15 @@ export function BotChatScreen({
                 </View>
               );
             }
+            if (item.code === "stopped") {
+              return (
+                <Text testID="bot-turn-stopped" className="text-caption text-fg-subtle">
+                  {item.text}
+                </Text>
+              );
+            }
             return (
               <View
-                key={item.id}
                 accessibilityLabel={item.code === "created" ? "New" : "Notice"}
                 className="flex-row items-center gap-2.5"
               >
@@ -665,64 +846,28 @@ export function BotChatScreen({
                 <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
               </View>
             );
-          })}
-
-          {isFirstMessage && (
-            <>
-              <View
-                testID="bot-first-message-starters"
-                accessibilityLabel="Starters"
-                className="items-start gap-2"
-              >
-                {BOT_CONVERSATION_STARTERS.map((starter, index) => (
-                  <Pressable
-                    key={starter}
-                    testID={`bot-starter-${index}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: startersDisabled }}
-                    disabled={startersDisabled}
-                    onPress={() => void handleSelectStarter(starter)}
-                    style={[
-                      styles.starterPill,
-                      {
-                        backgroundColor: colors.fillRegular,
-                        opacity: startersDisabled ? 0.5 : 1,
-                      },
-                    ]}
-                  >
-                    <Text className="text-body text-fg">{starter}</Text>
-                  </Pressable>
-                ))}
-              </View>
-
-              <View testID="bot-first-message-guardrails" className="flex-row items-center gap-1.5">
-                <Icon accessible={false} name="shield-outline" size={13} color={colors.fgMuted} />
-                <Text className="flex-1 text-label text-fg-muted">
-                  {DEFAULT_GUARDRAILS_SUMMARY}
-                </Text>
-                <Pressable
-                  testID="bot-guardrails-view-button"
-                  accessibilityRole="button"
-                  onPress={openBotSettings}
-                  hitSlop={8}
-                >
-                  <Text className="text-label font-medium text-accent">View</Text>
-                </Pressable>
-              </View>
-            </>
-          )}
-
-          {state.activeTurn !== null && (
-            <View testID="bot-chat-streaming" className="gap-1">
-              <Text className="text-body text-fg">
-                {state.activeTurn.partialText || "Working…"}
-              </Text>
-            </View>
-          )}
-        </ScrollView>
+          }}
+        />
+        {!timeline.atLatest && (
+          <View className="items-center">
+            <Button
+              size="small"
+              variant="secondary"
+              testID="bot-jump-to-latest"
+              onPress={timeline.jumpToLatest}
+            >
+              Jump to latest
+            </Button>
+          </View>
+        )}
 
         {/* Bottom composer, offline strip, or 100% quota lock card (Decision 0054) */}
         <View className="gap-1.5 px-3 pb-4 pt-2" testID="bot-chat-composer">
+          {stopNotice !== null && (
+            <Callout tone="warning" alert testID="bot-chat-stop-notice">
+              {stopNotice}
+            </Callout>
+          )}
           {isQuotaExhausted ? (
             <View
               testID="bot-chat-quota-lock-card"
@@ -856,27 +1001,46 @@ export function BotChatScreen({
                   </View>
                 )}
 
-                {voice.phase !== "recording" && draft.trim().length > 0 && (
-                  <Pressable
-                    testID="bot-chat-send"
-                    accessibilityRole="button"
-                    accessibilityLabel="Send"
-                    accessibilityState={{ disabled: !canSend }}
-                    disabled={!canSend}
-                    onPress={() => void handleSend()}
-                    style={[
-                      styles.roundButton,
-                      { backgroundColor: canSend ? colors.accent : colors.fillStrong },
-                    ]}
-                  >
-                    <Icon
-                      accessible={false}
-                      name="arrow-up"
-                      size={18}
-                      color={canSend ? colors.fgOnAccent : colors.fgDisabled}
-                    />
-                  </Pressable>
-                )}
+                {voice.phase !== "recording" &&
+                  (showStop ? (
+                    <Pressable
+                      testID="bot-chat-stop"
+                      accessibilityRole="button"
+                      accessibilityLabel={conv.stopping ? "Stopping" : "Stop"}
+                      accessibilityState={{ disabled: conv.stopping, busy: conv.stopping }}
+                      disabled={conv.stopping}
+                      onPress={() => void handleStop()}
+                      className="h-[48px] w-[48px] shrink-0 items-center justify-center rounded-full bg-fill-regular active:opacity-60"
+                    >
+                      {conv.stopping ? (
+                        <ActivityIndicator color={colors.fg} />
+                      ) : (
+                        <Icon accessible={false} name="stop" size={16} color={colors.fg} />
+                      )}
+                    </Pressable>
+                  ) : (
+                    draft.trim().length > 0 && (
+                      <Pressable
+                        testID="bot-chat-send"
+                        accessibilityRole="button"
+                        accessibilityLabel="Send"
+                        accessibilityState={{ disabled: !canSend }}
+                        disabled={!canSend}
+                        onPress={() => void handleSend()}
+                        style={[
+                          styles.roundButton,
+                          { backgroundColor: canSend ? colors.accent : colors.fillStrong },
+                        ]}
+                      >
+                        <Icon
+                          accessible={false}
+                          name="arrow-up"
+                          size={18}
+                          color={canSend ? colors.fgOnAccent : colors.fgDisabled}
+                        />
+                      </Pressable>
+                    )
+                  ))}
 
                 <Pressable
                   testID="bot-chat-mic"

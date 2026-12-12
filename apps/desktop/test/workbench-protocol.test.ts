@@ -68,6 +68,33 @@ describe("workbenchHeaders", () => {
     expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval'");
     expect(policy).toContain("frame-ancestors 'none'");
   });
+
+  test("with an active Account Service origin, connect-src allows both HTTP(S) and WS(S) for Workspace sync and CollabRoom", () => {
+    const prod =
+      workbenchHeaders(new URL("https://relay.sigo.sh"), new URL("https://api.sigo.sh"))[
+        "Content-Security-Policy"
+      ] ?? "";
+    expect(prod).toContain(
+      "connect-src 'self' ws://127.0.0.1:* wss://relay.sigo.sh https://api.sigo.sh wss://api.sigo.sh;",
+    );
+
+    const local =
+      workbenchHeaders(new URL("http://127.0.0.1:8788"), new URL("http://127.0.0.1:8787"))[
+        "Content-Security-Policy"
+      ] ?? "";
+    expect(local).toContain(
+      "connect-src 'self' ws://127.0.0.1:* ws://127.0.0.1:8788 http://127.0.0.1:8787 ws://127.0.0.1:8787;",
+    );
+
+    // Self-host single-origin deduplicates the shared wss:// origin.
+    const selfHost =
+      workbenchHeaders(new URL("https://sigo.example.com"), new URL("https://sigo.example.com"))[
+        "Content-Security-Policy"
+      ] ?? "";
+    expect(selfHost).toContain(
+      "connect-src 'self' ws://127.0.0.1:* wss://sigo.example.com https://sigo.example.com;",
+    );
+  });
 });
 
 describe("开发模式 CSP（SIGO-168 × SIGO-167）", () => {
@@ -79,6 +106,17 @@ describe("开发模式 CSP（SIGO-168 × SIGO-167）", () => {
       "connect-src 'self' ws://127.0.0.1:* ws://127.0.0.1:5173 wss://relay.example.com;",
     );
     expect(policy).not.toContain("https://relay.example.com");
+  });
+
+  test("with an active Account Service origin, dev connect-src also allows Service HTTP(S) and WS(S)", () => {
+    const policy = devContentSecurityPolicy(
+      VITE,
+      new URL("http://127.0.0.1:8788"),
+      new URL("http://127.0.0.1:8787"),
+    );
+    expect(policy).toContain(
+      "connect-src 'self' ws://127.0.0.1:* ws://127.0.0.1:5173 ws://127.0.0.1:8788 http://127.0.0.1:8787 ws://127.0.0.1:8787;",
+    );
   });
 
   test("without a Relay origin, only the loopback data channel and Vite HMR are allowed", () => {

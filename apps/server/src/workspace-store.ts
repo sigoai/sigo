@@ -331,9 +331,15 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     readonly roomId: string;
     readonly entityType: string;
     readonly entityId: string;
+    readonly isOpen?: boolean | undefined;
   }): Promise<void> {
     await this.ensureMigrated();
     this.kernel.registerRoom(input);
+  }
+
+  async setRoomOpen(roomId: string, open: boolean): Promise<void> {
+    await this.ensureMigrated();
+    this.kernel.setRoomOpen(roomId, open);
   }
 
   async unregisterRoom(roomId: string): Promise<void> {
@@ -344,6 +350,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   async listRooms(filter?: {
     readonly entityType?: string;
     readonly entityId?: string;
+    readonly openOnly?: boolean;
   }): Promise<WorkspaceRoomRecord[]> {
     await this.ensureMigrated();
     return this.kernel.listRooms(filter);
@@ -358,15 +365,16 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     bodyKind: string,
   ): Promise<CollabAdmissionResult> {
     await this.ensureReady(workspaceId);
-    const role = this.kernel.getMemberRole(accountId);
-    if (!role) return { allowed: false, reason: "not_member" };
+    const member = this.kernel.getMemberInfo(accountId);
+    if (!member) return { allowed: false, reason: "not_member" };
     const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
     if (!bodyState.exists || bodyState.deleted) {
       return { allowed: false, reason: bodyState.deleted ? "entity_deleted" : "entity_not_found" };
     }
     return {
       allowed: true,
-      role,
+      role: member.role,
+      displayName: member.name,
       seedMarkdown: bodyState.seedMarkdown,
     };
   }
@@ -407,9 +415,18 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
       readonly entityId: string;
       readonly markdown: string;
       readonly editorAccountIds: readonly string[];
+      readonly editorNames?: Readonly<Record<string, string>> | undefined;
     },
   ): Promise<CollabRevisionSummary> {
     await this.ensureReady(workspaceId);
+    const editorNames: Record<string, string> = { ...input.editorNames };
+    for (const accountId of input.editorAccountIds) {
+      if (editorNames[accountId]?.trim()) continue;
+      const memberName = this.kernel.getMemberInfo(accountId)?.name?.trim();
+      if (memberName) {
+        editorNames[accountId] = memberName;
+      }
+    }
     return this.revisions.recordRevision({
       workspaceId,
       roomId: input.roomId,
@@ -417,6 +434,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
       entityId: input.entityId,
       markdown: input.markdown,
       editorAccountIds: input.editorAccountIds,
+      ...(Object.keys(editorNames).length > 0 && { editorNames }),
       now: Date.now(),
     });
   }

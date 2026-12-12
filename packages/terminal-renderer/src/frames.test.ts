@@ -524,8 +524,8 @@ describe("单画布脏窗格调度与批量行同步（SIGO-324）", () => {
     cleanupIds.panes.push(paneAId, paneBId);
 
     drawNow();
-    expect(surfaceMock.calls.drawPaneArgs[0]?.slice(-2)).toEqual([0.5, 1.25]);
-    expect(surfaceMock.calls.drawPaneArgs[1]?.slice(-2)).toEqual([1, 1]);
+    expect(surfaceMock.calls.drawPaneArgs[0]?.slice(-3, -1)).toEqual([0.5, 1.25]);
+    expect(surfaceMock.calls.drawPaneArgs[1]?.slice(-3, -1)).toEqual([1, 1]);
   });
 
   test("re-prepares earlier WebGPU surfaces before presenting when a later surface resets the shared atlas in the same batch", () => {

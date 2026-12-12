@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { z } from "zod";
 
 // IndexedDB persistence for client-side Yjs document state (ADR-0060).
 // Database `sigo-collab-docs` v1, store `documents`, keyed by `<workspaceId>/<roomId>` with a `by_workspace` index
@@ -14,6 +15,26 @@ interface CollabDocumentRecord {
   readonly state: Uint8Array;
   readonly updatedAt: number;
 }
+
+const collabStateBytesSchema = z
+  .custom<Uint8Array | ArrayBuffer | ArrayBufferView>(
+    (value) =>
+      value instanceof Uint8Array || value instanceof ArrayBuffer || ArrayBuffer.isView(value),
+    "Expected binary Yjs state bytes.",
+  )
+  .transform((value): Uint8Array => {
+    if (value instanceof Uint8Array) return new Uint8Array(value);
+    if (value instanceof ArrayBuffer) return new Uint8Array(value);
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  });
+
+const collabDocumentRecordSchema = z.object({
+  key: z.string().min(1),
+  workspaceId: z.string().min(1),
+  roomId: z.string().min(1),
+  state: collabStateBytesSchema,
+  updatedAt: z.number().finite(),
+});
 
 interface CollabIdbSchema extends DBSchema {
   documents: {
@@ -57,10 +78,25 @@ export function createIndexedDbCollabPersistence(
     async load(workspaceId, roomId) {
       const db = await openCollabDb(dbName);
       if (!db) return null;
+      const key = docKey(workspaceId, roomId);
       try {
-        const record = await db.get("documents", docKey(workspaceId, roomId));
-        if (!record) return null;
-        return record.state instanceof Uint8Array ? record.state : new Uint8Array(record.state);
+        const raw: unknown = await db.get("documents", key);
+        if (raw === undefined) return null;
+        const parsed = collabDocumentRecordSchema.safeParse(raw);
+        if (
+          !parsed.success ||
+          parsed.data.key !== key ||
+          parsed.data.workspaceId !== workspaceId ||
+          parsed.data.roomId !== roomId
+        ) {
+          try {
+            await db.delete("documents", key);
+          } catch {
+            // Best-effort eviction of corrupt IndexedDB document entry.
+          }
+          return null;
+        }
+        return parsed.data.state;
       } finally {
         db.close();
       }
@@ -143,6 +179,16 @@ export async function deleteCollabDocumentStorage(
   persistence: CollabPersistencePort = defaultPersistence,
 ): Promise<void> {
   await persistence.deleteDocument(workspaceId, roomId);
+}
+
+/** Reports whether this device already holds locally persisted Yjs state for `(workspaceId, roomId)`. */
+export async function hasLocalCollabDocument(
+  workspaceId: string,
+  roomId: string,
+  persistence: CollabPersistencePort = defaultPersistence,
+): Promise<boolean> {
+  const saved = await persistence.load(workspaceId, roomId);
+  return saved !== null && saved.byteLength > 0;
 }
 
 export function getDefaultCollabPersistence(): CollabPersistencePort {

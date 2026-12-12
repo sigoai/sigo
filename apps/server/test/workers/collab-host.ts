@@ -217,6 +217,8 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
 }
 
 export class CollabRoom extends BaseServerCollabRoom {
+  private lifecycleRpcCount = 0;
+
   protected override snapshotDebounceMs(): number {
     return 150;
   }
@@ -224,7 +226,34 @@ export class CollabRoom extends BaseServerCollabRoom {
   protected override revisionIdleMs(): number {
     return 800;
   }
+
+  override async disconnectMember(accountId: string, reason: string): Promise<number> {
+    this.lifecycleRpcCount += 1;
+    return super.disconnectMember(accountId, reason);
+  }
+
+  override async updateMemberRole(
+    accountId: string,
+    nextRole: "owner" | "member" | "guest",
+  ): Promise<number> {
+    this.lifecycleRpcCount += 1;
+    return super.updateMemberRole(accountId, nextRole);
+  }
+
+  override async closeAllConnections(reason: string): Promise<number> {
+    this.lifecycleRpcCount += 1;
+    return super.closeAllConnections(reason);
+  }
+
+  getLifecycleRpcCount(): number {
+    return this.lifecycleRpcCount;
+  }
 }
+
+const observedDoLookups = {
+  workspaceStore: new Set<string>(),
+  collabRoom: new Set<string>(),
+};
 
 interface Env extends ApiEnv {
   RELAY_CONTROL: RelayControlPort;
@@ -244,13 +273,70 @@ export default {
       ).hasPersistedState();
       return Response.json({ hasState });
     }
+    if (url.pathname === "/__test/room-rpc-count") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      const count = await (
+        env.COLLAB_ROOM.getByName(formatCollabRoomObjectName(workspaceId, roomId)) as unknown as {
+          getLifecycleRpcCount(): Promise<number>;
+        }
+      ).getLifecycleRpcCount();
+      return Response.json({ count });
+    }
+    if (url.pathname === "/__test/list-rooms") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const openOnly = url.searchParams.get("openOnly") === "1";
+      if (!workspaceId) return Response.json({ error: "missing_workspace" }, { status: 400 });
+      const rooms = await env.WORKSPACE_STORE.getByName(workspaceId).listRooms(
+        openOnly ? { openOnly: true } : undefined,
+      );
+      return Response.json({ rooms });
+    }
+    if (url.pathname === "/__test/do-lookups") {
+      return Response.json({
+        workspaceStore: [...observedDoLookups.workspaceStore],
+        collabRoom: [...observedDoLookups.collabRoom],
+      });
+    }
     if (url.pathname === "/__test/purge-workspace" && request.method === "POST") {
       const workspaceId = url.searchParams.get("workspaceId");
       if (!workspaceId) return Response.json({ error: "missing_workspace" }, { status: 400 });
       await env.WORKSPACE_STORE.getByName(workspaceId).notifyWorkspacePurged();
       return Response.json({ purged: true });
     }
-    return handleApiRequest(request, env, env.RELAY_CONTROL, {
+
+    const trackedEnv: ApiEnv = {
+      ...env,
+      WORKSPACE_STORE: new Proxy(env.WORKSPACE_STORE, {
+        get(target, prop, receiver) {
+          if (prop === "getByName") {
+            return (name: string) => {
+              observedDoLookups.workspaceStore.add(name);
+              return target.getByName(name);
+            };
+          }
+          const value: unknown = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+      COLLAB_ROOM: new Proxy(env.COLLAB_ROOM, {
+        get(target, prop, receiver) {
+          if (prop === "getByName") {
+            return (name: string) => {
+              observedDoLookups.collabRoom.add(name);
+              return target.getByName(name);
+            };
+          }
+          const value: unknown = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+
+    return handleApiRequest(request, trackedEnv, env.RELAY_CONTROL, {
       waitUntil: (promise) => context.waitUntil(promise),
     });
   },

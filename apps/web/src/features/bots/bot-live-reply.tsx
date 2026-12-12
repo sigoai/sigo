@@ -1,0 +1,122 @@
+import type { BotConversationStore } from "@sigo/bots/client";
+import { useShallow, useStore } from "@sigo/state/react";
+import { createStreamingTextSmoother } from "@sigo/streaming-render";
+import { useEffect, useState } from "react";
+
+import { BotReplyMarkdown } from "./bot-reply-markdown.tsx";
+
+function subscribeToPacedText(
+  conversation: BotConversationStore,
+  turnId: string,
+  partId: string,
+  onText: (text: string, completed: boolean) => void,
+) {
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let smoother = createStreamingTextSmoother();
+  let source = "";
+  let frame = 0;
+  let completed = false;
+  let lastMode: "hidden" | "reduced-motion" | "live" | undefined;
+  const readBaseline = () => conversation.store.getState().replyBaselines.get(partId);
+  let baseline: ReturnType<typeof readBaseline>;
+
+  function reveal() {
+    const { text, pending } = smoother.read(performance.now());
+    onText(text, completed);
+    frame = pending ? requestAnimationFrame(reveal) : 0;
+  }
+
+  function sync() {
+    const { live, online, replyBaselines } = conversation.store.getState();
+    const turn = live.activeTurn;
+    const part = turn?.turnId === turnId && turn.parts.find(({ id }) => id === partId);
+    if (!online || !part || part.kind !== "text") return;
+    const nextBaseline = replyBaselines.get(partId);
+    const mode = document.hidden ? "hidden" : motion.matches ? "reduced-motion" : "live";
+    if (baseline === nextBaseline && part.text === source && mode === lastMode) return;
+    lastMode = mode;
+    const now = performance.now();
+    if (baseline !== nextBaseline || !part.text.startsWith(source)) {
+      const replay = nextBaseline?.text ?? part.text;
+      source = part.text.startsWith(replay) ? replay : part.text;
+      baseline = nextBaseline;
+      completed = nextBaseline?.completed ?? false;
+      smoother = createStreamingTextSmoother();
+      smoother.setMode("replay");
+      smoother.append(source, now);
+      if (completed) smoother.finish();
+    }
+    smoother.setMode(mode);
+    if (part.text !== source) smoother.append(part.text.slice(source.length), now);
+    source = part.text;
+    cancelAnimationFrame(frame);
+    reveal();
+  }
+
+  const unsubscribe = conversation.store.subscribe(sync);
+  motion.addEventListener("change", sync);
+  document.addEventListener("visibilitychange", sync);
+  sync();
+  return () => {
+    unsubscribe();
+    motion.removeEventListener("change", sync);
+    document.removeEventListener("visibilitychange", sync);
+    cancelAnimationFrame(frame);
+  };
+}
+
+interface LiveReplyProps {
+  readonly conversation: BotConversationStore;
+  readonly turnId: string;
+}
+
+function LiveTextPart({ conversation, turnId, partId }: LiveReplyProps & { partId: string }) {
+  const replay = useStore(conversation.store, ({ replyBaselines }) => replyBaselines.get(partId));
+  const [visible, setVisible] = useState(replay?.text ?? "");
+  const [completed, setCompleted] = useState(replay?.completed ?? false);
+
+  useEffect(
+    () =>
+      subscribeToPacedText(conversation, turnId, partId, (text, settled) => {
+        setVisible(text);
+        setCompleted(settled);
+      }),
+    [conversation, turnId, partId],
+  );
+
+  return visible ? <BotReplyMarkdown text={visible} live={!completed} /> : null;
+}
+
+export function BotLiveReply({ conversation, turnId }: LiveReplyProps) {
+  const partIds = useStore(
+    conversation.store,
+    useShallow(({ live, online }) =>
+      online && live.activeTurn?.turnId === turnId
+        ? live.activeTurn.parts.flatMap((part) => (part.kind === "text" ? [part.id] : []))
+        : [],
+    ),
+  );
+  if (partIds.length === 0) return null;
+  return (
+    <div data-slot="bot-streaming-reply" className="flex min-w-0 flex-col gap-2.5 empty:hidden">
+      {partIds.map((id) => (
+        <LiveTextPart key={id} conversation={conversation} turnId={turnId} partId={id} />
+      ))}
+    </div>
+  );
+}
+
+export function BotReplyAnnouncement({
+  conversation,
+  botName,
+}: {
+  readonly conversation: BotConversationStore;
+  readonly botName: string;
+}) {
+  const completed = useStore(conversation.store, ({ completedReply }) => completedReply);
+  return (
+    <div role="status" aria-atomic="true" className="sr-only">
+      {completed && <span key={completed.id}>{botName} replied.</span>}
+    </div>
+  );
+}

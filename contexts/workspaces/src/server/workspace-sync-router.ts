@@ -54,22 +54,27 @@ function mapStoreError(
 /** Converts an initial `pull()` result into the ordered stream of `WorkspaceSyncEvent` frames. */
 export function buildInitialSyncEvents(
   initial: WorkspacePullOutput,
-  chunkSize = 500,
+  chunkSize = 1_000,
 ): WorkspaceSyncEvent[] {
   const events: WorkspaceSyncEvent[] = [];
   if (initial.mode === "snapshot") {
-    const totalCount = initial.collections.reduce((sum, col) => sum + col.items.length, 0);
+    const orderedCollections = [
+      ...initial.collections.filter((col) => col.phase !== "closed"),
+      ...initial.collections.filter((col) => col.phase === "closed"),
+    ];
+    const totalCount = orderedCollections.reduce((sum, col) => sum + col.items.length, 0);
     events.push({
       type: "snapshot_start",
       seq: initial.seq,
       workspaceKey: initial.workspaceKey,
       totalCount,
     });
-    for (const col of initial.collections) {
+    for (const col of orderedCollections) {
       for (let offset = 0; offset < col.items.length; offset += chunkSize) {
         events.push({
           type: "snapshot_chunk",
           collection: col.collection,
+          ...(col.phase !== undefined && { phase: col.phase }),
           items: col.items.slice(offset, offset + chunkSize),
         });
       }

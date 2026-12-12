@@ -13,9 +13,14 @@ import {
   blockTaintedWritesRule,
 } from "@sigo/bot-tooling";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { streamBots, type BotApiTransport } from "./client.ts";
+import {
+  createBotConversationStore,
+  runBotStream,
+  streamBots,
+  type BotApiTransport,
+} from "./client.ts";
 import {
   BOT_CONVERSATION_STARTERS,
   BOT_PRESETS,
@@ -24,6 +29,7 @@ import {
   DEFAULT_NEW_BOT_NAME,
   MAX_BOT_DOCUMENT_CHARS,
   botHalftonePath,
+  botReplyText,
   buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
   formatBotCreatedNotice,
@@ -76,7 +82,12 @@ function createDeferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-function createStubBrainEngine() {
+function createStubBrainEngine(
+  abortOutcome: (request: BrainSubmissionRequest) => BrainSubmissionOutcome = () => ({
+    status: "unanswered",
+    reason: "aborted",
+  }),
+) {
   const ensuredConfigs = new Map<string, BrainBotConfig>();
   const deletedBotIds: string[] = [];
   const submissions: Array<{
@@ -109,7 +120,7 @@ function createStubBrainEngine() {
         wait: () => deferred.promise,
         async abort() {
           entry.aborted = true;
-          deferred.resolve({ status: "unanswered", reason: "aborted" });
+          deferred.resolve(abortOutcome(request));
           return "aborted";
         },
       };
@@ -241,7 +252,818 @@ describe("@sigo/bots contract helpers", () => {
   });
 });
 
+function verifyRecoveryIsolation(
+  refusal: unknown,
+  admitted: readonly string[],
+  healthyBotId: string,
+) {
+  expect(refusal).toMatchObject({ code: "bot_recovery_unavailable" });
+  expect(admitted).toEqual([healthyBotId]);
+}
+
 describe("@sigo/bots server vertical slice", () => {
+  test("disconnect leaves a steered turn active and Stop preserves the latest partial on reconnect", async () => {
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const stub = createStubBrainEngine((request) =>
+      request.operationId === "raced-final"
+        ? { status: "done", answerText: "The full reply arrived first." }
+        : { status: "unanswered", reason: "aborted" },
+    );
+    const service = createBotService({
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      store: createBotStore(sqlite, files),
+      files,
+      engine: stub.engine,
+    });
+
+    try {
+      const { bot } = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      const events: BotStreamEvent[] = [];
+      const unsubscribe = service.subscribe(() => undefined);
+      const { turnId } = await service.sendMessage({
+        botId: bot.id,
+        operationId: "initial",
+        text: "Start",
+      });
+      unsubscribe();
+      expect(service.getBot(bot.id)?.activeTurn?.turnId).toBe(turnId);
+      expect(stub.submissions[0]?.aborted).toBe(false);
+
+      service.subscribe((event) => events.push(event));
+      const steer = await service.sendMessage({
+        botId: bot.id,
+        operationId: "steer",
+        text: "Keep it brief",
+      });
+      expect(steer.steered).toBe(true);
+      expect(stub.submissions[1]?.request.content).toBe("Keep it brief");
+      const partial = (attempt: number, text: string) =>
+        stub.emitStream({ kind: "partial", botId: bot.id, partId: "reply", attempt, text });
+      partial(1, "Old draft");
+      stub.emitStream({
+        kind: "tool",
+        botId: bot.id,
+        callId: "scan",
+        name: "Scan",
+        status: "running",
+      });
+      partial(2, "Keep this");
+      partial(1, "Late output from the old attempt");
+      expect(service.getBot(bot.id)?.activeTurn?.parts).toContainEqual({
+        kind: "status",
+        id: "status",
+        status: "writing",
+      });
+
+      const stop = { botId: bot.id, turnId };
+      expect(await Promise.all([service.stopTurn(stop), service.stopTurn(stop)])).toEqual([
+        { status: "stopped" },
+        { status: "stopped" },
+      ]);
+      expect(await service.stopTurn(stop)).toEqual({ status: "noop" });
+      partial(2, "Late output after Stop");
+      expect(events.filter((event) => event.kind === "turn_finished")).toMatchObject([
+        { turnId, status: "stopped" },
+      ]);
+      const snapshot = service.getBot(bot.id);
+      expect(snapshot?.activeTurn).toBeNull();
+      expect(snapshot?.items.slice(-3)).toMatchObject([
+        {
+          kind: "activity_summary",
+          turnId,
+          entries: [{ kind: "turn_steered" }, { toolName: "Scan" }],
+        },
+        { kind: "assistant_message", turnId, parts: [{ kind: "text", text: "Keep this" }] },
+        { kind: "system_notice", code: "stopped", text: "Stopped" },
+      ]);
+
+      const next = await service.sendMessage({
+        botId: bot.id,
+        operationId: "raced-final",
+        text: "Start another turn",
+      });
+      await expect(service.stopTurn(stop)).resolves.toEqual({ status: "noop" });
+      expect(service.getBot(bot.id)?.activeTurn?.turnId).toBe(next.turnId);
+      await expect(service.stopTurn({ botId: bot.id, turnId: next.turnId })).resolves.toEqual({
+        status: "failed",
+        reason: "finished",
+      });
+      expect(service.getBot(bot.id)?.items.at(-1)).toMatchObject({
+        kind: "assistant_message",
+        parts: [{ kind: "text", text: "The full reply arrived first." }],
+      });
+      expect(events.filter((event) => event.kind === "turn_finished")).toMatchObject([
+        { turnId, status: "stopped" },
+        { turnId: next.turnId, status: "done" },
+      ]);
+    } finally {
+      await service.close();
+      sqlite.close();
+    }
+  });
+
+  test("a timed-out Stop waiting for admission never aborts the admitted turn", async () => {
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const stub = createStubBrainEngine();
+    const admission = createDeferred<void>();
+    const entered = createDeferred<void>();
+    const service = createBotService({
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+      store: createBotStore(sqlite, files),
+      files,
+      engine: {
+        ...stub.engine,
+        async submitEvent(request) {
+          entered.resolve();
+          await admission.promise;
+          return stub.engine.submitEvent(request);
+        },
+      },
+    });
+    vi.useFakeTimers();
+    try {
+      const { bot } = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      const send = service.sendMessage({ botId: bot.id, operationId: "pending", text: "Start" });
+      await entered.promise;
+      const turnId = service.getBot(bot.id)?.activeTurn?.turnId ?? "";
+      const stop = service.stopTurn({ botId: bot.id, turnId });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(stop).resolves.toEqual({ status: "failed", reason: "still_working" });
+
+      admission.resolve();
+      await send;
+      expect(stub.submissions[0]?.aborted).toBe(false);
+      stub.submissions[0]?.deferred.resolve({ status: "done", answerText: "Finished" });
+      await service.waitForTurnIdle(bot.id);
+    } finally {
+      vi.useRealTimers();
+      await service.close();
+      sqlite.close();
+    }
+  });
+
+  test("an issued Stop stays single-flight after timing out, even if another abort throws", async () => {
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const stub = createStubBrainEngine();
+    const abortResponse = createDeferred<void>();
+    const aborts: string[] = [];
+    const service = createBotService({
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+      store: createBotStore(sqlite, files),
+      files,
+      engine: {
+        ...stub.engine,
+        async submitEvent(request) {
+          const handle = await stub.engine.submitEvent(request);
+          return {
+            ...handle,
+            abort(options) {
+              if (options?.queuedOnly) return handle.abort(options);
+              aborts.push(request.operationId);
+              if (request.operationId === "first") throw new Error("synchronous failure");
+              return abortResponse.promise.then(() => handle.abort());
+            },
+          };
+        },
+      },
+    });
+    vi.useFakeTimers();
+    try {
+      const { bot } = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      const { turnId } = await service.sendMessage({
+        botId: bot.id,
+        operationId: "first",
+        text: "Start",
+      });
+      await service.sendMessage({ botId: bot.id, operationId: "steer", text: "Steer" });
+      const stop = service.stopTurn({ botId: bot.id, turnId });
+      await vi.advanceTimersByTimeAsync(10_000);
+      const timedOut = { status: "failed", reason: "still_working" };
+      await expect(stop).resolves.toEqual(timedOut);
+      await expect(service.stopTurn({ botId: bot.id, turnId })).resolves.toEqual(timedOut);
+      await expect(
+        service.sendMessage({ botId: bot.id, operationId: "blocked", text: "Do not admit yet" }),
+      ).rejects.toMatchObject({ code: "bot_stop_pending" });
+      expect(aborts).toEqual(["first", "steer"]);
+      expect(stub.submissions).toHaveLength(2);
+
+      abortResponse.resolve();
+      stub.submissions[0]?.deferred.resolve({ status: "unanswered", reason: "aborted" });
+      await service.waitForTurnIdle(bot.id);
+      await expect(service.stopTurn({ botId: bot.id, turnId })).resolves.toEqual({
+        status: "noop",
+      });
+    } finally {
+      vi.useRealTimers();
+      await service.close();
+      sqlite.close();
+    }
+  });
+
+  test.each([
+    { label: "with a durable partial", partial: "  **Draft**\n" },
+    { label: "without generated text", partial: "" },
+    { label: "with an unreadable partial", partial: "", failRead: true },
+    { label: "with an unavailable abort", partial: "", failAbort: true },
+  ])("reconciles an interrupted Bot turn $label", async ({ partial, failRead, failAbort }) => {
+    const dir = createTempDir();
+    const dbPath = join(dir, "bots.sqlite");
+    const files = createBotFileStore(join(dir, "bots"));
+    const first = openNodeSqliteStore(dbPath);
+    runNamespaceMigrations(first, [BOT_MIGRATIONS]);
+    const serviceOptions = {
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      files,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    };
+    const beforeRestart = createBotService({
+      ...serviceOptions,
+      store: createBotStore(first, files),
+      engine: createStubBrainEngine().engine,
+    });
+
+    let botId: string;
+    let otherBotId: string;
+    let turnId: string;
+    try {
+      const { bot } = await beforeRestart.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      botId = bot.id;
+      const { bot: other } = await beforeRestart.createBot({
+        name: "Iris",
+        preset: "blank",
+        avatar: { seed: 2, tone: 1 },
+      });
+      otherBotId = other.id;
+      await beforeRestart.sendMessage({
+        botId: otherBotId,
+        text: "Other work",
+        operationId: "other-interrupted",
+      });
+      ({ turnId } = await beforeRestart.sendMessage({
+        botId,
+        text: "Draft an outline",
+        operationId: "op-interrupted",
+      }));
+    } finally {
+      await beforeRestart.close();
+      first.close();
+    }
+
+    const reopened = openNodeSqliteStore(dbPath);
+    const store = createBotStore(reopened, files);
+    const restarted = createStubBrainEngine();
+    const interrupted: string[] = [];
+    const abortedBots: string[] = [];
+    const recovered = createBotService({
+      ...serviceOptions,
+      store,
+      engine: {
+        ...restarted.engine,
+        async readLiveReply(id, operationId) {
+          if (id === botId && failRead) throw new Error("read failed");
+          return id === botId && operationId === "op-interrupted" ? partial : undefined;
+        },
+        async abortBotTurns(ids) {
+          abortedBots.push(...ids);
+          if (failAbort && ids.includes(botId)) throw new Error("abort failed");
+        },
+      },
+      onTurnSettled(record) {
+        if (record.status === "interrupted") interrupted.push(record.turnId);
+      },
+    });
+
+    try {
+      await recovered.ready();
+      expect(recovered.getBot(otherBotId)?.activeTurn).toBeNull();
+      if (failRead || failAbort) {
+        const refusal = await recovered
+          .sendMessage({ botId, operationId: "blocked", text: "New work" })
+          .catch((error: unknown) => error);
+        await recovered.sendMessage({
+          botId: otherBotId,
+          operationId: "healthy",
+          text: "New work",
+        });
+        const admitted = restarted.submissions.map(({ request }) => request.botId);
+        for (const submission of restarted.submissions) {
+          submission.deferred.resolve({ status: "done", answerText: "Healthy" });
+        }
+        await recovered.waitForTurnIdle(otherBotId);
+        verifyRecoveryIsolation(refusal, admitted, otherBotId);
+        return;
+      }
+      const snapshot = recovered.getBot(botId);
+      expect(snapshot?.activeTurn).toBeNull();
+      expect(
+        snapshot?.items.flatMap((item) =>
+          item.kind === "assistant_message" && item.turnId === turnId
+            ? [botReplyText(item.parts)]
+            : [],
+        ),
+      ).toEqual(partial ? [partial] : []);
+      expect(snapshot?.decisionCards).toEqual([
+        expect.objectContaining({
+          kind: "error",
+          status: "pending",
+          payload: expect.objectContaining({
+            turnId,
+            cause: "interrupted",
+            quote: "Draft an outline",
+          }),
+        }),
+      ]);
+      expect(interrupted).toContain(turnId);
+      expect(abortedBots).toEqual(expect.arrayContaining([botId, otherBotId]));
+      expect(restarted.submissions.map(({ request }) => request.content)).toEqual([]);
+
+      // A later startup leaves the recovered history and decision card intact.
+      const next = createBotService({ ...serviceOptions, store, engine: restarted.engine });
+      try {
+        await next.ready();
+        expect(next.getBot(botId)).toEqual(snapshot);
+      } finally {
+        await next.close();
+      }
+    } finally {
+      await recovered.close();
+      reopened.close();
+    }
+  });
+
+  test.each([false, true])(
+    "streams an admitted follow-up after the first reply settles (joins queued steer: %s)",
+    async (joinsSteer) => {
+      const dir = createTempDir();
+      const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+      runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+      const files = createBotFileStore(join(dir, "bots"));
+      const stub = createStubBrainEngine();
+      const queued = createDeferred<void>();
+      const service = createBotService({
+        environmentId: "env-test",
+        environmentName: "Test computer",
+        model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+        store: createBotStore(sqlite, files),
+        files,
+        engine: {
+          ...stub.engine,
+          async submitEvent(request) {
+            const handle = await stub.engine.submitEvent(request);
+            if (request.whenBusy === "followUp") queued.resolve();
+            return handle;
+          },
+        },
+      });
+      let second: ReturnType<typeof service.executeSystemTurn> | undefined;
+      try {
+        const { bot } = await service.createBot({
+          name: "Nova",
+          preset: "blank",
+          avatar: { seed: 1, tone: 1 },
+        });
+        const events: BotStreamEvent[] = [];
+        service.subscribe((event) => events.push(event));
+        const first = await service.sendMessage({
+          botId: bot.id,
+          operationId: "first",
+          text: "Start",
+        });
+        second = service.executeSystemTurn({
+          botId: bot.id,
+          operationId: "follow-up",
+          promptText: "Continue as a new reply",
+          activitySummary: "Scheduled follow-up",
+        });
+        await queued.promise;
+        expect(service.getBot(bot.id)?.activeTurn?.turnId).toBe(first.turnId);
+        expect(stub.submissions[1]?.request.whenBusy).toBe("followUp");
+
+        const joined = joinsSteer
+          ? await service.sendMessage({
+              botId: bot.id,
+              operationId: "late-steer",
+              text: "Also check Safari",
+            })
+          : undefined;
+        // A steer arriving at Pi's final boundary can join the next run with a follow-up.
+        stub.emitStream({
+          kind: "generation_inputs",
+          botId: bot.id,
+          ownerSubmissionId: "sub_1",
+          submissionIds: ["sub_1"],
+        });
+        stub.emitStream({
+          kind: "generation_inputs",
+          botId: bot.id,
+          ownerSubmissionId: "sub_2",
+          submissionIds: joined ? ["sub_2", "sub_3"] : ["sub_2"],
+        });
+
+        // The next Pi run may publish before the adapter has read the first answer entry.
+        const partial = (text: string) =>
+          stub.emitStream({
+            kind: "partial",
+            botId: bot.id,
+            ownerSubmissionId: "sub_2",
+            partId: "reply",
+            attempt: 1,
+            text,
+          });
+        partial("Next");
+        stub.submissions[0]?.deferred.resolve({
+          status: "done",
+          answerId: "first",
+          answerText: "First",
+        });
+        await expect
+          .poll(() => service.getBot(bot.id)?.activeTurn?.parts)
+          .toContainEqual({
+            kind: "text",
+            id: "reply",
+            text: "Next",
+          });
+        const followUpId = service.getBot(bot.id)?.activeTurn?.turnId;
+        expect(followUpId).toBeTruthy();
+        expect(followUpId).not.toBe(first.turnId);
+        partial("Next reply");
+        expect(events.at(-1)).toMatchObject({
+          kind: "part_delta",
+          turnId: followUpId,
+          offset: 4,
+          delta: " reply",
+        });
+
+        const answer = { status: "done", answerId: "second", answerText: "Next reply" } as const;
+        stub.submissions[2]?.deferred.resolve(answer);
+        stub.submissions[1]?.deferred.resolve(answer);
+        await expect(second).resolves.toMatchObject({ executed: true, turnId: followUpId });
+        expect(
+          service
+            .getBot(bot.id)
+            ?.items.flatMap((item) =>
+              item.kind === "assistant_message" && item.turnId !== "opening"
+                ? [botReplyText(item.parts)]
+                : [],
+            )
+            .slice(-2),
+        ).toEqual(["First", "Next reply"]);
+        expect(events.filter(({ kind }) => kind === "turn_finished")).toMatchObject([
+          { turnId: first.turnId, status: "done" },
+          { turnId: followUpId, status: "done" },
+        ]);
+      } finally {
+        for (const submission of stub.submissions) {
+          submission.deferred.resolve({ status: "unanswered", reason: "aborted" });
+        }
+        await second?.catch(() => undefined);
+        await service.close();
+        sqlite.close();
+      }
+    },
+  );
+
+  test("announces only an observed reply finished during a disconnect, once", async () => {
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const stub = createStubBrainEngine();
+    const service = createBotService({
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+      store: createBotStore(sqlite, files),
+      files,
+      engine: stub.engine,
+    });
+    try {
+      const { bot } = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      const client = createBotConversationStore(bot.id);
+      const fresh = createBotConversationStore(bot.id);
+      const completions: string[] = [];
+      client.store.subscribe((next, previous) => {
+        if (next.completedReply && next.completedReply !== previous.completedReply) {
+          completions.push(next.completedReply.id);
+        }
+      });
+      const snapshot = (): BotStreamEvent => ({
+        kind: "snapshot",
+        environmentId: service.environmentId,
+        revision: service.getRevision(),
+        bots: service.listBots(),
+        conversation: service.getBot(bot.id),
+      });
+      const { turnId } = await service.sendMessage({
+        botId: bot.id,
+        operationId: "observed",
+        text: "Start",
+      });
+      client.apply(snapshot());
+      expect(client.store.getState().completedReply).toBeUndefined();
+      client.disconnect();
+      stub.submissions[0]?.deferred.resolve({ status: "done", answerText: "Finished offline" });
+      await service.waitForTurnIdle(bot.id);
+
+      const finished = snapshot();
+      client.apply(finished);
+      client.apply(finished);
+      fresh.apply(finished);
+
+      expect(client.store.getState().completedReply).toMatchObject({ turnId });
+      expect(completions).toHaveLength(1);
+      expect(fresh.store.getState().completedReply).toBeUndefined();
+    } finally {
+      await service.close();
+      sqlite.close();
+    }
+  });
+
+  test("streams append-only UTF-16 deltas and replaces a retried reply for both subscribers", async () => {
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const stub = createStubBrainEngine();
+    const service = createBotService({
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      store: createBotStore(sqlite, files),
+      files,
+      engine: stub.engine,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    });
+
+    const abort = new AbortController();
+    const readers: Promise<void>[] = [];
+    try {
+      const { bot } = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      const events: BotStreamEvent[] = [];
+      let corruptNextDelta = false;
+      const connect = (dropDelta = false) => {
+        const client = createBotConversationStore(bot.id);
+        let unsubscribe: (() => void) | undefined;
+        const encoder = new TextEncoder();
+        readers.push(
+          runBotStream(
+            {
+              postJson: async () => null,
+              async openStream() {
+                return new Response(
+                  new ReadableStream<Uint8Array>({
+                    start(controller) {
+                      const push = (event: BotStreamEvent) =>
+                        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+                      push({
+                        kind: "snapshot",
+                        environmentId: service.environmentId,
+                        revision: service.getRevision(),
+                        bots: service.listBots(),
+                        conversation: service.getBot(bot.id),
+                      });
+                      unsubscribe = service.subscribe((event) => {
+                        if (!dropDelta) events.push(event);
+                        if (dropDelta && corruptNextDelta && event.kind === "part_delta") {
+                          corruptNextDelta = false;
+                          push({ ...event, offset: event.offset + 1 });
+                        } else {
+                          push(event);
+                        }
+                      });
+                    },
+                    cancel() {
+                      unsubscribe?.();
+                    },
+                  }),
+                );
+              },
+            },
+            {
+              signal: abort.signal,
+              botId: bot.id,
+              onEvent: client.apply,
+              onDisconnect: client.disconnect,
+            },
+          ),
+        );
+        return client;
+      };
+      const early = connect();
+      await expect.poll(() => early.getState().online).toBe(true);
+
+      await service.sendMessage({ botId: bot.id, operationId: "stream-1", text: "Hello" });
+      const partId = "reply";
+      const partial = (attempt: number, text: string) =>
+        stub.emitStream({ kind: "partial", botId: bot.id, partId, attempt, text });
+      const tool = (callId: string, name: string, status: "running" | "done") =>
+        stub.emitStream({ kind: "tool", botId: bot.id, callId, name, status });
+      tool("first", "Read", "running");
+      tool("second", "Search", "running");
+      tool("second", "Search", "done");
+      await service.handleMemoryUpdated(bot.id, {
+        kind: "memory_receipt",
+        id: "receipt",
+        summary: "Updated MEMORY.md",
+        addedLine: "Use the documented source.",
+        createdAt: 1,
+      });
+      await expect
+        .poll(() => early.getState().view.activeTurn?.parts)
+        .toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ kind: "status", status: "tool", toolName: "Read" }),
+            expect.objectContaining({
+              kind: "activity",
+              entries: [expect.objectContaining({ toolName: "Search" })],
+            }),
+            expect.objectContaining({
+              kind: "activity",
+              entries: [expect.objectContaining({ id: "receipt" })],
+            }),
+          ]),
+        );
+      partial(1, "A😀");
+      tool("first", "Read", "done");
+      const late = connect(true);
+      await expect.poll(() => late.getState().online).toBe(true);
+      expect(late.getState().view.activeTurn).toMatchObject({
+        parts: expect.arrayContaining([{ id: partId, kind: "text", text: "A😀" }]),
+      });
+
+      expect(late.getState().view.activeTurn?.parts).toContainEqual({
+        kind: "status",
+        id: "status",
+        status: "writing",
+      });
+      stub.emitStream({ kind: "thinking", botId: bot.id });
+      await expect
+        .poll(() => late.getState().view.activeTurn?.parts)
+        .toContainEqual({
+          kind: "status",
+          id: "status",
+          status: "thinking",
+        });
+      partial(1, "A😀 draft");
+      await expect
+        .poll(() => botReplyText(late.getState().view.activeTurn?.parts ?? []))
+        .toBe("A😀 draft");
+      partial(1, "A😀 draft");
+      corruptNextDelta = true;
+      partial(2, "A😀 draft again");
+      partial(2, "Answer");
+      expect(
+        events.flatMap((event) =>
+          event.kind === "part_reset"
+            ? ["reset"]
+            : event.kind === "part_delta"
+              ? [[event.offset, event.delta]]
+              : [],
+        ),
+      ).toEqual([
+        [0, "A😀"],
+        [3, " draft"],
+        "reset",
+        [0, "A😀 draft again"],
+        "reset",
+        [0, "Answer"],
+      ]);
+      await expect.poll(() => late.getState().online).toBe(false);
+      await expect.poll(() => late.getState().online).toBe(true);
+      expect(early.getState().view.activeTurn).toEqual(late.getState().view.activeTurn);
+      expect(botReplyText(late.getState().view.activeTurn?.parts ?? [])).toBe("Answer");
+
+      stub.submissions[0]?.deferred.resolve({ status: "done", answerText: "Answer complete." });
+      await service.waitForTurnIdle(bot.id);
+      const final = service.getBot(bot.id);
+      for (const client of [early, late]) {
+        await expect.poll(() => client.getState().view.activeTurn).toBeNull();
+        expect(client.getState().view.items).toEqual(final?.items);
+      }
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "part_completed",
+          part: { id: partId, kind: "text", text: "Answer complete." },
+        }),
+      );
+      expect(final?.items.find((item) => item.kind === "activity_summary")).toMatchObject({
+        entries: [
+          { toolName: "Read" },
+          { toolName: "Search" },
+          { id: "receipt", addedLine: "Use the documented source." },
+        ],
+      });
+      expect(final?.items.at(-1)).toMatchObject({
+        kind: "assistant_message",
+        parts: [{ id: partId, kind: "text", text: "Answer complete." }],
+      });
+    } finally {
+      abort.abort();
+      await Promise.all(readers);
+      await service.close();
+      sqlite.close();
+    }
+  });
+
+  test("migrates a legacy SQLite reply to parts without changing the conversation", async () => {
+    const dir = createTempDir();
+    const dbPath = join(dir, "bots.sqlite");
+    const sqlite = openNodeSqliteStore(dbPath);
+    runNamespaceMigrations(sqlite, [
+      {
+        ...BOT_MIGRATIONS,
+        migrations: BOT_MIGRATIONS.migrations.slice(0, 3),
+      },
+    ]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const service = createBotService({
+      environmentId: "env-test",
+      environmentName: "Test computer",
+      store: createBotStore(sqlite, files),
+      files,
+      engine: createStubBrainEngine().engine,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    });
+    const legacyText = 'History "quoted"\nこんにちは 👋';
+    let botId: string;
+    try {
+      const created = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      botId = created.bot.id;
+      const reply = created.items.find(({ kind }) => kind === "assistant_message");
+      if (!reply) throw new Error("Expected an opening reply.");
+      const { parts: _parts, ...item } = reply;
+      sqlite.run(
+        "UPDATE bot_conversation_items SET payload_json = ? WHERE bot_id = ? AND seq = ?",
+        JSON.stringify({ ...item, text: legacyText }),
+        botId,
+        reply.seq,
+      );
+    } finally {
+      await service.close();
+      sqlite.close();
+    }
+
+    const reopened = openNodeSqliteStore(dbPath);
+    try {
+      runNamespaceMigrations(reopened, [BOT_MIGRATIONS]);
+      runNamespaceMigrations(reopened, [BOT_MIGRATIONS]);
+      const items = createBotStore(reopened, files).listItems(botId);
+      expect(items.map(({ kind }) => kind)).toEqual(["system_notice", "assistant_message"]);
+      expect(items[1]).toMatchObject({
+        parts: [{ id: "reply", kind: "text", text: legacyText }],
+      });
+      const row = reopened.get(
+        "SELECT payload_json FROM bot_conversation_items WHERE bot_id = ? AND kind = 'assistant_message'",
+        botId,
+      );
+      expect(JSON.parse(String(row?.["payload_json"]))).not.toHaveProperty("text");
+    } finally {
+      reopened.close();
+    }
+  });
+
   test("creates a Bot with imported SOUL/MEMORY/AGENTS, streams messages, steers interjections, records memory receipts, syncs read state, and deletes cleanly", async () => {
     const dir = createTempDir();
     const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
@@ -296,7 +1118,9 @@ describe("@sigo/bots server vertical slice", () => {
         "Just created · running on MacBook Pro",
       );
       expect(created.items[1]?.kind).toBe("assistant_message");
-      expect(created.items[1]?.kind === "assistant_message" && created.items[1].text).toBe(
+      expect(
+        created.items[1]?.kind === "assistant_message" && botReplyText(created.items[1].parts),
+      ).toBe(
         "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
       );
       expect(isBotFirstMessageState({ items: created.items })).toBe(true);
@@ -323,12 +1147,14 @@ describe("@sigo/bots server vertical slice", () => {
       stub.emitStream({
         kind: "partial",
         botId: created.bot.id,
+        partId: "reply",
+        attempt: 1,
         text: "Investigating Safari click...",
       });
-      expect(service.getBot(created.bot.id)?.activeTurn?.partialText).toBe(
+      expect(botReplyText(service.getBot(created.bot.id)?.activeTurn?.parts ?? [])).toBe(
         "Investigating Safari click...",
       );
-      expect(events.some((e) => e.kind === "turn_delta")).toBe(true);
+      expect(events.some((e) => e.kind === "part_delta")).toBe(true);
 
       // Interject while active turn is still running.
       nowMs += 2_000;
@@ -378,12 +1204,12 @@ describe("@sigo/bots server vertical slice", () => {
 
       // Both submissions settle on the same steered answer entry (same answerId -> single assistant message!).
       nowMs += 4_000;
-      stub.submissions[0]?.deferred.resolve({
+      stub.submissions[1]?.deferred.resolve({
         status: "done",
         answerText: "Fixed Safari pay button and saved your rule to MEMORY.md.",
         answerId: "entry-42",
       });
-      stub.submissions[1]?.deferred.resolve({
+      stub.submissions[0]?.deferred.resolve({
         status: "done",
         answerText: "Fixed Safari pay button and saved your rule to MEMORY.md.",
         answerId: "entry-42",
@@ -393,6 +1219,16 @@ describe("@sigo/bots server vertical slice", () => {
       const loaded = service.getBot(created.bot.id);
       expect(loaded).toBeDefined();
       expect(loaded?.activeTurn).toBeNull();
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "turn_finished",
+          turnId: send1.turnId,
+          status: "done",
+        }),
+      );
+      expect(loaded?.items.findLast(({ kind }) => kind === "assistant_message")?.turnId).toBe(
+        send1.turnId,
+      );
       // Bot reply makes conversation unread until explicitly marked read.
       expect(loaded?.bot.unread).toBe(true);
       expect(loaded?.bot.memoryNoteCount).toBe(2);
@@ -410,7 +1246,8 @@ describe("@sigo/bots server vertical slice", () => {
       const replyItems =
         loaded?.items.filter(
           (item) =>
-            item.kind === "assistant_message" && item.text.includes("Fixed Safari pay button"),
+            item.kind === "assistant_message" &&
+            botReplyText(item.parts).includes("Fixed Safari pay button"),
         ) ?? [];
       expect(replyItems).toHaveLength(1);
 
@@ -685,7 +1522,13 @@ describe("@sigo/bots server vertical slice", () => {
         botId: "bot_1",
         seq: 2,
         turnId: "t1",
-        text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+        parts: [
+          {
+            id: "reply",
+            kind: "text",
+            text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+          },
+        ],
         createdAt: 1000,
       },
     ];
@@ -711,10 +1554,8 @@ describe("@sigo/bots server vertical slice", () => {
         items: baseItems,
         activeTurn: {
           turnId: "t2",
-          status: "streaming",
-          partialText: "",
+          parts: [],
           startedAt: 2000,
-          updatedAt: 2000,
         },
       }),
     ).toBe(false);

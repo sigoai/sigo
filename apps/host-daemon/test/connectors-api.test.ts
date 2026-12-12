@@ -11,6 +11,7 @@ import {
   sendBotMessage,
   type BotApiTransport,
 } from "@sigo/bots/client";
+import { botReplyText } from "@sigo/bots/contract";
 import { createConnectorAwareBotResponder, createDefaultBotResponder } from "@sigo/bots/testing";
 import { buildOAuthCallbackRedirect } from "@sigo/cloud-environments/contract";
 import {
@@ -596,7 +597,8 @@ describe("Host daemon Connectors API integration (GitHub, Linear, Sentry, Slack,
         const detail = await getBot(env.transport, bot.bot.id);
         return detail.items.some(
           (item) =>
-            item.kind === "assistant_message" && item.text.includes("Posted the approved comment"),
+            item.kind === "assistant_message" &&
+            botReplyText(item.parts).includes("Posted the approved comment"),
         );
       })
       .toBe(true);
@@ -638,7 +640,7 @@ describe("Host daemon Connectors API integration (GitHub, Linear, Sentry, Slack,
         return detail.items.some(
           (item) =>
             item.kind === "assistant_message" &&
-            item.text.includes("did not send the Slack message"),
+            botReplyText(item.parts).includes("did not send the Slack message"),
         );
       })
       .toBe(true);

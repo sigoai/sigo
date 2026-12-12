@@ -318,6 +318,34 @@ describe("createTasksWorkspaceModule", () => {
         },
         { kind: "owner_changed", actor: "Mei", from: null, to: "member-1", note: null },
       ]);
+
+      const ownerChanged = events.find((e) => e.kind === "owner_changed");
+      expect(ownerChanged?.nextOwnerName).toBe("Leen");
+      expect(ownerChanged?.previousOwnerName).toBeUndefined();
+
+      // Reassigning from Leen to Mei captures both previousOwnerName and nextOwnerName.
+      h.advanceMs(1_000);
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-reassign",
+        type: UPDATE_TASK_MUTATION,
+        payload: { id: "task-1", ownerId: "owner-1" },
+      });
+      const updatedEvents = listTaskEventsResultSchema.parse(
+        await h.kernel.query({
+          accountId: "owner-1",
+          type: LIST_TASK_EVENTS_QUERY,
+          payload: { taskId: "task-1" },
+        }),
+      ).events;
+      const reassignEvent = updatedEvents.at(-1);
+      expect(reassignEvent).toMatchObject({
+        kind: "owner_changed",
+        fromValue: "member-1",
+        toValue: "owner-1",
+        previousOwnerName: "Leen",
+        nextOwnerName: "Mei",
+      });
     } finally {
       h.store.close();
     }
@@ -460,7 +488,10 @@ describe("createTasksWorkspaceModule", () => {
         payload: { id: "task-1" },
       });
       expect(h.lifecycleEvents).toEqual(["deleted:task:task-1:member-1"]);
-      expect(h.getScheduledAlarm()).toBe(deletedAt + TASK_RESTORE_WINDOW_MS);
+      expect(
+        h.store.get("SELECT scheduled_at FROM ws_alarms WHERE owner = ?", "tasks:purge:task-1"),
+      ).toEqual({ scheduled_at: deletedAt + TASK_RESTORE_WINDOW_MS });
+      expect(h.getScheduledAlarm()).not.toBeNull();
 
       // Snapshot excludes deleted task.
       const snapAfterDel = await h.kernel.pull({ accountId: "owner-1", sinceSeq: 0 });
@@ -547,7 +578,9 @@ describe("createTasksWorkspaceModule", () => {
       expect(restoredByMei.task.number).toBe(1);
       expect(restoredByMei.task.identifier).toBe("PAY-1");
       expect(restoredByMei.task.deletedAt).toBeNull();
-      expect(h.getScheduledAlarm()).toBeNull();
+      expect(
+        h.store.get("SELECT scheduled_at FROM ws_alarms WHERE owner = ?", "tasks:purge:task-1"),
+      ).toBeUndefined();
       expect(h.lifecycleEvents).toContain("restored:task:task-1:member-1");
 
       // Delete again by Mei, then Owner restores -> also allowed!
@@ -614,6 +647,106 @@ describe("createTasksWorkspaceModule", () => {
       );
       expect(nextCreated.task.number).toBe(2);
       expect(nextCreated.task.identifier).toBe("PAY-2");
+    } finally {
+      h.store.close();
+    }
+  });
+
+  it("exposes a task description bodyAdapter for CollabRoom seeding and markdown snapshot back-writes", async () => {
+    const h = createHarness();
+    try {
+      await h.kernel.applyRosterSnapshot(
+        {
+          workspaceId: "ws-1",
+          workspaceKey: "PAY",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [{ accountId: "owner-1", role: "owner", name: "Ada" }],
+        },
+        { init: true },
+      );
+
+      // Unknown task returns exists: false.
+      expect(h.kernel.getEntityBodyState("task", "missing", "description")).toEqual({
+        exists: false,
+        deleted: false,
+        seedMarkdown: null,
+      });
+
+      // Client-created task returns seedMarkdown: null (ADR-0060).
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-client-task",
+        type: CREATE_TASK_MUTATION,
+        payload: { id: "task-client", title: "Client task" },
+      });
+      expect(h.kernel.getEntityBodyState("task", "task-client", "description")).toEqual({
+        exists: true,
+        deleted: false,
+        seedMarkdown: null,
+      });
+
+      // Unsupported bodyKind fails closed.
+      expect(h.kernel.getEntityBodyState("task", "task-client", "other")).toEqual({
+        exists: false,
+        deleted: false,
+        seedMarkdown: null,
+      });
+
+      // Bot/API markdown-sourced task returns its seedMarkdown.
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-bot-task",
+        type: CREATE_TASK_MUTATION,
+        payload: {
+          id: "task-bot",
+          title: "Bot task",
+          descriptionSource: "markdown",
+          descriptionMarkdown: "# Spec\n\n- [ ] Ship",
+        },
+      });
+      expect(h.kernel.getEntityBodyState("task", "task-bot", "description")).toEqual({
+        exists: true,
+        deleted: false,
+        seedMarkdown: "# Spec\n\n- [ ] Ship",
+      });
+
+      // Markdown snapshot back-write updates the row and emits a Workspace sync delta.
+      const broadcastCountBefore = h.broadcasts.length;
+      const applied = await h.kernel.applyEntityBodySnapshot({
+        entityType: "task",
+        entityId: "task-client",
+        bodyKind: "description",
+        markdown: "Updated by CollabRoom",
+      });
+      expect(applied).toBe(true);
+      expect(h.broadcasts.length).toBeGreaterThan(broadcastCountBefore);
+      const lastChange = h.broadcasts.at(-1);
+      expect(lastChange).toEqual({
+        collection: TASKS_COLLECTION,
+        op: "upsert",
+        entityId: "task-client",
+      });
+      const pull = await h.kernel.pull({ accountId: "owner-1", sinceSeq: 1 });
+      expect(pull.mode).toBe("delta");
+      const snapshotChange = pull.mode === "delta" ? pull.changes.at(-1) : undefined;
+      expect(snapshotChange?.payload).toMatchObject({
+        id: "task-client",
+        descriptionMarkdown: "Updated by CollabRoom",
+      });
+
+      // Soft-deleted task reports deleted: true.
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-del-client",
+        type: DELETE_TASK_MUTATION,
+        payload: { id: "task-client" },
+      });
+      expect(h.kernel.getEntityBodyState("task", "task-client", "description")).toEqual({
+        exists: true,
+        deleted: true,
+        seedMarkdown: null,
+      });
     } finally {
       h.store.close();
     }

@@ -319,7 +319,11 @@ export function useBotConversation(
   const workbench = useWorkbench();
   const bridge = useDesktopBridge();
   const target = { ...webBotTarget(workbench, bridge, environmentId), avoidWake };
-  const subscription = useBotConversationSubscription(target, botId, { avoidWake, active });
+  const subscription = useBotConversationSubscription(target, botId, {
+    avoidWake,
+    active,
+    includeLiveReplyParts: false,
+  });
   const mutations = useBotMutations(
     target,
     botId,

@@ -13,6 +13,7 @@ import {
   sendBotMessage,
   type BotApiTransport,
 } from "@sigo/bots/client";
+import { botReplyText } from "@sigo/bots/contract";
 import {
   discoverCheckoutSkills,
   executeSkillRevocation,
@@ -296,7 +297,9 @@ describe("Host daemon Skills API, Official playbooks, slash invocation, and tain
     await expect
       .poll(async () =>
         (await getBot(botTransport, botId)).items.some(
-          (i) => i.kind === "assistant_message" && i.text.includes("did not modify MEMORY.md"),
+          (i) =>
+            i.kind === "assistant_message" &&
+            botReplyText(i.parts).includes("did not modify MEMORY.md"),
         ),
       )
       .toBe(true);
@@ -366,7 +369,8 @@ describe("Host daemon Skills API, Official playbooks, slash invocation, and tain
     await expect
       .poll(async () =>
         (await getBot(botTransport, botId)).items.some(
-          (i) => i.kind === "assistant_message" && i.text.includes("Saved /auto-triage"),
+          (i) =>
+            i.kind === "assistant_message" && botReplyText(i.parts).includes("Saved /auto-triage"),
         ),
       )
       .toBe(true);

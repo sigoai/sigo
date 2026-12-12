@@ -40,11 +40,101 @@ import {
 
 // React-free client helpers for Workspace Tasks over `@sigo/workspaces/client` (SIGO-652).
 
+function isValidTaskPriority(value: unknown): value is TaskPriority {
+  return (
+    value === "none" ||
+    value === "urgent" ||
+    value === "high" ||
+    value === "medium" ||
+    value === "low"
+  );
+}
+
+function isValidDescriptionSource(value: unknown): value is TaskRow["descriptionSource"] {
+  return value === "client" || value === "markdown";
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function isNullableInt(value: unknown): value is number | null {
+  return value === null || (typeof value === "number" && Number.isInteger(value));
+}
+
+function fastParseTaskRow(raw: unknown): TaskRow | undefined {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const id: unknown = Reflect.get(raw, "id");
+  const number: unknown = Reflect.get(raw, "number");
+  const identifier: unknown = Reflect.get(raw, "identifier");
+  const title: unknown = Reflect.get(raw, "title");
+  const statusId: unknown = Reflect.get(raw, "statusId");
+  const priority: unknown = Reflect.get(raw, "priority");
+  const ownerId: unknown = Reflect.get(raw, "ownerId");
+  const dueDate: unknown = Reflect.get(raw, "dueDate");
+  const descriptionMarkdown: unknown = Reflect.get(raw, "descriptionMarkdown");
+  const descriptionSource: unknown = Reflect.get(raw, "descriptionSource");
+  const projectId: unknown = Reflect.get(raw, "projectId");
+  const parentTaskId: unknown = Reflect.get(raw, "parentTaskId");
+  const createdBy: unknown = Reflect.get(raw, "createdBy");
+  const createdAt: unknown = Reflect.get(raw, "createdAt");
+  const updatedAt: unknown = Reflect.get(raw, "updatedAt");
+  const deletedAt: unknown = Reflect.get(raw, "deletedAt");
+  const deletedBy: unknown = Reflect.get(raw, "deletedBy");
+
+  if (
+    typeof id !== "string" ||
+    id.length === 0 ||
+    !(number === null || (typeof number === "number" && Number.isInteger(number) && number > 0)) ||
+    !isNullableString(identifier) ||
+    typeof title !== "string" ||
+    typeof statusId !== "string" ||
+    statusId.length === 0 ||
+    !isValidTaskPriority(priority) ||
+    !isNullableString(ownerId) ||
+    !(dueDate === null || (typeof dueDate === "string" && dueDate.length === 10)) ||
+    typeof descriptionMarkdown !== "string" ||
+    !isValidDescriptionSource(descriptionSource) ||
+    !isNullableString(projectId) ||
+    !isNullableString(parentTaskId) ||
+    typeof createdBy !== "string" ||
+    typeof createdAt !== "number" ||
+    !Number.isInteger(createdAt) ||
+    typeof updatedAt !== "number" ||
+    !Number.isInteger(updatedAt) ||
+    !isNullableInt(deletedAt) ||
+    !isNullableString(deletedBy)
+  ) {
+    return undefined;
+  }
+
+  return {
+    id,
+    number,
+    identifier,
+    title,
+    statusId,
+    priority,
+    ownerId,
+    dueDate,
+    descriptionMarkdown,
+    descriptionSource,
+    projectId,
+    parentTaskId,
+    createdBy,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    deletedBy,
+  };
+}
+
 export const tasksCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskRow> =
   defineWorkspaceCollection({
     name: TASKS_COLLECTION,
     schema: taskRowSchema,
     getKey: (task) => task.id,
+    fastParse: fastParseTaskRow,
   });
 
 export const taskStatusesCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskStatusRow> =

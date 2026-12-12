@@ -104,14 +104,21 @@ export interface BrainSubmissionRequest {
 /** Terminal outcome of a submitted Bot brain turn. */
 export type BrainSubmissionOutcome =
   | { readonly status: "done"; readonly answerText: string; readonly answerId?: string }
-  | { readonly status: "unanswered"; readonly reason: string; readonly detail?: string };
+  | {
+      readonly status: "unanswered";
+      readonly reason: string;
+      readonly detail?: string;
+      /** Last reply text recovered from the generation's durable abort record. */
+      readonly partialText?: string;
+    };
 
 /** Handle returned when an event is durably admitted into the brain engine. */
 export interface BrainSubmissionHandle {
   readonly submissionId: string;
   readonly operationId: string;
   wait(): Promise<BrainSubmissionOutcome>;
-  abort(): Promise<string>;
+  /** Cancel the owning generation, or only withdraw the input if it is still queued. */
+  abort(options?: { readonly queuedOnly?: boolean }): Promise<string>;
 }
 
 /** Signal delivery payload waking a parked Bot tool task. */
@@ -149,15 +156,32 @@ export interface BrainBotInspection {
 }
 
 /** Live streaming update emitted while a Bot brain turn is running. */
-export type BrainStreamEvent =
-  | { readonly kind: "partial"; readonly botId: string; readonly text: string }
+export type BrainStreamEvent = {
+  /** The first placed input owns the current run, including subsequent steers. */
+  readonly ownerSubmissionId?: string;
+} & (
+  | {
+      readonly kind: "partial";
+      readonly botId: string;
+      readonly partId: string;
+      readonly attempt: number;
+      readonly text: string;
+    }
+  | { readonly kind: "thinking"; readonly botId: string }
   | {
       readonly kind: "tool";
       readonly botId: string;
       readonly callId: string;
       readonly name: string;
       readonly status: "pending" | "running" | "sleeping" | "waiting" | "done";
-    };
+    }
+  | {
+      readonly kind: "generation_inputs";
+      readonly botId: string;
+      readonly ownerSubmissionId: string;
+      readonly submissionIds: readonly string[];
+    }
+);
 
 /**
  * Pi-free brain engine port (ADR-0031).
@@ -171,10 +195,12 @@ export interface BrainEnginePort {
   configureBotSession(botId: string, config: BrainBotConfig): Promise<void>;
   deleteBotSession(botId: string): Promise<void>;
   /**
-   * Abort every queued or running turn of a Bot's brain session without rerunning it. Called after a
-   * Host daemon restart so a turn cut off mid-answer never runs again on its own (ADR-0057).
+   * Mark unfinished work for cancellation without resuming engine scheduling.
+   * After every interrupted Bot has been marked, wait for each Bot to become idle.
    */
-  abortBotTurns?(botId: string): Promise<void>;
+  abortBotTurns?(botIds: readonly string[]): Promise<void>;
+  /** Read the durable partial reply for the operation that owns the current generation. */
+  readLiveReply?(botId: string, operationId: string): Promise<string | undefined>;
   submitEvent(request: BrainSubmissionRequest): Promise<BrainSubmissionHandle>;
   subscribeBotStream?(
     botId: string,

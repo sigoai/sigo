@@ -107,17 +107,38 @@ export function applyBotConversationEvent(
         items: nextItems,
       };
     }
-    case "turn_delta": {
+    case "part_started": {
       if (event.botId !== botId) return state;
-      return {
-        ...state,
-        activeTurn: {
-          turnId: event.turnId,
-          startedAt:
-            state.activeTurn?.turnId === event.turnId ? state.activeTurn.startedAt : Date.now(),
-          partialText: event.text,
-        },
-      };
+      const current = state.activeTurn;
+      const activeTurn =
+        current?.turnId === event.turnId
+          ? { ...current, parts: upsertById(current.parts, event.part) }
+          : { turnId: event.turnId, startedAt: event.startedAt, parts: [event.part] };
+      return { ...state, activeTurn };
+    }
+    case "part_delta":
+    case "part_reset":
+    case "part_completed": {
+      if (event.botId !== botId) return state;
+      const turn = state.activeTurn;
+      if (event.kind === "part_completed" && turn?.turnId === event.turnId) {
+        return { ...state, activeTurn: { ...turn, parts: upsertById(turn.parts, event.part) } };
+      }
+      if (event.kind !== "part_completed" && turn?.turnId === event.turnId) {
+        const part = turn.parts.find(({ id }) => id === event.partId);
+        if (
+          part?.kind === "text" &&
+          (event.kind === "part_reset" || event.offset === part.text.length)
+        ) {
+          const text = event.kind === "part_reset" ? "" : part.text + event.delta;
+          return {
+            ...state,
+            activeTurn: { ...turn, parts: upsertById(turn.parts, { ...part, text }) },
+          };
+        }
+      }
+      // The stream runner reconnects and receives an authoritative snapshot before more parts.
+      throw new Error("Bot reply part does not match the active turn snapshot.");
     }
     case "turn_finished": {
       if (event.botId !== botId) return state;

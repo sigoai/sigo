@@ -1,3 +1,4 @@
+import { createBotConversationStore } from "@sigo/bots/client";
 import {
   BOT_CONVERSATION_STARTERS,
   DEFAULT_GUARDRAILS_SUMMARY,
@@ -6,7 +7,15 @@ import {
   type BotSummary,
   type CreateBotRequest,
 } from "@sigo/bots/contract";
-import { act, type ReactElement } from "react";
+import {
+  act,
+  createElement,
+  useImperativeHandle,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { AccessibilityInfo } from "react-native";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -17,11 +26,15 @@ import type { AccountBotEntry } from "./bot-preferences.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { VoiceDictationBackend } from "./voice-dictation.ts";
 
+vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);
   return {
     Platform: { OS: "ios", Version: 18 },
+    AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+    AccessibilityInfo: { announceForAccessibility: vi.fn() },
+    Linking: { openURL: vi.fn(async () => undefined) },
     View: host("View"),
     Text: host("Text"),
     Pressable: host("Pressable"),
@@ -37,6 +50,32 @@ vi.mock("react-native", async () => {
     },
   };
 });
+const scrollToEnd = vi.hoisted(() => vi.fn());
+vi.mock("../ui/infra/flash-list/FlashList.ts", () => ({
+  FlashList: ({
+    data,
+    ListHeaderComponent,
+    ListFooterComponent,
+    renderItem,
+    ref,
+    ...props
+  }: {
+    data: readonly BotConversationItem[];
+    ListHeaderComponent: ReactNode;
+    ListFooterComponent: ReactNode;
+    renderItem: (info: { item: BotConversationItem }) => ReactNode;
+    ref: Ref<{ scrollToEnd: typeof scrollToEnd }>;
+  }) => {
+    useImperativeHandle(ref, () => ({ scrollToEnd }), []);
+    return createElement(
+      "FlashList",
+      props,
+      ListHeaderComponent,
+      data.map((item) => createElement("Cell", { key: item.id }, renderItem({ item }))),
+      ListFooterComponent,
+    );
+  },
+}));
 vi.mock("../ui/index.ts", async () => {
   const { createElement } = await import("react");
   const { BotAvatar } = await import("../ui/primitives/bot-avatar/BotAvatar.tsx");
@@ -59,6 +98,7 @@ vi.mock("../ui/index.ts", async () => {
     Callout: host("Callout"),
     EmptyState: host("EmptyState"),
     LoadingPanel: host("LoadingPanel"),
+    SkeletonBlocks: host("SkeletonBlocks"),
     Segmented: host("Segmented"),
     Sheet: host("Sheet"),
     SheetScrollView: host("SheetScrollView"),
@@ -158,7 +198,7 @@ vi.mock("../ui/patterns/home-tab-bar/homeTabContext.ts", () => ({
 }));
 
 const mockConvState = vi.hoisted(() => ({
-  current: undefined as unknown as BotConversationActions,
+  current: undefined as unknown as Omit<BotConversationActions, "liveConversation">,
 }));
 vi.mock("./use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnForeground: () => undefined,
@@ -170,8 +210,9 @@ vi.mock("./bot-model-section.tsx", async () => {
     useCodingPlanSignIn: () => ({ pending: false, start: vi.fn() }),
   };
 });
+const mockLiveConversation = createBotConversationStore("iris");
 vi.mock("./use-bot-conversation.ts", () => ({
-  useBotConversation: () => mockConvState.current,
+  useBotConversation: () => ({ ...mockConvState.current, liveConversation: mockLiveConversation }),
 }));
 
 const { BotsListScreen, BotsSidebarSection } = await import("./bots-list-screen.tsx");
@@ -183,6 +224,7 @@ const { buildLivePreviewRedeemUrl } = await import("./live-preview-sheet.tsx");
 
 afterEach(() => {
   botDrafts.clearAll();
+  mockLiveConversation.reset();
 });
 
 function byTestId(root: ReturnType<typeof createRoot>, id: string) {
@@ -388,6 +430,9 @@ describe("BotChatScreen (IOSBotChat)", () => {
   it("supports collapsed activity expansion with Correct on DelegatedAnswer, hold-to-dictate into draft without auto-sending, and iPad collapsible home column", async () => {
     const sendMessage = vi.fn(async () => undefined);
     const correctDelegated = vi.fn(async () => undefined);
+    const stopTurn = vi.fn(async () => {
+      throw new Error("Stop didn't take effect: the Bot is still working. Try again.");
+    });
     const bot = sampleBot("iris", { runtime: "cloud" });
     mockConvState.current = {
       state: {
@@ -416,18 +461,50 @@ describe("BotChatScreen (IOSBotChat)", () => {
               },
             ],
           },
+          {
+            id: "assistant-t0",
+            botId: "iris",
+            kind: "assistant_message",
+            turnId: "t0",
+            seq: 2,
+            parts: [
+              {
+                kind: "text",
+                id: "reply-t0",
+                text: [
+                  "[Website](https://example.com) [Mail](mailto:bot@example.com) [Unsafe](javascript:alert(1))",
+                  "![No fetch](https://example.invalid/image.png) <img src='https://example.invalid/html.png'>",
+                  "",
+                  "| Header | Wider column |",
+                  "| --- | --- |",
+                  "| Value | Another value |",
+                  "",
+                  "```txt",
+                  "<img src='preserve as code'>",
+                  "```",
+                ].join("\n"),
+              },
+            ],
+            createdAt: 1100,
+          },
         ],
         documents: [],
         tasks: [],
         decisionCards: [],
         delegatedAnswers: [],
         proofs: [],
-        activeTurn: { turnId: "t1", startedAt: 2000, partialText: "Streaming reply…" },
+        activeTurn: {
+          turnId: "t1",
+          startedAt: 2000,
+          parts: [{ id: "reply", kind: "text", text: "**Streaming reply" }],
+        },
         deleted: false,
       },
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn,
       answeringCardId: null,
       previewBusy: false,
       sendMessage,
@@ -442,6 +519,30 @@ describe("BotChatScreen (IOSBotChat)", () => {
       fetchDiff: vi.fn(),
     };
 
+    mockLiveConversation.apply({
+      kind: "snapshot",
+      revision: 1,
+      environmentId: bot.environmentId,
+      bots: [bot],
+      conversation: {
+        bot,
+        items: [],
+        tasks: [],
+        decisionCards: [],
+        proofs: [],
+        delegatedAnswers: [],
+        documents: [],
+        activeTurn: {
+          turnId: "t1",
+          startedAt: 2000,
+          parts: [
+            { id: "status", kind: "status", status: "thinking" },
+            { id: "reply", kind: "text", text: "**Streaming reply" },
+          ],
+        },
+      },
+    });
+
     const voiceBackend: VoiceDictationBackend = {
       isAvailable: () => true,
       start: vi.fn(async () => undefined),
@@ -450,28 +551,177 @@ describe("BotChatScreen (IOSBotChat)", () => {
     };
 
     const root = createRoot();
-    act(() =>
-      root.render(
-        // iPad detail column (SIGO-663): the column bar hosts the Bot name capsule, without a back button.
-        <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
-          <BotChatScreen
-            service={new URL("https://relay.example")}
-            environmentId="env-cloud"
-            environmentName="Cloud"
-            online
-            botId="iris"
-            active
-            tablet
-            now={3000}
-            onOpenTerminal={vi.fn()}
-            voiceBackend={voiceBackend}
-          />
-        </PageStack>,
-      ),
-    );
+    const render = () =>
+      act(() =>
+        root.render(
+          <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+            <BotChatScreen
+              service={new URL("https://relay.example")}
+              environmentId="env-cloud"
+              environmentName="Cloud"
+              online
+              botId="iris"
+              active
+              tablet
+              now={3000}
+              onOpenTerminal={vi.fn()}
+              voiceBackend={voiceBackend}
+            />
+          </PageStack>,
+        ),
+      );
 
-    // Live streaming partial text is rendered.
-    expect(byTestId(root, "bot-chat-streaming")).toBeDefined();
+    render();
+
+    const history = byTestId(root, "bot-msg-assistant-2");
+    expect(
+      history
+        .queryAll((node) => node.props.accessibilityRole === "link")
+        .map((node) => node.props.children),
+    ).toEqual(["Website", "Mail"]);
+    expect(
+      history
+        .queryAll((node) => node.type === "ScrollView" && node.props.horizontal)
+        .map((node) => node.props.accessibilityLabel),
+    ).toEqual(["Table", "Code"]);
+    expect(
+      history.queryAll(
+        (node) =>
+          node.type === "Text" &&
+          typeof node.props.children === "string" &&
+          node.props.children.includes("example.invalid"),
+      ),
+    ).toHaveLength(0);
+
+    const timeline = byTestId(root, "bot-chat-timeline");
+    act(() => {
+      timeline.props.onScrollBeginDrag({
+        nativeEvent: { contentOffset: { y: 800 } },
+      });
+      timeline.props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 740 },
+          contentSize: { height: 1100 },
+          layoutMeasurement: { height: 300 },
+        },
+      });
+    });
+    act(() => {
+      timeline.props.onScrollEndDrag();
+      timeline.props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 800 },
+          contentSize: { height: 1100 },
+          layoutMeasurement: { height: 300 },
+        },
+      });
+    });
+    act(() => byTestId(root, "bot-jump-to-latest").props.onPress());
+    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(
+      root.container.queryAll((node) => node.props.testID === "bot-jump-to-latest"),
+    ).toHaveLength(0);
+
+    const activityToggle = byTestId(root, "bot-activity-toggle-t1");
+    expect(activityToggle.props.accessibilityLabel).toBe("Thinking\u2026");
+    expect(activityToggle.props.accessibilityState).toEqual({ expanded: false });
+    act(() => activityToggle.props.onPress());
+    expect(byTestId(root, "bot-activity-toggle-t1").props.accessibilityState).toEqual({
+      expanded: true,
+    });
+    expect(
+      root.container.queryAll((node) => node.props.testID === "bot-activity-entries-t1"),
+    ).toHaveLength(0);
+    act(() => {
+      mockLiveConversation.apply({
+        kind: "part_started",
+        revision: 2,
+        botId: "iris",
+        turnId: "t1",
+        startedAt: 2000,
+        part: {
+          kind: "activity",
+          id: "receipt",
+          entries: [
+            {
+              kind: "memory_receipt",
+              id: "receipt",
+              summary: "Updated MEMORY.md",
+              addedLine: "Review the source.",
+              createdAt: 1,
+            },
+          ],
+        },
+      });
+    });
+    expect(
+      byTestId(root, "bot-activity-entries-t1").queryAll(
+        (node) => node.type === "Text" && node.props.children === "Review the source.",
+      ),
+    ).toHaveLength(1);
+    const liveReply = byTestId(root, "bot-chat-streaming");
+    expect(
+      liveReply.queryAll(
+        (node) =>
+          node.type === "Text" &&
+          node.props.className === "font-semibold" &&
+          node.props.children === "Streaming reply",
+      ),
+    ).toHaveLength(1);
+
+    act(() => {
+      mockLiveConversation.apply({
+        kind: "part_reset",
+        revision: 2,
+        botId: "iris",
+        turnId: "t1",
+        partId: "reply",
+      });
+      mockLiveConversation.apply({
+        kind: "part_delta",
+        revision: 3,
+        botId: "iris",
+        turnId: "t1",
+        partId: "reply",
+        offset: 0,
+        delta: "**Retried reply**",
+      });
+    });
+    expect(
+      byTestId(root, "bot-chat-streaming").queryAll(
+        (node) => node.type === "Text" && node.props.children === "Retried reply",
+      ),
+    ).toHaveLength(1);
+
+    act(() =>
+      mockLiveConversation.apply({
+        kind: "part_completed",
+        revision: 4,
+        botId: "iris",
+        turnId: "t1",
+        part: { id: "reply", kind: "text", text: "**Retried reply** **Final**" },
+      }),
+    );
+    expect(
+      byTestId(root, "bot-chat-streaming").queryAll(
+        (node) => node.type === "Text" && node.props.children === "Final",
+      ),
+    ).toHaveLength(1);
+
+    expect(byTestId(root, "bot-chat-stop").props.accessibilityLabel).toBe("Stop");
+    await act(async () => byTestId(root, "bot-chat-stop").props.onPress());
+    expect(stopTurn).toHaveBeenCalledWith("t1");
+    expect(byTestId(root, "bot-chat-stop-notice").props.children).toMatch(
+      /Stop didn't take effect/,
+    );
+    mockConvState.current = { ...mockConvState.current, stopping: true };
+    render();
+    expect(byTestId(root, "bot-chat-stop").props).toMatchObject({
+      accessibilityLabel: "Stopping",
+      disabled: true,
+    });
+    mockConvState.current = { ...mockConvState.current, stopping: false };
+    render();
 
     // Expand collapsed activity and submit a correction on the DelegatedAnswer.
     act(() => byTestId(root, "bot-activity-toggle-act-1").props.onPress());
@@ -496,11 +746,70 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(byTestId(root, "bot-chat-input").props.value).toBe("Also open a task for Chrome");
     expect(byTestId(root, "bot-voice-transcribed-hint")).toBeDefined();
 
+    expect(root.container.queryAll((n) => n.props.testID === "bot-chat-stop")).toHaveLength(0);
+
     // Explicit Send submits the reviewed draft.
     await act(async () => {
       byTestId(root, "bot-chat-send").props.onPress();
     });
     expect(sendMessage).toHaveBeenCalledWith("Also open a task for Chrome");
+
+    mockConvState.current = {
+      ...mockConvState.current,
+      state: {
+        ...mockConvState.current.state,
+        activeTurn: null,
+        items: [
+          ...mockConvState.current.state.items,
+          {
+            kind: "system_notice",
+            id: "notice-2",
+            botId: "iris",
+            seq: 2,
+            code: "stopped",
+            text: "Stopped",
+            createdAt: 3000,
+          },
+        ],
+      },
+    };
+    render();
+    expect(byTestId(root, "bot-turn-stopped").props.children).toBe("Stopped");
+
+    const announce = vi.mocked(AccessibilityInfo.announceForAccessibility);
+    expect(announce).not.toHaveBeenCalled();
+    const reconnect = {
+      kind: "snapshot",
+      revision: 5,
+      environmentId: bot.environmentId,
+      bots: [bot],
+      conversation: {
+        bot,
+        items: [
+          {
+            kind: "assistant_message",
+            id: "assistant-t1",
+            botId: "iris",
+            turnId: "t1",
+            seq: 3,
+            parts: [{ id: "reply", kind: "text", text: "Finished while disconnected" }],
+            createdAt: 3000,
+          },
+        ],
+        activeTurn: null,
+        documents: [],
+        tasks: [],
+        decisionCards: [],
+        proofs: [],
+        delegatedAnswers: [],
+      },
+    } as const;
+    act(() => {
+      mockLiveConversation.disconnect();
+      mockLiveConversation.apply(reconnect);
+      mockLiveConversation.apply(reconnect);
+    });
+    expect(announce).toHaveBeenCalledExactlyOnceWith("Finished while disconnected");
 
     // On iPad, tapping the Bot name capsule in the column bar toggles the collapsible right-hand Bot home column.
     expect(root.container.queryAll((n) => n.props.testID === "ipad-bot-home-column")).toHaveLength(
@@ -562,7 +871,13 @@ describe("BotChatScreen (IOSBotChat)", () => {
             turnId: "turn-1",
             seq: 1,
             kind: "assistant_message",
-            text: "Historical reply remains viewable while quota-locked.",
+            parts: [
+              {
+                id: "reply",
+                kind: "text",
+                text: "Historical reply remains viewable while quota-locked.",
+              },
+            ],
             createdAt: 1_000,
           },
         ],
@@ -577,6 +892,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
       answeringCardId: null,
       previewBusy: false,
       readOnlySource: "snapshot",
@@ -811,7 +1128,13 @@ describe("BotChatScreen (IOSBotChat)", () => {
             botId: "nova-cloud",
             turnId: "t-open",
             seq: 2,
-            text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+            parts: [
+              {
+                id: "reply",
+                kind: "text",
+                text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+              },
+            ],
             createdAt: 1000,
           },
         ],
@@ -826,6 +1149,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
       answeringCardId: null,
       previewBusy: false,
       sendMessage: vi.fn(async () => undefined),
@@ -1021,6 +1346,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
       answeringCardId: null,
       previewBusy: false,
       sendMessage: vi.fn(async () => undefined),
@@ -1122,6 +1449,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
       answeringCardId: null,
       previewBusy: false,
       sendMessage: vi.fn(async () => undefined),
@@ -1189,7 +1518,13 @@ describe("BotChatScreen (IOSBotChat)", () => {
         botId: "nova",
         turnId: "t-open",
         seq: 2,
-        text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+        parts: [
+          {
+            id: "reply",
+            kind: "text",
+            text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+          },
+        ],
         createdAt: 1000,
       },
     ];
@@ -1208,6 +1543,8 @@ describe("BotChatScreen (IOSBotChat)", () => {
       loading: false,
       error: null,
       sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
       answeringCardId: null,
       previewBusy: false,
       sendMessage,

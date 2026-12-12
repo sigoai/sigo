@@ -104,6 +104,8 @@ const storedEventRowSchema = z.object({
   actor_name: z.string().nullable(),
   from_value: z.string().nullable(),
   to_value: z.string().nullable(),
+  previous_owner_name: z.string().nullable().optional(),
+  next_owner_name: z.string().nullable().optional(),
   note: z.string().nullable(),
   created_at: z.number().int(),
 });
@@ -124,6 +126,79 @@ function toStatusRow(raw: Record<string, unknown>): TaskStatusRow {
     anchor: row.anchor,
     isDefault: row.is_default === 1,
   };
+}
+
+function isTaskPriorityValue(value: unknown): value is TaskRow["priority"] {
+  return (
+    value === "none" ||
+    value === "urgent" ||
+    value === "high" ||
+    value === "medium" ||
+    value === "low"
+  );
+}
+
+function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTaskRow {
+  const id = raw["id"];
+  const number = raw["number"];
+  const title = raw["title"];
+  const statusId = raw["status_id"];
+  const priority = raw["priority"];
+  const ownerId = raw["owner_id"];
+  const dueDate = raw["due_date"];
+  const descriptionMarkdown = raw["description_markdown"];
+  const descriptionSource = raw["description_source"];
+  const projectId = raw["project_id"];
+  const parentTaskId = raw["parent_task_id"];
+  const createdBy = raw["created_by"];
+  const createdAt = raw["created_at"];
+  const updatedAt = raw["updated_at"];
+  const deletedAt = raw["deleted_at"];
+  const deletedBy = raw["deleted_by"];
+  const deletedByName = raw["deleted_by_name"];
+
+  if (
+    typeof id === "string" &&
+    typeof number === "number" &&
+    Number.isInteger(number) &&
+    number > 0 &&
+    typeof title === "string" &&
+    typeof statusId === "string" &&
+    isTaskPriorityValue(priority) &&
+    (ownerId === null || typeof ownerId === "string") &&
+    (dueDate === null || typeof dueDate === "string") &&
+    typeof descriptionMarkdown === "string" &&
+    (descriptionSource === "client" || descriptionSource === "markdown") &&
+    (projectId === null || typeof projectId === "string") &&
+    (parentTaskId === null || typeof parentTaskId === "string") &&
+    typeof createdBy === "string" &&
+    typeof createdAt === "number" &&
+    typeof updatedAt === "number" &&
+    (deletedAt === null || typeof deletedAt === "number") &&
+    (deletedBy === null || typeof deletedBy === "string") &&
+    (deletedByName === null || typeof deletedByName === "string")
+  ) {
+    return {
+      id,
+      number,
+      title,
+      status_id: statusId,
+      priority,
+      owner_id: ownerId,
+      due_date: dueDate,
+      description_markdown: descriptionMarkdown,
+      description_source: descriptionSource,
+      project_id: projectId,
+      parent_task_id: parentTaskId,
+      created_by: createdBy,
+      created_at: createdAt,
+      updated_at: updatedAt,
+      deleted_at: deletedAt,
+      deleted_by: deletedBy,
+      deleted_by_name: deletedByName,
+    };
+  }
+  return storedTaskRowSchema.parse(raw);
 }
 
 function toTaskRow(row: StoredTaskRow, workspaceKey: string): TaskRow {
@@ -158,6 +233,10 @@ function toTaskEvent(raw: Record<string, unknown>): TaskEvent {
     actorName: row.actor_name,
     fromValue: row.from_value,
     toValue: row.to_value,
+    ...(row.previous_owner_name !== undefined &&
+      row.previous_owner_name !== null && { previousOwnerName: row.previous_owner_name }),
+    ...(row.next_owner_name !== undefined &&
+      row.next_owner_name !== null && { nextOwnerName: row.next_owner_name }),
     note: row.note,
     createdAt: row.created_at,
   };
@@ -207,13 +286,17 @@ function recordTaskEvent(
     readonly actorName: string | null;
     readonly fromValue: string | null;
     readonly toValue: string | null;
+    readonly previousOwnerName?: string | null | undefined;
+    readonly nextOwnerName?: string | null | undefined;
     readonly note: string | null;
     readonly createdAt: number;
   },
 ): void {
   tx.run(
-    `INSERT INTO task_events (id, task_id, kind, actor_account_id, actor_name, from_value, to_value, note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO task_events (
+       id, task_id, kind, actor_account_id, actor_name,
+       from_value, to_value, previous_owner_name, next_owner_name, note, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     uuidv7(event.createdAt),
     event.taskId,
     event.kind,
@@ -221,6 +304,8 @@ function recordTaskEvent(
     event.actorName,
     event.fromValue,
     event.toValue,
+    event.previousOwnerName ?? null,
+    event.nextOwnerName ?? null,
     event.note,
     event.createdAt,
   );
@@ -455,6 +540,8 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     readonly kind: TaskEventKind;
     readonly fromValue: string | null;
     readonly toValue: string | null;
+    readonly previousOwnerName?: string | null | undefined;
+    readonly nextOwnerName?: string | null | undefined;
     readonly note: string | null;
   }> = [];
 
@@ -484,10 +571,16 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     });
   }
   if (nextOwnerId !== existing.owner_id) {
+    const previousOwnerName = existing.owner_id
+      ? (ctx.getMember(existing.owner_id)?.name ?? null)
+      : null;
+    const nextOwnerName = nextOwnerId ? (ctx.getMember(nextOwnerId)?.name ?? null) : null;
     events.push({
       kind: "owner_changed",
       fromValue: existing.owner_id,
       toValue: nextOwnerId,
+      previousOwnerName,
+      nextOwnerName,
       note: null,
     });
   }
@@ -544,6 +637,8 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
       actorName: ctx.actorName,
       fromValue: ev.fromValue,
       toValue: ev.toValue,
+      previousOwnerName: ev.previousOwnerName ?? null,
+      nextOwnerName: ev.nextOwnerName ?? null,
       note: ev.note,
       createdAt: ctx.now,
     });
@@ -733,7 +828,8 @@ function handleListEventsQuery(
     throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
   }
   const rows = ctx.store.all(
-    `SELECT id, task_id, kind, actor_account_id, actor_name, from_value, to_value, note, created_at
+    `SELECT id, task_id, kind, actor_account_id, actor_name, from_value, to_value,
+            previous_owner_name, next_owner_name, note, created_at
      FROM task_events
      WHERE task_id = ?
      ORDER BY created_at ASC, rowid ASC`,
@@ -898,6 +994,36 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       [GET_DELETED_TASK_INFO_QUERY]: handleGetDeletedInfoQuery,
       [RESOLVE_TASK_BY_NUMBER_QUERY]: handleResolveByNumberQuery,
     },
+    bodyAdapters: [
+      {
+        entityType: "task",
+        getBodyState(tx, entityId, bodyKind) {
+          if (bodyKind !== "description") {
+            return { exists: false, deleted: false, seedMarkdown: null };
+          }
+          const row = readStoredTask(tx, entityId);
+          if (!row) {
+            return { exists: false, deleted: false, seedMarkdown: null };
+          }
+          return {
+            exists: true,
+            deleted: row.deleted_at !== null,
+            // ADR-0060: client-created Tasks never seed from markdown; only markdown-sourced Bot/API/import Tasks seed once.
+            seedMarkdown:
+              row.description_source === "markdown" && row.description_markdown.length > 0
+                ? row.description_markdown
+                : null,
+          };
+        },
+        applyBodyMarkdownSnapshot(ctx, input) {
+          if (input.bodyKind !== "description") return;
+          updateTaskDescriptionSnapshot(ctx, {
+            taskId: input.entityId,
+            descriptionMarkdown: input.markdown,
+          });
+        },
+      },
+    ],
     readSnapshot: (tx, workspaceKey) => {
       const statusRows = tx.all(
         `SELECT id, name, category, position, anchor, is_default
@@ -936,7 +1062,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         },
         {
           collection: TASKS_COLLECTION,
-          items: taskRows.map((raw) => toTaskRow(storedTaskRowSchema.parse(raw), workspaceKey)),
+          items: taskRows.map((raw) => toTaskRow(parseStoredTaskRowFast(raw), workspaceKey)),
         },
         {
           collection: TASK_COMMENTS_COLLECTION,
@@ -980,6 +1106,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
               actorName: null,
               fromValue: event.accountId,
               toValue: null,
+              previousOwnerName: event.previousName,
+              nextOwnerName: null,
               note,
               createdAt: txCtx.now,
             });

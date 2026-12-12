@@ -1,4 +1,4 @@
-import { useStore } from "@sigo/state/react";
+import { useShallow, useStore } from "@sigo/state/react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -23,6 +23,8 @@ import {
   type BotEnvironmentClient,
 } from "./bot-query-options.ts";
 
+const EMPTY_PARTS = [] as const;
+
 interface ConversationLease {
   readonly key: string;
   readonly queries: QueryClient;
@@ -39,7 +41,16 @@ export interface BotConversationSubscription extends BotConversationState {
 export function useBotConversationSubscription(
   client: BotEnvironmentClient,
   botId: string,
-  { active = true, avoidWake = false }: { readonly active?: boolean; readonly avoidWake?: boolean },
+  {
+    active = true,
+    avoidWake = false,
+    includeLiveReplyParts = true,
+  }: {
+    readonly active?: boolean;
+    readonly avoidWake?: boolean;
+    /** Disable when the renderer subscribes to the active turn's parts separately. */
+    readonly includeLiveReplyParts?: boolean;
+  },
 ): BotConversationSubscription {
   const queryClient = useQueryClient();
   const identity = JSON.stringify([client.environmentKey, botId, avoidWake]);
@@ -58,13 +69,30 @@ export function useBotConversationSubscription(
     setLease(current);
   }
   const { conversation } = current;
-  const updates = useStore(conversation.store, (value) => value);
+  const selectTurn = useShallow((turn: BotConversationState["view"]["activeTurn"]) =>
+    turn && !includeLiveReplyParts
+      ? { turnId: turn.turnId, startedAt: turn.startedAt, parts: EMPTY_PARTS }
+      : turn,
+  );
+  const { online, pages, loadingPage, ...live } = useStore(
+    conversation.store,
+    useShallow(({ live, online, pages, loadingPage }) => ({
+      ...live,
+      activeTurn: selectTurn(live.activeTurn),
+      online,
+      pages,
+      loadingPage,
+    })),
+  );
   const query = useQuery({
     ...botDetailQueryOptions(client, botId, avoidWake, () => conversation.store.getState().online),
     enabled: active,
   });
 
-  const state = conversation.project(updates, active ? query.data : undefined);
+  const state = conversation.project(
+    { live, online, pages, loadingPage },
+    active ? query.data : undefined,
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -108,7 +136,7 @@ export function useBotConversationSubscription(
           queryClient.removeQueries({
             queryKey: botQueryKeys.detail(client.environmentKey, botId),
           });
-        } else if (event.kind !== "turn_delta" && after.online && after.live !== before.live) {
+        } else if (!event.kind.startsWith("part_") && after.online && after.live !== before.live) {
           const response = asBotResponse(after.live);
           if (response) {
             queryClient.setQueryData<BotConversationRead>(detailKey, {

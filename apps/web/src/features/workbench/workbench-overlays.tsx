@@ -1,8 +1,7 @@
 import { useStore } from "@sigo/state/react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { createContext, useContext, useRef, useLayoutEffect, type ReactNode } from "react";
 
-import { closeSettingsLink } from "../settings/settings-links.ts";
 import { captureFocus as activeFocus } from "./focus-return.ts";
 import { useShortcutTargets } from "./shortcuts.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
@@ -11,7 +10,7 @@ interface WorkbenchOverlays {
   paletteOpen: boolean;
   paletteGeneration: number;
   paletteUnavailable: string | undefined;
-  openPalette(this: void, fromSettings?: boolean): void | false;
+  openPalette(this: void): void | false;
   closePalette(this: void): void;
   paletteOpenedFromInput(this: void): boolean;
   captureFocus(this: void, preferred?: HTMLElement | null): number;
@@ -35,9 +34,7 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
       chromeStore.setState({ palette: { ...palette, open: false } });
     }
   }, [chromeStore, palette, paletteOpen]);
-  const navigate = useNavigate();
   const targets = useShortcutTargets();
-  // Palette mounts with the sidebar. Confirm the palette trigger is available before closing Settings so Settings stays open while awaiting approval or without a directory.
   const paletteUnavailable = targets.get("command-palette")?.available
     ? undefined
     : "This computer's terminal directory is not available yet";
@@ -97,10 +94,9 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
         paletteOpen,
         paletteGeneration: palette?.generation ?? 0,
         paletteUnavailable,
-        openPalette(this: void, fromSettings = false) {
+        openPalette(this: void) {
           if (paletteUnavailable) return false;
           chromeStore.setState({ palette: { location, generation: captureFocus(), open: true } });
-          if (fromSettings) void navigate(closeSettingsLink(true));
         },
         closePalette: () => {
           const current = chromeStore.getState().palette;

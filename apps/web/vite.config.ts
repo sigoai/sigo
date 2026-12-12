@@ -37,7 +37,7 @@ export default defineConfig({
     "import.meta.env.VITE_SIGO_RELEASE_SHA": JSON.stringify(process.env["SIGO_RELEASE_SHA"] || ""),
   },
   resolve: {
-    dedupe: ["react", "react-dom", "@tanstack/react-query"],
+    dedupe: ["react", "react-dom", "@tanstack/react-query", "@tanstack/react-db"],
   },
   plugins: [
     tanstackStart({

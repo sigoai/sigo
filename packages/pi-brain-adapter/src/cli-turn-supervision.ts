@@ -64,7 +64,14 @@ export function nextWithin<T>(
 
 /** Events that show the agent is answering; `session`, `spawned`, and `error` do not count. */
 function isContentEvent(event: CliSubprocessEvent): boolean {
-  return event.kind === "text_delta" || event.kind === "tool_call" || event.kind === "done";
+  return (
+    event.kind === "text_delta" ||
+    event.kind === "thinking_started" ||
+    event.kind === "tool_started" ||
+    event.kind === "tool_finished" ||
+    event.kind === "tool_call" ||
+    event.kind === "done"
+  );
 }
 
 export function deadlineMessage(code: "first_event_timeout" | "idle_timeout", ms: number): string {

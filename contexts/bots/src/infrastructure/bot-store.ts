@@ -29,6 +29,8 @@ import {
   type BotSummary,
   type BotAgentDriver,
   BOT_TURN_TERMINAL_STATUSES,
+  botReplyText,
+  type BotReplyPart,
   type BotTurnTerminalStatus,
 } from "../contract.ts";
 import type { BotFileStore } from "./bot-file-store.ts";
@@ -178,7 +180,7 @@ export type NewConversationItemInput =
       readonly kind: "assistant_message";
       readonly id: string;
       readonly turnId: string;
-      readonly text: string;
+      readonly parts: readonly BotReplyPart[];
       readonly durationMs?: number;
       readonly createdAt: number;
     }
@@ -194,7 +196,7 @@ export type NewConversationItemInput =
   | {
       readonly kind: "system_notice";
       readonly id: string;
-      readonly code: "created" | "paused" | "resumed" | "migrated";
+      readonly code: Extract<BotConversationItem, { kind: "system_notice" }>["code"];
       readonly text: string;
       readonly createdAt: number;
     }
@@ -803,7 +805,7 @@ export function createBotStore(sqlite: SqliteStore, files: BotFileStore): BotSto
           recentMessages.push({
             seq: item.seq,
             role: "assistant",
-            text: item.text,
+            text: botReplyText(item.parts),
             createdAt: item.createdAt,
           });
         }
