@@ -82,6 +82,8 @@ export type RemoteComputerError =
   | "computer_offline"
   | "device_revoked"
   | "remote_write_disabled"
+  | "caller_identity_unavailable"
+  | "approval_unavailable"
   | "update_client"
   | "update_daemon"
   | "update_unavailable"
@@ -94,9 +96,13 @@ export type RemoteComputerResult =
   | { kind: "devices"; state: TrustedDevices }
   | { kind: "workbench"; data: CliWorkbenchReply }
   | { kind: "update_started" }
+  | { kind: "approval_required"; requestId: string }
   | { kind: "error"; code: RemoteComputerError };
 
-export type RemoteComputerRejection = Extract<RemoteComputerResult, { kind: "error" | "pending" }>;
+export type RemoteComputerRejection = Extract<
+  RemoteComputerResult,
+  { kind: "error" | "pending" | "approval_required" }
+>;
 
 export const remoteComputerResultSchema: z.ZodType<RemoteComputerResult> = z.discriminatedUnion(
   "kind",
@@ -110,6 +116,7 @@ export const remoteComputerResultSchema: z.ZodType<RemoteComputerResult> = z.dis
     z.strictObject({ kind: z.literal("devices"), state: trustedDevicesSchema }),
     z.strictObject({ kind: z.literal("workbench"), data: cliWorkbenchReplySchema }),
     z.strictObject({ kind: z.literal("update_started") }),
+    z.strictObject({ kind: z.literal("approval_required"), requestId: z.uuid() }),
     z.strictObject({
       kind: z.literal("error"),
       code: z.enum([
@@ -119,6 +126,8 @@ export const remoteComputerResultSchema: z.ZodType<RemoteComputerResult> = z.dis
         "computer_offline",
         "device_revoked",
         "remote_write_disabled",
+        "caller_identity_unavailable",
+        "approval_unavailable",
         "update_client",
         "update_daemon",
         "update_unavailable",

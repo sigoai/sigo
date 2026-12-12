@@ -5,7 +5,12 @@ import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-import { environmentKeyFingerprint, type IssuedTicket } from "@sigo/access/contract";
+import {
+  environmentKeyFingerprint,
+  type IssuedTicket,
+  type OwnerDeviceCommand,
+  type OwnerDeviceResult,
+} from "@sigo/access/contract";
 import {
   Access,
   accessSessionCookie,
@@ -74,6 +79,7 @@ import {
 import { AccessUnavailable, type AccessAuthority } from "./access-authority.ts";
 import { createAccessSupervisor } from "./access-supervisor.ts";
 import { AccountLinker } from "./account-link.ts";
+import { classifyNativeCaller } from "./agent-context.ts";
 import { createAgentLimitsReader } from "./agent-limits.ts";
 import { ownerAccess } from "./api-context.ts";
 import { deferredBotPushSource } from "./bot-push-alerts.ts";
@@ -127,10 +133,13 @@ import {
   TUNNEL_HEADER,
 } from "./loopback.ts";
 import { findBotsUsingSubscription } from "./model-access-runtime.ts";
+import type { NativeCaller } from "./native-caller.ts";
 import { approvalRequestNotice, newDeviceNotice, unlinkedNotice } from "./notices.ts";
+import { OperationApprovals } from "./operation-approvals.ts";
 import { serveProtocolHello } from "./protocol-http.ts";
 import { startProtocolSocket } from "./protocol-socket.ts";
 import { createRelaySupervisor } from "./relay-supervisor.ts";
+import type { RemoteComputerCommand, RemoteComputerResult } from "./remote-computer-contract.ts";
 import {
   REMOTE_RUNTIME_UPDATE_FEATURE,
   REMOTE_RUNTIME_UPDATE_PATH,
@@ -534,7 +543,18 @@ async function runHostDaemon(
   // Inbox list, Inbox stream, and push notifications all read from the marked projection.
   const inbox = marks.marked(agents);
   // Inbox list and Inbox stream also include handoff entries; push notifications ignore handoff.
-  const inboxWithHandoff = handoff.attach(inbox);
+  const operationApprovals = new OperationApprovals(
+    environmentName,
+    (caller, signal) => classifyNativeCaller(caller, coreSessions, environmentId, signal),
+    shutdown.signal,
+    () => {
+      const link = loadAccountLink(stateDirectory);
+      return link
+        ? JSON.stringify([link.service, link.accountId, link.linkedAt.getTime(), link.unlinkedAt])
+        : "";
+    },
+  );
+  const inboxWithHandoff = operationApprovals.attach(handoff.attach(inbox));
   // Drop control records when Terminals exit: keep only Terminals still in Inbox (needed only for Quick reply and stale notices).
   agents.subscribe(() => {
     const projected = agents.current();
@@ -576,6 +596,54 @@ async function runHostDaemon(
     allowWrites: options.allowRemoteWrites === true,
     shutdown: shutdown.signal,
   });
+  async function ownerDevice(
+    command: OwnerDeviceCommand,
+    caller: NativeCaller,
+  ): Promise<OwnerDeviceResult> {
+    if (command.action === "list") return access.runOwnerDeviceCommand(command);
+    const labels = {
+      policy: "Change device approval policy",
+      approve: "Approve new device",
+      confirm: "Confirm device",
+      deny: "Decline new device",
+      restore: "Restore device access",
+      revoke: "Revoke device access",
+    };
+    const state = await access.ownerDevices();
+    const deviceId = "deviceId" in command ? command.deviceId : undefined;
+    const target = deviceId
+      ? (state.devices.find(({ id }) => id === deviceId)?.name ??
+        state.approvals.find((entry) => entry.deviceId === deviceId)?.name ??
+        deviceId)
+      : environmentName();
+    return operationApprovals.run(
+      caller,
+      { action: labels[command.action], target },
+      async (signal) => {
+        signal.throwIfAborted();
+        return access.runOwnerDeviceCommand(command);
+      },
+      undefined,
+      (result) => result.kind === "applied",
+    );
+  }
+
+  function nativeRemoteComputer(
+    command: RemoteComputerCommand,
+    caller: NativeCaller,
+  ): Promise<RemoteComputerResult> {
+    if (command.action !== "update") return remoteComputer(command);
+    if (!options.allowRemoteWrites)
+      return Promise.resolve({ kind: "error", code: "remote_write_disabled" });
+    return operationApprovals.run(
+      caller,
+      { action: "Update Sigo", target: command.id },
+      () => remoteComputer(command),
+      undefined,
+      (result) => result.kind === "update_started",
+    );
+  }
+
   const streamsSupervisor =
     options.workers &&
     createStreamsSupervisor({
@@ -583,8 +651,8 @@ async function runHostDaemon(
       protocol,
       holder: lock.holder,
       diagnostics: readDiagnostics,
-      ownerDevice: (command) => access.runOwnerDeviceCommand(command),
-      remoteComputer,
+      ownerDevice,
+      remoteComputer: nativeRemoteComputer,
       ownerWorkbench,
       agentCommand: (call, signal, caller) => agentCommand(call, signal, caller),
       log,
@@ -759,7 +827,12 @@ async function runHostDaemon(
     inbox,
     watchCore,
   });
-  const agentCommand = cliAgentProcedure(serveAgent, remoteComputer);
+  const agentCommand = cliAgentProcedure(
+    serveAgent,
+    remoteComputer,
+    operationApprovals,
+    options.allowRemoteWrites === true,
+  );
 
   function abortCoreStreams() {
     for (const controller of coreStreams) controller.abort();
@@ -1011,6 +1084,7 @@ async function runHostDaemon(
           return registered;
         },
         inbox: inboxWithHandoff,
+        operationApprovals,
         marks,
         coreSessions,
         terminalControl,
@@ -1204,8 +1278,8 @@ async function runHostDaemon(
     if (!streamsSupervisor)
       stopProtocolSocket = await startProtocolSocket(stateDirectory, protocol, lock.holder, {
         diagnostics: readDiagnostics,
-        ownerDevice: (command) => access.runOwnerDeviceCommand(command),
-        remoteComputer,
+        ownerDevice,
+        remoteComputer: nativeRemoteComputer,
         ownerWorkbench,
         agentCommand,
       });

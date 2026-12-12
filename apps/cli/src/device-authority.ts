@@ -9,43 +9,54 @@ import {
   NativeDeviceManagementUnavailable,
   requestNativeOwnerDevice,
 } from "@sigo/host-daemon/protocol-client";
-import { PUSH_REGISTRATION_CASCADE } from "@sigo/notifications/server";
 import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
 
 import cli from "../package.json" with { type: "json" };
 import type { CliContext } from "./context.ts";
+import { operationApprovalFailure } from "./operation-approval.ts";
 import { CliFailure } from "./output.ts";
 
 export async function runOwnerDeviceCommand(
   context: CliContext,
   command: OwnerDeviceCommand,
-): Promise<OwnerDeviceResult> {
+): Promise<Exclude<OwnerDeviceResult, { kind: "approval_required" | "error" }>> {
   const { stateDirectory, runtime } = context;
   await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
   assertPrivateStateDirectory(stateDirectory);
   const instance = await runWithOfflineInstanceLock(stateDirectory, () => {
-    const access = new Access(
-      stateDirectory,
-      undefined,
-      command.action === "revoke" ? [PUSH_REGISTRATION_CASCADE] : [],
-    );
+    if (command.action !== "list")
+      throw new CliFailure(
+        "computer_offline",
+        "Changing device access requires the Computer service.",
+        "Start the Computer service with sigo daemon run.",
+      );
+    const access = new Access(stateDirectory);
     try {
       return access.runOwnerDeviceCommand(command);
     } finally {
       access.close();
     }
   });
-  if (instance.kind === "offline") return instance.value;
+  if (instance.kind === "offline") {
+    const result = instance.value;
+    if (result.kind === "approval_required" || result.kind === "error")
+      throw operationApprovalFailure(result);
+    return result;
+  }
   if (runtime.release?.key)
     await (await import("./update-command.ts")).updateOlderLocalDaemon(context);
   try {
-    return await requestNativeOwnerDevice(
+    const result = await requestNativeOwnerDevice(
       stateDirectory,
       environmentHello(runtime.release?.version ?? cli.version),
       command,
-      AbortSignal.timeout(2500),
+      AbortSignal.timeout(6000),
     );
+    if (result.kind === "approval_required" || result.kind === "error")
+      throw operationApprovalFailure(result);
+    return result;
   } catch (error) {
+    if (error instanceof CliFailure) throw error;
     if (
       error instanceof EnvironmentUpdateRequired ||
       error instanceof NativeDeviceManagementUnavailable

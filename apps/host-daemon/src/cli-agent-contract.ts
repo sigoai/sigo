@@ -127,7 +127,8 @@ export const agentRecordSchema: z.ZodType<AgentRecord> = z.union([
     z.strictObject({ kind: z.literal("agent_error"), code: z.enum(agentErrorCodes) }),
   ]),
   remoteComputerResultSchema.transform((result, context) => {
-    if (result.kind === "pending" || result.kind === "error") return result;
+    if (result.kind === "pending" || result.kind === "error" || result.kind === "approval_required")
+      return result;
     context.issues.push({ code: "custom", input: result, message: "Invalid Agent record." });
     return z.NEVER;
   }),

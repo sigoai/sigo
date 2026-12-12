@@ -32,6 +32,7 @@ import {
   type CliWorkbenchOperation,
   type CliWorkbenchReply,
 } from "./cli-workbench-contract.ts";
+import { NATIVE_OPERATION_APPROVAL_FEATURE } from "./native-caller.ts";
 import type { nativeProtocolContract } from "./native-protocol-contract.ts";
 import {
   environmentSocketPath,
@@ -169,6 +170,7 @@ export function requestNativeRemoteComputer(
           ...new Set([
             ...hello.features,
             REMOTE_COMPUTER_FEATURE,
+            ...(command.action === "update" ? [NATIVE_OPERATION_APPROVAL_FEATURE] : []),
             ...(command.action === "workbench" ? [CLI_WORKBENCH_FEATURE] : []),
           ]),
         ],
@@ -177,7 +179,11 @@ export function requestNativeRemoteComputer(
         descriptor,
         await client.hello(descriptor, { signal }),
       );
-      if (!protocol.features.includes(REMOTE_COMPUTER_FEATURE))
+      if (
+        !protocol.features.includes(REMOTE_COMPUTER_FEATURE) ||
+        (command.action === "update" &&
+          !protocol.features.includes(NATIVE_OPERATION_APPROVAL_FEATURE))
+      )
         throw new NativeRemoteComputerUnavailable();
       if (command.action === "workbench" && !protocol.features.includes(CLI_WORKBENCH_FEATURE))
         throw new NativeWorkbenchUnavailable();
@@ -200,15 +206,28 @@ export function requestNativeAgent(
     signal,
     MAX_INTERNAL_BODY_BYTES,
     async (client) => {
+      const guarded =
+        call.scope === "remote" &&
+        (call.operation.action === "reply" || call.operation.action === "stop");
       const descriptor = {
         ...hello,
-        features: [...new Set([...hello.features, CLI_AGENT_FEATURE])],
+        features: [
+          ...new Set([
+            ...hello.features,
+            CLI_AGENT_FEATURE,
+            ...(guarded ? [NATIVE_OPERATION_APPROVAL_FEATURE] : []),
+          ]),
+        ],
       };
       const protocol = acceptEnvironmentHello(
         descriptor,
         await client.hello(descriptor, { signal }),
       );
-      if (!protocol.features.includes(CLI_AGENT_FEATURE)) throw new NativeAgentUnavailable();
+      if (
+        !protocol.features.includes(CLI_AGENT_FEATURE) ||
+        (guarded && !protocol.features.includes(NATIVE_OPERATION_APPROVAL_FEATURE))
+      )
+        throw new NativeAgentUnavailable();
       const records = await client.agentCommand(call, { signal });
       for await (const value of records) {
         if (record(agentRecordSchema.parse(value)) === false) break;
@@ -232,13 +251,23 @@ export function requestNativeOwnerDevice(
     async (client) => {
       const descriptor = {
         ...hello,
-        features: [...new Set([...hello.features, OWNER_DEVICE_COMMAND_FEATURE])],
+        features: [
+          ...new Set([
+            ...hello.features,
+            OWNER_DEVICE_COMMAND_FEATURE,
+            ...(command.action !== "list" ? [NATIVE_OPERATION_APPROVAL_FEATURE] : []),
+          ]),
+        ],
       };
       const protocol = acceptEnvironmentHello(
         descriptor,
         await client.hello(descriptor, { signal }),
       );
-      if (!protocol.features.includes(OWNER_DEVICE_COMMAND_FEATURE))
+      if (
+        !protocol.features.includes(OWNER_DEVICE_COMMAND_FEATURE) ||
+        (command.action !== "list" &&
+          !protocol.features.includes(NATIVE_OPERATION_APPROVAL_FEATURE))
+      )
         throw new NativeDeviceManagementUnavailable();
       return ownerDeviceResultSchema.parse(await client.ownerDevice(command, { signal }));
     },

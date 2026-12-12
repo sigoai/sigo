@@ -49,15 +49,18 @@ export class OperationApprovals {
   readonly #origin: () => string;
   readonly #classify: (caller: NativeCaller, signal: AbortSignal) => Promise<AgentContext>;
   readonly #lifetime: AbortSignal;
+  readonly #scope: (() => string) | undefined;
 
   constructor(
     origin: () => string,
     classify: (caller: NativeCaller, signal: AbortSignal) => Promise<AgentContext>,
     lifetime: AbortSignal,
+    scope?: () => string,
   ) {
     this.#origin = origin;
     this.#classify = classify;
     this.#lifetime = lifetime;
+    this.#scope = scope;
     lifetime.addEventListener(
       "abort",
       () => {
@@ -118,6 +121,7 @@ export class OperationApprovals {
     requestSignal?: AbortSignal,
     succeeded: (result: T) => boolean = () => true,
   ): Promise<T | OperationAdmissionError> {
+    const scope = this.#scope?.();
     const signal = requestSignal
       ? AbortSignal.any([requestSignal, this.#lifetime])
       : this.#lifetime;
@@ -144,7 +148,8 @@ export class OperationApprovals {
     };
     const request: Request = {
       view,
-      execute: async (approvalSignal) => succeeded(await execute(approvalSignal)),
+      execute: async (approvalSignal) =>
+        scope === this.#scope?.() && succeeded(await execute(approvalSignal)),
       timer: setTimeout(() => this.#settle(request, "expired"), REQUEST_LIFETIME_MS).unref(),
     };
     this.#records.set(id, request);

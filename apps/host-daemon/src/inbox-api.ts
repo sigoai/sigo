@@ -12,6 +12,8 @@ import {
   inboxPreviewRequestSchema,
   inboxReplyRequestSchema,
   inboxResumeRequestSchema,
+  OPERATION_APPROVAL_PATH,
+  operationApprovalDecisionSchema,
   requestIdentity,
   type ControlHolder,
   type InboxRequest,
@@ -260,9 +262,62 @@ const deviceOpen = deviceInbox(async ({ response, options, session }, device, bo
   });
 });
 
+const ownerApproval: OwnerHandler = async ({ request, response, options, caller, access }) => {
+  const parsed = operationApprovalDecisionSchema.safeParse(await readJson(request));
+  if (!parsed.success) return reject(response, 400, "invalid_request");
+  const session = new AbortController();
+  const stop = access.watch(session);
+  try {
+    const result = await options.operationApprovals.decide(
+      parsed.data.requestId,
+      parsed.data.decision,
+      { active: caller.active, label: "This computer", signal: session.signal },
+    );
+    if (!result) return reject(response, 404, "request_unavailable");
+    return send(response, 200, result);
+  } finally {
+    stop();
+  }
+};
+
+const deviceApproval: DeviceHandler = async ({ request, response, options, session }) => {
+  if (!session || !options.access.hasSession(session))
+    return reject(response, 401, "session_required");
+  const body = await readJson(request);
+  const proof = proofSchema.safeParse(body);
+  const decision = operationApprovalDecisionSchema.safeParse(
+    typeof body === "object" && body && "approval" in body ? body.approval : undefined,
+  );
+  if (!proof.success || !decision.success) return reject(response, 400, "invalid_request");
+  const active = () => options.access.hasSession(session);
+  if (
+    !(await options.access.authorizeSession("operation-approval", session, proof.data)) ||
+    !active()
+  )
+    return reject(response, 403, "invalid_proof");
+  const revoked = new AbortController();
+  const stop = options.access.watchAccessSession(session, revoked);
+  try {
+    const result = await options.operationApprovals.decide(
+      decision.data.requestId,
+      decision.data.decision,
+      {
+        active,
+        label: options.access.sessionDeviceName(session) ?? "Trusted device",
+        signal: revoked.signal,
+      },
+    );
+    if (!result) return reject(response, 404, "request_unavailable");
+    return send(response, 200, result);
+  } finally {
+    stop();
+  }
+};
+
 /** Routes for Inbox and push registration. */
 export const INBOX_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [INBOX_PATHS.inbox]: { owner: ownerInbox, device: deviceInboxList },
+  [OPERATION_APPROVAL_PATH]: { owner: ownerApproval, device: deviceApproval },
   [INBOX_PATHS.stream]: {
     owner: async ({ request, response, options, access }) => {
       const resume = inboxResumeRequestSchema.safeParse((await readJson(request)) ?? {});

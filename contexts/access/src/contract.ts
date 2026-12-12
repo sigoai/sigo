@@ -325,12 +325,19 @@ export const ownerDeviceCommandSchema: z.ZodType<OwnerDeviceCommand> = z.discrim
 export type OwnerDeviceResult =
   | { kind: "devices"; state: OwnerDevices }
   | { kind: "applied"; policy: AccessPolicy }
-  | { kind: "missing" };
+  | { kind: "missing" }
+  | { kind: "approval_required"; requestId: string }
+  | { kind: "error"; code: "caller_identity_unavailable" | "approval_unavailable" };
 
 export const ownerDeviceResultSchema: z.ZodType<OwnerDeviceResult> = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("devices"), state: ownerDevicesSchema }),
   z.strictObject({ kind: z.literal("applied"), policy: accessPolicySchema }),
   z.strictObject({ kind: z.literal("missing") }),
+  z.strictObject({ kind: z.literal("approval_required"), requestId: z.uuid() }),
+  z.strictObject({
+    kind: z.literal("error"),
+    code: z.enum(["caller_identity_unavailable", "approval_unavailable"]),
+  }),
 ]);
 
 export { matchDevicePrefix, MIN_DEVICE_PREFIX } from "./application/device-prefix.ts";

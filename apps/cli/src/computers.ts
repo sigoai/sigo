@@ -17,6 +17,7 @@ import { environmentRenameSchema } from "@sigo/relay/contract";
 import cli from "../package.json" with { type: "json" };
 import { checkLocalAccount, resolveAccount } from "./account-session.ts";
 import type { CliContext } from "./context.ts";
+import { operationApprovalFailure } from "./operation-approval.ts";
 import { CliFailure } from "./output.ts";
 import { confirmChange } from "./prompt.ts";
 import { requireReference } from "./reference-command.ts";
@@ -260,6 +261,9 @@ export async function requireLocalDeviceComputer(
 
 function reportRemoteFailure(code: RemoteComputerError, id: string): never {
   switch (code) {
+    case "caller_identity_unavailable":
+    case "approval_unavailable":
+      throw operationApprovalFailure({ kind: "error", code });
     case "account_mismatch":
       throw new CliFailure(
         code,
@@ -336,6 +340,7 @@ export function requireRemoteRouting(
 }
 
 export function rejectRemoteComputer(reply: RemoteComputerRejection, id: string): never {
+  if (reply.kind === "approval_required") throw operationApprovalFailure(reply);
   if (reply.kind === "error") reportRemoteFailure(reply.code, id);
   throw new CliFailure(
     "approval_required",
@@ -380,7 +385,8 @@ export async function remoteComputer(
       "sigo status",
     );
   });
-  if (reply.kind === "error" || reply.kind === "pending") rejectRemoteComputer(reply, routing.id);
+  if (reply.kind === "error" || reply.kind === "pending" || reply.kind === "approval_required")
+    rejectRemoteComputer(reply, routing.id);
   return reply;
 }
 

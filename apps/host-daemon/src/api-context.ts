@@ -18,6 +18,7 @@ import type { AccountLinker } from "./account-link.ts";
 import type { BotSnapshotPublisher } from "./bot-snapshots.ts";
 import type { CodingPlanSignIn } from "./coding-plan-sign-in.ts";
 import type { LivePreviewBroker } from "./live-preview.ts";
+import type { OperationApprovals } from "./operation-approvals.ts";
 import type { OwnerAccessOptions } from "./owner-access.ts";
 import type { TerminalDataChannels } from "./terminal-data-channel.ts";
 import type { WorkbenchAccess, WorkbenchOptions } from "./workbench.ts";
@@ -44,6 +45,7 @@ export interface ApiOptions extends WorkbenchOptions, BotRuntimeApiOptions {
   ): boolean | Promise<boolean>;
   /** Agent projection overlaid with Inbox marks: read by both Inbox list and Inbox stream. */
   inbox: InboxSource;
+  operationApprovals: OperationApprovals;
   /** Environment-side Inbox marks (read, snooze, mute). */
   marks: InboxMarks;
   /** Aborts open core streams (observe, take control, document) on core switch; returns an unwatch callback. */

@@ -19,6 +19,7 @@ import { writeAgentRecords } from "./cli-agent-stream.ts";
 import type { ServeAgent } from "./cli-agent.ts";
 import { readJson, reject } from "./http-io.ts";
 import type { NativeCaller } from "./native-caller.ts";
+import type { OperationApprovals } from "./operation-approvals.ts";
 import { RemoteComputerFailure } from "./remote-computer-peer.ts";
 import type { createRemoteComputers } from "./remote-computer.ts";
 
@@ -40,40 +41,63 @@ async function writeReceipt(records: AsyncIterable<AgentRecord>): Promise<AgentR
 export function cliAgentProcedure(
   serve: ServeAgent,
   remote: ReturnType<typeof createRemoteComputers>,
+  approvals: OperationApprovals,
+  allowWrites: boolean,
 ): AgentProcedure {
-  return async function* handle(call, signal) {
+  return async function* handle(call, signal, caller) {
     const operation = call.operation;
+    const write = isAgentWrite(operation);
     if (call.scope === "owner") {
       yield* serve(operation, { holder: { kind: "computer" }, active: () => true }, signal);
       return;
     }
-    const writing = isAgentWrite(operation);
-    const result = await remote.withPeer<AsyncIterable<AgentRecord>>(
-      call.target,
-      signal,
-      ({ hello, peer, session, source, target }) => {
-        if (hello.result.kind === "incompatible")
-          return single({ kind: "error", code: hello.result.action });
-        if (!hello.daemon.features.includes(CLI_AGENT_FEATURE))
-          return single({ kind: "error", code: "update_daemon" });
-        const records = peer
-          .withSignal(signal)
-          .agent(session, target.generation, source, operation);
-        return writing ? writeReceipt(records).then(single) : records;
-      },
-      writing,
-    );
-    if ("kind" in result) yield result;
-    else {
-      try {
-        yield* result;
-      } catch (error: unknown) {
-        if (!signal.aborted)
-          yield {
-            kind: "error",
-            code: error instanceof RemoteComputerFailure ? error.code : "failed",
-          };
+    const execute = (activeSignal: AbortSignal) =>
+      remote.withPeer<AsyncIterable<AgentRecord>>(
+        call.target,
+        activeSignal,
+        ({ hello, peer, session, source, target }) => {
+          if (hello.result.kind === "incompatible")
+            return single({ kind: "error", code: hello.result.action });
+          if (!hello.daemon.features.includes(CLI_AGENT_FEATURE))
+            return single({ kind: "error", code: "update_daemon" });
+          return peer.withSignal(activeSignal).agent(session, target.generation, source, operation);
+        },
+        write,
+      );
+    try {
+      if (write) {
+        if (!allowWrites) {
+          yield { kind: "error", code: "remote_write_disabled" };
+          return;
+        }
+        const reference =
+          operation.action === "reply" ? operation.request.reference : operation.agent.reference;
+        yield await approvals.run(
+          caller,
+          {
+            action: operation.action === "reply" ? "Reply to agent" : "Stop agent",
+            target: `${call.target.id} / ${reference.coreId} / ${reference.address}`,
+          },
+          async (writeSignal) => {
+            const records = await execute(writeSignal);
+            return "kind" in records ? records : writeReceipt(records);
+          },
+          signal,
+          (result) =>
+            result.kind === "stopped" ||
+            (result.kind === "reply" && result.result.status === "sent"),
+        );
+        return;
       }
+      const records = await execute(signal);
+      if ("kind" in records) yield records;
+      else yield* records;
+    } catch (error: unknown) {
+      if (!signal.aborted)
+        yield {
+          kind: "error",
+          code: error instanceof RemoteComputerFailure ? error.code : "failed",
+        };
     }
   };
 }

@@ -13,7 +13,7 @@ import {
 export const CLI_TERMINAL_WRITE_FEATURE = "cli-terminal-write";
 export const CLI_TERMINAL_WRITE_PATH = "/api/cli/terminal/write";
 export const TERMINAL_WRITE_TIMEOUT_MS = 30_000;
-export const TERMINAL_EXEC_OUTPUT_BYTES = 512 * 1024;
+export const TERMINAL_EXEC_OUTPUT_BYTES: number = 512 * 1024;
 const maxOperationBytes = 3_000;
 const utf8 = new TextEncoder();
 
