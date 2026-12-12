@@ -7,6 +7,7 @@ import { expect, test, type Locator, type Page, type Worker } from "@playwright/
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevices } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
+import { localMounts } from "./local-environment.ts";
 import { decodePng } from "./png-pixels.ts";
 import { cdpSampler, type FrameSampler, type SampledFrame } from "./window-frames.ts";
 
@@ -210,31 +211,26 @@ function quantile(values: readonly number[], q: number) {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * q) - 1))] ?? 0;
 }
 
-// Hold one authenticated replay record for longer than the first-screen settle timer.
-// Size still reaches the channel worker on the replacement mount before its first output.
-async function delayReconnectReplay(worker: Worker, address: string) {
-  await worker.evaluate((target) => {
-    let mountId: number | undefined;
-    let sized = false;
+// Hold the first output from the resumed mount longer than the first-screen settle timer.
+async function delayReconnectReplay(worker: Worker, mountId: number) {
+  await worker.evaluate((targetMount) => {
+    let resumed = false;
     let delayed = false;
-    addEventListener("message", ({ data }: MessageEvent) => {
-      if (data?.t === "mount" && data.address === target) mountId = data.mountId;
-    });
 
     const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
     crypto.subtle.decrypt = async (algorithm, key, data) => {
       const plain = await decrypt(algorithm, key, data);
-      if (mountId === undefined || delayed || plain.byteLength < 10) return plain;
+      if (delayed || plain.byteLength < 10) return plain;
       const bytes = new DataView(plain);
       // The relay data frame (0x02) contains length-prefixed terminal records.
       if (bytes.getUint8(0) !== 0x02) return plain;
       for (let offset = 1; offset + 9 <= plain.byteLength;) {
         const recordBytes = bytes.getUint32(offset, true);
         if (recordBytes < 5 || offset + 4 + recordBytes > plain.byteLength) break;
-        if (bytes.getUint32(offset + 5, true) === mountId) {
+        if (bytes.getUint32(offset + 5, true) === targetMount) {
           const kind = bytes.getUint8(offset + 4);
-          if (kind === 0x45) sized = true;
-          if (kind === 0x44 && sized) {
+          if (kind === 0x4c) resumed = true;
+          if (kind === 0x44 && resumed) {
             delayed = true;
             await new Promise((resolve) => setTimeout(resolve, 150));
             Reflect.set(globalThis, "sigoReplayReleased", true);
@@ -245,7 +241,7 @@ async function delayReconnectReplay(worker: Worker, address: string) {
       }
       return plain;
     };
-  }, address);
+  }, mountId);
 }
 
 test("relay presentation preserves scenes, echo under flood, and the screen across restart", async ({
@@ -336,6 +332,8 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
       timeout: 60_000,
     });
     await expect.poll(() => shownScene(page), { timeout: 60_000 }).toBe("a1");
+    const originalMount = (await localMounts(page)).findLast(({ address }) => address === "t7");
+    if (!originalMount) throw new Error("The original probe mount was not recorded.");
     // Mount policy: all terminals in current Space (A) are mounted; untouched terminals in B and C are not mounted.
     await expect
       .poll(async () => {
@@ -583,7 +581,9 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
     expect(before).toBeGreaterThan(0);
     const channelWorker = page.workers().find((worker) => worker.url().includes("channel-worker"));
     if (!channelWorker) throw new Error("Terminal channel worker was not found.");
-    await delayReconnectReplay(channelWorker, "t7");
+    expect((await localMounts(page)).findLast(({ address }) => address === "t7")).toEqual(
+      originalMount,
+    );
     const blank: number[] = [];
     report.restartBlank = blank;
     const beforeRestart = await core.probe();
@@ -595,6 +595,7 @@ test("relay presentation preserves scenes, echo under flood, and the screen acro
         await page.waitForTimeout(20);
       }
     })();
+    await delayReconnectReplay(channelWorker, originalMount.mountId);
     const restartAt = Date.now();
     await linked.restartHostDaemon();
     await expect
