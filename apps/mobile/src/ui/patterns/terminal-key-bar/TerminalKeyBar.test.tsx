@@ -3,6 +3,7 @@ import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
 import { TerminalKeyBar } from "./TerminalKeyBar.tsx";
+import { DEFAULT_TERMINAL_MODES } from "./terminalModes.ts";
 
 const { appStateHandlers } = vi.hoisted(() => ({
   appStateHandlers: [] as ((state: string) => void)[],
@@ -126,7 +127,7 @@ describe("TerminalKeyBar", () => {
     const onKeys = vi.fn();
     const renderer = render(
       <TerminalKeyBar
-        modes={{ applicationCursorKeys: true, kittyKeyboardFlags: 0 }}
+        modes={{ ...DEFAULT_TERMINAL_MODES, applicationCursorKeys: true }}
         onKeys={onKeys}
       />,
     );
@@ -142,7 +143,7 @@ describe("TerminalKeyBar", () => {
 
     const kitty = render(
       <TerminalKeyBar
-        modes={{ applicationCursorKeys: false, kittyKeyboardFlags: 1 }}
+        modes={{ ...DEFAULT_TERMINAL_MODES, kittyKeyboardFlags: 1 }}
         onKeys={onKeys}
       />,
     );

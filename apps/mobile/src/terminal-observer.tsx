@@ -88,7 +88,7 @@ import {
   Button,
   Callout,
   ChatComposer,
-  createTerminalModeTracker,
+  decodeTerminalModes,
   DEFAULT_TERMINAL_MODES,
   Divider,
   Spinner,
@@ -226,6 +226,8 @@ const NativeTerminal = requireNativeView<{
   onResize: (event: { nativeEvent: GridMetrics }) => void;
   onTextSelection: (event: { nativeEvent: { text: string } }) => void;
   onInput: (event: { nativeEvent: { data: string } }) => void;
+  /** Screen and input modes from the native parser: once after the first write, then on every change. */
+  onTerminalModes: (event: { nativeEvent: unknown }) => void;
 }>("ExpoLibghostty");
 
 const initialViewport = { width: 160, height: 96 };
@@ -256,6 +258,7 @@ export function TerminalObserver({
   headerHidden = false,
   keyboardInput = false,
   visible = true,
+  onTerminalModes,
 }: {
   link: TerminalLink;
   environment: EnvironmentConnection;
@@ -303,6 +306,11 @@ export function TerminalObserver({
    */
   keyboardInput?: boolean;
   visible?: boolean;
+  /**
+   * Screen and input modes reported by the native terminal view, including whether a full-screen program holds the
+   * alternate screen. Called once after the first replay is parsed and then on every change.
+   */
+  onTerminalModes?: ((modes: TerminalModes) => void) | undefined;
 }) {
   const [storedDraft, setStoredDraft] = useTerminalDraft(
     terminalDraftTargetFromLink(link),
@@ -359,7 +367,8 @@ export function TerminalObserver({
   const [scrollHistory, setScrollHistory] = useState(false);
   const [keysExpanded, setKeysExpanded] = useState(false);
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
-  const modeTracker = useRef(createTerminalModeTracker());
+  /** Latest native modes for async send paths that outlive the render that started them (image paste). */
+  const latestModes = useRef<TerminalModes>(DEFAULT_TERMINAL_MODES);
   /** Arrival timestamp of the latest real frame; frozen on disconnect as the displayed "Last frame" time without placeholder values. */
   const lastFrameAtRef = useRef<number>(undefined);
   const [lastFrameAt, setLastFrameAt] = useState<number>();
@@ -905,8 +914,6 @@ export function TerminalObserver({
     }
 
     async function connect() {
-      modeTracker.current.reset();
-      setTerminalModes(DEFAULT_TERMINAL_MODES);
       setStatus(attemptId === 1 ? "connecting" : "reconnecting");
       setConnectionProbe(false);
       setControl(undefined);
@@ -955,7 +962,6 @@ export function TerminalObserver({
               data = "\x1bc" + data;
               resetParser = false;
             }
-            if (modeTracker.current.consume(data)) setTerminalModes(modeTracker.current.state);
             // Preserve byte order and cap each bridge write at 48 KiB.
             for (let offset = 0; offset < data.length; offset += 49152) {
               if (signal.aborted || viewer.current !== connection) return;
@@ -1086,7 +1092,7 @@ export function TerminalObserver({
       try {
         const result = await channel.pasteImage(
           epoch,
-          { ...image, bracketed: modeTracker.current.bracketedPaste },
+          { ...image, bracketed: latestModes.current.bracketedPaste },
           pasteSignal,
         );
         return terminalImagePasteResult(result);
@@ -1388,6 +1394,13 @@ export function TerminalObserver({
                         setReady(true);
                       }}
                       onTextSelection={({ nativeEvent }) => setScreenText(nativeEvent.text)}
+                      onTerminalModes={({ nativeEvent }) => {
+                        const modes = decodeTerminalModes(nativeEvent);
+                        if (!modes) return;
+                        latestModes.current = modes;
+                        setTerminalModes(modes);
+                        onTerminalModes?.(modes);
+                      }}
                     />
                   </View>
                 </ScrollView>
