@@ -82,3 +82,5 @@ The Chat bridge preserves terminal signal exits (such as 130 for SIGINT). It rep
 With Node 26 and Bun 1.4.5, run `pnpm build:e2e` to build the applications and the standalone CLI with test hooks. Use `pnpm build:cli` after a regular Web build to produce an executable for regular use. Use `pnpm build` and `node apps/cli/dist/main.js` for Node development.
 
 CI runs the startup gate on `ubuntu-24.04`. It measures 30 serial launches of each of `sigo --help` and `sigo status` in fresh, unlinked state directories, with the executable on the runner's filesystem and the OS filesystem cache left in its normal state. The gate reports executable size plus the nearest-rank p50 and p95. It fails when either unrounded p50 exceeds 100 ms. Linked status can wait for the remote Service and is outside this local startup measurement.
+
+To exercise a signed release through the compiled CLI while a real terminal is active, run `SIGO_TEST_HC="$(command -v hc)" node tooling/tests/run-signed-runtime-update.mjs` on Linux with Chromium and Bun 1.4.5 installed. The fixture uses a disposable signing key and loopback feed.

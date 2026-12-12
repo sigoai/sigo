@@ -17,7 +17,7 @@ bootstrap_sigo() (
   stage=$(mktemp -d "${TMPDIR:-/tmp}/sigo-install.XXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
   runtime="$stage/sigo"
-  curl --proto '=https' --fail --silent --show-error --max-time 180 \
+  curl --proto '=https' --fail --silent --show-error --max-time 180 --max-filesize 536870912 \
     --output "$runtime" 'https://updates.sigo.sh/cli/releases/@@VERSION@@/sigo-'"$target"
   if command -v sha256sum >/dev/null 2>&1; then
     digest=$(sha256sum < "$runtime")
