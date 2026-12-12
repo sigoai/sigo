@@ -11,6 +11,7 @@ import { WebSocket } from "ws";
 import { startHostDaemon } from "../src/daemon.ts";
 import type { nativeProtocolContract } from "../src/native-protocol-contract.ts";
 import { environmentSocketPath } from "../src/protocol-client.ts";
+import { REMOTE_COMPUTER_FEATURE } from "../src/remote-computer-contract.ts";
 
 test("Unix socket negotiation is private, scoped to each connection, and gates status", async () => {
   const directory = await mkdtemp("/tmp/sigo-native-hello-");
@@ -29,13 +30,20 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
       expect((await lstat(path)).mode & 0o777).toBe(0o600);
       const compatible = { protocolVersion: [1, 2], appVersion: "3.0.0", features: ["preview"] };
       const incompatible = { protocolVersion: [2], appVersion: "3.0.0", features: [] };
+      const remoteRequest = {
+        action: "connect" as const,
+        service: "http://127.0.0.1:1",
+        id: "48680a19-0890-4a01-9b00-a98109f0fdf0",
+        generation: "legacy-1",
+        bearer: "fixture",
+      };
       await withPeer(path, async (peer) => {
         await expect(peer.status(undefined)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
         await expect(peer.hello(compatible)).resolves.toEqual({
           daemon: {
             protocolVersion: [1],
             appVersion: "2.0.0",
-            features: ["host-daemon-diagnostics", "owner-device-command"],
+            features: ["host-daemon-diagnostics", REMOTE_COMPUTER_FEATURE, "owner-device-command"],
           },
           result: { kind: "compatible", protocolVersion: 1, features: [] },
         });
@@ -44,6 +52,9 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
           code: "PRECONDITION_FAILED",
         });
         await expect(peer.ownerDevice({ action: "list" })).rejects.toMatchObject({
+          code: "PRECONDITION_FAILED",
+        });
+        await expect(peer.remoteComputer(remoteRequest)).rejects.toMatchObject({
           code: "PRECONDITION_FAILED",
         });
         await expect(peer.status(undefined)).resolves.toMatchObject({
@@ -70,6 +81,16 @@ test("Unix socket negotiation is private, scoped to each connection, and gates s
         await expect(peer.ownerDevice({ action: "list" })).resolves.toMatchObject({
           kind: "devices",
           state: { policy: "approve" },
+        });
+      });
+      await withPeer(path, async (peer) => {
+        const supported = { ...compatible, features: [REMOTE_COMPUTER_FEATURE] };
+        await expect(peer.hello(supported)).resolves.toMatchObject({
+          result: { kind: "compatible", features: [REMOTE_COMPUTER_FEATURE] },
+        });
+        await expect(peer.remoteComputer(remoteRequest)).resolves.toEqual({
+          kind: "error",
+          code: "account_mismatch",
         });
       });
       await withPeer(path, async (peer) => {
