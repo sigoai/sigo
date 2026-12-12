@@ -388,6 +388,9 @@ async function requestNativeStatus(
   });
 }
 
+/** Application calls exposed on the private native socket after negotiation. */
+export type NativeApplicationProcedure = Exclude<keyof typeof nativeProtocolContract, "hello">;
+
 type NativeClient = ContractRouterClient<typeof nativeProtocolContract>;
 
 async function withNativeClient<T>(

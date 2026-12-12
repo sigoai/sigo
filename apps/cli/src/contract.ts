@@ -5,6 +5,7 @@ import {
   trustedDeviceSchema,
 } from "@sigo/access/contract";
 import { coreReportSchema, hostDaemonHolderSchema } from "@sigo/environment/contract";
+import type { NativeApplicationProcedure } from "@sigo/host-daemon/protocol-client";
 import {
   replicaTaskListRowSchema,
   workspaceReplicaAge,
@@ -21,15 +22,15 @@ import { z } from "zod";
 import { agentRowSchema } from "./agent-output.ts";
 import { spaceRowSchema, terminalRowSchema } from "./workbench-output.ts";
 
-export const apiProcedureSchema = z.enum([
-  "status",
-  "diagnostics",
-  "ownerWorkbench",
-  "ownerDevice",
-  "remoteComputer",
-  "agentCommand",
-  "terminalWrite",
-]);
+export const apiProcedureSchema = z.enum({
+  status: "status",
+  diagnostics: "diagnostics",
+  ownerWorkbench: "ownerWorkbench",
+  ownerDevice: "ownerDevice",
+  remoteComputer: "remoteComputer",
+  agentCommand: "agentCommand",
+  terminalWrite: "terminalWrite",
+} satisfies { [Procedure in NativeApplicationProcedure]: Procedure });
 
 const account = z.strictObject({ id: z.string(), name: z.string(), email: z.string() });
 
