@@ -15,11 +15,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@orpc/server": "1.17.3",
     "@sigo/accounts": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
+    "@sigo/tasks": "workspace:*",
     "@sigo/workspaces": "workspace:*",
     "drizzle-orm": "0.45.4",
     "zod": "^4.6.7"

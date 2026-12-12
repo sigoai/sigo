@@ -94,6 +94,11 @@ export interface TestService {
   webOrigin: string;
   /** Send a request to the API Worker with the specified client IP (cf-connecting-ip) without following redirects. */
   fetch(path: string, init?: ServiceRequest): Promise<Response>;
+  /** Raw Miniflare dispatch to the API origin, keeping `webSocket` on upgrade responses. */
+  dispatchApi(
+    path: string,
+    init?: Parameters<Miniflare["dispatchFetch"]>[1],
+  ): ReturnType<Miniflare["dispatchFetch"]>;
   /** Send a request to the Relay Worker without following redirects. */
   relayFetch(path: string, init?: ServiceRequest): Promise<Response>;
   /** Raw Miniflare dispatch to the Relay origin, keeping `webSocket` on upgrade responses. */
@@ -319,6 +324,9 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     relayOrigin,
     webOrigin,
     fetch: (path, init = {}) => send(new URL(path, origin), init),
+    dispatchApi(path, init) {
+      return currentWorker().dispatchFetch(new URL(path, origin).href, init);
+    },
     // Miniflare routes the Relay origin by hostname; with its own listen port Relay is reached directly instead.
     async relayFetch(path, init = {}) {
       const url = new URL(path, relayOrigin);

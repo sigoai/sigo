@@ -16,11 +16,17 @@ export {
   type MemberDepartingInput,
   type WorkspaceMembershipEffects,
 } from "./application/workspace-membership-effects.ts";
+export type {
+  WorkspaceRosterMember,
+  WorkspaceRosterSnapshot,
+  WorkspaceStorePort,
+} from "./application/workspace-store-port.ts";
 export {
   handleWorkspacesRequest,
   workspacesRouter,
   type WorkspacesContext,
 } from "./application/workspaces-router.ts";
+export { readWorkspaceRosterSnapshot } from "./infrastructure/roster-store.ts";
 export {
   listAccountWorkspaceInbox,
   markAccountNotificationRead,
@@ -65,8 +71,35 @@ export {
 } from "./infrastructure/workspace-deletion-store.ts";
 export {
   findWorkspace,
+  findWorkspacesByKeyOrAlias,
   listWorkspaces,
+  type WorkspaceKeyMatch,
   type WorkspacesDatabase,
   type WriteContext,
 } from "./infrastructure/workspace-queries.ts";
 export { createWorkspace, type CreateWorkspaceResult } from "./infrastructure/workspace-store.ts";
+export {
+  WORKSPACE_STORE_KERNEL_MIGRATIONS,
+  WorkspaceStoreError,
+  WorkspaceStoreKernel,
+  type WorkspaceAlarmScheduler,
+  type WorkspaceChangeInput,
+  type WorkspaceContentModule,
+  type WorkspaceEntityLifecycleEvent,
+  type WorkspaceHookContext,
+  type WorkspaceLifecycleHooks,
+  type WorkspaceMutationContext,
+  type WorkspaceMutationHandler,
+  type WorkspaceQueryContext,
+  type WorkspaceQueryHandler,
+  type WorkspaceRoomRecord,
+  type WorkspaceRoomRegistry,
+  type WorkspaceRosterMemberInfo,
+  type WorkspaceStoreKernelOptions,
+  type WorkspaceSystemTxContext,
+} from "./server/workspace-store-kernel.ts";
+export {
+  buildInitialSyncEvents,
+  workspaceSyncRouter,
+  type WorkspaceSyncRpcContext,
+} from "./server/workspace-sync-router.ts";

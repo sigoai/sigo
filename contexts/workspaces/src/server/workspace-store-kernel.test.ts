@@ -1,0 +1,539 @@
+import {
+  listSchemaObjects,
+  openNodeSqliteStore,
+  type NamespaceMigrationSet,
+} from "@sigo/sqlite-store";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { WORKSPACE_RESTORE_WINDOW_MS } from "../contract.ts";
+import {
+  WorkspaceStoreError,
+  WorkspaceStoreKernel,
+  type WorkspaceContentModule,
+} from "./workspace-store-kernel.ts";
+
+const NOTE_MIGRATIONS: NamespaceMigrationSet = {
+  namespace: "notes",
+  prefix: "note_",
+  migrations: [
+    {
+      version: 1,
+      name: "create_note_items",
+      sql: `
+        CREATE TABLE note_items (
+          id TEXT PRIMARY KEY,
+          number INTEGER NOT NULL UNIQUE,
+          title TEXT NOT NULL,
+          deleted_at INTEGER
+        );
+      `,
+    },
+  ],
+};
+
+function createTestNotesModule(hookLog: string[]): WorkspaceContentModule {
+  return {
+    name: "notes",
+    migrations: NOTE_MIGRATIONS,
+    mutations: {
+      "notes.create": (ctx, rawPayload) => {
+        const payload = z.object({ id: z.string(), title: z.string() }).parse(rawPayload);
+        const number = ctx.nextCounter("note_number");
+        ctx.tx.run(
+          "INSERT INTO note_items (id, number, title, deleted_at) VALUES (?, ?, ?, NULL)",
+          payload.id,
+          number,
+          payload.title,
+        );
+        const row = {
+          id: payload.id,
+          number,
+          identifier: `${ctx.workspaceKey}-${String(number)}`,
+          title: payload.title,
+        };
+        ctx.emitChange({
+          collection: "notes",
+          op: "upsert",
+          entityId: payload.id,
+          payload: row,
+        });
+        return { note: row };
+      },
+      "notes.delete": (ctx, rawPayload) => {
+        const payload = z
+          .object({ id: z.string(), failAfterEmit: z.boolean().optional() })
+          .parse(rawPayload);
+        ctx.tx.run("UPDATE note_items SET deleted_at = ? WHERE id = ?", ctx.now, payload.id);
+        ctx.emitChange({
+          collection: "notes",
+          op: "delete",
+          entityId: payload.id,
+          payload: null,
+        });
+        ctx.emitLifecycleEvent({
+          kind: "entity_deleted",
+          workspaceId: ctx.workspaceId,
+          entityType: "note",
+          entityId: payload.id,
+          actorAccountId: ctx.actorAccountId,
+          now: ctx.now,
+        });
+        if (payload.failAfterEmit) {
+          throw new WorkspaceStoreError("CONFLICT", "simulated_rollback");
+        }
+        return { deleted: true };
+      },
+      "notes.restore": (ctx, rawPayload) => {
+        const payload = z.object({ id: z.string() }).parse(rawPayload);
+        ctx.tx.run("UPDATE note_items SET deleted_at = NULL WHERE id = ?", payload.id);
+        ctx.emitLifecycleEvent({
+          kind: "entity_restored",
+          workspaceId: ctx.workspaceId,
+          entityType: "note",
+          entityId: payload.id,
+          actorAccountId: ctx.actorAccountId,
+          now: ctx.now,
+        });
+        return { restored: true };
+      },
+      "notes.purge": (ctx, rawPayload) => {
+        const payload = z.object({ id: z.string() }).parse(rawPayload);
+        ctx.tx.run("DELETE FROM note_items WHERE id = ?", payload.id);
+        ctx.emitLifecycleEvent({
+          kind: "entity_purged",
+          workspaceId: ctx.workspaceId,
+          entityType: "note",
+          entityId: payload.id,
+          actorAccountId: ctx.actorAccountId,
+          now: ctx.now,
+        });
+        return { purged: true };
+      },
+    },
+    readSnapshot: (tx, workspaceKey) => {
+      const rows = tx.all(
+        "SELECT id, number, title FROM note_items WHERE deleted_at IS NULL ORDER BY number ASC",
+      );
+      return [
+        {
+          collection: "notes",
+          items: rows.map((row) => ({
+            id: row["id"],
+            number: row["number"],
+            identifier: `${workspaceKey}-${String(row["number"])}`,
+            title: row["title"],
+          })),
+        },
+      ];
+    },
+    hooks: {
+      onMemberJoined: (ctx, event) => {
+        const row = ctx.store.get(
+          "SELECT role FROM ws_roster WHERE account_id = ?",
+          event.accountId,
+        );
+        hookLog.push(
+          `member_joined:${event.accountId}:${event.role}:committed=${String(row?.["role"] ?? "none")}`,
+        );
+      },
+      onMemberRemoved: (ctx, event) => {
+        const row = ctx.store.get(
+          "SELECT role FROM ws_roster WHERE account_id = ?",
+          event.accountId,
+        );
+        hookLog.push(
+          `member_removed:${event.accountId}:${event.previousRole}:committed=${String(row === undefined)}`,
+        );
+      },
+      onMemberRoleChanged: (ctx, event) => {
+        const row = ctx.store.get(
+          "SELECT role FROM ws_roster WHERE account_id = ?",
+          event.accountId,
+        );
+        hookLog.push(
+          `member_role_changed:${event.accountId}:${event.previousRole}->${event.nextRole}:committed=${String(row?.["role"] ?? "none")}`,
+        );
+      },
+      onEntityDeleted: (ctx, event) => {
+        const row = ctx.store.get("SELECT deleted_at FROM note_items WHERE id = ?", event.entityId);
+        hookLog.push(
+          `entity_deleted:${event.entityType}:${event.entityId}:committed=${String(row?.["deleted_at"] !== null)}`,
+        );
+      },
+      onEntityRestored: (ctx, event) => {
+        const row = ctx.store.get("SELECT deleted_at FROM note_items WHERE id = ?", event.entityId);
+        hookLog.push(
+          `entity_restored:${event.entityType}:${event.entityId}:committed=${String(row?.["deleted_at"] === null)}`,
+        );
+      },
+      onEntityPurged: (ctx, event) => {
+        const row = ctx.store.get("SELECT id FROM note_items WHERE id = ?", event.entityId);
+        hookLog.push(
+          `entity_purged:${event.entityType}:${event.entityId}:committed=${String(row === undefined)}`,
+        );
+      },
+      onWorkspaceDeleted: (ctx, event) => {
+        const row = ctx.store.get("SELECT value FROM ws_meta WHERE key = 'deleted_at'");
+        hookLog.push(
+          `workspace_deleted:${String(event.deletedAt)}:committed=${String(row?.["value"] ?? "none")}`,
+        );
+      },
+      onWorkspaceRestored: (ctx) => {
+        const row = ctx.store.get("SELECT value FROM ws_meta WHERE key = 'deleted_at'");
+        hookLog.push(`workspace_restored:committed=${String(row === undefined)}`);
+      },
+      onWorkspacePurged: (ctx) => {
+        const rooms = ctx.rooms.list();
+        hookLog.push(`workspace_purged:rooms=${String(rooms.length)}`);
+      },
+    },
+  };
+}
+
+describe("WorkspaceStoreKernel", () => {
+  it("runs migrations on first access and fails closed without partial schema when a migration fails", async () => {
+    const store = openNodeSqliteStore(":memory:");
+    try {
+      const brokenModule: WorkspaceContentModule = {
+        name: "broken",
+        migrations: {
+          namespace: "broken",
+          prefix: "brk_",
+          migrations: [
+            {
+              version: 1,
+              name: "partial_then_fail",
+              sql: `
+                CREATE TABLE brk_partial (id TEXT PRIMARY KEY);
+                CREATE TABLE invalid_syntax_here (;;;
+              `,
+            },
+          ],
+        },
+      };
+
+      const kernel = new WorkspaceStoreKernel({ store, modules: [brokenModule] });
+
+      await expect(
+        kernel.applyRosterSnapshot({
+          workspaceId: "ws-1",
+          workspaceKey: "PAY",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [{ accountId: "acc-1", role: "owner" }],
+        }),
+      ).rejects.toMatchObject({ code: "STORE_UNAVAILABLE" });
+
+      // Subsequent requests stay rejected rather than writing into a half-migrated database.
+      await expect(
+        kernel.executeMutation({
+          accountId: "acc-1",
+          mutationId: "m-1",
+          type: "notes.create",
+          payload: { id: "n-1", title: "Should fail" },
+        }),
+      ).rejects.toMatchObject({ code: "STORE_UNAVAILABLE" });
+
+      // The failed migration rolled back atomically so `brk_partial` does not exist.
+      const objects = listSchemaObjects(store).map((obj) => obj.name);
+      expect(objects).not.toContain("brk_partial");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("allocates monotonic never-reused numbers, enforces mutationId idempotency, and enforces membership/roles", async () => {
+    const store = openNodeSqliteStore(":memory:");
+    try {
+      const hookLog: string[] = [];
+      const broadcasted: number[] = [];
+      const kernel = new WorkspaceStoreKernel({
+        store,
+        modules: [createTestNotesModule(hookLog)],
+        onBroadcastChanges: (changes) => {
+          for (const change of changes) broadcasted.push(change.seq);
+        },
+      });
+
+      await kernel.applyRosterSnapshot(
+        {
+          workspaceId: "ws-1",
+          workspaceKey: "PAY",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [
+            { accountId: "owner-1", role: "owner" },
+            { accountId: "guest-1", role: "guest" },
+          ],
+        },
+        { init: true },
+      );
+
+      // Non-member receives NOT_FOUND.
+      await expect(
+        kernel.executeMutation({
+          accountId: "outsider",
+          mutationId: "m-outsider",
+          type: "notes.create",
+          payload: { id: "n-x", title: "Nope" },
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+      // Guest cannot mutate, but can pull.
+      await expect(
+        kernel.executeMutation({
+          accountId: "guest-1",
+          mutationId: "m-guest",
+          type: "notes.create",
+          payload: { id: "n-g", title: "Nope" },
+        }),
+      ).rejects.toMatchObject({ code: "GUEST_READ_ONLY" });
+
+      // Owner creates first note and repeats the exact same mutationId -> idempotent replay.
+      const first = await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-1",
+        type: "notes.create",
+        payload: { id: "n-1", title: "First" },
+      });
+      expect(first.deduplicated).toBe(false);
+      expect(first.seq).toBe(1);
+      expect(first.result).toEqual({
+        note: { id: "n-1", number: 1, identifier: "PAY-1", title: "First" },
+      });
+
+      const replay = await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-1",
+        type: "notes.create",
+        payload: { id: "n-1", title: "First" },
+      });
+      expect(replay.deduplicated).toBe(true);
+      expect(replay.seq).toBe(1);
+      expect(replay.result).toEqual(first.result);
+      expect(broadcasted).toEqual([1]);
+
+      // Delete note 1, then create note 2 -> number is 2 (never reuses 1).
+      await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-del",
+        type: "notes.delete",
+        payload: { id: "n-1" },
+      });
+      const second = await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-2",
+        type: "notes.create",
+        payload: { id: "n-2", title: "Second" },
+      });
+      expect(second.result).toEqual({
+        note: { id: "n-2", number: 2, identifier: "PAY-2", title: "Second" },
+      });
+
+      const guestPull = await kernel.pull({ accountId: "guest-1", sinceSeq: 0 });
+      expect(guestPull).toEqual({
+        mode: "snapshot",
+        seq: 3,
+        workspaceKey: "PAY",
+        role: "guest",
+        collections: [
+          {
+            collection: "notes",
+            items: [{ id: "n-2", number: 2, identifier: "PAY-2", title: "Second" }],
+          },
+        ],
+      });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("invokes all 9 lifecycle hooks strictly post-commit and never on rolled-back transactions", async () => {
+    const store = openNodeSqliteStore(":memory:");
+    try {
+      const hookLog: string[] = [];
+      const closedMembers: string[] = [];
+      let closedAllCount = 0;
+      let purgedStorage = false;
+      let scheduledAlarm: number | null = null;
+      let currentTime = 1_700_000_000_000;
+
+      const kernel = new WorkspaceStoreKernel({
+        store,
+        modules: [createTestNotesModule(hookLog)],
+        now: () => currentTime,
+        alarmScheduler: {
+          setAlarm: async (atMs) => {
+            scheduledAlarm = atMs;
+          },
+          deleteAlarm: async () => {
+            scheduledAlarm = null;
+          },
+          getAlarm: async () => scheduledAlarm,
+        },
+        onCloseMemberSockets: (accountId) => {
+          closedMembers.push(accountId);
+        },
+        onCloseAllSockets: () => {
+          closedAllCount += 1;
+        },
+        onPurgeStorage: async () => {
+          purgedStorage = true;
+        },
+      });
+
+      // Init with owner.
+      await kernel.applyRosterSnapshot(
+        {
+          workspaceId: "ws-1",
+          workspaceKey: "PAY",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [{ accountId: "owner-1", role: "owner" }],
+        },
+        { init: true },
+      );
+
+      // 1. Member joined.
+      await kernel.applyRosterSnapshot({
+        workspaceId: "ws-1",
+        workspaceKey: "PAY",
+        rosterVersion: 2,
+        deletedAt: null,
+        members: [
+          { accountId: "owner-1", role: "owner" },
+          { accountId: "member-1", role: "member" },
+        ],
+      });
+      expect(hookLog).toContain("member_joined:member-1:member:committed=member");
+
+      // 2. Member role changed.
+      await kernel.applyRosterSnapshot({
+        workspaceId: "ws-1",
+        workspaceKey: "PAY",
+        rosterVersion: 3,
+        deletedAt: null,
+        members: [
+          { accountId: "owner-1", role: "owner" },
+          { accountId: "member-1", role: "guest" },
+        ],
+      });
+      expect(hookLog).toContain("member_role_changed:member-1:member->guest:committed=guest");
+
+      // 3. Member removed.
+      await kernel.applyRosterSnapshot({
+        workspaceId: "ws-1",
+        workspaceKey: "PAY",
+        rosterVersion: 4,
+        deletedAt: null,
+        members: [{ accountId: "owner-1", role: "owner" }],
+      });
+      expect(hookLog).toContain("member_removed:member-1:guest:committed=true");
+      expect(closedMembers).toEqual(["member-1"]);
+
+      // Create note and test rolled-back delete does NOT invoke onEntityDeleted.
+      await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-create",
+        type: "notes.create",
+        payload: { id: "n-1", title: "Rollback test" },
+      });
+      await expect(
+        kernel.executeMutation({
+          accountId: "owner-1",
+          mutationId: "m-del-fail",
+          type: "notes.delete",
+          payload: { id: "n-1", failAfterEmit: true },
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(hookLog.some((entry) => entry.startsWith("entity_deleted:"))).toBe(false);
+
+      // 4. Entity deleted (committed).
+      await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-del-ok",
+        type: "notes.delete",
+        payload: { id: "n-1" },
+      });
+      expect(hookLog).toContain("entity_deleted:note:n-1:committed=true");
+
+      // 5. Entity restored.
+      await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-restore",
+        type: "notes.restore",
+        payload: { id: "n-1" },
+      });
+      expect(hookLog).toContain("entity_restored:note:n-1:committed=true");
+
+      // 6. Entity purged.
+      await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-purge",
+        type: "notes.purge",
+        payload: { id: "n-1" },
+      });
+      expect(hookLog).toContain("entity_purged:note:n-1:committed=true");
+
+      // Register a room so onWorkspacePurged can observe it before deleteAll.
+      kernel.registerRoom({
+        roomId: "ws-1/task-description:n-1",
+        entityType: "task",
+        entityId: "n-1",
+      });
+
+      // 7. Workspace deleted (closes sockets and schedules +7d alarm).
+      const deletedAt = currentTime;
+      await kernel.applyRosterSnapshot({
+        workspaceId: "ws-1",
+        workspaceKey: "PAY",
+        rosterVersion: 5,
+        deletedAt,
+        members: [{ accountId: "owner-1", role: "owner" }],
+      });
+      expect(hookLog).toContain(
+        `workspace_deleted:${String(deletedAt)}:committed=${String(deletedAt)}`,
+      );
+      expect(closedAllCount).toBe(1);
+      expect(scheduledAlarm).toBe(deletedAt + WORKSPACE_RESTORE_WINDOW_MS);
+
+      // Mutations while deleted are rejected with NOT_FOUND.
+      await expect(
+        kernel.executeMutation({
+          accountId: "owner-1",
+          mutationId: "m-while-deleted",
+          type: "notes.create",
+          payload: { id: "n-2", title: "Blocked" },
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+      // 8. Workspace restored (cancels alarm).
+      await kernel.applyRosterSnapshot({
+        workspaceId: "ws-1",
+        workspaceKey: "PAY",
+        rosterVersion: 6,
+        deletedAt: null,
+        members: [{ accountId: "owner-1", role: "owner" }],
+      });
+      expect(hookLog).toContain("workspace_restored:committed=true");
+      expect(scheduledAlarm).toBeNull();
+
+      // 9. Workspace deleted again and alarm expires -> onWorkspacePurged + onPurgeStorage.
+      const deletedAt2 = currentTime + 1_000;
+      await kernel.applyRosterSnapshot({
+        workspaceId: "ws-1",
+        workspaceKey: "PAY",
+        rosterVersion: 7,
+        deletedAt: deletedAt2,
+        members: [{ accountId: "owner-1", role: "owner" }],
+      });
+      currentTime = deletedAt2 + WORKSPACE_RESTORE_WINDOW_MS;
+      await kernel.onAlarm();
+      expect(hookLog).toContain("workspace_purged:rooms=1");
+      expect(purgedStorage).toBe(true);
+    } finally {
+      store.close();
+    }
+  });
+});

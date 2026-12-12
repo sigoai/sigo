@@ -474,6 +474,12 @@ async function runAdmissionBatch(
       ),
   );
 
+  const insertedNow = sql<boolean>`exists (select 1 from ${workspaceMemberships} where ${workspaceMemberships.workspaceId} = ${workspaceId} and ${workspaceMemberships.accountId} = ${accountId} and ${workspaceMemberships.joinedAt} = ${now} and ${workspaceMemberships.via} = ${via})`;
+  const bumpRosterVersion = db
+    .update(workspaces)
+    .set({ rosterVersion: sql`${workspaces.rosterVersion} + 1` })
+    .where(and(eq(workspaces.id, workspaceId), insertedNow));
+
   const diagnose = db
     .select({
       members: currentMembers,
@@ -483,15 +489,22 @@ async function runAdmissionBatch(
     .from(sql`(select 1)`);
 
   if (claim) {
-    const [claimedRows, insertedRows, , diagnosticRows] = notification
+    const [claimedRows, insertedRows, , , diagnosticRows] = notification
       ? await db.batch([
           claim.statement,
           insertMembership,
           insertJoinedEvent,
+          bumpRosterVersion,
           diagnose,
           notification,
         ])
-      : await db.batch([claim.statement, insertMembership, insertJoinedEvent, diagnose]);
+      : await db.batch([
+          claim.statement,
+          insertMembership,
+          insertJoinedEvent,
+          bumpRosterVersion,
+          diagnose,
+        ]);
 
     if (Array.isArray(claimedRows) && claimedRows.length > 0) {
       const workspace = await findWorkspace(db, accountId, workspaceId);
@@ -507,9 +520,15 @@ async function runAdmissionBatch(
     return { ok: false, reason: claim.raceReason };
   }
 
-  const [insertedRows, , diagnosticRows] = notification
-    ? await db.batch([insertMembership, insertJoinedEvent, diagnose, notification])
-    : await db.batch([insertMembership, insertJoinedEvent, diagnose]);
+  const [insertedRows, , , diagnosticRows] = notification
+    ? await db.batch([
+        insertMembership,
+        insertJoinedEvent,
+        bumpRosterVersion,
+        diagnose,
+        notification,
+      ])
+    : await db.batch([insertMembership, insertJoinedEvent, bumpRosterVersion, diagnose]);
 
   const workspace = await findWorkspace(db, accountId, workspaceId);
   if (workspace) return { ok: true, workspace, alreadyMember: insertedRows.length === 0 };

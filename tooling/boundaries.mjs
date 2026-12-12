@@ -86,6 +86,13 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Pi engine packages, Chord, and subscription CLI SDKs may only be imported inside @sigo/pi-brain-adapter (ADR-0031).";
   }
+  // ADR-0059: quarantine TanStack DB behind the @sigo/workspaces sync client interface.
+  if (
+    !(source.tier === "contexts" && source.name === "workspaces") &&
+    quarantinedSyncDb.test(specifier)
+  ) {
+    return "TanStack DB may only be imported inside @sigo/workspaces and exposed through the sync client interface (ADR-0059).";
+  }
 
   if (specifier.startsWith(".") || isAbsolute(specifier)) {
     const target = resolve(dirname(file), specifier);
@@ -209,8 +216,9 @@ const serverApps = new Set([
   "turbo-cache",
 ]);
 const reactLibraries =
-  /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/(?:react-query|query-core))(?:\/|$)/;
+  /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/(?:react-query|query-core|react-db))(?:\/|$)/;
 const clientState = /^(?:zustand|@sigo\/state)(?:\/|$)/;
+const quarantinedSyncDb = /^@tanstack\/(?:react-)?db(?:\/|$)/;
 const reactState = {
   test(specifier) {
     return (

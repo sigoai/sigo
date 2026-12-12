@@ -92,14 +92,17 @@ import {
   handleWebhookIngress,
   handleWebhookRouteAction,
 } from "./webhook-api.ts";
+import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
 import { handleWorkspacesApi } from "./workspaces-api.ts";
 
 export { CloudEnvironmentDO } from "./cloud-environment.ts";
+export { WorkspaceStore } from "./workspace-store.ts";
 export type { RelayControlPort } from "./relay-control.ts";
 
 /** Bindings of the API role (ADR-0040), shared by `sigo-server` and the self-host Worker. */
 export interface ApiEnv extends ApnsBindings, EmailEnv {
   CLOUD_ENVIRONMENT: DurableObjectNamespace<CloudEnvironmentDO>;
+  WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
   CLOUD_STORAGE: R2Bucket;
   DB: D1Database;
   SIGO_WEB_ORIGIN?: string;
@@ -193,6 +196,7 @@ async function routeAccount(
       config,
       entitlement: workspaceEntitlement,
       email,
+      workspaceStore: env.WORKSPACE_STORE,
       expoAccessToken: env.EXPO_ACCESS_TOKEN,
     });
   }
@@ -341,7 +345,11 @@ async function route(
             await unlinkAccountEnvironments(db, accountId, (id, generation) =>
               relay.disconnectLink(id, generation),
             );
-            await purgeAccountWorkspaces(db, accountId);
+            await purgeAccountWorkspaces(
+              db,
+              accountId,
+              createWorkspaceStorePort(env.WORKSPACE_STORE),
+            );
           },
         },
         { waitUntil: options.waitUntil },
@@ -414,7 +422,10 @@ export async function sweepApi(env: ApiEnv): Promise<void> {
   // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
   const results = await Promise.allSettled([
     logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
-    logFailure("Workspace purge", purgeExpiredWorkspaces(db, Date.now())),
+    logFailure(
+      "Workspace purge",
+      purgeExpiredWorkspaces(db, Date.now(), createWorkspaceStorePort(env.WORKSPACE_STORE)),
+    ),
   ]);
   const failures = results.flatMap((result) =>
     result.status === "rejected" ? [result.reason] : [],

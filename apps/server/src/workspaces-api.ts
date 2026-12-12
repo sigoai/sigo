@@ -1,4 +1,9 @@
 import {
+  DESKTOP_WORKBENCH_ORIGIN,
+  isAllowedWebOrigin,
+  MOBILE_APP_ORIGIN,
+} from "@sigo/accounts/contract";
+import {
   accountAcceptsRegistration,
   readAccountProfiles,
   readAccountProfilesByEmails,
@@ -10,7 +15,16 @@ import {
 import { renderWorkspaceInvitationEmail, type EmailSender } from "@sigo/notifications/email";
 import { sendAccountPush } from "@sigo/notifications/gateway";
 import {
+  RESOLVE_TASK_BY_NUMBER_QUERY,
+  TASKS_RESOLVE_PATH,
+  parseTaskIdentifier,
+  resolveTaskByNumberResultSchema,
+} from "@sigo/tasks/contract";
+import { readWorkspaceSyncRoute, WORKSPACE_SYNC_PROTOCOL } from "@sigo/workspaces/contract";
+import {
+  findWorkspacesByKeyOrAlias,
   handleWorkspacesRequest,
+  readWorkspaceRosterSnapshot,
   type SendInvitationEmail,
   type SendWorkspaceInvitationPush,
   type SendWorkspaceTransferPush,
@@ -18,9 +32,17 @@ import {
 } from "@sigo/workspaces/server";
 
 import type { Database } from "./database.ts";
+import {
+  createWorkspaceStorePort,
+  WORKSPACE_STORE_HEADER_ACCOUNT_ID,
+  WORKSPACE_STORE_HEADER_ROSTER_VERSION,
+  WORKSPACE_STORE_HEADER_WORKSPACE_ID,
+  type WorkspaceStore,
+} from "./workspace-store.ts";
 
-// Mounts the contract-first Workspace API (ADR-0044) under `/v1/workspaces`: resolves the Account from the Bearer session,
-// applies Web CORS and the per-IP rate limit, and hands the request to the oRPC handler in `@sigo/workspaces/server`.
+// Mounts the contract-first Workspace API (ADR-0044) and `WorkspaceStore` sync routes (ADR-0059) under `/v1/workspaces`:
+// resolves the Account from the Bearer session or Desktop Account JWT, applies Web CORS and the per-IP rate limit,
+// and hands requests to either the Workspace REST oRPC handler or the Workspace's `WorkspaceStore` Durable Object.
 
 export const WORKSPACES_RATE_LIMIT: RateLimitRule = {
   bucket: "workspaces",
@@ -120,6 +142,219 @@ function workspaceTransferPushSender(
   };
 }
 
+function bearerToken(request: Request): string | undefined {
+  const header = request.headers.get("Authorization");
+  if (!header) return undefined;
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  return match?.[1];
+}
+
+function webSocketCredential(request: Request): string | undefined {
+  const fromHeader = bearerToken(request);
+  if (fromHeader) return fromHeader;
+  const raw = request.headers.get("Sec-WebSocket-Protocol");
+  if (!raw) return undefined;
+  const protocols = raw.split(",").map((entry) => entry.trim());
+  if (protocols.length === 2 && protocols[0] === WORKSPACE_SYNC_PROTOCOL && protocols[1]) {
+    return protocols[1];
+  }
+  return undefined;
+}
+
+async function authenticateSyncToken(
+  accounts: AccountService,
+  token: string,
+): Promise<string | undefined> {
+  const sessionAccount = await accounts.authenticate({
+    headers: new Headers({ Authorization: `Bearer ${token}` }),
+  });
+  if (sessionAccount) return sessionAccount;
+  return accounts.verifyAccountToken(token);
+}
+
+function rpcErrorResponse(
+  code: "UNAUTHORIZED" | "NOT_FOUND",
+  status: 401 | 404,
+  message: string,
+): Response {
+  return Response.json(
+    { json: { defined: true, code, status, message } },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+async function handleWorkspaceSyncApi(
+  request: Request,
+  route: { readonly workspaceId: string; readonly mode: "ws" | "rpc" },
+  deps: {
+    db: Database;
+    accounts: AccountService;
+    config: AccountServiceConfig;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
+  },
+  cors: WebCors,
+): Promise<Response> {
+  const { db, accounts, config, workspaceStore } = deps;
+
+  if (route.mode === "ws") {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response(null, { status: 426 });
+    }
+    const origin = request.headers.get("Origin");
+    if (
+      origin !== null &&
+      !isAllowedWebOrigin(config.webOrigin, origin) &&
+      origin !== MOBILE_APP_ORIGIN &&
+      origin !== DESKTOP_WORKBENCH_ORIGIN
+    ) {
+      return new Response(null, { status: 403 });
+    }
+    const token = webSocketCredential(request);
+    if (!token) return new Response(null, { status: 401 });
+    const accountId = await authenticateSyncToken(accounts, token);
+    if (!accountId) return new Response(null, { status: 401 });
+
+    // Non-members and deleted/nonexistent Workspaces get the exact same 404 response without instantiating a DO.
+    const snapshot = await readWorkspaceRosterSnapshot(db, route.workspaceId);
+    if (
+      !snapshot ||
+      snapshot.deletedAt !== null ||
+      !snapshot.members.some((member) => member.accountId === accountId)
+    ) {
+      return new Response(null, { status: 404 });
+    }
+
+    const forwardHeaders = new Headers(request.headers);
+    forwardHeaders.set(WORKSPACE_STORE_HEADER_WORKSPACE_ID, route.workspaceId);
+    forwardHeaders.set(WORKSPACE_STORE_HEADER_ACCOUNT_ID, accountId);
+    forwardHeaders.set(WORKSPACE_STORE_HEADER_ROSTER_VERSION, String(snapshot.rosterVersion));
+    return workspaceStore
+      .getByName(route.workspaceId)
+      .fetch(new Request(request, { headers: forwardHeaders }));
+  }
+
+  // HTTP oRPC sync route (`/v1/workspaces/:id/sync/rpc/*`).
+  if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
+    return Response.json(
+      { error: "rate_limited" },
+      {
+        status: 429,
+        headers: { ...cors.headers(request), "Cache-Control": "no-store", "Retry-After": "60" },
+      },
+    );
+  }
+  const token = bearerToken(request);
+  const accountId = token ? await authenticateSyncToken(accounts, token) : undefined;
+  if (!accountId) {
+    return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
+  }
+
+  const snapshot = await readWorkspaceRosterSnapshot(db, route.workspaceId);
+  if (
+    !snapshot ||
+    snapshot.deletedAt !== null ||
+    !snapshot.members.some((member) => member.accountId === accountId)
+  ) {
+    return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
+  }
+
+  const forwardHeaders = new Headers(request.headers);
+  forwardHeaders.set(WORKSPACE_STORE_HEADER_WORKSPACE_ID, route.workspaceId);
+  forwardHeaders.set(WORKSPACE_STORE_HEADER_ACCOUNT_ID, accountId);
+  forwardHeaders.set(WORKSPACE_STORE_HEADER_ROSTER_VERSION, String(snapshot.rosterVersion));
+  const response = await workspaceStore
+    .getByName(route.workspaceId)
+    .fetch(new Request(request, { headers: forwardHeaders }));
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-store");
+  return cors.apply(request, new Response(response.body, { status: response.status, headers }));
+}
+
+async function handleResolveTaskApi(
+  request: Request,
+  deps: {
+    db: Database;
+    accounts: AccountService;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
+  },
+  cors: WebCors,
+): Promise<Response> {
+  if (request.method !== "GET") {
+    return cors.apply(request, new Response(null, { status: 405 }));
+  }
+  const { db, accounts, workspaceStore } = deps;
+  if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
+    return Response.json(
+      { error: "rate_limited" },
+      {
+        status: 429,
+        headers: { ...cors.headers(request), "Cache-Control": "no-store", "Retry-After": "60" },
+      },
+    );
+  }
+  const token = bearerToken(request);
+  const accountId = token ? await authenticateSyncToken(accounts, token) : undefined;
+  if (!accountId) {
+    return cors.apply(
+      request,
+      Response.json(
+        { error: "unauthorized" },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      ),
+    );
+  }
+
+  const notFound = (): Response =>
+    cors.apply(
+      request,
+      Response.json(
+        { error: "not_found" },
+        { status: 404, headers: { "Cache-Control": "no-store" } },
+      ),
+    );
+
+  const url = new URL(request.url);
+  const rawIdentifier = url.searchParams.get("identifier");
+  if (!rawIdentifier) return notFound();
+  const parsed = parseTaskIdentifier(rawIdentifier);
+  if (!parsed) return notFound();
+
+  const preferredWorkspaceId = url.searchParams.get("workspaceId") ?? undefined;
+  const candidates = await findWorkspacesByKeyOrAlias(
+    db,
+    accountId,
+    parsed.key,
+    preferredWorkspaceId,
+  );
+  if (candidates.length === 0) return notFound();
+
+  for (const candidate of candidates) {
+    try {
+      const rawJson = await workspaceStore.getByName(candidate.id).queryJson({
+        workspaceId: candidate.id,
+        accountId,
+        type: RESOLVE_TASK_BY_NUMBER_QUERY,
+        payloadJson: JSON.stringify({ number: parsed.number }),
+        expectedRosterVersion: candidate.rosterVersion,
+      });
+      const result = resolveTaskByNumberResultSchema.safeParse(JSON.parse(rawJson) as unknown);
+      if (result.success && result.data.found) {
+        return cors.apply(
+          request,
+          Response.json(result.data.resolved, {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+          }),
+        );
+      }
+    } catch {
+      // If membership changed concurrently or the Workspace became unavailable, keep checking other candidates or fall through to NOT_FOUND.
+    }
+  }
+
+  return notFound();
+}
+
 export async function handleWorkspacesApi(
   request: Request,
   deps: {
@@ -128,12 +363,29 @@ export async function handleWorkspacesApi(
     config: AccountServiceConfig;
     entitlement: WorkspaceEntitlement;
     email: EmailSender;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
     expoAccessToken?: string | undefined;
   },
 ): Promise<Response> {
-  const { db, accounts, config, entitlement, email, expoAccessToken } = deps;
+  const { db, accounts, config, entitlement, email, workspaceStore, expoAccessToken } = deps;
   const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS") return cors.preflight(request, PREFLIGHT);
+
+  const pathname = new URL(request.url).pathname;
+  if (pathname === TASKS_RESOLVE_PATH) {
+    return handleResolveTaskApi(request, { db, accounts, workspaceStore }, cors);
+  }
+
+  const syncRoute = readWorkspaceSyncRoute(pathname);
+  if (syncRoute) {
+    return handleWorkspaceSyncApi(
+      request,
+      syncRoute,
+      { db, accounts, config, workspaceStore },
+      cors,
+    );
+  }
+
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
     return Response.json(
       { error: "rate_limited" },
@@ -154,6 +406,7 @@ export async function handleWorkspacesApi(
       notifyInvitationPush: workspaceInvitationPushSender(db, config, expoAccessToken),
       notifyTransferPush: workspaceTransferPushSender(db, config, expoAccessToken),
       buildJoinUrl: (token) => invitationJoinUrl(config, token),
+      workspaceStore: createWorkspaceStorePort(workspaceStore),
       now: () => Date.now(),
       // Accounts exposes "exists and is not being deleted" under its registration name.
       accountNotDeleting: (accountId) => accountAcceptsRegistration(db, accountId),
