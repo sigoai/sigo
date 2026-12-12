@@ -10,8 +10,6 @@ import {
   taskCommentSchema,
   taskStatusRowSchema,
   type TaskRow,
-  type TaskComment,
-  type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { Workspace } from "@sigo/workspaces/contract";
 import { z } from "zod";
@@ -53,44 +51,6 @@ export const taskProjectionMigration = {
   `,
 };
 
-type TaskCollection =
-  | typeof TASKS_COLLECTION
-  | typeof TASK_STATUSES_COLLECTION
-  | typeof TASK_COMMENTS_COLLECTION;
-export type ReplicaEntity = {
-  readonly collection: TaskCollection;
-  readonly id: string;
-  readonly number: number | null;
-  readonly data: TaskRow | TaskStatusRow | TaskComment;
-};
-
-export type ReplicaChange =
-  | { readonly collection: TaskCollection; readonly id: string; readonly op: "delete" }
-  | { readonly op: "upsert"; readonly entity: ReplicaEntity };
-
-export function readReplicaEntity(collection: string, value: unknown): ReplicaEntity | undefined {
-  if (collection === TASKS_COLLECTION) {
-    const data = taskRowSchema.parse(value);
-    return { collection, id: data.id, number: data.number, data };
-  }
-  if (collection === TASK_STATUSES_COLLECTION) {
-    const data = taskStatusRowSchema.parse(value);
-    return { collection, id: data.id, number: null, data };
-  }
-  if (collection === TASK_COMMENTS_COLLECTION) {
-    const data = taskCommentSchema.parse(value);
-    return { collection, id: data.id, number: null, data };
-  }
-}
-
-export function isTaskCollection(collection: string): collection is TaskCollection {
-  return (
-    collection === TASKS_COLLECTION ||
-    collection === TASK_STATUSES_COLLECTION ||
-    collection === TASK_COMMENTS_COLLECTION
-  );
-}
-
 const syncRow = z.object({ seq: z.number().int(), synced_at: z.number().int() });
 const dataRow = z.object({
   data: z.string().transform((value): unknown => JSON.parse(value)),
@@ -123,46 +83,6 @@ export function writeTaskCheckpoint(
     workspaceId,
     seq,
     Date.now(),
-  );
-}
-
-export function upsertTaskEntity(
-  tx: SqliteExecutor,
-  scope: string,
-  workspaceId: string,
-  entity: ReplicaEntity,
-): void {
-  tx.run(
-    `INSERT INTO replica_entities (scope_id, workspace_id, collection, id, number, data)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT (scope_id, workspace_id, collection, id) DO UPDATE
-       SET number = excluded.number, data = excluded.data`,
-    scope,
-    workspaceId,
-    entity.collection,
-    entity.id,
-    entity.number,
-    JSON.stringify(entity.data),
-  );
-}
-
-export function applyTaskChange(
-  tx: SqliteExecutor,
-  scope: string,
-  workspaceId: string,
-  change: ReplicaChange | undefined,
-): void {
-  if (!change) return;
-  if (change.op === "upsert") {
-    upsertTaskEntity(tx, scope, workspaceId, change.entity);
-    return;
-  }
-  tx.run(
-    "DELETE FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ? AND id = ?",
-    scope,
-    workspaceId,
-    change.collection,
-    change.id,
   );
 }
 

@@ -1,6 +1,7 @@
 import {
   COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
+  UPDATE_TASK_MUTATION,
   DEFAULT_NEW_TASK_STATUS_ID,
   commentTaskResultSchema,
   createTaskResultSchema,
@@ -20,7 +21,7 @@ export function optimisticTaskRows(
   const rows = new Map(tasks.map((task) => [task.id, task]));
   for (const entry of entries) {
     const { mutation } = entry;
-    if (mutation.type === COMMENT_TASK_MUTATION) continue;
+    if (mutation.type !== CREATE_TASK_MUTATION && mutation.type !== UPDATE_TASK_MUTATION) continue;
     const parsed = createTaskResultSchema.safeParse(entry.result);
     if (parsed.success) {
       rows.set(parsed.data.task.id, parsed.data.task);

@@ -15,6 +15,13 @@ import type {
   WorkspaceReplicaRead,
   WorkspaceReplicaReply,
 } from "./workspace-replica-contract.ts";
+import { readProjectedDocuments } from "./workspace-replica-documents.ts";
+import {
+  applyReplicaChange,
+  upsertReplicaEntity,
+  type ReplicaChange,
+  type ReplicaEntity,
+} from "./workspace-replica-entities.ts";
 import {
   beginMutationAttempt,
   enqueueMutation,
@@ -26,15 +33,12 @@ import {
   type MutationOutcome,
   type OutboxEntry,
 } from "./workspace-replica-outbox.ts";
+import { readProjectedProjects } from "./workspace-replica-projects.ts";
 import {
-  applyTaskChange,
   readProjectedTasks,
   readTaskCheckpoint,
   taskProjectionMigration,
-  upsertTaskEntity,
   writeTaskCheckpoint,
-  type ReplicaChange,
-  type ReplicaEntity,
 } from "./workspace-replica-tasks.ts";
 
 export type OpenReplicaStore = typeof openNodeSqliteStore;
@@ -129,7 +133,7 @@ function readWorkspace(tx: SqliteExecutor, scope: string, workspaceId: string) {
   return raw && workspaceRow.parse(raw).data;
 }
 
-type TaskRead = Extract<WorkspaceReplicaRead, { action: "task_list" | "task_view" }>;
+type ContentRead = Exclude<WorkspaceReplicaRead, { action: "catalog" | "select" }>;
 type SyncResult = "ok" | "unavailable" | "gap";
 type WorkspaceSyncMetadata = { key: string; role: WorkspaceRole };
 
@@ -176,7 +180,7 @@ export interface WorkspaceReplicaStore {
     metadata: WorkspaceSyncMetadata,
     seq?: number,
   ): SyncResult;
-  readTasks(scope: WorkspaceReplicaScope, input: TaskRead): WorkspaceReplicaReply;
+  readContent(scope: WorkspaceReplicaScope, input: ContentRead): WorkspaceReplicaReply;
   enqueue(
     scope: WorkspaceReplicaScope,
     workspaceId: string,
@@ -327,7 +331,7 @@ export function openWorkspaceReplicaStore(
           id,
           workspaceId,
         );
-        for (const entry of entries) upsertTaskEntity(tx, id, workspaceId, entry);
+        for (const entry of entries) upsertReplicaEntity(tx, id, workspaceId, entry);
         updateWorkspace(tx, id, workspace, metadata);
         return "ok";
       });
@@ -337,7 +341,7 @@ export function openWorkspaceReplicaStore(
         const previous = readTaskCheckpoint(tx, id, workspaceId);
         if (!previous || seq > previous.seq + 1) return "gap";
         if (seq <= previous.seq) return "ok";
-        applyTaskChange(tx, id, workspaceId, change);
+        applyReplicaChange(tx, id, workspaceId, change);
         writeTaskCheckpoint(tx, id, workspaceId, seq);
         return "ok";
       });
@@ -352,7 +356,7 @@ export function openWorkspaceReplicaStore(
         return "ok";
       });
     },
-    readTasks(scope, input) {
+    readContent(scope, input) {
       const id = workspaceScopeKey(scope);
       const workspace = !receiptRevoked(db, scope) && readWorkspace(db, id, input.id);
       if (!workspace)
@@ -366,8 +370,26 @@ export function openWorkspaceReplicaStore(
         return {
           type: "error",
           code: "sync_pending",
-          message: "The Task replica is waiting for its first synchronization.",
+          message: "The Workspace replica is waiting for its first synchronization.",
         };
+      if (input.action === "document_list" || input.action === "document_view") {
+        return (
+          readProjectedDocuments(db, id, workspace, checkpoint, input) ?? {
+            type: "error",
+            code: "usage",
+            message: "No Document matches that reference.",
+          }
+        );
+      }
+      if (input.action === "project_list" || input.action === "project_view") {
+        return (
+          readProjectedProjects(db, id, scope.accountId, workspace, checkpoint, input) ?? {
+            type: "error",
+            code: "usage",
+            message: "No unique Project matches that reference. Use a Project ID from the list.",
+          }
+        );
+      }
       return (
         readProjectedTasks(db, id, scope.accountId, workspace, checkpoint, input) ?? {
           type: "error",

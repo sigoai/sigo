@@ -7,4 +7,5 @@ export const exitCodes = {
   computer_offline: 5,
   approval_required: 6,
   remote_write_disabled: 7,
+  document_conflict: 8,
 } as const;

@@ -48,7 +48,15 @@ Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a
 
 Create with `sigo task create "Reconcile invoices"`, edit fields with `sigo task edit PAY-41 --title "Reconcile receipts"`, close with `sigo task close PAY-41`, and comment with `sigo task comment PAY-41 "Payment confirmed"`. Guests can view Tasks. The Host daemon commits writes to its local outbox and displays their local effects immediately. It waits up to two seconds for the Service unless you pass `--no-wait`. Each `task_write` JSON result includes the `mutationId` and `queued`. A result with `queued: false` includes the Service's confirmed Task or comment. A result with `queued: true` represents a saved local write. The Host daemon retries delivery with the original mutation ID on reconnect. Use the Task view to check the resulting data.
 
+List Projects with `sigo project list --json` or open one with `sigo project view "Payments v2"`. Use the ID from the list when names are ambiguous. Create a Project with `sigo project create "Payments v2" --repository github.com/acme/pay` and update it with `sigo project edit "Payments v2" --status in-progress --target-date 2027-01-14`. The first repository is the default. Pass comma-separated Git remotes in host, HTTPS, or SSH form. Use `--repository none` to clear the list. A Project lead must be a Workspace Owner or Member. Guests can view Projects. Project writes use the same local outbox and two-second wait as Tasks. Each `project_write` JSON result includes the Project ID, mutation ID, and `queued` state. A confirmed result includes the Project.
+
 Without a Host daemon, Workspace and Task commands use the Service directly. For example, set `SIGO_TOKEN` and `SIGO_WORKSPACE=PAY` in CI. Remote reads report live data and `cache: null` in JSON. Writes require connectivity. Start the Computer service to use `--no-wait` or work offline. Use `sigo daemon run` for commands such as `sigo open` that need the local Computer service.
+
+## Documents
+
+Run `sigo document list`, then `sigo document view <document>` to print its Markdown. Use a Document ID or a unique title in the selected Workspace. `sigo document create "Field guide"` creates an empty Document, and `--parent <document>` nests it inside another Document. Creates use the same offline outbox and optional `--no-wait` as Task writes. Reads use the replica when available and the Service otherwise.
+
+`sigo document edit <document>` opens the current body in `$EDITOR` (default `vi`). Pipe Markdown to the command or pass `--stdin` to read standard input. Body edits require a Service connection. The editor works from a live base and saves changed blocks. Concurrent changes to other blocks are preserved. Blocks that cannot be represented in Markdown stay in the Document. A same-block conflict offers **Keep mine** and **Keep theirs** in a terminal. A non-interactive conflict returns exit status 8 with no partial save.
 
 ## Diagnose this computer
 
@@ -78,6 +86,7 @@ Prompts, warnings, and device-code progress go to stderr. Human output is the de
 |      5 | `computer_offline`      | A required Host daemon is offline                                    |
 |      6 | `approval_required`     | The operation is awaiting Inbox approval                             |
 |      7 | `remote_write_disabled` | Cross-Computer writes are disabled                                   |
+|      8 | `document_conflict`     | A concurrent edit needs a choice at the Document block               |
 
 The Chat bridge preserves terminal signal exits (such as 130 for SIGINT). It reports an agent session failure with status 1.
 
