@@ -292,8 +292,8 @@ test("compiled Computer commands distinguish this Computer from other account li
       body: { type: "devices", devices: [] },
     });
     expect(cli(remote, "device", "list", "--computer", "Studio")).toMatchObject({
-      code: 1,
-      body: { error: { next: expect.stringContaining("on Studio") } },
+      code: 5,
+      body: { error: { code: "computer_offline", next: "sigo status" } },
     });
     for (const action of ["approve", "revoke"]) {
       expect(
