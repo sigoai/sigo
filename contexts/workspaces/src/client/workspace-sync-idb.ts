@@ -57,6 +57,7 @@ const BY_COLLECTION_INDEX = "byCollection";
 
 const META_STATE_KEY = "state";
 const META_LEADER_KEY = "leader";
+const META_SNAPSHOT_KEY = "snapshot";
 
 const storedMetaStateSchema = z.object({
   key: z.literal(META_STATE_KEY),
@@ -75,11 +76,17 @@ const storedLeaderLeaseSchema = z.object({
 
 const recordSchema = z.record(z.string(), z.unknown());
 
+const storedSnapshotRecordSchema = z.object({
+  key: z.literal(META_SNAPSHOT_KEY),
+  collections: z.record(z.string(), z.array(recordSchema)),
+});
+
 const storedRowRecordSchema = z.object({
   pk: z.string(),
   collection: z.string().min(1),
   id: z.string().min(1),
-  item: recordSchema,
+  op: z.enum(["upsert", "delete"]).optional(),
+  item: recordSchema.nullable(),
 });
 
 const storedOutboxRecordSchema = z.object({
@@ -118,7 +125,7 @@ export interface WorkspaceIndexedDbStore {
     readonly workspaceKey: string;
     readonly role?: WorkspaceRole | null | undefined;
   }): Promise<void>;
-  tryAcquireLeader(tabId: string, leaseMs: number): Promise<boolean>;
+  tryAcquireLeader(tabId: string, leaseMs: number, force?: boolean): Promise<boolean>;
   renewLeader(tabId: string, leaseMs: number): Promise<boolean>;
   releaseLeader(tabId: string): Promise<void>;
   clear(): Promise<void>;
@@ -246,6 +253,10 @@ function deleteWithFactory(factory: WorkspaceSyncIdbFactory, dbName: string): Pr
   });
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function extractItemId(item: Record<string, unknown>, fallbackIndex: number): string {
   const id = item["id"];
   if (typeof id === "string" && id.length > 0) return id;
@@ -287,17 +298,16 @@ export function createIndexedDbWorkspaceStorage(
     return dbPromise;
   }
 
-  function closeHandle(): void {
+  async function closeHandle(): Promise<void> {
     const pending = dbPromise;
     dbPromise = null;
     if (pending) {
-      void pending
-        .then((db) => {
-          db.close();
-        })
-        .catch(() => {
-          // Non-fatal: DB open may have already failed or been closed.
-        });
+      try {
+        const db = await pending;
+        db.close();
+      } catch {
+        // Non-fatal: DB open may have already failed or been closed.
+      }
     }
   }
 
@@ -334,26 +344,79 @@ export function createIndexedDbWorkspaceStorage(
     async loadInitialState(): Promise<WorkspaceSyncPersistedState | null> {
       const db = await getDb();
       const tx = db.transaction([META_STORE, ROWS_STORE], "readonly");
-      const rawState: unknown = await tx.objectStore(META_STORE).get(META_STATE_KEY);
-      const parsedState = storedMetaStateSchema.safeParse(rawState);
-      if (!parsedState.success) {
-        await tx.done;
-        return null;
-      }
-      const rawRows: unknown[] = await tx.objectStore(ROWS_STORE).getAll();
+      const metaStore = tx.objectStore(META_STORE);
+      const rowsStore = tx.objectStore(ROWS_STORE);
+      const [rawState, rawSnapshot, rawRows]: [unknown, unknown, unknown[]] = await Promise.all([
+        metaStore.get(META_STATE_KEY),
+        metaStore.get(META_SNAPSHOT_KEY),
+        rowsStore.getAll(),
+      ]);
       await tx.done;
 
-      const collections: Record<string, Record<string, unknown>[]> = {};
-      for (const rawRow of rawRows) {
-        const parsedRow = storedRowRecordSchema.safeParse(rawRow);
-        if (!parsedRow.success) continue;
-        let list = collections[parsedRow.data.collection];
-        if (!list) {
-          list = [];
-          collections[parsedRow.data.collection] = list;
-        }
-        list.push(parsedRow.data.item);
+      const parsedState = storedMetaStateSchema.safeParse(rawState);
+      if (!parsedState.success) {
+        return null;
       }
+
+      const collections: Record<string, Record<string, unknown>[]> = {};
+      if (rawSnapshot && typeof rawSnapshot === "object") {
+        // Fast structural check for bulk snapshot stored by `saveSnapshot` (avoids 10k Zod parses on cached paint).
+        const snapshotCollections = Reflect.get(rawSnapshot, "collections");
+        if (snapshotCollections && typeof snapshotCollections === "object") {
+          for (const [collection, rawItems] of Object.entries(snapshotCollections)) {
+            if (!Array.isArray(rawItems)) continue;
+            const list: Record<string, unknown>[] = [];
+            for (let i = 0; i < rawItems.length; i += 1) {
+              const item: unknown = rawItems[i];
+              if (isPlainRecord(item)) {
+                list.push(item);
+              }
+            }
+            collections[collection] = list;
+          }
+        } else {
+          const parsedSnap = storedSnapshotRecordSchema.safeParse(rawSnapshot);
+          if (parsedSnap.success) {
+            for (const [collection, items] of Object.entries(parsedSnap.data.collections)) {
+              collections[collection] = [...items];
+            }
+          }
+        }
+      }
+
+      // Overlay incremental deltas (and remain backward-compatible with legacy per-row records).
+      if (rawRows.length > 0) {
+        const mapsByCollection = new Map<string, Map<string, Record<string, unknown>>>();
+        for (const [collection, items] of Object.entries(collections)) {
+          const map = new Map<string, Record<string, unknown>>();
+          for (let i = 0; i < items.length; i += 1) {
+            const item = items[i];
+            if (!item) continue;
+            map.set(extractItemId(item, i), item);
+          }
+          mapsByCollection.set(collection, map);
+        }
+
+        for (const rawRow of rawRows) {
+          const parsedRow = storedRowRecordSchema.safeParse(rawRow);
+          if (!parsedRow.success) continue;
+          let map = mapsByCollection.get(parsedRow.data.collection);
+          if (!map) {
+            map = new Map<string, Record<string, unknown>>();
+            mapsByCollection.set(parsedRow.data.collection, map);
+          }
+          if (parsedRow.data.op === "delete" || parsedRow.data.item === null) {
+            map.delete(parsedRow.data.id);
+          } else {
+            map.set(parsedRow.data.id, parsedRow.data.item);
+          }
+        }
+
+        for (const [collection, map] of mapsByCollection) {
+          collections[collection] = [...map.values()];
+        }
+      }
+
       return {
         seq: parsedState.data.seq,
         workspaceKey: parsedState.data.workspaceKey,
@@ -372,28 +435,26 @@ export function createIndexedDbWorkspaceStorage(
       const nextRole =
         input.role !== undefined ? input.role : existing.success ? existing.data.role : null;
 
-      await rowsStore.clear();
+      // Clear incremental deltas and store the snapshot as a single bulk record for fast 10k-row persistence & hydration.
+      const snapshotPayload: Record<string, Record<string, unknown>[]> = {};
       for (const [collection, items] of Object.entries(input.collections)) {
-        for (let index = 0; index < items.length; index += 1) {
-          const item = items[index];
-          if (!item) continue;
-          const id = extractItemId(item, index);
-          await rowsStore.put({
-            pk: rowPrimaryKey(collection, id),
-            collection,
-            id,
-            item,
-          });
-        }
+        snapshotPayload[collection] = [...items];
       }
-      await metaStore.put({
-        key: META_STATE_KEY,
-        workspaceId: options.workspaceId,
-        workspaceKey: input.workspaceKey,
-        seq: input.seq,
-        ...(nextRole !== undefined && { role: nextRole }),
-        updatedAt: now(),
-      });
+      await Promise.all([
+        rowsStore.clear(),
+        metaStore.put({
+          key: META_SNAPSHOT_KEY,
+          collections: snapshotPayload,
+        }),
+        metaStore.put({
+          key: META_STATE_KEY,
+          workspaceId: options.workspaceId,
+          workspaceKey: input.workspaceKey,
+          seq: input.seq,
+          ...(nextRole !== undefined && { role: nextRole }),
+          updatedAt: now(),
+        }),
+      ]);
       await tx.done;
     },
 
@@ -406,7 +467,14 @@ export function createIndexedDbWorkspaceStorage(
       const pk = rowPrimaryKey(change.collection, change.entityId);
 
       if (change.op === "delete") {
-        await rowsStore.delete(pk);
+        // Persist an explicit delete tombstone so deletions override items in the bulk snapshot.
+        await rowsStore.put({
+          pk,
+          collection: change.collection,
+          id: change.entityId,
+          op: "delete",
+          item: null,
+        });
       } else {
         const parsedItem = recordSchema.safeParse(change.payload);
         if (parsedItem.success) {
@@ -414,6 +482,7 @@ export function createIndexedDbWorkspaceStorage(
             pk,
             collection: change.collection,
             id: change.entityId,
+            op: "upsert",
             item: parsedItem.data,
           });
         }
@@ -450,13 +519,14 @@ export function createIndexedDbWorkspaceStorage(
       await tx.done;
     },
 
-    async tryAcquireLeader(tabId: string, leaseMs: number): Promise<boolean> {
+    async tryAcquireLeader(tabId: string, leaseMs: number, force = false): Promise<boolean> {
       const db = await getDb();
       const tx = db.transaction(META_STORE, "readwrite");
       const existingRaw: unknown = await tx.store.get(META_LEADER_KEY);
       const existing = storedLeaderLeaseSchema.safeParse(existingRaw);
       const currentTime = now();
       if (
+        !force &&
         existing.success &&
         existing.data.tabId !== tabId &&
         existing.data.expiresAt > currentTime
@@ -513,12 +583,12 @@ export function createIndexedDbWorkspaceStorage(
       } catch {
         // Best-effort clear before deleting the database.
       }
-      closeHandle();
+      await closeHandle();
       await deleteWithFactory(factory, dbName);
     },
 
     close(): void {
-      closeHandle();
+      void closeHandle();
     },
   };
 }

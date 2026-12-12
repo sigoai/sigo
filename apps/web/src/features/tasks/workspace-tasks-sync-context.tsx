@@ -83,6 +83,7 @@ export interface WorkspaceTasksContextValue {
   readonly workspaceKey: string;
   readonly pendingCount: number;
   readonly isOffline: boolean;
+  readonly isHydrating: boolean;
   readonly isFirstLoad: boolean;
   readonly loadProgress: WorkspaceSyncProgress | null;
   readonly toastNotice: TaskToastNotice | null;
@@ -219,6 +220,7 @@ export interface WorkspaceTasksSyncProviderProps {
   readonly members: readonly WorkspaceMember[];
   readonly currentAccountId?: string | null | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
+  readonly onRoleChanged?: ((role: WorkspaceRole) => void) | undefined;
   /** Optional externally managed sync session (for tests and Gallery fixtures). */
   readonly sessionOverride?: WorkspaceSyncSession | undefined;
   /** Optional Task identifier resolver override for tests and Gallery fixtures. */
@@ -302,6 +304,7 @@ function ActiveWorkspaceTasksSyncProvider({
   members,
   currentAccountId: explicitAccountId,
   onAccessRevoked,
+  onRoleChanged,
   sessionOverride,
   resolveTaskIdentifierOverride,
   initialFirstLoad,
@@ -377,6 +380,12 @@ function ActiveWorkspaceTasksSyncProvider({
     clearNewTaskDraft(serviceOrigin, revokedWorkspaceId);
     void clearWorkspaceCollabStorage(revokedWorkspaceId);
     onAccessRevoked?.(reason);
+  });
+
+  const handleRoleChanged = useEffectEvent((nextRole: WorkspaceRole) => {
+    if (workspace?.role !== nextRole) {
+      onRoleChanged?.(nextRole);
+    }
   });
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
@@ -465,8 +474,15 @@ function ActiveWorkspaceTasksSyncProvider({
       toastNotice: null,
     });
 
+    let lastReportedRole: WorkspaceRole | null = null;
     const unsubSync = nextSession.subscribe(() => {
-      if (!cancelled) store.setState(readSessionSyncFields(nextSession));
+      if (cancelled) return;
+      const fields = readSessionSyncFields(nextSession);
+      store.setState(fields);
+      if (fields.role !== null && fields.role !== lastReportedRole) {
+        lastReportedRole = fields.role;
+        handleRoleChanged(fields.role);
+      }
     });
     const unsubRejected = nextSession.onMutationRejected((rejection) => {
       if (!cancelled) handleRejected(rejection);
@@ -541,6 +557,11 @@ function ActiveWorkspaceTasksSyncProvider({
     (!browserOnline ||
       activeState.syncStatus === "disconnected" ||
       (activeState.syncStatus !== "synced" && pendingCount > 0));
+  const isHydrating =
+    initialFirstLoad === undefined &&
+    sessionOverride === undefined &&
+    activeState.replicaPhase === "hydrating" &&
+    activeState.syncStatus !== "synced";
   const isFirstLoad =
     initialFirstLoad ??
     (activeState.replicaPhase === "first-load" &&
@@ -879,6 +900,7 @@ function ActiveWorkspaceTasksSyncProvider({
           workspaceKey,
           pendingCount,
           isOffline,
+          isHydrating,
           isFirstLoad,
           loadProgress: activeState.loadProgress,
           toastNotice: activeState.toastNotice,

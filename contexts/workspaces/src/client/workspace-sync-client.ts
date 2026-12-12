@@ -63,6 +63,7 @@ export type WorkspaceSyncConnectWebSocket = (
 
 export interface WorkspaceSyncCollectionEntry {
   readonly name: string;
+  readonly readKey?: ((item: Record<string, unknown>) => string | undefined) | undefined;
   readonly parseEntry: (
     raw: unknown,
   ) => { readonly id: string; readonly item: Record<string, unknown> } | undefined;
@@ -73,6 +74,8 @@ export interface WorkspaceSyncCollectionDescriptor<
 > extends WorkspaceSyncCollectionEntry {
   readonly schema: z.ZodType<T>;
   readonly getKey: (item: T) => string;
+  readonly readTyped?: ((item: Record<string, unknown>) => T | undefined) | undefined;
+  readonly rememberTyped?: ((item: T) => void) | undefined;
 }
 
 /** Creates a typed, runtime-validated collection descriptor for `openWorkspaceSyncSession` and `getCollection`. */
@@ -80,14 +83,34 @@ export function defineWorkspaceCollection<T extends Record<string, unknown>>(con
   readonly name: string;
   readonly schema: z.ZodType<T>;
   readonly getKey: (item: T) => string;
+  /** Optional fast structural validator for hot 10k-row snapshot paths; falls back to `schema.safeParse`. */
+  readonly fastParse?: ((raw: unknown) => T | undefined) | undefined;
 }): WorkspaceSyncCollectionDescriptor<T> {
+  const { fastParse } = config;
+  const validatedItems = new WeakMap<Record<string, unknown>, T>();
   return {
     name: config.name,
     schema: config.schema,
     getKey: config.getKey,
+    readKey: (item) => {
+      const known = validatedItems.get(item);
+      return known !== undefined ? config.getKey(known) : undefined;
+    },
+    readTyped: (item) => validatedItems.get(item),
+    rememberTyped: (item) => {
+      validatedItems.set(item, item);
+    },
     parseEntry: (raw: unknown) => {
+      if (fastParse) {
+        const fast = fastParse(raw);
+        if (fast !== undefined) {
+          validatedItems.set(fast, fast);
+          return { id: config.getKey(fast), item: fast };
+        }
+      }
       const parsed = config.schema.safeParse(raw);
       if (!parsed.success) return undefined;
+      validatedItems.set(parsed.data, parsed.data);
       return { id: config.getKey(parsed.data), item: parsed.data };
     },
   };
@@ -209,6 +232,7 @@ interface InternalCollectionState {
   readonly entry: WorkspaceSyncCollectionEntry;
   readonly tanstack: Collection<Record<string, unknown>, string>;
   readonly syncedRows: Map<string, Record<string, unknown>>;
+  readonly effectiveRows: Map<string, Record<string, unknown>>;
   readonly renderedKeys: Set<string>;
   readonly optimisticOrder: string[];
   readonly optimisticByMutation: Map<
@@ -220,6 +244,8 @@ interface InternalCollectionState {
   >;
   readonly listeners: Set<() => void>;
   writer: SyncWriter<Record<string, unknown>> | null;
+  getCachedList(): readonly Record<string, unknown>[];
+  isReady(): boolean;
   recomputeKeys(ids: Iterable<string>): void;
   replaceAllSynced(items: readonly Record<string, unknown>[]): void;
   upsertSyncedBatch(items: readonly Record<string, unknown>[]): string[];
@@ -235,24 +261,33 @@ interface InternalCollectionState {
   clearAll(): void;
 }
 
-const recordSchema = z.record(z.string(), z.unknown());
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 const closeEventSchema = z.object({
   code: z.number().optional(),
   reason: z.string().optional(),
 });
 
-// Internal registry allowing `@sigo/workspaces/headless` to bridge `useLiveQuery` onto the underlying
-// TanStack DB collection without ever exposing TanStack DB types outside `@sigo/workspaces`.
+// Internal registry allowing `@sigo/workspaces/headless` to inspect the backing TanStack DB collection
+// without ever exposing TanStack DB types outside `@sigo/workspaces`.
 const internalCollectionByFacade = new WeakMap<
   object,
   Collection<Record<string, unknown>, string>
 >();
+const internalStateByFacade = new WeakMap<object, InternalCollectionState>();
 
-/** @internal Used only by `contexts/workspaces/src/headless/` to bind `@tanstack/react-db` `useLiveQuery`. */
+/** @internal Used only by `contexts/workspaces/src/headless/` to bind TanStack DB readiness. */
 export function getInternalTanStackCollection(
   collection: object,
 ): Collection<Record<string, unknown>, string> | undefined {
   return internalCollectionByFacade.get(collection);
+}
+
+/** @internal Used only by `contexts/workspaces/src/headless/` to read readiness cleanly. */
+export function isWorkspaceSyncCollectionReady(collection: object): boolean {
+  return internalStateByFacade.get(collection)?.isReady() ?? true;
 }
 
 function stripVirtualProps(item: Record<string, unknown>): Record<string, unknown> {
@@ -275,25 +310,47 @@ function createTypedFacade<T extends Record<string, unknown>>(
   state: InternalCollectionState,
   descriptor: WorkspaceSyncCollectionDescriptor<T>,
 ): WorkspaceSyncCollection<T> {
+  const localTypedItems = new WeakMap<Record<string, unknown>, T>();
+  let cachedSource: readonly Record<string, unknown>[] | null = null;
+  let cachedItems: readonly T[] = [];
+
+  const readTypedItem = (value: Record<string, unknown>): T | undefined => {
+    const known = descriptor.readTyped?.(value) ?? localTypedItems.get(value);
+    if (known !== undefined) return known;
+    const parsed = descriptor.schema.safeParse(value);
+    if (!parsed.success) return undefined;
+    localTypedItems.set(value, parsed.data);
+    return parsed.data;
+  };
+
+  const readValidatedList = (): readonly T[] => {
+    const source = state.getCachedList();
+    if (cachedSource === source) {
+      return cachedItems;
+    }
+    const items: T[] = [];
+    for (let i = 0; i < source.length; i += 1) {
+      const row = source[i];
+      if (!row) continue;
+      const typed = readTypedItem(row);
+      if (typed !== undefined) items.push(typed);
+    }
+    cachedSource = source;
+    cachedItems = items;
+    return items;
+  };
+
   const facade: WorkspaceSyncCollection<T> = {
     name: descriptor.name,
     get: (id) => {
-      const value = state.tanstack.get(id);
+      const value = state.effectiveRows.get(id);
       if (!value) return undefined;
-      const parsed = descriptor.schema.safeParse(stripVirtualProps(value));
-      return parsed.success ? parsed.data : undefined;
+      return readTypedItem(value);
     },
-    has: (id) => state.tanstack.has(id),
-    list: () => {
-      const items: T[] = [];
-      for (const value of state.tanstack.values()) {
-        const parsed = descriptor.schema.safeParse(stripVirtualProps(value));
-        if (parsed.success) items.push(parsed.data);
-      }
-      return items;
-    },
+    has: (id) => state.effectiveRows.has(id),
+    list: readValidatedList,
     get size() {
-      return state.tanstack.size;
+      return state.effectiveRows.size;
     },
     subscribe: (listener) => {
       state.listeners.add(listener);
@@ -301,13 +358,17 @@ function createTypedFacade<T extends Record<string, unknown>>(
         state.listeners.delete(listener);
       };
     },
-    applyOptimisticUpsert: (mutationId, item) =>
-      state.applyOptimistic(mutationId, { op: "upsert", item }),
+    applyOptimisticUpsert: (mutationId, item) => {
+      localTypedItems.set(item, item);
+      descriptor.rememberTyped?.(item);
+      state.applyOptimistic(mutationId, { op: "upsert", item });
+    },
     applyOptimisticDelete: (mutationId, id) =>
       state.applyOptimistic(mutationId, { op: "delete", id }),
     clearOptimistic: (mutationId) => state.clearOptimistic(mutationId),
   };
   internalCollectionByFacade.set(facade, state.tanstack);
+  internalStateByFacade.set(facade, state);
   return facade;
 }
 
@@ -316,6 +377,7 @@ function createInternalCollection(
   entry: WorkspaceSyncCollectionEntry,
 ): InternalCollectionState {
   const syncedRows = new Map<string, Record<string, unknown>>();
+  const effectiveRows = new Map<string, Record<string, unknown>>();
   const renderedKeys = new Set<string>();
   const optimisticOrder: string[] = [];
   const optimisticByMutation = new Map<
@@ -328,10 +390,48 @@ function createInternalCollection(
   const listeners = new Set<() => void>();
 
   let writer: SyncWriter<Record<string, unknown>> | null = null;
+  let readyFlag = false;
+  let cachedList: readonly Record<string, unknown>[] | null = null;
+  let pendingBulkMirrorTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cancelPendingBulkMirror(): void {
+    if (pendingBulkMirrorTimer !== null) {
+      clearTimeout(pendingBulkMirrorTimer);
+      pendingBulkMirrorTimer = null;
+    }
+  }
+
+  function flushTanStackSnapshot(): void {
+    if (!writer) return;
+    writer.begin({ snapshot: true });
+    renderedKeys.clear();
+    for (const [id, item] of effectiveRows) {
+      writer.write({ type: "insert", value: item });
+      renderedKeys.add(id);
+    }
+    writer.commit();
+    writer.markReady();
+    readyFlag = true;
+  }
+
+  function invalidateCachedList(): void {
+    cachedList = null;
+  }
+
+  function getCachedList(): readonly Record<string, unknown>[] {
+    if (cachedList === null) {
+      cachedList = [...effectiveRows.values()];
+    }
+    return cachedList;
+  }
 
   const tanstack = createCollection<Record<string, unknown>, string>({
     id: `workspace:${workspaceId}:${entry.name}`,
     getKey: (item) => {
+      const knownKey = entry.readKey?.(item);
+      if (knownKey !== undefined) {
+        return knownKey;
+      }
       const parsed = entry.parseEntry(stripVirtualProps(item));
       if (!parsed) {
         throw new Error(`Invalid row in collection "${entry.name}".`);
@@ -350,6 +450,7 @@ function createInternalCollection(
           },
           markReady,
         };
+        readyFlag = true;
         markReady();
       },
     },
@@ -361,6 +462,7 @@ function createInternalCollection(
 
   function computeEffective(id: string): Record<string, unknown> | undefined {
     let current = syncedRows.get(id);
+    if (optimisticOrder.length === 0) return current;
     for (const mutationId of optimisticOrder) {
       const ops = optimisticByMutation.get(mutationId);
       if (!ops) continue;
@@ -373,64 +475,95 @@ function createInternalCollection(
   }
 
   function recomputeKeys(ids: Iterable<string>): void {
-    if (!writer) return;
     const uniqueIds = [...new Set(ids)];
     if (uniqueIds.length === 0) return;
 
-    writer.begin();
+    const mirrorDeferred = pendingBulkMirrorTimer !== null;
+    if (writer && !mirrorDeferred) writer.begin();
     for (const id of uniqueIds) {
       const next = computeEffective(id);
       const existed = renderedKeys.has(id);
       if (next !== undefined) {
-        writer.write({ type: existed ? "update" : "insert", value: next });
+        effectiveRows.set(id, next);
+        if (writer && !mirrorDeferred) {
+          writer.write({ type: existed ? "update" : "insert", value: next });
+        }
         renderedKeys.add(id);
-      } else if (existed) {
-        writer.write({ type: "delete", key: id });
-        renderedKeys.delete(id);
+      } else {
+        effectiveRows.delete(id);
+        if (existed) {
+          if (writer && !mirrorDeferred) writer.write({ type: "delete", key: id });
+          renderedKeys.delete(id);
+        }
       }
     }
-    writer.commit();
+    if (writer && !mirrorDeferred) writer.commit();
+    invalidateCachedList();
     notify();
   }
 
   function replaceAllSynced(items: readonly Record<string, unknown>[]): void {
+    cancelPendingBulkMirror();
     syncedRows.clear();
-    for (const raw of items) {
+    for (let i = 0; i < items.length; i += 1) {
+      const raw = items[i];
       const parsed = entry.parseEntry(raw);
       if (!parsed) continue;
       syncedRows.set(parsed.id, parsed.item);
     }
 
-    if (!writer) {
+    effectiveRows.clear();
+    const hasOptimistic = optimisticOrder.length > 0;
+    if (!hasOptimistic) {
+      for (const [id, item] of syncedRows) {
+        effectiveRows.set(id, item);
+      }
+    } else {
+      const allKeys = new Set<string>(syncedRows.keys());
+      for (const mutationId of optimisticOrder) {
+        for (const op of optimisticByMutation.get(mutationId) ?? []) {
+          allKeys.add(op.id);
+        }
+      }
+      for (const id of allKeys) {
+        const next = computeEffective(id);
+        if (next !== undefined) effectiveRows.set(id, next);
+      }
+    }
+
+    // For large snapshots (> 500 rows), notify React subscribers immediately so cached first paint
+    // stays well under 100 ms, then mirror into TanStack DB on the next macrotask.
+    if (writer && effectiveRows.size > 500) {
+      renderedKeys.clear();
+      for (const id of effectiveRows.keys()) {
+        renderedKeys.add(id);
+      }
+      readyFlag = true;
+      invalidateCachedList();
       notify();
+      pendingBulkMirrorTimer = setTimeout(() => {
+        pendingBulkMirrorTimer = null;
+        flushTanStackSnapshot();
+      }, 0);
       return;
     }
 
-    const allKeys = new Set<string>(syncedRows.keys());
-    for (const mutationId of optimisticOrder) {
-      for (const op of optimisticByMutation.get(mutationId) ?? []) {
-        allKeys.add(op.id);
-      }
-    }
-
-    writer.begin({ snapshot: true });
-    renderedKeys.clear();
-    for (const id of allKeys) {
-      const next = computeEffective(id);
-      if (next !== undefined) {
-        writer.write({ type: "insert", value: next });
+    if (writer) {
+      flushTanStackSnapshot();
+    } else {
+      renderedKeys.clear();
+      for (const id of effectiveRows.keys()) {
         renderedKeys.add(id);
       }
     }
-    writer.commit();
-    writer.markReady();
+    invalidateCachedList();
     notify();
   }
 
   function upsertSyncedBatch(items: readonly Record<string, unknown>[]): string[] {
     const touchedIds: string[] = [];
-    for (const raw of items) {
-      const parsed = entry.parseEntry(raw);
+    for (let i = 0; i < items.length; i += 1) {
+      const parsed = entry.parseEntry(items[i]);
       if (!parsed) continue;
       syncedRows.set(parsed.id, parsed.item);
       touchedIds.push(parsed.id);
@@ -504,7 +637,9 @@ function createInternalCollection(
   }
 
   function clearAll(): void {
+    cancelPendingBulkMirror();
     syncedRows.clear();
+    effectiveRows.clear();
     optimisticByMutation.clear();
     optimisticOrder.length = 0;
     if (writer) {
@@ -514,6 +649,7 @@ function createInternalCollection(
     } else {
       renderedKeys.clear();
     }
+    invalidateCachedList();
     notify();
   }
 
@@ -521,6 +657,7 @@ function createInternalCollection(
     entry,
     tanstack,
     syncedRows,
+    effectiveRows,
     renderedKeys,
     optimisticOrder,
     optimisticByMutation,
@@ -531,6 +668,8 @@ function createInternalCollection(
     set writer(next) {
       writer = next;
     },
+    getCachedList,
+    isReady: () => readyFlag,
     recomputeKeys,
     replaceAllSynced,
     upsertSyncedBatch,
@@ -559,6 +698,22 @@ function defaultConnectWebSocket(
     socket.addEventListener("open", onOpen, { once: true });
     socket.addEventListener("error", onError, { once: true });
   });
+}
+
+const SAFE_WS_SUBPROTOCOL_TOKEN = /^[A-Za-z0-9._-]+$/;
+const B64U_TOKEN_PREFIX = "b64u.";
+
+function encodeWebSocketSubprotocolToken(token: string): string {
+  if (SAFE_WS_SUBPROTOCOL_TOKEN.test(token) && !token.startsWith(B64U_TOKEN_PREFIX)) {
+    return token;
+  }
+  const bytes = new TextEncoder().encode(token);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  const base64url = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return `${B64U_TOKEN_PREFIX}${base64url}`;
 }
 
 function toWebSocketUrl(serviceOrigin: string, path: string): string {
@@ -839,6 +994,8 @@ export function openWorkspaceSyncSession(
       });
       await tabCoordinator?.dispose();
       tabCoordinator = null;
+      // Wait for any in-flight storage write before wiping so it cannot re-open IndexedDB after delete.
+      await storageQueue.catch(() => undefined);
       await outboxStore.clear().catch(() => undefined);
       if (storage) {
         await storage.clear().catch(() => undefined);
@@ -915,11 +1072,11 @@ export function openWorkspaceSyncSession(
           snapshotSeenIds.set(event.collection, seen);
         }
         const chunkRecords: Record<string, unknown>[] = [];
-        for (const item of event.items) {
-          const parsed = recordSchema.safeParse(item);
-          if (parsed.success) {
-            list.push(parsed.data);
-            chunkRecords.push(parsed.data);
+        for (let i = 0; i < event.items.length; i += 1) {
+          const item = event.items[i];
+          if (isPlainRecord(item)) {
+            list.push(item);
+            chunkRecords.push(item);
           }
         }
         // Apply streamed chunks incrementally so open entities appear before closed entities finish!
@@ -1208,9 +1365,13 @@ export function openWorkspaceSyncSession(
       if (closed || revoked || !leader) return;
 
       const wsUrl = toWebSocketUrl(serviceOrigin, workspaceSyncPath(workspaceId));
-      const socket = await connectWebSocket(wsUrl, [WORKSPACE_SYNC_PROTOCOL, token], {
-        Authorization: `Bearer ${token}`,
-      });
+      const socket = await connectWebSocket(
+        wsUrl,
+        [WORKSPACE_SYNC_PROTOCOL, encodeWebSocketSubprotocolToken(token)],
+        {
+          Authorization: `Bearer ${token}`,
+        },
+      );
       if (closed || revoked || !leader) {
         socket.close(1000, "closed");
         return;

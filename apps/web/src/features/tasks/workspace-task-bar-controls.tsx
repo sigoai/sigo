@@ -161,13 +161,19 @@ function WorkspaceTasksCardLoaded({
     onCanonicalizeTask?.(workspaceId, taskKey);
   });
 
-  // Canonicalize lowercase identifiers (`pay-41` -> `PAY-41`) or newly confirmed pending UUID links.
+  // Canonicalize former Workspace keys (`OLD-41` -> `PAY-41`), lowercase identifiers (`pay-41` -> `PAY-41`),
+  // or newly confirmed pending UUID links.
   useEffect(() => {
-    if (!selectedTaskKey || !selectedTask || !selectedTask.identifier) return;
-    if (selectedTaskKey !== selectedTask.identifier) {
-      canonicalize(workspace.id, selectedTask.identifier);
+    if (!selectedTaskKey || !selectedTask) return;
+    const canonicalIdentifier =
+      workspaceKey && selectedTask.number !== null
+        ? `${workspaceKey}-${String(selectedTask.number)}`
+        : selectedTask.identifier;
+    if (!canonicalIdentifier) return;
+    if (selectedTaskKey !== canonicalIdentifier) {
+      canonicalize(workspace.id, canonicalIdentifier);
     }
-  }, [selectedTaskKey, selectedTask, workspace.id]);
+  }, [selectedTaskKey, selectedTask, workspace.id, workspaceKey]);
 
   // Resolve missing Tasks (former Workspace keys like `OLD-41`, cross-Workspace keys, or Deleted Tasks).
   useEffect(() => {

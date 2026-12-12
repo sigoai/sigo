@@ -121,6 +121,79 @@ function toStatusRow(raw: Record<string, unknown>): TaskStatusRow {
   };
 }
 
+function isTaskPriorityValue(value: unknown): value is TaskRow["priority"] {
+  return (
+    value === "none" ||
+    value === "urgent" ||
+    value === "high" ||
+    value === "medium" ||
+    value === "low"
+  );
+}
+
+function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTaskRow {
+  const id = raw["id"];
+  const number = raw["number"];
+  const title = raw["title"];
+  const statusId = raw["status_id"];
+  const priority = raw["priority"];
+  const ownerId = raw["owner_id"];
+  const dueDate = raw["due_date"];
+  const descriptionMarkdown = raw["description_markdown"];
+  const descriptionSource = raw["description_source"];
+  const projectId = raw["project_id"];
+  const parentTaskId = raw["parent_task_id"];
+  const createdBy = raw["created_by"];
+  const createdAt = raw["created_at"];
+  const updatedAt = raw["updated_at"];
+  const deletedAt = raw["deleted_at"];
+  const deletedBy = raw["deleted_by"];
+  const deletedByName = raw["deleted_by_name"];
+
+  if (
+    typeof id === "string" &&
+    typeof number === "number" &&
+    Number.isInteger(number) &&
+    number > 0 &&
+    typeof title === "string" &&
+    typeof statusId === "string" &&
+    isTaskPriorityValue(priority) &&
+    (ownerId === null || typeof ownerId === "string") &&
+    (dueDate === null || typeof dueDate === "string") &&
+    typeof descriptionMarkdown === "string" &&
+    (descriptionSource === "client" || descriptionSource === "markdown") &&
+    (projectId === null || typeof projectId === "string") &&
+    (parentTaskId === null || typeof parentTaskId === "string") &&
+    typeof createdBy === "string" &&
+    typeof createdAt === "number" &&
+    typeof updatedAt === "number" &&
+    (deletedAt === null || typeof deletedAt === "number") &&
+    (deletedBy === null || typeof deletedBy === "string") &&
+    (deletedByName === null || typeof deletedByName === "string")
+  ) {
+    return {
+      id,
+      number,
+      title,
+      status_id: statusId,
+      priority,
+      owner_id: ownerId,
+      due_date: dueDate,
+      description_markdown: descriptionMarkdown,
+      description_source: descriptionSource,
+      project_id: projectId,
+      parent_task_id: parentTaskId,
+      created_by: createdBy,
+      created_at: createdAt,
+      updated_at: updatedAt,
+      deleted_at: deletedAt,
+      deleted_by: deletedBy,
+      deleted_by_name: deletedByName,
+    };
+  }
+  return storedTaskRowSchema.parse(raw);
+}
+
 function toTaskRow(row: StoredTaskRow, workspaceKey: string): TaskRow {
   return {
     id: row.id,
@@ -930,7 +1003,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         },
         {
           collection: TASKS_COLLECTION,
-          items: taskRows.map((raw) => toTaskRow(storedTaskRowSchema.parse(raw), workspaceKey)),
+          items: taskRows.map((raw) => toTaskRow(parseStoredTaskRowFast(raw), workspaceKey)),
         },
       ];
     },

@@ -1,6 +1,10 @@
 import { resolveTaskByIdentifier } from "@sigo/tasks/client";
 import { parseTaskIdentifier } from "@sigo/tasks/contract";
-import { WORKSPACE_ERROR_CODES, type AccessRequestTarget } from "@sigo/workspaces/contract";
+import {
+  WORKSPACE_ERROR_CODES,
+  type AccessRequestTarget,
+  type WorkspaceRole,
+} from "@sigo/workspaces/contract";
 import {
   workspaceErrorCode,
   workspacesQueryKeys,
@@ -22,6 +26,8 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import {
+  readCachedWorkspaces,
+  writeCachedWorkspaces,
   WorkspaceNewTaskButton,
   WorkspaceOfflineStatus,
   WorkspaceTabsPill,
@@ -107,12 +113,24 @@ function SignedInWorkspacesView({
   const restore = useRestoreWorkspace(api);
   const [creating, setCreating] = useState(false);
   const [foreignTaskCheckedKey, setForeignTaskCheckedKey] = useState<string | null>(null);
+  const [liveRoleOverride, setLiveRoleOverride] = useState<
+    { readonly workspaceId: string; readonly role: WorkspaceRole } | undefined
+  >(undefined);
   // Tracks the Workspace currently open in this view so a sudden removal (`NOT_FOUND`) still knows its name,
   // while voluntary delete/leave clears it so the view moves smoothly to the next Workspace.
   const [tracked, setTracked] = useState<
     { readonly id: string; readonly name: string } | undefined
   >(undefined);
-  const list = workspaces.data ?? [];
+  const cachedList = readCachedWorkspaces(api.origin);
+  const list = workspaces.data ?? cachedList ?? [];
+  const hasCachedList = !workspaces.isSuccess && cachedList !== undefined && cachedList.length > 0;
+
+  useEffect(() => {
+    if (workspaces.isSuccess && workspaces.data) {
+      writeCachedWorkspaces(api.origin, workspaces.data);
+    }
+  }, [api.origin, workspaces.isSuccess, workspaces.data]);
+
   const currentId = shownWorkspaceId(requested, list);
   const current = list.find(({ id }) => id === currentId);
   const isForeignLink =
@@ -240,21 +258,37 @@ function SignedInWorkspacesView({
     );
   }
 
-  const activeWorkspace = detail.data && detail.data.id === current?.id ? detail.data : current;
+  const baseWorkspace = detail.data && detail.data.id === current?.id ? detail.data : current;
+  const effectiveLiveRole =
+    baseWorkspace && liveRoleOverride?.workspaceId === baseWorkspace.id
+      ? liveRoleOverride.role
+      : undefined;
+  const activeWorkspace =
+    baseWorkspace && effectiveLiveRole && effectiveLiveRole !== baseWorkspace.role
+      ? {
+          ...baseWorkspace,
+          role: effectiveLiveRole,
+          canInvite:
+            effectiveLiveRole === "owner" ||
+            (effectiveLiveRole === "member" && baseWorkspace.membersCanInvite),
+        }
+      : baseWorkspace;
   const members = membersQuery.data ?? [];
   const paused = workspaces.fetchStatus === "paused";
-  const status: WorkspacesStatusKind | undefined = paused
-    ? "offline"
-    : workspaces.isError
-      ? workspacesErrorStatus(workspaces.error, onlineManager.isOnline())
-      : workspaces.isSuccess && !activeWorkspace
-        ? "noWorkspaces"
-        : undefined;
+  const status: WorkspacesStatusKind | undefined = activeWorkspace
+    ? undefined
+    : paused
+      ? "offline"
+      : workspaces.isError
+        ? workspacesErrorStatus(workspaces.error, onlineManager.isOnline())
+        : workspaces.isSuccess && !activeWorkspace
+          ? "noWorkspaces"
+          : undefined;
 
   const content = (
     <div data-slot="workspaces-view" className="workspaces-view">
       <header data-slot="workspace-top-bar" className="flex h-13 items-center gap-1.5 pr-2.5 pl-3">
-        {workspaces.isSuccess ? (
+        {workspaces.isSuccess || hasCachedList ? (
           <WorkspaceSwitcher
             workspaces={list}
             current={activeWorkspace}
@@ -311,7 +345,7 @@ function SignedInWorkspacesView({
         aria-label={activeWorkspace ? `${activeWorkspace.name} Tasks` : "Workspaces"}
         className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
-        {workspaces.isPending && !paused && <WorkspacesLoading />}
+        {workspaces.isPending && !paused && !activeWorkspace && <WorkspacesLoading />}
         {status && (
           <WorkspacesStatus
             kind={status}
@@ -362,6 +396,14 @@ function SignedInWorkspacesView({
     <WorkspaceTasksSyncProvider
       workspace={activeWorkspace}
       members={members}
+      onRoleChanged={(nextRole) => {
+        if (!activeWorkspace) return;
+        setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });
+        void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
+        void queryClient.invalidateQueries({
+          queryKey: workspacesQueryKeys.detail(api.origin, activeWorkspace.id),
+        });
+      }}
       onAccessRevoked={() => {
         void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
         if (activeWorkspace) {

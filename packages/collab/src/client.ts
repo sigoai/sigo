@@ -190,6 +190,22 @@ const awarenessCursorSchema = z.object({
   head: z.number(),
 });
 
+const SAFE_WS_SUBPROTOCOL_TOKEN = /^[A-Za-z0-9._-]+$/;
+const B64U_TOKEN_PREFIX = "b64u.";
+
+function encodeWebSocketSubprotocolToken(token: string): string {
+  if (SAFE_WS_SUBPROTOCOL_TOKEN.test(token) && !token.startsWith(B64U_TOKEN_PREFIX)) {
+    return token;
+  }
+  const bytes = new TextEncoder().encode(token);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  const base64url = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return `${B64U_TOKEN_PREFIX}${base64url}`;
+}
+
 function toWebSocketOrigin(serviceOrigin: string): string {
   const url = new URL(serviceOrigin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -470,9 +486,13 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       }
 
       const wsUrl = `${toWebSocketOrigin(options.serviceOrigin)}${collabRoomPath(options.workspaceId, options.roomId)}?client=${encodeURIComponent(clientSessionId)}`;
-      const ws = await connectWebSocket(wsUrl, [COLLAB_ROOM_PROTOCOL, token], {
-        Authorization: `Bearer ${token}`,
-      });
+      const ws = await connectWebSocket(
+        wsUrl,
+        [COLLAB_ROOM_PROTOCOL, encodeWebSocketSubprotocolToken(token)],
+        {
+          Authorization: `Bearer ${token}`,
+        },
+      );
 
       if (destroyed || !desiredOnline) {
         ws.close(1000, "client_closed");

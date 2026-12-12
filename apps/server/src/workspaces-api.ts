@@ -165,6 +165,26 @@ function bearerToken(request: Request): string | undefined {
   return match?.[1];
 }
 
+const B64U_TOKEN_PREFIX = "b64u.";
+
+function decodeWebSocketSubprotocolToken(raw: string): string | undefined {
+  if (!raw.startsWith(B64U_TOKEN_PREFIX)) return raw;
+  const encoded = raw.slice(B64U_TOKEN_PREFIX.length);
+  if (encoded.length === 0 || !/^[A-Za-z0-9_-]+$/.test(encoded)) return undefined;
+  try {
+    const padded =
+      encoded.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (encoded.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
 function webSocketCredential(request: Request): string | undefined {
   const fromHeader = bearerToken(request);
   if (fromHeader) return fromHeader;
@@ -172,7 +192,7 @@ function webSocketCredential(request: Request): string | undefined {
   if (!raw) return undefined;
   const protocols = raw.split(",").map((entry) => entry.trim());
   if (protocols.length === 2 && protocols[0] === WORKSPACE_SYNC_PROTOCOL && protocols[1]) {
-    return protocols[1];
+    return decodeWebSocketSubprotocolToken(protocols[1]);
   }
   return undefined;
 }

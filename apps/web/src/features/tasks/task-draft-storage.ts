@@ -3,14 +3,18 @@ import {
   taskDueDateSchema,
   taskPrioritySchema,
 } from "@sigo/tasks/contract";
+import { workspaceSchema, type Workspace } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
-// Per-Workspace New Task draft persistence on this device (Decision 0124, SIGO-653).
-// Stored in browser `localStorage` under `sigo:new-task-draft:v1:<encoded serviceOrigin>:<encoded workspaceId>`
-// and erased on sign-out, account switch, or member removal via `webAccess`.
+// Per-Workspace New Task draft & Workspace summary metadata persistence on this device (Decision 0124, SIGO-653, SIGO-656).
+// Stored in browser `localStorage` under `sigo:new-task-draft:v1:*`, `sigo:workspace-sync-index:v1:*`, and
+// `sigo:workspaces-cache:v1:*`; erased on sign-out, account switch, or member removal via `webAccess`.
 
 export const NEW_TASK_DRAFT_STORAGE_PREFIX = "sigo:new-task-draft:v1:";
 export const WORKSPACE_SYNC_REGISTRY_PREFIX = "sigo:workspace-sync-index:v1:";
+export const WORKSPACES_CACHE_STORAGE_PREFIX = "sigo:workspaces-cache:v1:";
+
+const cachedWorkspaceListSchema = z.array(workspaceSchema);
 
 export const newTaskDraftSchema = z.object({
   title: z.string(),
@@ -134,5 +138,57 @@ export function takeSyncedWorkspaceIds(serviceOrigin: string): string[] {
   } catch {
     // Storage unavailable.
     return [];
+  }
+}
+
+function workspacesCacheKey(serviceOrigin: string): string {
+  return `${WORKSPACES_CACHE_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}`;
+}
+
+/** Reads cached non-secret Workspace summaries so cached reloads paint Tasks with zero skeleton. */
+export function readCachedWorkspaces(serviceOrigin: string): readonly Workspace[] | undefined {
+  try {
+    const raw = localStorage.getItem(workspacesCacheKey(serviceOrigin));
+    if (!raw) return undefined;
+    const parsedJson: unknown = JSON.parse(raw);
+    const parsed = cachedWorkspaceListSchema.safeParse(parsedJson);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    // Storage unavailable or corrupt cache: fall back to live query.
+    return undefined;
+  }
+}
+
+/** Persists the current Workspace list summaries for instant cached opens & offline reload. */
+export function writeCachedWorkspaces(
+  serviceOrigin: string,
+  workspaces: readonly Workspace[],
+): void {
+  try {
+    localStorage.setItem(workspacesCacheKey(serviceOrigin), JSON.stringify(workspaces));
+  } catch {
+    // Quota exceeded or storage disabled: in-memory query still works.
+  }
+}
+
+/** Removes one Workspace from the cached summaries when the member is removed or leaves. */
+export function removeCachedWorkspace(serviceOrigin: string, workspaceId: string): void {
+  const existing = readCachedWorkspaces(serviceOrigin);
+  if (!existing) return;
+  const remaining = existing.filter((workspace) => workspace.id !== workspaceId);
+  if (remaining.length === existing.length) return;
+  if (remaining.length === 0) {
+    clearCachedWorkspaces(serviceOrigin);
+    return;
+  }
+  writeCachedWorkspaces(serviceOrigin, remaining);
+}
+
+/** Clears cached Workspace summaries for `serviceOrigin` on sign-out or Service switch. */
+export function clearCachedWorkspaces(serviceOrigin: string): void {
+  try {
+    localStorage.removeItem(workspacesCacheKey(serviceOrigin));
+  } catch {
+    // Storage unavailable.
   }
 }

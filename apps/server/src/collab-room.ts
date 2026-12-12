@@ -40,6 +40,26 @@ export interface CollabRoomBindings extends Cloudflare.Env {
   APPLE_PRIVATE_KEY?: string;
 }
 
+const B64U_TOKEN_PREFIX = "b64u.";
+
+function decodeWebSocketSubprotocolToken(raw: string): string | undefined {
+  if (!raw.startsWith(B64U_TOKEN_PREFIX)) return raw;
+  const encoded = raw.slice(B64U_TOKEN_PREFIX.length);
+  if (encoded.length === 0 || !/^[A-Za-z0-9_-]+$/.test(encoded)) return undefined;
+  try {
+    const padded =
+      encoded.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (encoded.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
 function readBearerToken(request: Request): string | undefined {
   const header = request.headers.get("Authorization");
   if (header) {
@@ -50,7 +70,7 @@ function readBearerToken(request: Request): string | undefined {
   if (!rawProtocol) return undefined;
   const protocols = rawProtocol.split(",").map((entry) => entry.trim());
   if (protocols.length === 2 && protocols[0] === COLLAB_ROOM_PROTOCOL && protocols[1]) {
-    return protocols[1];
+    return decodeWebSocketSubprotocolToken(protocols[1]);
   }
   return undefined;
 }

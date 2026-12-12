@@ -181,6 +181,34 @@ export interface ActiveTaskSearchPalette {
   readonly recentTasks: readonly TaskRow[];
 }
 
+function pickRecentTasks(tasks: readonly TaskRow[], limit: number): TaskRow[] {
+  const top: TaskRow[] = [];
+  for (let i = 0; i < tasks.length; i += 1) {
+    const task = tasks[i];
+    if (!task || task.deletedAt !== null) continue;
+    if (top.length < limit) {
+      top.push(task);
+      let j = top.length - 1;
+      while (j > 0 && top[j - 1]!.updatedAt < top[j]!.updatedAt) {
+        const tmp = top[j - 1]!;
+        top[j - 1] = top[j]!;
+        top[j] = tmp;
+        j -= 1;
+      }
+    } else if (limit > 0 && task.updatedAt > top[limit - 1]!.updatedAt) {
+      top[limit - 1] = task;
+      let j = limit - 1;
+      while (j > 0 && top[j - 1]!.updatedAt < top[j]!.updatedAt) {
+        const tmp = top[j - 1]!;
+        top[j - 1] = top[j]!;
+        top[j] = tmp;
+        j -= 1;
+      }
+    }
+  }
+  return top;
+}
+
 /** Returns active Workspace Task search state when a Workspace is open, or `null` otherwise. */
 export function useTaskSearchPalette(query: string): ActiveTaskSearchPalette | null {
   const bridge = useActiveWorkspaceTasksBridge();
@@ -196,14 +224,7 @@ export function useTaskSearchPalette(query: string): ActiveTaskSearchPalette | n
 
   const trimmed = query.trim();
   const hits = trimmed.length > 0 ? searchTasks(tasks, trimmed, { limit: 20 }) : [];
-  const recentTasks =
-    trimmed.length === 0
-      ? tasks
-          .filter((task) => task.deletedAt === null)
-          .slice()
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-          .slice(0, 6)
-      : [];
+  const recentTasks = trimmed.length === 0 ? pickRecentTasks(tasks, 6) : [];
 
   return {
     workspaceId: bridge.workspace.id,

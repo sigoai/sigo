@@ -81,7 +81,9 @@ export function TaskListRow({
   const isPendingNumber = task.number === null;
   const displayIdentifier = isPendingNumber
     ? `${workspaceKey}-\u2026`
-    : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
+    : workspaceKey
+      ? `${workspaceKey}-${String(task.number)}`
+      : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
   const identifierAria = isPendingNumber ? "Number pending" : displayIdentifier;
   const statusName = status?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];

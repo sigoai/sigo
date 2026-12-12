@@ -205,7 +205,29 @@ function createDefaultBroadcastChannel(name: string): WorkspaceSyncBroadcastChan
   };
 }
 
-/** Creates a multi-tab leader election + state broadcast coordinator backed by IndexedDB lease + BroadcastChannel. */
+interface WebLockManagerLike {
+  request(
+    name: string,
+    options: { readonly ifAvailable?: boolean; readonly signal?: AbortSignal },
+    callback: (lock: unknown) => Promise<void> | void,
+  ): Promise<unknown>;
+}
+
+function readNavigatorLocks(): WebLockManagerLike | null {
+  const nav: unknown = Reflect.get(globalThis, "navigator");
+  if (nav === null || typeof nav !== "object") return null;
+  const locks: unknown = Reflect.get(nav, "locks");
+  if (locks === null || typeof locks !== "object") return null;
+  const requestFn: unknown = Reflect.get(locks, "request");
+  if (typeof requestFn !== "function") return null;
+  return {
+    request(name, options, callback) {
+      return Promise.resolve(Reflect.apply(requestFn, locks, [name, options, callback]));
+    },
+  };
+}
+
+/** Creates a multi-tab leader election + state broadcast coordinator backed by Web Locks (when available), IndexedDB lease, and BroadcastChannel. */
 export function createWorkspaceTabCoordinator(
   options: CreateWorkspaceTabCoordinatorOptions,
 ): WorkspaceTabCoordinator {
@@ -220,6 +242,13 @@ export function createWorkspaceTabCoordinator(
         ? options.broadcastChannelFactory(options.channelName)
         : createDefaultBroadcastChannel(options.channelName);
 
+  // Only use browser Web Locks when using the real browser BroadcastChannel (keeps Node/custom-channel unit tests deterministic).
+  const webLocks = options.broadcastChannelFactory === undefined ? readNavigatorLocks() : null;
+  const webLockName = `sigo:workspace-sync-leader:${options.channelName}`;
+  const webLockAbort = new AbortController();
+  let releaseHeldWebLock: (() => void) | null = null;
+  let holdsWebLock = false;
+
   let leader = false;
   let disposed = false;
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -231,11 +260,11 @@ export function createWorkspaceTabCoordinator(
     options.onLeadershipChange(next);
   }
 
-  async function tryClaim(): Promise<boolean> {
+  async function tryClaim(force = false): Promise<boolean> {
     if (disposed || claiming) return leader;
     claiming = true;
     try {
-      const won = await options.idbStore.tryAcquireLeader(tabId, leaseMs);
+      const won = await options.idbStore.tryAcquireLeader(tabId, leaseMs, force);
       if (disposed) {
         if (won) {
           await options.idbStore.releaseLeader(tabId).catch(() => {
@@ -253,6 +282,60 @@ export function createWorkspaceTabCoordinator(
     }
   }
 
+  function startWebLockElection(): Promise<boolean> {
+    if (!webLocks) return tryClaim(false);
+    return new Promise<boolean>((resolveStart) => {
+      let settled = false;
+      const finishStart = (won: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolveStart(won);
+      };
+
+      // Probe immediately with `ifAvailable` so a reloaded tab reclaims leadership in 0 ms
+      // while a genuine follower tab resolves immediately without blocking startup.
+      void webLocks
+        .request(webLockName, { ifAvailable: true }, async (lock) => {
+          if (!lock || disposed) {
+            finishStart(false);
+            return;
+          }
+          holdsWebLock = true;
+          const holdPromise = new Promise<void>((resolveRelease) => {
+            releaseHeldWebLock = resolveRelease;
+          });
+          await tryClaim(true);
+          finishStart(leader);
+          await holdPromise;
+          holdsWebLock = false;
+          releaseHeldWebLock = null;
+        })
+        .catch(() => {
+          finishStart(false);
+        })
+        .finally(() => {
+          // If we did not win immediately, wait in the browser lock queue so we take over
+          // the instant the leader tab closes, reloads, or crashes.
+          if (disposed || holdsWebLock) return;
+          void webLocks
+            .request(webLockName, { signal: webLockAbort.signal }, async () => {
+              if (disposed) return;
+              holdsWebLock = true;
+              const holdPromise = new Promise<void>((resolveRelease) => {
+                releaseHeldWebLock = resolveRelease;
+              });
+              await tryClaim(true);
+              await holdPromise;
+              holdsWebLock = false;
+              releaseHeldWebLock = null;
+            })
+            .catch(() => {
+              // Aborted cleanly on dispose.
+            });
+        });
+    });
+  }
+
   async function tick(): Promise<void> {
     if (disposed) return;
     if (leader) {
@@ -264,7 +347,7 @@ export function createWorkspaceTabCoordinator(
       } catch {
         // Ignore transient renewal error while DB may be closing on revocation.
       }
-    } else {
+    } else if (!webLocks) {
       await tryClaim();
     }
   }
@@ -290,7 +373,7 @@ export function createWorkspaceTabCoordinator(
   return {
     tabId,
     async start(): Promise<boolean> {
-      const won = await tryClaim();
+      const won = webLocks ? await startWebLockElection() : await tryClaim();
       if (disposed) return false;
       timer = setInterval(() => {
         void tick();
@@ -314,6 +397,9 @@ export function createWorkspaceTabCoordinator(
     async dispose(): Promise<void> {
       if (disposed) return;
       disposed = true;
+      webLockAbort.abort();
+      releaseHeldWebLock?.();
+      releaseHeldWebLock = null;
       if (timer !== null) {
         clearInterval(timer);
         timer = null;

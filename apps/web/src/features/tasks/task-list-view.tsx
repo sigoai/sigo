@@ -100,6 +100,71 @@ export interface TaskListViewProps {
 }
 
 export function TaskListView({ onOpenTask, now: fixedNow, initialScope }: TaskListViewProps) {
+  const { workspace, isHydrating, isFirstLoad, loadProgress } = useWorkspaceTasksSession();
+
+  // While hydrating an existing local IndexedDB replica (typically < 25 ms), render an empty canvas
+  // without any skeleton or empty-state flash (Decision 0124).
+  if (isHydrating) {
+    return <div className="relative flex min-h-0 w-full flex-1 flex-col" />;
+  }
+
+  // First-load progress state: shown ONLY on first open of a Workspace on this device with an empty replica.
+  // Returned BEFORE subscribing to `useFilteredWorkspaceTasks` so 10,000-Task snapshot streaming never sorts on progress ticks.
+  if (isFirstLoad) {
+    const loaded = loadProgress?.loaded ?? 0;
+    const total = loadProgress?.total ?? 0;
+    const percent = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 12;
+    const countCopy =
+      total > 0
+        ? `${loaded.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} Tasks`
+        : "Preparing local copy";
+
+    return (
+      <section
+        aria-label="Getting Tasks ready"
+        aria-busy="true"
+        className="flex min-h-0 w-full flex-1 flex-col gap-3.5 px-4 pt-4 pb-5"
+      >
+        <div
+          role="progressbar"
+          aria-label="Tasks downloaded to this device"
+          aria-valuemin={0}
+          aria-valuemax={total > 0 ? total : 100}
+          aria-valuenow={total > 0 ? loaded : percent}
+          className="flex flex-col gap-2 pb-1.5"
+        >
+          <div className="flex items-baseline gap-2 text-body">
+            <span className="font-medium text-fg">
+              Getting {workspace.name} ready on this device
+            </span>
+            <span className="flex-1" />
+            <span className="text-label text-fg-subtle tabular-nums">{countCopy}</span>
+          </div>
+          <span
+            aria-hidden="true"
+            className="block h-1 overflow-hidden rounded-capsule bg-fill-regular"
+          >
+            <span
+              className="block h-full rounded-capsule bg-accent transition-[width] duration-150"
+              style={{ width: `${String(percent)}%` }}
+            />
+          </span>
+        </div>
+        {FIRST_LOAD_SKELETON_WIDTHS.map((widthClass) => (
+          <div key={widthClass} className="flex items-center gap-2.5">
+            <span className="size-3.5 flex-none rounded-capsule bg-fill-regular" />
+            <span className="h-2.5 w-11 flex-none rounded-capsule bg-fill-regular" />
+            <span className={cn("h-2.5 rounded-capsule bg-fill-regular", widthClass)} />
+          </div>
+        ))}
+      </section>
+    );
+  }
+
+  return <TaskListLoaded onOpenTask={onOpenTask} now={fixedNow} initialScope={initialScope} />;
+}
+
+function TaskListLoaded({ onOpenTask, now: fixedNow, initialScope }: TaskListViewProps) {
   const {
     workspace,
     session,
@@ -107,8 +172,6 @@ export function TaskListView({ onOpenTask, now: fixedNow, initialScope }: TaskLi
     currentAccountId,
     canMutate,
     workspaceKey,
-    isFirstLoad,
-    loadProgress,
     toastNotice,
     newTaskOpen,
     openNewTask,
@@ -131,9 +194,7 @@ export function TaskListView({ onOpenTask, now: fixedNow, initialScope }: TaskLi
 
   const effectiveScope: TaskListScope = canMutate ? scope : "all";
   const allTasksResult = useWorkspaceTasks(session);
-  const totalNonDeletedTasks = allTasksResult.items.filter(
-    (task) => task.deletedAt === null,
-  ).length;
+  const hasAnyNonDeletedTask = allTasksResult.items.some((task) => task.deletedAt === null);
 
   const [clockNow, setClockNow] = useState(() => Date.now());
   useEffect(() => {
@@ -160,12 +221,16 @@ export function TaskListView({ onOpenTask, now: fixedNow, initialScope }: TaskLi
 
   const flatItems = flattenGroups(filtered.groups, expandedClosed);
   const visibleTaskIds: string[] = [];
+  const visibleTaskIdSet = new Set<string>();
   for (const item of flatItems) {
-    if (item.kind === "task") visibleTaskIds.push(item.task.id);
+    if (item.kind === "task") {
+      visibleTaskIds.push(item.task.id);
+      visibleTaskIdSet.add(item.task.id);
+    }
   }
 
   const activeTaskId =
-    selectedTaskId && visibleTaskIds.includes(selectedTaskId)
+    selectedTaskId && visibleTaskIdSet.has(selectedTaskId)
       ? selectedTaskId
       : (visibleTaskIds[0] ?? null);
 
@@ -354,60 +419,8 @@ export function TaskListView({ onOpenTask, now: fixedNow, initialScope }: TaskLi
     );
   }
 
-  // First-load progress state: shown ONLY on first open of a Workspace on this device with an empty replica.
-  if (isFirstLoad) {
-    const loaded = loadProgress?.loaded ?? 0;
-    const total = loadProgress?.total ?? 0;
-    const percent = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 12;
-    const countCopy =
-      total > 0
-        ? `${loaded.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} Tasks`
-        : "Preparing local copy";
-
-    return (
-      <section
-        aria-label="Getting Tasks ready"
-        aria-busy="true"
-        className="flex min-h-0 w-full flex-1 flex-col gap-3.5 px-4 pt-4 pb-5"
-      >
-        <div
-          role="progressbar"
-          aria-label="Tasks downloaded to this device"
-          aria-valuemin={0}
-          aria-valuemax={total > 0 ? total : 100}
-          aria-valuenow={total > 0 ? loaded : percent}
-          className="flex flex-col gap-2 pb-1.5"
-        >
-          <div className="flex items-baseline gap-2 text-body">
-            <span className="font-medium text-fg">
-              Getting {workspace.name} ready on this device
-            </span>
-            <span className="flex-1" />
-            <span className="text-label text-fg-subtle tabular-nums">{countCopy}</span>
-          </div>
-          <span
-            aria-hidden="true"
-            className="block h-1 overflow-hidden rounded-capsule bg-fill-regular"
-          >
-            <span
-              className="block h-full rounded-capsule bg-accent transition-[width] duration-150"
-              style={{ width: `${String(percent)}%` }}
-            />
-          </span>
-        </div>
-        {FIRST_LOAD_SKELETON_WIDTHS.map((widthClass) => (
-          <div key={widthClass} className="flex items-center gap-2.5">
-            <span className="size-3.5 flex-none rounded-capsule bg-fill-regular" />
-            <span className="h-2.5 w-11 flex-none rounded-capsule bg-fill-regular" />
-            <span className={cn("h-2.5 rounded-capsule bg-fill-regular", widthClass)} />
-          </div>
-        ))}
-      </section>
-    );
-  }
-
   // Empty Workspace (no non-deleted Tasks at all).
-  if (totalNonDeletedTasks === 0) {
+  if (!hasAnyNonDeletedTask) {
     const emptyHint =
       workspace.memberCount === 1
         ? "Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it."

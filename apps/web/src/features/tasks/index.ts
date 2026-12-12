@@ -92,16 +92,21 @@ export {
 } from "./task-detail-view.tsx";
 export {
   clearAllNewTaskDrafts,
+  clearCachedWorkspaces,
   clearNewTaskDraft,
   createBlankNewTaskDraft,
   hasNewTaskDraftContent,
   NEW_TASK_DRAFT_STORAGE_PREFIX,
   newTaskDraftKey,
   newTaskDraftSchema,
+  readCachedWorkspaces,
   readNewTaskDraft,
   rememberSyncedWorkspaceId,
+  removeCachedWorkspace,
   takeSyncedWorkspaceIds,
   WORKSPACE_SYNC_REGISTRY_PREFIX,
+  WORKSPACES_CACHE_STORAGE_PREFIX,
+  writeCachedWorkspaces,
   writeNewTaskDraft,
   type NewTaskDraft,
 } from "./task-draft-storage.ts";

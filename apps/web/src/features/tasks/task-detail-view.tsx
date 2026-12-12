@@ -203,7 +203,9 @@ export function TaskDetailView({
   const pendingNumber = task.number === null;
   const displayIdentifier = pendingNumber
     ? `${workspaceKey}-\u2026`
-    : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
+    : workspaceKey
+      ? `${workspaceKey}-${String(task.number)}`
+      : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
 
   const currentStatus = statusById.get(task.statusId);
   const canceledStatus = statuses.find((status) => status.anchor === "canceled");

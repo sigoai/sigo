@@ -54,7 +54,7 @@ function mapStoreError(
 /** Converts an initial `pull()` result into the ordered stream of `WorkspaceSyncEvent` frames. */
 export function buildInitialSyncEvents(
   initial: WorkspacePullOutput,
-  chunkSize = 500,
+  chunkSize = 1_000,
 ): WorkspaceSyncEvent[] {
   const events: WorkspaceSyncEvent[] = [];
   if (initial.mode === "snapshot") {
