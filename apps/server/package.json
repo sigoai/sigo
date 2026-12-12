@@ -7,7 +7,7 @@
     "./api": "./src/api.ts"
   },
   "scripts": {
-    "build": "wrangler deploy --env '' --dry-run --outdir dist && wrangler deploy --env '' --dry-run --outdir dist/test test/workers/workspace-entitlement-denied.ts && wrangler deploy --env '' --dry-run --outdir dist/test-email test/workers/recording-email.ts && wrangler deploy --env '' --dry-run --outdir dist/test-plan test/workers/plan-entitlement.ts",
+    "build": "wrangler deploy --env '' --dry-run --outdir dist && wrangler deploy --env '' --dry-run --outdir dist/test test/workers/workspace-entitlement-denied.ts && wrangler deploy --env '' --dry-run --outdir dist/test-email test/workers/recording-email.ts && wrangler deploy --env '' --dry-run --outdir dist/test-plan test/workers/plan-entitlement.ts && wrangler deploy --env '' --dry-run --outdir dist/test-collab test/workers/collab-host.ts && wrangler deploy --env '' --dry-run --outdir dist/test-bulk-tasks test/workers/bulk-tasks-host.ts",
     "types:check": "tsc --noEmit && tsc -p tsconfig.test.json",
     "db:generate": "drizzle-kit generate",
     "db:check": "node scripts/check-migrations.mjs",
@@ -15,11 +15,14 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@orpc/server": "1.17.3",
     "@sigo/accounts": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",
+    "@sigo/collab": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
+    "@sigo/tasks": "workspace:*",
     "@sigo/workspaces": "workspace:*",
     "drizzle-orm": "0.45.4",
     "zod": "^4.6.7"
@@ -32,6 +35,7 @@
     "@types/node": "^26.0.0",
     "better-auth": "1.7.27",
     "drizzle-kit": "0.31.11",
+    "fake-indexeddb": "6.2.9",
     "jose": "6.2.18",
     "miniflare": "4.20260730.0",
     "vitest": "5.1.1",

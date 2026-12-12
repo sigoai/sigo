@@ -41,7 +41,7 @@ function ensureMigrationsTable(tx: SqliteExecutor): void {
 }
 
 function isInternalObject(name: string): boolean {
-  return name === SCHEMA_MIGRATIONS_TABLE || name.startsWith("sqlite_");
+  return name === SCHEMA_MIGRATIONS_TABLE || name.startsWith("sqlite_") || name.startsWith("_cf_");
 }
 
 /** List all user-defined tables, indexes, and triggers currently present in SQLite. */

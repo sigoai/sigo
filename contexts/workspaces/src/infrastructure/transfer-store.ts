@@ -535,7 +535,11 @@ export async function acceptWorkspaceTransfer(
   // Ownership transfer is a membership operation and intentionally preserves `workspaces.version` (ADR-0052).
   const updateWorkspaceOwner = db
     .update(workspaces)
-    .set({ ownerAccountId: toAccountId, updatedAt: now })
+    .set({
+      ownerAccountId: toAccountId,
+      rosterVersion: sql`${workspaces.rosterVersion} + 1`,
+      updatedAt: now,
+    })
     .where(
       and(
         eq(workspaces.id, workspaceId),

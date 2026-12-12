@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import {
@@ -173,4 +173,96 @@ export function refusal(
 /** Oldest `deleted_at` that is still inside the restore window at `now`. */
 export function restorableSince(now: number): number {
   return now - WORKSPACE_RESTORE_WINDOW_MS;
+}
+
+export interface WorkspaceKeyMatch {
+  readonly id: string;
+  readonly key: string;
+  readonly rosterVersion: number;
+  readonly matchedVia: "current" | "alias";
+}
+
+/**
+ * Finds live Workspaces that `accountId` is an active member of and whose current key OR a retired alias in
+ * `workspace_key_aliases` matches `key` (ADR-0045, ADR-0059). Non-members and deleted Workspaces never appear.
+ * Ordered: `preferredWorkspaceId` first, then current key matches, then most recently retired alias matches.
+ */
+export async function findWorkspacesByKeyOrAlias(
+  db: WorkspacesDatabase,
+  accountId: string,
+  key: string,
+  preferredWorkspaceId?: string,
+): Promise<WorkspaceKeyMatch[]> {
+  const normalizedKey = key.trim().toUpperCase();
+  const [currentRows, aliasRows] = await Promise.all([
+    db
+      .select({
+        id: workspaces.id,
+        key: workspaces.key,
+        rosterVersion: workspaces.rosterVersion,
+        createdAt: workspaces.createdAt,
+      })
+      .from(workspaces)
+      .innerJoin(
+        workspaceMemberships,
+        and(
+          eq(workspaceMemberships.workspaceId, workspaces.id),
+          eq(workspaceMemberships.accountId, accountId),
+        ),
+      )
+      .where(and(eq(workspaces.key, normalizedKey), isNull(workspaces.deletedAt)))
+      .orderBy(asc(workspaces.createdAt), asc(workspaces.id)),
+    db
+      .select({
+        id: workspaces.id,
+        key: workspaces.key,
+        rosterVersion: workspaces.rosterVersion,
+        retiredAt: workspaceKeyAliases.retiredAt,
+      })
+      .from(workspaceKeyAliases)
+      .innerJoin(workspaces, eq(workspaces.id, workspaceKeyAliases.workspaceId))
+      .innerJoin(
+        workspaceMemberships,
+        and(
+          eq(workspaceMemberships.workspaceId, workspaces.id),
+          eq(workspaceMemberships.accountId, accountId),
+        ),
+      )
+      .where(and(eq(workspaceKeyAliases.key, normalizedKey), isNull(workspaces.deletedAt)))
+      .orderBy(desc(workspaceKeyAliases.retiredAt), asc(workspaces.id)),
+  ]);
+
+  const seen = new Set<string>();
+  const matches: WorkspaceKeyMatch[] = [];
+
+  for (const row of currentRows) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    matches.push({
+      id: row.id,
+      key: row.key,
+      rosterVersion: row.rosterVersion,
+      matchedVia: "current",
+    });
+  }
+  for (const row of aliasRows) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    matches.push({
+      id: row.id,
+      key: row.key,
+      rosterVersion: row.rosterVersion,
+      matchedVia: "alias",
+    });
+  }
+
+  if (preferredWorkspaceId !== undefined) {
+    const preferredIndex = matches.findIndex((match) => match.id === preferredWorkspaceId);
+    if (preferredIndex > 0) {
+      const [preferred] = matches.splice(preferredIndex, 1);
+      if (preferred) matches.unshift(preferred);
+    }
+  }
+
+  return matches;
 }

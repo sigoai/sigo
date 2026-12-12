@@ -48,6 +48,29 @@ export function closeWorkspaceSettingsLink() {
   } as const;
 }
 
+/** Opens one Task inside the given Workspace while keeping the workbench mounted underneath. */
+export function taskLink(workspaceId: string, taskKey: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceSettings(previous),
+      workspaces: workspaceId,
+      task: taskKey,
+    }),
+  } as const;
+}
+
+/** Closes the open Task detail and stays on the Workspace's Task list. */
+export function closeTaskLink() {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => {
+      const { task: _task, ...rest } = previous;
+      return rest;
+    },
+  } as const;
+}
+
 /** Leaves the Workspaces view and returns to the workbench underneath. */
 export function closeWorkspacesLink() {
   return {

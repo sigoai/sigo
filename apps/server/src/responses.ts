@@ -3,6 +3,7 @@
  * Tag every API response with `Cross-Origin-Resource-Policy: cross-origin` so the page may reference it directly.
  */
 export function withResourcePolicy(response: Response): Response {
+  if (response.status === 101 || response.webSocket) return response;
   const headers = new Headers(response.headers);
   headers.set("Cross-Origin-Resource-Policy", "cross-origin");
   return new Response(response.body, {

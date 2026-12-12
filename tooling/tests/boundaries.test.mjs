@@ -522,3 +522,56 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   assert.ok(checkBoundary(root, filesClient, "@sigo/environment/server"));
   assert.ok(checkBoundary(root, filesHeadless, "@sigo/environment/server"));
 });
+
+test("ADR-0059 quarantines @tanstack/db and @tanstack/react-db inside @sigo/workspaces", () => {
+  const workspacesClient = resolve(root, "contexts/workspaces/src/client.ts");
+  const workspacesHeadless = resolve(root, "contexts/workspaces/src/headless/index.ts");
+  const workspacesServer = resolve(root, "contexts/workspaces/src/server.ts");
+  const tasksClient = resolve(root, "contexts/tasks/src/client.ts");
+
+  assert.equal(checkBoundary(root, workspacesClient, "@tanstack/db"), null);
+  assert.ok(checkBoundary(root, workspacesClient, "@tanstack/react-db"));
+  assert.equal(checkBoundary(root, workspacesHeadless, "@tanstack/db"), null);
+  assert.equal(checkBoundary(root, workspacesHeadless, "@tanstack/react-db"), null);
+  assert.ok(checkBoundary(root, workspacesServer, "@tanstack/react-db"));
+  assert.ok(checkBoundary(root, web, "@tanstack/db"));
+  assert.ok(checkBoundary(root, web, "@tanstack/react-db"));
+  assert.ok(checkBoundary(root, tasksClient, "@tanstack/db"));
+});
+
+test("ADR-0060 quarantines yjs and y-partyserver inside @sigo/collab", () => {
+  const collabSchema = resolve(root, "packages/collab/src/schema.ts");
+  const collabServer = resolve(root, "packages/collab/src/server.ts");
+  const collabClient = resolve(root, "packages/collab/src/client.ts");
+  const serverCollabRoom = resolve(root, "apps/server/src/collab-room.ts");
+  const tasksClient = resolve(root, "contexts/tasks/src/client.ts");
+
+  for (const specifier of [
+    "yjs",
+    "y-partyserver",
+    "y-protocols/sync",
+    "y-prosemirror",
+    "@tiptap/y-tiptap",
+  ]) {
+    assert.equal(
+      checkBoundary(root, collabServer, specifier),
+      null,
+      `collab may import ${specifier}`,
+    );
+    assert.ok(checkBoundary(root, web, specifier), `web must not import ${specifier}`);
+    assert.ok(
+      checkBoundary(root, serverCollabRoom, specifier),
+      `apps/server must not import ${specifier}`,
+    );
+    assert.ok(
+      checkBoundary(root, tasksClient, specifier),
+      `contexts/tasks must not import ${specifier}`,
+    );
+  }
+  // @sigo/collab must remain React-free and client shells cannot import @sigo/collab/server.
+  assert.ok(checkBoundary(root, collabSchema, "react"));
+  assert.ok(checkBoundary(root, collabClient, "react"));
+  assert.ok(checkBoundary(root, web, "@sigo/collab/server"));
+  assert.equal(checkBoundary(root, web, "@sigo/collab/client"), null);
+  assert.equal(checkBoundary(root, web, "@sigo/collab/schema"), null);
+});

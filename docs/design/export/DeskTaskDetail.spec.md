@@ -24,11 +24,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | not-started | 0 |
-| state=deleted / co-editing / owner-cleared / guest / history / slash / uploading, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=deleted / co-editing / owner-cleared / guest / history / slash / uploading, platform=web, width=wide | web | not-started | 0 |
-| state=reviewer / running / planned, platform=desktop, width=narrow | desktop | not-started | 0 |
+| state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 1 |
+| state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 1 |
+| state=deleted / owner-cleared / guest, platform=desktop, width=wide | desktop | partial | 1 |
+| state=co-editing / history / slash / uploading, platform=desktop, width=wide | desktop | implemented | 1 |
+| state=deleted / owner-cleared / guest, platform=web, width=wide | web | partial | 1 |
+| state=co-editing / history / slash / uploading, platform=web, width=wide | web | implemented | 1 |
+| state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -80,12 +82,12 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=menu, width=wide | light | `DeskTaskDetail/platform-web__state-menu__width-wide.light.png` |
 | platform=desktop, state=deleted, width=wide | dark | `DeskTaskDetail/platform-desktop__state-deleted__width-wide.dark.png` |
 | platform=desktop, state=deleted, width=wide | light | `DeskTaskDetail/platform-desktop__state-deleted__width-wide.light.png` |
-| platform=desktop, state=co-editing, width=wide | dark | `DeskTaskDetail/platform-desktop__state-co-editing__width-wide.dark.png` |
-| platform=desktop, state=co-editing, width=wide | light | `DeskTaskDetail/platform-desktop__state-co-editing__width-wide.light.png` |
 | platform=desktop, state=owner-cleared, width=wide | dark | `DeskTaskDetail/platform-desktop__state-owner-cleared__width-wide.dark.png` |
 | platform=desktop, state=owner-cleared, width=wide | light | `DeskTaskDetail/platform-desktop__state-owner-cleared__width-wide.light.png` |
 | platform=desktop, state=guest, width=wide | dark | `DeskTaskDetail/platform-desktop__state-guest__width-wide.dark.png` |
 | platform=desktop, state=guest, width=wide | light | `DeskTaskDetail/platform-desktop__state-guest__width-wide.light.png` |
+| platform=desktop, state=co-editing, width=wide | dark | `DeskTaskDetail/platform-desktop__state-co-editing__width-wide.dark.png` |
+| platform=desktop, state=co-editing, width=wide | light | `DeskTaskDetail/platform-desktop__state-co-editing__width-wide.light.png` |
 | platform=desktop, state=history, width=wide | dark | `DeskTaskDetail/platform-desktop__state-history__width-wide.dark.png` |
 | platform=desktop, state=history, width=wide | light | `DeskTaskDetail/platform-desktop__state-history__width-wide.light.png` |
 | platform=desktop, state=slash, width=wide | dark | `DeskTaskDetail/platform-desktop__state-slash__width-wide.dark.png` |
@@ -94,12 +96,12 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=uploading, width=wide | light | `DeskTaskDetail/platform-desktop__state-uploading__width-wide.light.png` |
 | platform=web, state=deleted, width=wide | dark | `DeskTaskDetail/platform-web__state-deleted__width-wide.dark.png` |
 | platform=web, state=deleted, width=wide | light | `DeskTaskDetail/platform-web__state-deleted__width-wide.light.png` |
-| platform=web, state=co-editing, width=wide | dark | `DeskTaskDetail/platform-web__state-co-editing__width-wide.dark.png` |
-| platform=web, state=co-editing, width=wide | light | `DeskTaskDetail/platform-web__state-co-editing__width-wide.light.png` |
 | platform=web, state=owner-cleared, width=wide | dark | `DeskTaskDetail/platform-web__state-owner-cleared__width-wide.dark.png` |
 | platform=web, state=owner-cleared, width=wide | light | `DeskTaskDetail/platform-web__state-owner-cleared__width-wide.light.png` |
 | platform=web, state=guest, width=wide | dark | `DeskTaskDetail/platform-web__state-guest__width-wide.dark.png` |
 | platform=web, state=guest, width=wide | light | `DeskTaskDetail/platform-web__state-guest__width-wide.light.png` |
+| platform=web, state=co-editing, width=wide | dark | `DeskTaskDetail/platform-web__state-co-editing__width-wide.dark.png` |
+| platform=web, state=co-editing, width=wide | light | `DeskTaskDetail/platform-web__state-co-editing__width-wide.light.png` |
 | platform=web, state=history, width=wide | dark | `DeskTaskDetail/platform-web__state-history__width-wide.dark.png` |
 | platform=web, state=history, width=wide | light | `DeskTaskDetail/platform-web__state-history__width-wide.light.png` |
 | platform=web, state=slash, width=wide | dark | `DeskTaskDetail/platform-web__state-slash__width-wide.dark.png` |

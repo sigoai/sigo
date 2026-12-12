@@ -86,6 +86,20 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Pi engine packages, Chord, and subscription CLI SDKs may only be imported inside @sigo/pi-brain-adapter (ADR-0031).";
   }
+  // ADR-0059: quarantine TanStack DB behind the @sigo/workspaces sync client interface.
+  if (
+    !(source.tier === "contexts" && source.name === "workspaces") &&
+    quarantinedSyncDb.test(specifier)
+  ) {
+    return "TanStack DB may only be imported inside @sigo/workspaces and exposed through the sync client interface (ADR-0059).";
+  }
+  // ADR-0060: quarantine Yjs, y-partyserver, and collaboration wire primitives inside @sigo/collab.
+  if (
+    !(source.tier === "packages" && source.name === "collab") &&
+    quarantinedCollab.test(specifier)
+  ) {
+    return "Yjs and y-partyserver may only be imported inside @sigo/collab and accessed through the collaboration module (ADR-0060).";
+  }
 
   if (specifier.startsWith(".") || isAbsolute(specifier)) {
     const target = resolve(dirname(file), specifier);
@@ -179,7 +193,7 @@ export function checkBoundary(root, file, specifier) {
   if (
     source.tier === "apps" &&
     ["web", "mobile"].includes(source.name) &&
-    (entry === "/server" || specifier === "@sigo/pi-brain-adapter")
+    (entry === "/server" || entry === "/room" || specifier === "@sigo/pi-brain-adapter")
   ) {
     return "Client code may import the contract entry, not the server entry.";
   }
@@ -201,8 +215,11 @@ export function checkBoundary(root, file, specifier) {
 const clientApps = new Set(["web", "mobile"]);
 const serverApps = new Set(["companion", "desktop", "server", "relay", "self-host", "turbo-cache"]);
 const reactLibraries =
-  /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/(?:react-query|query-core))(?:\/|$)/;
+  /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/(?:react-query|query-core|react-db))(?:\/|$)/;
 const clientState = /^(?:zustand|@sigo\/state)(?:\/|$)/;
+const quarantinedSyncDb = /^@tanstack\/(?:react-)?db(?:\/|$)/;
+const quarantinedCollab =
+  /^(?:yjs|y-partyserver|y-protocols|y-prosemirror|@tiptap\/y-tiptap)(?:\/|$)/;
 const reactState = {
   test(specifier) {
     return (

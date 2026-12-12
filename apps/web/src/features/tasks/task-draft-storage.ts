@@ -1,0 +1,279 @@
+import {
+  DEFAULT_NEW_TASK_STATUS_ID,
+  taskDueDateSchema,
+  taskPrioritySchema,
+} from "@sigo/tasks/contract";
+import { workspaceSchema, type Workspace } from "@sigo/workspaces/contract";
+import { z } from "zod";
+
+// Per-Workspace New Task draft & Workspace summary metadata persistence on this device (Decision 0124, SIGO-653, SIGO-656).
+// Stored in browser `localStorage` under `sigo:new-task-draft:v1:*`, `sigo:workspace-sync-index:v1:*`, and
+// `sigo:workspaces-cache:v1:*`; erased on sign-out, account switch, or member removal via `webAccess`.
+
+export const NEW_TASK_DRAFT_STORAGE_PREFIX = "sigo:new-task-draft:v1:";
+export const WORKSPACE_SYNC_REGISTRY_PREFIX = "sigo:workspace-sync-index:v1:";
+export const WORKSPACES_CACHE_STORAGE_PREFIX = "sigo:workspaces-cache:v1:";
+export const PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX = "sigo:pending-new-task-collab:v1:";
+
+const cachedWorkspaceListSchema = z.array(workspaceSchema);
+
+export const newTaskDraftSchema = z.object({
+  title: z.string(),
+  description: z.string(),
+  statusId: z.string().min(1),
+  priority: taskPrioritySchema,
+  ownerId: z.string().min(1).nullable(),
+  dueDate: taskDueDateSchema.nullable(),
+});
+export type NewTaskDraft = z.infer<typeof newTaskDraftSchema>;
+
+const workspaceIdListSchema = z.array(z.string().min(1));
+
+export function createBlankNewTaskDraft(
+  defaultStatusId: string = DEFAULT_NEW_TASK_STATUS_ID,
+): NewTaskDraft {
+  return {
+    title: "",
+    description: "",
+    statusId: defaultStatusId,
+    priority: "none",
+    ownerId: null,
+    dueDate: null,
+  };
+}
+
+export function newTaskDraftKey(serviceOrigin: string, workspaceId: string): string {
+  return `${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}`;
+}
+
+export function hasNewTaskDraftContent(
+  draft: NewTaskDraft,
+  defaultStatusId: string = DEFAULT_NEW_TASK_STATUS_ID,
+): boolean {
+  return (
+    draft.title.trim().length > 0 ||
+    draft.description.trim().length > 0 ||
+    draft.statusId !== defaultStatusId ||
+    draft.priority !== "none" ||
+    draft.ownerId !== null ||
+    draft.dueDate !== null
+  );
+}
+
+export function readNewTaskDraft(serviceOrigin: string, workspaceId: string): NewTaskDraft | null {
+  try {
+    const raw = localStorage.getItem(newTaskDraftKey(serviceOrigin, workspaceId));
+    if (!raw) return null;
+    const parsedJson: unknown = JSON.parse(raw);
+    const parsed = newTaskDraftSchema.safeParse(parsedJson);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    // Storage disabled or corrupt JSON: treat as no saved draft.
+    return null;
+  }
+}
+
+export function writeNewTaskDraft(
+  serviceOrigin: string,
+  workspaceId: string,
+  draft: NewTaskDraft,
+): void {
+  try {
+    localStorage.setItem(newTaskDraftKey(serviceOrigin, workspaceId), JSON.stringify(draft));
+  } catch {
+    // Quota exceeded or storage disabled: in-memory form still works.
+  }
+}
+
+export function clearNewTaskDraft(serviceOrigin: string, workspaceId: string): void {
+  try {
+    localStorage.removeItem(newTaskDraftKey(serviceOrigin, workspaceId));
+  } catch {
+    // Storage unavailable: no persisted draft to clear.
+  }
+}
+
+export function clearAllNewTaskDrafts(serviceOrigin: string): void {
+  const prefix = `${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:`;
+  try {
+    const keysToRemove: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix)) keysToRemove.push(key);
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage unavailable: nothing persisted to erase.
+  }
+}
+
+function syncRegistryKey(serviceOrigin: string): string {
+  return `${WORKSPACE_SYNC_REGISTRY_PREFIX}${encodeURIComponent(serviceOrigin)}`;
+}
+
+/** Records a Workspace ID whose IndexedDB sync replica exists under `serviceOrigin`, for sign-out erasure. */
+export function rememberSyncedWorkspaceId(serviceOrigin: string, workspaceId: string): void {
+  try {
+    const raw = localStorage.getItem(syncRegistryKey(serviceOrigin));
+    const current = raw ? workspaceIdListSchema.safeParse(JSON.parse(raw)) : undefined;
+    const ids = new Set(current?.success ? current.data : []);
+    if (ids.has(workspaceId)) return;
+    ids.add(workspaceId);
+    localStorage.setItem(syncRegistryKey(serviceOrigin), JSON.stringify([...ids]));
+  } catch {
+    // Best-effort index; sign-out also scans `indexedDB.databases()` when supported.
+  }
+}
+
+/** Lists and clears recorded synced Workspace IDs for `serviceOrigin`. */
+export function takeSyncedWorkspaceIds(serviceOrigin: string): string[] {
+  try {
+    const key = syncRegistryKey(serviceOrigin);
+    const raw = localStorage.getItem(key);
+    localStorage.removeItem(key);
+    if (!raw) return [];
+    const parsed = workspaceIdListSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    // Storage unavailable.
+    return [];
+  }
+}
+
+function workspacesCacheKey(serviceOrigin: string): string {
+  return `${WORKSPACES_CACHE_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}`;
+}
+
+/** Reads cached non-secret Workspace summaries so cached reloads paint Tasks with zero skeleton. */
+export function readCachedWorkspaces(serviceOrigin: string): readonly Workspace[] | undefined {
+  try {
+    const raw = localStorage.getItem(workspacesCacheKey(serviceOrigin));
+    if (!raw) return undefined;
+    const parsedJson: unknown = JSON.parse(raw);
+    const parsed = cachedWorkspaceListSchema.safeParse(parsedJson);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    // Storage unavailable or corrupt cache: fall back to live query.
+    return undefined;
+  }
+}
+
+/** Persists the current Workspace list summaries for instant cached opens & offline reload. */
+export function writeCachedWorkspaces(
+  serviceOrigin: string,
+  workspaces: readonly Workspace[],
+): void {
+  try {
+    localStorage.setItem(workspacesCacheKey(serviceOrigin), JSON.stringify(workspaces));
+  } catch {
+    // Quota exceeded or storage disabled: in-memory query still works.
+  }
+}
+
+/** Removes one Workspace from the cached summaries when the member is removed or leaves. */
+export function removeCachedWorkspace(serviceOrigin: string, workspaceId: string): void {
+  const existing = readCachedWorkspaces(serviceOrigin);
+  if (!existing) return;
+  const remaining = existing.filter((workspace) => workspace.id !== workspaceId);
+  if (remaining.length === existing.length) return;
+  if (remaining.length === 0) {
+    clearCachedWorkspaces(serviceOrigin);
+    return;
+  }
+  writeCachedWorkspaces(serviceOrigin, remaining);
+}
+
+/** Clears cached Workspace summaries for `serviceOrigin` on sign-out or Service switch. */
+export function clearCachedWorkspaces(serviceOrigin: string): void {
+  try {
+    localStorage.removeItem(workspacesCacheKey(serviceOrigin));
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+export function pendingNewTaskCollabKey(serviceOrigin: string, workspaceId: string): string {
+  return `${PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}`;
+}
+
+/** Reads Task IDs whose locally created New Task Yjs descriptions have not yet uploaded to `CollabRoom`. */
+export function readPendingNewTaskCollabIds(serviceOrigin: string, workspaceId: string): string[] {
+  try {
+    const raw = localStorage.getItem(pendingNewTaskCollabKey(serviceOrigin, workspaceId));
+    if (!raw) return [];
+    const parsedJson: unknown = JSON.parse(raw);
+    const parsed = workspaceIdListSchema.safeParse(parsedJson);
+    return parsed.success ? [...new Set(parsed.data)] : [];
+  } catch {
+    // Storage disabled or corrupt JSON: treat as empty queue.
+    return [];
+  }
+}
+
+/** Persists a newly created Task ID whose local Yjs description must be uploaded once online. */
+export function addPendingNewTaskCollabId(
+  serviceOrigin: string,
+  workspaceId: string,
+  taskId: string,
+): void {
+  try {
+    const ids = new Set(readPendingNewTaskCollabIds(serviceOrigin, workspaceId));
+    if (ids.has(taskId)) return;
+    ids.add(taskId);
+    localStorage.setItem(
+      pendingNewTaskCollabKey(serviceOrigin, workspaceId),
+      JSON.stringify([...ids]),
+    );
+  } catch {
+    // Storage unavailable or quota exceeded; in-memory queue still runs for this session.
+  }
+}
+
+/** Removes a Task ID from the persisted pending New Task Yjs upload queue once uploaded or rejected. */
+export function removePendingNewTaskCollabId(
+  serviceOrigin: string,
+  workspaceId: string,
+  taskId: string,
+): void {
+  try {
+    const key = pendingNewTaskCollabKey(serviceOrigin, workspaceId);
+    const remaining = readPendingNewTaskCollabIds(serviceOrigin, workspaceId).filter(
+      (id) => id !== taskId,
+    );
+    if (remaining.length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(remaining));
+    }
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+/** Clears the persisted pending New Task Yjs upload queue for a single Workspace. */
+export function clearPendingNewTaskCollabIds(serviceOrigin: string, workspaceId: string): void {
+  try {
+    localStorage.removeItem(pendingNewTaskCollabKey(serviceOrigin, workspaceId));
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+/** Clears all persisted pending New Task Yjs upload queues under `serviceOrigin` on sign-out/switch. */
+export function clearAllPendingNewTaskCollabIds(serviceOrigin: string): void {
+  const prefix = `${PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:`;
+  try {
+    const keysToRemove: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix)) keysToRemove.push(key);
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage unavailable.
+  }
+}

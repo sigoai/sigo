@@ -1,6 +1,6 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 
 import { SplitSidebar } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
@@ -187,10 +187,29 @@ export function WorkbenchSidebar({
     visible[0] ?? { environmentId: workbench.environmentId, name: "This computer" };
   const { paletteOpen, paletteGeneration, openPalette, closePalette } = useWorkbenchOverlays();
   const settingsOpen = useSearch({ strict: false, select: (search) => !!search.settings });
+  const workspacesOpen = useSearch({
+    strict: false,
+    select: (search) => Boolean(search.workspaces),
+  });
   useShortcut("command-palette", () => {
     if (paletteOpen) closePalette();
     else return openPalette();
   });
+  // Decision 0124: while a Workspace is open, Cmd+K / Ctrl+K toggles the Command menu for Task search
+  // without changing terminal Cmd+K behavior when outside Workspaces.
+  useEffect(() => {
+    if (!workspacesOpen || settingsOpen || typeof window === "undefined") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      if (event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      if (paletteOpen) closePalette();
+      else openPalette();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [workspacesOpen, settingsOpen, paletteOpen, openPalette, closePalette]);
   return (
     <aside
       className="workbench-sidebar"

@@ -18,10 +18,20 @@
   // Scheduled cleanup for Lock Screen Live Activities (end when counts hit zero, expire after 8 hours).
   "triggers": { "crons": ["*/5 * * * *"] },
   "durable_objects": {
-    "bindings": [{ "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" }],
+    "bindings": [
+      { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
+      { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
+      { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
+    ],
   },
   // CloudEnvironmentDO is new on sigo-server (it never shipped on sigo-relay in production), so its history starts here.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CloudEnvironmentDO"] }],
+  // v2: Added WorkspaceStore for per-Workspace local-first sync and content storage (ADR-0059, SIGO-649).
+  // v3: Added CollabRoom for per-rich-text-body Yjs collaborative editing (ADR-0060, SIGO-651).
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["CloudEnvironmentDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["WorkspaceStore"] },
+    { "tag": "v3", "new_sqlite_classes": ["CollabRoom"] },
+  ],
   // Private RPC into live Relay state (statuses, link disconnects, webhook mailbox). Relay deploys first.
   "services": [
     { "binding": "RELAY_CONTROL", "service": "sigo-relay", "entrypoint": "RelayControl" },
@@ -59,7 +69,11 @@
       ],
       "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" }],
       "durable_objects": {
-        "bindings": [{ "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" }],
+        "bindings": [
+          { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
+          { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
+          { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
+        ],
       },
       "services": [
         { "binding": "RELAY_CONTROL", "service": "sigo-relay", "entrypoint": "RelayControl" },
@@ -87,7 +101,11 @@
       ],
       "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud-staging" }],
       "durable_objects": {
-        "bindings": [{ "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" }],
+        "bindings": [
+          { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
+          { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
+          { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
+        ],
       },
       "services": [
         {

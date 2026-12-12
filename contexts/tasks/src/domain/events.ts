@@ -1,0 +1,179 @@
+import { z } from "zod";
+
+// Task Activity system events and timeline collapse rules (Decision 0071, Decision 0072, Decision 0124).
+
+export const MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE = "marked accepted without review";
+
+export const taskEventKindSchema: z.ZodEnum<{
+  created: "created";
+  title_changed: "title_changed";
+  status_changed: "status_changed";
+  priority_changed: "priority_changed";
+  owner_changed: "owner_changed";
+  owner_cleared: "owner_cleared";
+  due_date_changed: "due_date_changed";
+  project_changed: "project_changed";
+  parent_task_changed: "parent_task_changed";
+  deleted: "deleted";
+  restored: "restored";
+}> = z.enum([
+  "created",
+  "title_changed",
+  "status_changed",
+  "priority_changed",
+  "owner_changed",
+  "owner_cleared",
+  "due_date_changed",
+  "project_changed",
+  "parent_task_changed",
+  "deleted",
+  "restored",
+]);
+export type TaskEventKind = z.infer<typeof taskEventKindSchema>;
+
+export const taskEventSchema: z.ZodObject<{
+  id: z.ZodString;
+  taskId: z.ZodString;
+  kind: typeof taskEventKindSchema;
+  actorAccountId: z.ZodNullable<z.ZodString>;
+  actorName: z.ZodNullable<z.ZodString>;
+  fromValue: z.ZodNullable<z.ZodString>;
+  toValue: z.ZodNullable<z.ZodString>;
+  previousOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  nextOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  note: z.ZodNullable<z.ZodString>;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: z.string().min(1),
+  taskId: z.string().min(1),
+  kind: taskEventKindSchema,
+  actorAccountId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  fromValue: z.string().nullable(),
+  toValue: z.string().nullable(),
+  previousOwnerName: z.string().nullable().optional(),
+  nextOwnerName: z.string().nullable().optional(),
+  note: z.string().nullable(),
+  createdAt: z.number().int(),
+});
+export type TaskEvent = z.infer<typeof taskEventSchema>;
+
+/** Canonical system note when a Task owner leaves or is removed from the Workspace (Decision 0124). */
+export function formatOwnerClearedNote(memberName: string): string {
+  return `Owner cleared: ${memberName} left the Workspace`;
+}
+
+/** Human-readable single-line summary for an Activity system event. */
+export function formatTaskEventSummary(
+  event: TaskEvent,
+  options?: {
+    readonly statusNames?: ReadonlyMap<string, string>;
+    readonly memberNames?: ReadonlyMap<string, string>;
+  },
+): string {
+  const actor = event.actorName ?? event.actorAccountId ?? "System";
+  const statusLabel = (id: string | null): string =>
+    id === null ? "None" : (options?.statusNames?.get(id) ?? id);
+  const memberLabel = (id: string | null): string =>
+    id === null ? "Unassigned" : (options?.memberNames?.get(id) ?? id);
+
+  switch (event.kind) {
+    case "created":
+      return `${actor} created this Task`;
+    case "title_changed":
+      return `${actor} renamed this Task`;
+    case "status_changed":
+      if (event.note) {
+        return `${actor} ${event.note}`;
+      }
+      return `${actor} moved from ${statusLabel(event.fromValue)} to ${statusLabel(event.toValue)}`;
+    case "priority_changed":
+      return `${actor} set priority to ${event.toValue ?? "none"}`;
+    case "owner_changed":
+      return event.toValue === null
+        ? `${actor} cleared the Task owner`
+        : `${actor} assigned to ${options?.memberNames?.get(event.toValue) ?? event.nextOwnerName ?? event.toValue}`;
+    case "owner_cleared":
+      return (
+        event.note ??
+        formatOwnerClearedNote(
+          (event.fromValue ? options?.memberNames?.get(event.fromValue) : undefined) ??
+            event.previousOwnerName ??
+            memberLabel(event.fromValue),
+        )
+      );
+    case "due_date_changed":
+      return event.toValue === null
+        ? `${actor} cleared due date`
+        : `${actor} set due date to ${event.toValue}`;
+    case "project_changed":
+      return event.toValue === null
+        ? `${actor} removed from Project`
+        : `${actor} added to Project ${event.toValue}`;
+    case "parent_task_changed":
+      return event.toValue === null ? `${actor} removed parent Task` : `${actor} set parent Task`;
+    case "deleted":
+      return `${actor} deleted this Task`;
+    case "restored":
+      return `${actor} restored this Task`;
+  }
+}
+
+export type CollapsedTimelineItem<T extends { readonly id: string }> =
+  | { readonly kind: "event"; readonly event: T }
+  | { readonly kind: "collapsed"; readonly label: string; readonly events: readonly T[] };
+
+export interface CollapseTimelineOptions<T> {
+  /** Maximum consecutive collapsible system events shown without folding (Decision 0072: 3). */
+  readonly maxVisible?: number | undefined;
+  /** Number of trailing events kept visible when a run collapses (default: 2). */
+  readonly keepVisible?: number | undefined;
+  /** Predicate selecting collapsible system lines (comments/reviews/revisions return false). */
+  readonly isCollapsible?: ((event: T) => boolean) | undefined;
+}
+
+/**
+ * Collapses runs of more than 3 consecutive system events into a single `"Show N earlier events"`
+ * entry while leaving non-collapsible items untouched (Decision 0072).
+ */
+export function collapseTaskTimeline<T extends { readonly id: string }>(
+  events: readonly T[],
+  options?: CollapseTimelineOptions<T>,
+): readonly CollapsedTimelineItem<T>[] {
+  const maxVisible = options?.maxVisible ?? 3;
+  const keepVisible = Math.min(options?.keepVisible ?? 2, maxVisible);
+  const isCollapsible = options?.isCollapsible ?? (() => true);
+
+  const output: CollapsedTimelineItem<T>[] = [];
+  let run: T[] = [];
+
+  const flushRun = (): void => {
+    if (run.length === 0) return;
+    if (run.length <= maxVisible) {
+      for (const event of run) output.push({ kind: "event", event });
+    } else {
+      const splitIndex = run.length - keepVisible;
+      const hidden = run.slice(0, splitIndex);
+      const visible = run.slice(splitIndex);
+      output.push({
+        kind: "collapsed",
+        label: `Show ${String(hidden.length)} earlier events`,
+        events: hidden,
+      });
+      for (const event of visible) output.push({ kind: "event", event });
+    }
+    run = [];
+  };
+
+  for (const event of events) {
+    if (isCollapsible(event)) {
+      run.push(event);
+    } else {
+      flushRun();
+      output.push({ kind: "event", event });
+    }
+  }
+  flushRun();
+
+  return output;
+}

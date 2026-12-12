@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./client": {
+      "@sigo/source": "./src/client.ts",
+      "types": "./src/client.ts",
+      "import": "./dist/client.js"
+    },
     "./contract": {
       "@sigo/source": "./src/contract.ts",
       "types": "./src/contract.ts",
@@ -38,14 +43,20 @@
     "@orpc/server": "1.17.3",
     "@orpc/tanstack-query": "1.17.3",
     "@orpc/zod": "1.17.3",
+    "@sigo/sqlite-store": "workspace:*",
     "@sigo/state": "workspace:*",
+    "@tanstack/db": "1.0.0-rc.1.6",
+    "@tanstack/offline-transactions": "1.2.1",
+    "@tanstack/react-db": "1.0.0-rc.1.6",
     "drizzle-orm": "0.45.4",
+    "idb": "8.0.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@sigo/typescript-config": "workspace:*",
     "@tanstack/react-query": "^5.108.3",
     "@types/react": "^19.3.0",
+    "fake-indexeddb": "6.2.9",
     "react": "19.3.0"
   },
   "peerDependencies": {

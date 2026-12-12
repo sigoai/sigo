@@ -1,0 +1,74 @@
+{
+  "name": "@sigo/collab",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "@sigo/source": "./src/schema.ts",
+      "types": "./src/schema.ts",
+      "import": "./dist/schema.js"
+    },
+    "./schema": {
+      "@sigo/source": "./src/schema.ts",
+      "types": "./src/schema.ts",
+      "import": "./dist/schema.js"
+    },
+    "./server": {
+      "@sigo/source": "./src/server.ts",
+      "types": "./src/server.ts",
+      "import": "./dist/server.js"
+    },
+    "./room": {
+      "@sigo/source": "./src/room.ts",
+      "types": "./src/room.ts",
+      "import": "./dist/room.js"
+    },
+    "./client": {
+      "@sigo/source": "./src/client.ts",
+      "types": "./src/client.ts",
+      "import": "./dist/client.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sigo/sqlite-store": "workspace:*",
+    "@tiptap/core": "3.35.1",
+    "@tiptap/extension-blockquote": "3.35.1",
+    "@tiptap/extension-bold": "3.35.1",
+    "@tiptap/extension-code": "3.35.1",
+    "@tiptap/extension-code-block": "3.35.1",
+    "@tiptap/extension-collaboration": "3.35.1",
+    "@tiptap/extension-collaboration-caret": "3.35.1",
+    "@tiptap/extension-document": "3.35.1",
+    "@tiptap/extension-hard-break": "3.35.1",
+    "@tiptap/extension-heading": "3.35.1",
+    "@tiptap/extension-horizontal-rule": "3.35.1",
+    "@tiptap/extension-image": "3.35.1",
+    "@tiptap/extension-italic": "3.35.1",
+    "@tiptap/extension-link": "3.35.1",
+    "@tiptap/extension-list": "3.35.1",
+    "@tiptap/extension-paragraph": "3.35.1",
+    "@tiptap/extension-strike": "3.35.1",
+    "@tiptap/extension-text": "3.35.1",
+    "@tiptap/markdown": "3.35.1",
+    "@tiptap/pm": "3.35.1",
+    "@tiptap/y-tiptap": "3.3.2",
+    "idb": "8.0.4",
+    "lib0": "^0.2.117",
+    "partyserver": "0.5.10",
+    "y-partyserver": "2.2.0",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20260730.1",
+    "@sigo/typescript-config": "workspace:*",
+    "fake-indexeddb": "6.2.9"
+  }
+}

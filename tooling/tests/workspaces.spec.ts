@@ -642,7 +642,9 @@ test.describe("Workspaces: settings General", () => {
       await localEnv.signIn(memberPage);
       await signInAs(memberPage, service, mei.sessionToken);
       await memberPage.goto(workspacesUrl, { waitUntil: "domcontentloaded" });
-      await expect(memberPage.getByText("No tasks in Payments yet.")).toBeVisible();
+      await expect(
+        memberPage.getByRole("heading", { name: "No Tasks in Payments yet" }),
+      ).toBeVisible();
 
       // Leen opens Workspace settings > Members.
       await localEnv.signIn(page);
@@ -919,7 +921,9 @@ test.describe("Workspaces: settings General", () => {
           animations: "disabled",
         });
       }
-      await expect(inviteePage.getByText("No tasks in Payments yet.")).toBeVisible({
+      await expect(
+        inviteePage.getByRole("heading", { name: "No Tasks in Payments yet" }),
+      ).toBeVisible({
         timeout: 10_000,
       });
 
@@ -1484,7 +1488,9 @@ test.describe("Workspaces: Inbox items and notifications", () => {
       await expect(
         requesterPage.getByRole("button", { name: "Payments, switch Workspace" }),
       ).toBeVisible();
-      await expect(requesterPage.getByText("No tasks in Payments yet.")).toBeVisible();
+      await expect(requesterPage.getByRole("navigation", { name: "Breadcrumb" })).toContainText(
+        "PAY-42",
+      );
 
       const requesterSidebar = requesterPage.getByRole("complementary", { name: "Sidebar" });
       const approvedRow = requesterSidebar.getByRole("article", {

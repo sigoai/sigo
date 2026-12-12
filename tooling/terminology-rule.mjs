@@ -41,9 +41,16 @@ const IDENTIFIER_SCOPE = /^(?:apps\/[^/]+\/src\/|contexts\/[^/]+\/src\/|packages
 /** Shared-container code: `workspace` identifiers are expected here and `space` identifiers are not. */
 const WORKSPACE_HOME = [
   /^contexts\/workspaces\//,
+  /^contexts\/tasks\//,
+  /^packages\/collab\//,
   /^apps\/web\/src\/features\/workspaces\//,
+  /^apps\/web\/src\/features\/tasks\//,
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api\.ts$/,
+  /^apps\/server\/src\/workspace-auth\.ts$/,
+  /^apps\/server\/src\/workspace-store\.ts$/,
+  /^apps\/server\/src\/collab-room\.ts$/,
+  /^apps\/server\/src\/collab-rooms-module\.ts$/,
 ];
 
 /**
@@ -55,14 +62,15 @@ const WORKSPACE_CONSUMERS = [
   /^contexts\/accounts\/src\/(?:client|contract)\.ts$/,
   /^contexts\/accounts\/src\/infrastructure\/auth\.ts$/,
   /^contexts\/notifications\/src\//,
-  /^apps\/server\/src\/(?:api|schema)\.ts$/,
+  /^apps\/server\/src\/(?:api|index|schema)\.ts$/,
+  /^apps\/self-host\/src\/index\.ts$/,
   /^apps\/desktop\/src\/(?:deep-links|main)\.ts$/,
   /^apps\/web\/src\/routes\/join\.\$token\.tsx$/,
   /^apps\/web\/src\/features\/inbox\//,
   /^apps\/web\/src\/features\/account\/account-(?:api\.ts|deletion\.tsx|session\.ts)$/,
   /^apps\/web\/src\/features\/desktop\/use-desktop\.ts$/,
   /^apps\/web\/src\/features\/security\/access-scopes\.ts$/,
-  /^apps\/web\/src\/features\/workbench\/workbench-(?:chrome|links|page|sidebar)\.tsx?$/,
+  /^apps\/web\/src\/features\/workbench\/(?:command-palette|workbench-(?:chrome|links|page|sidebar))\.tsx?$/,
   /^apps\/web\/src\/ui\/limit-notice\.tsx$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
   /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,

@@ -76,6 +76,10 @@ export interface ServiceOptions extends ServiceFaults {
   workspaceEntitlement?: "deny" | "plan";
   /** `recording` runs the test-only API build (`test/workers/recording-email.ts`) whose emails `sentEmails()` reads. */
   email?: "recording";
+  /** Runs `test/workers/collab-host.ts` (real CollabRoom + WorkspaceStore with fast revision idle alarm and test Task body host). */
+  collabHost?: boolean;
+  /** Runs `test/workers/bulk-tasks-host.ts` (real WorkspaceStore + CollabRoom with fast `/__test/seed-tasks` seeder for 10k-task perf tests). */
+  bulkTasksHost?: boolean;
 }
 
 export interface ServiceRequest {
@@ -94,6 +98,11 @@ export interface TestService {
   webOrigin: string;
   /** Send a request to the API Worker with the specified client IP (cf-connecting-ip) without following redirects. */
   fetch(path: string, init?: ServiceRequest): Promise<Response>;
+  /** Raw Miniflare dispatch to the API origin, keeping `webSocket` on upgrade responses. */
+  dispatchApi(
+    path: string,
+    init?: Parameters<Miniflare["dispatchFetch"]>[1],
+  ): ReturnType<Miniflare["dispatchFetch"]>;
   /** Send a request to the Relay Worker without following redirects. */
   relayFetch(path: string, init?: ServiceRequest): Promise<Response>;
   /** Raw Miniflare dispatch to the Relay origin, keeping `webSocket` on upgrade responses. */
@@ -176,6 +185,8 @@ const recordedEmailsSchema = z.array(
 export type RecordedEmail = z.infer<typeof recordedEmailsSchema>[number];
 
 function serverBundle(options: ServiceOptions) {
+  if (options.bulkTasksHost) return "test-bulk-tasks/bulk-tasks-host.js";
+  if (options.collabHost) return "test-collab/collab-host.js";
   if (options.workspaceEntitlement === "deny" && options.email === "recording")
     throw new Error("Pick one test-only API build: workspaceEntitlement or email.");
   if (options.workspaceEntitlement === "deny") return "test/workspace-entitlement-denied.js";
@@ -319,6 +330,9 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     relayOrigin,
     webOrigin,
     fetch: (path, init = {}) => send(new URL(path, origin), init),
+    dispatchApi(path, init) {
+      return currentWorker().dispatchFetch(new URL(path, origin).href, init);
+    },
     // Miniflare routes the Relay origin by hostname; with its own listen port Relay is reached directly instead.
     async relayFetch(path, init = {}) {
       const url = new URL(path, relayOrigin);

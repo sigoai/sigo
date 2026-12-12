@@ -41,18 +41,30 @@ export const RECORDS_CONNECT_SOURCE = "ws://127.0.0.1:*";
 
 /**
  * Security headers for workbench pages and static files (including worker scripts): cross-origin
- * isolated; `connect-src` allows the loopback WebSocket for the data channel, and when the Account
- * Service's Relay origin is known (read from its discovery document, ADR-0040), also allows that
- * Relay WebSocket source (`wss://` or `ws://` for local dev, SIGO-167: the renderer connects to other
- * Environments under the Account via Relay directly); Account API calls remain proxied by the main
- * process, so https fetch is not allowed.
+ * isolated; `connect-src` allows the loopback WebSocket for the data channel, the discovered Relay
+ * WebSocket source (`wss://` or `ws://` for local dev, SIGO-167), and when an Account Service origin
+ * (`SIGO_SERVICE_ORIGIN` / custom self-host origin) is active, both its HTTP and WebSocket origins
+ * so the renderer can connect to `WorkspaceStore` sync WS, `CollabRoom` WS, attachments, revisions,
+ * and Task identifier resolution endpoints (ADR-0059, ADR-0060).
  */
-export function workbenchHeaders(relay: URL | undefined): Readonly<Record<string, string>> {
-  const source = relay ? ` ${relayConnectSource(relay)}` : "";
+export function workbenchHeaders(
+  relay: URL | undefined,
+  service?: URL,
+): Readonly<Record<string, string>> {
+  const sources = ["'self'", RECORDS_CONNECT_SOURCE];
+  if (relay) {
+    const relaySource = relayConnectSource(relay);
+    if (!sources.includes(relaySource)) sources.push(relaySource);
+  }
+  if (service) {
+    for (const source of serviceConnectSources(service)) {
+      if (!sources.includes(source)) sources.push(source);
+    }
+  }
   return {
     ...WORKBENCH_HEADERS,
     ...CROSS_ORIGIN_ISOLATION_HEADERS,
-    "Content-Security-Policy": `${BASE_POLICY}; connect-src 'self' ${RECORDS_CONNECT_SOURCE}${source};`,
+    "Content-Security-Policy": `${BASE_POLICY}; connect-src ${sources.join(" ")};`,
   };
 }
 
@@ -60,4 +72,10 @@ export function workbenchHeaders(relay: URL | undefined): Readonly<Record<string
 export function relayConnectSource(relay: URL): string {
   const socket = relaySocketUrl(relay, "/");
   return `${socket.protocol}//${socket.host}`;
+}
+
+/** HTTP and WebSocket connect sources for the active Account Service origin (`https://` + `wss://` or `http://` + `ws://`). */
+export function serviceConnectSources(service: URL): readonly [string, string] {
+  const wsProtocol = service.protocol === "https:" ? "wss:" : "ws:";
+  return [service.origin, `${wsProtocol}//${service.host}`];
 }

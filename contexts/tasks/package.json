@@ -1,0 +1,46 @@
+{
+  "name": "@sigo/tasks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": {
+      "@sigo/source": "./src/client.ts",
+      "types": "./src/client.ts",
+      "import": "./dist/client.js"
+    },
+    "./contract": {
+      "@sigo/source": "./src/contract.ts",
+      "types": "./src/contract.ts",
+      "import": "./dist/contract.js"
+    },
+    "./headless": {
+      "@sigo/source": "./src/headless/index.ts",
+      "types": "./src/headless/index.ts",
+      "import": "./dist/headless/index.js"
+    },
+    "./server": {
+      "@sigo/source": "./src/server.ts",
+      "types": "./src/server.ts",
+      "import": "./dist/server.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sigo/sqlite-store": "workspace:*",
+    "@sigo/workspaces": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*",
+    "@types/react": "^19.3.0",
+    "react": "19.3.0"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0"
+  }
+}

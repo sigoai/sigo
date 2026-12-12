@@ -21,11 +21,15 @@
     "bindings": [
       { "name": "ENVIRONMENT_RELAY", "class_name": "EnvironmentRelay" },
       { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
+      { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
+      { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
     ],
   },
   // Tags already applied by earlier self-host bundles; append new ones, never rewrite these.
   // v2: Relay switched from one DO per Account to one DO per Environment (SIGO-38); old instances held only connections with no data to migrate.
   // v3: Added CloudEnvironmentDO for per-Cloud-environment container lifecycle, alarms, and backup orchestration (SIGO-371).
+  // v4: Added WorkspaceStore for per-Workspace local-first sync and content storage (ADR-0059, SIGO-649).
+  // v5: Added CollabRoom for per-rich-text-body Yjs collaborative editing (ADR-0060, SIGO-651).
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["AccountRelay"] },
     {
@@ -34,5 +38,7 @@
       "new_sqlite_classes": ["EnvironmentRelay"],
     },
     { "tag": "v3", "new_sqlite_classes": ["CloudEnvironmentDO"] },
+    { "tag": "v4", "new_sqlite_classes": ["WorkspaceStore"] },
+    { "tag": "v5", "new_sqlite_classes": ["CollabRoom"] },
   ],
 }

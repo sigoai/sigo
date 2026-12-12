@@ -17,6 +17,7 @@ import {
   alwaysAllowWorkspaceEntitlement,
   type WorkspaceEntitlement,
 } from "../application/workspace-entitlement.ts";
+import type { WorkspaceStorePort } from "../application/workspace-store-port.ts";
 import {
   deletedWorkspaceSchema,
   MAX_WORKSPACES_PER_OWNER,
@@ -29,6 +30,7 @@ import {
 import { roleRefusal } from "../domain/workspace-roles.ts";
 import { checkCanOwnWorkspace } from "./member-admission.ts";
 import type { MemberProfiles } from "./member-store.ts";
+import { readWorkspaceRosterSnapshot } from "./roster-store.ts";
 import {
   accountNotifications,
   workspaceAccessRequests,
@@ -121,7 +123,12 @@ export async function deleteWorkspace(
   if (before) return before;
   const [written] = await db
     .update(workspaces)
-    .set({ deletedAt: now, version: sql`${workspaces.version} + 1`, updatedAt: now })
+    .set({
+      deletedAt: now,
+      version: sql`${workspaces.version} + 1`,
+      rosterVersion: sql`${workspaces.rosterVersion} + 1`,
+      updatedAt: now,
+    })
     .where(
       and(
         eq(workspaces.id, remove.id),
@@ -201,7 +208,12 @@ export async function restoreWorkspace(
   const live = liveOwnedCount(db, accountId);
   const [written] = await db
     .update(workspaces)
-    .set({ deletedAt: null, version: sql`${workspaces.version} + 1`, updatedAt: now })
+    .set({
+      deletedAt: null,
+      version: sql`${workspaces.version} + 1`,
+      rosterVersion: sql`${workspaces.rosterVersion} + 1`,
+      updatedAt: now,
+    })
     .where(
       and(
         eq(workspaces.id, workspaceId),
@@ -256,9 +268,20 @@ async function purgeWorkspaces(
  * Cron sweep: permanently deletes Workspaces whose restore window ended at `now`, with their memberships and former keys,
  * which releases those keys for the Owner. Idempotent.
  */
-export async function purgeExpiredWorkspaces(db: WorkspacesDatabase, now: number): Promise<void> {
+export async function purgeExpiredWorkspaces(
+  db: WorkspacesDatabase,
+  now: number,
+  workspaceStore?: WorkspaceStorePort,
+): Promise<void> {
   // A live Workspace has a NULL `deleted_at`, which never compares true.
-  await purgeWorkspaces(db, lte(workspaces.deletedAt, restorableSince(now)));
+  const doomed = lte(workspaces.deletedAt, restorableSince(now));
+  const doomedRows = workspaceStore
+    ? await db.select({ id: workspaces.id }).from(workspaces).where(doomed)
+    : [];
+  await purgeWorkspaces(db, doomed);
+  if (workspaceStore && doomedRows.length > 0) {
+    await Promise.all(doomedRows.map((row) => workspaceStore.notifyWorkspacePurged(row.id)));
+  }
 }
 
 export interface AccountDeletionPendingTransfer {
@@ -363,7 +386,26 @@ export async function listAccountDeletionBlockingWorkspaces(
 export async function purgeAccountWorkspaces(
   db: WorkspacesDatabase,
   accountId: string,
+  workspaceStore?: WorkspaceStorePort,
 ): Promise<void> {
+  const ownedRows = workspaceStore
+    ? await db
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.ownerAccountId, accountId))
+    : [];
+  const joinedRows = await db
+    .select({ workspaceId: workspaceMemberships.workspaceId })
+    .from(workspaceMemberships)
+    .innerJoin(workspaces, eq(workspaces.id, workspaceMemberships.workspaceId))
+    .where(
+      and(
+        eq(workspaceMemberships.accountId, accountId),
+        sql`${workspaces.ownerAccountId} <> ${accountId}`,
+      ),
+    );
+  const joinedIds = joinedRows.map((row) => row.workspaceId);
+
   await purgeWorkspaces(
     db,
     eq(workspaces.ownerAccountId, accountId),
@@ -374,7 +416,15 @@ export async function purgeAccountWorkspaces(
       eq(workspaceOwnershipTransfers.fromAccountId, accountId),
     ),
   );
-  await db.batch([
+  const cleanupStatements = [
+    ...(joinedIds.length > 0
+      ? [
+          db
+            .update(workspaces)
+            .set({ rosterVersion: sql`${workspaces.rosterVersion} + 1` })
+            .where(inArray(workspaces.id, joinedIds)),
+        ]
+      : []),
     db
       .update(workspaceInvitations)
       .set({ status: "revoked", respondedAt: Date.now() })
@@ -385,5 +435,16 @@ export async function purgeAccountWorkspaces(
         ),
       ),
     db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId)),
-  ]);
+  ] as const;
+  await db.batch([cleanupStatements[0], ...cleanupStatements.slice(1)]);
+
+  if (workspaceStore) {
+    await Promise.all([
+      ...ownedRows.map((row) => workspaceStore.notifyWorkspacePurged(row.id)),
+      ...joinedIds.map(async (workspaceId) => {
+        const snapshot = await readWorkspaceRosterSnapshot(db, workspaceId);
+        if (snapshot) await workspaceStore.pushRoster(snapshot);
+      }),
+    ]);
+  }
 }
