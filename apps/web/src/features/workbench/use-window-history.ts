@@ -102,8 +102,7 @@ export function useWindowHistory(stores: WorkbenchStores) {
     const target = restoredTab ? readAddress(router, location)?.target : undefined;
     if (restoredTab && target?.kind === "workbench") {
       router.history.replace(location.href, { ...location.state, tabId: restoredTab });
-      // oxlint-disable-next-line react/set-state-in-effect -- The native handoff is an external, one-use input.
-      setInitial({ ...target, tabId: restoredTab });
+      queueMicrotask(() => setInitial({ ...target, tabId: restoredTab }));
     }
     let committed = router.history.location;
     let restoring = false;
