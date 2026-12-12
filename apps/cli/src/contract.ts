@@ -333,6 +333,19 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     state: z.literal("Done"),
     until: z.literal("done"),
   }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("terminal_attach_data"),
+    encoding: z.literal("base64"),
+    data: z.base64(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("terminal_attach_status"),
+    state: z.enum(["observing", "controlling", "reconnecting", "approval_required", "notice"]),
+    message: z.string().optional(),
+    requestId: z.string().optional(),
+  }),
 ]);
 export type CliOutput = z.infer<typeof cliOutputSchema>;
 type WithoutVersion<T> = T extends unknown ? Omit<T, "schemaVersion"> : never;

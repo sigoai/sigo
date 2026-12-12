@@ -7,7 +7,7 @@ import { z } from "zod";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
-import { cleanUp, startCore } from "./core-fixture.ts";
+import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
 import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
 
 const catalog = z.object({
@@ -22,6 +22,9 @@ interface Computers {
   sourceOrigin: string;
   browserAccountSession: string;
   destinationSocket: string;
+  sourceProbe(): Promise<ProbeReading>;
+  destinationProbe(): Promise<ProbeReading>;
+  clientEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
   run: Run;
   runNew: Run;
   runAsync(env: NodeJS.ProcessEnv, ...args: string[]): ReturnType<typeof startSigoCapture>;
@@ -29,7 +32,10 @@ interface Computers {
   restartDestination(env?: NodeJS.ProcessEnv): Promise<void>;
 }
 
-export async function withComputers(check: (fixture: Computers) => Promise<void>) {
+export async function withComputers(
+  check: (fixture: Computers) => Promise<void>,
+  fixture: { destinationProbeMode?: "bracketed-paste" } = {},
+) {
   const root = mkdtempSync("/tmp/sigo-remote-");
   const { service } = await startLocalService({ webOrigin: "https://web.example.test" });
   let source: ReturnType<typeof runHostDaemon> | undefined;
@@ -49,7 +55,9 @@ export async function withComputers(check: (fixture: Computers) => Promise<void>
     expect(issued.status).toBe(200);
     const { token } = createdPersonalAccessTokenSchema.parse(await issued.json());
     sourceCore = await startCore(join(root, "src"), "source-terminal");
-    destinationCore = await startCore(join(root, "dst"), "destination-terminal");
+    destinationCore = await startCore(join(root, "dst"), "destination-terminal", undefined, {
+      ...(fixture.destinationProbeMode && { mode: fixture.destinationProbeMode }),
+    });
     const settings = (name: string, socket: string) => {
       const home = join(root, name);
       mkdirSync(home, { mode: 0o700 });
@@ -100,6 +108,9 @@ export async function withComputers(check: (fixture: Computers) => Promise<void>
       sourceOrigin,
       browserAccountSession: account.sessionToken,
       destinationSocket: destinationCore.socketPath,
+      sourceProbe: sourceCore.probe,
+      destinationProbe: destinationCore.probe,
+      clientEnv: (env) => ({ ...env, SIGO_TOKEN: token }),
       run,
       runNew,
       runAsync: (env, ...args) =>

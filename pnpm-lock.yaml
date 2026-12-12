@@ -112,6 +112,9 @@ importers:
       '@sigo/tasks':
         specifier: workspace:*
         version: link:../../contexts/tasks
+      '@sigo/terminals':
+        specifier: workspace:*
+        version: link:../../contexts/terminals
       '@sigo/web':
         specifier: workspace:*
         version: link:../web

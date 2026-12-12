@@ -93,6 +93,12 @@ import {
 } from "./cli-agent-contract.ts";
 import { cliAgentProcedure, serveCliAgentTarget } from "./cli-agent-remote.ts";
 import { createCliAgent } from "./cli-agent.ts";
+import {
+  CLI_TERMINAL_ATTACH_FEATURE,
+  CLI_TERMINAL_ATTACH_WRITE_FEATURE,
+} from "./cli-terminal-attach-contract.ts";
+import { createCliTerminalAttach } from "./cli-terminal-attach.ts";
+import { cliTerminalRelayChannel } from "./cli-terminal-relay.ts";
 import { CLI_WORKBENCH_FEATURE, type CliWorkbenchOperation } from "./cli-workbench-contract.ts";
 import { readCliWorkbench } from "./cli-workbench.ts";
 import {
@@ -583,7 +589,9 @@ async function runHostDaemon(
       AbortSignal.any([signal, shutdown.signal]),
       true,
     );
-  protocol.features.push(CLI_AGENT_FEATURE);
+  protocol.features.push(CLI_AGENT_FEATURE, CLI_TERMINAL_ATTACH_FEATURE);
+  const allowTerminalWrites = () => options.allowRemoteWrites === true;
+  if (allowTerminalWrites()) protocol.features.push(CLI_TERMINAL_ATTACH_WRITE_FEATURE);
   if (options.updateRuntime) protocol.features.push(REMOTE_RUNTIME_UPDATE_FEATURE);
   const remoteComputer = createRemoteComputers({
     stateDirectory,
@@ -649,6 +657,20 @@ async function runHostDaemon(
     );
   }
 
+  const ownerAttach = createCliTerminalAttach({
+    dataChannels,
+    environmentId,
+    remote: remoteComputer,
+    allowWrites: allowTerminalWrites,
+    admit: (caller, target, take, signal) => operationApprovals.run(
+      caller,
+      { action: "Take control of Terminal", target: `${target.environmentId} / ${target.coreId} / ${target.address}` },
+      take,
+      signal,
+    ),
+    watchCore,
+    shutdown: shutdown.signal,
+  });
   const streamsSupervisor =
     options.workers &&
     createStreamsSupervisor({
@@ -659,6 +681,7 @@ async function runHostDaemon(
       ownerDevice,
       remoteComputer: nativeRemoteComputer,
       ownerWorkbench,
+      ownerAttach,
       agentCommand: (call, signal, caller) => agentCommand(call, signal, caller),
       log,
     });
@@ -1143,6 +1166,7 @@ async function runHostDaemon(
   }
   const streamChannels: readonly StreamChannelRegistration[] = [
     terminalRecordsChannel(dataChannels),
+    cliTerminalRelayChannel(dataChannels, allowTerminalWrites),
     filesChannelRegistration(filesChannels),
     conversationsChannelRegistration(conversationsChannels),
     ...(options.extraStreamChannels ?? []),
@@ -1286,6 +1310,7 @@ async function runHostDaemon(
         ownerDevice,
         remoteComputer: nativeRemoteComputer,
         ownerWorkbench,
+        ownerAttach,
         agentCommand,
       });
   } catch (error) {
