@@ -586,7 +586,7 @@ async function runHostDaemon(
       ownerDevice: (command) => access.runOwnerDeviceCommand(command),
       remoteComputer,
       ownerWorkbench,
-      agentCommand: (call, signal) => agentCommand(call, signal),
+      agentCommand: (call, signal, caller) => agentCommand(call, signal, caller),
       log,
     });
   const relaySupervisor =

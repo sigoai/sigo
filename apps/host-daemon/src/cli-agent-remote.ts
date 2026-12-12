@@ -18,10 +18,15 @@ import {
 import { writeAgentRecords } from "./cli-agent-stream.ts";
 import type { ServeAgent } from "./cli-agent.ts";
 import { readJson, reject } from "./http-io.ts";
+import type { NativeCaller } from "./native-caller.ts";
 import { RemoteComputerFailure } from "./remote-computer-peer.ts";
 import type { createRemoteComputers } from "./remote-computer.ts";
 
-export type AgentProcedure = (call: AgentCall, signal: AbortSignal) => AsyncGenerator<AgentRecord>;
+export type AgentProcedure = (
+  call: AgentCall,
+  signal: AbortSignal,
+  caller: NativeCaller,
+) => AsyncGenerator<AgentRecord>;
 
 async function* single(record: AgentRecord): AsyncGenerator<AgentRecord> {
   yield record;
