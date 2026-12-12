@@ -267,7 +267,7 @@ test("reconnects and settles a Bot reply through the encrypted Relay", async ({ 
       env: { SHELL: "/bin/bash" },
     });
     cleanup.unshift(() => linked.dispose());
-    const owner = await localOwnerFetch(join(root, "state"), await linked.companion.origin);
+    const owner = await localOwnerFetch(join(root, "state"), await linked.hostDaemon.origin);
     const created = await owner(BOT_API_PATHS.create, {
       name: botName,
       preset: "blank",

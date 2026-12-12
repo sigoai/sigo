@@ -12,6 +12,7 @@ import {
   sendBotMessage,
   type BotApiTransport,
 } from "../../contexts/bots/src/client.ts";
+import { botReplyText } from "../../contexts/bots/src/contract.ts";
 import { detectCliAgents, updateModelSlots } from "../../contexts/model-access/src/client.ts";
 import { codingPlanTarget } from "../../contexts/model-access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
@@ -242,7 +243,8 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
         );
         return detail.items.some(
           (item) =>
-            item.kind === "assistant_message" && item.text === "Finished after Desktop quit.",
+            item.kind === "assistant_message" &&
+            botReplyText(item.parts) === "Finished after Desktop quit.",
         );
       })
       .toBe(true);
