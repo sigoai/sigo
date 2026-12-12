@@ -55,4 +55,42 @@ describe("terminal input way per pane", () => {
     expect(changed).toHaveBeenCalledTimes(2);
     expect(other).not.toHaveBeenCalled();
   });
+
+  it("switches a pane on its own while it shows a full-screen program, and forgets that when the pane closes", () => {
+    const ways = createTerminalInputWayStore();
+    const changed = vi.fn();
+    ways.subscribe(target("t1"), changed);
+
+    ways.observe(target("t1"), { type: "screen", alternate: true });
+
+    expect(ways.get(target("t1"))).toBe("directTyping");
+    expect(ways.get(target("t2"))).toBe("messageBox");
+    expect(ways.panes(scope)).toEqual([{ scope, coreId: "core-1", address: "t1" }]);
+
+    ways.observe(target("t1"), { type: "screen", alternate: true });
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    ways.forget(target("t1"));
+    expect(ways.get(target("t1"))).toBe("messageBox");
+    expect(ways.panes(scope)).toEqual([]);
+  });
+
+  it("keeps a manual switch made in a full-screen program after it exits", () => {
+    const ways = createTerminalInputWayStore();
+
+    ways.observe(target("t1"), { type: "screen", alternate: true });
+    ways.choose(target("t1"), "messageBox");
+    ways.observe(target("t1"), { type: "screen", alternate: false });
+
+    expect(ways.get(target("t1"))).toBe("messageBox");
+  });
+
+  it("does not store panes whose reports change nothing", () => {
+    const ways = createTerminalInputWayStore();
+
+    ways.observe(target("t1"), { type: "screen", alternate: false });
+    ways.observe(target("t1"), { type: "hardwareKeyboard", connected: false });
+
+    expect(ways.panes(scope)).toEqual([]);
+  });
 });

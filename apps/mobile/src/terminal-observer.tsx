@@ -46,6 +46,7 @@ import {
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
+import { useHardwareKeyboard } from "./hardware-keyboard.ts";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useElevations } from "./platform/theme/elevation.ts";
@@ -383,7 +384,12 @@ export function TerminalObserver({
   const [draftRejected, setDraftRejected] = useState(false);
   const [preferredGrid, setPreferredGrid] = useState<TerminalGrid>();
   const [scrollHistory, setScrollHistory] = useState(false);
-  const [inputWay, chooseInputWay] = useTerminalInputWay(terminalDraftTargetFromLink(link));
+  const hardwareKeyboard = useHardwareKeyboard();
+  const {
+    way: inputWay,
+    choose: chooseInputWay,
+    observeScreen,
+  } = useTerminalInputWay(terminalDraftTargetFromLink(link), { hardwareKeyboard });
   /** Phone direct typing (decision 0128 section 1): the native terminal view takes the system keyboard. */
   const directTyping = !tablet && inputWay === "directTyping";
   const messageBox = useRef<TextInputInstance>(null);
@@ -1448,6 +1454,8 @@ export function TerminalObserver({
                         if (!modes) return;
                         latestModes.current = modes;
                         setTerminalModes(modes);
+                        // Full-screen programs switch the pane to Direct typing (SIGO-719).
+                        observeScreen(modes.alternateScreen);
                         onTerminalModes?.(modes);
                       }}
                     />
