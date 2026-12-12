@@ -2920,6 +2920,159 @@
         },
         "type": {
           "type": "string",
+          "const": "terminal_send"
+        },
+        "terminal": {
+          "type": "object",
+          "properties": {
+            "computerId": {
+              "type": "string"
+            },
+            "targetId": {
+              "type": "string"
+            },
+            "computer": {
+              "type": "string"
+            },
+            "target": {
+              "type": ["string", "null"]
+            },
+            "selector": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["live", "finished"]
+            }
+          },
+          "required": [
+            "computerId",
+            "targetId",
+            "computer",
+            "target",
+            "selector",
+            "name",
+            "title",
+            "address",
+            "state"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["schemaVersion", "type", "terminal"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "terminal_exec"
+        },
+        "terminal": {
+          "type": "object",
+          "properties": {
+            "computerId": {
+              "type": "string"
+            },
+            "targetId": {
+              "type": "string"
+            },
+            "computer": {
+              "type": "string"
+            },
+            "target": {
+              "type": ["string", "null"]
+            },
+            "selector": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["live", "finished"]
+            }
+          },
+          "required": [
+            "computerId",
+            "targetId",
+            "computer",
+            "target",
+            "selector",
+            "name",
+            "title",
+            "address",
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string"
+        },
+        "exitCode": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timedOut": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "type",
+        "terminal",
+        "stdout",
+        "stderr",
+        "exitCode",
+        "timedOut",
+        "truncated"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
           "const": "space_list"
         },
         "spaces": {

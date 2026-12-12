@@ -360,7 +360,7 @@ const project = buildRouteMap({
 });
 
 const terminal = buildRouteMap({
-  docs: { brief: "Read Terminals across Computers." },
+  docs: { brief: "Read and control Terminals across Computers." },
   routes: {
     list: command<{ computer: string | undefined }>(
       "List Terminals, including Remote machines.",
@@ -381,6 +381,43 @@ const terminal = buildRouteMap({
               optional: true,
             },
           ],
+        },
+      },
+    ),
+    send: command<NoFlags, [string, string]>(
+      "Send exact text to a Terminal.",
+      () => import("./terminal-write.ts").then((module) => module.sendTerminal),
+      {
+        flags: {},
+        positional: {
+          kind: "tuple",
+          parameters: [
+            {
+              ...textFlag("Terminal reference from sigo terminal list."),
+              placeholder: "reference",
+            },
+            {
+              ...textFlag("Text to send, including only explicitly supplied line endings."),
+              placeholder: "text",
+            },
+          ],
+        },
+      },
+    ),
+    exec: command<NoFlags, string[]>(
+      "Execute a program in a Terminal's working directory.",
+      () => import("./terminal-write.ts").then((module) => module.execTerminal),
+      {
+        flags: {},
+        positional: {
+          kind: "array",
+          minimum: 2,
+          parameter: {
+            ...textFlag(
+              "Terminal reference followed by the executable and its arguments. Use -- before program flags.",
+            ),
+            placeholder: "reference -- program [arguments]",
+          },
         },
       },
     ),
@@ -709,7 +746,7 @@ const root = buildRouteMap({
 
 const app = buildApplication(root, {
   name: "sigo",
-  scanner: { caseStyle: "allow-kebab-for-camel" },
+  scanner: { caseStyle: "allow-kebab-for-camel", allowArgumentEscapeSequence: true },
   localization: {
     text: {
       ...text_en,
@@ -723,8 +760,11 @@ const app = buildApplication(root, {
 
 export async function runCli(args: readonly string[], runtime: CliRuntime): Promise<number> {
   if (process.env.NO_COLOR !== undefined) delete process.env.FORCE_COLOR;
-  const output = new CliOutputWriter(args.includes("--json"));
-  const inputs = args.filter((arg) => arg !== "--json");
+  const separator = args.indexOf("--");
+  const options = separator === -1 ? args : args.slice(0, separator);
+  const output = new CliOutputWriter(options.includes("--json"));
+  const inputs = options.filter((arg) => arg !== "--json");
+  if (separator !== -1) inputs.push(...args.slice(separator));
   const acceptsToken = inputs[0] === "login" || (inputs[0] === "computer" && inputs[1] === "link");
   if (!inputs.length) inputs.push("overview");
   else if (inputs[0] === "help") inputs.splice(0, 1, "--help");

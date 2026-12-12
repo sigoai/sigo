@@ -99,11 +99,7 @@ export type TerminalWriteExecution =
     }
   | { kind: "terminal_error"; code: TerminalWriteError };
 
-export type TerminalWriteResult =
-  | TerminalWriteExecution
-  | RemoteComputerRejection
-  | { kind: "approval_required"; requestId: string }
-  | { kind: "error"; code: "caller_identity_unavailable" };
+export type TerminalWriteResult = TerminalWriteExecution | RemoteComputerRejection;
 
 const output = z.base64().max(4 * Math.ceil(TERMINAL_EXEC_OUTPUT_BYTES / 3));
 
@@ -119,11 +115,10 @@ export const terminalWriteResultSchema: z.ZodType<TerminalWriteResult> = z.union
       truncated: z.boolean(),
     }),
     z.strictObject({ kind: z.literal("terminal_error"), code: z.enum(terminalErrors) }),
-    z.strictObject({ kind: z.literal("approval_required"), requestId: z.uuid() }),
-    z.strictObject({ kind: z.literal("error"), code: z.literal("caller_identity_unavailable") }),
   ]),
   remoteComputerResultSchema.transform((result, context) => {
-    if (result.kind === "pending" || result.kind === "error") return result;
+    if (result.kind === "pending" || result.kind === "error" || result.kind === "approval_required")
+      return result;
     context.issues.push({
       code: "custom",
       input: result,

@@ -27,6 +27,7 @@ interface Computers {
   runAsync(env: NodeJS.ProcessEnv, ...args: string[]): ReturnType<typeof startSigoCapture>;
   restartSource(env?: NodeJS.ProcessEnv): Promise<void>;
   restartDestination(env?: NodeJS.ProcessEnv): Promise<void>;
+  stopDestination(): Promise<void>;
 }
 
 export async function withComputers(check: (fixture: Computers) => Promise<void>) {
@@ -73,11 +74,11 @@ export async function withComputers(check: (fixture: Computers) => Promise<void>
     destination = runHostDaemon(to, 15_000);
     const [sourceOrigin] = await Promise.all([source.origin, destination.origin]);
     const run = (env: NodeJS.ProcessEnv, ...args: string[]) =>
-      runSigoCapture({ ...env, SIGO_TOKEN: token }, [...args, "--json"]);
+      runSigoCapture({ ...env, SIGO_TOKEN: token }, ["--json", ...args]);
     const runNew = (env: NodeJS.ProcessEnv, ...args: string[]) =>
       runSigoCapture(
         { ...env, SIGO_TOKEN: token },
-        [...args, "--json"],
+        ["--json", ...args],
         "",
         process.env.SIGO_TEST_CLI_UPDATE,
       );
@@ -103,11 +104,14 @@ export async function withComputers(check: (fixture: Computers) => Promise<void>
       run,
       runNew,
       runAsync: (env, ...args) =>
-        startSigoCapture({ ...env, SIGO_TOKEN: token }, [...args, "--json"]),
+        startSigoCapture({ ...env, SIGO_TOKEN: token }, ["--json", ...args]),
       async restartSource(env = from) {
         await source?.stop();
         source = runHostDaemon(env, 15_000);
         await source.origin;
+      },
+      async stopDestination() {
+        await destination?.stop();
       },
       async restartDestination(env = to) {
         await destination?.stop();
