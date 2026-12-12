@@ -3,7 +3,9 @@ import { startWorkspaceReplica } from "@sigo/host-daemon/workspace-replica";
 import type { CliContext } from "./context.ts";
 import { accountCredentialStore, credentialReceipt } from "./credential-store.ts";
 
-export async function startLocalWorkspaceWorker(context: CliContext) {
+export async function startLocalWorkspaceWorker(
+  context: Pick<CliContext, "runtime" | "stateDirectory">,
+): Promise<{ stop(): Promise<void> } | undefined> {
   if (!context.runtime.accountKeychain) return;
   return startWorkspaceReplica(context.stateDirectory, {
     ...(context.runtime.openBotStore && { openStore: context.runtime.openBotStore }),

@@ -3,7 +3,10 @@ import {
   isWorkspaceReplicaOffline,
   requestWorkspaceReplica,
 } from "@sigo/host-daemon/workspace-replica-client";
-import type { WorkspaceReplicaReply } from "@sigo/host-daemon/workspace-replica-contract";
+import type {
+  WorkspaceReplicaRead,
+  WorkspaceReplicaReply,
+} from "@sigo/host-daemon/workspace-replica-contract";
 import type { Workspace } from "@sigo/workspaces/contract";
 import stringWidth from "string-width";
 
@@ -14,12 +17,9 @@ import { referenceControlCharacters } from "./reference-grammar.ts";
 import { preferredWorkspace } from "./workspace-reference.ts";
 
 export type WorkspaceFlags = { workspace: string | undefined };
-type Catalog = Extract<WorkspaceReplicaReply, { type: "catalog" }>;
+export type Catalog = Extract<WorkspaceReplicaReply, { type: "catalog" }>;
 
-export async function replicaRequest(
-  context: CliContext,
-  action: { action: "catalog" } | { action: "select"; id: string },
-) {
+export async function replicaRequest(context: CliContext, action: WorkspaceReplicaRead) {
   const service = accountService();
   const token = process.env.SIGO_TOKEN;
   const reply = await requestWorkspaceReplica(context.stateDirectory, {
@@ -49,7 +49,7 @@ export async function replicaRequest(
   return reply;
 }
 
-async function readCatalog(context: CliContext): Promise<Catalog> {
+export async function readCatalog(context: CliContext): Promise<Catalog> {
   const catalog = await replicaRequest(context, { action: "catalog" });
   if (catalog.type !== "catalog")
     throw new CliFailure("failed", "Could not read your Workspaces.", "sigo workspace list");

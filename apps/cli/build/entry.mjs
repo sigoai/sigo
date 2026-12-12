@@ -8,6 +8,7 @@ import archive from "sigo:workbench" with { type: "file" };
 
 import cli from "../package.json" with { type: "json" };
 import { runCli } from "../src/app.ts";
+import { startLocalWorkspaceWorker } from "../src/workspace-replica-worker.ts";
 
 async function stageWorkbench() {
   const directory = await mkdtemp(join(tmpdir(), "sigo-workbench-"));
@@ -23,13 +24,20 @@ async function stageWorkbench() {
 }
 
 const args = process.argv.slice(2);
-if (await maybeRunHostWorker(args, { openBotStore: openBunSqliteStore, version: cli.version }))
-  process.exit(0);
-
-process.exitCode = await runCli(args, {
+const runtime = {
   accountKeychain: Bun.secrets,
   compiledExecutable: process.execPath,
   chatCommand: [process.execPath, "chat"],
   openBotStore: openBunSqliteStore,
   stageWorkbench,
-});
+};
+if (
+  await maybeRunHostWorker(args, {
+    openBotStore: runtime.openBotStore,
+    version: cli.version,
+    startReplica: (stateDirectory) => startLocalWorkspaceWorker({ stateDirectory, runtime }),
+  })
+)
+  process.exit(0);
+
+process.exitCode = await runCli(args, runtime);

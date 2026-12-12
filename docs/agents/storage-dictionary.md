@@ -97,7 +97,7 @@ The system keychain service `sh.sigo.cli` stores a JSON record with `kind` (`ses
 
 ## `workspace-replica.sqlite`
 
-The Host daemon stores the Workspace replica under `$SIGO_STATE_DIR` with WAL and foreign keys enabled. The owner-only state directory protects cached Workspace data. The database contains no Bearer credentials. Rows are keyed by the canonical Service origin and Account ID, with the selected Workspace ID and last successful catalog refresh in `replica_scopes` and membership metadata in `replica_workspaces`.
+The Host daemon stores the Workspace replica under `$SIGO_STATE_DIR` with WAL and foreign keys enabled. The owner-only state directory protects cached Workspace data. The database contains no Bearer credentials. Rows are keyed by the canonical Service origin and Account ID, with the selected Workspace ID and last successful catalog refresh in `replica_scopes` and membership metadata in `replica_workspaces`. Each cached membership has a `replica_sync` row with its last applied Service sequence and sync time. `replica_entities` stores Task and status projections from WorkspaceStore, with an index on the Task number. A replacement snapshot and its sequence are committed together. Removing a membership cascades to its cursor and entities.
 
 Logout deletes the Account and Service scope in one transaction. `replica_revoked_receipts` stores sign-in receipt IDs that can no longer recreate a purged scope. SQLite secure deletion and a WAL checkpoint remove prior data from active database files. The daemon accepts local requests only over a private Unix socket.
 

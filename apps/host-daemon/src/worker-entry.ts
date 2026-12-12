@@ -33,6 +33,7 @@ export async function maybeRunHostWorker(
       role: "replica",
       async activate() {
         replica ??= await start(parsed.stateDirectory);
+        if (!replica) throw new Error("Workspace replica credential storage is unavailable.");
       },
       async quiesce() {
         await replica?.stop();

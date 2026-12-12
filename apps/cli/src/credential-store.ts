@@ -112,7 +112,10 @@ function parseCredential(value: string | null): StoredAccountCredential | undefi
   }
 }
 
-export async function accountCredentialStore(context: CliContext, service: URL) {
+export async function accountCredentialStore(
+  context: Pick<CliContext, "runtime" | "stateDirectory"> & Partial<Pick<CliContext, "output">>,
+  service: URL,
+) {
   const { accountKeychain } = context.runtime;
   if (!accountKeychain) {
     throw new CliFailure(
@@ -167,7 +170,7 @@ export async function accountCredentialStore(context: CliContext, service: URL) 
         if (!(await fallbackDirectory(true)))
           throw new Error("Credential directory unavailable.", { cause: error });
         await writePrivateFile(path, value);
-        context.output.progress(fallbackWarning);
+        context.output?.progress(fallbackWarning);
         return;
       }
       await removeFallback();

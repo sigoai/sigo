@@ -2,7 +2,7 @@ import { AccountApi } from "@sigo/accounts/client";
 import { parsePersonalAccessToken } from "@sigo/accounts/contract";
 import { loadAccountLink } from "@sigo/environment/server";
 import { readRelayOrigin } from "@sigo/relay/contract";
-import { WORKSPACES_PATH, workspaceListSchema } from "@sigo/workspaces/contract";
+import { WORKSPACES_PATH, workspaceListSchema, type Workspace } from "@sigo/workspaces/contract";
 
 import type {
   WorkspaceReplicaReply,
@@ -15,6 +15,7 @@ import {
   type OpenReplicaStore,
   type WorkspaceReplicaScope,
 } from "./workspace-replica-store.ts";
+import { syncWorkspaceReplica } from "./workspace-replica-sync.ts";
 
 export { forgetStoppedWorkspaceReplica } from "./workspace-replica-store.ts";
 
@@ -94,6 +95,7 @@ export async function startWorkspaceReplica(
   }
 
   function beginRefresh(credential: ReplicaCredential) {
+    if (!linkMatches(credential) || store.receiptRevoked(credential)) return;
     const key = workspaceScopeKey(credential);
     const previous = active.get(key);
     if (
@@ -107,7 +109,50 @@ export async function startWorkspaceReplica(
     const { signal } = controller;
     active.set(key, { credential, controller });
     let timer: ReturnType<typeof setTimeout> | undefined;
-    signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+    let rosterRevision = 0;
+    const streams = new Map<string, AbortController>();
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        for (const stream of streams.values()) stream.abort();
+      },
+      { once: true },
+    );
+
+    function synchronize(rows: readonly Workspace[]) {
+      const available = new Set(rows.map((row) => row.id));
+      for (const [id, stream] of streams) {
+        if (!available.has(id)) {
+          stream.abort();
+          streams.delete(id);
+        }
+      }
+      for (const { id } of rows) {
+        if (streams.has(id)) continue;
+        const stream = new AbortController();
+        streams.set(id, stream);
+        void syncWorkspaceReplica({
+          store,
+          credential,
+          workspaceId: id,
+          signal: stream.signal,
+          onRosterChanged() {
+            rosterRevision++;
+          },
+          onRevoked() {
+            rosterRevision++;
+            stream.abort();
+            streams.delete(id);
+            store.removeWorkspace(credential, id);
+          },
+        }).catch(() => {
+          // Retry a failed local read at the next successful catalog refresh.
+          if (streams.get(id) === stream) streams.delete(id);
+        });
+      }
+    }
+
     async function refresh() {
       try {
         if (!linkMatches(credential) || store.receiptRevoked(credential)) {
@@ -115,6 +160,7 @@ export async function startWorkspaceReplica(
           active.delete(key);
           return;
         }
+        const revision = rosterRevision;
         const response = await fetch(new URL(WORKSPACES_PATH, credential.service), {
           headers: { Authorization: `Bearer ${credential.bearer}` },
           redirect: "error",
@@ -127,7 +173,13 @@ export async function startWorkspaceReplica(
         }
         if (response.ok) {
           const rows = workspaceListSchema.parse(await response.json());
-          if (!signal.aborted) store.saveCatalog(credential, rows);
+          if (
+            !signal.aborted &&
+            revision === rosterRevision &&
+            store.saveCatalog(credential, rows)
+          ) {
+            synchronize(rows);
+          }
         }
       } catch {
         // Retain the last validated catalog across temporary Service or network failures.
@@ -137,6 +189,7 @@ export async function startWorkspaceReplica(
         timer.unref();
       }
     }
+    synchronize(store.catalog(credential)?.workspaces ?? []);
     void refresh();
   }
 
@@ -166,6 +219,9 @@ export async function startWorkspaceReplica(
             code: "usage",
             message: "That Workspace is unavailable in the replica.",
           };
+    }
+    if (input.action === "task_list" || input.action === "task_view") {
+      return store.readTasks(credential, input);
     }
     return (
       store.catalog(credential) ?? {

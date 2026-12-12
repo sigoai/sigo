@@ -1,5 +1,13 @@
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
+  taskPrioritySchema,
+  taskRowSchema,
+  taskStatusRowSchema,
+  type TaskPriority,
+  type TaskRow,
+  type TaskStatusRow,
+} from "@sigo/tasks/contract";
+import {
   accountIdSchema,
   workspaceIdSchema,
   workspaceSchema,
@@ -22,9 +30,21 @@ interface ReplicaServiceCredential {
   token?: string | undefined;
 }
 
+export interface ReplicaTaskFilters {
+  status?: string | undefined;
+  priority?: TaskPriority | undefined;
+  owner?: string | undefined;
+  search?: string | undefined;
+}
+
+export type WorkspaceReplicaRead =
+  | { action: "catalog" }
+  | { action: "select"; id: string }
+  | { action: "task_list"; id: string; filters: ReplicaTaskFilters }
+  | { action: "task_view"; id: string; number: number };
+
 export type WorkspaceReplicaRequest =
-  | (ReplicaServiceCredential & { action: "catalog" })
-  | (ReplicaServiceCredential & { action: "select"; id: string })
+  | (ReplicaServiceCredential & WorkspaceReplicaRead)
   | { action: "forget"; service: string; accountId: string; receiptId: string };
 
 export const workspaceReplicaRequest: z.ZodType<WorkspaceReplicaRequest> = z.discriminatedUnion(
@@ -35,6 +55,23 @@ export const workspaceReplicaRequest: z.ZodType<WorkspaceReplicaRequest> = z.dis
       ...accountCredential.shape,
       action: z.literal("select"),
       id: workspaceIdSchema,
+    }),
+    z.strictObject({
+      ...accountCredential.shape,
+      action: z.literal("task_list"),
+      id: workspaceIdSchema,
+      filters: z.strictObject({
+        status: z.string().trim().min(1).max(128).optional(),
+        priority: taskPrioritySchema.optional(),
+        owner: z.string().trim().min(1).max(128).optional(),
+        search: z.string().trim().min(1).max(500).optional(),
+      }),
+    }),
+    z.strictObject({
+      ...accountCredential.shape,
+      action: z.literal("task_view"),
+      id: workspaceIdSchema,
+      number: z.number().int().positive(),
     }),
     z.strictObject({
       action: z.literal("forget"),
@@ -58,6 +95,28 @@ const workspaceReplicaCatalog = z.strictObject({
   cache: workspaceReplicaAge,
 });
 
+export const replicaTaskListRowSchema: z.ZodObject<
+  Omit<typeof taskRowSchema.shape, "descriptionMarkdown">
+> = taskRowSchema.omit({ descriptionMarkdown: true });
+type ReplicaTaskListRow = Omit<TaskRow, "descriptionMarkdown">;
+type ReplicaAge = z.infer<typeof workspaceReplicaAge>;
+
+export type ReplicaTasksRead =
+  | {
+      type: "task_list";
+      workspace: Workspace;
+      tasks: ReplicaTaskListRow[];
+      statuses: TaskStatusRow[];
+      cache: ReplicaAge;
+    }
+  | {
+      type: "task_view";
+      workspace: Workspace;
+      task: TaskRow;
+      status: TaskStatusRow | null;
+      cache: ReplicaAge;
+    };
+
 export type WorkspaceReplicaReply =
   | {
       type: "catalog";
@@ -65,6 +124,7 @@ export type WorkspaceReplicaReply =
       defaultId: string | null;
       cache: z.infer<typeof workspaceReplicaAge>;
     }
+  | ReplicaTasksRead
   | { type: "ok" }
   | {
       type: "error";
@@ -76,6 +136,20 @@ export const workspaceReplicaReply: z.ZodType<WorkspaceReplicaReply> = z.discrim
   "type",
   [
     workspaceReplicaCatalog,
+    z.strictObject({
+      type: z.literal("task_list"),
+      workspace: workspaceSchema,
+      tasks: z.array(replicaTaskListRowSchema),
+      statuses: z.array(taskStatusRowSchema),
+      cache: workspaceReplicaAge,
+    }),
+    z.strictObject({
+      type: z.literal("task_view"),
+      workspace: workspaceSchema,
+      task: taskRowSchema,
+      status: taskStatusRowSchema.nullable(),
+      cache: workspaceReplicaAge,
+    }),
     z.strictObject({ type: z.literal("ok") }),
     z.strictObject({
       type: z.literal("error"),

@@ -103,6 +103,9 @@ importers:
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
+      '@sigo/tasks':
+        specifier: workspace:*
+        version: link:../../contexts/tasks
       '@sigo/web':
         specifier: workspace:*
         version: link:../web
@@ -246,6 +249,9 @@ importers:
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
+      '@sigo/tasks':
+        specifier: workspace:*
+        version: link:../../contexts/tasks
       '@sigo/terminals':
         specifier: workspace:*
         version: link:../../contexts/terminals

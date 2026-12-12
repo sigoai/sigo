@@ -77,6 +77,7 @@
     "@sigo/routines": "workspace:*",
     "@sigo/skills": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
+    "@sigo/tasks": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "@sigo/web": "workspace:*",
     "@sigo/workspaces": "workspace:*",

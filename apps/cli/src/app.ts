@@ -19,6 +19,8 @@ import {
 import type { CliContext, CliRuntime } from "./context.ts";
 import type { DaemonAction } from "./daemon-service.ts";
 import { CliFailure, CliOutputWriter } from "./output.ts";
+import type { TaskFlags } from "./task-command.ts";
+import type { WorkspaceFlags } from "./workspace-command.ts";
 
 type NoFlags = Record<string, never>;
 
@@ -170,6 +172,36 @@ const workspace = buildRouteMap({
   },
 });
 
+const task = buildRouteMap({
+  docs: { brief: "Read Tasks from the local Workspace replica." },
+  routes: {
+    list: command<TaskFlags>(
+      "List Tasks from the local replica.",
+      () => import("./task-command.ts").then((module) => module.taskList),
+      {
+        flags: {
+          workspace: workspaceFlag,
+          status: { ...textFlag("Status name or ID."), optional: true },
+          priority: { ...textFlag("Task priority."), optional: true },
+          owner: { ...textFlag("Owner account ID, me, or unassigned."), optional: true },
+          search: { ...textFlag("Search Task numbers, titles and descriptions."), optional: true },
+        },
+      },
+    ),
+    view: command<WorkspaceFlags, [string]>(
+      "Show a Task by its number, such as PAY-41.",
+      () => import("./task-command.ts").then((module) => module.taskView),
+      {
+        flags: { workspace: workspaceFlag },
+        positional: {
+          kind: "tuple",
+          parameters: [{ ...textFlag("Task number, such as PAY-41."), placeholder: "task" }],
+        },
+      },
+    ),
+  },
+});
+
 const root = buildRouteMap({
   docs: {
     brief: "Sigo CLI",
@@ -179,6 +211,7 @@ const root = buildRouteMap({
   },
   routes: {
     workspace,
+    task,
     login: command<{ token: string | undefined; tokenStdin: boolean; noBrowser: boolean }>(
       "Sign in to your Sigo account.",
       () => import("./account.ts").then((module) => module.login),

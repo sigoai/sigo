@@ -5,7 +5,11 @@ import {
   trustedDeviceSchema,
 } from "@sigo/access/contract";
 import { coreReportSchema, hostDaemonHolderSchema } from "@sigo/environment/contract";
-import { workspaceReplicaAge } from "@sigo/host-daemon/workspace-replica-contract";
+import {
+  replicaTaskListRowSchema,
+  workspaceReplicaAge,
+} from "@sigo/host-daemon/workspace-replica-contract";
+import { taskRowSchema, taskStatusRowSchema } from "@sigo/tasks/contract";
 import { workspaceSchema } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
@@ -112,6 +116,22 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     ...envelope,
     type: z.literal("workspace_use"),
     workspace: workspaceSchema,
+    cache: workspaceReplicaAge,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("task_list"),
+    workspace: workspaceSchema,
+    tasks: z.array(replicaTaskListRowSchema),
+    statuses: z.array(taskStatusRowSchema),
+    cache: workspaceReplicaAge,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("task_view"),
+    workspace: workspaceSchema,
+    task: taskRowSchema,
+    status: taskStatusRowSchema.nullable(),
     cache: workspaceReplicaAge,
   }),
   z.strictObject({ ...envelope, type: z.literal("logout") }),

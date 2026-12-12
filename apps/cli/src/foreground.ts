@@ -11,7 +11,6 @@ import cli from "../package.json" with { type: "json" };
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 import { currentRuntime } from "./runtime-store.ts";
-import { startLocalWorkspaceWorker } from "./workspace-replica-worker.ts";
 
 const next = "sigo daemon run";
 const socketPaths = z.array(z.string().refine(isAbsolute));
@@ -81,6 +80,7 @@ export async function foreground(context: CliContext): Promise<void> {
       ...(runtime.compiledExecutable && {
         workers: {
           executable: runtime.compiledExecutable,
+          replica: true,
           currentExecutable: () => currentRuntime(homedir()).catch(() => undefined),
           watchCurrent: process.env.SIGO_DAEMON_MANAGED === "1",
         },
@@ -134,14 +134,7 @@ export async function foreground(context: CliContext): Promise<void> {
         );
     };
     try {
-      const replica = await startLocalWorkspaceWorker(context).catch(() => {
-        output.progress("Could not start the local Workspace replica.");
-      });
-      try {
-        await Promise.race([stopping, reportReady().then(() => stopping)]);
-      } finally {
-        await replica?.stop();
-      }
+      await Promise.race([stopping, reportReady().then(() => stopping)]);
     } finally {
       process.off("SIGHUP", upgrade);
       await hostDaemon.stop();

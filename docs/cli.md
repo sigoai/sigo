@@ -30,11 +30,13 @@ The install selects a Service and a canonical state directory from `SIGO_SERVICE
 
 The standalone executable lives at `~/.sigo/runtime/versions/<version>/sigo`. The channel-independent shim at `apps/cli/shim/sigo` executes the version selected by the `~/.sigo/runtime/current` symlink. Runtime installation and recovery use `sigo update` from a trusted installer. Development can use the build output directly with `sigo daemon run`. See [SIGO-697](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for the signed store writer and [SIGO-692](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for supervisor-managed version selection. An installed service starts its pinned executable, so changing `current` alone affects new shim invocations. During development you can rebind a test service to a different staged runtime by uninstalling it and installing it again.
 
-## Browse Workspaces
+## Read Workspaces and Tasks
 
 Run `sigo workspace list` to see your Workspaces and roles. Save a default with `sigo workspace use PAY` and read its details with `sigo workspace view`. Use a key, name, unique prefix, or ID to select a Workspace. The `--workspace` flag takes precedence over `SIGO_WORKSPACE`, which takes precedence over the saved default.
 
 Run the Host daemon with the same state directory. Once synchronization completes, Workspace commands read its SQLite replica and report when the data last synchronized. The replica remains available offline, including after restarting the daemon. The daemon first verifies a process-supplied `SIGO_TOKEN` online and keeps its identity in memory until it stops. Guest output indicates that the role can view Workspace content.
+
+Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a specific Task. Filter the list with `--status`, `--priority`, `--owner` (an Account ID, `me`, or `unassigned`), or `--search`. Task reads show data freshness for the Workspace and work offline after the first Task sync.
 
 ## Diagnose this computer
 

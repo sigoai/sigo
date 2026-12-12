@@ -26,8 +26,10 @@ export function stageWorkerRelease(home: string, version: string, healthy = true
 
 export function activeWorkerPids(
   log: string,
-  role: "Access" | "Runtime" | "Streams" | "Relay",
+  role: "Access" | "Runtime" | "Streams" | "Relay" | "Replica",
 ): number[] {
-  const lines = log.matchAll(/(Access|Runtime|Streams|Relay) worker active \(pid (\d+)\)\./g);
+  const lines = log.matchAll(
+    /(Access|Runtime|Streams|Relay|Replica) worker active \(pid (\d+)\)\./g,
+  );
   return Array.from(lines).flatMap((match) => (match[1] === role ? [Number(match[2])] : []));
 }
