@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,6 +13,15 @@ import { runHostDaemon } from "./host-daemon-fixture.ts";
 // Desktop app fixture: launches Electron with isolated HOME/XDG/state directories, stubs the system browser, and delivers sign-in deep links directly.
 
 const desktop = fileURLToPath(new URL("../../apps/desktop/", import.meta.url));
+const requireFromDesktop = createRequire(join(desktop, "package.json"));
+
+function electronExecutable(): string {
+  const executable: unknown = requireFromDesktop("electron");
+  if (typeof executable !== "string")
+    throw new Error("Electron did not return its executable path.");
+  return executable;
+}
+
 const trayProbe = fileURLToPath(new URL("./desktop-tray-probe.cjs", import.meta.url));
 const installedDesktop = process.env.SIGO_TEST_DESKTOP_EXECUTABLE;
 const installedRuntime = process.env.SIGO_TEST_DESKTOP_RUNTIME;
@@ -71,12 +80,7 @@ export async function launchDesktop(
   try {
     if (daemon) await daemon.origin;
     app = await _electron.launch({
-      executablePath:
-        installedDesktop ||
-        execFileSync(process.execPath, ["-p", 'require("electron")'], {
-          cwd: desktop,
-          encoding: "utf8",
-        }).trim(),
+      executablePath: installedDesktop || electronExecutable(),
       // Use mock keychain: session encryption persists to disk without touching the OS keychain.
       // Load tray probe before the desktop entrypoint so it records the tray menu created at startup.
       args: [

@@ -39,7 +39,7 @@ const running: HostDaemon[] = [];
 const stopCores: Array<() => void> = [];
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "sigo-host-daemon-skills-"));
+  root = mkdtempSync(join(tmpdir(), "sigo-skills-"));
   assets = join(root, "web");
   mkdirSync(join(assets, "assets"), { recursive: true });
   writeFileSync(

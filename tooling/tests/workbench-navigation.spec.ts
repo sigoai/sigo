@@ -47,7 +47,12 @@ async function navigationCore(
                     ],
                   },
                 },
-                { id: "nav-last", name: tabNames[1], root: pane("nav-destination", last) },
+                ...tabNames.slice(1, -1).map((name, index) => ({
+                  id: `nav-extra-${index}`,
+                  name,
+                  root: pane(`nav-extra-pane-${index}`, undefined),
+                })),
+                { id: "nav-last", name: tabNames.at(-1), root: pane("nav-destination", last) },
               ],
             },
           ],
@@ -152,7 +157,7 @@ test("Web 保留浏览器切标签键，命令面板选中实际末尾标签", a
   }
 });
 
-test("标签列表占满工具前的宽度，放不下时可横向滚到新建按钮", async ({ page }) => {
+test("the tab strip scrolls in a narrow window while Create remains visible", async ({ page }) => {
   test.skip(!process.env.SIGO_TEST_HC, "需要隔离的真实 hc");
   const root = mkdtempSync("/tmp/sigo-tab-width-");
   let fixture: Awaited<ReturnType<typeof navigationCore>> | undefined;
@@ -161,6 +166,8 @@ test("标签列表占满工具前的宽度，放不下时可横向滚到新建�
     fixture = await navigationCore(root, {
       tabNames: [
         "第一个标签的完整名称用于验证标签栏宽度",
+        "第二个标签的完整名称用于验证标签栏宽度",
+        "第三个标签的完整名称用于验证标签栏宽度",
         "最后一个标签的完整名称用于验证横向滚动",
       ],
     });
@@ -182,9 +189,9 @@ test("标签列表占满工具前的宽度，放不下时可横向滚到新建�
     );
 
     await page.setViewportSize({ width: 420, height: 900 });
-    expect(
-      await tabs.evaluate((element) => element.scrollWidth - element.clientWidth),
-    ).toBeGreaterThan(0);
+    await expect
+      .poll(() => tabs.evaluate((element) => element.scrollWidth - element.clientWidth))
+      .toBeGreaterThan(0);
     await tabs.getByRole("tab").last().scrollIntoViewIfNeeded();
     expect(await tabs.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
     await expect(add).toBeInViewport({ ratio: 1 });
