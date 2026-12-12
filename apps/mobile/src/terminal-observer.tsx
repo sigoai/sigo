@@ -11,6 +11,7 @@ import {
   type TerminalGrid,
 } from "@sigo/terminals/contract";
 import { requireNativeView } from "expo";
+import * as Haptics from "expo-haptics";
 import {
   useEffect,
   useEffectEvent,
@@ -30,6 +31,7 @@ import {
   Text,
   View,
   type StyleProp,
+  type TextInputInstance,
   type ViewStyle,
 } from "react-native";
 import { GestureDetector, usePinchGesture } from "react-native-gesture-handler";
@@ -70,6 +72,7 @@ import { insertClipboardText, type DraftSelection } from "./terminal-draft-selec
 import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
 import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
 import { terminalHistory, useTerminalHistoryRecall } from "./terminal-history.ts";
+import { useTerminalInputWay } from "./terminal-input-way.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
 import { encodeTerminalMessage } from "./terminal-message-encoder.ts";
@@ -307,7 +310,7 @@ export function TerminalObserver({
   /**
    * Direct key input in the terminal view after taking control (iPad split view): native expo-libghostty encodes
    * hardware keyboard events (including ctrl/alt) and tap-triggered software keyboard input into terminal bytes over
-   * the same control channel. Phones still use only the reply composer.
+   * the same control channel. Phones open the native text input only in Direct typing (SIGO-717).
    */
   keyboardInput?: boolean;
   visible?: boolean;
@@ -380,7 +383,14 @@ export function TerminalObserver({
   const [draftRejected, setDraftRejected] = useState(false);
   const [preferredGrid, setPreferredGrid] = useState<TerminalGrid>();
   const [scrollHistory, setScrollHistory] = useState(false);
-  const [keysExpanded, setKeysExpanded] = useState(false);
+  const [inputWay, chooseInputWay] = useTerminalInputWay(terminalDraftTargetFromLink(link));
+  /** Phone direct typing (decision 0128 section 1): the native terminal view takes the system keyboard. */
+  const directTyping = !tablet && inputWay === "directTyping";
+  const messageBox = useRef<TextInputInstance>(null);
+  /** Set by the input switch so the way switched to takes focus and the keyboard stays up. */
+  const focusAfterSwitch = useRef(false);
+  /** The terminal keeps the keyboard until the message box has taken focus, so switching back does not drop it. */
+  const [handoff, setHandoff] = useState(false);
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
   /** Latest native modes for async send paths that outlive the render that started them (image paste). */
   const latestModes = useRef<TerminalModes>(DEFAULT_TERMINAL_MODES);
@@ -610,7 +620,7 @@ export function TerminalObserver({
       inputBlocked ||
       !connection ||
       !connection.firstFrameReceived ||
-      !draft ||
+      (!draft && tablet) ||
       connection.signal.aborted
     )
       return;
@@ -705,7 +715,8 @@ export function TerminalObserver({
       if (submittedDraft !== undefined) {
         setReplyUnconfirmed(false);
         setDraft((current) => (current === submittedDraft ? "" : current));
-        terminalHistory.record(terminalDraftTargetFromLink(link), submittedDraft);
+        if (submittedDraft !== "")
+          terminalHistory.record(terminalDraftTargetFromLink(link), submittedDraft);
       }
       if (command.kind === "resize") connection.targetGrid = command;
     } catch (error) {
@@ -795,7 +806,13 @@ export function TerminalObserver({
   function sendKeys(base64: string) {
     const connection = viewer.current;
     // While disconnected, reconnecting, awaiting the first frame, or blocked upstream, the stale frame is for inspection only: reject input and never buffer for replay.
-    if (!keyboardInput || inputBlocked || !connection || !connection.firstFrameReceived) return;
+    if (
+      !(keyboardInput || directTyping) ||
+      inputBlocked ||
+      !connection ||
+      !connection.firstFrameReceived
+    )
+      return;
     const bytes = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
     enqueueKeys(connection, bytes);
   }
@@ -865,9 +882,25 @@ export function TerminalObserver({
       bracketedPaste: latestModes.current.bracketedPaste,
       enter: true,
     });
-    if (!chunks.length) return;
-    void runCommand({ kind: "data", bytes: chunks }, text);
+    // An empty message box sends Enter alone, so a choice can be confirmed without the keyboard (SIGO-717).
+    if (!chunks.length && text !== "") return;
+    void runCommand({ kind: "data", bytes: chunks.length ? chunks : [Uint8Array.of(0x0d)] }, text);
   }
+
+  // Move focus to the way switched to, so the system keyboard moves with it instead of closing.
+  useEffect(() => {
+    if (!focusAfterSwitch.current) return;
+    focusAfterSwitch.current = false;
+    if (directTyping) void terminal.current?.focusObservedInput?.().catch(() => false);
+    else messageBox.current?.focus();
+  }, [directTyping]);
+
+  useEffect(() => {
+    if (!handoff) return;
+    // The message box normally reports focus at once; never leave the terminal editable behind it for long.
+    const timer = setTimeout(() => setHandoff(false), 500);
+    return () => clearTimeout(timer);
+  }, [handoff]);
 
   useEffect(() => {
     if (!readingText) return;
@@ -897,7 +930,6 @@ export function TerminalObserver({
         // Unfocused / backgrounded: stop sending and drop unsent keys instead of buffering until foreground return.
         delete connection.keys;
         delete connection.resend;
-        setKeysExpanded(false);
         controller.abort();
       }
     });
@@ -1006,7 +1038,6 @@ export function TerminalObserver({
         connection.cancelClipboard?.();
         delete connection.keys;
         delete connection.resend;
-        setKeysExpanded(false);
         setControl(undefined);
         setOperation(undefined);
         setLastFrameAt(lastFrameAtRef.current);
@@ -1034,7 +1065,6 @@ export function TerminalObserver({
         connection.cancelClipboard?.();
         delete connection.keys;
         delete connection.resend;
-        setKeysExpanded(false);
         setControl(undefined);
         setOperation(undefined);
         setLastFrameAt(lastFrameAtRef.current);
@@ -1160,6 +1190,16 @@ export function TerminalObserver({
     }
   }
 
+  /** Input switch (decisions 0128 section 1, 0129 section 5): remembered per pane; the keyboard stays up. */
+  function switchInputWay() {
+    const next = directTyping ? "messageBox" : "directTyping";
+    // Feedback only; a device without haptics switches silently.
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    if (next === "messageBox") setHandoff(true);
+    focusAfterSwitch.current = true;
+    chooseInputWay(next);
+  }
+
   const sendDisabled = inputBlocked;
   // Editable composer shows only while observing or during recoverable disconnects/reconnection; never show an
   // editable input when the terminal is unavailable or remote identity mismatches. Keep any existing draft
@@ -1207,24 +1247,17 @@ export function TerminalObserver({
         </Text>
       </View>
     ) : undefined;
+  // Phone bottom row (decision 0129 section 4): the input switch and the key bar, shown with the keyboard up or down.
   const keyBar =
-    !tablet && status === "observing" && !sendDisabled && keysExpanded ? (
+    !tablet && status === "observing" && !sendDisabled ? (
       <TerminalKeyBar
         disabled={control === undefined || (!controlling && preferredGrid === undefined)}
         modes={terminalModes}
         onKeys={sendPanelKeys}
+        inputSwitch={{ way: inputWay, onPress: switchInputWay }}
       />
     ) : undefined;
-  const composerNotice = draftNotice ?? rejectedNotice;
-  const composerHeader =
-    composerNotice && keyBar ? (
-      <>
-        {composerNotice}
-        {keyBar}
-      </>
-    ) : (
-      (composerNotice ?? keyBar)
-    );
+  const composerHeader = draftNotice ?? rejectedNotice;
 
   const tools = useTerminalTools({
     address: link.reference.address,
@@ -1376,7 +1409,7 @@ export function TerminalObserver({
                   >
                     <NativeTerminal
                       // While disconnected or reconnecting, the stale frame is inspection-only and rejects input, including iPad hardware keyboard.
-                      readOnly={!keyboardInput || sendDisabled}
+                      readOnly={!(keyboardInput || directTyping || handoff) || sendDisabled}
                       // Core answers terminal queries on behalf of mobile clients.
                       allowTerminalReplies={false}
                       onInput={({ nativeEvent }) => sendKeys(nativeEvent.data)}
@@ -1438,7 +1471,7 @@ export function TerminalObserver({
                     clipboard.current?.cancel();
                     setScreenText(text);
                   }}
-                  {...(keyboardInput &&
+                  {...((keyboardInput || directTyping) &&
                     !sendDisabled && {
                       onFocusInput: () => {
                         void terminal.current?.focusObservedInput?.().catch(() => undefined);
@@ -1511,7 +1544,7 @@ export function TerminalObserver({
         {lost && <TerminalOtherInput holder={lost.holder} />}
         {composerVisible && (
           <TerminalHistoryKeys
-            enabled={historyRecall.enabled && !composerReadOnly}
+            enabled={historyRecall.enabled && !composerReadOnly && !directTyping}
             onKey={historyRecall.step}
           >
             <ChatComposer
@@ -1532,8 +1565,17 @@ export function TerminalObserver({
                     ? "Remote machine identity changed; draft will not be sent"
                     : sendDisabled
                       ? "Available once reconnected"
-                      : "Reply"
+                      : controlling
+                        ? "Message"
+                        : "Message · sending takes control"
               }
+              inputRef={messageBox}
+              onFocus={() => setHandoff(false)}
+              // Hidden only while the switch back is on screen; a kept draft stays visible while disconnected.
+              inputHidden={directTyping && keyBar !== undefined}
+              // Line mode (decision 0128 section 5): Return sends a single-line draft; a multi-line one keeps newlines.
+              returnSends={!draft.includes("\n")}
+              allowEmptySend={!tablet}
               onSend={sendDraft}
               onStop={() => undefined}
               busy={false}
@@ -1559,17 +1601,13 @@ export function TerminalObserver({
               spellCheck={false}
               smartPunctuation={false}
               fadeColor={colors.surfaceTerminal}
-              keysExpanded={keysExpanded}
               {...(!sendDisabled &&
                 visible &&
                 !readingText && {
                   leadingAction: <TerminalSystemPaste onStart={startPaste} />,
                 })}
               {...(composerHeader !== undefined && { header: composerHeader })}
-              {...(!tablet &&
-                !sendDisabled && {
-                  onToggleKeys: () => setKeysExpanded((current) => !current),
-                })}
+              {...(keyBar !== undefined && { footer: keyBar })}
             />
           </TerminalHistoryKeys>
         )}

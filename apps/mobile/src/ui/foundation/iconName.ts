@@ -120,6 +120,7 @@ export const ICON_SF_SYMBOLS = {
   "swap-horizontal-outline": "arrow.left.arrow.right",
   "swap-vertical": "arrow.up.arrow.down",
   "terminal-outline": "terminal",
+  "text-outline": "character.cursor.ibeam",
   "time-outline": "clock",
   "timer-outline": "timer",
   "trash-outline": "trash",

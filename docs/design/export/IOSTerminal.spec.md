@@ -30,19 +30,19 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| mode=observe / control, input=box, composer=line, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 2 |
+| mode=observe / control, input=box, composer=line, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 4 |
 | mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | android | partial | 1 |
 | prompt=jump / unavailable, pinch=false, scroll=top | ios | not-started | 0 |
 | interrupted=resume / shellOnly, pinch=false, scroll=top | ios | not-started | 0 |
 | pinch=true, scroll=top | ios | partial | 1 |
 | mode=observe / control, scroll=scrolled | ios | partial | 0 |
 | mode=observe, scroll=scrolled | android | partial | 0 |
-| mode=observe / control, input=keys, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
+| mode=observe / control, input=keys, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
 | mode=control, input=box, composer=expanded, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
-| mode=control, input=box / keys, composer=line, keyboard=down, overlay=none, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
+| mode=control, input=box / keys, composer=line, keyboard=down, overlay=none, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
 | mode=control, input=box, composer=line, keyboard=up, overlay=sendMenu, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
 | mode=control, input=box, composer=expanded, keyboard=up, overlay=history, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
-| mode=control, input=box, composer=line, keyboard=up, overlay=switching, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
+| mode=control, input=box, composer=line, keyboard=up, overlay=switching, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 

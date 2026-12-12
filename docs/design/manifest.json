@@ -2566,6 +2566,24 @@
           "what": "Confirmed flowing output uses the measured phone columns. Fixed layouts retain horizontal navigation",
           "reason": "Decision 0112 specifies local wrapping for flowing output while keeping the original PTY grid.",
           "ticket": "SIGO-618"
+        },
+        {
+          "state": {
+            "input": "box",
+            "composer": "line"
+          },
+          "what": "No answer chips above the message box",
+          "reason": "Decision 0129 section 9: answer chips need per-agent choice detection and ship separately; this round only reserves the slot above the message box.",
+          "ticket": "SIGO-717"
+        },
+        {
+          "state": {
+            "input": "box",
+            "composer": "line"
+          },
+          "what": "An empty message box keeps the Send button (it sends Enter alone) instead of the board's Dictate button; dictation stays on the system keyboard",
+          "reason": "The key bar's trailing Enter key gives way to the input switch as on the board, so Send (and Return) with an empty box is how Enter reaches the terminal in the message box; SIGO-206 already hands dictation to the system keyboard.",
+          "ticket": "SIGO-717"
         }
       ],
       "legacyDeviations": [
@@ -2575,7 +2593,7 @@
           "ticket": "SIGO-205"
         },
         {
-          "what": "The input bar has been replaced with a capsule ChatComposer: send, show/hide terminal keys, and the three-page key bar (6 keys per page, including direction controls and a separate Return, modifier lock, hold-to-repeat on backspace) have landed; arrow keys follow DECCKM, modified function keys follow the kitty keyboard protocol; the key bar is 84 high to give the page-turn row a 44pt hit area; attachments and standalone dictation are not provided; the capsule uses surface-float solid instead of the board's glass; the placeholder does not write '⏎ Send' (Return only inserts a newline, to avoid mis-sending on IME candidate confirmation); iPad still has no key bar",
+          "what": "The input bar has been replaced with a capsule ChatComposer: send and the three-page key bar (SIGO-717 removed the show/hide toggle: the key bar is always shown with the input switch) (6 keys per page, including direction controls and a separate Return, modifier lock, hold-to-repeat on backspace) have landed; arrow keys follow DECCKM, modified function keys follow the kitty keyboard protocol; the key bar is 84 high to give the page-turn row a 44pt hit area; attachments and standalone dictation are not provided; the capsule uses surface-float solid instead of the board's glass; the placeholder does not write '⏎ Send' (Return only inserts a newline, to avoid mis-sending on IME candidate confirmation); iPad still has no key bar",
           "reason": "SIGO-206 implements typing-takes-over per decision 0015 and ADR-0016; attachments / paste screenshots need a new upload channel, dictation is handed to the system keyboard (keeping the SIGO-142 trade-off); keys only go through the existing data channel, and after disconnect, backgrounding or failure the queue is dropped, not cached and replayed. DECCKM / kitty mode is mirrored to JS from PTY output; the native surface still draws by its own parsing.",
           "ticket": "SIGO-206"
         },
@@ -4204,8 +4222,11 @@
         "scroll": "top"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSTerminal",
@@ -4236,8 +4257,11 @@
         "scroll": "top"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSTerminal",
@@ -4287,8 +4311,11 @@
         "scroll": "top"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSChanges",

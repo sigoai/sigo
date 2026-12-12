@@ -306,6 +306,18 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
         ),
       },
       { label: "disabled", render: () => <TerminalKeyBar disabled onKeys={noop} /> },
+      {
+        label: "input=box",
+        render: () => (
+          <TerminalKeyBar onKeys={noop} inputSwitch={{ way: "messageBox", onPress: noop }} />
+        ),
+      },
+      {
+        label: "input=keys",
+        render: () => (
+          <TerminalKeyBar onKeys={noop} inputSwitch={{ way: "directTyping", onPress: noop }} />
+        ),
+      },
     ],
   },
 ];

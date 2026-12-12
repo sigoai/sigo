@@ -29,6 +29,12 @@ vi.mock("../terminal-history-keys.tsx", async () => {
   };
 });
 
+// Haptics are a native module; the terminal input switch plays one per switch.
+vi.mock("expo-haptics", () => ({
+  impactAsync: vi.fn(async () => undefined),
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
+}));
+
 // Icon host acts as a placeholder node in tests; real @expo/vector-icons imports unmocked RN modules.
 vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 

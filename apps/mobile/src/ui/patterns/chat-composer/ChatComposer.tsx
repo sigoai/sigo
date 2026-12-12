@@ -2,7 +2,7 @@
 // circular stop button. Outer container fades upward from the screen background and includes bottom safe area -- host positions it
 // at the screen bottom floating over the message list (adding bottom padding via onLayout); keyboard avoidance remains the host container's responsibility.
 // Pure presentation: caller decides when to send or stop; send button is disabled for blank drafts or ready=false while the input remains editable.
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -10,17 +10,24 @@ import {
   TextInput,
   View,
   type LayoutChangeEvent,
+  type TextInputInstance,
   type TextInputProps,
 } from "react-native";
+import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { hitSlopFor } from "../../foundation/hitTarget.ts";
+import { motionDurations } from "../../foundation/motionTokens.ts";
 import { surfaceFade } from "../../foundation/surfaceFade.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 
 /** Minimum bottom spacing when there is no home indicator (or when the host subtracts safe area while keyboard is open). */
 const MIN_BOTTOM = 12;
+
+/** The input row crossfades with the terminal input switch (IOSTerminal `overlay=switching`); instant under Reduce Motion. */
+const INPUT_FADE_IN = FadeIn.duration(motionDurations.inputSwitch);
+const INPUT_FADE_OUT = FadeOut.duration(motionDurations.inputSwitch);
 
 /** Selected or uploaded attachment. */
 export interface ChatComposerAttachment {
@@ -69,12 +76,23 @@ export interface ChatComposerProps {
   readonly leadingAction?: ReactNode;
   /** Replaces the input inside the pill (e.g., skill chips inline in text); `value` remains the plain text sent. */
   readonly field?: ReactNode;
-  /** Extra area above the pill (e.g., expandable key bar on the terminal page); omitted = none. */
+  /** Extra area above the pill (e.g., notices); omitted = none. */
   readonly header?: ReactNode;
-  /** "Show / hide terminal keys" button inside the pill; omitted = this composer has no key bar. */
-  readonly onToggleKeys?: () => void;
-  /** Whether the key bar is expanded; affects only accessibility state and button label. */
-  readonly keysExpanded?: boolean;
+  /** Extra area below the pill (the terminal page's input switch and key bar row); omitted = none. */
+  readonly footer?: ReactNode;
+  /**
+   * Hides the input row while `header` and `footer` stay (terminal direct typing). When given, the row crossfades
+   * as it shows and hides; omitted = always shown without motion.
+   */
+  readonly inputHidden?: boolean;
+  /**
+   * Line mode (decision 0128 section 5): the keyboard Return key is labeled `send` and sends, as the Send button
+   * would. IME marked text is committed by the system without a submit, so Return then only commits.
+   */
+  readonly returnSends?: boolean;
+  /** Ref to the native text input, for hosts that move focus into it (terminal input switch). */
+  readonly inputRef?: Ref<TextInputInstance>;
+  readonly onFocus?: () => void;
   /** Sending / taking control: replaces the send button with a same-size spinner and prevents duplicate sends. */
   readonly sending?: boolean;
   /** Accessibility label while sending; defaults to "Sending". */
@@ -121,8 +139,11 @@ export function ChatComposer({
   leadingAction,
   field,
   header,
-  onToggleKeys,
-  keysExpanded = false,
+  footer,
+  inputHidden,
+  returnSends = false,
+  inputRef,
+  onFocus,
   sending = false,
   sendingLabel = "Sending",
   autoCapitalize,
@@ -200,104 +221,106 @@ export function ChatComposer({
           </Text>
         </View>
       )}
-      <View className="flex-row items-end gap-[8px]">
-        <View
-          testID={`${testID}-pill`}
-          className="min-h-[48px] flex-1 flex-row items-end gap-[8px] rounded-[24px] bg-surface-float py-[6px] pl-[16px] pr-[6px]"
-        >
-          {leadingAction ??
-            (onPickUpload !== undefined && (
-              <Pressable
-                testID={`${testID}-upload-pick`}
-                accessibilityRole="button"
-                accessibilityLabel={onPickUpload.label}
-                onPress={onPickUpload.onPress}
-                className="-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center"
-              >
-                <Icon name="add" size={22} color={colors.fg} />
-              </Pressable>
-            ))}
-          {field ?? (
-            <TextInput
-              testID={`${testID}-input`}
-              accessibilityLabel={placeholder}
-              placeholder={placeholder}
-              placeholderTextColor={colors.fgSubtle}
-              selectionColor={colors.fillPrimary}
-              value={locked ? "" : value}
-              onChangeText={onChangeText}
-              selection={selection}
-              onSelectionChange={onSelectionChange}
-              editable={!readOnlyDraft}
-              multiline
-              disableFullscreenUI
-              {...(autoCapitalize !== undefined && { autoCapitalize })}
-              {...(autoCorrect !== undefined && { autoCorrect })}
-              {...(spellCheck !== undefined && { spellCheck })}
-              {...(!smartPunctuation && { autoCorrect: false, smartInsertDelete: false })}
-              className="max-h-[128px] min-h-[36px] flex-1 py-[6px] text-title font-normal text-fg"
-            />
-          )}
-          {onToggleKeys !== undefined && (
-            <Pressable
-              testID={`${testID}-keys`}
-              accessibilityRole="button"
-              accessibilityLabel={keysExpanded ? "Hide terminal keys" : "Show terminal keys"}
-              accessibilityState={{ expanded: keysExpanded, disabled: readOnlyDraft }}
-              disabled={readOnlyDraft}
-              onPress={onToggleKeys}
-              hitSlop={hitSlopFor(36)}
-              className={`h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full ${
-                keysExpanded ? "bg-fill-key-active" : "active:bg-fill-regular"
-              }`}
+      <LayoutAnimationConfig skipEntering>
+        {inputHidden !== true && (
+          <Animated.View
+            testID={`${testID}-row`}
+            className="flex-row items-end gap-[8px]"
+            {...(inputHidden !== undefined && { entering: INPUT_FADE_IN, exiting: INPUT_FADE_OUT })}
+          >
+            <View
+              testID={`${testID}-pill`}
+              className="min-h-[48px] flex-1 flex-row items-end gap-[8px] rounded-[24px] bg-surface-float py-[6px] pl-[16px] pr-[6px]"
             >
-              <Icon name="keypad-outline" size={19} color={colors.fgMuted} />
-            </Pressable>
-          )}
-          {statusLabel !== undefined && statusLabel !== "" && (
-            <View className="h-[36px] shrink-0 justify-center pr-[2px]">
-              <Text testID={`${testID}-status`} className="text-label text-fg-subtle">
-                {statusLabel}
-              </Text>
-            </View>
-          )}
-          {!busy && (
-            <Pressable
-              testID={`${testID}-send`}
-              accessibilityRole="button"
-              accessibilityLabel={sending ? sendingLabel : sendLabel}
-              accessibilityState={disabled ? { disabled: true } : undefined}
-              disabled={disabled}
-              onPress={onSend}
-              hitSlop={hitSlopFor(36)}
-              className={`h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full ${
-                disabled && !sending ? "bg-fill-strong" : "bg-fill-primary active:opacity-60"
-              }`}
-            >
-              {sending ? (
-                <ActivityIndicator color={colors.fgOnPrimary} />
-              ) : (
-                <Icon
-                  name="arrow-up"
-                  size={18}
-                  color={disabled ? colors.fgDisabled : colors.fgOnPrimary}
+              {leadingAction ??
+                (onPickUpload !== undefined && (
+                  <Pressable
+                    testID={`${testID}-upload-pick`}
+                    accessibilityRole="button"
+                    accessibilityLabel={onPickUpload.label}
+                    onPress={onPickUpload.onPress}
+                    className="-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center"
+                  >
+                    <Icon name="add" size={22} color={colors.fg} />
+                  </Pressable>
+                ))}
+              {field ?? (
+                <TextInput
+                  ref={inputRef}
+                  testID={`${testID}-input`}
+                  accessibilityLabel={placeholder}
+                  placeholder={placeholder}
+                  placeholderTextColor={colors.fgSubtle}
+                  selectionColor={colors.fillPrimary}
+                  value={locked ? "" : value}
+                  onChangeText={onChangeText}
+                  selection={selection}
+                  onSelectionChange={onSelectionChange}
+                  editable={!readOnlyDraft}
+                  multiline
+                  disableFullscreenUI
+                  {...(onFocus && { onFocus })}
+                  {...(returnSends && {
+                    returnKeyType: "send" as const,
+                    submitBehavior: "submit" as const,
+                    onSubmitEditing: () => {
+                      if (!disabled) onSend();
+                    },
+                  })}
+                  {...(autoCapitalize !== undefined && { autoCapitalize })}
+                  {...(autoCorrect !== undefined && { autoCorrect })}
+                  {...(spellCheck !== undefined && { spellCheck })}
+                  {...(!smartPunctuation && { autoCorrect: false, smartInsertDelete: false })}
+                  className="max-h-[128px] min-h-[36px] flex-1 py-[6px] text-title font-normal text-fg"
                 />
               )}
-            </Pressable>
-          )}
-        </View>
-        {busy && (
-          <Pressable
-            testID={`${testID}-stop`}
-            accessibilityRole="button"
-            accessibilityLabel={stopLabel}
-            onPress={onStop}
-            className="h-[48px] w-[48px] items-center justify-center rounded-full bg-fill-regular active:opacity-60"
-          >
-            <Icon name="stop" size={16} color={colors.fg} />
-          </Pressable>
+              {statusLabel !== undefined && statusLabel !== "" && (
+                <View className="h-[36px] shrink-0 justify-center pr-[2px]">
+                  <Text testID={`${testID}-status`} className="text-label text-fg-subtle">
+                    {statusLabel}
+                  </Text>
+                </View>
+              )}
+              {!busy && (
+                <Pressable
+                  testID={`${testID}-send`}
+                  accessibilityRole="button"
+                  accessibilityLabel={sending ? sendingLabel : sendLabel}
+                  accessibilityState={disabled ? { disabled: true } : undefined}
+                  disabled={disabled}
+                  onPress={onSend}
+                  hitSlop={hitSlopFor(36)}
+                  className={`h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full ${
+                    disabled && !sending ? "bg-fill-strong" : "bg-fill-primary active:opacity-60"
+                  }`}
+                >
+                  {sending ? (
+                    <ActivityIndicator color={colors.fgOnPrimary} />
+                  ) : (
+                    <Icon
+                      name="arrow-up"
+                      size={18}
+                      color={disabled ? colors.fgDisabled : colors.fgOnPrimary}
+                    />
+                  )}
+                </Pressable>
+              )}
+            </View>
+            {busy && (
+              <Pressable
+                testID={`${testID}-stop`}
+                accessibilityRole="button"
+                accessibilityLabel={stopLabel}
+                onPress={onStop}
+                className="h-[48px] w-[48px] items-center justify-center rounded-full bg-fill-regular active:opacity-60"
+              >
+                <Icon name="stop" size={16} color={colors.fg} />
+              </Pressable>
+            )}
+          </Animated.View>
         )}
-      </View>
+      </LayoutAnimationConfig>
+      {footer}
     </View>
   );
 }
