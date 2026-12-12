@@ -13,6 +13,7 @@ import { useState } from "react";
 import { forgetGatewayInstallation } from "../push-credential.ts";
 import { unregisterAccountPush } from "../push-notifications.ts";
 import { authorizeMobileService, clearMobileService } from "../security/access-scopes.ts";
+import { lastSignInProviderStore } from "../storage/preferences-storage.ts";
 import { accountApi, type ServiceProbe } from "./account-api.ts";
 import { deleteAccount, readBearer, signIn, signInWithApple, signOut } from "./account-client.ts";
 
@@ -57,6 +58,10 @@ export function useAccount(service: URL) {
       if (signedIn) {
         if (previous && previous !== (await readBearer(service)))
           await clearMobileService(service.origin);
+        lastSignInProviderStore.setState({
+          ...lastSignInProviderStore.getState(),
+          [service.origin]: provider,
+        });
         await authorizeMobileService(service.origin);
         await clearServiceAccountQueries(queryClient, service.origin);
         reload();

@@ -53,6 +53,7 @@ import {
   MAX_TERMINAL_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
   terminalFontSizeStore,
+  terminalKeyBarPagesStore,
 } from "./storage/preferences-storage.ts";
 import {
   InputRejected,
@@ -96,6 +97,7 @@ import {
   StatePanel,
   Tag,
   TerminalKeyBar,
+  TERMINAL_KEY_PAGES,
   type TerminalModes,
 } from "./ui/index.ts";
 import type { FlowReadingPosition } from "./ui/patterns/terminal-flow/reading-position.ts";
@@ -343,6 +345,9 @@ export function TerminalObserver({
   const [viewport, setViewport] = useState(initialViewport);
   const [observedGrid, setObservedGrid] = useState<GridMetrics>();
   const fontSize = useStore(terminalFontSizeStore, (value) => value);
+  const enabledKeyBarPageIds = useStore(terminalKeyBarPagesStore, (value) => value);
+  const enabledKeyBarSet = new Set<string>(enabledKeyBarPageIds);
+  const enabledKeyBarPages = TERMINAL_KEY_PAGES.filter((page) => enabledKeyBarSet.has(page.id));
   const terminalColors = useTerminalPalette();
   const [previewFontSize, setPreviewFontSize] = useState<number>();
   const pinch = useRef<{ start: number; current: number }>(undefined);
@@ -1197,6 +1202,7 @@ export function TerminalObserver({
       <TerminalKeyBar
         disabled={control === undefined || (!controlling && preferredGrid === undefined)}
         modes={terminalModes}
+        pages={enabledKeyBarPages}
         onKeys={sendPanelKeys}
       />
     ) : undefined;

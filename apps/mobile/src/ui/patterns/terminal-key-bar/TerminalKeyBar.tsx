@@ -25,6 +25,7 @@ import {
   TERMINAL_KEY_PAGES,
   type TerminalArrowDirection,
   type TerminalKeyDefinition,
+  type TerminalKeyPage,
   type TerminalModifiers,
 } from "./terminalKeys.ts";
 import { DEFAULT_TERMINAL_MODES, type TerminalModes } from "./terminalModes.ts";
@@ -54,10 +55,9 @@ function isArrowAction(name: string): name is TerminalArrowDirection {
   return ARROW_ACTIONS.some((action) => action.name === name);
 }
 
-/** Normalize initial page index into 0..(pages - 1); wraps negative and out-of-range values. */
-function normalizePage(page: number): number {
-  const length = TERMINAL_KEY_PAGES.length;
-  return ((Math.trunc(page) % length) + length) % length;
+/** Normalize initial page index into 0..(count - 1); wraps negative and out-of-range values. */
+function normalizePage(page: number, count: number): number {
+  return ((Math.trunc(page) % count) + count) % count;
 }
 
 function clearRepeat(repeat: {
@@ -77,6 +77,8 @@ interface TerminalKeyBarProps {
   readonly modes?: TerminalModes;
   /** Receives bytes to send to the terminal; caller handles implicit takeover and dropping queued input while disconnected. */
   readonly onKeys: (bytes: readonly number[]) => void;
+  /** Optional subset of key pages to display; defaults to all `TERMINAL_KEY_PAGES`. */
+  readonly pages?: readonly TerminalKeyPage[] | undefined;
   /** Initial 0-based page index (defaults to page 1). Initial value only; controlled by the page button thereafter (used by Gallery to capture pages 2 / 3). */
   readonly initialPage?: number;
   /** Initial modifier locks, all off by default. Initial value only; used by Gallery to capture locked modifier states. */
@@ -88,12 +90,15 @@ export function TerminalKeyBar({
   disabled = false,
   modes = DEFAULT_TERMINAL_MODES,
   onKeys,
+  pages,
   initialPage = 0,
   initialModifiers = NO_MODIFIERS,
   testID = "terminal-key-bar",
 }: TerminalKeyBarProps) {
   const colors = useThemeColors();
-  const [page, setPage] = useState(() => normalizePage(initialPage));
+  const activePages = pages && pages.length > 0 ? pages : TERMINAL_KEY_PAGES;
+  const [rawPage, setPage] = useState(() => normalizePage(initialPage, activePages.length));
+  const page = rawPage < activePages.length ? rawPage : 0;
   const [modifiers, setModifiers] = useState<TerminalModifiers>(() => initialModifiers);
   const [pressingArrow, setPressingArrow] = useState(false);
   const modifiersRef = useRef<TerminalModifiers>(initialModifiers);
@@ -169,7 +174,7 @@ export function TerminalKeyBar({
   function changePage(next: number) {
     stopAll();
     setLocks(NO_MODIFIERS);
-    setPage((next + TERMINAL_KEY_PAGES.length) % TERMINAL_KEY_PAGES.length);
+    setPage((next + activePages.length) % activePages.length);
   }
 
   useEffect(() => {
@@ -223,13 +228,13 @@ export function TerminalKeyBar({
     sendKey(key);
   }
 
-  const current = TERMINAL_KEY_PAGES[page] ?? TERMINAL_KEY_PAGES[0];
-  const nextPage = (page + 1) % TERMINAL_KEY_PAGES.length;
+  const current = activePages[page] ?? activePages[0];
+  const nextPage = (page + 1) % activePages.length;
   return (
     <View testID={testID} className="flex-row items-center gap-[8px]">
       <View
         accessibilityRole="toolbar"
-        accessibilityLabel={`Terminal keys, page ${page + 1} of ${TERMINAL_KEY_PAGES.length}`}
+        accessibilityLabel={`Terminal keys, page ${page + 1} of ${activePages.length}`}
         className="h-[84px] min-w-0 flex-1 justify-center gap-[4px] rounded-full border-[0.5px] border-line-glass px-[8px]"
       >
         <GlassBackdrop shape="capsule" />
@@ -293,11 +298,11 @@ export function TerminalKeyBar({
         <Pressable
           testID={`${testID}-page`}
           accessibilityRole="button"
-          accessibilityLabel={`Terminal keys page ${page + 1} of ${TERMINAL_KEY_PAGES.length}, tap to switch to page ${nextPage + 1}`}
+          accessibilityLabel={`Terminal keys page ${page + 1} of ${activePages.length}, tap to switch to page ${nextPage + 1}`}
           onPress={() => changePage(nextPage)}
           className="h-[44px] flex-row items-center justify-center gap-[6px]"
         >
-          {TERMINAL_KEY_PAGES.map((item, index) => (
+          {activePages.map((item, index) => (
             <View
               key={item.id}
               className={`h-[4px] w-[4px] rounded-full ${

@@ -1,3 +1,4 @@
+import { accountProviderSchema, type AccountProvider } from "@sigo/accounts/contract";
 import { TERMINAL_SCHEME_NAMES, type TerminalScheme } from "@sigo/design-tokens";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import { createPersistedStore, type PersistedStore, type SyncKeyValueStorage } from "@sigo/state";
@@ -84,6 +85,46 @@ export const terminalSchemeStore = createPersistedStore<TerminalScheme>({
   schema: z.enum(TERMINAL_SCHEME_NAMES),
   storage: sqlite,
   defaultValue: "theme",
+  register: true,
+});
+
+export const TERMINAL_KEY_BAR_PAGE_IDS = ["common", "control", "symbols"] as const;
+export type TerminalKeyBarPageId = (typeof TERMINAL_KEY_BAR_PAGE_IDS)[number];
+
+const keyBarPagesSchema = z
+  .array(z.enum(TERMINAL_KEY_BAR_PAGE_IDS))
+  .transform(unique)
+  .refine((pages) => pages.length > 0, "At least one key bar page must be enabled");
+
+/** Enabled pages in the mobile terminal key bar (order follows canonical page order; at least one page stays active). */
+export const terminalKeyBarPagesStore = createPersistedStore<readonly TerminalKeyBarPageId[]>({
+  key: { name: "sigo.terminal-key-bar-pages", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: keyBarPagesSchema,
+  storage: sqlite,
+  defaultValue: TERMINAL_KEY_BAR_PAGE_IDS,
+  register: true,
+});
+
+export const DICTATION_MODES = ["on_device", "keyboard", "off"] as const;
+export type DictationMode = (typeof DICTATION_MODES)[number];
+
+/** Device-local dictation engine preference from Settings > Input > Dictation. */
+export const dictationModeStore = createPersistedStore<DictationMode>({
+  key: { name: "sigo.dictation-mode", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.enum(DICTATION_MODES),
+  storage: sqlite,
+  defaultValue: "on_device",
+  register: true,
+});
+
+/** Normalized Service origin -> last OAuth sign-in provider used on this device (displayed in Settings > Account). */
+export const lastSignInProviderStore = createPersistedStore<
+  Readonly<Record<string, AccountProvider>>
+>({
+  key: { name: "sigo.last-sign-in-provider", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.record(serviceSchema, accountProviderSchema),
+  storage: sqlite,
+  defaultValue: {},
   register: true,
 });
 

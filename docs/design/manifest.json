@@ -2963,16 +2963,11 @@
           "state": {
             "scroll": "top"
           },
-          "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono, and Account omits Plan and Models until billing and model management ship",
-          "reason": "The mobile terminal renders with bundled JetBrains Mono; IOSPaywall and DeskModels are not started yet so no dead entries are shown"
+          "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono",
+          "reason": "The mobile terminal renders with bundled JetBrains Mono"
         }
       ],
       "legacyDeviations": [
-        {
-          "what": "The account row subtitle writes the email and 'Official server / custom server host', not 'GitHub login'",
-          "reason": "The session has no login method",
-          "ticket": "SIGO-93"
-        },
         {
           "what": "The computer row connection mode only says 'Relay · end-to-end encrypted', with no 'LAN direct'; the group note drops 'automatically direct when on the same network'; the terminal count is the number of terminals in this computer's Inbox projection",
           "reason": "Direct connection waits for line A stage 6",
@@ -2981,11 +2976,6 @@
         {
           "what": "'Needs you' is not a toggle; this row shows the system's current authorization and preview settings, and tapping it opens Sigo's notifications page in system settings",
           "reason": "Whether the lock screen shows the question summary is left to the system (ADR-0007)",
-          "ticket": "SIGO-93"
-        },
-        {
-          "what": "'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done",
-          "reason": "The custom page has no board; dictation is handled by the system keyboard",
           "ticket": "SIGO-93"
         },
         {
@@ -3011,16 +3001,11 @@
           "state": {
             "scroll": "top"
           },
-          "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono, and Account omits Plan and Models until billing and model management ship",
-          "reason": "The mobile terminal renders with bundled JetBrains Mono; IOSPaywall and DeskModels are not started yet so no dead entries are shown"
+          "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono",
+          "reason": "The mobile terminal renders with bundled JetBrains Mono"
         }
       ],
       "legacyDeviations": [
-        {
-          "what": "The account row subtitle writes the email and 'Official server / custom server host', not 'GitHub login'",
-          "reason": "The session has no login method",
-          "ticket": "SIGO-93"
-        },
         {
           "what": "The computer row connection mode only says 'Relay · end-to-end encrypted', with no 'LAN direct'; the group note drops 'automatically direct when on the same network'; the terminal count is the number of terminals in this computer's Inbox projection",
           "reason": "Direct connection waits for line A stage 6",
@@ -3029,11 +3014,6 @@
         {
           "what": "'Needs you' is not a toggle; this row shows the system's current authorization and preview settings, and tapping it opens Sigo's notifications page in system settings",
           "reason": "Whether the lock screen shows the question summary is left to the system (ADR-0007)",
-          "ticket": "SIGO-93"
-        },
-        {
-          "what": "'Key bar' only shows the current key count and is not tappable; the 'Dictation' row is not done",
-          "reason": "The custom page has no board; dictation is handled by the system keyboard",
           "ticket": "SIGO-93"
         },
         {
@@ -6966,8 +6946,22 @@
         "period": "yearly|monthly"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/settings/paywall-screen.tsx#PaywallScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "buy",
+            "plan": "pro|max",
+            "period": "yearly|monthly"
+          },
+          "what": "Purchase CTA routes through the StoreKit upgrade seam (storekit-upgrade.ts) and reports App Store IAP unavailable until App Store Connect products and receipt verification are configured",
+          "reason": "StoreKit product IDs and receipt verification are out of scope for local client builds (ADR-0046, ADR-0052)"
+        }
+      ]
     },
     {
       "board": "DeskSettingsNav",

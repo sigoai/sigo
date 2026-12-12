@@ -172,6 +172,11 @@ vi.mock("./ui/index.ts", async () => {
     StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
+    TERMINAL_KEY_PAGES: [
+      { id: "common", keys: [] },
+      { id: "control", keys: [] },
+      { id: "symbols", keys: [] },
+    ],
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
       createElement("Text", { testID }, children),
   };
