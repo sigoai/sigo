@@ -2480,3 +2480,90 @@ describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
     }
   });
 });
+
+describe("TerminalObserver message box draft and history on the device (SIGO-716)", () => {
+  it("restores the draft after a restart, records the confirmed send, and recalls it with hardware Up", async () => {
+    localStorage.clear();
+    terminalDrafts.clearAll();
+    const link = {
+      service: new URL("https://example.test"),
+      environmentId: "env",
+      reference: { environmentId: "env", coreId: "core", address: "t9" },
+      href: "sigo://remote?environment=env&core=core&terminal=t9",
+    };
+    const target = terminalDraftTargetFromLink(link);
+    const stream = new TerminalStream();
+    vi.mocked(openTerminalChannel)
+      .mockReset()
+      .mockImplementationOnce(openWith(() => stream.events()));
+    channel.input.mockReset().mockResolvedValue(undefined);
+
+    // A draft written before the app was killed is only on the device.
+    terminalDrafts.set(target, "terminal", "half-written prompt");
+    terminalDrafts.clearAll();
+
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const historyKeys = () => {
+      const [keys] = renderer.container.queryAll(
+        (element) => element.type === "TerminalHistoryKeys",
+      );
+      if (!keys) throw new Error("TerminalHistoryKeys is not rendered");
+      return keys;
+    };
+    try {
+      act(() =>
+        renderer.render(
+          <TerminalObserver
+            link={link}
+            environment={environment()}
+            active
+            replyUnconfirmed={false}
+            setReplyUnconfirmed={() => undefined}
+            clipboardFeedback={{
+              pasteNotice: "",
+              setPasteNotice: () => undefined,
+              isCurrentPaste: () => false,
+              rememberPaste: () => undefined,
+            }}
+            onAccessRequired={vi.fn()}
+            onRetry={() => undefined}
+          />,
+        ),
+      );
+      await openTerminal(renderer);
+      layoutTerminal(renderer);
+      act(() => {
+        stream.push(controlEvent("self", 1));
+        stream.push(resizeEvent);
+        stream.push(dataEvent);
+      });
+      await flush();
+      expect(byTestID(renderer, "terminal-composer").props.value).toBe("half-written prompt");
+      expect(historyKeys().props.enabled).toBe(false);
+
+      act(() => byTestID(renderer, "terminal-composer").props.onSend());
+      await flush();
+      expect(channel.input).toHaveBeenCalledTimes(1);
+      expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
+      terminalDrafts.clearAll();
+      expect(terminalDrafts.get(target, "terminal")).toBe("");
+
+      // Up in the empty box recalls the send; typing over it stops the recall.
+      expect(historyKeys().props.enabled).toBe(true);
+      act(() => (historyKeys().props.onKey as (direction: string) => void)("previous"));
+      expect(byTestID(renderer, "terminal-composer").props.value).toBe("half-written prompt");
+      expect(historyKeys().props.enabled).toBe(true);
+      act(() => (historyKeys().props.onKey as (direction: string) => void)("next"));
+      expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
+      act(() => byTestID(renderer, "terminal-composer").props.onChangeText("new"));
+      expect(historyKeys().props.enabled).toBe(false);
+    } finally {
+      act(() => {
+        stream.end();
+        renderer.unmount();
+      });
+      terminalDrafts.clearAll();
+      localStorage.clear();
+    }
+  });
+});
