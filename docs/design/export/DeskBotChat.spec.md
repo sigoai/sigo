@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:d4b987510c746fb0`
+- Source hash: `sha256:7d915e8a6e9c6756`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -21,12 +21,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `env` | enum | online / localOffline / quotaExhausted | "online" |
 | `model` | enum | ready / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
 | `turn` | enum | normal / modelError / interrupted | "normal" |
+| `failure` | enum | none / incompatible / invalid / missing / offline / connection | "none" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, panel=closed / tasks / library, env=online, model=ready, turn=normal | desktop | implemented | 2 |
+| platform=desktop, panel=closed, failure=incompatible / invalid / missing / connection | desktop | implemented | 0 |
+| platform=desktop, panel=closed, failure=offline | desktop | implemented | 0 |
+| platform=web, panel=closed, failure=incompatible / invalid / missing / offline / connection | web | implemented | 0 |
+| platform=desktop, panel=closed / tasks / library, env=online, model=ready, turn=normal, failure=none | desktop | implemented | 2 |
 | platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 0 |
 | platform=web, panel=tasks, env=online | web | implemented | 2 |
 | platform=desktop, panel=closed, env=online, model=noModel / notFound / signIn / limitReached / keyRejected | desktop | implemented | 0 |
@@ -38,12 +42,32 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, panel=closed, env=online, model=ready, turn=normal | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__model-ready__turn-normal.dark.png` |
-| platform=desktop, panel=closed, env=online, model=ready, turn=normal | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-ready__turn-normal.light.png` |
-| platform=desktop, panel=tasks, env=online, model=ready, turn=normal | dark | `DeskBotChat/platform-desktop__panel-tasks__env-online__model-ready__turn-normal.dark.png` |
-| platform=desktop, panel=tasks, env=online, model=ready, turn=normal | light | `DeskBotChat/platform-desktop__panel-tasks__env-online__model-ready__turn-normal.light.png` |
-| platform=desktop, panel=library, env=online, model=ready, turn=normal | dark | `DeskBotChat/platform-desktop__panel-library__env-online__model-ready__turn-normal.dark.png` |
-| platform=desktop, panel=library, env=online, model=ready, turn=normal | light | `DeskBotChat/platform-desktop__panel-library__env-online__model-ready__turn-normal.light.png` |
+| platform=desktop, panel=closed, failure=incompatible | dark | `DeskBotChat/platform-desktop__panel-closed__failure-incompatible.dark.png` |
+| platform=desktop, panel=closed, failure=incompatible | light | `DeskBotChat/platform-desktop__panel-closed__failure-incompatible.light.png` |
+| platform=desktop, panel=closed, failure=invalid | dark | `DeskBotChat/platform-desktop__panel-closed__failure-invalid.dark.png` |
+| platform=desktop, panel=closed, failure=invalid | light | `DeskBotChat/platform-desktop__panel-closed__failure-invalid.light.png` |
+| platform=desktop, panel=closed, failure=missing | dark | `DeskBotChat/platform-desktop__panel-closed__failure-missing.dark.png` |
+| platform=desktop, panel=closed, failure=missing | light | `DeskBotChat/platform-desktop__panel-closed__failure-missing.light.png` |
+| platform=desktop, panel=closed, failure=connection | dark | `DeskBotChat/platform-desktop__panel-closed__failure-connection.dark.png` |
+| platform=desktop, panel=closed, failure=connection | light | `DeskBotChat/platform-desktop__panel-closed__failure-connection.light.png` |
+| platform=desktop, panel=closed, failure=offline | dark | `DeskBotChat/platform-desktop__panel-closed__failure-offline.dark.png` |
+| platform=desktop, panel=closed, failure=offline | light | `DeskBotChat/platform-desktop__panel-closed__failure-offline.light.png` |
+| platform=web, panel=closed, failure=incompatible | dark | `DeskBotChat/platform-web__panel-closed__failure-incompatible.dark.png` |
+| platform=web, panel=closed, failure=incompatible | light | `DeskBotChat/platform-web__panel-closed__failure-incompatible.light.png` |
+| platform=web, panel=closed, failure=invalid | dark | `DeskBotChat/platform-web__panel-closed__failure-invalid.dark.png` |
+| platform=web, panel=closed, failure=invalid | light | `DeskBotChat/platform-web__panel-closed__failure-invalid.light.png` |
+| platform=web, panel=closed, failure=missing | dark | `DeskBotChat/platform-web__panel-closed__failure-missing.dark.png` |
+| platform=web, panel=closed, failure=missing | light | `DeskBotChat/platform-web__panel-closed__failure-missing.light.png` |
+| platform=web, panel=closed, failure=offline | dark | `DeskBotChat/platform-web__panel-closed__failure-offline.dark.png` |
+| platform=web, panel=closed, failure=offline | light | `DeskBotChat/platform-web__panel-closed__failure-offline.light.png` |
+| platform=web, panel=closed, failure=connection | dark | `DeskBotChat/platform-web__panel-closed__failure-connection.dark.png` |
+| platform=web, panel=closed, failure=connection | light | `DeskBotChat/platform-web__panel-closed__failure-connection.light.png` |
+| platform=desktop, panel=closed, env=online, model=ready, turn=normal, failure=none | dark | `DeskBotChat/platform-desktop__panel-closed__env-online__model-ready__turn-normal__failure-none.dark.png` |
+| platform=desktop, panel=closed, env=online, model=ready, turn=normal, failure=none | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-ready__turn-normal__failure-none.light.png` |
+| platform=desktop, panel=tasks, env=online, model=ready, turn=normal, failure=none | dark | `DeskBotChat/platform-desktop__panel-tasks__env-online__model-ready__turn-normal__failure-none.dark.png` |
+| platform=desktop, panel=tasks, env=online, model=ready, turn=normal, failure=none | light | `DeskBotChat/platform-desktop__panel-tasks__env-online__model-ready__turn-normal__failure-none.light.png` |
+| platform=desktop, panel=library, env=online, model=ready, turn=normal, failure=none | dark | `DeskBotChat/platform-desktop__panel-library__env-online__model-ready__turn-normal__failure-none.dark.png` |
+| platform=desktop, panel=library, env=online, model=ready, turn=normal, failure=none | light | `DeskBotChat/platform-desktop__panel-library__env-online__model-ready__turn-normal__failure-none.light.png` |
 | platform=desktop, panel=closed, env=localOffline | dark | `DeskBotChat/platform-desktop__panel-closed__env-localOffline.dark.png` |
 | platform=desktop, panel=closed, env=localOffline | light | `DeskBotChat/platform-desktop__panel-closed__env-localOffline.light.png` |
 | platform=desktop, panel=closed, env=quotaExhausted | dark | `DeskBotChat/platform-desktop__panel-closed__env-quotaExhausted.dark.png` |
@@ -96,155 +120,163 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- main aria-label=“Iris session”
-  - header
-    - button aria-expanded=“{{panelOpen}}” type=“button”
-      - svg
-      - “Iris”
-      - “{{pillNote}}”
-      - if `{{notReady}}`
-        - span role=“status” “{{readinessLabel}}”
-    - button aria-label=“Home” aria-pressed=“{{panelOpen}}” type=“button”
-      - svg
-  - “Linear ENG-212: the pay button in Safari does nothing when clicked; please fix.”
-  - p
-    - “Got it, created task”
-    - “ZIO-41”
-    - “. Reproducing first, then fixing, and I will send the evidence with the fix.”
-  - p “Fixed. Root cause: Safari click delay; switched to pointerup. The VoiceOver check has no automation, so please take a look.”
-  - component **BotDecisionCard**
-  - button aria-expanded=“false” type=“button”
-    - “Worked 6m”
-    - svg
-  - if `{{turnNormal}}`
+- if `{{showConversation}}`
+  - main aria-label=“Iris session”
+    - header
+      - button aria-expanded=“{{panelOpen}}” type=“button”
+        - svg
+        - “Iris”
+        - “{{pillNote}}”
+        - if `{{notReady}}`
+          - span role=“status” “{{readinessLabel}}”
+      - button aria-label=“Home” aria-pressed=“{{panelOpen}}” type=“button”
+        - svg
+    - “Linear ENG-212: the pay button in Safari does nothing when clicked; please fix.”
     - p
-      - “Also,”
-      - “ZIO-43”
-      - “index migration touches the production database, so your approval is needed under the guardrail:”
+      - “Got it, created task”
+      - “ZIO-41”
+      - “. Reproducing first, then fixing, and I will send the evidence with the fix.”
+    - p “Fixed. Root cause: Safari click delay; switched to pointerup. The VoiceOver check has no automation, so please take a look.”
     - component **BotDecisionCard**
-  - if `{{turnModelError}}`
-    - “Draft the 2.14 release notes from the merged PRs”
-    - component **BotDecisionCard**
-  - if `{{turnInterrupted}}`
-    - component **BotDecisionCard**
-  - if `{{isOffline}}`
-    - div role=“status”
-      - “MacBook offline · 2 events queued; resumes when back online”
-      - button type=“button” “Move to cloud”
-  - if `{{isLocked}}`
-    - section aria-label=“Iris paused”
+    - button aria-expanded=“false” type=“button”
+      - “Worked 6m”
       - svg
-      - “Today’s cloud computer time is used up; Iris paused”
-      - “New events are queued and resume at 8:00, or move Iris to this Mac now. History, tasks, delivery evidence and terminals stay viewable.”
-      - button type=“button” “View plan”
-      - button type=“button” “Move back to local”
-  - if `{{hasFix}}`
-    - section role=“status” aria-label=“{{fix.title}}”
-      - svg
-      - “{{fix.title}}”
-      - “{{fix.body}}”
-      - if `{{fix.hasCommand}}`
-        - “{{fix.command}}”
-        - button aria-label=“Copy command” type=“button”
+    - if `{{turnNormal}}`
+      - p
+        - “Also,”
+        - “ZIO-43”
+        - “index migration touches the production database, so your approval is needed under the guardrail:”
+      - component **BotDecisionCard**
+    - if `{{turnModelError}}`
+      - “Draft the 2.14 release notes from the merged PRs”
+      - component **BotDecisionCard**
+    - if `{{turnInterrupted}}`
+      - component **BotDecisionCard**
+    - if `{{isOffline}}`
+      - div role=“status”
+        - “MacBook offline · 2 events queued; resumes when back online”
+        - button type=“button” “Move to cloud”
+    - if `{{isLocked}}`
+      - section aria-label=“Iris paused”
+        - svg
+        - “Today’s cloud computer time is used up; Iris paused”
+        - “New events are queued and resume at 8:00, or move Iris to this Mac now. History, tasks, delivery evidence and terminals stay viewable.”
+        - button type=“button” “View plan”
+        - button type=“button” “Move back to local”
+    - if `{{hasFix}}`
+      - section role=“status” aria-label=“{{fix.title}}”
+        - svg
+        - “{{fix.title}}”
+        - “{{fix.body}}”
+        - if `{{fix.hasCommand}}`
+          - “{{fix.command}}”
+          - button aria-label=“Copy command” type=“button”
+            - svg
+        - if `{{fix.hasNote}}` “{{fix.note}}”
+        - each `{{fix.actions}}` as `a`
+          - button type=“button” “{{a.label}}”
+    - if `{{hasInput}}`
+      - button aria-label=“Message actions” type=“button”
+        - svg
+      - label
+        - “Message Iris”
+        - textarea placeholder=“Assign work, ask a follow-up, or say a settings change”
+      - button aria-label=“Hold to talk” type=“button”
+        - svg
+      - button aria-label=“Send” type=“button”
+        - svg
+    - if `{{hasPanel}}`
+      - aside aria-label=“Iris home”
+        - button aria-label=“Bot settings” aria-pressed=“{{settingsPressed}}” type=“button”
           - svg
-      - if `{{fix.hasNote}}` “{{fix.note}}”
-      - each `{{fix.actions}}` as `a`
-        - button type=“button” “{{a.label}}”
-  - if `{{hasInput}}`
-    - button aria-label=“Message actions” type=“button”
-      - svg
-    - label
-      - “Message Iris”
-      - textarea placeholder=“Assign work, ask a follow-up, or say a settings change”
-    - button aria-label=“Hold to talk” type=“button”
-      - svg
-    - button aria-label=“Send” type=“button”
-      - svg
-  - if `{{hasPanel}}`
-    - aside aria-label=“Iris home”
-      - button aria-label=“Bot settings” aria-pressed=“{{settingsPressed}}” type=“button”
-        - svg
-      - button aria-label=“Collapse home” type=“button”
-        - svg
-      - if `{{isHome}}`
-        - svg
-        - h2 “Iris”
-        - “{{homeStatus}}”
-        - if `{{hasUsageHint}}` “12 min of cloud computer left today”
-        - div role=“tablist” aria-label=“Home”
-          - each `{{tabs}}` as `t`
-            - button role=“tab” aria-selected=“{{t.selected}}” type=“button” “{{t.label}}”
-      - if `{{isSettings}}`
-        - h2 “Settings”
-        - section aria-label=“Bot model”
-          - h3 “Bot model”
-          - div role=“radiogroup” aria-label=“Bot model type”
-            - each `{{modes}}` as `m`
-              - button role=“radio” aria-checked=“{{m.on}}” type=“button” “{{m.label}}”
-          - if `{{isPlanMode}}`
-            - if `{{hasPlanLead}}`
-              - p “No coding plan is ready on the cloud computer yet. Sign in to one below, or use an API key.”
-            - div role=“radiogroup” aria-label=“Coding plan”
-              - each `{{plans}}` as `c`
-                - span role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}”
-                - “{{c.name}}”
-                - “{{c.status}}”
-                - if `{{c.hasAction}}`
-                  - button type=“button” “{{c.action}}”
-          - if `{{isKeyMode}}`
-            - “A”
-            - “Anthropic”
-            - “claude-sonnet-4-5 · sk-ant-…4f2a”
-            - “Key rejected”
-            - button type=“button” “Replace key”
-          - p “{{modelFootnote}}”
-        - section aria-label=“Runtime environment”
-          - h3 “Runtime environment”
+        - button aria-label=“Collapse home” type=“button”
+          - svg
+        - if `{{isHome}}`
+          - svg
+          - h2 “Iris”
+          - “{{homeStatus}}”
+          - if `{{hasUsageHint}}` “12 min of cloud computer left today”
+          - div role=“tablist” aria-label=“Home”
+            - each `{{tabs}}` as `t`
+              - button role=“tab” aria-selected=“{{t.selected}}” type=“button” “{{t.label}}”
+        - if `{{isSettings}}`
+          - h2 “Settings”
+          - section aria-label=“Bot model”
+            - h3 “Bot model”
+            - div role=“radiogroup” aria-label=“Bot model type”
+              - each `{{modes}}` as `m`
+                - button role=“radio” aria-checked=“{{m.on}}” type=“button” “{{m.label}}”
+            - if `{{isPlanMode}}`
+              - if `{{hasPlanLead}}`
+                - p “No coding plan is ready on the cloud computer yet. Sign in to one below, or use an API key.”
+              - div role=“radiogroup” aria-label=“Coding plan”
+                - each `{{plans}}` as `c`
+                  - span role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}”
+                  - “{{c.name}}”
+                  - “{{c.status}}”
+                  - if `{{c.hasAction}}`
+                    - button type=“button” “{{c.action}}”
+            - if `{{isKeyMode}}`
+              - “A”
+              - “Anthropic”
+              - “claude-sonnet-4-5 · sk-ant-…4f2a”
+              - “Key rejected”
+              - button type=“button” “Replace key”
+            - p “{{modelFootnote}}”
+          - section aria-label=“Runtime environment”
+            - h3 “Runtime environment”
+            - a
+              - “Cloud computer”
+              - “Move…”
+        - if `{{isTasks}}`
+          - each `{{taskGroups}}` as `g`
+            - section aria-label=“{{g.label}}”
+              - h3
+                - “{{g.label}}”
+                - “{{g.count}}”
+              - each `{{g.items}}` as `i`
+                - a
+                  - if `{{i.needs}}`
+                    - svg
+                  - if `{{i.work}}`
+                  - if `{{i.wait}}`
+                    - svg
+                  - if `{{i.plan}}`
+                    - svg
+                  - “{{i.id}}”
+                  - “{{i.title}}”
+                  - if `{{i.hasTag}}` “{{i.tag}}”
           - a
-            - “Cloud computer”
-            - “Move…”
-      - if `{{isTasks}}`
-        - each `{{taskGroups}}` as `g`
-          - section aria-label=“{{g.label}}”
-            - h3
-              - “{{g.label}}”
-              - “{{g.count}}”
-            - each `{{g.items}}` as `i`
+            - svg
+            - “Done 12”
+            - svg
+        - if `{{isLibrary}}`
+          - section aria-label=“Delivery evidence”
+            - h3 “Delivery evidence”
+            - each `{{deliverables}}` as `d`
               - a
-                - if `{{i.needs}}`
+                - if `{{d.isPr}}`
                   - svg
-                - if `{{i.work}}`
-                - if `{{i.wait}}`
+                - if `{{d.isShot}}`
                   - svg
-                - if `{{i.plan}}`
+                - if `{{d.isPreview}}`
                   - svg
-                - “{{i.id}}”
-                - “{{i.title}}”
-                - if `{{i.hasTag}}` “{{i.tag}}”
-        - a
-          - svg
-          - “Done 12”
-          - svg
-      - if `{{isLibrary}}`
-        - section aria-label=“Delivery evidence”
-          - h3 “Delivery evidence”
-          - each `{{deliverables}}` as `d`
-            - a
-              - if `{{d.isPr}}`
+                - “{{d.title}}”
+                - “{{d.meta}}”
+          - section aria-label=“Rules and memory”
+            - h3 “Rules and memory”
+            - each `{{docs}}` as `f`
+              - a
                 - svg
-              - if `{{d.isShot}}`
-                - svg
-              - if `{{d.isPreview}}`
-                - svg
-              - “{{d.title}}”
-              - “{{d.meta}}”
-        - section aria-label=“Rules and memory”
-          - h3 “Rules and memory”
-          - each `{{docs}}` as `f`
-            - a
-              - svg
-              - “{{f.name}}”
-              - “{{f.meta}}”
+                - “{{f.name}}”
+                - “{{f.meta}}”
+- if `{{hasFailure}}`
+  - main aria-label=“{{failureTitle}}”
+    - h1 “{{failureTitle}}”
+    - p “{{failureDescription}}”
+    - if `{{canRetry}}`
+      - button type=“button” “Try again”
+    - a → DeskShell “Back to workbench”
 
 ## Copy
 
@@ -296,9 +328,21 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Done 12”
 - “Delivery evidence”
 - “Rules and memory”
+- “Try again”
+- “Back to workbench”
 
 ### Script (default data and state-switched copy)
 
+- “Bot conversation is incompatible”
+- “Update Sigo on this device and the Computer that hosts this Bot, then try again.”
+- “Could not read the Bot conversation”
+- “Sigo received conversation data in an unexpected format.”
+- “Bot is no longer available”
+- “This Bot could not be found on its Computer.”
+- “Offline conversation unavailable”
+- “Connect to the Computer that hosts this Bot to load its conversation.”
+- “Could not connect to the Bot”
+- “Check the connection to the Computer that hosts this Bot and try again.”
 - “M”
 - “Ready”
 - “No model”

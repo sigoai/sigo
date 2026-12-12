@@ -1,11 +1,12 @@
 import type { BotConversationRead } from "@sigo/bots/client";
-import type {
-  BotDecisionCardView,
-  BotDeliveryProof,
-  BotDocument,
-  BotStreamEvent,
-  BotSummary,
-  BotTask,
+import {
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  type BotDecisionCardView,
+  type BotDeliveryProof,
+  type BotDocument,
+  type BotStreamEvent,
+  type BotSummary,
+  type BotTask,
 } from "@sigo/bots/contract";
 import { botDetailQueryOptions, useBotConversationSubscription } from "@sigo/bots/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -369,7 +370,7 @@ test("streams a formatted reply without rendering the timeline and announces set
       readArchivePage: async () => null,
     },
   };
-  async function emit(event: BotStreamEvent) {
+  async function emit(event: BotStreamEvent & { protocolVersion?: number }) {
     await act(async () => {
       await writer.write(new TextEncoder().encode(JSON.stringify(event) + "\n"));
     });
@@ -417,6 +418,7 @@ test("streams a formatted reply without rendering the timeline and announces set
   try {
     await emit({
       kind: "snapshot",
+      protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
       revision: 1,
       environmentId: sampleBot.environmentId,
       bots: [sampleBot],

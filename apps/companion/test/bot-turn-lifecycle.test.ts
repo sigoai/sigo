@@ -13,6 +13,7 @@ import {
 import {
   botReplyText,
   BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotDecisionCardView,
   type GetBotResponse,
 } from "@sigo/bots/contract";
@@ -343,7 +344,7 @@ describe("Bot turn lifecycle (ADR-0057)", () => {
     const subscriber = new AbortController();
     const stream = await env.transport.openStream(
       BOT_API_PATHS.stream,
-      { botId },
+      { botId, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
       subscriber.signal,
     );
     expect(stream.ok).toBe(true);

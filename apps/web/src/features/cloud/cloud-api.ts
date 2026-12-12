@@ -4,12 +4,12 @@ import {
   exportBotMigration,
   getBotSnapshotKey,
   importBotMigration,
+  parseBotArchivePage,
+  parseBotReadSnapshot,
   type BotApiTransport,
 } from "@sigo/bots/client";
 import {
   botPresenceSnapshotPlaintextSchema,
-  botReadArchivePagePlaintextSchema,
-  botReadSnapshotPlaintextSchema,
   type BotPresenceSnapshotPlaintext,
   type BotReadArchivePagePlaintext,
   type BotReadSnapshotPlaintext,
@@ -262,9 +262,9 @@ export async function fetchDecryptedBotReadSnapshot(
     loadKey: () => loadSnapshotKey(lease),
     fetchEnvelope: () => fetchBotReadSnapshot(options, environmentId, botId),
     aad: (envelope) => botReadSnapshotAad(environmentId, botId, envelope.snapshotSeq),
-    schema: botReadSnapshotPlaintextSchema,
+    schema: { parse: (raw) => ({ raw }) },
   });
-  return opened?.plaintext ?? null;
+  return opened?.plaintext ? parseBotReadSnapshot(opened.plaintext.raw) : null;
 }
 
 /**
@@ -285,9 +285,9 @@ export async function fetchDecryptedArchivePage(
     loadKey: () => loadSnapshotKey(lease),
     fetchEnvelope: () => fetchBotReadArchivePage(options, environmentId, botId, pageId),
     aad: () => botArchivePageAad(environmentId, botId, pageId),
-    schema: botReadArchivePagePlaintextSchema,
+    schema: { parse: (raw) => ({ raw }) },
   });
-  return opened?.plaintext ?? null;
+  return opened?.plaintext ? parseBotArchivePage(opened.plaintext.raw) : null;
 }
 
 export type BotMigrationResult =

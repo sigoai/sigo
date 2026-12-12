@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import {
   BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  BOT_CONVERSATION_VERSION_MISMATCH,
   BOT_MODEL_NOT_READY_STATUS,
   answerDecisionCardRequestSchema,
   botStreamRequestSchema,
@@ -22,6 +24,7 @@ import {
   updateBotTaskRequestSchema,
   type BotModelNotReadyResponse,
   type BotStreamEvent,
+  type GetBotResponse,
 } from "@sigo/bots/contract";
 import { BotModelNotReadyError, BotServiceError, type BotService } from "@sigo/bots/server";
 import { ModelAccessError, type ModelAccessService } from "@sigo/model-access/server";
@@ -42,7 +45,7 @@ const SESSION_CHECK_MS = 1_000;
 const HIGH_WATER_BYTES = 16 * 1024;
 const encoder = new TextEncoder();
 
-function encodeEvent(event: BotStreamEvent): Uint8Array {
+function encodeEvent(event: BotStreamEvent & { readonly protocolVersion?: number }): Uint8Array {
   return encoder.encode(`${JSON.stringify(event)}\n`);
 }
 
@@ -96,6 +99,7 @@ function streamBotEvents(
   request: IncomingMessage,
   bots: BotService,
   botId: string | undefined,
+  conversation: GetBotResponse | undefined,
   access: {
     active(): boolean;
     watch(controller: AbortController): () => void;
@@ -141,7 +145,7 @@ function streamBotEvents(
           }
         }
 
-        function enqueue(event: BotStreamEvent): void {
+        function enqueue(event: BotStreamEvent & { readonly protocolVersion?: number }): void {
           if (!open || signal.aborted) return;
           if (!access.active()) {
             controller.abort();
@@ -150,9 +154,9 @@ function streamBotEvents(
           sink.enqueue(encodeEvent(event));
         }
 
-        const conversation = botId ? bots.getBot(botId) : undefined;
         enqueue({
           kind: "snapshot",
+          protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
           revision: bots.getRevision(),
           environmentId: bots.environmentId,
           bots: bots.listBots(),
@@ -246,9 +250,12 @@ async function handleGet(
 ): Promise<void> {
   const parsed = getBotRequestSchema.safeParse(body);
   if (!parsed.success) return reject(response, 400, "invalid_request");
+  if (parsed.data.protocolVersion !== BOT_CONVERSATION_PROTOCOL_VERSION) {
+    return reject(response, 409, BOT_CONVERSATION_VERSION_MISMATCH);
+  }
   const result = options.bots.getBot(parsed.data.botId);
   if (!result) return reject(response, 404, "bot_not_found");
-  return send(response, 200, result);
+  return send(response, 200, { ...result, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION });
 }
 
 async function handleMessage(
@@ -459,7 +466,13 @@ export const BOT_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [BOT_API_PATHS.stream]: createBotScopeRoute(async (req, res, options, body, access) => {
     const parsed = botStreamRequestSchema.safeParse(body ?? {});
     if (!parsed.success) return reject(res, 400, "invalid_request");
-    return writeResponse(res, streamBotEvents(req, options.bots, parsed.data.botId, access));
+    const { botId, protocolVersion } = parsed.data;
+    if (protocolVersion !== BOT_CONVERSATION_PROTOCOL_VERSION) {
+      return reject(res, 409, BOT_CONVERSATION_VERSION_MISMATCH);
+    }
+    const conversation = botId ? options.bots.getBot(botId) : undefined;
+    if (botId && !conversation) return reject(res, 404, "bot_not_found");
+    return writeResponse(res, streamBotEvents(req, options.bots, botId, conversation, access));
   }),
   [BOT_API_PATHS.markRead]: createBotScopeRoute((_req, res, options, body) =>
     handleMarkRead(res, options, body),

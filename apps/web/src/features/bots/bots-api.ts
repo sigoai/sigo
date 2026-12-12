@@ -1,4 +1,4 @@
-import type { BotApiTransport } from "@sigo/bots/client";
+import { botConversationRejection, type BotApiTransport } from "@sigo/bots/client";
 import {
   BOT_MODEL_NOT_READY_STATUS,
   type BotDecisionAnswer,
@@ -44,12 +44,30 @@ export function createWebBotTransport(client: EnvironmentClient): BotApiTranspor
   return {
     async postJson(path, body, signal) {
       const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
-      return lease.api
-        .post(path, {
-          json: { ...proof, ...body },
-          ...(signal && { signal }),
-        })
-        .json();
+      try {
+        return await lease.api
+          .post(path, {
+            json: { ...proof, ...body },
+            ...(signal && { signal }),
+          })
+          .json();
+      } catch (error) {
+        if (error instanceof HTTPError) {
+          const response = error.response;
+          if (response.status === 404 || response.status === 409) {
+            const problem: unknown = await response
+              .clone()
+              .json()
+              .catch(() => undefined);
+            const code =
+              typeof problem === "object" && problem !== null && "error" in problem
+                ? problem.error
+                : undefined;
+            throw botConversationRejection(path, response.status, code) ?? error;
+          }
+        }
+        throw error;
+      }
     },
     async openStream(path, body, signal) {
       const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
@@ -57,6 +75,7 @@ export function createWebBotTransport(client: EnvironmentClient): BotApiTranspor
         json: { ...proof, ...body },
         ...(signal && { signal }),
         timeout: false,
+        throwHttpErrors: false,
       });
     },
   };

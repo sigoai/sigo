@@ -3,7 +3,7 @@ import {
   trustedDevicesSchema,
   type ProofPurpose,
 } from "@sigo/access/contract";
-import type { BotApiTransport } from "@sigo/bots/client";
+import { botConversationRejection, type BotApiTransport } from "@sigo/bots/client";
 import {
   ENVIRONMENT_STREAM_PATH,
   readEnvironmentStreamEvents,
@@ -272,15 +272,26 @@ export async function registerPush(
  * Uses the `bots` DPoP proof purpose with automatic 401 session re-join via `postWithDevice`.
  */
 export function createMobileBotTransport(environment: EnvironmentConnection): BotApiTransport {
+  async function postBot(path: string, body: object, signal: AbortSignal) {
+    try {
+      return await postWithDevice(environment, path, "bots", body, signal);
+    } catch (error) {
+      if (error instanceof EnvironmentError) {
+        throw botConversationRejection(path, error.status, error.code) ?? error;
+      }
+      throw error;
+    }
+  }
+
   return {
     async postJson(path, body, signal) {
       const effectiveSignal = signal ?? AbortSignal.timeout(25_000);
-      const reply = await postWithDevice(environment, path, "bots", body, effectiveSignal);
+      const reply = await postBot(path, body, effectiveSignal);
       return readJson(reply);
     },
     async openStream(path, body, signal) {
       const effectiveSignal = signal ?? new AbortController().signal;
-      const reply = await postWithDevice(environment, path, "bots", body, effectiveSignal);
+      const reply = await postBot(path, body, effectiveSignal);
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
           try {

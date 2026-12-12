@@ -26,6 +26,7 @@ body{margin:0}
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
 
   <!-- Main area per decision 0079: the Bot session is an inset card on surface-ground like pane cards and Workspace screens (0070), with the Home panel as a second card beside it; toolbar floats over content (name capsule + round tool buttons); body max width 680; input is a floating capsule (MessageComposer) -->
+  <sc-if value="{{showConversation}}" hint-placeholder-val="{{ true }}">
   <main aria-label="Iris session" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 276px; display: flex; gap: 8px">
     <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); overflow: hidden;">
       <header style="height: 52px; flex: none; display: flex; align-items: center; justify-content: center; position: relative; padding: 0 16px">
@@ -295,9 +296,22 @@ body{margin:0}
       </aside>
     </sc-if>
   </main>
+  </sc-if>
+  <sc-if value="{{hasFailure}}" hint-placeholder-val="{{ false }}">
+    <main aria-label="{{failureTitle}}" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+      <h1 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">{{failureTitle}}</h1>
+      <p style="margin: 0; line-height: 18px; color: var(--fg-muted)">{{failureDescription}}</p>
+      <div style="display: flex; justify-content: center; gap: 8px; flex-wrap: wrap">
+        <sc-if value="{{canRetry}}" hint-placeholder-val="{{ true }}">
+          <button type="button" style="{{failureButton}}">Try again</button>
+        </sc-if>
+        <a href="DeskShell.dc.html" style="{{failureButton}}">Back to workbench</a>
+      </div>
+    </main>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"panel":{"editor":"enum","options":["closed","tasks","library","settings"],"default":"closed"},"env":{"editor":"enum","options":["online","localOffline","quotaExhausted"],"default":"online"},"model":{"editor":"enum","options":["ready","noModel","notFound","signIn","limitReached","keyRejected"],"default":"ready"},"turn":{"editor":"enum","options":["normal","modelError","interrupted"],"default":"normal"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"panel":{"editor":"enum","options":["closed","tasks","library","settings"],"default":"closed"},"env":{"editor":"enum","options":["online","localOffline","quotaExhausted"],"default":"online"},"model":{"editor":"enum","options":["ready","noModel","notFound","signIn","limitReached","keyRejected"],"default":"ready"},"turn":{"editor":"enum","options":["normal","modelError","interrupted"],"default":"normal"},"failure":{"editor":"enum","options":["none","incompatible","invalid","missing","offline","connection"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -305,6 +319,14 @@ class Component extends DCLogic {
     const env = this.props.env ?? 'online';
     const model = this.props.model ?? 'ready';
     const turn = this.props.turn ?? 'normal';
+    const failure = this.props.failure ?? 'none';
+    const failureCopy = {
+      incompatible: ['Bot conversation is incompatible', 'Update Sigo on this device and the Computer that hosts this Bot, then try again.'],
+      invalid: ['Could not read the Bot conversation', 'Sigo received conversation data in an unexpected format.'],
+      missing: ['Bot is no longer available', 'This Bot could not be found on its Computer.'],
+      offline: ['Offline conversation unavailable', 'Connect to the Computer that hosts this Bot to load its conversation.'],
+      connection: ['Could not connect to the Bot', 'Check the connection to the Computer that hosts this Bot and try again.']
+    }[failure] ?? ['', ''];
     // Bot avatar: halftone circle, same algorithm as DeskShell (seed 1 = Iris, accent color fg-bot-1)
     const botDots = (seed, n) => {
       const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
@@ -364,6 +386,9 @@ class Component extends DCLogic {
       : '1 task in progress · cloud computer';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      failureTitle: failureCopy[0], failureDescription: failureCopy[1], canRetry: failure !== 'missing',
+      showConversation: failure === 'none', hasFailure: failure !== 'none',
+      failureButton: 'display: inline-flex; height: 34px; align-items: center; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; text-decoration: none;',
       platform: this.props.platform ?? 'desktop',
       shellBots: env === 'online' ? 'populated' : env,
       avatarSmall: botDots(1), avatarLarge: botDots(1, 11),

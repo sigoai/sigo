@@ -1,8 +1,11 @@
-import { getBotSnapshotKey, type BotApiTransport } from "@sigo/bots/client";
+import {
+  getBotSnapshotKey,
+  parseBotArchivePage,
+  parseBotReadSnapshot,
+  type BotApiTransport,
+} from "@sigo/bots/client";
 import {
   botPresenceSnapshotPlaintextSchema,
-  botReadArchivePagePlaintextSchema,
-  botReadSnapshotPlaintextSchema,
   type BotPresenceSnapshotPlaintext,
   type BotReadArchivePagePlaintext,
   type BotReadSnapshotPlaintext,
@@ -112,9 +115,9 @@ export async function fetchMobileDecryptedReadSnapshot(
     loadKey: () => loadMobileSnapshotKey(lease),
     fetchEnvelope: () => fetchBotReadSnapshot(options, environmentId, botId),
     aad: (envelope) => botReadSnapshotAad(environmentId, botId, envelope.snapshotSeq),
-    schema: botReadSnapshotPlaintextSchema,
+    schema: { parse: (raw) => ({ raw }) },
   });
-  return opened?.plaintext ?? null;
+  return opened?.plaintext ? parseBotReadSnapshot(opened.plaintext.raw) : null;
 }
 
 /** Fetch and decrypt a generational R2 cold-archive page with ZERO container wakes. */
@@ -133,7 +136,7 @@ export async function fetchMobileDecryptedArchivePage(
     loadKey: () => loadMobileSnapshotKey(lease),
     fetchEnvelope: () => fetchBotReadArchivePage(options, environmentId, botId, pageId),
     aad: () => botArchivePageAad(environmentId, botId, pageId),
-    schema: botReadArchivePagePlaintextSchema,
+    schema: { parse: (raw) => ({ raw }) },
   });
-  return opened?.plaintext ?? null;
+  return opened?.plaintext ? parseBotArchivePage(opened.plaintext.raw) : null;
 }
