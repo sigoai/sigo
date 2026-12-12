@@ -447,6 +447,149 @@ test("browser: one Results list ranks Spaces, terminals, and Commands together, 
   }
 });
 
+test("browser: Cmd+K opens the selected item's action panel with searchable actions, Favorites persist, and Cmd+Enter only opens beside when it can (SIGO-741)", async ({
+  page,
+}) => {
+  test.skip(!hc, "requires an isolated real hc");
+  test.setTimeout(120_000);
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+  const root = mkdtempSync("/tmp/sigo-palette-actions-");
+  const socket = join(root, "hc.sock");
+  const { start, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    const { agent, shell } = start();
+    started = true;
+    await writeSpaces(socket, [
+      space("sp-web", "sigo-web", shell),
+      space("sp-probe", "Probe Space", agent),
+    ]);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(local.href);
+    const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+    await expect(sidebar.getByRole("button", { name: "sigo-web" })).toBeVisible({
+      timeout: 20_000,
+    });
+    // Open sigo-web (Enter runs the row's primary Command) so the main area has a focused pane on this core.
+    const opener = await openPalette(page);
+    await opener.getByRole("combobox").fill("sigo-web");
+    await opener.getByRole("combobox").press("Enter");
+    const current = sidebar.locator('[data-slot="space-row"][aria-pressed="true"]');
+    await expect(current).toContainText("sigo-web", { timeout: 20_000 });
+    await expect(
+      page.locator('[data-scene-role="active"] [data-slot="pane-card"][data-focused="true"]'),
+    ).toBeVisible({ timeout: 20_000 });
+
+    const palette = await openPalette(page);
+    const search = palette.getByRole("combobox");
+
+    // No selected row (no results): Cmd+K opens nothing and keeps the palette open with the query.
+    await search.fill("zzqx-no-such-thing");
+    await expect(palette.getByRole("option")).toHaveCount(0);
+    await page.keyboard.press(`${mod}+k`);
+    await expect(palette).toBeVisible();
+    await expect(palette.getByRole("region", { name: /^Actions for/ })).toHaveCount(0);
+    await expect(search).toHaveValue("zzqx-no-such-thing");
+    await expect(palette).not.toContainText("Actions");
+
+    // A Space has no alternate open place: no Cmd+Enter hint, and Cmd+Enter does not fall back to a normal open.
+    await search.fill("Probe Space");
+    await expect(palette.getByRole("option").first()).toContainText("Probe Space");
+    await expect(palette).toContainText("↵ Open");
+    await expect(palette).toContainText("Actions");
+    await expect(palette).not.toContainText("Open in right pane");
+    const before = page.url();
+    await page.keyboard.press(`${mod}+Enter`);
+    await expect(palette).toBeVisible();
+    expect(page.url()).toBe(before);
+
+    // Cmd+K on the selected Space opens its action panel (DeskPalette `actions`); the Results stay behind it.
+    await search.fill("sigo-web");
+    await expect(palette.getByRole("option").first()).toContainText("sigo-web");
+    await page.keyboard.press(`${mod}+k`);
+    const panel = palette.getByRole("region", { name: "Actions for sigo-web" });
+    await expect(panel).toBeVisible();
+    const actions = panel.getByRole("option");
+    await expect(actions).toHaveText([/^Open↵$/, /^Add to Favorites(⇧⌘F|Ctrl\+Shift\+F)$/]);
+    await expect(panel.getByPlaceholder("Search actions")).toBeFocused();
+    await expect(palette).toContainText("↵ Choose");
+    await expect(palette).toContainText("esc Back");
+    await expect(palette.locator('[data-kind="space"]').first()).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({
+        path: join(process.env.SIGO_EVIDENCE_DIR ?? root, `web-palette-actions-${colorScheme}.png`),
+      });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+
+    // Actions are searchable; choosing Add to Favorites persists it at once and returns to the list.
+    await panel.getByPlaceholder("Search actions").fill("fav");
+    await expect(actions).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(panel).toHaveCount(0);
+    await expect(search).toBeFocused();
+    const favorites = () =>
+      page.evaluate(() =>
+        Object.keys(localStorage)
+          .filter((key) => key.startsWith("sigo:palette-favorites:v1:"))
+          .map((key) => localStorage.getItem(key) ?? ""),
+      );
+    await expect.poll(favorites).toEqual([expect.stringContaining('\\"sp-web\\"')]);
+    await page.keyboard.press(`${mod}+k`);
+    await expect(panel.getByRole("option", { name: /^Remove from Favorites/ })).toBeVisible();
+    // The shown chord runs the action, as the row says.
+    await page.keyboard.press(`${mod}+Shift+f`);
+    await expect(panel).toHaveCount(0);
+    await expect.poll(favorites).toEqual([expect.not.stringContaining("sp-web")]);
+
+    // Esc in the action panel goes back to the list instead of closing the palette.
+    await page.keyboard.press(`${mod}+k`);
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(palette).toBeVisible();
+    await expect(search).toBeFocused();
+
+    // A terminal on the focused pane's core can open beside it: the hint, the action, and Cmd+Enter agree.
+    await search.fill("palette-agent");
+    await expect(palette.getByRole("option").first()).toContainText("palette-agent");
+    await expect(palette).toContainText(
+      `${process.platform === "darwin" ? "⌘↵" : "Ctrl+↵"} Open in right pane`,
+    );
+    await page.keyboard.press(`${mod}+k`);
+    const terminalPanel = palette.getByRole("region", { name: "Actions for palette-agent" });
+    await expect(terminalPanel.getByRole("option")).toHaveText([
+      /^Open↵$/,
+      /^Open in right pane(⌘↵|Ctrl\+↵)$/,
+      /^Add to Favorites/,
+    ]);
+    await terminalPanel.getByRole("option", { name: /^Open in right pane/ }).click();
+    await expect(palette).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const doc = (await layoutRpc(socket, "doc.get")).result as {
+          value: { spaces: { id: string; tabs: { root: object }[] }[] };
+        };
+        return JSON.stringify(doc.value.spaces.find(({ id }) => id === "sp-web")?.tabs[0]?.root);
+      })
+      .toContain(agent);
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
 // SIGO-231: deep links, keyboard round-trips, disabled reason when Space is missing, and Web printing fallback.
 test("本机页面键盘访问快捷键设置和命令面板", async ({ page }) => {
   test.skip(!hc, "需要隔离的真实 hc");

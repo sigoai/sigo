@@ -94,3 +94,6 @@ export {
   type PaletteResult,
   type PaletteResultsOptions,
 } from "./palette-results.ts";
+
+// SIGO-741: item action panel and the shared alternate-open check.
+export { alternateOpenAction, itemActions, type ItemAction } from "./item-actions.ts";

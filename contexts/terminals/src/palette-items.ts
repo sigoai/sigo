@@ -7,6 +7,8 @@ import type { InboxEntry, InboxGroup } from "./inbox.ts";
 
 /** Primary Command of a terminal Palette item: focus the terminal in the workbench. */
 export const OPEN_TERMINAL_COMMAND = "open-terminal";
+/** Alternate open of a terminal Palette item (`Cmd+Enter`): open it beside the main area's focused pane. */
+export const OPEN_TERMINAL_RIGHT_PANE_COMMAND = "open-terminal-right-pane";
 
 const GROUP_STATUS: Readonly<Record<InboxGroup, PaletteItemStatus>> = {
   attention: "Needs you",
@@ -90,6 +92,7 @@ export function terminalPaletteItems(snapshot: TerminalPaletteSnapshot): Palette
       }),
       searchTerms: present([computer, machine, context, address, ...(extra.terms ?? [])]),
       primaryCommand: OPEN_TERMINAL_COMMAND,
+      alternateCommand: OPEN_TERMINAL_RIGHT_PANE_COMMAND,
       enterable: false,
     });
   };

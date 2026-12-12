@@ -31,6 +31,7 @@ import {
   removeCachedWorkspace,
   takeSyncedWorkspaceIds,
 } from "../tasks/task-draft-storage.ts";
+import { forgetPaletteFavorites } from "../workbench/palette-favorites.ts";
 
 const LEGACY_KEY_PREFIX = "sigo:snapshot-key:";
 const SNAPSHOT_KEY_PREFIX = "sigo:snapshot-key-v2:";
@@ -111,6 +112,7 @@ export async function eraseWorkspaceTaskStorage(
   clearNewTaskDraft(serviceOrigin, workspaceId);
   clearPendingNewTaskCollabIds(serviceOrigin, workspaceId);
   removeCachedWorkspace(serviceOrigin, workspaceId);
+  forgetPaletteFavorites({ kind: "workspace", origin: serviceOrigin, workspaceId });
   await Promise.allSettled([
     deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId }),
     clearWorkspaceCollabStorage(workspaceId),
@@ -125,6 +127,7 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
       eraseFilesSnapshots(scope),
       eraseWorkspaceTaskReplicas(scope),
       Promise.resolve().then(() => eraseSnapshotKeys(scope, affected)),
+      Promise.resolve().then(() => forgetPaletteFavorites(scope)),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
   }),

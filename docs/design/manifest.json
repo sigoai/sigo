@@ -2366,6 +2366,11 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
+        },
+        {
+          "what": "The action panel lists only the Commands registered for the item's kind: Open, Open in right pane on terminals, and Add to or Remove from Favorites; Space New tab here, Rename, Copy path, Close Space, and Open in new window are not listed yet. Unavailable actions show their reason under the title",
+          "reason": "Those Space Commands are not registered with a subject yet; the panel lists whatever the registry holds for the kind, so they appear once registered",
+          "ticket": "SIGO-741"
         }
       ]
     },

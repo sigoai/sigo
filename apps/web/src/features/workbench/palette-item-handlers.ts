@@ -1,0 +1,75 @@
+import { useNavigate } from "@tanstack/react-router";
+
+import { botLink } from "../bots/bot-links.ts";
+import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
+import { taskLink } from "../workspaces/workspaces-links.ts";
+import { usePaletteFavorites } from "./palette-favorites.ts";
+import { useSplitBeside } from "./pane-requests.ts";
+import { useOpenScene } from "./use-open-scene.ts";
+import { FAVORITE_COMMAND_PREFIX, type PaletteItemHandlers } from "./workbench-commands.ts";
+
+// What the Command palette's item Commands delegate to (ADR-0065, SIGO-741). Opening closes the palette first so
+// focus moves to the destination; availability is read again by the registry when a Command runs.
+
+/** Whether running Command `id` leaves the palette (opening an item); other item Commands keep it open. */
+export function isNavigation(id: string): boolean {
+  return !id.startsWith(FAVORITE_COMMAND_PREFIX);
+}
+
+export function usePaletteItemHandlers({
+  closeForNavigation,
+  routeKey,
+}: {
+  closeForNavigation: () => void;
+  /** Route key of a cached Task, if this device knows it. */
+  routeKey: (taskId: string) => string | undefined;
+}): PaletteItemHandlers {
+  const navigate = useNavigate();
+  const openScene = useOpenScene();
+  const openTerminal = useOpenWorkbenchTerminal();
+  const splitBeside = useSplitBeside();
+  const favorites = usePaletteFavorites();
+  return {
+    openSpace: (ref) => {
+      closeForNavigation();
+      openScene({
+        kind: "workbench",
+        environmentId: ref.environmentId,
+        coreId: ref.coreId,
+        spaceId: ref.spaceId,
+      });
+    },
+    openTerminal: (ref) => {
+      closeForNavigation();
+      void openTerminal({
+        environmentId: ref.environmentId,
+        coreId: ref.coreId,
+        address: ref.address,
+      });
+    },
+    openBot: (ref) => {
+      closeForNavigation();
+      void navigate(botLink(ref.environmentId, ref.botId));
+    },
+    openTask: (ref) => {
+      const key = routeKey(ref.taskId);
+      if (!key) return false;
+      closeForNavigation();
+      void navigate(taskLink(ref.workspaceId, key));
+    },
+    taskOpenable: (ref) => routeKey(ref.taskId) !== undefined,
+    splitBeside: splitBeside && {
+      environmentId: splitBeside.environmentId,
+      coreId: splitBeside.coreId,
+    },
+    openBeside: (ref) => {
+      if (!splitBeside) return false;
+      closeForNavigation();
+      splitBeside.split(ref.address);
+    },
+    isFavorite: favorites.isFavorite,
+    toggleFavorite: (ref) => {
+      favorites.toggle(ref);
+    },
+  };
+}

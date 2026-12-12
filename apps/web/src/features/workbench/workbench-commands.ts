@@ -1,10 +1,15 @@
+import { OPEN_BOT_COMMAND } from "@sigo/bots/contract";
 import {
   createCommandRegistry,
+  ITEM_KINDS,
   type AnyCommand,
   type Availability,
   type CommandRegistry,
   type DefaultBindings,
   type ExecutionContext,
+  type ItemKind,
+  type ItemRef,
+  type ItemRefOf,
 } from "@sigo/commands";
 import {
   DESKTOP_MENU_ACTIONS,
@@ -15,6 +20,9 @@ import {
   sidebarActionLabel,
   type ShortcutId,
 } from "@sigo/keymap";
+import { OPEN_SPACE_COMMAND } from "@sigo/layout/contract";
+import { OPEN_TASK_COMMAND } from "@sigo/tasks/contract";
+import { OPEN_TERMINAL_COMMAND, OPEN_TERMINAL_RIGHT_PANE_COMMAND } from "@sigo/terminals/contract";
 
 /** State of the one handler registered for a shortcut-backed Command in the active Workbench. */
 export interface CommandHandlerState {
@@ -32,6 +40,24 @@ export interface PaletteCommandActions {
   readonly showBots?: (() => void) | undefined;
 }
 
+/**
+ * What item Commands delegate to. Only the Command palette provides them; elsewhere item Commands are unavailable.
+ * Availability reads these at call time, so a Command that became unavailable while the palette was open never runs.
+ */
+export interface PaletteItemHandlers {
+  readonly openSpace: (ref: ItemRefOf<"space">) => void;
+  readonly openTerminal: (ref: ItemRefOf<"terminal">) => void;
+  readonly openBot: (ref: ItemRefOf<"bot">) => void;
+  /** Declines (`false`) when the Task's route is not known on this device. */
+  readonly openTask: (ref: ItemRefOf<"task">) => void | false;
+  readonly taskOpenable: (ref: ItemRefOf<"task">) => boolean;
+  /** Core of the main area's focused pane when it can take a terminal beside it. */
+  readonly splitBeside: { readonly environmentId: string; readonly coreId: string } | undefined;
+  readonly openBeside: (ref: ItemRefOf<"terminal">) => void | false;
+  readonly isFavorite: (ref: ItemRef) => boolean;
+  readonly toggleFavorite: (ref: ItemRef) => void;
+}
+
 export interface WorkbenchCommandContext extends ExecutionContext {
   /**
    * Handler state for a shortcut-backed Command. Presentation reads the rendered state;
@@ -44,6 +70,7 @@ export interface WorkbenchCommandContext extends ExecutionContext {
   readonly localComputer: boolean;
   readonly botsHidden: boolean;
   readonly palette?: PaletteCommandActions;
+  readonly items?: PaletteItemHandlers;
 }
 
 type WorkbenchCommand = AnyCommand<WorkbenchCommandContext>;
@@ -140,6 +167,113 @@ function paletteCommand(
   };
 }
 
+// Item Command chords act inside the Command palette on the selected item; they are not user-rebindable,
+// so these defaults are the effective bindings that rows and the action panel show.
+const ENTER: DefaultBindings = { macos: ["Enter"], windows: ["Enter"], linux: ["Enter"] };
+const ALTERNATE_ENTER: DefaultBindings = {
+  macos: ["Meta+Enter"],
+  windows: ["Ctrl+Enter"],
+  linux: ["Ctrl+Enter"],
+};
+const FAVORITE_CHORD: DefaultBindings = {
+  macos: ["Meta+Shift+f"],
+  windows: ["Ctrl+Shift+f"],
+  linux: ["Ctrl+Shift+f"],
+};
+const PALETTE_ONLY = unavailable("Available in the Command palette");
+
+function openBesideAvailability(
+  items: PaletteItemHandlers,
+  ref: ItemRefOf<"terminal">,
+): Availability {
+  const beside = items.splitBeside;
+  if (!beside) return unavailable("No focused pane to open beside");
+  if (beside.environmentId !== ref.environmentId)
+    return unavailable("Terminal is on another computer");
+  if (beside.coreId !== ref.coreId) return unavailable("Terminal is on another core");
+  return available;
+}
+
+/** Shape shared by every subject kind; the registry only passes a subject whose kind matches `subject`. */
+interface AnySubjectCommand {
+  readonly id: string;
+  readonly title: string;
+  readonly subject: ItemKind;
+  readonly defaultBindings: DefaultBindings;
+  label(context: WorkbenchCommandContext, ref: ItemRef): string;
+  availability(context: WorkbenchCommandContext, ref: ItemRef): Availability;
+  run(context: WorkbenchCommandContext, ref: ItemRef): void | false;
+}
+
+/** Id prefix of the per-kind Favorites Commands (`toggle-favorite:<kind>`). */
+export const FAVORITE_COMMAND_PREFIX = "toggle-favorite:";
+
+/** Add to or remove from Favorites; one Command per item kind because a Command has one subject kind. */
+function favoriteCommand(kind: ItemKind): WorkbenchCommand {
+  const command: AnySubjectCommand = {
+    id: `${FAVORITE_COMMAND_PREFIX}${kind}`,
+    title: "Add to Favorites",
+    subject: kind,
+    defaultBindings: FAVORITE_CHORD,
+    label: (context, ref) =>
+      context.items?.isFavorite(ref) ? "Remove from Favorites" : "Add to Favorites",
+    availability: (context) => (context.items ? available : PALETTE_ONLY),
+    run: (context, ref) => (context.items ? context.items.toggleFavorite(ref) : false),
+  };
+  return command;
+}
+
+const ITEM_COMMANDS: readonly WorkbenchCommand[] = [
+  {
+    id: OPEN_SPACE_COMMAND,
+    title: "Open",
+    subject: "space",
+    defaultBindings: ENTER,
+    availability: (context) => (context.items ? available : PALETTE_ONLY),
+    run: (context, ref: ItemRefOf<"space">) =>
+      context.items ? context.items.openSpace(ref) : false,
+  },
+  {
+    id: OPEN_TERMINAL_COMMAND,
+    title: "Open",
+    subject: "terminal",
+    defaultBindings: ENTER,
+    availability: (context) => (context.items ? available : PALETTE_ONLY),
+    run: (context, ref: ItemRefOf<"terminal">) =>
+      context.items ? context.items.openTerminal(ref) : false,
+  },
+  {
+    id: OPEN_TERMINAL_RIGHT_PANE_COMMAND,
+    title: "Open in right pane",
+    subject: "terminal",
+    defaultBindings: ALTERNATE_ENTER,
+    availability: (context, ref: ItemRefOf<"terminal">) =>
+      context.items ? openBesideAvailability(context.items, ref) : PALETTE_ONLY,
+    run: (context, ref: ItemRefOf<"terminal">) =>
+      context.items ? context.items.openBeside(ref) : false,
+  },
+  {
+    id: OPEN_BOT_COMMAND,
+    title: "Open",
+    subject: "bot",
+    defaultBindings: ENTER,
+    availability: (context) => (context.items ? available : PALETTE_ONLY),
+    run: (context, ref: ItemRefOf<"bot">) => (context.items ? context.items.openBot(ref) : false),
+  },
+  {
+    id: OPEN_TASK_COMMAND,
+    title: "Open",
+    subject: "task",
+    defaultBindings: ENTER,
+    availability: (context, ref: ItemRefOf<"task">) => {
+      if (!context.items) return PALETTE_ONLY;
+      return context.items.taskOpenable(ref) ? available : unavailable("Task is not loaded yet");
+    },
+    run: (context, ref: ItemRefOf<"task">) => (context.items ? context.items.openTask(ref) : false),
+  },
+  ...ITEM_KINDS.map(favoriteCommand),
+];
+
 const SHORTCUT_COMMAND_IDS = Object.keys(SHORTCUT_ACTIONS).filter(isShortcutId);
 
 /**
@@ -172,4 +306,5 @@ export const WORKBENCH_COMMANDS: CommandRegistry<WorkbenchCommandContext> = crea
     (context) => context.localComputer,
     ({ addPhone }) => addPhone,
   ),
+  ...ITEM_COMMANDS,
 ]);
