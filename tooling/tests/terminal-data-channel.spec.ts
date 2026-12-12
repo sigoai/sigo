@@ -547,18 +547,22 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
     await page.goto(local.href);
     await page.getByRole("link", { name: "live-worker-probe" }).click();
     await expect.poll(screen).toContain("KEYS[]");
-    await page.evaluate(() => {
+    await page.evaluate((signed) => {
       const notices: string[] = [];
       Reflect.set(globalThis, "workerUpgradeNotices", notices);
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.addedNodes) {
             const text = node.textContent ?? "";
-            if (/Reconnecting|Connection lost/i.test(text)) notices.push(text);
+            if (
+              /Reconnecting|Connection lost/i.test(text) ||
+              (signed && (/Could not load layout/i.test(text) || text.trim() === "Offline"))
+            )
+              notices.push(text);
           }
         }
       }).observe(document.body, { childList: true, subtree: true });
-    });
+    }, Boolean(updater));
     const before = await core.probe();
 
     if (!updater) {
@@ -608,7 +612,18 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
       expect(redraws).toHaveLength(1);
       expect(raw.startsWith("\x18\x1b[!p")).toBe(true);
     } else expect(raw).not.toContain("KEYS[]");
-    await expect.poll(screen, { intervals: [20], timeout: 2_000 }).toContain("KEYS[6d0d]");
+    if (updater) {
+      // The Linux renderer exposes the live grid in the accessibility tree after a soft reset.
+      // Observe the marker using the remaining portion of the same reconnect budget.
+      const visible = page
+        .getByRole("list", { name: "Terminal output" })
+        .getByText("KEYS[6d0d]", { exact: true });
+      await expect(visible).toBeVisible({
+        timeout: Math.max(1, 2_000 - (performance.now() - interruptedAt)),
+      });
+    } else {
+      await expect.poll(screen, { intervals: [20], timeout: 2_000 }).toContain("KEYS[6d0d]");
+    }
     const elapsed = performance.now() - interruptedAt;
     expect(elapsed).toBeLessThan(2_000);
 

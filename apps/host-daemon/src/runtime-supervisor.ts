@@ -73,6 +73,7 @@ export function createRuntimeSupervisor(
 ): RuntimeSupervisor {
   const shutdown = new AbortController();
   let active: RuntimeWorker | undefined;
+  let cutover: Promise<void> | undefined;
   let executable = options.executable;
   let operations = Promise.resolve();
   let rejectedExecutable: string | undefined;
@@ -244,6 +245,7 @@ export function createRuntimeSupervisor(
     let candidateRelay: PreparedRelay | undefined;
     const previousReplica = replica?.current;
     let transferring = false;
+    let releaseCutover: (() => void) | undefined;
     try {
       candidate = await prepare(target);
       if (candidate.process.health.storage !== previous.process.health.storage)
@@ -257,6 +259,9 @@ export function createRuntimeSupervisor(
       if ((await options.currentExecutable?.()) !== target)
         throw new RuntimeSelectionChanged("The selected runtime changed during readiness.");
       transferring = true;
+      cutover = new Promise((resolve) => {
+        releaseCutover = resolve;
+      });
       // Stop admission while the old generation drains. The old workers retain their stores until quiesce acknowledges.
       active = undefined;
       await previous.process.quiesce();
@@ -315,6 +320,11 @@ export function createRuntimeSupervisor(
           : previousReplica?.activate().catch(() => previousReplica.stop()),
       ]);
       return;
+    } finally {
+      if (releaseCutover) {
+        cutover = undefined;
+        releaseCutover();
+      }
     }
     log(`Promoted the candidate ${roles} workers.`);
     for (const result of await Promise.allSettled([
@@ -331,17 +341,30 @@ export function createRuntimeSupervisor(
     path: string,
     response: ServerResponse,
     body: unknown,
-    signal?: AbortSignal,
+    authorization?: { readonly signal: AbortSignal; readonly active: () => boolean },
   ) {
     const closed = new AbortController();
     const abort = () => closed.abort();
     response.once("close", abort);
     if (response.destroyed) abort();
+    const signal = AbortSignal.any([
+      closed.signal,
+      shutdown.signal,
+      ...(authorization ? [authorization.signal] : []),
+    ]);
     try {
+      if (authorization && cutover) {
+        // Wait only before first dispatch. The Access watch and the final check fence any request
+        // whose session is revoked while the old Runtime releases its writer.
+        await Promise.race([cutover, delay(1500, undefined, { signal, ref: false })]);
+      }
+      signal.throwIfAborted();
+      if (authorization && !authorization.active())
+        return reject(response, 401, "session_required");
       const current = worker();
       const upstream = await workerRequest(current.path, path, {
         body,
-        signal: AbortSignal.any([closed.signal, current.signal, ...(signal ? [signal] : [])]),
+        signal: AbortSignal.any([signal, current.signal]),
       }).response;
       response.writeHead(upstream.statusCode ?? 502, upstream.headers);
       await pipeline(upstream, response);
@@ -423,7 +446,7 @@ export function createRuntimeSupervisor(
           request.url ?? "/",
           response,
           { actorId: access.actorId, actorLabel: access.actorLabel, body },
-          lifetime.signal,
+          { signal: lifetime.signal, active: access.active },
         );
       } finally {
         unwatch();
