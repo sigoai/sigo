@@ -1558,7 +1558,7 @@
           "ticket": "SIGO-143"
         },
         {
-          "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states. Navigation provides a button back to the command palette",
+          "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
         },
@@ -1599,7 +1599,7 @@
           "ticket": "SIGO-143"
         },
         {
-          "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states. Navigation provides a button back to the command palette",
+          "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
         },

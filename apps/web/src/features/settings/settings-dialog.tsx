@@ -1,6 +1,6 @@
 import { shouldShowPlanBadge } from "@sigo/cloud-environments/headless";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useId, useRef } from "react";
+import { useRef } from "react";
 
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { AccessTokensSection } from "../access-tokens/access-tokens-section.tsx";
@@ -218,10 +218,9 @@ function OpenSettingsDialog({
   sections: readonly SettingsSection[];
 }) {
   const navigate = useNavigate();
-  const { openPalette, paletteUnavailable, captureFocus, restoreFocus } = useWorkbenchOverlays();
+  const { captureFocus, restoreFocus } = useWorkbenchOverlays();
   // This instance spans one open session; switching sections keeps it mounted, while closing and reopening starts a new generation.
   const generation = useRef<number | undefined>(undefined);
-  const paletteReason = useId();
   return (
     <Dialog
       open
@@ -260,22 +259,6 @@ function OpenSettingsDialog({
         <aside className="flex flex-none flex-col gap-3 bg-surface-card-dim max-sm:pt-4 sm:w-52 sm:py-4">
           <DialogTitle className="px-4.5 text-body-lg font-semibold">Settings</DialogTitle>
           <DeskSettingsNav section={section} sections={sections} />
-          <Button
-            type="button"
-            variant="ghost"
-            size="small"
-            onClick={() => openPalette(true)}
-            disabled={paletteUnavailable !== undefined}
-            aria-describedby={paletteUnavailable ? paletteReason : undefined}
-            className="mx-2 self-start"
-          >
-            Open command palette
-          </Button>
-          {paletteUnavailable && (
-            <p id={paletteReason} className="m-0 px-3 text-caption text-fg-muted">
-              {paletteUnavailable}
-            </p>
-          )}
         </aside>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header
