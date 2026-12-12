@@ -84,10 +84,11 @@ export interface TerminalChannel {
   /** Take control with `grid`: resolves with the new control state when the receipt arrives, or rejects with `TakeRefused` on conflict/unavailable. */
   take(grid: TerminalGrid): Promise<ChannelControl>;
   /**
-   * Write bytes with `epoch` (chunked to the per-record limit and sent together). Resolves only when all chunks are written to the terminal;
+   * Write bytes with `epoch` (chunked to the per-record limit and sent together). Pass an array of chunks to choose the record boundaries
+   * yourself (each chunk no larger than the per-record limit becomes exactly one record). Resolves only when all chunks are written to the terminal;
    * rejects with `InputRejected` if any chunk is rejected (earlier chunks may have been written), or `ChannelClosed` if the channel closes first (bytes may or may not have arrived).
    */
-  input(epoch: number, bytes: Uint8Array): Promise<void>;
+  input(epoch: number, bytes: Uint8Array | readonly Uint8Array[]): Promise<void>;
   /** Resize while holding input ownership. */
   resize(epoch: number, grid: TerminalGrid): Promise<void>;
   /** Terminal screen visibility (not visible when backgrounded or overlaid by home; Companion prevents taking control from hidden mounts). */
@@ -309,9 +310,13 @@ export async function openTerminalChannel(
       return pending.promise;
     },
     async input(epoch, bytes) {
-      if (!bytes.length) return;
+      const chunks = bytes instanceof Uint8Array ? [bytes] : bytes;
+      if (!chunks.some((chunk) => chunk.length)) return;
       const input: Sending = { pending: deferred<void>(), remaining: 0 };
-      await sending(uplink.input(bytes, input, epoch), input);
+      await sending(
+        chunks.flatMap((chunk) => uplink.input(chunk, input, epoch)),
+        input,
+      );
       return input.pending.promise;
     },
     resize(epoch, grid) {
