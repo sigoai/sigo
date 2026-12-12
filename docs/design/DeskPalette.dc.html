@@ -30,7 +30,7 @@ body{margin:0}
       <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search</label>
       <input id="cmd" type="text" value="{{query}}" placeholder="{{placeholder}}" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 20px; line-height: 26px; outline: none">
     </div>
-    <div role="listbox" aria-label="{{listLabel}}" style="padding: 6px 8px 8px; display: flex; flex-direction: column">
+    <div role="listbox" aria-label="{{listLabel}}" style="padding: 6px 8px 8px; display: flex; flex-direction: column; {{listSize}}">
       <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
         <div style="padding: 10px 12px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{g.label}}</div>
         <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
@@ -48,7 +48,7 @@ body{margin:0}
       </sc-for>
     </div>
     <sc-if value="{{showActions}}" hint-placeholder-val="{{ false }}">
-      <div role="menu" aria-label="Actions for sigo" style="position: absolute; right: 12px; bottom: 50px; width: 300px; border-radius: var(--radius-group); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-hair); overflow: hidden">
+      <div role="menu" aria-label="Actions for sigo" style="position: absolute; right: 12px; bottom: 50px; width: 300px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-hair); overflow: hidden">
         <div style="padding: 10px 14px 6px; font-size: 12px; font-weight: 600; color: var(--fg-subtle)">sigo</div>
         <div style="padding: 0 6px 6px; display: flex; flex-direction: column">
           <sc-for list="{{actions}}" as="a" hint-placeholder-count="4">
@@ -69,7 +69,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","actions","inside"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","spaces-switching","actions","inside"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -93,6 +93,7 @@ class Component extends DCLogic {
     const action = (label, kbd, sel) => ({ label, kbd: kbd || '', kbdStyle: kbdS(kbd), selected: sel ? 'true' : 'false',
       rowStyle: 'height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-row); font-size: 13px;' + (sel ? ' background: var(--fill-selected);' : '') });
     const ATT = 'var(--status-attention)', ACT = 'var(--status-active)';
+    const switching = view === 'spaces-switching';
     const V = {
       empty: {
         query: '', placeholder: 'Search or run a command', chips: [], listLabel: 'Recent, Needs you, and Favorites',
@@ -122,9 +123,6 @@ class Component extends DCLogic {
             row(icon('#'), '', 'SIG', 'O-723 Project lifecycle', 'Sigo · In progress', { kind: 'Task' }),
             row(tile('h', 'S'), '', 'sig', 'o-mobile', 'Mac mini · Offline', { kind: 'Space' }),
             row(icon('>'), '', 'Sig', 'n out', '', { kind: 'Command' })
-          ]},
-          { label: 'Use "sig" with', rows: [
-            row(icon('+'), 'New Space in ~/', 'sig', '', 'This computer', { kind: 'Command' })
           ]}
         ],
         hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in new window', '⌘K Actions'], hintsRight: ['esc Clear']
@@ -133,19 +131,20 @@ class Component extends DCLogic {
         query: '', placeholder: 'Search Spaces', chips: [{ label: 'Spaces', aria: 'Remove Spaces scope' }], listLabel: 'Spaces',
         groups: [
           { label: 'Spaces', rows: [
-            row(tile('e', 'E'), 'edgex-web', '', '', 'Mac mini · feat/security-hardening', { sel: true, c: ATT, kbd: '⌘P' }),
-            row(tile('s', 'B'), 'berth', '', '', 'MacBook Pro · main'),
+            row(tile('e', 'E'), 'edgex-web', '', '', 'Mac mini · feat/security-hardening', { sel: !switching, c: ATT }),
+            row(tile('s', 'B'), 'berth', '', '', 'MacBook Pro · main', { sel: switching, kbd: switching ? '⌘P' : '' }),
             row(tile('b', 'C'), 'cedar', '', '', 'MacBook Pro · develop', { c: ACT }),
             row(tile('h', 'S'), 'sigo-mobile', '', '', 'Mac mini · Offline'),
             row(tile('h', 'H'), 'sigo', '', '', 'MacBook Pro · main · Current')
           ]}
         ],
-        hintsLeft: ['⌘P Next', 'Release ⌘ Open', '⌘↵ Open in new window'], hintsRight: ['⌫ All results']
+        hintsLeft: switching ? ['⌘P Next', 'Release ⌘ Open'] : ['↑↓ Select', '↵ Open'],
+        hintsRight: [switching ? 'esc Cancel' : '⌫ All results']
       },
       actions: {
         query: 'sig', placeholder: '', chips: [], listLabel: 'Results',
         groups: null,
-        hintsLeft: ['↑↓ Select', '↵ Run'], hintsRight: ['esc Back']
+        hintsLeft: ['↑↓ Select', '↵ Choose'], hintsRight: ['esc Back']
       },
       inside: {
         query: '', placeholder: 'Search in sigo', chips: [{ label: 'sigo', aria: 'Leave sigo' }], listLabel: 'Tabs and terminals in sigo',
@@ -162,10 +161,11 @@ class Component extends DCLogic {
       }
     };
     V.actions.groups = V.results.groups;
-    const v = V[view] || V.empty;
+    const v = switching ? V.spaces : V[view] || V.empty;
     return Object.assign({
       theme, themeClass: dark ? 'sd-dark' : 'sd-light',
       showActions: view === 'actions',
+      listSize: view === 'actions' ? 'min-height: 332px' : '',
       actions: [
         action('Open', '↵', true),
         action('Open in new window', '⌘↵'),

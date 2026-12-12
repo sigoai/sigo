@@ -243,11 +243,11 @@ One selectable result in the Command palette: a Space, terminal, Bot, Bot conver
 _Avoid_: Result, entry, row (in domain language)
 
 **Scope**:
-A restriction of the Command palette to one kind of Palette item, such as only Spaces or only Commands, shown as a removable chip in the search field.
+A restriction of the Command palette to a kind of Palette item or a container, such as Spaces, Commands, or the terminals in one Space, shown as a removable chip in the search field.
 _Avoid_: Filter, mode, prefix (for the restriction itself)
 
 **Favorite**:
-A Palette item the user keeps at the top of the empty Command palette on this device. Unrelated to an Inbox Pin.
+A Palette item the user keeps in the Favorites group of the empty Command palette on this device. Unrelated to an Inbox Pin.
 _Avoid_: Pin, star, bookmark (in the Command palette)
 
 **Palette memory**:

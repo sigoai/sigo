@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:65f371870a64acd4`
+- Source hash: `sha256:9c9093dd4853cdc4`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | empty / results / spaces / actions / inside | "empty" |
+| `view` | enum | empty / results / spaces / spaces-switching / actions / inside | "empty" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=empty / results / spaces / actions / inside | desktop | partial | 0 |
+| view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 0 |
 | view=empty / results / spaces / actions / inside | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
@@ -35,6 +35,8 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 | view=results | light | `DeskPalette/view-results.light.png` |
 | view=spaces | dark | `DeskPalette/view-spaces.dark.png` |
 | view=spaces | light | `DeskPalette/view-spaces.light.png` |
+| view=spaces-switching | dark | `DeskPalette/view-spaces-switching.dark.png` |
+| view=spaces-switching | light | `DeskPalette/view-spaces-switching.light.png` |
 | view=actions | dark | `DeskPalette/view-actions.dark.png` |
 | view=actions | light | `DeskPalette/view-actions.light.png` |
 | view=inside | dark | `DeskPalette/view-inside.dark.png` |
@@ -46,7 +48,7 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-group`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`
+`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -130,9 +132,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mac mini · Offline”
 - “Sig”
 - “n out”
-- “Use "sig" with”
-- “New Space in ~/”
-- “This computer”
 - “⌘↵ Open in new window”
 - “esc Clear”
 - “Search Spaces”
@@ -144,8 +143,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “MacBook Pro · main · Current”
 - “⌘P Next”
 - “Release ⌘ Open”
+- “esc Cancel”
 - “⌫ All results”
-- “↵ Run”
+- “↵ Choose”
 - “esc Back”
 - “Search in sigo”
 - “Leave sigo”

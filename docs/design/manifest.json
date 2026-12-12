@@ -2328,7 +2328,7 @@
     {
       "board": "DeskPalette",
       "state": {
-        "view": "empty|results|spaces|actions|inside"
+        "view": "empty|results|spaces|spaces-switching|actions|inside"
       },
       "platform": "desktop",
       "target": {
