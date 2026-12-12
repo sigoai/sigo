@@ -179,17 +179,14 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
         .cores.find(({ terminals }) => terminals.some(({ address }) => address === "t7"))?.coreId;
       expect(coreId).toBeDefined();
     }).toPass({ timeout: 20_000 });
-    const channel = await openDeviceRecords(target, device, session);
-    records = channel.channel;
-    if (!records || !coreId)
-      throw new Error(`Cannot open the paired phone's terminal stream (${channel.status}).`);
-    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
-    records.send(
-      { kind: "mount", mountId: 1, visible: true, reference },
-      { kind: "take", mountId: 1, takeId: 1, cols: 80, rows: 24 },
-    );
-    const control = await records.control(1, 1);
-    expect(control).toMatchObject({ owner: "self", take: "taken" });
+    const readProbe = core.probe;
+    const original = await readProbe();
+    // Finish the Desktop's initial terminal focus before handing input to the phone.
+    await desktop.getByRole("region", { name: "Terminal screen" }).press("Enter");
+    const desktopInput = "desktop-before-phone";
+    await desktop.keyboard.type(desktopInput);
+    const desktopKeys = original.keys + Buffer.from(desktopInput).toString("hex");
+    await expect.poll(readProbe).toMatchObject({ pid: original.pid, keys: desktopKeys });
 
     const bots = desktopBots(desktop);
     await detectCliAgents(bots);
@@ -205,22 +202,67 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
       operationId: "desktop-quit",
     });
     await expect.poll(() => existsSync(model.started)).toBe(true);
+
+    const channel = await openDeviceRecords(target, device, session);
+    const phone = channel.channel;
+    records = phone;
+    if (!phone || !coreId)
+      throw new Error(`Cannot open the paired phone's terminal stream (${channel.status}).`);
+    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    phone.send({ kind: "mount", mountId: 1, visible: true, reference });
+    expect(await phone.control(1, 0)).toMatchObject({
+      owner: "other",
+      holder: { kind: "computer" },
+    });
+    phone.send({ kind: "take", mountId: 1, takeId: 1, cols: 80, rows: 24 });
+    const control = await phone.control(1, 1);
+    expect(control).toMatchObject({ owner: "self", take: "taken" });
+    const duringLease = phone.records.length;
+
+    let expectedKeys = desktopKeys;
+    const sendPhoneInput = async (seq: number, text: string) => {
+      const data = Buffer.from(text);
+      expectedKeys += data.toString("hex");
+      phone.send({ kind: "input", mountId: 1, epoch: control.epoch, seq, data });
+      await expect
+        .poll(async () => ({
+          receipt: phone.records.find(
+            (record) => record.kind === "input_receipt" && record.seq === seq,
+          ),
+          probe: await readProbe(),
+          echoed: phone.output(1).includes(`KEYS[${expectedKeys}]`),
+        }))
+        .toMatchObject({
+          receipt: { mountId: 1, seq, result: "accepted" },
+          probe: { pid: original.pid, keys: expectedKeys },
+          echoed: true,
+        });
+    };
+
+    await sendPhoneInput(1, "phone-before-desktop-quit");
     await app.close();
     app = undefined;
+    expect(desktop.isClosed()).toBe(true);
     model.complete();
 
-    // Reuse the already-open phone stream. The input must reach the real PTY without a reconnect.
-    const input = "phone-after-desktop-quit";
-    records.send({
-      kind: "input",
-      mountId: 1,
-      epoch: control.epoch,
-      seq: 1,
-      data: Buffer.from(input),
+    // Use the same channel, mount, and epoch after Quit. There is only one phone takeover.
+    await sendPhoneInput(2, "phone-after-desktop-quit");
+    const continuing = phone.records.slice(duringLease);
+    expect(continuing.filter((record) => record.kind === "unmounted")).toEqual([]);
+    for (const record of continuing) {
+      if (record.kind === "control")
+        expect(record).toMatchObject({ owner: "self", epoch: control.epoch });
+    }
+    await test.info().attach("phone-control-continuity", {
+      body: JSON.stringify({
+        daemonPid: daemon.pid,
+        terminalPid: original.pid,
+        mountId: control.mountId,
+        epoch: control.epoch,
+        receipts: continuing.filter((record) => record.kind === "input_receipt"),
+      }),
+      contentType: "application/json",
     });
-    await expect
-      .poll(async () => (await core!.probe()).keys)
-      .toContain(Buffer.from(input).toString("hex"));
     const owner = new HostDaemonClient({ stateDirectory }).session();
     await expect
       .poll(async () => {
