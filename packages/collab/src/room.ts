@@ -46,8 +46,10 @@ function documentEditScope(
   accountId: string,
   state: string,
 ): Uint8Array<ArrayBuffer> {
-  return new TextEncoder().encode(
-    JSON.stringify([identity.workspaceId, identity.roomId, accountId, state]),
+  return new Uint8Array(
+    new TextEncoder().encode(
+      JSON.stringify([identity.workspaceId, identity.roomId, accountId, state]),
+    ),
   );
 }
 
