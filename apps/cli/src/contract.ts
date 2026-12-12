@@ -256,6 +256,21 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     ...envelope,
+    type: z.literal("terminal_send"),
+    terminal: terminalRowSchema,
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("terminal_exec"),
+    terminal: terminalRowSchema,
+    stdout: z.string(),
+    stderr: z.string(),
+    exitCode: z.number().int().min(0).max(255).nullable(),
+    timedOut: z.boolean(),
+    truncated: z.boolean(),
+  }),
+  z.strictObject({
+    ...envelope,
     type: z.literal("space_list"),
     spaces: z.array(spaceRowSchema),
     issues: z.array(workbenchIssue),

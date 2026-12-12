@@ -27,6 +27,12 @@ import {
   type AgentRecord,
 } from "./cli-agent-contract.ts";
 import {
+  CLI_TERMINAL_WRITE_FEATURE,
+  terminalWriteResultSchema,
+  type TerminalWriteCall,
+  type TerminalWriteResult,
+} from "./cli-terminal-write-contract.ts";
+import {
   CLI_WORKBENCH_FEATURE,
   cliWorkbenchReplySchema,
   type CliWorkbenchOperation,
@@ -188,6 +194,49 @@ export function requestNativeRemoteComputer(
       if (command.action === "workbench" && !protocol.features.includes(CLI_WORKBENCH_FEATURE))
         throw new NativeWorkbenchUnavailable();
       return remoteComputerResultSchema.parse(await client.remoteComputer(command, { signal }));
+    },
+  );
+}
+
+export {
+  TERMINAL_WRITE_TIMEOUT_MS,
+  terminalWriteOperationSchema,
+  type TerminalWriteCall,
+  type TerminalWriteError,
+  type TerminalWriteOperation,
+  type TerminalWriteResult,
+} from "./cli-terminal-write-contract.ts";
+
+export class NativeTerminalWriteUnavailable extends Error {}
+
+export function requestNativeTerminalWrite(
+  stateDirectory: string,
+  hello: EnvironmentHello,
+  call: TerminalWriteCall,
+  signal: AbortSignal,
+): Promise<TerminalWriteResult> {
+  return withNativeClient(
+    environmentSocketPath(stateDirectory),
+    signal,
+    MAX_INTERNAL_BODY_BYTES,
+    async (client) => {
+      const descriptor = {
+        ...hello,
+        features: [...new Set([...hello.features, CLI_TERMINAL_WRITE_FEATURE])],
+      };
+      const protocol = acceptEnvironmentHello(
+        descriptor,
+        await client.hello(descriptor, { signal }),
+      );
+      if (!protocol.features.includes(CLI_TERMINAL_WRITE_FEATURE))
+        throw new NativeTerminalWriteUnavailable();
+      signal.throwIfAborted();
+      try {
+        return terminalWriteResultSchema.parse(await client.terminalWrite(call, { signal }));
+      } catch {
+        // A disconnect may follow a delivered write. The invocation must never be repeated automatically.
+        return { kind: "terminal_error", code: "outcome_unknown" };
+      }
     },
   );
 }

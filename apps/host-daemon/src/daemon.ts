@@ -99,6 +99,15 @@ import {
 } from "./cli-terminal-attach-contract.ts";
 import { createCliTerminalAttach } from "./cli-terminal-attach.ts";
 import { cliTerminalRelayChannel } from "./cli-terminal-relay.ts";
+import {
+  CLI_TERMINAL_WRITE_FEATURE,
+  CLI_TERMINAL_WRITE_PATH,
+} from "./cli-terminal-write-contract.ts";
+import {
+  createTerminalWriteProcedure,
+  serveCliTerminalWriteTarget,
+} from "./cli-terminal-write-remote.ts";
+import { createCliTerminalWrite } from "./cli-terminal-write.ts";
 import { CLI_WORKBENCH_FEATURE, type CliWorkbenchOperation } from "./cli-workbench-contract.ts";
 import { readCliWorkbench } from "./cli-workbench.ts";
 import {
@@ -589,7 +598,11 @@ async function runHostDaemon(
       AbortSignal.any([signal, shutdown.signal]),
       true,
     );
-  protocol.features.push(CLI_AGENT_FEATURE, CLI_TERMINAL_ATTACH_FEATURE);
+  protocol.features.push(
+    CLI_AGENT_FEATURE,
+    CLI_TERMINAL_ATTACH_FEATURE,
+    CLI_TERMINAL_WRITE_FEATURE,
+  );
   const allowTerminalWrites = () => options.allowRemoteWrites === true;
   if (allowTerminalWrites()) protocol.features.push(CLI_TERMINAL_ATTACH_WRITE_FEATURE);
   if (options.updateRuntime) protocol.features.push(REMOTE_RUNTIME_UPDATE_FEATURE);
@@ -662,14 +675,40 @@ async function runHostDaemon(
     environmentId,
     remote: remoteComputer,
     allowWrites: allowTerminalWrites,
-    admit: (caller, target, take, signal) => operationApprovals.run(
-      caller,
-      { action: "Take control of Terminal", target: `${target.environmentId} / ${target.coreId} / ${target.address}` },
-      take,
-      signal,
-    ),
+    needsMachineAdmission: async (reference, signal) => {
+      const targets = await coreSessions.list(signal);
+      const target = targets.find(({ coreId }) => coreId === reference.coreId);
+      if (!target) throw new Error("Terminal target is unavailable.");
+      return target.machine !== undefined;
+    },
+    admit: (caller, target, take, signal) =>
+      operationApprovals.run(
+        caller,
+        {
+          action: "Take control of Terminal",
+          target: `${target.environmentId} / ${target.coreId} / ${target.address}`,
+        },
+        take,
+        signal,
+        (taken) => taken,
+      ),
     watchCore,
     shutdown: shutdown.signal,
+  });
+  const serveTerminalWrite = createCliTerminalWrite(coreSessions, environmentId, terminalControl);
+  const terminalWrite = createTerminalWriteProcedure({
+    serve: serveTerminalWrite,
+    coreSessions,
+    environmentId,
+    remote: remoteComputer,
+    allowWrites: options.allowRemoteWrites === true,
+    shutdown: shutdown.signal,
+    admit: (caller, facts, execute, signal) =>
+      operationApprovals.run(caller, facts, execute, signal, (result) => {
+        if (result.kind === "terminal_error" && result.code === "outcome_unknown")
+          throw new Error("Terminal write outcome is unknown.");
+        return result.kind === "sent" || result.kind === "executed";
+      }),
   });
   const streamsSupervisor =
     options.workers &&
@@ -682,6 +721,7 @@ async function runHostDaemon(
       remoteComputer: nativeRemoteComputer,
       ownerWorkbench,
       ownerAttach,
+      terminalWrite,
       agentCommand: (call, signal, caller) => agentCommand(call, signal, caller),
       log,
     });
@@ -1060,6 +1100,22 @@ async function runHostDaemon(
       );
       return;
     }
+    if (path === CLI_TERMINAL_WRITE_PATH) {
+      if (caller.kind !== "device") return refuse(response, 403, "device_only");
+      track(
+        serveCliTerminalWriteTarget(request, response, origin, {
+          stateDirectory,
+          environmentId,
+          environmentKey: identity.publicKey,
+          access,
+          allowWrites: options.allowRemoteWrites === true,
+          shutdown: shutdown.signal,
+          serve: serveTerminalWrite,
+        }),
+        response,
+      );
+      return;
+    }
     if (path === CLI_AGENT_READ_PATH || path === CLI_AGENT_WRITE_PATH) {
       if (caller.kind !== "device") return refuse(response, 403, "device_only");
       track(
@@ -1311,6 +1367,7 @@ async function runHostDaemon(
         remoteComputer: nativeRemoteComputer,
         ownerWorkbench,
         ownerAttach,
+        terminalWrite,
         agentCommand,
       });
   } catch (error) {

@@ -51,6 +51,13 @@ import {
   CLI_TERMINAL_RELAY_PATH,
 } from "./cli-terminal-attach-contract.ts";
 import {
+  CLI_TERMINAL_WRITE_FEATURE,
+  CLI_TERMINAL_WRITE_PATH,
+  terminalWriteResultSchema,
+  type TerminalWriteOperation,
+  type TerminalWriteResult,
+} from "./cli-terminal-write-contract.ts";
+import {
   CLI_WORKBENCH_CATALOG_PATH,
   CLI_WORKBENCH_FEATURE,
   CLI_WORKBENCH_SCREEN_PATH,
@@ -130,7 +137,12 @@ export class RemoteComputerPeer {
     });
   }
 
-  async #request(path: string, body: object, session: string | null): Promise<PeerReply> {
+  async #request(
+    path: string,
+    body: object,
+    session: string | null,
+    onDispatch?: () => void,
+  ): Promise<PeerReply> {
     const { signal, assertCurrent } = this.#options;
     signal.throwIfAborted();
     assertCurrent();
@@ -138,7 +150,10 @@ export class RemoteComputerPeer {
       this.#target,
       { path, body: JSON.stringify(body), session },
       signal,
-      assertCurrent,
+      () => {
+        assertCurrent();
+        onDispatch?.();
+      },
     );
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -247,6 +262,7 @@ export class RemoteComputerPeer {
         CLI_AGENT_FEATURE,
         CLI_TERMINAL_ATTACH_FEATURE,
         CLI_TERMINAL_ATTACH_WRITE_FEATURE,
+        CLI_TERMINAL_WRITE_FEATURE,
       ],
     };
     const reply = await this.#request(ENVIRONMENT_HELLO_PATH, hello, session);
@@ -369,6 +385,48 @@ export class RemoteComputerPeer {
     } catch (error: unknown) {
       if (!dispatched || !writing) throw error;
       yield { kind: "agent_error", code: "outcome_unknown" };
+    }
+  }
+
+  async terminalWrite(
+    session: string,
+    generation: string,
+    source: { id: string; generation: string },
+    operation: TerminalWriteOperation,
+  ): Promise<TerminalWriteResult> {
+    const proof = await this.#proof("cli-terminal-write", session);
+    if (!proof) throw new RemoteComputerFailure("device_revoked");
+    let dispatched = false;
+    try {
+      const reply = await this.#request(
+        CLI_TERMINAL_WRITE_PATH,
+        { ...proof, generation, source, operation },
+        session,
+        () => {
+          dispatched = true;
+        },
+      );
+      if (reply.status === 401 || reply.status === 403)
+        return { kind: "error", code: "device_revoked" };
+      if (reply.status === 404 || reply.status === 405)
+        return { kind: "error", code: "update_daemon" };
+      if (reply.status === 400) return { kind: "error", code: "failed" };
+      if (reply.status !== 200) return { kind: "terminal_error", code: "outcome_unknown" };
+      const result = terminalWriteResultSchema.parse(reply.body);
+      if (
+        result.kind === "sent" ||
+        result.kind === "executed" ||
+        result.kind === "terminal_error" ||
+        (result.kind === "error" &&
+          (result.code === "link_changed" ||
+            result.code === "remote_write_disabled" ||
+            result.code === "device_revoked"))
+      )
+        return result;
+      return { kind: "terminal_error", code: "outcome_unknown" };
+    } catch (error) {
+      if (!dispatched) throw error;
+      return { kind: "terminal_error", code: "outcome_unknown" };
     }
   }
 

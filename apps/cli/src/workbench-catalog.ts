@@ -333,6 +333,7 @@ export async function requireWorkbenchReference(
   kind: "pane" | "space",
   selector: string | undefined,
   command: string,
+  missingTerminalIsUnavailable = false,
 ): Promise<ReferenceLocation> {
   const request = {
     kind,
@@ -363,5 +364,7 @@ export async function requireWorkbenchReference(
     const issue = catalog.issues.find((entry) => entry.targetId === targetId)?.error;
     if (issue) throw new CliFailure(issue.code, issue.message, issue.next, issue.requestId);
   }
+  if (missingTerminalIsUnavailable && result.kind === "unmatched" && result.resource !== "computer")
+    throw unavailableWorkbench({ kind: "unavailable", reason: "terminal_unavailable" });
   return requireReference(request);
 }

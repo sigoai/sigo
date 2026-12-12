@@ -1,4 +1,4 @@
-import type { TerminalReference } from "@sigo/terminals/contract";
+import { decodeTerminalRecords, type TerminalReference } from "@sigo/terminals/contract";
 import { WebSocket } from "ws";
 
 import {
@@ -26,12 +26,13 @@ interface AttachOptions {
   allowWrites: () => boolean;
   watchCore: WorkbenchAccess["watch"];
   shutdown: AbortSignal;
-  admit?: (
+  needsMachineAdmission(reference: TerminalReference, signal: AbortSignal): Promise<boolean>;
+  admit: (
     caller: NativeCaller,
     target: TerminalReference,
-    take: (signal: AbortSignal) => Promise<void>,
+    take: (signal: AbortSignal) => Promise<boolean>,
     signal: AbortSignal,
-  ) => Promise<void | AdmissionResult>;
+  ) => Promise<boolean | AdmissionResult>;
 }
 
 type Attachment = (peer: WebSocket, caller: NativeCaller) => void;
@@ -69,7 +70,7 @@ export function createCliTerminalAttach(options: AttachOptions): Attachment {
         (call.scope === "owner" && call.reference.environmentId !== options.environmentId)
       )
         return sendStatus(peer, { kind: "error", code: "invalid_request" });
-      if (call.scope === "owner") await serveLocal(options, peer, call, messages, signal);
+      if (call.scope === "owner") await serveLocal(options, peer, caller, call, messages, signal);
       else await serveRemote(options, peer, caller, call, messages, signal);
     })()
       .catch(() => peer.terminate())
@@ -87,6 +88,7 @@ type Messages = ReturnType<typeof terminalSocketMessages>;
 async function serveLocal(
   options: AttachOptions,
   peer: WebSocket,
+  caller: NativeCaller,
   call: Extract<TerminalAttachCall, { scope: "owner" }>,
   messages: Messages,
   signal: AbortSignal,
@@ -94,6 +96,9 @@ async function serveLocal(
   const active = () => !signal.aborted;
   const records = new AttachRecords(call.reference);
   let draining = Promise.resolve();
+  let guarded = false;
+  let admitted = false;
+  let waiting: TakeReceipt | undefined;
   const channel = options.dataChannels.open(
     {
       controlScopeId: `native:${call.clientId}`,
@@ -105,6 +110,7 @@ async function serveLocal(
     },
     {
       send(bytes) {
+        waiting?.observe(bytes);
         draining = sendTerminalSocket(peer, bytes).catch(() => peer.terminate());
         return peer.bufferedAmount;
       },
@@ -115,7 +121,39 @@ async function serveLocal(
   try {
     for await (const { binary, bytes } of messages) {
       if (!binary) throw new Error("Expected terminal records.");
-      records.decode(bytes);
+      const record = records.decode(bytes);
+      if (record.kind === "mount")
+        guarded = await options.needsMachineAdmission(record.reference, signal);
+      if (guarded && record.kind === "take") {
+        if (!options.allowWrites()) {
+          await sendStatus(peer, { kind: "error", code: "remote_write_disabled" });
+          return;
+        }
+        if (waiting) throw new Error("A terminal takeover is awaiting approval.");
+        admitted = false;
+        const receipt = takeReceipt(record.takeId);
+        waiting = receipt;
+        const take = async (execution: AbortSignal) => {
+          const active = AbortSignal.any([signal, execution]);
+          active.throwIfAborted();
+          channel.receive(bytes);
+          admitted = await receipt.finish(active);
+          waiting = undefined;
+          return admitted;
+        };
+        const result = await options.admit(caller, call.reference, take, signal);
+        if (typeof result !== "boolean") {
+          await sendStatus(peer, result);
+          if (result.kind === "error") return;
+        }
+        continue;
+      }
+      if (
+        guarded &&
+        (record.kind === "input" || record.kind === "resize") &&
+        (!admitted || !options.allowWrites())
+      )
+        throw new Error("Terminal control has not been admitted.");
       channel.receive(bytes);
     }
   } finally {
@@ -148,7 +186,7 @@ async function serveRemote(
   const active = AbortSignal.any([signal, tunnel.signal]);
   const records = new AttachRecords(call.reference);
   let admitted = false;
-  let pending = false;
+  let waiting: TakeReceipt | undefined;
   async function upstream() {
     for await (const { binary, bytes } of messages) {
       if (!binary) throw new Error("Expected terminal records.");
@@ -158,8 +196,9 @@ async function serveRemote(
           await sendStatus(peer, { kind: "error", code: "remote_write_disabled" });
           return;
         }
-        if (pending) throw new Error("A terminal takeover is awaiting approval.");
-        pending = true;
+        if (waiting) throw new Error("A terminal takeover is awaiting approval.");
+        const receipt = takeReceipt(record.takeId);
+        waiting = receipt;
         admitted = false;
         const take = async (execution: AbortSignal) => {
           execution.throwIfAborted();
@@ -167,14 +206,12 @@ async function serveRemote(
           if (!options.allowWrites() || peer.readyState !== WebSocket.OPEN)
             throw new Error("The terminal attachment no longer permits takeover.");
           await stream.send(bytes);
-          admitted = true;
-          pending = false;
+          admitted = await receipt.finish(AbortSignal.any([active, execution]));
+          waiting = undefined;
+          return admitted;
         };
-        // Explicitly enabled deployments keep working before SIGO-707 installs approval admission.
-        const result = options.admit
-          ? await options.admit(caller, call.reference, take, active)
-          : await take(active);
-        if (result) {
+        const result = await options.admit(caller, call.reference, take, active);
+        if (typeof result !== "boolean") {
           await sendStatus(peer, result);
           if (result.kind === "error") return;
         }
@@ -189,7 +226,10 @@ async function serveRemote(
     }
   }
   async function downstream() {
-    for await (const bytes of stream.body) await sendTerminalSocket(peer, bytes);
+    for await (const bytes of stream.body) {
+      waiting?.observe(bytes);
+      await sendTerminalSocket(peer, bytes);
+    }
   }
   try {
     await Promise.race([upstream(), downstream()]);
@@ -198,4 +238,35 @@ async function serveRemote(
     stream.close();
     peer.close();
   }
+}
+
+interface TakeReceipt {
+  observe(bytes: Uint8Array): void;
+  finish(signal: AbortSignal): Promise<boolean>;
+}
+
+function takeReceipt(takeId: number): TakeReceipt {
+  let resolve: (taken: boolean) => void;
+  const promise = new Promise<boolean>((settle) => {
+    resolve = settle;
+  });
+  return {
+    observe(bytes) {
+      for (const record of decodeTerminalRecords(bytes, "down")) {
+        if (record.kind === "control" && record.takeId === takeId) resolve(record.take === "taken");
+      }
+    },
+    async finish(signal) {
+      const bounded = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+      bounded.throwIfAborted();
+      return new Promise((settle, fail) => {
+        const abort = () => fail(bounded.reason);
+        bounded.addEventListener("abort", abort, { once: true });
+        void promise.then((taken) => {
+          bounded.removeEventListener("abort", abort);
+          settle(taken);
+        });
+      });
+    },
+  };
 }

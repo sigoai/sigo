@@ -36,6 +36,12 @@ With `--json`, attach requires a TTY on stdin and writes NDJSON records to stdou
 
 A Terminal reference uses `computer[:target]/space/tab.pane` and a Space reference uses `computer[:target]/space`. Use names, IDs, or unique prefixes, and percent-encode delimiters inside names. The CLI can infer omitted parts from the current pane or exact Git checkout. Terminals without a Pane still appear in the list with a selectable reference.
 
+Use `sigo terminal send <reference> <text>` to write exact UTF-8 input to the live Terminal. Include any line endings in the argument. The Terminal receives no additional Enter key. Pass `--` before text that begins with a dash.
+
+Use `sigo terminal exec <reference> -- <program> [arguments...]` to execute an argv in the live Terminal's current working directory on the selected Computer or Remote machine. Use an explicit shell executable when you need shell expansion. The command emits captured stdout and stderr on the corresponding streams and returns the program's exit status. Put `--json` before `--` for a single `terminal_exec` record with UTF-8 output, a nullable `exitCode`, `timedOut`, and `truncated`. A timeout after 10 seconds returns status 124. If a signal ends the program without an exit status, Sigo returns status 1. The serialized write operation is limited to 3,000 bytes and exec retains up to 512 KiB of combined output, giving stdout priority.
+
+Cross-Computer Terminal writes are disabled by default. Both Host daemons must start with `SIGO_ALLOW_REMOTE_WRITES=1` to enable them. An unavailable Terminal returns status 1, and an offline Computer or core returns status 5. If the write outcome is uncertain, check the selected Terminal before trying again.
+
 ## Manage the Host daemon
 
 The Host daemon supports macOS and Linux. `sigo daemon install` registers and starts a per-user service through launchd on macOS or `systemd --user` on Linux. The registration starts automatically at sign-in. On Linux, enable linger with `loginctl enable-linger "$USER"` where the Host daemon needs to start at boot and survive sign-out.
