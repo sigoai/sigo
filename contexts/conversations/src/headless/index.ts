@@ -75,3 +75,4 @@ export {
   type ChatViewStatus,
 } from "./chat-status.ts";
 export { SETTING_CONFIRM_MS, useAgentSettings } from "./use-agent-settings.ts";
+export { SUGGESTION_READS_MS, useAgentSuggestion } from "./use-agent-suggestion.ts";

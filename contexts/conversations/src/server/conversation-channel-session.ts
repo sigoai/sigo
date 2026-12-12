@@ -25,6 +25,7 @@ import { bridgeAgentFor } from "./bridge-protocol.ts";
 import { listClaudeCommands } from "./claude-commands.ts";
 import { startClaudeFeed, type ConversationFeed } from "./claude-feed.ts";
 import { resolveClaudeConversation } from "./claude-session.ts";
+import { claudeSuggestion } from "./claude-suggestion.ts";
 import { startCodexFeed } from "./codex-feed.ts";
 import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
 import { chunkWithinBudget } from "./frame-budget.ts";
@@ -102,6 +103,10 @@ export interface ConversationChannelSessionOptions {
         reference: TerminalReference,
         signal: AbortSignal,
       ) => Promise<"stopped" | ConversationStopFailure>)
+    | undefined;
+  /** The terminal's screen as text, for what an agent shows only there (decision 0127); omitted, nothing is read. */
+  readonly readScreen?:
+    | ((reference: TerminalReference, signal: AbortSignal) => Promise<string | undefined>)
     | undefined;
   /** Saves an image pasted into the composer next to the terminal; omitted, every image is refused as `forbidden`. */
   readonly saveImage?: SaveChatImage | undefined;
@@ -375,6 +380,18 @@ export function createConversationChannelSession(
     if (!lifetime.signal.aborted) send({ id, op: "commands", seq, commands });
   }
 
+  /** The message Claude Code suggests next, read off its input on screen; other agents show none (decision 0127). */
+  async function readSuggestion(id: number, seq: number): Promise<void> {
+    const reference = feeds.has(id) ? references.get(id) : undefined;
+    const facts = reference && (await options.resolveTerminal(reference, lifetime.signal));
+    const screen =
+      reference && facts?.app === CLAUDE_CODE_APP
+        ? await options.readScreen?.(reference, lifetime.signal)
+        : undefined;
+    const text = screen === undefined ? undefined : claudeSuggestion(screen);
+    if (!lifetime.signal.aborted) send({ id, op: "suggestion", seq, ...(text && { text }) });
+  }
+
   function end(reason: ConversationsEndReason): void {
     if (closed) return;
     send({ id: 0, op: "end", reason });
@@ -416,6 +433,11 @@ export function createConversationChannelSession(
       if (request.op === "commands") {
         return void listCommands(request.id, request.seq).catch(() =>
           send({ id: request.id, op: "commands", seq: request.seq, commands: [] }),
+        );
+      }
+      if (request.op === "suggestion") {
+        return void readSuggestion(request.id, request.seq).catch(() =>
+          send({ id: request.id, op: "suggestion", seq: request.seq }),
         );
       }
       if (

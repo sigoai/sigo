@@ -39,6 +39,7 @@ function connected(
   send?: Parameters<typeof createConversationChannelSession>[0]["send"],
   saveImage?: Parameters<typeof createConversationChannelSession>[0]["saveImage"],
   stopTurn?: Parameters<typeof createConversationChannelSession>[0]["stop"],
+  readScreen?: Parameters<typeof createConversationChannelSession>[0]["readScreen"],
 ) {
   const received: unknown[] = [];
   let opens = 0;
@@ -52,6 +53,7 @@ function connected(
         send,
         saveImage,
         stop: stopTurn,
+        readScreen,
         transport: {
           send: (text) => events.message(text),
           close: () => events.close(),
@@ -233,6 +235,7 @@ describe("conversations client", () => {
     const stop = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
     await expect(client.commands(REF)).resolves.toEqual([]);
+    await expect(client.suggestion(REF)).resolves.toBeUndefined();
     await expect(
       client.uploadImage(REF, { type: "image/png", bytes: new Uint8Array([1]) }),
     ).resolves.toBe("unavailable");
@@ -483,6 +486,18 @@ describe("conversations client", () => {
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
     const commands = await client.commands(REF);
     expect(commands[0]).toEqual({ name: "clear", description: "Start a new conversation" });
+    stop();
+  });
+
+  it("asks for the agent's suggestion once Chat is open, and gets none before (decision 0127)", async () => {
+    const rule = "─".repeat(40);
+    const { client } = connected(undefined, undefined, undefined, undefined, async () =>
+      [rule, "❯ commit it", rule].join("\n"),
+    );
+    await expect(client.suggestion(REF)).resolves.toBeUndefined();
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    await expect(client.suggestion(REF)).resolves.toBe("commit it");
     stop();
   });
 });

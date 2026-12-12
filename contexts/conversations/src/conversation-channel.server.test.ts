@@ -52,7 +52,7 @@ function harness(
   facts: ConversationTerminalFacts | undefined,
   send?: SessionOptions["send"],
   saveImage?: SessionOptions["saveImage"],
-  more?: Pick<SessionOptions, "mayControl" | "stop">,
+  more?: Pick<SessionOptions, "mayControl" | "stop" | "readScreen">,
 ) {
   const sent: ConversationsResponse[] = [];
   const closed: string[] = [];
@@ -98,6 +98,33 @@ describe("conversation channel", () => {
       more: true,
     });
     h.session.close();
+  });
+
+  it("reads the message Claude Code suggests next off its input, and none for other agents (decision 0127)", async () => {
+    await writeFile(transcript, user("u1", "one") + assistant("a1", "two"));
+    const rule = "─".repeat(40);
+    const readScreen = vi.fn(
+      async () => `⏺ two\n${rule}\n❯\u00a0run the tests\n${rule}\n  ? for shortcuts`,
+    );
+    const h = harness(claude, undefined, undefined, { readScreen });
+    // Before the conversation is open there is nothing to suggest for, and the screen is not read.
+    h.session.receive(JSON.stringify({ id: 1, op: "suggestion", seq: 1 }));
+    await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, op: "suggestion", seq: 1 }));
+    h.open();
+    await vi.waitFor(() => expect(h.sent.some((frame) => frame.op === "opened")).toBe(true));
+    h.session.receive(JSON.stringify({ id: 1, op: "suggestion", seq: 2 }));
+    await vi.waitFor(() =>
+      expect(h.sent).toContainEqual({ id: 1, op: "suggestion", seq: 2, text: "run the tests" }),
+    );
+    expect(readScreen).toHaveBeenCalledExactlyOnceWith(REF, expect.any(AbortSignal));
+    h.session.close();
+
+    await mkdir(join(home, "codex-reports"), { recursive: true });
+    const codex = harness({ app: "codex", pid: 200 }, undefined, undefined, { readScreen });
+    codex.session.receive(JSON.stringify({ id: 1, op: "suggestion", seq: 3 }));
+    await vi.waitFor(() => expect(codex.sent).toContainEqual({ id: 1, op: "suggestion", seq: 3 }));
+    expect(readScreen).toHaveBeenCalledOnce();
+    codex.session.close();
   });
 
   it("pages earlier entries on request until none are left", async () => {

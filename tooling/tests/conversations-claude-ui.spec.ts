@@ -683,6 +683,17 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     // A Quick reply takes control as the replier (ADR-0007), so the PTY size after it is not Chat's to keep.
     await expect(answered).toHaveCount(0, { timeout: 10_000 });
 
+    // After a turn Claude Code may draft the next message in its own input (decision 0127): Chat's empty field shows
+    // the suggestion and Tab takes it. Chat reads it once the conversation moves on and the agent is free.
+    core("keys", claude, "s", "enter");
+    await composer.fill("thanks");
+    await composer.press("Enter");
+    await expect(composer).toHaveAttribute("placeholder", "run the tests", { timeout: 15_000 });
+    await chatLayer.screenshot({ path: test.info().outputPath("chat-suggestion.png") });
+    await composer.press("Tab");
+    await expect(composer).toHaveValue("run the tests");
+    await composer.fill("");
+
     // A long conversation opens on its latest page; scrolling up pages in earlier messages above, and what the user
     // was reading stays in view (ADR-0012).
     await claudePane.getByRole("button", { name: "Pane menu" }).click();

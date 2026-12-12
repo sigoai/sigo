@@ -14,6 +14,7 @@ import {
   chatViewStatus,
   toChatEntries,
   useAgentSettings,
+  useAgentSuggestion,
 } from "@sigo/conversations/headless";
 import type { ReadChatImage } from "@sigo/files/client";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
@@ -160,6 +161,7 @@ export type PaneChatAgent = Pick<
   | "handsBack"
   | "uploadImage"
   | "commands"
+  | "suggestion"
   | "setConfig"
   | "loadOlder"
   | "tasksFolded"
@@ -201,6 +203,10 @@ export function PaneChatBody({
       setConfig: (configId, value) => changeSetting(agent.setConfig, configId, value),
     },
   );
+  const suggestion = useAgentSuggestion(agent.suggestion, {
+    free: !activity && !request.request && state.status === "open",
+    turn: state.status === "open" ? state.entries.at(-1)?.id : undefined,
+  });
   return (
     <ChatThread
       bare
@@ -233,6 +239,7 @@ export function PaneChatBody({
           : (image, signal) => attachImage(agent.uploadImage, image, signal),
         imagesRefused: refusesImages ? CHAT_IMAGES_REFUSED : undefined,
         listCommands: agent.commands,
+        suggestion,
         // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
         onStop: activity ? () => stopTurn(agent, state, onTerminal) : undefined,
         // The agent's settings: a Chat bridge's as it reports them (0109), Claude Code's and Codex's as they keep them (0114).

@@ -250,6 +250,8 @@ function ChatThread({
               }}
               onTerminal={onTerminal}
               {...composer}
+              // The agent's suggestion is for its next message: gone once one is on its way or the agent works.
+              suggestion={working || request ? undefined : composer?.suggestion}
               onStop={
                 composer?.onStop &&
                 (async () => {

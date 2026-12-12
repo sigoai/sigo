@@ -85,6 +85,11 @@ interface ChatComposerOptions {
   onSetting?: SetChatSetting | undefined;
   /** The agent's limits as it last reported them: a ring at the end of the row under the box (decision 0119, ADR-0053). */
   usage?: ChatUsage | undefined;
+  /**
+   * What the agent suggests sending next (decision 0127): the empty field shows it in place of its placeholder, and Tab
+   * takes it into the draft, as in Claude Code's own input.
+   */
+  suggestion?: string | undefined;
 }
 
 /**
@@ -107,6 +112,7 @@ function ChatComposer({
   settings,
   onSetting,
   usage,
+  suggestion,
   question,
   refused,
 }: ChatComposerOptions & {
@@ -128,6 +134,7 @@ function ChatComposer({
   const picker = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | undefined>(undefined);
   const listId = useId();
+  const suggestionHint = useId();
   const images = useComposerImages(attachImage);
   // Long pastes by number, while their stand-ins sit in the draft.
   const pastes = useRef(new Map<number, string>());
@@ -273,6 +280,13 @@ function ChatComposer({
         else setDismissed(start);
         return;
       }
+    }
+    if (event.key === "Tab" && !event.shiftKey && suggestion && !draft && !refused) {
+      event.preventDefault();
+      setDraft(suggestion);
+      setCaret(suggestion.length);
+      nextCaret.current = suggestion.length;
+      return;
     }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
@@ -440,10 +454,16 @@ function ChatComposer({
               aria-autocomplete={searchFiles || listCommands ? "list" : undefined}
               aria-controls={menu ? listId : undefined}
               aria-activedescendant={menu ? `${listId}-${active}` : undefined}
-              placeholder={refused ?? `Message ${agentName}`}
+              placeholder={refused ?? suggestion ?? `Message ${agentName}`}
+              aria-describedby={suggestion && !refused && !draft ? suggestionHint : undefined}
               className="field-sizing-content max-h-44 min-h-5.5 flex-1 resize-none border-0 bg-transparent p-0 text-body-lg leading-5.5 text-fg outline-none placeholder:text-fg-subtle"
             />
           </label>
+          {suggestion && (
+            <span id={suggestionHint} className="sr-only">
+              Press Tab to use the suggestion
+            </span>
+          )}
           {slot}
         </div>
         {attachImage && (

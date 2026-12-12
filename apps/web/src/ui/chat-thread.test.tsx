@@ -201,6 +201,35 @@ describe("ChatThread", () => {
     expect(within(list()).getByText("/Users/me/notes.md says hi")).toBeInTheDocument();
   });
 
+  test("the agent's suggestion fills the empty field, Tab takes it, and it is gone while the agent works (decision 0127)", () => {
+    const props = {
+      onKey: vi.fn(),
+      onTerminal: vi.fn(),
+      onSend: vi.fn(() => Promise.resolve(true)),
+      composer: { suggestion: "run the tests" },
+    };
+    const { rerender } = render(<ChatThread {...props} entries={ENTRIES} />);
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
+    expect(input).toHaveAttribute("placeholder", "run the tests");
+    expect(input).toHaveAccessibleDescription("Press Tab to use the suggestion");
+
+    // A draft of the user's own is never replaced.
+    fireEvent.change(input, { target: { value: "my own" } });
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("my own");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("run the tests");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.onSend).toHaveBeenCalledWith("run the tests");
+    // Sent, it waits for the agent's record: the field is back to its own placeholder.
+    expect(input).toHaveAttribute("placeholder", "Message claude");
+
+    rerender(<ChatThread {...props} entries={ENTRIES} activity={{ detail: "2s" }} />);
+    expect(input).toHaveAttribute("placeholder", "Message claude");
+    expect(input).not.toHaveAccessibleDescription();
+  });
+
   test("a message's images sit above it as thumbnails and its @ files are chips, each opening in the file peek (decision 0089)", () => {
     const image = "/Users/me/.local/state/herdr-core/default/files/t70/sigo-chat.png";
     const onOpenFile = vi.fn();

@@ -125,6 +125,12 @@ export class ConversationsChannels {
         if (reference.environmentId !== this.#options.environmentId) return "unavailable";
         return control.interrupt(reference, access.holder(), signal);
       },
+      // Reading the screen is viewing the terminal, which this channel's access already allows (decision 0127).
+      readScreen: async (reference, signal) => {
+        if (reference.environmentId !== this.#options.environmentId) return undefined;
+        const core = await this.#options.coreSessions.find(reference.coreId, signal);
+        return core?.screen(reference.address, signal);
+      },
       // An image pasted into the composer lands next to the terminal like terminal image paste (ADR-0027); its path
       // is only typed when the message is sent, so it needs what sending needs.
       // A Chat bridge whose agent takes images gets it instead, after the same checks.
