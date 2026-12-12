@@ -446,7 +446,7 @@ export function createRuntimeSupervisor(
           request.url ?? "/",
           response,
           { actorId: access.actorId, actorLabel: access.actorLabel, body },
-          { signal: lifetime.signal, active: access.active },
+          { signal: lifetime.signal, active: () => access.active() },
         );
       } finally {
         unwatch();
