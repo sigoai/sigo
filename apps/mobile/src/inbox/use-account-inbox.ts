@@ -66,9 +66,9 @@ export function useAccountInbox(
   }, [feed, computers]);
   const inboxes = useInbox(feed);
   useEffect(() => {
-    accountInboxesStore.setState(inboxes);
+    accountInboxesStore.setState(inboxes, true);
     return () => {
-      accountInboxesStore.setState([]);
+      accountInboxesStore.setState([], true);
     };
   }, [inboxes]);
   // Reconcile presented notifications against Inbox on app open: clear requests from Notification Center if the connected computer no longer has them.
