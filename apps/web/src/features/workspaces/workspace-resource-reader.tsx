@@ -1,3 +1,4 @@
+import { documentEditPath, documentEditSnapshotSchema } from "@sigo/collab/schema";
 import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
 import {
   GET_DOCUMENT_QUERY,
@@ -19,16 +20,29 @@ import { MarkdownPreview } from "../tasks/task-description-section.tsx";
 import { WorkspacesLoading } from "./workspaces-status.tsx";
 
 async function readResource(
-  client: ReturnType<typeof createWorkspaceHttpClient>,
+  options: Parameters<typeof createWorkspaceHttpClient>[0],
   kind: "page" | "project",
   id: string,
   signal: AbortSignal,
 ) {
+  const client = createWorkspaceHttpClient(options);
   if (kind === "page") {
     const response = await client.query({ type: GET_DOCUMENT_QUERY, payload: id }, { signal });
     const document = workspaceDocumentSchema.nullable().parse(response.result);
     if (!document || document.id !== id) return null;
-    return { kind, document } as const;
+    // The Workspace projection can lag a saved Document edit. Read the live body from its room.
+    const body = await fetch(
+      new URL(documentEditPath(options.workspaceId, id), options.serviceOrigin),
+      {
+        headers: { Authorization: `Bearer ${await options.getToken()}` },
+        redirect: "error",
+        signal,
+      },
+    );
+    if (body.status === 404) return null;
+    if (!body.ok) throw new Error("The Document body is unavailable.");
+    const { markdown } = documentEditSnapshotSchema.parse(await body.json());
+    return { kind, document: { ...document, markdown } } as const;
   }
   const response = await client.pull({ sinceSeq: 0 }, { signal });
   if (response.mode !== "snapshot") throw new Error("A Workspace snapshot is required.");
@@ -111,12 +125,7 @@ export function WorkspaceResourceReader({
     queryKey: [...workspacesQueryKeys.detail(service.origin, workspaceId), kind, id],
     gcTime: 0,
     queryFn: ({ signal }) =>
-      readResource(
-        createWorkspaceHttpClient({ serviceOrigin: service.origin, workspaceId, getToken }),
-        kind,
-        id,
-        signal,
-      ),
+      readResource({ serviceOrigin: service.origin, workspaceId, getToken }, kind, id, signal),
     retry: false,
   });
   const label = kind === "page" ? "Document" : "Project";
