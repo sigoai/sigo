@@ -4,6 +4,7 @@ import { useLocation } from "@tanstack/react-router";
 import { createContext, useContext, useRef, useLayoutEffect, type ReactNode } from "react";
 
 import { captureFocus as activeFocus } from "./focus-return.ts";
+import { flushPaletteVisit } from "./palette-memory-sync.tsx";
 import { useShortcutTargets } from "./shortcuts.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
@@ -100,6 +101,8 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
         paletteUnavailable,
         openPalette(this: void, scope?: Scope) {
           if (paletteUnavailable) return false;
+          // A destination still settling counts before the palette reads Recent.
+          flushPaletteVisit();
           chromeStore.setState({
             palette: { location, generation: captureFocus(), open: true, scope },
           });

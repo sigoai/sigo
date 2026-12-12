@@ -30,12 +30,15 @@ export function useSpacesQuickSwitch(
   {
     open,
     inSpaces,
-    holdKey,
+    quickSwitch,
   }: {
     open: boolean;
     inSpaces: boolean;
-    /** Modifier held through quick switch: `Meta` on macOS, `Control` elsewhere (no default chord there). */
-    holdKey: "Meta" | "Control";
+    /**
+     * Quick switch runs only on macOS Desktop, with Cmd held (ADR-0065). Elsewhere the `search-spaces` key only opens
+     * the Spaces Scope.
+     */
+    quickSwitch: boolean;
   },
   actions: SpacesQuickSwitchActions,
 ) {
@@ -67,12 +70,15 @@ export function useSpacesQuickSwitch(
   }
 
   // An unhandled press (the palette could not open) returns false so the key keeps its default.
-  useShortcut("search-spaces", () =>
-    dispatch({ kind: "press", repeat: false, composing: false }) ? undefined : false,
-  );
+  useShortcut("search-spaces", () => {
+    const handled = quickSwitch
+      ? dispatch({ kind: "press", repeat: false, composing: false })
+      : actions.openSpaces() !== false;
+    return handled ? undefined : false;
+  });
 
   const onRelease = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === holdKey)
+    if (event.key === "Meta")
       dispatch({ kind: "release", selectionAvailable: actions.selectionAvailable() });
   });
   const onBlur = useEffectEvent(() => dispatch({ kind: "blur" }));

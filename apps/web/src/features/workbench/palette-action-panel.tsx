@@ -8,11 +8,13 @@ import {
   CommandList,
   CommandShortcut,
 } from "../../ui/index.ts";
-import { actionPanelChord, chordLabels, pressMatchesChord } from "./palette-chords.ts";
+import { chordLabels } from "./palette-chords.ts";
+import { itemKeyIntent } from "./palette-keys.ts";
 
 // Action panel of the selected Palette item (DeskPalette `actions`, decision 0130): a floating panel above the footer
 // at the right, titled with the item's name, listing its Commands with their shortcuts and `Search actions` below.
-// Unavailable Commands stay listed with their reason. The Results list stays visible behind it.
+// Unavailable Commands stay listed with their reason. The Results list stays visible behind it. Rendered inside the
+// palette dialog, behind its key entry (`guardPaletteKeys`).
 
 export function PaletteActionPanel({
   title,
@@ -34,21 +36,12 @@ export function PaletteActionPanel({
     : actions;
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing) return;
-    if (pressMatchesChord(actionPanelChord(platform), event)) {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-    // Chords other than plain Enter run their action directly, as the row's shortcut says.
-    const chorded = actions.find(
-      ({ bindings, availability }) =>
-        availability.available &&
-        bindings[platform].some((chord) => chord !== "Enter" && pressMatchesChord(chord, event)),
-    );
-    if (!chorded) return;
+    // The palette's key entry already gave IME composition to the IME (`guardPaletteKeys`).
+    const intent = itemKeyIntent(event.nativeEvent, platform, actions);
+    if (!intent) return;
     event.preventDefault();
-    onRun(chorded.id);
+    if (intent.kind === "action-panel") onClose();
+    else if (intent.kind === "run") onRun(intent.id);
   }
 
   return (
