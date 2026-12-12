@@ -112,6 +112,11 @@ export interface DesktopWorkbench {
    * via the local `/api/companion` endpoint.
    */
   onHostDaemonChange(listener: (serving: unknown) => void): () => void;
+  /** System-managed local service controls, available even with no running Host daemon. */
+  computerService?: {
+    state(): Promise<unknown>;
+    change(action: "start" | "stop" | "uninstall"): Promise<unknown>;
+  };
   /** Sanitized exit/restart diagnostics for main-process-managed Host daemon and Terminal Host (fetched via IPC for the connection log dialog). */
   processLog?: () => Promise<unknown>;
   /** "Start Sigo in background on login": reads and updates the system login item. */

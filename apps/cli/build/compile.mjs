@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runtimeKeySchema, runtimeVersionSchema } from "../src/runtime-manifest.ts";
+
 const bunVersion = "1.4.5";
 if (Bun.version !== bunVersion)
   throw new Error(`Install Bun ${bunVersion} to compile the Sigo CLI.`);
@@ -25,6 +27,18 @@ const wrapper = requireWatcher.resolve("./wrapper.js");
 const nativePackage = `@parcel/watcher-${process.platform}-${process.arch}${process.platform === "linux" ? "-glibc" : ""}`;
 const addon = addonPath ? resolve(addonPath) : requireWatcher.resolve(nativePackage);
 const assets = dirname(requireApp.resolve("@sigo/web/assets"));
+const shim = fileURLToPath(new URL("../shim/sigo", import.meta.url));
+const version = runtimeVersionSchema.parse(process.env.SIGO_RUNTIME_RELEASE_VERSION || "0.0.0");
+const key = process.env.SIGO_RUNTIME_PUBLIC_KEY
+  ? runtimeKeySchema.parse(process.env.SIGO_RUNTIME_PUBLIC_KEY)
+  : undefined;
+const origin = new URL(process.env.SIGO_RUNTIME_UPDATE_ORIGIN || "https://updates.sigo.sh");
+if (
+  origin.origin !== "https://updates.sigo.sh" &&
+  (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1")
+)
+  throw new Error("Use the pinned Sigo release feed or an isolated loopback build feed.");
+const release = { version, origin: origin.origin, ...(key && { key }) };
 const temporaryDirectory = await mkdtemp(join(tmpdir(), "sigo-compile-"));
 
 try {
@@ -44,6 +58,15 @@ try {
         name: "sigo-embedded-assets",
         setup(build) {
           build.onResolve({ filter: /^sigo:workbench$/ }, () => ({ path: archive }));
+          build.onResolve({ filter: /^sigo:shim$/ }, () => ({ path: shim }));
+          build.onResolve({ filter: /^sigo:release$/ }, () => ({
+            path: "release",
+            namespace: "sigo-embed",
+          }));
+          build.onLoad({ filter: /^release$/, namespace: "sigo-embed" }, () => ({
+            contents: JSON.stringify(release),
+            loader: "json",
+          }));
           // Parcel selects its optional native dependency with a dynamic require. Supply it explicitly.
           build.onResolve({ filter: /^@parcel\/watcher$/ }, () => ({
             path: "watcher",
