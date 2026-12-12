@@ -305,3 +305,12 @@ async function withNativeClient<T>(
     socket.terminate();
   }
 }
+
+export {
+  CLI_TERMINAL_MOUNT_ID,
+  openNativeTerminalAttach,
+  terminalAttachStatusSchema,
+  type NativeTerminalAttachment,
+  type TerminalAttachCall,
+  type TerminalAttachStatus,
+} from "./cli-terminal-client.ts";

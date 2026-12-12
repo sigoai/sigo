@@ -24,7 +24,16 @@ import {
   acceptEnvironmentHello,
   EnvironmentUpdateRequired,
 } from "@sigo/environment/protocol-session";
-import { requestThroughRelay, type RelayTunnelTarget } from "@sigo/relay/client";
+import {
+  openStreamThroughRelay,
+  requestThroughRelay,
+  type RelayStreamTunnel,
+  type RelayTunnelTarget,
+} from "@sigo/relay/client";
+import {
+  MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
+  TERMINAL_RECORDS_CONTENT_TYPE,
+} from "@sigo/terminals/contract";
 import { WebSocket } from "ws";
 
 import {
@@ -36,6 +45,11 @@ import {
   type AgentRecord,
 } from "./cli-agent-contract.ts";
 import { readAgentRecords } from "./cli-agent-stream.ts";
+import {
+  CLI_TERMINAL_ATTACH_FEATURE,
+  CLI_TERMINAL_ATTACH_WRITE_FEATURE,
+  CLI_TERMINAL_RELAY_PATH,
+} from "./cli-terminal-attach-contract.ts";
 import {
   CLI_WORKBENCH_CATALOG_PATH,
   CLI_WORKBENCH_FEATURE,
@@ -227,7 +241,13 @@ export class RemoteComputerPeer {
   async hello(version: string, session: string): Promise<EnvironmentHelloReply> {
     const hello = {
       ...environmentHello(version),
-      features: [REMOTE_RUNTIME_UPDATE_FEATURE, CLI_WORKBENCH_FEATURE, CLI_AGENT_FEATURE],
+      features: [
+        REMOTE_RUNTIME_UPDATE_FEATURE,
+        CLI_WORKBENCH_FEATURE,
+        CLI_AGENT_FEATURE,
+        CLI_TERMINAL_ATTACH_FEATURE,
+        CLI_TERMINAL_ATTACH_WRITE_FEATURE,
+      ],
     };
     const reply = await this.#request(ENVIRONMENT_HELLO_PATH, hello, session);
     if (reply.status === 404 || reply.status === 405)
@@ -255,6 +275,48 @@ export class RemoteComputerPeer {
       throw new RemoteComputerFailure("device_revoked");
     if (reply.status !== 200) throw new RemoteComputerFailure("failed");
     return cliWorkbenchReplySchema.parse(reply.body);
+  }
+
+  async terminalRecords(session: string): Promise<RelayStreamTunnel> {
+    const { signal, assertCurrent } = this.#options;
+    const proof = await this.#proof("observe", session);
+    if (!proof) throw new RemoteComputerFailure("device_revoked");
+    assertCurrent();
+    const stream = await openStreamThroughRelay(
+      this.#target,
+      {
+        path: CLI_TERMINAL_RELAY_PATH,
+        body: JSON.stringify(proof),
+        session,
+        downstreamFraming: "message",
+        maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
+      },
+      signal,
+    );
+    try {
+      assertCurrent();
+      if (
+        stream.head.status !== 200 ||
+        stream.head.contentType.split(";")[0] !== TERMINAL_RECORDS_CONTENT_TYPE
+      )
+        throw new RemoteComputerFailure("failed");
+    } catch (error) {
+      stream.close();
+      throw error;
+    }
+    return {
+      ...stream,
+      async send(bytes) {
+        assertCurrent();
+        await stream.send(bytes);
+      },
+      body: (async function* () {
+        for await (const bytes of stream.body) {
+          assertCurrent();
+          yield bytes;
+        }
+      })(),
+    };
   }
 
   async *agent(

@@ -360,12 +360,29 @@ const project = buildRouteMap({
 });
 
 const terminal = buildRouteMap({
-  docs: { brief: "Read Terminals across Computers." },
+  docs: { brief: "Use Terminals across Computers." },
   routes: {
     list: command<{ computer: string | undefined }>(
       "List Terminals, including Remote machines.",
       () => import("./workbench-command.ts").then((module) => module.listTerminals),
       { flags: { computer: computerFlag } },
+    ),
+    attach: command<NoFlags, [string?]>(
+      "Attach to a Terminal. Type to take control.",
+      () => import("./terminal-attach-command.ts").then((module) => module.attachTerminal),
+      {
+        flags: {},
+        positional: {
+          kind: "tuple",
+          parameters: [
+            {
+              ...textFlag("Terminal reference: computer[:target]/space/tab.pane."),
+              placeholder: "reference",
+              optional: true,
+            },
+          ],
+        },
+      },
     ),
     view: command<NoFlags, [string?]>(
       "Print the current Terminal screen.",

@@ -42,6 +42,16 @@ test("help and usage errors use the JSON contract on stdout", () => {
   expect(runSigo(env, "open", "--json")).toMatchObject({ code: 5 });
 });
 
+test("terminal attach requires an interactive terminal and reports structured usage errors", () => {
+  const result = runSigoCapture(env, ["terminal", "attach", "--json"]);
+  expect(result.code, result.output).toBe(2);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "error",
+    error: { code: "usage", message: "Terminal attach requires a TTY on stdin." },
+  });
+});
+
 test("device configuration has versioned output and requires confirmation outside a terminal", () => {
   const redirect = runSigoCapture(env, ["device", "approval", "off", "--json"]);
   expect(redirect.code).toBe(2);

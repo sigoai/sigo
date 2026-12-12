@@ -34,6 +34,7 @@
     "@sigo/relay": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/tasks": "workspace:*",
+    "@sigo/terminals": "workspace:*",
     "@sigo/web": "workspace:*",
     "@sigo/workspaces": "workspace:*",
     "@stricli/core": "1.3.0",

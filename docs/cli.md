@@ -30,6 +30,10 @@ Run `sigo terminal list` or `sigo space list` to browse the local Computer and l
 
 Pass a reference from the list to `sigo terminal view <reference>` to print exactly the current screen returned by core. Use `sigo space open <reference>` to open the selected Space in the browser or add `--print` to print its URL. For a remote Space, browser sign-in and device trust follow the normal Web workbench flow.
 
+Use `sigo terminal attach <reference>` from a TTY to follow a live Terminal. It starts in Observing at the running Terminal's size. Your first input takes control. Sigo then sizes the Terminal to fit your local window. A brief disconnect resumes at the last rendered byte where the Computer retains it. If the connection drops before input is confirmed, Sigo reports that uncertainty.
+
+With `--json`, attach requires a TTY on stdin and writes NDJSON records to stdout. Decode the base64 `data` of each `terminal_attach_data` record in order to recover the terminal bytes. `terminal_attach_status` records carry control and connection state, and errors use the standard CLI error envelope.
+
 A Terminal reference uses `computer[:target]/space/tab.pane` and a Space reference uses `computer[:target]/space`. Use names, IDs, or unique prefixes, and percent-encode delimiters inside names. The CLI can infer omitted parts from the current pane or exact Git checkout. Terminals without a Pane still appear in the list with a selectable reference.
 
 ## Manage the Host daemon
