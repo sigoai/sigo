@@ -13,6 +13,7 @@ import { taskCommentSchema, taskRowSchema, taskStatusRowSchema } from "@sigo/tas
 import {
   workspaceDocumentListItemSchema,
   workspaceDocumentSchema,
+  workspaceProjectSchema,
   workspaceSchema,
 } from "@sigo/workspaces/contract";
 import { z } from "zod";
@@ -177,6 +178,29 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     type: z.literal("document_edit"),
     id: z.uuid(),
     markdown: z.string(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("project_list"),
+    workspace: workspaceSchema,
+    projects: z.array(workspaceProjectSchema),
+    cache: workspaceReplicaAge.nullable(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("project_view"),
+    workspace: workspaceSchema,
+    project: workspaceProjectSchema,
+    cache: workspaceReplicaAge.nullable(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("project_write"),
+    operation: z.enum(["create", "edit"]),
+    id: z.uuid(),
+    mutationId: z.uuid(),
+    queued: z.boolean(),
+    project: workspaceProjectSchema.optional(),
   }),
   z.strictObject({ ...envelope, type: z.literal("logout") }),
   z.strictObject({ ...envelope, type: z.literal("computer_link"), account }),

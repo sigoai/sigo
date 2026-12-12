@@ -33,6 +33,7 @@ import {
   type MutationOutcome,
   type OutboxEntry,
 } from "./workspace-replica-outbox.ts";
+import { readProjectedProjects } from "./workspace-replica-projects.ts";
 import {
   readProjectedTasks,
   readTaskCheckpoint,
@@ -377,6 +378,15 @@ export function openWorkspaceReplicaStore(
             type: "error",
             code: "usage",
             message: "No Document matches that reference.",
+          }
+        );
+      }
+      if (input.action === "project_list" || input.action === "project_view") {
+        return (
+          readProjectedProjects(db, id, scope.accountId, workspace, checkpoint, input) ?? {
+            type: "error",
+            code: "usage",
+            message: "No unique Project matches that reference. Use a Project ID from the list.",
           }
         );
       }

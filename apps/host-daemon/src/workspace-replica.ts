@@ -247,7 +247,7 @@ export async function startWorkspaceReplica(
           message:
             outcome.code === "unconfirmed"
               ? "The previous write could not be confirmed safely. Check current data before retrying."
-              : "The Service rejected the Workspace write. Check the inputs and current Task status.",
+              : "The Service rejected the Workspace write. Check the inputs and current data.",
         };
       }
       if (!outcome)
