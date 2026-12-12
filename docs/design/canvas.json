@@ -2,6 +2,13 @@
   "v": 3,
   "attachments": {},
   "boards": {
+    "DeskCliInstall.dc.html": {
+      "h": 146,
+      "title": "Desktop · Install sigo command",
+      "w": 340,
+      "x": 12720,
+      "y": 3668
+    },
     "DeskComputerService.dc.html": {
       "h": 141,
       "title": "Desktop · This computer",
