@@ -55,6 +55,9 @@
       "types": "./src/node.ts",
       "import": "./dist/node.js"
     },
+    "./ghostty-toolchain": {
+      "node": "./scripts/ghostty.ts"
+    },
     "./ghostty-vt.wasm": "./dist/ghostty-vt.wasm"
   },
   "scripts": {

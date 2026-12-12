@@ -1,123 +1,8 @@
-diff --git a/build.zig b/build.zig
---- a/build.zig
-+++ b/build.zig
-@@ -127,14 +127,16 @@
-             &mod,
-         );
-     };
--    libghostty_vt_shared.install(b.getInstallStep());
-+    if (config.target.result.os.tag != .ios) libghostty_vt_shared.install(b.getInstallStep());
- 
-     // libghostty-vt static lib
-     const libghostty_vt_static = try buildpkg.GhosttyLibVt.initStatic(
-         b,
-         &mod,
-     );
--    if (config.is_dep) {
-+    if (config.target.result.os.tag == .ios) {
-+        // iOS links the embedded archive, which already includes terminal VT.
-+    } else if (config.is_dep) {
-         // If we're a dependency, we need to install everything as-is
-         // so that dep.artifact("ghostty-vt-static") works.
-         libghostty_vt_static.install(b.getInstallStep());
-diff --git a/include/ghostty.h b/include/ghostty.h
---- a/include/ghostty.h
-+++ b/include/ghostty.h
-@@ -1179,6 +1179,8 @@
- GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
-                                               ghostty_selection_s,
-                                               ghostty_text_s*);
-+GHOSTTY_API void ghostty_surface_set_terminal_replies(ghostty_surface_t, bool);
-+GHOSTTY_API bool ghostty_surface_read_observer_snapshot(ghostty_surface_t, ghostty_text_s*);
- GHOSTTY_API void ghostty_surface_free_text(ghostty_surface_t, ghostty_text_s*);
- 
- #ifdef __APPLE__
-diff --git a/src/Surface.zig b/src/Surface.zig
---- a/src/Surface.zig
-+++ b/src/Surface.zig
-@@ -3540,7 +3540,8 @@
-         // we convert to cursor keys. This only happens if we're:
-         // (1) alt screen (2) no explicit mouse reporting and (3) alt
-         // scroll mode enabled.
--        if (self.io.terminal.screens.active_key == .alternate and
-+        if (self.io.terminal_stream.handler.allow_terminal_replies and
-+            self.io.terminal.screens.active_key == .alternate and
-             self.io.terminal.flags.mouse_event == .none and
-             self.io.terminal.modes.get(.mouse_alternate_scroll))
-         {
-@@ -3648,8 +3649,8 @@
- /// Returns true if mouse reporting is enabled both in the config and
- /// the terminal state.
- fn isMouseReporting(self: *const Surface) bool {
--    return self.config.mouse_reporting and
--        self.io.terminal.flags.mouse_event != .none;
-+    return self.io.terminal_stream.handler.allow_terminal_replies and
-+        self.config.mouse_reporting and self.io.terminal.flags.mouse_event != .none;
- }
- 
- fn mouseReport(
-@@ -3659,6 +3660,8 @@
-     mods: input.Mods,
-     pos: apprt.CursorPos,
- ) void {
-+    if (!self.io.terminal_stream.handler.allow_terminal_replies) return;
-+
-     // Mouse reporting must be enabled by both config and terminal state
-     assert(self.config.mouse_reporting);
-     assert(self.io.terminal.flags.mouse_event != .none);
-@@ -3751,7 +3754,8 @@
- pub fn mouseCaptured(self: *Surface) bool {
-     self.renderer_state.mutex.lock();
-     defer self.renderer_state.mutex.unlock();
--    return self.io.terminal.flags.mouse_event != .none;
-+    return self.io.terminal_stream.handler.allow_terminal_replies and
-+        self.io.terminal.flags.mouse_event != .none;
- }
- 
- /// Called for mouse button press/release events. This will return true
-diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
---- a/src/apprt/embedded.zig
-+++ b/src/apprt/embedded.zig
-@@ -1749,6 +1749,35 @@
-             .text_len = text.text.len,
-         };
- 
-+        return true;
-+    }
-+
-+    export fn ghostty_surface_set_terminal_replies(surface: *Surface, allowed: bool) void {
-+        const core = &surface.core_surface;
-+        core.renderer_state.mutex.lock();
-+        defer core.renderer_state.mutex.unlock();
-+        core.io.terminal_stream.handler.allow_terminal_replies = allowed;
-+    }
-+
-+    /// Serialize the current parser state under the same lock as the native renderer.
-+    export fn ghostty_surface_read_observer_snapshot(surface: *Surface, result: *Text) bool {
-+        const core = &surface.core_surface;
-+        core.renderer_state.mutex.lock();
-+        defer core.renderer_state.mutex.unlock();
-+
-+        const snapshot = @import("../terminal/observer_snapshot.zig").capture(
-+            global.alloc,
-+            &core.io.terminal,
-+            core.font_size.points,
-+        ) catch return false;
-+        result.* = .{
-+            .tl_px_x = -1,
-+            .tl_px_y = -1,
-+            .offset_start = 0,
-+            .offset_len = 0,
-+            .text = snapshot.ptr,
-+            .text_len = snapshot.len,
-+        };
-         return true;
-     }
- 
 diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
+index 1364a4e..8204603 100644
 --- a/src/terminal/Screen.zig
 +++ b/src/terminal/Screen.zig
-@@ -39,6 +39,12 @@
+@@ -44,6 +44,12 @@ alloc: Allocator,
  /// The list of pages in the screen.
  pages: PageList,
  
@@ -130,8 +15,8 @@ diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
  /// Special-case where we want no scrollback whatsoever. We have to flag
  /// this because max_size 0 in PageList gets rounded up to two pages so
  /// we can always have an active screen.
-@@ -364,6 +370,20 @@
-     }
+@@ -415,6 +421,20 @@ pub fn memoryUsage(self: *const Screen) MemoryUsage {
+     };
  }
  
 +fn deinitObserverPins(self: *Screen) void {
@@ -151,7 +36,7 @@ diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
  /// Reset the screen according to the logic of a DEC RIS sequence.
  ///
  /// - Clears the screen and attempts to reclaim memory.
-@@ -376,6 +396,7 @@
+@@ -427,6 +447,7 @@ pub fn memoryUsage(self: *const Screen) MemoryUsage {
  /// - Disables protection mode
  ///
  pub fn reset(self: *Screen) void {
@@ -160,9 +45,10 @@ diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
      self.pages.reset();
  
 diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
+index 6d2440f..a0759ff 100644
 --- a/src/terminal/Terminal.zig
 +++ b/src/terminal/Terminal.zig
-@@ -53,6 +53,14 @@
+@@ -56,6 +56,14 @@ status_display: ansi.StatusDisplay = .main,
  /// Where the tabstops are.
  tabstops: Tabstops,
  
@@ -177,17 +63,16 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
  /// The size of the terminal.
  rows: size.CellCountInt,
  cols: size.CellCountInt,
-@@ -381,6 +389,9 @@
- /// slower per-codepoint path. They're less common and this is optimized
- /// for the aforementioned cases.
- pub fn printSlice(self: *Terminal, cps: []const u32) !void {
+@@ -618,6 +626,8 @@ pub fn printSlice(self: *Terminal, cps: []const u32) !void {
+         // print() handles Unicode width and clustering before charset mapping.
+         else => false,
+     };
 +    const in_transcript = cps.len > 0 and self.observePrintStart();
 +    defer if (in_transcript) self.observePrintEnd();
-+
+ 
      var i: usize = 0;
      while (i < cps.len) {
-         // Try the fast-path print first. This will return the number of
-@@ -880,6 +891,9 @@
+@@ -1252,6 +1262,9 @@ inline fn printSliceCheckExpected(style_id: style.Id) u64 {
  }
  
  pub fn print(self: *Terminal, c: u21) !void {
@@ -197,7 +82,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // log.debug("print={x} y={} x={}", .{ c, self.screens.active.cursor.y, self.screens.active.cursor.x });
  
      // If we're not on the main display, do nothing for now
-@@ -1483,6 +1497,101 @@
+@@ -1871,6 +1884,96 @@ pub fn carriageReturn(self: *Terminal) void {
  pub fn linefeed(self: *Terminal) !void {
      try self.index();
      if (self.modes.get(.linefeed)) self.carriageReturn();
@@ -208,15 +93,10 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
 +    self.observer_seed = .unknown;
 +}
 +
-+pub fn observeAgentReport(self: *Terminal, data: []const u8) void {
-+    if (self.observer_seed != .unknown or !std.mem.startsWith(u8, data, "state=")) return;
-+    var fields = std.mem.splitScalar(u8, data, ':');
-+    _ = fields.first();
-+    while (fields.next()) |field| {
-+        if (!std.mem.startsWith(u8, field, "app=")) continue;
-+        if (std.mem.eql(u8, field, "app=codex")) self.observer_seed = .codex;
-+        return;
-+    }
++pub fn observeAgentReport(self: *Terminal, report: @import("osc.zig").Command.ProgramStatus.Report) void {
++    if (self.observer_seed != .unknown) return;
++    const app = report.readOption(.app) orelse return;
++    if (std.mem.eql(u8, app, "codex")) self.observer_seed = .codex;
 +}
 +
 +pub fn observeSynchronizedOutput(self: *Terminal, enabled: bool) void {
@@ -299,7 +179,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
  }
  
  /// Backspace moves the cursor back a column (but not less than 0).
-@@ -1494,6 +1603,7 @@
+@@ -1882,6 +1985,7 @@ pub fn backspace(self: *Terminal) void {
  /// move distance then it is internally adjusted to the maximum. If amount is
  /// 0, adjust it to 1.
  pub fn cursorUp(self: *Terminal, count_req: usize) void {
@@ -307,7 +187,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // Always resets pending wrap
      self.screens.active.cursor.pending_wrap = false;
  
-@@ -1512,6 +1622,7 @@
+@@ -1900,6 +2004,7 @@ pub fn cursorUp(self: *Terminal, count_req: usize) void {
  /// move distance then it is internally adjusted to the maximum. This sequence
  /// will not scroll the screen or scroll region. If amount is 0, adjust it to 1.
  pub fn cursorDown(self: *Terminal, count_req: usize) void {
@@ -315,7 +195,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // Always resets pending wrap
      self.screens.active.cursor.pending_wrap = false;
  
-@@ -1529,6 +1640,7 @@
+@@ -1917,6 +2022,7 @@ pub fn cursorDown(self: *Terminal, count_req: usize) void {
  /// This sequence will not scroll the screen or scroll region. If amount is
  /// 0, adjust it to 1.
  pub fn cursorRight(self: *Terminal, count_req: usize) void {
@@ -323,7 +203,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // Always resets pending wrap
      self.screens.active.cursor.pending_wrap = false;
  
-@@ -1690,6 +1802,9 @@
+@@ -2079,6 +2185,9 @@ pub fn restoreCursor(self: *Terminal) void {
      self.modes.set(.origin, saved.origin);
      self.screens.active.cursor.pending_wrap = saved.pending_wrap;
      self.screens.active.cursor.protected = saved.protected;
@@ -333,7 +213,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      self.screens.active.cursorAbsolute(
          @min(saved.x, self.cols - 1),
          @min(saved.y, self.rows - 1),
-@@ -2123,6 +2238,12 @@
+@@ -2599,6 +2708,12 @@ pub fn setCursorPos(self: *Terminal, row_req: usize, col_req: usize) void {
      const x = @min(params.x_max, col +| params.x_offset) -| 1;
      const y = @min(params.y_max, row +| params.y_offset) -| 1;
  
@@ -346,7 +226,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      // If the y is unchanged then this is fast pointer math
      if (y == self.screens.active.cursor.y) {
          if (x > self.screens.active.cursor.x) {
-@@ -2158,6 +2279,7 @@
+@@ -2634,6 +2749,7 @@ pub fn setTopAndBottomMargin(self: *Terminal, top_req: usize, bottom_req: usize)
  
      self.scrolling_region.top = @intCast(top - 1);
      self.scrolling_region.bottom = @intCast(bottom - 1);
@@ -354,7 +234,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      self.setCursorPos(1, 1);
  }
  
-@@ -3119,6 +3241,15 @@
+@@ -3622,6 +3738,15 @@ pub fn eraseDisplay(
      // not currently set.
      const protected = self.screens.active.protected_mode == .iso or protected_req;
  
@@ -370,7 +250,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      switch (mode) {
          .scroll_complete => {
              self.screens.active.scrollClear() catch |err| {
-@@ -3650,7 +3781,9 @@
+@@ -4826,7 +4951,9 @@ pub fn switchScreen(self: *Terminal, key: ScreenSet.Key) !?*Screen {
      // Mark our terminal as dirty to redraw the grid.
      self.flags.dirty.clear = true;
  
@@ -381,10 +261,10 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      self.screens.switchTo(key);
  
      return old;
-@@ -3789,6 +3922,9 @@
-     // Rest our basic state
+@@ -4974,6 +5101,9 @@ pub fn fullReset(self: *Terminal) void {
+         .xt_checksum = self.default_xt_checksum,
+     };
      self.modes.reset();
-     self.flags = .{};
 +    self.observer_cursor_moved = false;
 +    self.observeSynchronizedOutput(false);
 +    self.observer_seed = .absent;
@@ -392,10 +272,11 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      self.previous_char = null;
      self.pwd.clearRetainingCapacity();
 diff --git a/src/terminal/main.zig b/src/terminal/main.zig
+index a5a78cd..ce4a7b4 100644
 --- a/src/terminal/main.zig
 +++ b/src/terminal/main.zig
-@@ -89,6 +89,7 @@
-     _ = @import("compress.zig");
+@@ -101,6 +101,7 @@ test {
+     _ = @import("fraction.zig");
      _ = @import("hash_map.zig");
      _ = @import("mem.zig");
 +    _ = @import("observer_snapshot.zig");
@@ -404,6 +285,7 @@ diff --git a/src/terminal/main.zig b/src/terminal/main.zig
  }
 diff --git a/src/terminal/observer_snapshot.zig b/src/terminal/observer_snapshot.zig
 new file mode 100644
+index 0000000..3d3f566
 --- /dev/null
 +++ b/src/terminal/observer_snapshot.zig
 @@ -0,0 +1,380 @@
@@ -565,7 +447,7 @@ new file mode 100644
 +    var utf8: [256]u8 = undefined;
 +    const grapheme = row.grapheme(cell) orelse &.{};
 +    if (grapheme.len > utf8.len / 4 - 1) return error.SnapshotTooLarge;
-+    var length: usize = try std.unicode.utf8Encode(if (cell.hasText()) cell.content.codepoint else ' ', &utf8);
++    var length: usize = try std.unicode.utf8Encode(if (cell.hasText()) cell.codepoint() else ' ', &utf8);
 +    for (grapheme) |codepoint| length += try std.unicode.utf8Encode(codepoint, utf8[length..]);
 +
 +    const style = row.style(cell);
@@ -787,215 +669,39 @@ new file mode 100644
 +    try std.testing.expectEqual(@as(usize, 512), snapshot.get("rowsInHistory").?.array.items.len);
 +    try std.testing.expect(terminal.screens.active.pages.total_rows > 512);
 +}
-diff --git a/src/terminal/osc.zig b/src/terminal/osc.zig
---- a/src/terminal/osc.zig
-+++ b/src/terminal/osc.zig
-@@ -162,6 +162,9 @@
-     /// OSC 3008. Hierarchical context signalling (UAPI spec).
-     /// https://uapi-group.org/specifications/specs/osc_context/
-     context_signal: parsers.context_signal.Command,
-+
-+    /// Agent state metadata emitted by herdr-core and reporting applications.
-+    sigo_agent_report: []const u8,
- 
-     pub const SemanticPrompt = parsers.semantic_prompt.Command;
- 
-@@ -199,6 +202,7 @@
-             "kitty_clipboard_protocol",
-             "kitty_dnd_protocol",
-             "context_signal",
-+            "sigo_agent_report",
-         },
-     );
- 
-@@ -351,6 +355,9 @@
-         @"55",
-         @"66",
-         @"72",
-+        @"75",
-+        @"750",
-+        @"7501",
-         @"77",
-         @"104",
-         @"110",
-@@ -410,6 +417,7 @@
-             },
-             .change_window_icon,
-             .change_window_title,
-+            .sigo_agent_report,
-             .clipboard_contents,
-             .conemu_change_tab_title,
-             .conemu_comment,
-@@ -702,7 +710,23 @@
-             .@"7" => switch (c) {
-                 ';' => self.captureTrailing(.fixed),
-                 '2' => self.state = .@"72",
-+                '5' => self.state = .@"75",
-                 '7' => self.state = .@"77",
-+                else => self.state = .invalid,
-+            },
-+
-+            .@"75" => switch (c) {
-+                '0' => self.state = .@"750",
-+                else => self.state = .invalid,
-+            },
-+
-+            .@"750" => switch (c) {
-+                '1' => self.state = .@"7501",
-+                else => self.state = .invalid,
-+            },
-+
-+            .@"7501" => switch (c) {
-+                ';' => self.captureTrailing(.fixed),
-                 else => self.state = .invalid,
-             },
- 
-@@ -823,6 +847,14 @@
- 
-             .@"72" => parsers.kitty_dnd_protocol.parse(self, terminator_ch),
- 
-+            .@"75", .@"750" => null,
-+
-+            .@"7501" => report: {
-+                const capture = if (self.capture) |*value| value else break :report null;
-+                self.command = .{ .sigo_agent_report = capture.trailing() };
-+                break :report &self.command;
-+            },
-+
-             .@"77" => null,
- 
-             .@"133" => parsers.semantic_prompt.parse(self, terminator_ch),
-diff --git a/src/terminal/stream.zig b/src/terminal/stream.zig
---- a/src/terminal/stream.zig
-+++ b/src/terminal/stream.zig
-@@ -1845,6 +1845,9 @@
- 
-                 // DECRQM - Request Mode
-                 'p' => switch (input.intermediates.len) {
-+                    1 => if (input.intermediates[0] == '!' and input.params.len == 0) {
-+                        if (@hasDecl(Handler, "observerSeedReset")) self.handler.observerSeedReset();
-+                    } else logUnsupportedOnce("unsupported CSI p intermediate: {}", .{input.intermediates[0]}, input.intermediates[0]),
-                     2 => decrqm: {
-                         const ansi_mode = ansi: {
-                             switch (input.intermediates.len) {
-@@ -2300,6 +2303,10 @@
-                     });
-                 },
- 
-+                .sigo_agent_report => |data| {
-+                    if (@hasDecl(Handler, "observerAgentReport")) self.handler.observerAgentReport(data);
-+                },
-+
-                 .report_pwd => |v| {
-                     @branchHint(.likely);
-                     self.handler.vt(.report_pwd, .{ .url = v.value });
 diff --git a/src/terminal/stream_terminal.zig b/src/terminal/stream_terminal.zig
+index c94e196..3fd15d8 100644
 --- a/src/terminal/stream_terminal.zig
 +++ b/src/terminal/stream_terminal.zig
-@@ -122,6 +122,14 @@
-         self.apc_handler.deinit();
-     }
- 
-+    pub fn observerSeedReset(self: *Handler) void {
-+        self.terminal.observeSeedReset();
-+    }
-+
-+    pub fn observerAgentReport(self: *Handler, data: []const u8) void {
-+        self.terminal.observeAgentReport(data);
-+    }
-+
-     pub fn vt(
-         self: *Handler,
-         comptime action: Action.Tag,
-@@ -555,7 +563,8 @@
-                 if (enabled) .@"132_cols" else .@"80_cols",
-             ),
- 
--            .synchronized_output,
-+            .synchronized_output => self.terminal.observeSynchronizedOutput(enabled),
-+
-             .linefeed,
-             .in_band_size_reports,
-             .focus_event,
-diff --git a/src/termio/Termio.zig b/src/termio/Termio.zig
---- a/src/termio/Termio.zig
-+++ b/src/termio/Termio.zig
-@@ -619,7 +619,8 @@
- /// Called when focus is gained or lost (when focus events are enabled)
- pub fn focusGained(self: *Termio, td: *ThreadData, focused: bool) !void {
-     self.renderer_state.mutex.lock();
--    const focus_event = self.renderer_state.terminal.modes.get(.focus_event);
-+    const focus_event = self.terminal_stream.handler.allow_terminal_replies and
-+        self.renderer_state.terminal.modes.get(.focus_event);
-     self.renderer_state.mutex.unlock();
- 
-     // If we have focus events enabled, we send the focus event.
-@@ -709,7 +710,9 @@
- }
- 
- pub fn colorSchemeReportLocked(self: *Termio, td: *ThreadData, force: bool) !void {
--    if (!force and !self.renderer_state.terminal.modes.get(.report_color_scheme)) {
-+    if (!self.terminal_stream.handler.allow_terminal_replies or
-+        (!force and !self.renderer_state.terminal.modes.get(.report_color_scheme)))
-+    {
-         return;
-     }
-     const scheme: terminalpkg.device_status.ColorScheme = switch (self.config.conditional_state.theme) {
-diff --git a/src/termio/stream_handler.zig b/src/termio/stream_handler.zig
---- a/src/termio/stream_handler.zig
-+++ b/src/termio/stream_handler.zig
-@@ -77,6 +77,7 @@
-     /// mailbox. This can be used by callers to determine if they need
-     /// to wake up the termio thread.
-     termio_messaged: bool = false,
-+    allow_terminal_replies: bool = true,
- 
-     /// This is set to true when we've seen a title escape sequence. We use
-     /// this to determine if we need to default the window title.
-@@ -136,6 +137,15 @@
-     }
- 
-     inline fn messageWriter(self: *StreamHandler, msg: termio.Message) void {
-+        if (!self.allow_terminal_replies) switch (msg) {
-+            .write_alloc => |data| {
-+                data.alloc.free(data.data);
-+                return;
-+            },
-+            .write_small, .write_stable, .color_scheme_report => return,
-+            else => {},
-+        };
-+
-         self.termio_mailbox.send(msg, self.renderer_state.mutex);
-         self.termio_messaged = true;
-     }
-@@ -172,6 +182,14 @@
-         _ = self.renderer_mailbox.push(msg, .{ .forever = {} });
-     }
- 
-+    pub fn observerSeedReset(self: *StreamHandler) void {
-+        self.terminal.observeSeedReset();
-+    }
-+
-+    pub fn observerAgentReport(self: *StreamHandler, data: []const u8) void {
-+        self.terminal.observeAgentReport(data);
-+    }
-+
-     pub fn vt(
-         self: *StreamHandler,
-         comptime action: Stream.Action.Tag,
-@@ -608,6 +626,7 @@
-         // Small optimization: call index instead of linefeed because they're
-         // identical and this avoids one layer of function call overhead.
-         try self.terminal.index();
-+        self.terminal.observeLinefeed();
-     }
- 
-     pub inline fn reverseIndex(self: *StreamHandler) !void {
-@@ -762,6 +781,7 @@
-             // We need to start a timer to prevent the emulator being hung
-             // forever.
-             .synchronized_output => {
-+                self.terminal.observeSynchronizedOutput(enabled);
-                 if (enabled) self.messageWriter(.{ .start_synchronized_output = {} });
+@@ -721,7 +721,10 @@ pub const Handler = struct {
              },
- 
+             .active_status_display => self.terminal.status_display = value,
+             .decaln => try self.terminal.decaln(),
+-            .soft_reset => self.terminal.softReset(),
++            .soft_reset => {
++                self.terminal.softReset();
++                self.terminal.observeSeedReset();
++            },
+             .full_reset => {
+                 // A reset turns off synchronized output, ending its hold.
+                 const sync = self.terminal.modes.get(.synchronized_output);
+@@ -779,7 +782,10 @@ pub const Handler = struct {
+             .window_title => try self.windowTitle(value.title),
+             .report_pwd => try self.reportPwd(value.url),
+             .progress_report => self.progressReport(value),
+-            .program_status => self.programStatus(value),
++            .program_status => {
++                if (value == .report) self.terminal.observeAgentReport(value.report);
++                self.programStatus(value);
++            },
+             .resize_window => self.resizeWindow(value),
+             .xtversion => self.reportXtversion(),
+             .request_xt_checksum => self.reportXtChecksum(value),
+@@ -1962,6 +1968,7 @@ pub const Handler = struct {
+         if (mode == .synchronized_output) {
+             if (self.terminal.modes.get(mode) == enabled) return;
+             self.terminal.modes.set(mode, enabled);
++            self.terminal.observeSynchronizedOutput(enabled);
+             self.renderHold(enabled);
+             return;
+         }

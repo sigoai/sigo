@@ -1,5 +1,5 @@
 diff --git a/android/build.gradle b/android/build.gradle
-index c5c700bbda611a29be103f11ff8417ef5beac542..80433d3c85ff995afa8cf3070b6f6a11fdcdc6ab 100644
+index c5c700b..80433d3 100644
 --- a/android/build.gradle
 +++ b/android/build.gradle
 @@ -8,6 +8,7 @@ version = '0.8.1'
@@ -11,10 +11,41 @@ index c5c700bbda611a29be103f11ff8417ef5beac542..80433d3c85ff995afa8cf3070b6f6a11
      versionCode 7
      versionName "0.8.1"
 diff --git a/android/src/main/cpp/ghostty_jni.cpp b/android/src/main/cpp/ghostty_jni.cpp
-index b9c118e..85f8b5c 100644
+index b9c118e..95c6c72 100644
 --- a/android/src/main/cpp/ghostty_jni.cpp
 +++ b/android/src/main/cpp/ghostty_jni.cpp
-@@ -295,6 +295,62 @@
+@@ -104,6 +104,12 @@ bool installSelection(Session* session, const GhosttySelection* selection) {
+   return true;
+ }
+ 
++bool terminalModeEnabled(GhosttyTerminal terminal, GhosttyMode mode) {
++  GhosttyTerminalModeConfig query{mode, false};
++  return ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &query) == GHOSTTY_SUCCESS &&
++         query.value;
++}
++
+ int32_t argb(GhosttyColorRgb color) {
+   return static_cast<int32_t>(0xFF000000u | (static_cast<uint32_t>(color.r) << 16) |
+                               (static_cast<uint32_t>(color.g) << 8) | color.b);
+@@ -233,12 +239,12 @@ JNIEXPORT jlong JNICALL
+ Java_expo_modules_libghostty_GhosttyVt_nativeCreate(
+     JNIEnv*, jobject, jint cols, jint rows, jlong maxScrollback) {
+   auto* session = new Session();
+-  GhosttyTerminalOptions opts{};
+-  opts.cols = static_cast<uint16_t>(cols);
+-  opts.rows = static_cast<uint16_t>(rows);
+-  opts.max_scrollback = static_cast<size_t>(maxScrollback);
++  const auto maxScrollbackBytes = static_cast<size_t>(maxScrollback);
+ 
+-  if (ghostty_terminal_new(nullptr, &session->term, opts) != GHOSTTY_SUCCESS ||
++  if (ghostty_terminal_new(nullptr, &session->term, static_cast<uint16_t>(cols),
++                           static_cast<uint16_t>(rows)) != GHOSTTY_SUCCESS ||
++      ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
++                           &maxScrollbackBytes) != GHOSTTY_SUCCESS ||
+       ghostty_render_state_new(nullptr, &session->renderState) != GHOSTTY_SUCCESS ||
+       ghostty_render_state_row_iterator_new(nullptr, &session->rowIter) != GHOSTTY_SUCCESS ||
+       ghostty_render_state_row_cells_new(nullptr, &session->cells) != GHOSTTY_SUCCESS ||
+@@ -295,6 +301,56 @@ Java_expo_modules_libghostty_GhosttyVt_nativeWrite(
    return out;
  }
  
@@ -34,16 +65,10 @@ index b9c118e..85f8b5c 100644
 +      screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE) {
 +    modes |= 1;
 +  }
-+  bool enabled = false;
-+  if (ghostty_terminal_mode_get(session->term, GHOSTTY_MODE_BRACKETED_PASTE, &enabled) ==
-+          GHOSTTY_SUCCESS &&
-+      enabled) {
++  if (terminalModeEnabled(session->term, GHOSTTY_MODE_BRACKETED_PASTE)) {
 +    modes |= 2;
 +  }
-+  enabled = false;
-+  if (ghostty_terminal_mode_get(session->term, GHOSTTY_MODE_DECCKM, &enabled) ==
-+          GHOSTTY_SUCCESS &&
-+      enabled) {
++  if (terminalModeEnabled(session->term, GHOSTTY_MODE_DECCKM)) {
 +    modes |= 4;
 +  }
 +  uint8_t kittyFlags = 0;
@@ -77,7 +102,19 @@ index b9c118e..85f8b5c 100644
  JNIEXPORT void JNICALL
  Java_expo_modules_libghostty_GhosttyVt_nativeResize(
      JNIEnv*, jobject, jlong handle, jint cols, jint rows, jint cellWidthPx, jint cellHeightPx) {
-@@ -688,19 +744,14 @@
+@@ -422,7 +478,10 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
+ 
+   GhosttyRenderStateColors colors{};
+   colors.size = sizeof(colors);
+-  ghostty_render_state_colors_get(session->renderState, &colors);
++  if (ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors) !=
++      GHOSTTY_SUCCESS) {
++    return -1;
++  }
+ 
+   bool cursorVisible = false;
+   bool cursorBlinking = false;
+@@ -688,19 +747,14 @@ Java_expo_modules_libghostty_GhosttyVt_nativeClearSelection(JNIEnv*, jobject, jl
    markRenderDirtyFull(session);
  }
  
@@ -100,7 +137,7 @@ index b9c118e..85f8b5c 100644
  
    size_t needed = 0;
    GhosttyResult result =
-@@ -721,6 +772,33 @@
+@@ -721,6 +775,33 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSelectionText(
    return out;
  }
  
@@ -134,11 +171,21 @@ index b9c118e..85f8b5c 100644
  JNIEXPORT jboolean JNICALL
  Java_expo_modules_libghostty_GhosttyVt_nativeIsPasteSafe(
      JNIEnv* env, jobject, jbyteArray data) {
+@@ -747,8 +828,7 @@ Java_expo_modules_libghostty_GhosttyVt_nativeEncodePaste(
+     env->GetByteArrayRegion(data, 0, len, reinterpret_cast<jbyte*>(input.data()));
+   }
+ 
+-  bool bracketed = false;
+-  ghostty_terminal_mode_get(session->term, GHOSTTY_MODE_BRACKETED_PASTE, &bracketed);
++  const bool bracketed = terminalModeEnabled(session->term, GHOSTTY_MODE_BRACKETED_PASTE);
+ 
+   // Bracketed wrapping adds 12 bytes; stripping/CR replacement is 1:1.
+   std::vector<char> out(input.size() + 16);
 diff --git a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt
 index 1516400..74907ae 100644
 --- a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt
 +++ b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyModule.kt
-@@ -12,7 +12,27 @@
+@@ -12,7 +12,27 @@ class ExpoLibghosttyModule : Module() {
      Name("ExpoLibghostty")
  
      View(ExpoLibghosttyView::class) {
@@ -171,7 +218,7 @@ diff --git a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt
 index 2d3ed62..ce14f0a 100644
 --- a/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt
 +++ b/android/src/main/java/expo/modules/libghostty/ExpoLibghosttyView.kt
-@@ -19,6 +19,7 @@
+@@ -19,6 +19,7 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
  
    private val onInput by EventDispatcher<Map<String, Any>>()
    private val onResize by EventDispatcher<Map<String, Any>>()
@@ -179,7 +226,7 @@ index 2d3ed62..ce14f0a 100644
  
    private val terminal = GhosttyTerminalView(context).also { view ->
      view.onInputBytes = { bytes ->
-@@ -29,8 +30,20 @@
+@@ -29,8 +30,20 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
          )
        )
      }
@@ -202,7 +249,7 @@ index 2d3ed62..ce14f0a 100644
      }
    }
  
-@@ -55,8 +68,23 @@
+@@ -55,8 +68,23 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
      }
    }
  
@@ -227,7 +274,7 @@ index 2d3ed62..ce14f0a 100644
      accessoryBar.visibility = if (imeVisible) VISIBLE else GONE
      // Edge-to-edge windows don't resize for the keyboard — it just covers us.
      // Pad our bottom by the covered amount so the bar sits above the IME and
-@@ -93,7 +121,8 @@
+@@ -93,7 +121,8 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
    )
  
    /** Feed PTY output (terminal.output on the wire) into the grid. */
@@ -859,7 +906,7 @@ diff --git a/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt b/androi
 index 8cfe86e..c994c83 100644
 --- a/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
 +++ b/android/src/main/java/expo/modules/libghostty/GhosttyVt.kt
-@@ -24,6 +24,11 @@
+@@ -24,6 +24,11 @@ internal object GhosttyVt {
     */
    external fun nativeWrite(handle: Long, data: ByteArray): ByteArray?
  
@@ -871,7 +918,7 @@ index 8cfe86e..c994c83 100644
    external fun nativeResize(handle: Long, cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int)
  
    /**
-@@ -90,6 +95,7 @@
+@@ -90,6 +95,7 @@ internal object GhosttyVt {
  
    /** Active selection as UTF-8 (plain, unwrapped, trimmed), or null if none. */
    external fun nativeSelectionText(handle: Long): ByteArray?
@@ -880,9 +927,10 @@ index 8cfe86e..c994c83 100644
    /** Conservative check: newlines / bracketed-paste escapes are unsafe. */
    external fun nativeIsPasteSafe(data: ByteArray): Boolean
 diff --git a/ios/ExpoLibghosttyModule.swift b/ios/ExpoLibghosttyModule.swift
+index 2f32970..2e690df 100644
 --- a/ios/ExpoLibghosttyModule.swift
 +++ b/ios/ExpoLibghosttyModule.swift
-@@ -5,7 +5,27 @@
+@@ -5,7 +5,27 @@ public class ExpoLibghosttyModule: Module {
      Name("ExpoLibghostty")
  
      View(ExpoLibghosttyView.self) {
@@ -911,7 +959,7 @@ diff --git a/ios/ExpoLibghosttyModule.swift b/ios/ExpoLibghosttyModule.swift
  
        // Base font size in points (default 14). Changing it after mount
        // rebuilds the surface and resets the grid.
-@@ -20,11 +40,12 @@
+@@ -20,11 +40,12 @@ public class ExpoLibghosttyModule: Module {
        }
  
        // PTY output bytes (base64) → terminal grid.
@@ -928,6 +976,7 @@ diff --git a/ios/ExpoLibghosttyModule.swift b/ios/ExpoLibghosttyModule.swift
  
        // PTY output as UTF-8 text → terminal grid.
 diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
+index 12925b5..063cf6e 100644
 --- a/ios/ExpoLibghosttyView.swift
 +++ b/ios/ExpoLibghosttyView.swift
 @@ -1,12 +1,39 @@
@@ -972,7 +1021,7 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
  
    /// Base font size in points (nil → ghostty's default, 14). Changing it on a
    /// mounted view rebuilds the surface, which resets the grid — set it before
-@@ -26,7 +53,7 @@
+@@ -26,7 +53,7 @@ class ExpoLibghosttyView: ExpoView {
    /// unlike Android's per-view application. Colors accept ghostty config
    /// syntax; nil clears back to the defaults.
    func applyTheme(_ theme: TerminalThemeRecord?) {
@@ -981,7 +1030,7 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
      if let theme {
        if let value = theme.background { config = config.background(value) }
        if let value = theme.foreground { config = config.foreground(value) }
-@@ -44,20 +71,78 @@
+@@ -44,20 +71,78 @@ class ExpoLibghosttyView: ExpoView {
  
    let onInput = EventDispatcher()
    let onResize = EventDispatcher()
@@ -1065,7 +1114,7 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
        }
      )
      self.session = session
-@@ -70,8 +155,19 @@
+@@ -70,8 +155,19 @@ class ExpoLibghosttyView: ExpoView {
    }
  
    /// Feed PTY output (terminal.output on the wire) into the grid.
@@ -1087,10 +1136,171 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
    }
  
    /// Feed PTY output as UTF-8 text, for string-based wires.
+diff --git a/ios/vendor/GhosttyTerminal/Controller/TerminalController+Callbacks.swift b/ios/vendor/GhosttyTerminal/Controller/TerminalController+Callbacks.swift
+index 3147816..59f79f7 100644
+--- a/ios/vendor/GhosttyTerminal/Controller/TerminalController+Callbacks.swift
++++ b/ios/vendor/GhosttyTerminal/Controller/TerminalController+Callbacks.swift
+@@ -66,7 +66,8 @@ private enum TerminalCallbacks {
+         guard contentsLen > 0 else { return }
+         guard let content = contents?.pointee else { return }
+         guard let data = content.data else { return }
+-        let string = String(cString: data)
++        let bytes = UnsafeRawBufferPointer(start: data, count: content.len)
++        guard let string = String(bytes: bytes, encoding: .utf8) else { return }
+ 
+         #if canImport(UIKit)
+             UIPasteboard.general.string = string
+@@ -79,15 +80,24 @@ private enum TerminalCallbacks {
+ 
+     static func readClipboard(
+         userdata: UnsafeMutableRawPointer?,
+-        clipboard _: ghostty_clipboard_e,
+-        opaquePtr: UnsafeMutableRawPointer?
+-    ) -> Bool {
+-        guard let userdata, let opaquePtr else { return false }
++        opaquePtr: UnsafeMutableRawPointer?,
++        mimes: UnsafePointer<UnsafePointer<CChar>?>?,
++        mimesLen: Int,
++        list: Bool
++    ) -> ghostty_clipboard_read_result_e {
++        guard let userdata, let opaquePtr else { return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED }
+ 
+         let bridge = Unmanaged<TerminalCallbackBridge>
+             .fromOpaque(userdata)
+             .takeUnretainedValue()
+-        guard let surface = bridge.rawSurface else { return false }
++        guard let surface = bridge.rawSurface else { return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED }
++
++        let supportsText = mimes.map { types in
++            UnsafeBufferPointer(start: types, count: mimesLen).contains { mime in
++                mime.map { String(cString: $0) == "text/plain" } ?? false
++            }
++        } ?? false
++        guard supportsText || list else { return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED }
+ 
+         #if canImport(UIKit)
+             let string = UIPasteboard.general.string
+@@ -97,41 +107,63 @@ private enum TerminalCallbacks {
+ 
+         guard let string else {
+             TerminalDebugLog.log(.input, "clipboard paste read empty")
+-            return false
++            return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
+         }
+         TerminalDebugLog.log(
+             .input,
+             "clipboard paste read bytes=\(string.utf8.count) lines=\(TerminalInputText.lineCount(in: string))"
+         )
+-        string.withCString { cString in
+-            ghostty_surface_complete_clipboard_request(surface, cString, opaquePtr, false)
++        "text/plain".withCString { mime in
++            string.withCString { data in
++                var content = ghostty_clipboard_content_s(mime: mime, data: data, len: string.utf8.count)
++                var available: UnsafePointer<CChar>? = mime
++                withUnsafePointer(to: &content) { contents in
++                    withUnsafePointer(to: &available) { availableTypes in
++                        var completion = ghostty_clipboard_complete_s(
++                            contents: supportsText ? contents : nil,
++                            contents_len: supportsText ? 1 : 0,
++                            available: list ? availableTypes : nil,
++                            available_len: list ? 1 : 0,
++                            confirmed: false,
++                            remember: false
++                        )
++                        ghostty_surface_complete_clipboard_request(surface, &completion, opaquePtr)
++                    }
++                }
++            }
+         }
+         TerminalDebugLog.log(.input, "clipboard paste complete")
+-        return true
++        return GHOSTTY_CLIPBOARD_READ_STARTED
+     }
+ 
+     static func confirmReadClipboard(
+         userdata: UnsafeMutableRawPointer?,
+-        string: UnsafePointer<CChar>?,
++        confirmation: UnsafePointer<ghostty_clipboard_confirm_s>?,
+         opaquePtr: UnsafeMutableRawPointer?,
+         request: ghostty_clipboard_request_e
+     ) {
+-        guard let userdata, let string, let opaquePtr else { return }
++        guard let userdata, let opaquePtr else { return }
+ 
+         let bridge = Unmanaged<TerminalCallbackBridge>
+             .fromOpaque(userdata)
+             .takeUnretainedValue()
+         guard let surface = bridge.rawSurface else { return }
++        guard let confirmation else {
++            ghostty_surface_deny_clipboard_request(surface, opaquePtr)
++            return
++        }
+ 
+-        let text = String(cString: string)
+-        TerminalDebugLog.log(
+-            .input,
+-            "clipboard paste confirm request=\(request.rawValue) bytes=\(text.utf8.count) lines=\(TerminalInputText.lineCount(in: text))"
++        let payload = confirmation.pointee
++        var completion = ghostty_clipboard_complete_s(
++            contents: payload.contents,
++            contents_len: payload.contents_len,
++            available: payload.available,
++            available_len: payload.available_len,
++            confirmed: true,
++            remember: false
+         )
+-        text.withCString { cString in
+-            ghostty_surface_complete_clipboard_request(surface, cString, opaquePtr, true)
+-        }
+-        TerminalDebugLog.log(.input, "clipboard paste confirmed")
++        ghostty_surface_complete_clipboard_request(surface, &completion, opaquePtr)
++        TerminalDebugLog.log(.input, "clipboard paste confirmed request=\(request.rawValue)")
+     }
+ }
+ 
+@@ -172,25 +204,30 @@ func terminalControllerWriteClipboardCallback(
+ 
+ func terminalControllerReadClipboardCallback(
+     userdata: UnsafeMutableRawPointer?,
+-    clipboard: ghostty_clipboard_e,
+-    opaquePtr: UnsafeMutableRawPointer?
+-) -> Bool {
++    clipboard _: ghostty_clipboard_e,
++    opaquePtr: UnsafeMutableRawPointer?,
++    mimes: UnsafePointer<UnsafePointer<CChar>?>?,
++    mimesLen: Int,
++    list: Bool
++) -> ghostty_clipboard_read_result_e {
+     TerminalCallbacks.readClipboard(
+         userdata: userdata,
+-        clipboard: clipboard,
+-        opaquePtr: opaquePtr
++        opaquePtr: opaquePtr,
++        mimes: mimes,
++        mimesLen: mimesLen,
++        list: list
+     )
+ }
+ 
+ func terminalControllerConfirmReadClipboardCallback(
+     userdata: UnsafeMutableRawPointer?,
+-    string: UnsafePointer<CChar>?,
++    confirmation: UnsafePointer<ghostty_clipboard_confirm_s>?,
+     opaquePtr: UnsafeMutableRawPointer?,
+     request: ghostty_clipboard_request_e
+ ) {
+     TerminalCallbacks.confirmReadClipboard(
+         userdata: userdata,
+-        string: string,
++        confirmation: confirmation,
+         opaquePtr: opaquePtr,
+         request: request
+     )
 diff --git a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift
+index 3dd574c..51f6913 100644
 --- a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift
 +++ b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift
-@@ -119,6 +119,28 @@
+@@ -119,6 +119,28 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
          } ?? nil
      }
  
@@ -1119,7 +1329,7 @@ diff --git a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift b
      func updateViewport(_ size: TerminalGridMetrics) {
          TerminalDebugLog.log(.metrics, "in-memory viewport update \(size.debugSummary)")
          dispatchResize(InMemoryTerminalViewport(
-@@ -152,6 +174,20 @@
+@@ -152,6 +174,20 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
          )
      }
  
@@ -1141,7 +1351,7 @@ diff --git a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSession.swift b
      public func receive(_ string: String) {
          guard let data = string.data(using: .utf8) else { return }
 diff --git a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSurfaceAccess.swift b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSurfaceAccess.swift
-index 721087bf2aa7f986b289543b010471e83d19657e..4751dce039d573534586d9c7c1b56e59d0d5faa4 100644
+index 721087b..4751dce 100644
 --- a/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSurfaceAccess.swift
 +++ b/ios/vendor/GhosttyTerminal/InMemory/InMemoryTerminalSurfaceAccess.swift
 @@ -98,6 +98,10 @@ final class InMemoryTerminalSurfaceAccess: @unchecked Sendable {
@@ -1157,7 +1367,7 @@ index 721087bf2aa7f986b289543b010471e83d19657e..4751dce039d573534586d9c7c1b56e59
      }
 diff --git a/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEGeometry.swift b/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEGeometry.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..8dd7fa7116e3897c83cb20e2712e1007f59cc828
+index 0000000..8dd7fa7
 --- /dev/null
 +++ b/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEGeometry.swift
 @@ -0,0 +1,106 @@
@@ -1269,7 +1479,7 @@ index 0000000000000000000000000000000000000000..8dd7fa7116e3897c83cb20e2712e1007
 +}
 diff --git a/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEKeyRouting.swift b/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEKeyRouting.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..46c6c52d3366a35446b0e2cd96a92669772c0767
+index 0000000..46c6c52
 --- /dev/null
 +++ b/ios/vendor/GhosttyTerminal/Platform/Shared/TerminalIMEKeyRouting.swift
 @@ -0,0 +1,30 @@
@@ -1304,7 +1514,7 @@ index 0000000000000000000000000000000000000000..46c6c52d3366a35446b0e2cd96a92669
 +    }
 +}
 diff --git a/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalTextInputHandler@UIKit.swift b/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalTextInputHandler@UIKit.swift
-index 62a3ec9fb3355358f15ed8e3e81c7e1248260af8..57cf8a2250c09e3b19e7b1f8d3f6f55a31d40a06 100644
+index 62a3ec9..57cf8a2 100644
 --- a/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalTextInputHandler@UIKit.swift
 +++ b/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalTextInputHandler@UIKit.swift
 @@ -20,6 +20,10 @@
@@ -1319,7 +1529,7 @@ index 62a3ec9fb3355358f15ed8e3e81c7e1248260af8..57cf8a2250c09e3b19e7b1f8d3f6f55a
              self.view = view
          }
 diff --git a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+Keyboard.swift b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+Keyboard.swift
-index 427aa9c21db8f930bd9e3246f5900b9d31377b02..24a1d07d442f53d753b492a38f46f9a0f70e64c2 100644
+index 427aa9c..24a1d07 100644
 --- a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+Keyboard.swift
 +++ b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+Keyboard.swift
 @@ -12,22 +12,30 @@
@@ -1410,7 +1620,7 @@ index 427aa9c21db8f930bd9e3246f5900b9d31377b02..24a1d07d442f53d753b492a38f46f9a0
  
          func handleKeyPress(
 diff --git a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+UITextInput.swift b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+UITextInput.swift
-index f2fc42e015abe04eb3c9f5c2ced4b2f9771ee820..bab25bda6a0f4413f7ce6651a683870f9685751f 100644
+index f2fc42e..bab25bd 100644
 --- a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+UITextInput.swift
 +++ b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView+UITextInput.swift
 @@ -257,10 +257,16 @@
@@ -1590,7 +1800,7 @@ index f2fc42e015abe04eb3c9f5c2ced4b2f9771ee820..bab25bda6a0f4413f7ce6651a683870f
              return index
          }
 diff --git a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView.swift b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView.swift
-index 7bb1e9861c9640c197321a9eff2cd7f9e087c0a1..b2feb73da4e747fc13991d7bdc31249a46a6c94a 100644
+index 7bb1e98..b2feb73 100644
 --- a/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView.swift
 +++ b/ios/vendor/GhosttyTerminal/Platform/UIKit/UITerminalView.swift
 @@ -28,6 +28,8 @@
