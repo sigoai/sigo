@@ -321,7 +321,10 @@ const projectFields = {
   ...workspaceWriteFlags,
   summary: { ...textFlag("One-line Project summary."), optional: true },
   icon: { ...textFlag("Project icon name, or none."), optional: true },
-  status: { ...textFlag("Planned, In progress, Paused, Completed, or Canceled."), optional: true },
+  status: {
+    ...textFlag("Backlog, Planned, In progress, Paused, Completed, or Canceled."),
+    optional: true,
+  },
   lead: { ...textFlag("Lead Account ID, or none."), optional: true },
   targetDate: { ...textFlag("Target date in YYYY-MM-DD format, or none."), optional: true },
   repository: {

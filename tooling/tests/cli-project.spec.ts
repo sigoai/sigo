@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { openWorkspaceReplicaStore } from "../../apps/host-daemon/src/workspace-replica-store.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
@@ -127,7 +129,7 @@ test("compiled CLI creates, lists, views and edits Project metadata through the 
   }
 });
 
-test("compiled CLI replays queued Projects after restart and keeps Guests read only", async () => {
+test("compiled CLI upgrades Project history, replays offline writes, and keeps Guests read only", async () => {
   const root = mkdtempSync("/tmp/sigo-project-replica-");
   const { service } = await startLocalService({
     webOrigin: "https://web.example.test",
@@ -165,13 +167,24 @@ test("compiled CLI replays queued Projects after restart and keeps Guests read o
     daemon = runHostDaemon(env, 15_000);
     await daemon.origin;
     await expect.poll(() => call(env, "list").code).toBe(0);
-    const online = call(env, "create", "Original Project");
+    const online = call(env, "create", "Original Project", "--status", "backlog");
     expect(online.code, online.output).toBe(0);
     expect(JSON.parse(online.stdout)).toMatchObject({
       queued: false,
-      project: { name: "Original Project" },
+      project: { name: "Original Project", status: "backlog" },
     });
 
+    const replicaPath = join(env.SIGO_STATE_DIR, "workspace-replica.sqlite");
+    const hasOriginalProjectEvent = () => {
+      using db = new DatabaseSync(replicaPath, { readOnly: true });
+      return db
+        .prepare("SELECT data FROM replica_entities WHERE collection = 'project_events'")
+        .all()
+        .some(
+          ({ data }) => typeof data === "string" && data.includes('"toValue":"Original Project"'),
+        );
+    };
+    await expect.poll(hasOriginalProjectEvent).toBe(true);
     const queuedWrite = z.object({ id: z.uuid(), mutationId: z.uuid(), queued: z.literal(true) });
     let pending: z.infer<typeof queuedWrite> | undefined;
     await service.restart(async () => {
@@ -189,6 +202,33 @@ test("compiled CLI replays queued Projects after restart and keeps Guests read o
       });
       await daemon?.stop();
       daemon = undefined;
+      {
+        using db = new DatabaseSync(replicaPath);
+        // Recreate the previous replica schema and its cached cursor without the new collection.
+        db.exec(`
+          DELETE FROM replica_entities WHERE collection = 'project_events';
+          ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
+          DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version = 4;
+        `);
+      }
+      const replica = openWorkspaceReplicaStore(env.SIGO_STATE_DIR);
+      try {
+        const scope = { service: service.origin.origin, accountId: account.accountId };
+        expect(replica.checkpoint(scope, workspaceId)).toBeUndefined();
+        expect(
+          replica.readContent(scope, {
+            id: workspaceId,
+            action: "project_view",
+            reference: pending.id,
+          }),
+        ).toMatchObject({
+          type: "project_view",
+          cache: { syncedAt: expect.any(Number) },
+          project: { id: pending.id, name: "Offline Project", status: "paused" },
+        });
+      } finally {
+        replica.close();
+      }
     });
 
     if (!pending) throw new Error("Expected a persisted Project mutation.");
@@ -208,6 +248,7 @@ test("compiled CLI replays queued Projects after restart and keeps Guests read o
     daemon = runHostDaemon(env, 15_000);
     await daemon.origin;
     await expect.poll(() => call(env, "view", projectId).code).toBe(0);
+    await expect.poll(hasOriginalProjectEvent).toBe(true);
     await expect
       .poll(() => call(live, "view", "Offline Project").stdout, { timeout: 15_000 })
       .toContain('"status":"paused"');

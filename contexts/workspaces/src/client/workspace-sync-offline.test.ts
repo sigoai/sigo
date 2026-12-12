@@ -9,12 +9,20 @@ import { z } from "zod";
 
 import {
   buildInitialSyncEvents,
+  createProjectsWorkspaceModule,
+  createWorkspaceDocumentsModule,
   WorkspaceStoreError,
   WorkspaceStoreKernel,
   workspaceSyncRouter,
   type WorkspaceContentModule,
 } from "../server.ts";
 import { WORKSPACE_CHANGE_LOG_RETENTION_MS, workspaceSyncRpcBasePath } from "../sync-contract.ts";
+import {
+  WORKSPACE_CONTENT_SYNC_COLLECTIONS,
+  documentsCollectionDescriptor,
+  projectEventsCollectionDescriptor,
+  projectsCollectionDescriptor,
+} from "./workspace-content-collections.ts";
 import {
   defineWorkspaceCollection,
   openWorkspaceSyncSession,
@@ -222,7 +230,10 @@ function createInMemorySocketPair(): { client: PairedSocket; server: PairedSocke
   return { client, server };
 }
 
-function createTestHarness(options?: { readonly snapshotChunkSize?: number }) {
+function createTestHarness(options?: {
+  readonly snapshotChunkSize?: number;
+  readonly modules?: readonly WorkspaceContentModule[];
+}) {
   const store = openNodeSqliteStore(":memory:");
   let currentTime = 1_700_000_000_000;
   let online = true;
@@ -235,7 +246,7 @@ function createTestHarness(options?: { readonly snapshotChunkSize?: number }) {
 
   const kernel = new WorkspaceStoreKernel({
     store,
-    modules: [createItemsModule()],
+    modules: [createItemsModule(), ...(options?.modules ?? [])],
     now: () => currentTime,
     onBroadcastChanges: (changes, excludeSocketId) => {
       for (const [socketId, entry] of serverSockets) {
@@ -372,6 +383,90 @@ function createTestHarness(options?: { readonly snapshotChunkSize?: number }) {
 }
 
 describe("WorkspaceSyncClient offline, persistence, rollback, snapshot, and multi-tab", () => {
+  it("keeps offline rows and reloads preexisting Projects when the replica adds collections", async () => {
+    const harness = createTestHarness({
+      modules: [createProjectsWorkspaceModule(), createWorkspaceDocumentsModule()],
+    });
+    const workspaceId = "ws-upgrade";
+    const projectId = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
+    const documentId = "2ab836ba-b760-4385-bc12-19717943871d";
+    const indexedDB = new IDBFactory();
+    const options = {
+      workspaceId,
+      serviceOrigin: "https://api.test",
+      indexedDB,
+      broadcastChannel: null,
+      autoReconnect: false,
+      getToken: () => "tok-alice",
+      connectWebSocket: harness.connectAs("alice"),
+      fetch: harness.fetchAs("alice"),
+    } as const;
+    const storage = createIndexedDbWorkspaceStorage(options);
+    let legacy: ReturnType<typeof openWorkspaceSyncSession> | undefined;
+    let upgraded: ReturnType<typeof openWorkspaceSyncSession> | undefined;
+    try {
+      await harness.kernel.applyRosterSnapshot({
+        workspaceId,
+        workspaceKey: "PAY",
+        rosterVersion: 1,
+        deletedAt: null,
+        members: [{ accountId: "alice", role: "owner" }],
+      });
+      for (const mutation of [
+        { type: "items.create", payload: { id: "i-1", title: "Cached item" } },
+        { type: "projects.create", payload: { id: projectId, name: "Payments" } },
+        { type: "documents.create", payload: { id: documentId, title: "Brief" } },
+      ]) {
+        await harness.kernel.executeMutation({
+          ...mutation,
+          mutationId: mutation.type,
+          accountId: "alice",
+        });
+      }
+      legacy = openWorkspaceSyncSession({ ...options, collections: [itemsDescriptor] });
+      await legacy.ready;
+      const renamed = await harness.kernel.executeMutation({
+        type: "projects.update",
+        mutationId: "rename",
+        payload: { id: projectId, name: "Payments v2" },
+        accountId: "alice",
+      });
+      await expect.poll(async () => (await storage.loadInitialState())?.seq).toBe(renamed.seq);
+      legacy.close();
+
+      harness.setOnline(false);
+      upgraded = openWorkspaceSyncSession({
+        ...options,
+        collections: [itemsDescriptor, ...WORKSPACE_CONTENT_SYNC_COLLECTIONS],
+      });
+      await upgraded.localReady;
+      expect(upgraded.getSeq()).toBe(renamed.seq);
+      expect(upgraded.getCollection(itemsDescriptor).get("i-1")?.title).toBe("Cached item");
+      expect(upgraded.getCollection(projectsCollectionDescriptor).get(projectId)?.name).toBe(
+        "Payments v2",
+      );
+      expect(upgraded.getCollection(projectEventsCollectionDescriptor).list()).toHaveLength(1);
+
+      harness.setOnline(true);
+      upgraded.reconnect();
+      await upgraded.ready;
+      expect(upgraded.getCollection(documentsCollectionDescriptor).get(documentId)?.projectId).toBe(
+        null,
+      );
+      expect(upgraded.getCollection(projectEventsCollectionDescriptor).list()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "name", fromValue: null, toValue: "Payments" }),
+          expect.objectContaining({ kind: "name", fromValue: "Payments", toValue: "Payments v2" }),
+        ]),
+      );
+    } finally {
+      upgraded?.close();
+      legacy?.close();
+      storage.close();
+      harness.close();
+    }
+  });
+
   it("hydrates cached replica from IndexedDB after restart without any network", async () => {
     const harness = createTestHarness();
     const idb = new IDBFactory();

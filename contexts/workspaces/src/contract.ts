@@ -7,6 +7,14 @@ import {
 } from "@orpc/contract";
 import { z } from "zod";
 
+import { workspaceColorSchema } from "./domain/workspace-color.ts";
+
+export {
+  WORKSPACE_COLORS,
+  workspaceColorSchema,
+  type WorkspaceColor,
+} from "./domain/workspace-color.ts";
+
 // Workspace API contract (ADR-0044, ADR-0045): Zod wire schemas, typed errors, REST routes, and pure helpers.
 // Routes are relative to the `/v1` prefix the API Worker mounts; React-free and safe for client import.
 
@@ -44,19 +52,10 @@ export const ACCESS_REQUEST_COOLDOWN_MS: number = 24 * 60 * 60 * 1000;
 /** Maximum length of the optional note attached to an Access request. */
 export const ACCESS_REQUEST_MESSAGE_MAX_LENGTH = 500;
 
-export const WORKSPACE_COLORS = ["tile-1", "tile-2", "tile-3", "tile-4"] as const;
-
 /** Workspace name: 1-64 characters after trimming surrounding whitespace. */
 export const workspaceNameSchema: z.ZodString = z.string().trim().min(1).max(64);
 /** Workspace key: 2-5 uppercase ASCII letters, shown as the Task number prefix. */
 export const workspaceKeySchema: z.ZodString = z.string().regex(/^[A-Z]{2,5}$/);
-/** Workspace color: one of the four Workspace tile tones; design tokens map it to real colors. */
-export const workspaceColorSchema: z.ZodEnum<{
-  "tile-1": "tile-1";
-  "tile-2": "tile-2";
-  "tile-3": "tile-3";
-  "tile-4": "tile-4";
-}> = z.enum(WORKSPACE_COLORS);
 export const workspaceRoleSchema: z.ZodEnum<{ owner: "owner"; member: "member"; guest: "guest" }> =
   z.enum(["owner", "member", "guest"]);
 /** Roles that can be assigned when inviting or admitting someone to a Workspace (never Owner). */
@@ -84,7 +83,6 @@ export const workspacePlanTierSchema: z.ZodEnum<{ free: "free"; pro: "pro"; max:
   "max",
 ]);
 
-export type WorkspaceColor = z.infer<typeof workspaceColorSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 export type WorkspaceInviteRole = z.infer<typeof workspaceInviteRoleSchema>;
 export type AssignableWorkspaceRole = z.infer<typeof assignableWorkspaceRoleSchema>;
@@ -1902,11 +1900,13 @@ export {
 export {
   CREATE_PROJECT_MUTATION,
   PROJECTS_COLLECTION,
+  PROJECT_EVENTS_COLLECTION,
   PROJECT_STATUS_LABELS,
   UPDATE_PROJECT_MUTATION,
   createProjectInputSchema,
   createWorkspaceProject,
   matchingWorkspaceProjects,
+  projectEventSchema,
   projectMutationResultSchema,
   projectStatusSchema,
   sortWorkspaceProjects,
@@ -1914,6 +1914,7 @@ export {
   updateWorkspaceProject,
   workspaceProjectSchema,
   type CreateProjectInput,
+  type ProjectEvent,
   type ProjectStatus,
   type UpdateProjectInput,
   type WorkspaceProject,

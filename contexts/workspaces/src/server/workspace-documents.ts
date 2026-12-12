@@ -11,6 +11,10 @@ import {
 } from "../document-contract.ts";
 import { WorkspaceStoreError, type WorkspaceContentModule } from "./workspace-store-kernel.ts";
 
+const documentListColumns = `id, title, parent_id AS parentId, project_id AS projectId,
+  created_at AS createdAt, updated_at AS updatedAt`;
+const documentColumns = `${documentListColumns}, markdown`;
+
 export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
   return {
     name: "documents",
@@ -40,6 +44,11 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
             ALTER TABLE document_items RENAME TO documents;
           `,
         },
+        {
+          version: 3,
+          name: "add_document_project",
+          sql: "ALTER TABLE documents ADD COLUMN project_id TEXT",
+        },
       ],
     },
     mutations: {
@@ -57,6 +66,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           id,
           title,
           parentId: parentId ?? null,
+          projectId: null,
           markdown: "",
           createdAt: ctx.now,
           updatedAt: ctx.now,
@@ -82,18 +92,11 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
     queries: {
       [LIST_DOCUMENTS_QUERY]: ({ store }) =>
         store
-          .all(
-            `SELECT id, title, parent_id AS parentId, created_at AS createdAt, updated_at AS updatedAt
-         FROM documents ORDER BY title COLLATE NOCASE, id`,
-          )
+          .all(`SELECT ${documentListColumns} FROM documents ORDER BY title COLLATE NOCASE, id`)
           .map((raw) => workspaceDocumentListItemSchema.parse(raw)),
       [GET_DOCUMENT_QUERY]: ({ store }, input) => {
         const id = z.uuid().parse(input);
-        const raw = store.get(
-          `SELECT id, title, parent_id AS parentId, markdown,
-          created_at AS createdAt, updated_at AS updatedAt FROM documents WHERE id = ?`,
-          id,
-        );
+        const raw = store.get(`SELECT ${documentColumns} FROM documents WHERE id = ?`, id);
         return raw ? workspaceDocumentSchema.parse(raw) : null;
       },
     },
@@ -101,8 +104,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
       {
         collection: DOCUMENTS_COLLECTION,
         items: tx
-          .all(`SELECT id, title, parent_id AS parentId, markdown,
-        created_at AS createdAt, updated_at AS updatedAt FROM documents ORDER BY id`)
+          .all(`SELECT ${documentColumns} FROM documents ORDER BY id`)
           .map((raw) => workspaceDocumentSchema.parse(raw)),
       },
     ],
@@ -116,11 +118,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         },
         applyBodyMarkdownSnapshot(ctx, { entityId, bodyKind, markdown }) {
           if (bodyKind !== "body") return;
-          const raw = ctx.tx.get(
-            `SELECT id, title, parent_id AS parentId, markdown,
-          created_at AS createdAt, updated_at AS updatedAt FROM documents WHERE id = ?`,
-            entityId,
-          );
+          const raw = ctx.tx.get(`SELECT ${documentColumns} FROM documents WHERE id = ?`, entityId);
           if (!raw) return;
           const current = workspaceDocumentSchema.parse(raw);
           if (current.markdown === markdown) return;

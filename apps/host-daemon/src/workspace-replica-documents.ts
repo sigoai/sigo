@@ -36,6 +36,7 @@ function queuedDocuments(
             id,
             title,
             parentId: parentId ?? null,
+            projectId: null,
             markdown: "",
             createdAt: entry.queued_at,
             updatedAt: entry.queued_at,

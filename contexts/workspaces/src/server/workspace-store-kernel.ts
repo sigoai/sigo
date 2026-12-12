@@ -263,6 +263,7 @@ export interface WorkspaceLifecycleHooks {
       readonly accountId: string;
       readonly previousRole: WorkspaceRole;
       readonly nextRole: WorkspaceRole;
+      readonly previousName: string | null;
     },
   ): void | Promise<void>;
   onEntityDeleted?(
@@ -964,6 +965,7 @@ export class WorkspaceStoreKernel {
         readonly accountId: string;
         readonly previousRole: WorkspaceRole;
         readonly nextRole: WorkspaceRole;
+        readonly previousName: string | null;
       }> = [];
 
       for (const [accountId, nextMember] of nextMembers) {
@@ -975,6 +977,7 @@ export class WorkspaceStoreKernel {
             accountId,
             previousRole: previous.role,
             nextRole: nextMember.role,
+            previousName: previous.name,
           });
         }
       }

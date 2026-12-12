@@ -788,6 +788,7 @@ export function openWorkspaceSyncSession(
 
   let status: WorkspaceSyncStatus = "connecting";
   let seq = 0;
+  let needsCollectionSnapshot = false;
   let workspaceKey = "";
   let role: WorkspaceRole | null = null;
   let pendingCount = 0;
@@ -951,6 +952,10 @@ export function openWorkspaceSyncSession(
         const cached = await storage.loadInitialState();
         if (cached && !closed && !revoked) {
           seq = cached.seq;
+          const cachedNames = new Set(
+            cached.snapshotCollections ?? Object.keys(cached.collections),
+          );
+          needsCollectionSnapshot = options.collections.some(({ name }) => !cachedNames.has(name));
           workspaceKey = cached.workspaceKey;
           if (cached.role !== undefined) role = cached.role;
           for (const [name, col] of collectionsByName) {
@@ -1114,6 +1119,7 @@ export function openWorkspaceSyncSession(
           persisted[name] = snapshotBuffer.get(name) ?? [];
         }
         seq = event.seq;
+        needsCollectionSnapshot = false;
         const finishedSeq = snapshotSeq;
         const finishedKey = snapshotKey;
         snapshotBuffer = null;
@@ -1419,7 +1425,7 @@ export function openWorkspaceSyncSession(
         scheduleReconnect();
       });
 
-      stream = await rpcClient.sync({ sinceSeq: seq });
+      stream = await rpcClient.sync({ sinceSeq: needsCollectionSnapshot ? 0 : seq });
     } catch {
       if (!closed && !revoked && leader) {
         const wasRevoked = await probeAccessRevocation();

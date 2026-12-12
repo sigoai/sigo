@@ -80,6 +80,14 @@ const schema = {
     },
     taskProjectionMigration,
     outboxMigration,
+    {
+      version: 4,
+      name: "refresh_workspace_content_snapshot",
+      sql: `
+        ALTER TABLE replica_sync ADD COLUMN needs_content_snapshot INTEGER NOT NULL DEFAULT 0;
+        UPDATE replica_sync SET needs_content_snapshot = 1;
+      `,
+    },
   ],
 };
 
@@ -91,6 +99,7 @@ const jsonRow = z.string().transform((value, ctx): unknown => {
     return z.NEVER;
   }
 });
+const checkpointRow = z.object({ seq: z.number().int() });
 const catalogRow = z.object({ synced_at: z.number().int(), default_id: z.string().nullable() });
 const workspaceRow = z.object({ data: jsonRow.pipe(workspaceSchema) });
 
@@ -316,11 +325,22 @@ export function openWorkspaceReplicaStore(
     },
     checkpoint(scope, workspaceId) {
       if (receiptRevoked(db, scope)) return;
-      return readTaskCheckpoint(db, workspaceScopeKey(scope), workspaceId)?.seq;
+      const checkpoint = db.get(
+        `SELECT seq FROM replica_sync
+         WHERE scope_id = ? AND workspace_id = ? AND needs_content_snapshot = 0`,
+        workspaceScopeKey(scope),
+        workspaceId,
+      );
+      return checkpoint && checkpointRow.parse(checkpoint).seq;
     },
     applySnapshot(scope, workspaceId, seq, entries, metadata) {
       return update(scope, workspaceId, (tx, id, workspace) => {
         writeTaskCheckpoint(tx, id, workspaceId, seq);
+        tx.run(
+          "UPDATE replica_sync SET needs_content_snapshot = 0 WHERE scope_id = ? AND workspace_id = ?",
+          id,
+          workspaceId,
+        );
         tx.run(
           "DELETE FROM replica_entities WHERE scope_id = ? AND workspace_id = ?",
           id,

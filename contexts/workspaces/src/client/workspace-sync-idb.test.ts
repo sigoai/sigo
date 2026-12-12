@@ -71,6 +71,7 @@ describe("createIndexedDbWorkspaceStorage", () => {
     });
     const loaded = await store2.loadInitialState();
     expect(loaded).toEqual({
+      snapshotCollections: ["tasks"],
       seq: 7,
       workspaceKey: "PAY",
       role: "owner",

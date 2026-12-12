@@ -38,3 +38,10 @@ export {
   workspaceMutationRejectionSchema,
   workspaceOptimisticOpSchema,
 } from "./client/workspace-sync-outbox.ts";
+
+export {
+  WORKSPACE_CONTENT_SYNC_COLLECTIONS,
+  documentsCollectionDescriptor,
+  projectEventsCollectionDescriptor,
+  projectsCollectionDescriptor,
+} from "./client/workspace-content-collections.ts";

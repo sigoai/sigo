@@ -24,6 +24,8 @@ it("upgrades existing Projects and Documents to their collection tables without 
     runNamespaceMigrations(store, historical);
 
     const projectId = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
+    const collidingId = "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa";
+    const reservedId = "00000000-0000-4000-8000-000000000000";
     const parentId = "2ab836ba-b760-4385-bc12-19717943871d";
     const childId = "5b41ce4c-8184-4467-9895-c72df023d9b0";
     store.run(
@@ -31,6 +33,13 @@ it("upgrades existing Projects and Documents to their collection tables without 
         'owner-1', '2026-12-31', '["github.com/acme/pay"]', 1, 2)`,
       projectId,
     );
+    for (const id of [collidingId, reservedId]) {
+      store.run(
+        `INSERT INTO project_items VALUES (?, 'Another Project', '', NULL, 'planned',
+          NULL, NULL, '[]', 1, 2)`,
+        id,
+      );
+    }
     store.run(
       "INSERT INTO document_items VALUES (?, 'Overview', NULL, 'Project overview', 3, 4)",
       parentId,
@@ -40,7 +49,7 @@ it("upgrades existing Projects and Documents to their collection tables without 
       childId,
       parentId,
     );
-    const originalProjects = store.all("SELECT * FROM project_items");
+    const originalProjects = store.all("SELECT * FROM project_items ORDER BY id");
     const originalDocuments = store.all("SELECT * FROM document_items ORDER BY id");
 
     const kernel = new WorkspaceStoreKernel({ store, modules });
@@ -58,8 +67,14 @@ it("upgrades existing Projects and Documents to their collection tables without 
     const objects = listSchemaObjects(store).map(({ name }) => name);
     expect(objects).toContain("project_lead_idx");
     expect(objects.filter((name) => /^(project|document)_items/.test(name))).toEqual([]);
-    expect(store.all("SELECT * FROM projects")).toEqual(originalProjects);
-    expect(store.all("SELECT * FROM documents ORDER BY id")).toEqual(originalDocuments);
+    expect(
+      store.all(`SELECT id, name, summary, icon, status, lead_account_id, target_date,
+      repositories, created_at, updated_at FROM projects ORDER BY id`),
+    ).toEqual(originalProjects);
+    expect(
+      store.all(`SELECT id, title, parent_id, markdown, created_at, updated_at
+      FROM documents ORDER BY id`),
+    ).toEqual(originalDocuments);
     expect(() => store.run("DELETE FROM documents WHERE id = ?", parentId)).toThrow(
       "FOREIGN KEY constraint failed",
     );
@@ -68,17 +83,50 @@ it("upgrades existing Projects and Documents to their collection tables without 
       collections: expect.arrayContaining([
         {
           collection: "projects",
-          items: [expect.objectContaining({ id: projectId, name: "Payments" })],
+          items: expect.arrayContaining([
+            expect.objectContaining({
+              id: projectId,
+              shortId: "660a1cdcc11b",
+              name: "Payments",
+              color: "tile-1",
+              briefMarkdown: "",
+              createdBy: null,
+              startedAt: null,
+              closedAt: null,
+              deletedAt: null,
+              deletedBy: null,
+              deletedByName: null,
+            }),
+            expect.objectContaining({ id: reservedId, shortId: "000000000000" }),
+            expect.objectContaining({ id: collidingId, shortId: "000000000001" }),
+          ]),
+        },
+        {
+          collection: "project_events",
+          items: [],
         },
         {
           collection: "documents",
           items: [
-            expect.objectContaining({ id: parentId, title: "Overview" }),
-            expect.objectContaining({ id: childId, parentId, markdown: "Follow-up notes" }),
+            expect.objectContaining({ id: parentId, title: "Overview", projectId: null }),
+            expect.objectContaining({
+              id: childId,
+              parentId,
+              markdown: "Follow-up notes",
+              projectId: null,
+            }),
           ],
         },
       ]),
     });
+    await expect(
+      kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "collision",
+        type: "projects.create",
+        payload: { id: "660a1cdc-c11b-4c1f-98ac-ba8c680e45fb", name: "Collision" },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
   } finally {
     store.close();
   }

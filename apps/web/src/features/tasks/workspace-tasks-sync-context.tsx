@@ -25,6 +25,7 @@ import { canMutateTasks, type ResolvedTask, type TaskRow } from "@sigo/tasks/con
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
   openWorkspaceSyncSession,
+  WORKSPACE_CONTENT_SYNC_COLLECTIONS,
   type WorkspaceMutationRejection,
   type WorkspaceSyncProgress,
   type WorkspaceSyncSession,
@@ -120,6 +121,7 @@ export interface WorkspaceTasksContextValue {
 }
 
 const WorkspaceTasksContext = createContext<WorkspaceTasksContextValue | null>(null);
+const workspaceSyncCollections = [...TASK_SYNC_COLLECTIONS, ...WORKSPACE_CONTENT_SYNC_COLLECTIONS];
 
 const TOAST_AUTO_DISMISS_MS = 7_000;
 export const COLLAB_PREFETCH_BATCH_SIZE = 20;
@@ -540,7 +542,7 @@ function ActiveWorkspaceTasksSyncProvider({
       workspaceId,
       serviceOrigin: service.origin,
       getToken: createSyncTokenProvider(service, bridge),
-      collections: TASK_SYNC_COLLECTIONS,
+      collections: workspaceSyncCollections,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
       },

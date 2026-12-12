@@ -15,8 +15,11 @@ import {
   workspaceDocumentSchema,
   type WorkspaceDocument,
   PROJECTS_COLLECTION,
+  PROJECT_EVENTS_COLLECTION,
+  projectEventSchema,
   workspaceProjectSchema,
   type WorkspaceProject,
+  type ProjectEvent,
 } from "@sigo/workspaces/contract";
 
 type ReplicaCollection =
@@ -24,12 +27,19 @@ type ReplicaCollection =
   | typeof TASK_STATUSES_COLLECTION
   | typeof TASK_COMMENTS_COLLECTION
   | typeof DOCUMENTS_COLLECTION
-  | typeof PROJECTS_COLLECTION;
+  | typeof PROJECTS_COLLECTION
+  | typeof PROJECT_EVENTS_COLLECTION;
 export type ReplicaEntity = {
   readonly collection: ReplicaCollection;
   readonly id: string;
   readonly number: number | null;
-  readonly data: TaskRow | TaskStatusRow | TaskComment | WorkspaceDocument | WorkspaceProject;
+  readonly data:
+    | TaskRow
+    | TaskStatusRow
+    | TaskComment
+    | WorkspaceDocument
+    | WorkspaceProject
+    | ProjectEvent;
 };
 
 export type ReplicaChange =
@@ -43,6 +53,10 @@ export function readReplicaEntity(collection: string, value: unknown): ReplicaEn
   }
   if (collection === PROJECTS_COLLECTION) {
     const data = workspaceProjectSchema.parse(value);
+    return { collection, id: data.id, number: null, data };
+  }
+  if (collection === PROJECT_EVENTS_COLLECTION) {
+    const data = projectEventSchema.parse(value);
     return { collection, id: data.id, number: null, data };
   }
   if (collection === TASKS_COLLECTION) {
@@ -65,7 +79,8 @@ export function isReplicaCollection(collection: string): collection is ReplicaCo
     collection === TASK_STATUSES_COLLECTION ||
     collection === TASK_COMMENTS_COLLECTION ||
     collection === DOCUMENTS_COLLECTION ||
-    collection === PROJECTS_COLLECTION
+    collection === PROJECTS_COLLECTION ||
+    collection === PROJECT_EVENTS_COLLECTION
   );
 }
 

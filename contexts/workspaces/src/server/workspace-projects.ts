@@ -1,15 +1,19 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
+import { uuidv7 } from "../domain/uuidv7.ts";
 import {
   CREATE_PROJECT_MUTATION,
   PROJECTS_COLLECTION,
+  PROJECT_EVENTS_COLLECTION,
   UPDATE_PROJECT_MUTATION,
   createProjectInputSchema,
   createWorkspaceProject,
+  projectEventSchema,
   updateProjectInputSchema,
   updateWorkspaceProject,
   workspaceProjectSchema,
+  type ProjectEvent,
   type WorkspaceProject,
 } from "../project-contract.ts";
 import {
@@ -21,8 +25,11 @@ import {
 } from "./workspace-store-kernel.ts";
 
 const projectColumns = `
-  id, name, summary, icon, status, lead_account_id AS leadAccountId,
-  target_date AS targetDate, repositories, created_at AS createdAt, updated_at AS updatedAt
+  id, short_id AS shortId, name, summary, icon, color, brief_markdown AS briefMarkdown,
+  status, lead_account_id AS leadAccountId, target_date AS targetDate, repositories,
+  created_by AS createdBy, created_at AS createdAt, updated_at AS updatedAt,
+  started_at AS startedAt, closed_at AS closedAt, deleted_at AS deletedAt,
+  deleted_by AS deletedBy, deleted_by_name AS deletedByName
 `;
 const projectResultRow = z.looseObject({
   repositories: z.string().transform((value): unknown => JSON.parse(value)),
@@ -30,6 +37,69 @@ const projectResultRow = z.looseObject({
 
 function readStoredProject(raw: unknown): WorkspaceProject {
   return workspaceProjectSchema.parse(projectResultRow.parse(raw));
+}
+
+export function readProject(tx: SqliteExecutor, id: string): WorkspaceProject | null {
+  const raw = tx.get(`SELECT ${projectColumns} FROM projects WHERE id = ?`, id);
+  return raw ? readStoredProject(raw) : null;
+}
+
+type ProjectWriteContext = Pick<WorkspaceSystemTxContext, "tx" | "now" | "emitChange">;
+
+/** Inserts a Project event and its replica change in the caller's transaction. */
+export function writeProjectEvent(
+  ctx: ProjectWriteContext,
+  input: Omit<ProjectEvent, "id" | "createdAt">,
+): void {
+  const event: ProjectEvent = { ...input, id: uuidv7(ctx.now), createdAt: ctx.now };
+  ctx.tx.run(
+    `INSERT INTO project_events (
+      id, project_id, kind, actor_account_id, actor_name, from_value, to_value, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    event.id,
+    event.projectId,
+    event.kind,
+    event.actorAccountId,
+    event.actorName,
+    event.fromValue,
+    event.toValue,
+    event.createdAt,
+  );
+  ctx.emitChange({
+    collection: PROJECT_EVENTS_COLLECTION,
+    op: "upsert",
+    entityId: event.id,
+    payload: event,
+  });
+}
+
+function writeProjectPropertyEvents(
+  ctx: WorkspaceMutationContext,
+  previous: WorkspaceProject | null,
+  project: WorkspaceProject,
+): void {
+  const fields: [ProjectEvent["kind"], string | null, string | null][] = [
+    ["status", previous?.status ?? null, project.status],
+    ["lead", previous?.leadAccountId ?? null, project.leadAccountId],
+    ["target_date", previous?.targetDate ?? null, project.targetDate],
+    ["name", previous?.name ?? null, project.name],
+    [
+      "repositories",
+      previous && JSON.stringify(previous.repositories),
+      previous || project.repositories.length > 0 ? JSON.stringify(project.repositories) : null,
+    ],
+  ];
+  for (const [kind, fromValue, toValue] of fields) {
+    if (fromValue === toValue) continue;
+    writeProjectEvent(ctx, {
+      projectId: project.id,
+      kind,
+      actorAccountId: ctx.actorAccountId,
+      actorName: ctx.actorName,
+      fromValue,
+      toValue,
+    });
+  }
 }
 
 function assertValidLead(ctx: WorkspaceMutationContext, lead: string | null): void {
@@ -62,25 +132,62 @@ function handleCreateProject(
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
   const project = createWorkspaceProject(input.data, ctx.actorAccountId, ctx.now);
   assertValidLead(ctx, project.leadAccountId);
-  if (ctx.tx.get("SELECT 1 FROM projects WHERE id = ?", project.id))
-    throw new WorkspaceStoreError("CONFLICT", "A Project already uses that ID.");
+  if (
+    ctx.tx.get("SELECT 1 FROM projects WHERE id = ? OR short_id = ?", project.id, project.shortId)
+  )
+    throw new WorkspaceStoreError("CONFLICT", "A Project already uses that ID prefix.");
   ctx.tx.run(
     `INSERT INTO projects (
-      id, name, summary, icon, status, lead_account_id, target_date, repositories, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, short_id, name, summary, icon, color, brief_markdown, status, lead_account_id,
+      target_date, repositories, created_by, created_at, updated_at, started_at, closed_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     project.id,
+    project.shortId,
     project.name,
     project.summary,
     project.icon,
+    project.color,
+    project.briefMarkdown,
     project.status,
     project.leadAccountId,
     project.targetDate,
     JSON.stringify(project.repositories),
+    project.createdBy,
     project.createdAt,
     project.updatedAt,
+    project.startedAt,
+    project.closedAt,
   );
   emitProject(ctx, project);
+  writeProjectPropertyEvents(ctx, null, project);
   return { project };
+}
+
+/** Saves a Project's mutable state and publishes the row in the caller's transaction. */
+export function persistProjectUpdate(ctx: ProjectWriteContext, project: WorkspaceProject): void {
+  ctx.tx.run(
+    `UPDATE projects SET name = ?, summary = ?, icon = ?, color = ?, brief_markdown = ?,
+      status = ?, lead_account_id = ?, target_date = ?, repositories = ?, updated_at = ?,
+      started_at = ?, closed_at = ?, deleted_at = ?, deleted_by = ?, deleted_by_name = ?
+      WHERE id = ?`,
+    project.name,
+    project.summary,
+    project.icon,
+    project.color,
+    project.briefMarkdown,
+    project.status,
+    project.leadAccountId,
+    project.targetDate,
+    JSON.stringify(project.repositories),
+    project.updatedAt,
+    project.startedAt,
+    project.closedAt,
+    project.deletedAt,
+    project.deletedBy,
+    project.deletedByName,
+    project.id,
+  );
+  emitProject(ctx, project);
 }
 
 function handleUpdateProject(
@@ -90,25 +197,12 @@ function handleUpdateProject(
   const input = updateProjectInputSchema.safeParse(raw);
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
   const { id, leadAccountId } = input.data;
-  const existing = ctx.tx.get(`SELECT ${projectColumns} FROM projects WHERE id = ?`, id);
-  if (!existing) throw new WorkspaceStoreError("NOT_FOUND", "No Project matches that ID.");
+  const previous = readProject(ctx.tx, id);
+  if (!previous) throw new WorkspaceStoreError("NOT_FOUND", "No Project matches that ID.");
   if (leadAccountId !== undefined) assertValidLead(ctx, leadAccountId);
-  const previous = readStoredProject(existing);
   const project = updateWorkspaceProject(previous, input.data, ctx.now);
-  ctx.tx.run(
-    `UPDATE projects SET name = ?, summary = ?, icon = ?, status = ?, lead_account_id = ?,
-       target_date = ?, repositories = ?, updated_at = ? WHERE id = ?`,
-    project.name,
-    project.summary,
-    project.icon,
-    project.status,
-    project.leadAccountId,
-    project.targetDate,
-    JSON.stringify(project.repositories),
-    project.updatedAt,
-    id,
-  );
-  emitProject(ctx, project);
+  persistProjectUpdate(ctx, project);
+  writeProjectPropertyEvents(ctx, previous, project);
   return { project };
 }
 
@@ -116,7 +210,11 @@ function readProjects(tx: SqliteExecutor): WorkspaceProject[] {
   return tx.all(`SELECT ${projectColumns} FROM projects ORDER BY id`).map(readStoredProject);
 }
 
-async function clearProjectLead(ctx: WorkspaceHookContext, accountId: string): Promise<void> {
+async function clearProjectLead(
+  ctx: WorkspaceHookContext,
+  accountId: string,
+  previousName: string | null,
+): Promise<void> {
   await ctx.runSystemTransaction((system) => {
     const projects = system.tx
       .all(`SELECT ${projectColumns} FROM projects WHERE lead_account_id = ?`, accountId)
@@ -127,8 +225,17 @@ async function clearProjectLead(ctx: WorkspaceHookContext, accountId: string): P
       system.now,
       accountId,
     );
-    for (const project of projects)
+    for (const project of projects) {
       emitProject(system, { ...project, leadAccountId: null, updatedAt: system.now });
+      writeProjectEvent(system, {
+        projectId: project.id,
+        kind: "lead",
+        actorAccountId: null,
+        actorName: null,
+        fromValue: previousName ?? accountId,
+        toValue: null,
+      });
+    }
   });
 }
 
@@ -168,17 +275,80 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
             CREATE INDEX project_lead_idx ON projects (lead_account_id);
           `,
         },
+        {
+          version: 3,
+          name: "add_project_lifecycle_and_events",
+          sql: `
+            ALTER TABLE projects ADD COLUMN short_id TEXT NOT NULL DEFAULT '';
+            UPDATE projects SET short_id = lower(substr(id, 1, 8) || substr(id, 10, 4));
+            -- Keep the first legacy ID per prefix. Assign the rest unused 12-digit hex values.
+            -- With N rows there are at least as many free values in [0, N) as duplicate rows.
+            WITH RECURSIVE
+              ranked_projects AS (
+                SELECT id, row_number() OVER (PARTITION BY short_id ORDER BY id) AS prefix_position
+                FROM projects
+              ),
+              collisions AS (
+                SELECT id, row_number() OVER (ORDER BY id) AS slot
+                FROM ranked_projects WHERE prefix_position > 1
+              ),
+              candidates(value) AS (
+                SELECT 0 WHERE EXISTS (SELECT 1 FROM collisions)
+                UNION ALL
+                SELECT value + 1 FROM candidates WHERE value + 1 < (SELECT count(*) FROM projects)
+              ),
+              available AS (
+                SELECT printf('%012x', value) AS short_id, row_number() OVER (ORDER BY value) AS slot
+                FROM candidates
+                WHERE printf('%012x', value) NOT IN (SELECT short_id FROM projects)
+              )
+            UPDATE projects SET short_id = available.short_id
+            FROM collisions JOIN available USING (slot)
+            WHERE projects.id = collisions.id;
+            CREATE UNIQUE INDEX project_short_id_idx ON projects (short_id);
+            ALTER TABLE projects ADD COLUMN color TEXT NOT NULL DEFAULT 'tile-1';
+            ALTER TABLE projects ADD COLUMN brief_markdown TEXT NOT NULL DEFAULT '';
+            ALTER TABLE projects ADD COLUMN created_by TEXT;
+            ALTER TABLE projects ADD COLUMN started_at INTEGER;
+            ALTER TABLE projects ADD COLUMN closed_at INTEGER;
+            ALTER TABLE projects ADD COLUMN deleted_at INTEGER;
+            ALTER TABLE projects ADD COLUMN deleted_by TEXT;
+            ALTER TABLE projects ADD COLUMN deleted_by_name TEXT;
+            CREATE TABLE project_events (
+              id TEXT PRIMARY KEY,
+              project_id TEXT NOT NULL REFERENCES projects(id),
+              kind TEXT NOT NULL,
+              actor_account_id TEXT,
+              actor_name TEXT,
+              from_value TEXT,
+              to_value TEXT,
+              created_at INTEGER NOT NULL
+            );
+            CREATE INDEX project_event_time_idx ON project_events (project_id, created_at DESC, id DESC);
+          `,
+        },
       ],
     },
     mutations: {
       [CREATE_PROJECT_MUTATION]: handleCreateProject,
       [UPDATE_PROJECT_MUTATION]: handleUpdateProject,
     },
-    readSnapshot: (tx) => [{ collection: PROJECTS_COLLECTION, items: readProjects(tx) }],
+    readSnapshot: (tx) => [
+      { collection: PROJECTS_COLLECTION, items: readProjects(tx) },
+      {
+        collection: PROJECT_EVENTS_COLLECTION,
+        items: tx
+          .all(`SELECT id, project_id AS projectId, kind, actor_account_id AS actorAccountId,
+            actor_name AS actorName, from_value AS fromValue, to_value AS toValue, created_at AS createdAt
+            FROM project_events ORDER BY project_id, created_at DESC, id DESC`)
+          .map((row) => projectEventSchema.parse(row)),
+      },
+    ],
     hooks: {
-      onMemberRemoved: (ctx, { accountId }) => clearProjectLead(ctx, accountId),
-      onMemberRoleChanged: async (ctx, { accountId, nextRole }) => {
-        if (nextRole === "guest") await clearProjectLead(ctx, accountId);
+      onMemberRemoved: (ctx, { accountId, previousName }) =>
+        clearProjectLead(ctx, accountId, previousName),
+      onMemberRoleChanged: async (ctx, { accountId, nextRole, previousName }) => {
+        if (nextRole === "guest") await clearProjectLead(ctx, accountId, previousName);
       },
     },
   };

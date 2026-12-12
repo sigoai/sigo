@@ -1159,8 +1159,12 @@ export {
   classifyWorkspaceMutationRejection,
   createIndexedDbWorkspaceStorage,
   defineWorkspaceCollection,
+  documentsCollectionDescriptor,
+  projectEventsCollectionDescriptor,
+  projectsCollectionDescriptor,
   deleteWorkspaceSyncReplica,
   openWorkspaceSyncSession,
+  WORKSPACE_CONTENT_SYNC_COLLECTIONS,
   WORKSPACE_SYNC_IDB_PREFIX,
   WORKSPACE_SYNC_IDB_VERSION,
   workspaceMutationRejectionSchema,
@@ -1196,3 +1200,5 @@ export {
   type UseWorkspaceSyncCollectionResult,
   type WorkspaceSyncStateSnapshot,
 } from "./use-workspace-sync.ts";
+
+export { calculateProjectProgress, type ProjectProgress } from "./project-progress.ts";

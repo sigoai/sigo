@@ -1,19 +1,24 @@
 import { z } from "zod";
 
+import { workspaceColorSchema, type WorkspaceColor } from "./domain/workspace-color.ts";
+
 export const PROJECTS_COLLECTION = "projects";
+export const PROJECT_EVENTS_COLLECTION = "project_events";
 export const CREATE_PROJECT_MUTATION = "projects.create";
 export const UPDATE_PROJECT_MUTATION = "projects.update";
 
 export const projectStatusSchema: z.ZodEnum<{
+  backlog: "backlog";
   planned: "planned";
   in_progress: "in_progress";
   paused: "paused";
   completed: "completed";
   canceled: "canceled";
-}> = z.enum(["planned", "in_progress", "paused", "completed", "canceled"]);
+}> = z.enum(["backlog", "planned", "in_progress", "paused", "completed", "canceled"]);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
 
 export const PROJECT_STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = {
+  backlog: "Backlog",
   planned: "Planned",
   in_progress: "In progress",
   paused: "Paused",
@@ -37,6 +42,16 @@ const projectIconSchema = z
   .trim()
   .regex(/^[a-z][a-z0-9-]{0,47}$/);
 const projectTargetDateSchema = z.iso.date();
+const projectTimeSchema = z.number().int().nonnegative();
+const projectAccountIdSchema = z.string().min(1).max(128);
+const projectBriefMarkdownSchema = z
+  .string()
+  .max(512 * 1024)
+  .refine((value) => new TextEncoder().encode(value).byteLength <= 512 * 1024);
+
+function projectShortId(id: string): string {
+  return (id.slice(0, 8) + id.slice(9, 13)).toLowerCase();
+}
 
 function normalizeProjectRepository(value: string): string | undefined {
   const scp = /^git@([a-z0-9.-]+):(.+)$/i.exec(value);
@@ -75,22 +90,34 @@ const projectRepositoriesSchema = z
 
 export type WorkspaceProject = {
   id: string;
+  shortId: string;
   name: string;
   summary: string;
   icon: string | null;
+  color: WorkspaceColor;
+  briefMarkdown: string;
   status: ProjectStatus;
   leadAccountId: string | null;
   targetDate: string | null;
   repositories: string[];
+  createdBy: string | null;
   createdAt: number;
+  startedAt: number | null;
+  closedAt: number | null;
+  deletedAt: number | null;
+  deletedBy: string | null;
+  deletedByName: string | null;
   updatedAt: number;
 };
 
-type ProjectPatch = Omit<WorkspaceProject, "id" | "createdAt" | "updatedAt">;
+type ProjectPatch = Pick<
+  WorkspaceProject,
+  "name" | "summary" | "icon" | "color" | "status" | "leadAccountId" | "targetDate" | "repositories"
+>;
 type OptionalFields<T> = { [Key in keyof T]?: T[Key] | undefined };
 
 export type CreateProjectInput = Pick<WorkspaceProject, "id" | "name"> &
-  OptionalFields<Omit<ProjectPatch, "name">>;
+  OptionalFields<Omit<ProjectPatch, "name"> & Pick<WorkspaceProject, "briefMarkdown">>;
 export type UpdateProjectInput = Pick<WorkspaceProject, "id"> & OptionalFields<ProjectPatch>;
 
 export function createWorkspaceProject(
@@ -100,14 +127,23 @@ export function createWorkspaceProject(
 ): WorkspaceProject {
   return {
     id: input.id,
+    shortId: projectShortId(input.id),
     name: input.name,
     summary: input.summary ?? "",
     icon: input.icon ?? null,
+    color: input.color ?? "tile-1",
+    briefMarkdown: input.briefMarkdown ?? "",
     status: input.status ?? "planned",
     leadAccountId: input.leadAccountId === undefined ? actorId : input.leadAccountId,
     targetDate: input.targetDate ?? null,
     repositories: input.repositories ?? [],
+    createdBy: actorId,
     createdAt: now,
+    startedAt: input.status === "in_progress" ? now : null,
+    closedAt: input.status === "completed" || input.status === "canceled" ? now : null,
+    deletedAt: null,
+    deletedBy: null,
+    deletedByName: null,
     updatedAt: now,
   };
 }
@@ -117,12 +153,18 @@ export function updateWorkspaceProject(
   input: UpdateProjectInput,
   now: number,
 ): WorkspaceProject {
+  const status = input.status ?? project.status;
+  const isClosed = status === "completed" || status === "canceled";
+  const statusChangedAt = status === project.status ? null : now;
   return {
     ...project,
     name: input.name ?? project.name,
     summary: input.summary ?? project.summary,
     icon: input.icon === undefined ? project.icon : input.icon,
-    status: input.status ?? project.status,
+    color: input.color ?? project.color,
+    status,
+    startedAt: project.startedAt ?? (status === "in_progress" ? statusChangedAt : null),
+    closedAt: isClosed ? (project.closedAt ?? statusChangedAt) : null,
     leadAccountId: input.leadAccountId === undefined ? project.leadAccountId : input.leadAccountId,
     targetDate: input.targetDate === undefined ? project.targetDate : input.targetDate,
     repositories: input.repositories ?? project.repositories,
@@ -133,33 +175,71 @@ export function updateWorkspaceProject(
 const projectFields = {
   summary: projectSummarySchema,
   icon: projectIconSchema.nullable(),
+  color: workspaceColorSchema,
   status: projectStatusSchema,
-  leadAccountId: z.string().min(1).max(128).nullable(),
+  leadAccountId: projectAccountIdSchema.nullable(),
   targetDate: projectTargetDateSchema.nullable(),
   repositories: projectRepositoriesSchema,
 };
 
-export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = z.strictObject({
+export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = z
+  .strictObject({
+    id: z.uuid(),
+    shortId: z
+      .string()
+      .regex(/^[0-9a-f]{12}$/)
+      .optional(),
+    name: projectNameSchema,
+    ...projectFields,
+    color: workspaceColorSchema.default("tile-1"),
+    briefMarkdown: z.string().default(""),
+    repositories: z
+      .array(
+        z
+          .string()
+          .min(1)
+          .max(512)
+          .refine((value) => normalizeProjectRepository(value) === value),
+      )
+      .max(20),
+    createdBy: projectAccountIdSchema.nullable().default(null),
+    createdAt: projectTimeSchema,
+    updatedAt: projectTimeSchema,
+    startedAt: projectTimeSchema.nullable().default(null),
+    closedAt: projectTimeSchema.nullable().default(null),
+    deletedAt: projectTimeSchema.nullable().default(null),
+    deletedBy: projectAccountIdSchema.nullable().default(null),
+    deletedByName: z.string().nullable().default(null),
+  })
+  .transform((project) => ({ ...project, shortId: project.shortId ?? projectShortId(project.id) }));
+
+export type ProjectEvent = {
+  id: string;
+  projectId: string;
+  kind: "status" | "lead" | "target_date" | "name" | "repositories" | "deleted" | "restored";
+  actorAccountId: string | null;
+  actorName: string | null;
+  /** System lead-clear events keep the former lead's name here, with their Account ID as fallback. */
+  fromValue: string | null;
+  toValue: string | null;
+  createdAt: number;
+};
+
+export const projectEventSchema: z.ZodType<ProjectEvent> = z.strictObject({
   id: z.uuid(),
-  name: projectNameSchema,
-  ...projectFields,
-  repositories: z
-    .array(
-      z
-        .string()
-        .min(1)
-        .max(512)
-        .refine((value) => normalizeProjectRepository(value) === value),
-    )
-    .max(20),
-  createdAt: z.number().int().nonnegative(),
-  updatedAt: z.number().int().nonnegative(),
+  projectId: z.uuid(),
+  kind: z.enum(["status", "lead", "target_date", "name", "repositories", "deleted", "restored"]),
+  actorAccountId: projectAccountIdSchema.nullable(),
+  actorName: z.string().nullable(),
+  fromValue: z.string().nullable(),
+  toValue: z.string().nullable(),
+  createdAt: projectTimeSchema,
 });
 
 export const createProjectInputSchema: z.ZodType<CreateProjectInput> = z.strictObject({
   id: z.uuid(),
   name: projectNameSchema,
-  ...z.object(projectFields).partial().shape,
+  ...z.object({ ...projectFields, briefMarkdown: projectBriefMarkdownSchema }).partial().shape,
 });
 
 export const updateProjectInputSchema: z.ZodType<UpdateProjectInput> = z
@@ -178,9 +258,10 @@ export const projectMutationResultSchema: z.ZodType<{ project: WorkspaceProject 
 const projectStatusOrder: Readonly<Record<ProjectStatus, number>> = {
   in_progress: 0,
   planned: 1,
-  paused: 2,
-  completed: 3,
-  canceled: 4,
+  backlog: 2,
+  paused: 3,
+  completed: 4,
+  canceled: 5,
 };
 
 export function sortWorkspaceProjects(projects: readonly WorkspaceProject[]): WorkspaceProject[] {

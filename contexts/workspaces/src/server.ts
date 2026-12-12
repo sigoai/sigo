@@ -107,4 +107,9 @@ export {
 } from "./server/workspace-sync-router.ts";
 
 export { createWorkspaceDocumentsModule } from "./server/workspace-documents.ts";
-export { createProjectsWorkspaceModule } from "./server/workspace-projects.ts";
+export {
+  createProjectsWorkspaceModule,
+  persistProjectUpdate,
+  readProject,
+  writeProjectEvent,
+} from "./server/workspace-projects.ts";

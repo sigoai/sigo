@@ -8,16 +8,17 @@ export interface CreateDocumentInput {
   title: string;
   parentId?: string | undefined;
 }
-export interface WorkspaceDocumentListItem {
+export type WorkspaceDocumentListItem = {
   id: string;
   title: string;
   parentId: string | null;
+  projectId: string | null;
   createdAt: number;
   updatedAt: number;
-}
-export interface WorkspaceDocument extends WorkspaceDocumentListItem {
+};
+export type WorkspaceDocument = WorkspaceDocumentListItem & {
   markdown: string;
-}
+};
 
 export const LIST_DOCUMENTS_QUERY = "documents.list" as const;
 export const GET_DOCUMENT_QUERY = "documents.get" as const;
@@ -32,6 +33,7 @@ const documentListItem = z.object({
   id: z.uuid(),
   title: z.string(),
   parentId: z.uuid().nullable(),
+  projectId: z.uuid().nullable().default(null),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
