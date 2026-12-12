@@ -2532,6 +2532,8 @@
       "board": "IOSTerminal",
       "state": {
         "mode": "observe|control",
+        "input": "box",
+        "composer": "line",
         "prompt": "none",
         "interrupted": "none",
         "pinch": "false",
@@ -4190,6 +4192,35 @@
           "ticket": "SIGO-661"
         }
       ]
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "observe|control",
+        "input": "keys",
+        "prompt": "none",
+        "interrupted": "none",
+        "pinch": "false",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "control",
+        "input": "box",
+        "composer": "expanded",
+        "prompt": "none",
+        "interrupted": "none",
+        "pinch": "false",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSChanges",
