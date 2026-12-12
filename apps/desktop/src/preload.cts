@@ -128,6 +128,11 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     electron.ipcRenderer.on("host-daemon-changed", notify);
     return () => electron.ipcRenderer.off("host-daemon-changed", notify);
   },
+  computerService: {
+    state: (): Promise<unknown> => electron.ipcRenderer.invoke("computer-service-state"),
+    change: (action: string): Promise<unknown> =>
+      electron.ipcRenderer.invoke("computer-service-action", action),
+  },
   // Sanitized diagnostic logs for Host daemon and terminal Host child processes (merged with `/api/core/log` in the connection log dialog).
   processLog: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-process-log"),
   // Launch-at-login toggle: main process reads and writes OS login items.

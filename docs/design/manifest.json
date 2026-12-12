@@ -2,6 +2,40 @@
   "$comment": "Design manifest: board × state × platform → landing point, implementation status and explicit exceptions. Status is computed from docs/design/conformance-results.json once a record has compared states; until then it is hand-maintained, and legacyDeviations (migrated hand notes, never skip comparison) stay as initial notes. For schema and checks see tooling/design; run pnpm design:generate after editing.",
   "entries": [
     {
+      "board": "DeskComputerService",
+      "platform": "desktop",
+      "state": {
+        "state": "running|offline|starting|attention|removed"
+      },
+      "status": "implemented",
+      "target": {
+        "component": "apps/web/src/features/settings/desktop-computer-status.tsx#DesktopComputerStatus"
+      },
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskComputerTray",
+      "platform": "desktop",
+      "state": {
+        "state": "online|local-only|signed-out|offline|starting|attention|removed"
+      },
+      "status": "implemented",
+      "target": {
+        "component": "apps/desktop/src/tray.ts#SigoTray"
+      },
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "online|local-only|signed-out|offline|starting|attention|removed"
+          },
+          "what": "Native menu metrics and colors",
+          "reason": "Electron delegates the menu surface, typography, focus highlight, and dimensions to the operating system. The board specifies row order, status text, and actions.",
+          "ticket": "SIGO-695"
+        }
+      ]
+    },
+    {
       "board": "Foundations",
       "state": {},
       "platform": "desktop",
