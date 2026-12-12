@@ -254,12 +254,12 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
 
       // 4. Offline auto-merge with zero conflict dialog.
       await meiContext.setOffline(true);
-      await meiEditor.click();
+      await meiEditor.press(MOD === "Meta" ? "Meta+ArrowDown" : "Control+End");
       await meiPage.keyboard.press("Enter");
       await meiPage.keyboard.type("OfflineMeiBranch");
       await expect(meiEditor).toContainText("OfflineMeiBranch");
 
-      await leenEditor.click();
+      await leenEditor.press(MOD === "Meta" ? "Meta+ArrowDown" : "Control+End");
       await page.keyboard.press("Enter");
       await page.keyboard.type("OnlineLeenBranch");
       await expect(leenEditor).toContainText("OnlineLeenBranch");
