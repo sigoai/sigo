@@ -80,7 +80,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     }
   });
 
-  test("defaults new accounts to Free (0s/day), rejects cloud provisioning on Free, supports Pro/Max daily limits, and resets ledger across UTC days", async () => {
+  test("defaults new accounts to Free (0s/day), rejects cloud provisioning on Free, and supports Pro/Max daily limits", async () => {
     service = await startService({
       bindings: { SIGO_CLOUD_ADMIN_SECRET: TEST_CLOUD_ADMIN_SECRET },
     });
@@ -156,6 +156,14 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
     assert.equal(maxUsage.limitSeconds, DEFAULT_PLAN_LIMITS_SECONDS.max);
     assert.equal(maxUsage.remainingSeconds, 14_400);
     assert.equal(maxUsage.exhausted, false);
+  });
+
+  test("resets daily usage at UTC midnight and re-arms quota notifications after an upgrade", async () => {
+    service = await startService();
+    const d1 = await service.d1();
+    const account = await createTestAccount(d1);
+    const env = createEnvironment();
+    assert.equal((await link(service, account, env, "cloud-ledger-check")).status, 200);
 
     // Direct D1 ledger rollover test across two UTC days: day 1 exhausts, day 2 resets cleanly.
     const db = openDatabase(d1);
