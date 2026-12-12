@@ -15,12 +15,14 @@ Both platforms recognize inline transcript writes inside a synchronized update w
 
 ## Android source build
 
-`node apps/mobile/scripts/prepare-ghostty.mjs android` installs patched libghostty-vt headers and static archives for arm64-v8a and x86_64. The local Android and EAS entrypoints call it before building the Expo app. The build uses the same pinned Ghostty revision and terminal parser patch as iOS, with a separate C ABI patch for the Android JNI bridge. The preparation script verifies the pinned Zig download, caches the artifacts by patch and build recipe, and retains the font assets from the npm package's vendor bundle. On macOS 27, use the macOS 15.x SDK setting described below.
+`node apps/mobile/scripts/prepare-ghostty.mjs android` installs patched libghostty-vt headers and static archives for arm64-v8a and x86_64. The local Android and EAS entrypoints call it before building the Expo app. The Android JNI bridge uses the Ghostty C API with a separate snapshot patch. Install the Android NDK and set `ANDROID_HOME` to the SDK directory if it is outside the platform default.
 
 The Android C ABI tests use the same Ghostty replay command as iOS with `-Demit-lib-vt -Dsimd=false`. Parser replies return through the Expo write call and use the current input epoch. The transport checks ownership and sends directly, without entering the deliberate-input path.
 
 ## iOS source build
 
-`node apps/mobile/scripts/prepare-ghostty.mjs ios` builds the patched GhosttyKit XCFramework from pinned Ghostty and libghostty-spm revisions. The native iOS and EAS entrypoints call this from their existing setup steps. The preparation script verifies its Zig download and caches build output by source patch and build recipe. Xcode needs its Metal Toolchain, obtainable with `xcodebuild -downloadComponent MetalToolchain`. For Zig 0.15 host tools on macOS 27, set `SIGO_GHOSTTY_MACOS_SDK` to an installed macOS 15.x SDK if the preparation script cannot find one under Command Line Tools.
+`node apps/mobile/scripts/prepare-ghostty.mjs ios` builds the GhosttyKit XCFramework from the pinned source and the iOS embedded renderer patch. The native iOS and EAS entrypoints call this before the Expo build. Install the Metal Toolchain for the selected Xcode with `xcodebuild -downloadComponent MetalToolchain`.
+
+Both mobile builds and WebAssembly use the source commit, Zig version, and patch checksums from [ghostty.json](../../packages/terminal-vt/ghostty.json). Each platform applies its listed patches in manifest order. The scripts download and verify Zig and Ghostty source once per cache key under `~/.cache/sigo` (or `$XDG_CACHE_HOME/sigo`). Mobile archives are cached under `ghostty-ios` and `ghostty-android` there.
 
 Deterministic native tests are in the Ghostty patch. In a prepared Ghostty source checkout, run `zig build test-lib-vt -Dtest-filter='mobile snapshot'` with the same pinned Zig toolchain.

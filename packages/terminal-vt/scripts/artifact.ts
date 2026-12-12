@@ -10,13 +10,14 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { sha256, type BuildInputs } from "./toolchain.ts";
+import { sha256 } from "./ghostty.ts";
 
 /**
  * wasm.json: wasm digest for a release (GitHub Release tag) and the build input identity used to compile it.
  * Produced and published by `.github/workflows/terminal-vt-wasm.yml`; updated locally via `node scripts/build.ts --update`.
  */
-export interface WasmManifest extends BuildInputs {
+export interface WasmManifest {
+  readonly buildInputsSha256: string;
   readonly release: string;
   readonly sha256: string;
 }
@@ -29,30 +30,20 @@ export function readManifest(root: string): WasmManifest {
     typeof raw !== "object" ||
     raw === null ||
     !("release" in raw && typeof raw.release === "string") ||
-    !("ghosttyCommit" in raw && typeof raw.ghosttyCommit === "string") ||
-    !("searchExtensionSha256" in raw && typeof raw.searchExtensionSha256 === "string") ||
-    !("kittyExtensionSha256" in raw && typeof raw.kittyExtensionSha256 === "string") ||
-    !("outputCwdExtensionSha256" in raw && typeof raw.outputCwdExtensionSha256 === "string") ||
-    !("wasmExtensionSha256" in raw && typeof raw.wasmExtensionSha256 === "string") ||
-    !("sha256" in raw && typeof raw.sha256 === "string") ||
-    ![
-      raw.searchExtensionSha256,
-      raw.kittyExtensionSha256,
-      raw.outputCwdExtensionSha256,
-      raw.wasmExtensionSha256,
-      raw.sha256,
-    ].every((value) => HEX64.test(value))
-  )
+    !(
+      "buildInputsSha256" in raw &&
+      typeof raw.buildInputsSha256 === "string" &&
+      HEX64.test(raw.buildInputsSha256)
+    ) ||
+    !("sha256" in raw && typeof raw.sha256 === "string" && HEX64.test(raw.sha256))
+  ) {
     throw new Error(
-      "wasm.json requires the release tag, Ghostty commit, and build input and artifact digests.",
+      "wasm.json requires the release tag and SHA-256 digests for the build inputs and artifact.",
     );
+  }
   return {
     release: raw.release,
-    ghosttyCommit: raw.ghosttyCommit,
-    searchExtensionSha256: raw.searchExtensionSha256,
-    kittyExtensionSha256: raw.kittyExtensionSha256,
-    outputCwdExtensionSha256: raw.outputCwdExtensionSha256,
-    wasmExtensionSha256: raw.wasmExtensionSha256,
+    buildInputsSha256: raw.buildInputsSha256,
     sha256: raw.sha256,
   };
 }
@@ -62,17 +53,9 @@ export function writeManifest(root: string, manifest: WasmManifest): void {
 }
 
 /** Return the reason if manifest build inputs do not match the current source. */
-export function staleReason(manifest: WasmManifest, inputs: BuildInputs): string | undefined {
-  if (manifest.ghosttyCommit !== inputs.ghosttyCommit)
-    return `wasm.json 的 Ghostty ${manifest.ghosttyCommit.slice(0, 8)} 与锁定的 ${inputs.ghosttyCommit.slice(0, 8)} 不一致`;
-  if (manifest.searchExtensionSha256 !== inputs.searchExtensionSha256)
-    return "wasm.json 的搜索补丁摘要与当前补丁不一致";
-  if (manifest.kittyExtensionSha256 !== inputs.kittyExtensionSha256)
-    return "wasm.json 的 kitty 图片补丁摘要与当前补丁不一致";
-  if (manifest.outputCwdExtensionSha256 !== inputs.outputCwdExtensionSha256)
-    return "wasm.json output directory patch digest differs from the current patch";
-  if (manifest.wasmExtensionSha256 !== inputs.wasmExtensionSha256)
-    return "wasm.json 的 wasm 扩展摘要与 zig/sigo_vt.zig 不一致";
+export function staleReason(manifest: WasmManifest, inputsSha256: string): string | undefined {
+  if (manifest.buildInputsSha256 !== inputsSha256)
+    return "The wasm.json build input digest differs from the current source, Zig version, or patches.";
   return undefined;
 }
 
@@ -125,10 +108,10 @@ export type PrebuildResult =
 export async function fetchPrebuild(
   root: string,
   manifest: WasmManifest,
-  inputs: BuildInputs,
+  inputsSha256: string,
   base: string = DEFAULT_PREBUILD_BASE,
 ): Promise<PrebuildResult> {
-  const stale = staleReason(manifest, inputs);
+  const stale = staleReason(manifest, inputsSha256);
   if (stale) return { kind: "missing", reason: stale };
   const cache = join(root, "prebuilds", "ghostty-vt.wasm");
   if (existsSync(cache)) {

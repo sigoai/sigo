@@ -1,0 +1,206 @@
+diff --git a/include/ghostty.h b/include/ghostty.h
+index 73b007f..65d72b8 100644
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -1256,6 +1256,8 @@ GHOSTTY_API bool ghostty_surface_read_selection(ghostty_surface_t, ghostty_text_
+ GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
+                                               ghostty_selection_s,
+                                               ghostty_text_s*);
++GHOSTTY_API void ghostty_surface_set_terminal_replies(ghostty_surface_t, bool);
++GHOSTTY_API bool ghostty_surface_read_observer_snapshot(ghostty_surface_t, ghostty_text_s*);
+ GHOSTTY_API void ghostty_surface_free_text(ghostty_surface_t, ghostty_text_s*);
+ 
+ #ifdef __APPLE__
+diff --git a/src/Surface.zig b/src/Surface.zig
+index 27a41eb..de69328 100644
+--- a/src/Surface.zig
++++ b/src/Surface.zig
+@@ -3663,7 +3663,8 @@ pub fn scrollCallback(
+         // we convert to cursor keys. This only happens if we're:
+         // (1) alt screen (2) no explicit mouse reporting and (3) alt
+         // scroll mode enabled.
+-        if (self.io.terminal.screens.active_key == .alternate and
++        if (self.io.terminal_stream.handler.allow_terminal_replies and
++            self.io.terminal.screens.active_key == .alternate and
+             self.io.terminal.flags.mouse_event == .none and
+             self.io.terminal.modes.get(.mouse_alternate_scroll))
+         {
+@@ -3771,8 +3772,8 @@ pub fn contentScaleCallback(self: *Surface, content_scale: apprt.ContentScale) !
+ /// Returns true if mouse reporting is enabled both in the config and
+ /// the terminal state.
+ fn isMouseReporting(self: *const Surface) bool {
+-    return self.config.mouse_reporting and
+-        self.io.terminal.flags.mouse_event != .none;
++    return self.io.terminal_stream.handler.allow_terminal_replies and
++        self.config.mouse_reporting and self.io.terminal.flags.mouse_event != .none;
+ }
+ 
+ pub fn mouseReportingActive(self: *Surface) bool {
+@@ -3788,6 +3789,8 @@ fn mouseReport(
+     mods: input.Mods,
+     pos: apprt.CursorPos,
+ ) void {
++    if (!self.io.terminal_stream.handler.allow_terminal_replies) return;
++
+     // Mouse reporting must be enabled by both config and terminal state
+     assert(self.config.mouse_reporting);
+     assert(self.io.terminal.flags.mouse_event != .none);
+@@ -3880,7 +3883,8 @@ fn mouseShiftCapture(self: *const Surface, lock: bool) bool {
+ pub fn mouseCaptured(self: *Surface) bool {
+     self.renderer_state.mutex.lockUncancelable(global.io());
+     defer self.renderer_state.mutex.unlock(global.io());
+-    return self.io.terminal.flags.mouse_event != .none;
++    return self.io.terminal_stream.handler.allow_terminal_replies and
++        self.io.terminal.flags.mouse_event != .none;
+ }
+ 
+ /// Called for mouse button press/release events. This will return true
+diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
+index cf2be44..442b27c 100644
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -1517,7 +1517,9 @@ pub const Inspector = if (@import("../build_config.zig").inspector) struct {
+     }
+ } else struct {
+     surface: *Surface = undefined,
+-    pub fn init(_: *Surface) !@This() { return .{}; }
++    pub fn init(_: *Surface) !@This() {
++        return .{};
++    }
+     pub fn deinit(_: *@This()) void {}
+ };
+ 
+@@ -2011,6 +2013,35 @@ pub const CAPI = struct {
+         return true;
+     }
+ 
++    export fn ghostty_surface_set_terminal_replies(surface: *Surface, allowed: bool) void {
++        const core = &surface.core_surface;
++        core.renderer_state.mutex.lockUncancelable(global.io());
++        defer core.renderer_state.mutex.unlock(global.io());
++        core.io.terminal_stream.handler.allow_terminal_replies = allowed;
++    }
++
++    /// Serialize the current parser state under the same lock as the native renderer.
++    export fn ghostty_surface_read_observer_snapshot(surface: *Surface, result: *Text) bool {
++        const core = &surface.core_surface;
++        core.renderer_state.mutex.lockUncancelable(global.io());
++        defer core.renderer_state.mutex.unlock(global.io());
++
++        const snapshot = @import("../terminal/observer_snapshot.zig").capture(
++            global.alloc(),
++            &core.io.terminal,
++            core.font_size.points,
++        ) catch return false;
++        result.* = .{
++            .tl_px_x = -1,
++            .tl_px_y = -1,
++            .offset_start = 0,
++            .offset_len = 0,
++            .text = snapshot.ptr,
++            .text_len = snapshot.len,
++        };
++        return true;
++    }
++
+     export fn ghostty_surface_free_text(_: *Surface, ptr: *Text) void {
+         ptr.deinit();
+     }
+diff --git a/src/termio/Termio.zig b/src/termio/Termio.zig
+index 824c16c..247db56 100644
+--- a/src/termio/Termio.zig
++++ b/src/termio/Termio.zig
+@@ -671,7 +671,8 @@ pub fn jumpToPrompt(self: *Termio, delta: isize) !void {
+ /// Called when focus is gained or lost (when focus events are enabled)
+ pub fn focusGained(self: *Termio, td: *ThreadData, focused: bool) !void {
+     self.renderer_state.mutex.lockUncancelable(global.io());
+-    const focus_event = self.renderer_state.terminal.modes.get(.focus_event);
++    const focus_event = self.terminal_stream.handler.allow_terminal_replies and
++        self.renderer_state.terminal.modes.get(.focus_event);
+     self.renderer_state.mutex.unlock(global.io());
+ 
+     // If we have focus events enabled, we send the focus event.
+@@ -773,7 +774,9 @@ pub fn colorSchemeReport(self: *Termio, td: *ThreadData, force: bool) !void {
+ }
+ 
+ pub fn colorSchemeReportLocked(self: *Termio, td: *ThreadData, force: bool) !void {
+-    if (!force and !self.renderer_state.terminal.modes.get(.report_color_scheme)) {
++    if (!self.terminal_stream.handler.allow_terminal_replies or
++        (!force and !self.renderer_state.terminal.modes.get(.report_color_scheme)))
++    {
+         return;
+     }
+     const scheme: terminalpkg.device_status.ColorScheme = switch (self.config.conditional_state.theme) {
+diff --git a/src/termio/stream_handler.zig b/src/termio/stream_handler.zig
+index 8b6eb89..3b8a34b 100644
+--- a/src/termio/stream_handler.zig
++++ b/src/termio/stream_handler.zig
+@@ -88,6 +88,7 @@ pub const StreamHandler = struct {
+     /// mailbox. This can be used by callers to determine if they need
+     /// to wake up the termio thread.
+     termio_messaged: bool = false,
++    allow_terminal_replies: bool = true,
+ 
+     /// This is set to true when we've seen a title escape sequence. We use
+     /// this to determine if we need to default the window title.
+@@ -147,6 +148,15 @@ pub const StreamHandler = struct {
+     }
+ 
+     inline fn messageWriter(self: *StreamHandler, msg: termio.Message) void {
++        if (!self.allow_terminal_replies) switch (msg) {
++            .write_alloc => |data| {
++                data.alloc.free(data.data);
++                return;
++            },
++            .write_small, .write_stable, .color_scheme_report => return,
++            else => {},
++        };
++
+         self.termio_mailbox.send(msg, self.renderer_state.mutex);
+         self.termio_messaged = true;
+     }
+@@ -281,7 +291,10 @@ pub const StreamHandler = struct {
+             .next_line => try self.nextLine(),
+             .reverse_index => try self.reverseIndex(),
+             .full_reset => try self.fullReset(),
+-            .soft_reset => self.terminal.softReset(),
++            .soft_reset => {
++                self.terminal.softReset();
++                self.terminal.observeSeedReset();
++            },
+             .set_mode => try self.setMode(value.mode, true),
+             .reset_mode => try self.setMode(value.mode, false),
+             .save_mode => self.terminal.modes.save(value.mode),
+@@ -384,12 +397,15 @@ pub const StreamHandler = struct {
+             .apc_put_slice => self.apc.feedSlice(self.alloc, value.bytes),
+             .kitty_clipboard => try self.kittyClipboard(value),
+ 
++            .program_status => if (value == .report) {
++                self.terminal.observeAgentReport(value.report);
++            },
++
+             // Unimplemented
+             .title_push,
+             .title_pop,
+             .kitty_dnd,
+             .osc_unknown,
+-            .program_status,
+             => {},
+         }
+     }
+@@ -572,6 +588,7 @@ pub const StreamHandler = struct {
+         // Small optimization: call index instead of linefeed because they're
+         // identical and this avoids one layer of function call overhead.
+         try self.terminal.index();
++        self.terminal.observeLinefeed();
+     }
+ 
+     pub inline fn reverseIndex(self: *StreamHandler) !void {
+@@ -746,6 +763,7 @@ pub const StreamHandler = struct {
+             // We need to start a timer to prevent the emulator being hung
+             // forever.
+             .synchronized_output => {
++                self.terminal.observeSynchronizedOutput(enabled);
+                 if (enabled) self.messageWriter(.{ .start_synchronized_output = {} });
+             },
+ 
