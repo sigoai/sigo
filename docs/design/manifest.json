@@ -1031,6 +1031,90 @@
       "status": "not-started"
     },
     {
+      "board": "RequestCard",
+      "state": {
+        "platform": "desk",
+        "requestMode": "approval|approval-expired|approval-unavailable",
+        "settled": "false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/operation-approval-card.tsx#OperationApprovalCard"
+      },
+      "fixture": "e2e:tooling/tests/cli-operation-approval.spec.ts#real native callers require one human decision only in Agent context",
+      "status": "partial"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "desk",
+        "requestMode": "approval",
+        "settled": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/operation-approval-card.tsx#OperationApprovalCard"
+      },
+      "fixture": "e2e:tooling/tests/cli-operation-approval.spec.ts#real native callers require one human decision only in Agent context",
+      "status": "partial"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "requestMode": "approval|approval-expired|approval-unavailable",
+        "settled": "false"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
+      },
+      "fixture": "mobile-gallery:OperationApprovalCard",
+      "status": "partial"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "requestMode": "approval",
+        "settled": "true"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
+      },
+      "fixture": "mobile-gallery:OperationApprovalCard",
+      "status": "partial"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "requestMode": "approval|approval-expired|approval-unavailable",
+        "settled": "false"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
+      },
+      "fixture": "mobile-gallery:OperationApprovalCard",
+      "status": "partial"
+    },
+    {
+      "board": "RequestCard",
+      "state": {
+        "platform": "ios",
+        "requestMode": "approval",
+        "settled": "true"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/request-card/OperationApprovalCard.tsx#OperationApprovalCard"
+      },
+      "fixture": "mobile-gallery:OperationApprovalCard",
+      "status": "partial"
+    },
+    {
       "board": "ChatToolRow",
       "state": {
         "kind": "command|file|edit|search|thinking|other",

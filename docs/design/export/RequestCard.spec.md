@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:ec5d547bd159f484`
+- Source hash: `sha256:376c89b7e2e16cd2`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 300
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `platform` | enum | desk / ios | "desk" |
 | `theme` | enum | dark / light | "dark" |
-| `requestMode` | enum | options / question / terminal | "options" |
+| `requestMode` | enum | options / question / terminal / approval / approval-expired / approval-unavailable | "options" |
 | `settled` | boolean | true / false | false |
 | `waited` | data | — | — |
 | `question` | data | — | — |
@@ -34,6 +34,12 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, requestMode=options, settled=true | desktop | implemented | 0 |
 | platform=ios, settled=true, requestMode=options | ios | not-started | 0 |
 | platform=desk, requestMode=question, settled=false | desktop | not-started | 0 |
+| platform=desk, requestMode=approval / approval-expired / approval-unavailable, settled=false | desktop | partial | 0 |
+| platform=desk, requestMode=approval, settled=true | desktop | partial | 0 |
+| platform=ios, requestMode=approval / approval-expired / approval-unavailable, settled=false | ios | partial | 0 |
+| platform=ios, requestMode=approval, settled=true | ios | partial | 0 |
+| platform=ios, requestMode=approval / approval-expired / approval-unavailable, settled=false | android | partial | 0 |
+| platform=ios, requestMode=approval, settled=true | android | partial | 0 |
 
 State screenshots (run `pnpm design:render RequestCard` into `docs/design/export/RequestCard/`, 2×, not committed):
 
@@ -53,6 +59,22 @@ State screenshots (run `pnpm design:render RequestCard` into `docs/design/export
 | platform=desk, requestMode=options, settled=true | light | `RequestCard/platform-desk__requestMode-options__settled-true.light.png` |
 | platform=ios, requestMode=options, settled=true | dark | `RequestCard/platform-ios__requestMode-options__settled-true.dark.png` |
 | platform=ios, requestMode=options, settled=true | light | `RequestCard/platform-ios__requestMode-options__settled-true.light.png` |
+| platform=desk, requestMode=approval, settled=false | dark | `RequestCard/platform-desk__requestMode-approval__settled-false.dark.png` |
+| platform=desk, requestMode=approval, settled=false | light | `RequestCard/platform-desk__requestMode-approval__settled-false.light.png` |
+| platform=desk, requestMode=approval-expired, settled=false | dark | `RequestCard/platform-desk__requestMode-approval-expired__settled-false.dark.png` |
+| platform=desk, requestMode=approval-expired, settled=false | light | `RequestCard/platform-desk__requestMode-approval-expired__settled-false.light.png` |
+| platform=desk, requestMode=approval-unavailable, settled=false | dark | `RequestCard/platform-desk__requestMode-approval-unavailable__settled-false.dark.png` |
+| platform=desk, requestMode=approval-unavailable, settled=false | light | `RequestCard/platform-desk__requestMode-approval-unavailable__settled-false.light.png` |
+| platform=desk, requestMode=approval, settled=true | dark | `RequestCard/platform-desk__requestMode-approval__settled-true.dark.png` |
+| platform=desk, requestMode=approval, settled=true | light | `RequestCard/platform-desk__requestMode-approval__settled-true.light.png` |
+| platform=ios, requestMode=approval, settled=false | dark | `RequestCard/platform-ios__requestMode-approval__settled-false.dark.png` |
+| platform=ios, requestMode=approval, settled=false | light | `RequestCard/platform-ios__requestMode-approval__settled-false.light.png` |
+| platform=ios, requestMode=approval-expired, settled=false | dark | `RequestCard/platform-ios__requestMode-approval-expired__settled-false.dark.png` |
+| platform=ios, requestMode=approval-expired, settled=false | light | `RequestCard/platform-ios__requestMode-approval-expired__settled-false.light.png` |
+| platform=ios, requestMode=approval-unavailable, settled=false | dark | `RequestCard/platform-ios__requestMode-approval-unavailable__settled-false.dark.png` |
+| platform=ios, requestMode=approval-unavailable, settled=false | light | `RequestCard/platform-ios__requestMode-approval-unavailable__settled-false.light.png` |
+| platform=ios, requestMode=approval, settled=true | dark | `RequestCard/platform-ios__requestMode-approval__settled-true.dark.png` |
+| platform=ios, requestMode=approval, settled=true | light | `RequestCard/platform-ios__requestMode-approval__settled-true.light.png` |
 
 ## Shared components
 
@@ -67,7 +89,22 @@ Does not reference shared components.
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - section aria-label=“{{label}}”
-  - if `{{settled}}`
+  - if `{{approval}}`
+    - div role=“status” “{{approvalHead}}”
+    - p “Restart Computer service”
+    - “Agent”
+    - “Claude Code”
+    - “From”
+    - “MacBook Pro”
+    - “Target”
+    - “Build Server”
+    - if `{{approvalOpen}}`
+      - div role=“group” aria-label=“Approval decision”
+        - button type=“button” “Decline”
+        - button type=“button” “Approve”
+    - if `{{approvalUnavailable}}`
+      - p “Ask the agent to submit another Request.”
+  - if `{{answered}}`
     - div role=“status”
       - svg
       - “Answered on iPhone · just now”
@@ -100,6 +137,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
+- “Restart Computer service”
+- “Agent”
+- “Claude Code”
+- “From”
+- “MacBook Pro”
+- “Target”
+- “Build Server”
+- “Approval decision”
+- “Decline”
+- “Approve”
+- “Ask the agent to submit another Request.”
 - “Answered on iPhone · just now”
 - “Options”
 - “The options are in the terminal; check them there, then come back”
@@ -108,6 +156,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “Expired”
+- “Unavailable”
+- “Approved on iPhone”
+- “Approval required”
 - “Mark as unverified, advance to done”
 - “Android checks stay open as unverified items; the ticket moves to done now.”
 - “Wait for Android testing”
@@ -115,6 +167,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Other reply…”
 - “Wait for me to finish testing on Android”
 - “Pick”
+- “Operation approval”
 - “Answered”
 - “Waiting for reply”
 - “Acceptance · Waiting for reply · 4 min”

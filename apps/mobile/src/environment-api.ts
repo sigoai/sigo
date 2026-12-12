@@ -21,6 +21,10 @@ import {
   inboxEntryIdentity,
   inboxPreviewSchema,
   inboxReplyResultSchema,
+  OPERATION_APPROVAL_PATH,
+  operationApprovalSchema,
+  type OperationApproval,
+  type OperationApprovalDecision,
   readInboxEvents,
   terminalDirectorySchema,
   type InboxEntryIdentity,
@@ -245,6 +249,23 @@ export async function replyInboxRequest(
     canSend,
   );
   return inboxReplyResultSchema.parse(await readJson(reply));
+}
+
+export async function decideOperationApproval(
+  environment: EnvironmentConnection,
+  requestId: string,
+  decision: OperationApprovalDecision,
+  canSend: () => boolean,
+): Promise<OperationApproval> {
+  const reply = await postWithDevice(
+    environment,
+    OPERATION_APPROVAL_PATH,
+    "operation-approval",
+    { approval: { requestId, decision } },
+    AbortSignal.timeout(35_000),
+    canSend,
+  );
+  return operationApprovalSchema.parse(await readJson(reply));
 }
 
 export async function openInboxItem(

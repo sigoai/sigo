@@ -169,6 +169,7 @@ export {
   type RequestCardProps,
   type RequestOption,
 } from "./patterns/request-card/RequestCard.tsx";
+export { OperationApprovalCard } from "./patterns/request-card/OperationApprovalCard.tsx";
 export {
   BotDecisionCard,
   type BotDecisionCardProps,

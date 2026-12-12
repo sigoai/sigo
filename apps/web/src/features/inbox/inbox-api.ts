@@ -6,6 +6,10 @@ import {
   inboxEntryIdentity,
   inboxPreviewSchema,
   inboxReplyResultSchema,
+  OPERATION_APPROVAL_PATH,
+  operationApprovalSchema,
+  type OperationApproval,
+  type OperationApprovalDecision,
   readInboxEvents,
   terminalInboxSchema,
   type InboxEntry,
@@ -186,4 +190,23 @@ export async function previewRequest(
     .post("/api/inbox/preview", { json: { ...proof, request }, ...(signal && { signal }) })
     .json();
   return inboxPreviewSchema.parse(preview);
+}
+
+export async function decideOperationApproval(
+  current: ComputerScope,
+  approval: OperationApproval,
+  decision: OperationApprovalDecision,
+): Promise<OperationApproval> {
+  const client = computerClient(current, approval.terminal.environmentId);
+  const signal = AbortSignal.timeout(35_000);
+  const { proof, lease } = await workbenchProof(client, "operation-approval", signal);
+  const action = { requestId: approval.id, decision };
+  return operationApprovalSchema.parse(
+    await lease.api
+      .post(OPERATION_APPROVAL_PATH, {
+        json: client.target.via === "local" ? action : { ...proof, approval: action },
+        signal,
+      })
+      .json(),
+  );
 }

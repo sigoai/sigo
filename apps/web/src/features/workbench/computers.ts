@@ -278,6 +278,7 @@ export function mergeInboxes(
   states: readonly InboxState[],
 ): InboxState {
   const inboxes = states.flatMap(({ inbox }) => (inbox ? [inbox] : []));
+  const approvals = inboxes.flatMap(({ approvals }) => approvals ?? []);
   const fallbacks = inboxes.flatMap(({ fallback }) => fallback ?? []);
   const entries: InboxEntry[] = inboxes.flatMap(({ entries }) => entries);
   const current = computers.findIndex((computer) => computer.current);
@@ -285,6 +286,7 @@ export function mergeInboxes(
   const inbox: TerminalInbox | undefined = inboxes.length
     ? {
         entries,
+        ...(approvals.length && { approvals }),
         fallback: entries.length === 0 && fallbacks.length ? fallbacks : null,
         ...(handoff && { handoff }),
       }
