@@ -138,11 +138,28 @@ for acceptance. Android only verified to the pairing page, observing
       </sc-for>
     </div>
     </sc-if>
-    <sc-if value="{{showBoxLine}}" hint-placeholder-val="{{ true }}">
-    <div style="min-height: 50px; display: flex; align-items: center; gap: 2px; padding: 0 5px; border-radius: 25px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); box-sizing: border-box">
-      <button type="button" aria-label="Type in terminal" style="width: 40px; height: 40px; flex: none; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); display: grid; place-items: center">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="12" rx="2"></rect><path d="M6 9h1M10 9h1M14 9h1M18 9h0M6 13h12"></path></svg>
+    <sc-if value="{{showSwitchNote}}" hint-placeholder-val="{{ false }}">
+    <!-- Design annotation, not product UI: describes the switch motion drawn in this frame (decision 0129 §5) -->
+    <aside aria-label="Motion note" style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--accent); background: var(--surface-card); color: var(--fg-muted); font-size: 13px; line-height: 18px">
+      <strong style="color: var(--fg); font-weight: 600">Switching the way of typing</strong>
+      <span>The message box and the switch glyph crossfade (about 200 ms, ease-in-out). The keyboard stays up and the key bar does not move; the terminal viewport takes up or gives back the message box row once the fade ends.</span>
+      <span>A light haptic plays when the switch takes effect. With Reduce Motion the swap is instant; the haptic still plays.</span>
+    </aside>
+    </sc-if>
+    <sc-if value="{{showSendMenu}}" hint-placeholder-val="{{ false }}">
+    <!-- Long-press Send (decision 0129 §3): the draft goes to the terminal without Enter, then the surface switches to direct typing -->
+    <div role="menu" aria-label="Send options" style="align-self: flex-end; width: 250px; padding: 6px; border-radius: 22px; background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 0.5px var(--line-hair)">
+      <button type="button" role="menuitem" style="width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 6px 12px; border: 0; border-radius: 14px; background: transparent; color: var(--fg); font: inherit; text-align: left">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="2.5" y="5" width="19" height="14" rx="2"></rect><path d="M6.5 10l3 2-3 2M12 14h4"></path></svg>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+          <span style="font-size: 17px; line-height: 22px">Insert without Enter</span>
+          <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">Then type in terminal</span>
+        </span>
       </button>
+    </div>
+    </sc-if>
+    <sc-if value="{{showBoxLine}}" hint-placeholder-val="{{ true }}">
+    <div style="min-height: 50px; display: flex; align-items: center; gap: 2px; padding: 0 5px 0 12px; border-radius: 25px; {{boxLineFade}} border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); box-sizing: border-box">
       <span role="textbox" aria-label="Message to SIGO-13 wrap-up" style="flex: 1; min-width: 0; padding: 0 4px; font-size: 17px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{boxTextStyle}}">{{boxText}}<sc-if value="{{boxCaret}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--accent)"></span></sc-if></span>
       <sc-if value="{{boxHasDraft}}" hint-placeholder-val="{{ false }}">
         <button type="button" aria-label="Send" style="width: 40px; height: 40px; flex: none; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); display: grid; place-items: center">
@@ -156,6 +173,17 @@ for acceptance. Android only verified to the pairing page, observing
       </sc-if>
     </div>
     </sc-if>
+    <sc-if value="{{showHistory}}" hint-placeholder-val="{{ false }}">
+    <!-- History (decision 0129 §7): this pane's recent sends, newest first; choosing one replaces the draft and does not send -->
+    <div role="menu" aria-label="Recent sends to this pane" style="padding: 6px; border-radius: 22px; background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 0.5px var(--line-hair)">
+      <sc-for list="{{historyItems}}" as="h" hint-placeholder-count="3">
+        <button type="button" role="menuitem" style="width: 100%; height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border: 0; border-radius: 14px; background: transparent; color: var(--fg); font: inherit; font-size: 17px; text-align: left">
+          <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{h.text}}</span>
+          <span style="flex: none; font-size: 13px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{h.when}}</span>
+        </button>
+      </sc-for>
+    </div>
+    </sc-if>
     <sc-if value="{{showBoxExpanded}}" hint-placeholder-val="{{ false }}">
     <!-- Expanded height: grows to six lines; Return inserts a newline, Send sends; drag the grabber up for the full-height sheet (IOSCompose) with the same draft -->
     <section aria-label="Message to SIGO-13 wrap-up" style="display: flex; flex-direction: column; gap: 10px; padding: 6px 12px 8px; border-radius: 24px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)">
@@ -167,8 +195,9 @@ for acceptance. Android only verified to the pairing page, observing
         <div role="img" aria-label="Screenshot 1" style="width: 52px; height: 52px; border-radius: 10px; border: 0.5px solid var(--line-hair); background: var(--surface-card); display: grid; place-items: center; color: var(--fg-muted); font-size: 11px; box-sizing: border-box">PNG</div>
       </div>
       <div role="toolbar" aria-label="Message tools" style="display: flex; align-items: center; gap: 2px; margin: 0 -6px">
-        <button type="button" aria-label="Type in terminal" style="width: 40px; height: 40px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); display: grid; place-items: center">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="12" rx="2"></rect><path d="M6 9h1M10 9h1M14 9h1M18 9h0M6 13h12"></path></svg>
+        <!-- History (decision 0129 §7): recalls this pane's last 50 sends into the draft; the soft keyboard has no ↑ for it, and the key bar ↑ always goes to the terminal -->
+        <button type="button" aria-label="History" aria-expanded="{{historyExpanded}}" style="{{historyButtonStyle}}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"></path><path d="M3 4v4h4"></path><path d="M12 8v4.5l3 2"></path></svg>
         </button>
         <button type="button" aria-label="Paste" style="width: 40px; height: 40px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); display: grid; place-items: center">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="5" width="12" height="16" rx="2"></rect><path d="M9 5V3.5h6V5"></path></svg>
@@ -186,7 +215,12 @@ for acceptance. Android only verified to the pairing page, observing
       </div>
     </section>
     </sc-if>
+    <!-- Bottom row (decisions 0128 §1, 0129 §4-5): the input switch at the leading edge, then the key bar. Same row and place in both ways of typing and with the keyboard up or down; switching only swaps the switch glyph, so the key bar never moves -->
     <div style="display: flex; gap: 8px">
+      <button type="button" aria-label="{{switchLabel}}" style="width: 50px; height: 50px; flex: none; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); display: grid; place-items: center; box-sizing: border-box">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="grid-area: 1 / 1; {{switchKeysGlyphStyle}}"><rect x="2.5" y="5" width="19" height="12" rx="2"></rect><path d="M6 9h1M10 9h1M14 9h1M18 9h0M6 13h12"></path></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="grid-area: 1 / 1; {{switchBoxGlyphStyle}}"><rect x="2.5" y="6" width="19" height="12" rx="6"></rect><path d="M8 12h5M16 9.5v5"></path></svg>
+      </button>
       <div role="toolbar" aria-label="{{toolbarLabel}}" style="flex: 1; min-width: 0; height: 50px; display: flex; flex-direction: column; justify-content: center; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); box-sizing: border-box; padding: 0 6px">
         <div style="display: flex; align-items: center; justify-content: space-between">
           <sc-if value="{{showKeysPage1}}" hint-placeholder-val="{{ true }}">
@@ -214,12 +248,6 @@ for acceptance. Android only verified to the pairing page, observing
           <sc-for list="{{pageDots}}" as="dot" hint-placeholder-count="3"><span style="{{dot.style}}"></span></sc-for>
         </div>
       </div>
-      <sc-if value="{{keysMode}}" hint-placeholder-val="{{ false }}">
-      <!-- Direct typing: the switch back to the message box takes the box's leading slot -->
-      <button type="button" aria-label="Use message box" style="width: 50px; height: 50px; flex: none; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); display: grid; place-items: center">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="6"></rect><path d="M8 12h5M16 9.5v5"></path></svg>
-      </button>
-      </sc-if>
     </div>
     </sc-if>
     <sc-if value="{{showInterrupted}}" hint-placeholder-val="{{ false }}">
@@ -259,7 +287,7 @@ for acceptance. Android only verified to the pairing page, observing
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"mode":{"editor":"enum","options":["observe","control"],"default":"observe"},"prompt":{"editor":"enum","options":["none","jump","unavailable"],"default":"none"},"interrupted":{"editor":"enum","options":["none","resume","shellOnly"],"default":"none"},"pinch":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"input":{"editor":"enum","options":["box","keys"],"default":"box"},"composer":{"editor":"enum","options":["line","expanded"],"default":"line"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"mode":{"editor":"enum","options":["observe","control"],"default":"observe"},"prompt":{"editor":"enum","options":["none","jump","unavailable"],"default":"none"},"interrupted":{"editor":"enum","options":["none","resume","shellOnly"],"default":"none"},"pinch":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"input":{"editor":"enum","options":["box","keys"],"default":"box"},"composer":{"editor":"enum","options":["line","expanded"],"default":"line"},"keyboard":{"editor":"enum","options":["up","down"],"default":"up"},"overlay":{"editor":"enum","options":["none","sendMenu","history","switching"],"default":"none"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -275,14 +303,20 @@ class Component extends DCLogic {
     const controlling = !down && (mode === 'control' || promptOn);
     const observing = !controlling;
     const navKeys = ['pgup', 'pgdn', 'home', 'end'].map((glyph) => ({ glyph }));
-    // Keyboard is up while controlling, except during command jump (navigating with page-2 keys)
-    const keyboardUp = controlling && !promptOn;
+    // Keyboard is up while controlling, except during command jump (navigating with page-2 keys) or after the user dismissed it (keyboard=down)
+    const keyboardUp = controlling && !promptOn && (this.props.keyboard ?? 'up') === 'up';
     // Input surface (decision 0128): message box by default, direct typing (input=keys) types straight into the PTY
     const keysMode = (this.props.input ?? 'box') === 'keys';
     const expanded = !keysMode && controlling && !promptOn && (this.props.composer ?? 'line') === 'expanded';
-    const boxDraft = !keysMode && keyboardUp && !expanded;
+    // The draft stays when the keyboard is dismissed; the caret and the keyboard's send key only show while it is up
+    const boxDraft = !keysMode && controlling && !promptOn && !expanded;
+    // Overlays: long-press Send menu (line box with a draft, keyboard up), History list (expanded toolbar), mid-switch crossfade frame
+    const overlay = down ? 'none' : (this.props.overlay ?? 'none');
+    const showSendMenu = overlay === 'sendMenu' && boxDraft && keyboardUp;
+    const showHistory = overlay === 'history' && expanded;
+    const switching = overlay === 'switching' && controlling && !promptOn && !expanded;
     // Answer chips mirror the agent's numbered choice; message box only, hidden while expanded
-    const showChips = !down && !keysMode && !expanded && (observing || (controlling && !promptOn));
+    const showChips = !down && !keysMode && !expanded && !showSendMenu && !switching && (observing || (controlling && !promptOn));
     const chips = [['1', 'Mark unverified'], ['2', 'Wait'], ['', 'Other reply…']].map((c) => ({ num: c[0], label: c[1], numStyle: c[0] ? 'color: var(--fg-subtle); font-variant-numeric: tabular-nums;' : 'display: none;' }));
     // Pinch HUD (decision 0061): pinch changes this phone's font size only and writes back to Settings > Look > Font
     const pinch = !!this.props.pinch;
@@ -293,7 +327,7 @@ class Component extends DCLogic {
       row('asdfghjkl'.split('').map((c) => key(c)), 18),
       row([key('⇧', 1.4, true), ...'zxcvbnm'.split('').map((c) => key(c)), key('⌫', 1.4, true)]),
       // Message box at line height: Return sends (it commits marked IME text first); expanded and direct typing: Return is Enter / newline
-      row([key('123', 1.3, true), key('ABC', 1.1, true), key('space', 5), boxDraft ? { label: 'send', style: key('send', 2.2).style.replace('background: var(--surface-card)', 'background: var(--accent)').replace('color: var(--fg)', 'color: var(--fg-on-accent)') } : key('return', 2.2, true)])
+      row([key('123', 1.3, true), key('ABC', 1.1, true), key('space', 5), boxDraft && keyboardUp ? { label: 'send', style: key('send', 2.2).style.replace('background: var(--surface-card)', 'background: var(--accent)').replace('color: var(--fg)', 'color: var(--fg-on-accent)') } : key('return', 2.2, true)])
     ];
     const unavailable = prompt === 'unavailable';
     const P = '~/repos/sigo (main) ❯ ';
@@ -337,11 +371,26 @@ class Component extends DCLogic {
       frameLabel: down ? 'Last terminal frame (interrupted)' : 'Terminal frame',
       termTop: termTop + 'px', termBottom: stack + 'px',
       keysMode, showChips, chips,
-      showBoxLine: !down && !keysMode && !expanded,
+      // Mid-switch frame: the message box is half faded out (box to keys) or half faded in (keys to box)
+      showBoxLine: !down && (!keysMode || switching) && !expanded,
+      boxLineFade: switching ? 'opacity: .5;' : '',
+      showSendMenu, showHistory,
+      showSwitchNote: switching,
+      historyExpanded: showHistory ? 'true' : 'false',
+      historyButtonStyle: 'width: 40px; height: 40px; border: 0; border-radius: 999px; background: ' + (showHistory ? 'var(--fill-key-active)' : 'transparent') + '; color: ' + (showHistory ? 'var(--fg)' : 'var(--fg-muted)') + '; display: grid; place-items: center;',
+      historyItems: [
+        ["Wait, I'll test Android tonight", '2m'],
+        ['Run pnpm check:affected and fix what fails', '18m'],
+        ['/compact', 'Yesterday']
+      ].map((h) => ({ text: h[0], when: h[1] })),
+      // The switch names the other way of typing; mid-switch both glyphs are half visible
+      switchLabel: keysMode ? 'Use message box' : 'Type in terminal',
+      switchKeysGlyphStyle: switching ? 'opacity: .5;' : (keysMode ? 'opacity: 0;' : ''),
+      switchBoxGlyphStyle: switching ? 'opacity: .5;' : (keysMode ? '' : 'opacity: 0;'),
       showBoxExpanded: expanded,
       boxText: boxDraft ? "Wait, I'll test Android tonight" : (observing ? 'Message · sending takes control' : 'Message'),
       boxTextStyle: boxDraft ? 'color: var(--fg);' : 'color: var(--fg-subtle);',
-      boxCaret: boxDraft,
+      boxCaret: boxDraft && keyboardUp,
       boxHasDraft: boxDraft, boxEmpty: !boxDraft,
       scrolled,
       viewportStyle: 'position: absolute; right: 16px; top: ' + (restTop + 6) + 'px; z-index: 2; width: 58px; height: 22px; border-radius: 5px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(16px); box-sizing: border-box; padding: 3px' + dim,
