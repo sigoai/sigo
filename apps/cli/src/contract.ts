@@ -10,7 +10,7 @@ import {
   workspaceReplicaAge,
 } from "@sigo/host-daemon/workspace-replica-contract";
 import { taskCommentSchema, taskRowSchema, taskStatusRowSchema } from "@sigo/tasks/contract";
-import { workspaceSchema } from "@sigo/workspaces/contract";
+import { workspaceProjectSchema, workspaceSchema } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 const account = z.strictObject({ id: z.string(), name: z.string(), email: z.string() });
@@ -144,6 +144,29 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     queued: z.boolean(),
     task: taskRowSchema.optional(),
     comment: taskCommentSchema.optional(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("project_list"),
+    workspace: workspaceSchema,
+    projects: z.array(workspaceProjectSchema),
+    cache: workspaceReplicaAge.nullable(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("project_view"),
+    workspace: workspaceSchema,
+    project: workspaceProjectSchema,
+    cache: workspaceReplicaAge.nullable(),
+  }),
+  z.strictObject({
+    ...envelope,
+    type: z.literal("project_write"),
+    operation: z.enum(["create", "edit"]),
+    id: z.uuid(),
+    mutationId: z.uuid(),
+    queued: z.boolean(),
+    project: workspaceProjectSchema.optional(),
   }),
   z.strictObject({ ...envelope, type: z.literal("logout") }),
   z.strictObject({ ...envelope, type: z.literal("computer_link"), account }),

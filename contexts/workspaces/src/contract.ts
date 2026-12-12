@@ -1882,3 +1882,23 @@ export {
   type WorkspaceSyncInput,
   type WorkspaceSyncRouteMatch,
 } from "./sync-contract.ts";
+
+export {
+  CREATE_PROJECT_MUTATION,
+  PROJECTS_COLLECTION,
+  PROJECT_STATUS_LABELS,
+  UPDATE_PROJECT_MUTATION,
+  createProjectInputSchema,
+  createWorkspaceProject,
+  matchingWorkspaceProjects,
+  projectMutationResultSchema,
+  projectStatusSchema,
+  sortWorkspaceProjects,
+  updateProjectInputSchema,
+  updateWorkspaceProject,
+  workspaceProjectSchema,
+  type CreateProjectInput,
+  type ProjectStatus,
+  type UpdateProjectInput,
+  type WorkspaceProject,
+} from "./project-contract.ts";

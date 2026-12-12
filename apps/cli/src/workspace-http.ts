@@ -1,5 +1,6 @@
 import {
   replicaTaskListRowSchema,
+  type ReplicaProjectOperation,
   type WorkspaceOperation,
   type WorkspaceReplicaRead,
   type WorkspaceReplicaReply,
@@ -16,7 +17,11 @@ import {
 } from "@sigo/tasks/contract";
 import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
 import {
+  PROJECTS_COLLECTION,
   WORKSPACES_PATH,
+  matchingWorkspaceProjects,
+  sortWorkspaceProjects,
+  workspaceProjectSchema,
   workspaceListSchema,
   workspaceMutateOutputSchema,
   workspacePullOutputSchema,
@@ -68,21 +73,49 @@ export async function liveWorkspaces({ service, credential }: WorkspaceAccount) 
   return workspaceListSchema.parse(await response.json());
 }
 
-async function readLiveTasks(
-  account: WorkspaceAccount,
-  workspace: Workspace,
-  action: Extract<WorkspaceReplicaRead, { action: "task_list" | "task_view" }>,
-): Promise<WorkspaceReply> {
+async function readLiveWorkspaceCollections(account: WorkspaceAccount, workspaceId: string) {
   const response = workspacePullOutputSchema.parse(
-    await workspaceHttpClient(account, workspace.id).pull(
+    await workspaceHttpClient(account, workspaceId).pull(
       { sinceSeq: 0 },
       { signal: AbortSignal.timeout(5000) },
     ),
   );
   if (response.mode !== "snapshot")
     throw new Error("Service returned an incomplete Workspace snapshot.");
-  const rows = (collection: string) =>
+  return (collection: string) =>
     response.collections.find((entry) => entry.collection === collection)?.items ?? [];
+}
+
+async function readLiveProjects(
+  account: WorkspaceAccount,
+  workspace: Workspace,
+  action: ReplicaProjectOperation,
+): Promise<WorkspaceReply> {
+  const rows = await readLiveWorkspaceCollections(account, workspace.id);
+  const projects = rows(PROJECTS_COLLECTION).map((entry) => workspaceProjectSchema.parse(entry));
+  if (action.action === "project_list")
+    return {
+      type: "project_list",
+      workspace,
+      projects: sortWorkspaceProjects(projects),
+      cache: null,
+    };
+  const [project, another] = matchingWorkspaceProjects(projects, action.reference);
+  if (!project || another)
+    throw new CliFailure(
+      "usage",
+      "No unique Project matches that reference. Use a Project ID from the list.",
+      "sigo project list",
+    );
+  return { type: "project_view", workspace, project, cache: null };
+}
+
+async function readLiveTasks(
+  account: WorkspaceAccount,
+  workspace: Workspace,
+  action: Extract<WorkspaceReplicaRead, { action: "task_list" | "task_view" }>,
+): Promise<WorkspaceReply> {
+  const rows = await readLiveWorkspaceCollections(account, workspace.id);
   const statuses = rows(TASK_STATUSES_COLLECTION).map((entry) => taskStatusRowSchema.parse(entry));
   const tasks = rows(TASKS_COLLECTION).map((entry) => taskRowSchema.parse(entry));
   if (action.action === "task_view") {
@@ -158,6 +191,8 @@ export async function readWorkspaceHttp(
         result: response.result,
       };
     }
+    if (action.action === "project_list" || action.action === "project_view")
+      return await readLiveProjects(account, workspace, action);
     return await readLiveTasks(account, workspace, action);
   } catch (error) {
     if (error instanceof CliFailure) throw error;
@@ -168,7 +203,7 @@ export async function readWorkspaceHttp(
         if (["INVALID_MUTATION", "CONFLICT", "NOT_FOUND", "FORBIDDEN"].includes(error.code))
           throw new CliFailure(
             "usage",
-            "The Service rejected the Workspace write. Check the inputs and current Task status.",
+            "The Service rejected the Workspace write. Check the inputs and current data.",
             "sigo task list",
           );
         if (error.code === "UNAUTHORIZED")

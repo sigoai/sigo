@@ -247,7 +247,7 @@ export async function startWorkspaceReplica(
           message:
             outcome.code === "unconfirmed"
               ? "The previous write could not be confirmed safely. Check current data before retrying."
-              : "The Service rejected the Workspace write. Check the inputs and current Task status.",
+              : "The Service rejected the Workspace write. Check the inputs and current data.",
         };
       }
       if (!outcome)
@@ -293,8 +293,13 @@ export async function startWorkspaceReplica(
             message: "That Workspace is unavailable in the replica.",
           };
     }
-    if (input.action === "task_list" || input.action === "task_view") {
-      return store.readTasks(credential, input);
+    if (
+      input.action === "task_list" ||
+      input.action === "task_view" ||
+      input.action === "project_list" ||
+      input.action === "project_view"
+    ) {
+      return store.readContent(credential, input);
     }
     return (
       store.catalog(credential) ?? {

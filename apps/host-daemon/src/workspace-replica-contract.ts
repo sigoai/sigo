@@ -19,7 +19,15 @@ import {
   type UpdateTaskInput,
 } from "@sigo/tasks/contract";
 import {
+  CREATE_PROJECT_MUTATION,
+  UPDATE_PROJECT_MUTATION,
   accountIdSchema,
+  createProjectInputSchema,
+  updateProjectInputSchema,
+  workspaceProjectSchema,
+  type CreateProjectInput,
+  type UpdateProjectInput,
+  type WorkspaceProject,
   workspaceIdSchema,
   workspaceSchema,
   type Workspace,
@@ -48,16 +56,23 @@ export interface ReplicaTaskFilters {
   search?: string | undefined;
 }
 
+export type ReplicaProjectOperation =
+  | { action: "project_list"; id: string }
+  | { action: "project_view"; id: string; reference: string };
+
 export type WorkspaceReplicaRead =
   | { action: "catalog" }
   | { action: "select"; id: string }
   | { action: "task_list"; id: string; filters: ReplicaTaskFilters }
-  | { action: "task_view"; id: string; number?: number | undefined; taskId?: string | undefined };
+  | { action: "task_view"; id: string; number?: number | undefined; taskId?: string | undefined }
+  | ReplicaProjectOperation;
 
 export type ReplicaMutation = { mutationId: string } & (
   | { type: typeof CREATE_TASK_MUTATION; payload: CreateTaskInput }
   | { type: typeof UPDATE_TASK_MUTATION; payload: UpdateTaskInput }
   | { type: typeof COMMENT_TASK_MUTATION; payload: CommentTaskInput }
+  | { type: typeof CREATE_PROJECT_MUTATION; payload: CreateProjectInput }
+  | { type: typeof UPDATE_PROJECT_MUTATION; payload: UpdateProjectInput }
 );
 
 export const replicaMutationSchema: z.ZodType<ReplicaMutation> = z.discriminatedUnion("type", [
@@ -75,6 +90,16 @@ export const replicaMutationSchema: z.ZodType<ReplicaMutation> = z.discriminated
     mutationId: z.uuid(),
     type: z.literal(COMMENT_TASK_MUTATION),
     payload: commentTaskInputSchema,
+  }),
+  z.strictObject({
+    mutationId: z.uuid(),
+    type: z.literal(CREATE_PROJECT_MUTATION),
+    payload: createProjectInputSchema,
+  }),
+  z.strictObject({
+    mutationId: z.uuid(),
+    type: z.literal(UPDATE_PROJECT_MUTATION),
+    payload: updateProjectInputSchema,
   }),
 ]);
 
@@ -120,6 +145,17 @@ export const workspaceReplicaRequest: z.ZodType<WorkspaceReplicaRequest> = z.dis
         taskId: z.string().min(1).max(64).optional(),
       })
       .refine((input) => (input.number === undefined) !== (input.taskId === undefined)),
+    z.strictObject({
+      ...accountCredential.shape,
+      action: z.literal("project_list"),
+      id: workspaceIdSchema,
+    }),
+    z.strictObject({
+      ...accountCredential.shape,
+      action: z.literal("project_view"),
+      id: workspaceIdSchema,
+      reference: z.string().trim().min(1).max(120),
+    }),
     z.strictObject({
       ...accountCredential.shape,
       action: z.literal("mutate"),
@@ -176,6 +212,10 @@ export type ReplicaTasksRead =
       cache: ReplicaAge;
     };
 
+export type ReplicaProjectsRead =
+  | { type: "project_list"; workspace: Workspace; projects: WorkspaceProject[]; cache: ReplicaAge }
+  | { type: "project_view"; workspace: Workspace; project: WorkspaceProject; cache: ReplicaAge };
+
 export type WorkspaceReplicaReply =
   | {
       type: "catalog";
@@ -184,6 +224,7 @@ export type WorkspaceReplicaReply =
       cache: z.infer<typeof workspaceReplicaAge>;
     }
   | ReplicaTasksRead
+  | ReplicaProjectsRead
   | ReplicaMutationReply
   | { type: "ok" }
   | {
@@ -209,6 +250,18 @@ export const workspaceReplicaReply: z.ZodType<WorkspaceReplicaReply> = z.discrim
       task: taskRowSchema,
       status: taskStatusRowSchema.nullable(),
       comments: z.array(taskCommentSchema).optional(),
+      cache: workspaceReplicaAge,
+    }),
+    z.strictObject({
+      type: z.literal("project_list"),
+      workspace: workspaceSchema,
+      projects: z.array(workspaceProjectSchema),
+      cache: workspaceReplicaAge,
+    }),
+    z.strictObject({
+      type: z.literal("project_view"),
+      workspace: workspaceSchema,
+      project: workspaceProjectSchema,
       cache: workspaceReplicaAge,
     }),
     z.discriminatedUnion("queued", [

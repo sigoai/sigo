@@ -21,6 +21,7 @@ import type { DaemonAction } from "./daemon-service.ts";
 import { CliFailure, CliOutputWriter } from "./output.ts";
 import type { TaskFlags } from "./task-command.ts";
 import type { WorkspaceFlags } from "./workspace-command.ts";
+import type { ProjectFields } from "./workspace-project-command.ts";
 import type { TaskFields, TaskWriteFlags } from "./workspace-task-write.ts";
 
 type NoFlags = Record<string, never>;
@@ -174,7 +175,7 @@ const workspace = buildRouteMap({
 });
 
 const taskArgument = { ...textFlag("Task number, such as PAY-41."), placeholder: "task" } as const;
-const taskWriteFlags = {
+const workspaceWriteFlags = {
   workspace: workspaceFlag,
   noWait: {
     kind: "boolean",
@@ -183,7 +184,7 @@ const taskWriteFlags = {
   },
 } as const;
 const taskFields = {
-  ...taskWriteFlags,
+  ...workspaceWriteFlags,
   status: { ...textFlag("Status name or ID."), optional: true },
   priority: { ...textFlag("Task priority."), optional: true },
   owner: { ...textFlag("Owner account ID, or unassigned."), optional: true },
@@ -239,17 +240,68 @@ const task = buildRouteMap({
     close: command<TaskWriteFlags, [string]>(
       "Move a Task to a completed status.",
       () => import("./workspace-task-write.ts").then((module) => module.closeTask),
-      { flags: taskWriteFlags, positional: { kind: "tuple", parameters: [taskArgument] } },
+      { flags: workspaceWriteFlags, positional: { kind: "tuple", parameters: [taskArgument] } },
     ),
     comment: command<TaskWriteFlags, [string, string]>(
       "Post a comment on a Task.",
       () => import("./workspace-task-write.ts").then((module) => module.commentTask),
       {
-        flags: taskWriteFlags,
+        flags: workspaceWriteFlags,
         positional: {
           kind: "tuple",
           parameters: [taskArgument, { ...textFlag("Comment text."), placeholder: "text" }],
         },
+      },
+    ),
+  },
+});
+
+const projectArgument = { ...textFlag("Project name or ID."), placeholder: "project" } as const;
+const projectFields = {
+  ...workspaceWriteFlags,
+  summary: { ...textFlag("One-line Project summary."), optional: true },
+  icon: { ...textFlag("Project icon name, or none."), optional: true },
+  status: { ...textFlag("Planned, In progress, Paused, Completed, or Canceled."), optional: true },
+  lead: { ...textFlag("Lead Account ID, or none."), optional: true },
+  targetDate: { ...textFlag("Target date in YYYY-MM-DD format, or none."), optional: true },
+  repository: {
+    ...textFlag("Comma-separated Git remotes, or none. The first remote is the default."),
+    optional: true,
+  },
+} as const;
+const project = buildRouteMap({
+  docs: { brief: "Read and write Workspace Projects." },
+  routes: {
+    list: command<WorkspaceFlags>(
+      "List Projects from the local replica.",
+      () => import("./workspace-project-command.ts").then((module) => module.projectList),
+      { flags: { workspace: workspaceFlag } },
+    ),
+    view: command<WorkspaceFlags, [string]>(
+      "Show a Project by name or ID.",
+      () => import("./workspace-project-command.ts").then((module) => module.projectView),
+      {
+        flags: { workspace: workspaceFlag },
+        positional: { kind: "tuple", parameters: [projectArgument] },
+      },
+    ),
+    create: command<ProjectFields, [string]>(
+      "Create a Project in a Workspace.",
+      () => import("./workspace-project-command.ts").then((module) => module.projectCreate),
+      {
+        flags: projectFields,
+        positional: {
+          kind: "tuple",
+          parameters: [{ ...textFlag("Project name."), placeholder: "name" }],
+        },
+      },
+    ),
+    edit: command<ProjectFields & { name: string | undefined }, [string]>(
+      "Edit a Project's metadata.",
+      () => import("./workspace-project-command.ts").then((module) => module.projectEdit),
+      {
+        flags: { ...projectFields, name: { ...textFlag("New Project name."), optional: true } },
+        positional: { kind: "tuple", parameters: [projectArgument] },
       },
     ),
   },
@@ -289,6 +341,7 @@ const root = buildRouteMap({
     ),
     workspace,
     task,
+    project,
     computer: buildRouteMap({
       docs: { brief: "Manage Computers linked to your account." },
       routes: {

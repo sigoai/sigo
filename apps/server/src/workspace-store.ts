@@ -19,6 +19,7 @@ import {
   WorkspaceStoreKernel,
   workspaceSyncRouter,
   type WorkspaceAlarmScheduler,
+  createProjectsWorkspaceModule,
   type WorkspaceContentModule,
   type WorkspaceRoomRecord,
   type WorkspaceRosterSnapshot,
@@ -109,6 +110,7 @@ function defaultWorkspaceContentModules(
 ): readonly WorkspaceContentModule[] {
   return [
     createTasksWorkspaceModule(),
+    createProjectsWorkspaceModule(),
     ...(env.COLLAB_ROOM
       ? [
           createCollabRoomsWorkspaceModule({
