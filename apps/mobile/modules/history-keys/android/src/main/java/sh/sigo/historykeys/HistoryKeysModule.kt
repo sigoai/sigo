@@ -19,14 +19,14 @@ class HistoryKeysModule : Module() {
     View(HistoryKeysView::class) {
       Events("onHistoryKey")
       Prop("enabled") { view: HistoryKeysView, enabled: Boolean ->
-        view.enabled = enabled
+        view.historyKeysEnabled = enabled
       }
     }
   }
 }
 
 class HistoryKeysView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
-  var enabled = false
+  var historyKeysEnabled = false
   private val onHistoryKey by EventDispatcher()
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -36,7 +36,7 @@ class HistoryKeysView(context: Context, appContext: AppContext) : ExpoView(conte
       else -> null
     }
     val physical = event.device?.isVirtual == false
-    if (!enabled || direction == null || !physical || !event.hasNoModifiers()) {
+    if (!historyKeysEnabled || direction == null || !physical || !event.hasNoModifiers()) {
       return super.dispatchKeyEvent(event)
     }
     if (event.action == KeyEvent.ACTION_DOWN) onHistoryKey(mapOf("direction" to direction))
