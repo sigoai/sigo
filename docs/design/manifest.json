@@ -653,7 +653,14 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "platform": "web",
+            "focus": "claude",
+            "claudeView": "terminal",
+            "requestMode": "options",
+            "sidebarCollapsed": "false",
+            "bots": "signedOut"
+          },
           "what": "Development builds display local Relay phase timings for the active remote Computer in the workbench.",
           "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
           "ticket": "SIGO-751"
@@ -2773,7 +2780,13 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "handoff": "false",
+            "pins": "none",
+            "workspaceItems": "false",
+            "scroll": "top",
+            "computerFilter": "closed"
+          },
           "what": "Development builds display local Relay phase timings for the selected remote Computer in Inbox.",
           "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
           "ticket": "SIGO-751"
@@ -2894,7 +2907,15 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "mode": "observe",
+            "input": "box",
+            "composer": "line",
+            "prompt": "none",
+            "interrupted": "none",
+            "pinch": "false",
+            "scroll": "top"
+          },
           "what": "Development builds display local Relay phase timings for the remote Computer while viewing a terminal.",
           "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
           "ticket": "SIGO-751"
@@ -3597,7 +3618,10 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "pins": "none",
+            "scroll": "top"
+          },
           "what": "Development builds display local Relay phase timings for the selected remote Computer in Inbox.",
           "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
           "ticket": "SIGO-751"
