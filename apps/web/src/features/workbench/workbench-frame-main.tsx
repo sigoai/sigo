@@ -90,7 +90,7 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
               // Derive from subscribed state (do not call blocksInput()): React Compiler caches method calls on a stable
               // object reference, which would leave the source scene stuck in "source" after failure (blocking input and focus).
               role={front ? (state.phase === "opening" ? "source" : "active") : "hidden"}
-              sidebar={Boolean(sidebar)}
+              sidebar={sidebar}
               sidebarCollapsed={sidebarCollapsed}
               routed={id === environmentId}
               bot={id === environmentId ? currentBot : NO_BOT}
@@ -105,7 +105,7 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
                     directory={directory}
                     pinned={pinnedPeek}
                     sidebarCollapsed={sidebarCollapsed}
-                    railOpen={Boolean(sidebar) && filesOpen}
+                    railOpen={sidebar && filesOpen}
                     onClose={(restoreFocus) => closeTerminalPeek(restoreFocus, terminalPeek)}
                     onConnectionEnd={environment.probe}
                   />
@@ -119,7 +119,7 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
                     directory={directory}
                     layout={{
                       sidebarCollapsed,
-                      railOpen: Boolean(sidebar) && filesOpen,
+                      railOpen: sidebar && filesOpen,
                     }}
                     coreLost={scratchCoreLost}
                     actions={{

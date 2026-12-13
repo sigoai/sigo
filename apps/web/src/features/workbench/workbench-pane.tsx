@@ -236,10 +236,10 @@ export const WorkbenchPane = memo(function WorkbenchPane({
               return;
             onFocus();
           }}
-          onDragEnter={fileDrop.handlers.onDragEnter}
-          onDragOver={fileDrop.handlers.onDragOver}
-          onDragLeave={fileDrop.handlers.onDragLeave}
-          onDrop={fileDrop.handlers.onDrop}
+          onDragEnter={(event) => fileDrop.handlers.onDragEnter(event)}
+          onDragOver={(event) => fileDrop.handlers.onDragOver(event)}
+          onDragLeave={() => fileDrop.handlers.onDragLeave()}
+          onDrop={(event) => fileDrop.handlers.onDrop(event)}
           actions={
             (chrome?.grid || chrome?.control) && (
               <>

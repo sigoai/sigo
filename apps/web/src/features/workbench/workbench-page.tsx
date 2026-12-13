@@ -314,7 +314,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     environmentId,
     currentBot,
     filesOpen,
-    workspaces: search.workspaces,
+    sharedViewOpen: search.workspaces !== undefined,
     noticeCount: client.target.via === "relay" ? webNoticeCount : deviceNotices,
     addPhone: localEnvironmentId !== undefined,
     desktop,

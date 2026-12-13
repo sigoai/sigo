@@ -203,7 +203,7 @@ export function createChannelHandlers(state: ChannelWorkerState): ChannelWorkerH
           },
           {
             send: (record) => state.send(key, record),
-            post: state.post,
+            post: (message) => state.post(message),
             mountEngine: (grid) => {
               state.engine()?.mount(id, {
                 ...grid,

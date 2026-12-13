@@ -15,7 +15,7 @@ interface FrameChromeInput {
   readonly environmentId: string;
   readonly currentBot: { page: boolean; botId: string | undefined };
   readonly filesOpen: boolean;
-  readonly workspaces: string | undefined;
+  readonly sharedViewOpen: boolean;
   readonly noticeCount: number;
   readonly addPhone: boolean;
   readonly desktop: boolean;
@@ -55,7 +55,7 @@ export function frameChrome(input: FrameChromeInput): {
       <SidebarAnchorControls collapsed={input.sidebarCollapsed} showPalette={!input.desktop} />
     ) : null,
     rightAnchor:
-      sidebar && !input.workspaces && (!input.currentBot.page || input.filesOpen) ? (
+      sidebar && !input.sharedViewOpen && (!input.currentBot.page || input.filesOpen) ? (
         <FilesRailToggleButton open={input.filesOpen} />
       ) : null,
   };
