@@ -101,6 +101,7 @@ interface Target {
   credential?: { token: string; issuedAt: number };
   pending?: PendingApproval;
   ticket?: ChannelTicket;
+  restoration?: Promise<EnvironmentConnection>;
   enroll: boolean;
   trusted: boolean;
 }
@@ -440,11 +441,23 @@ export function relayConnectionFor(service: URL, environmentId: string): Environ
   return target.connection;
 }
 
-async function verifyRestored(target: Target, signal: AbortSignal) {
+async function verifyRestored(target: Target, signal: AbortSignal, allowEnrollment = false) {
   const { service, environmentId, connection } = target;
   const active = AbortSignal.any([signal, target.lifetime]);
+  const ping = () => manager.request(connection.id, CHANNEL_PING_PATH, {}, { signal: active });
   try {
-    await manager.request(connection.id, CHANNEL_PING_PATH, {}, { signal: active });
+    await ping().catch((error: unknown) => {
+      // Owner restoration removes the revocation marker. A verified untrusted reply then
+      // permits this explicit reconnect to attempt enrollment with a fresh grant.
+      if (
+        !allowEnrollment ||
+        !(error instanceof ChannelPendingTrust) ||
+        targets.get(connection.id) !== target
+      )
+        throw error;
+      target.enroll = true;
+      return ping();
+    });
     active.throwIfAborted();
     if (targets.get(connection.id) !== target)
       throw new EnvironmentError(503, "channel_unavailable");
@@ -469,10 +482,13 @@ export async function reconnectMobileEnvironment(service: URL, environmentId: st
     await current.join(signal);
     return current;
   }
+  const pending = targets.get(current.id)?.restoration;
+  if (pending) return pending;
   const target = makeTarget(service, environmentId, true);
   manager.disconnect(current.id);
   targets.set(current.id, target);
-  return verifyRestored(target, signal);
+  target.restoration = verifyRestored(target, signal, true);
+  return target.restoration;
 }
 
 /** Redeem one Add phone ticket, using only the environment identity verified from its QR code. */

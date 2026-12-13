@@ -1,6 +1,7 @@
 import type { ChannelGrantOptions } from "@sigo/access/channel-client";
 import type { ApprovalStatus } from "@sigo/access/contract";
 import {
+  ChannelPendingTrust,
   ChannelRevoked,
   RelayCloseError,
   type CertifiedChannelOptions,
@@ -17,6 +18,9 @@ const fixture = vi.hoisted(() => ({
   opens: 0,
   code: "ABCD-1234",
   revoked: false,
+  fenced: false,
+  needsGrant: false,
+  grantCount: 0,
   grant: undefined as ChannelGrantOptions | undefined,
   enrollment: undefined as ReturnType<typeof Promise.withResolvers<void>> | undefined,
   cancel: vi.fn(),
@@ -24,10 +28,15 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock("@sigo/access/channel-client", () => ({
   beginChannelGrant: async (grant: ChannelGrantOptions) => {
+    fixture.grantCount++;
     fixture.grant = grant;
     return {
       intent: { operation: "access.enroll", payload: new Uint8Array() },
       complete: async () => {
+        if (fixture.needsGrant) {
+          fixture.needsGrant = false;
+          return {};
+        }
         const enrollment = Promise.withResolvers<void>();
         fixture.enrollment = enrollment;
         grant.pending?.({ code: fixture.code, expiresAt: 1_000 }, fixture.cancel);
@@ -51,6 +60,7 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
     options.carrier(new AbortController().signal);
     fixture.opens++;
     if (fixture.revoked) throw new ChannelRevoked();
+    if (fixture.needsGrant && !options.enrollment) throw new ChannelPendingTrust();
     const closed = Promise.withResolvers<Error>();
     const session: ConnectedChannel["session"] = {
       authenticated: Promise.resolve(),
@@ -115,9 +125,18 @@ vi.mock("../account/service-relay.ts", () => ({
 }));
 vi.mock("../security/access-scopes.ts", () => ({
   clearMobileEnvironment: async (_lease: unknown, reason: Error) => fixture.scope.abort(reason),
+  authorizeMobileEnvironment: async () => {
+    fixture.fenced = false;
+  },
   mobileAccess: {
-    lease: (scope: object) => ({ scope, signal: fixture.scope.signal }),
-    isClosed: () => false,
+    lease: (scope: { environmentId: string }) => ({
+      scope,
+      signal:
+        scope.environmentId && fixture.fenced
+          ? AbortSignal.abort(new AccessRefused("device_revoked"))
+          : fixture.scope.signal,
+    }),
+    isClosed: () => fixture.fenced,
   },
 }));
 vi.mock("./device-key.ts", () => ({
@@ -127,9 +146,9 @@ vi.mock("./device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "Phone", kind: "phone" }),
 }));
 
-const { relayConnectionFor } = await import("./relay.ts");
+const { reconnectMobileEnvironment, relayConnectionFor } = await import("./relay.ts");
 const { readJson } = await import("./connection.ts");
-const { ApprovalPending } = await import("./join.ts");
+const { AccessRefused, ApprovalPending } = await import("./join.ts");
 const service = new URL("https://api.example.test");
 
 afterEach(() => {
@@ -142,6 +161,9 @@ afterEach(() => {
   fixture.opens = 0;
   fixture.code = "ABCD-1234";
   fixture.revoked = false;
+  fixture.fenced = false;
+  fixture.needsGrant = false;
+  fixture.grantCount = 0;
   fixture.grant = undefined;
   fixture.enrollment = undefined;
   fixture.cancel.mockReset();
@@ -290,4 +312,43 @@ test("a replacement channel invalidates the previous pending screen's verificati
   expect(fixture.cancel).not.toHaveBeenCalled();
   expect(conn.approvalStatus?.()).toMatchObject({ state: "pending" });
   fixture.enrollment?.reject(new Error("closed"));
+});
+
+test("explicit restored-device reconnect enrolls only after a verified untrusted reply", async () => {
+  const service = new URL("https://restore.example.test");
+  const signal = AbortSignal.timeout(1_000);
+  fixture.fenced = true;
+  fixture.needsGrant = true;
+
+  const previous = relayConnectionFor(service, "env-1");
+  await expect(previous.post("/api/terminals", {}, signal)).rejects.toMatchObject({
+    reason: "device_revoked",
+  });
+  expect(fixture.grantCount).toBe(0);
+  expect(fixture.opens).toBe(0);
+
+  const [restored, concurrent] = await Promise.all([
+    reconnectMobileEnvironment(service, "env-1"),
+    reconnectMobileEnvironment(service, "env-1"),
+  ]);
+  expect(concurrent).toBe(restored);
+  expect(fixture.opens).toBe(2);
+  expect(fixture.grantCount).toBe(1);
+  expect(restored.access?.signal.aborted).toBe(false);
+  expect(await readJson(await restored.post("/api/terminals", {}, signal))).toEqual({
+    fixture: true,
+  });
+  expect(fixture.grantCount).toBe(1);
+});
+
+test("explicit reconnect never obtains a grant if the Host still reports revocation", async () => {
+  const service = new URL("https://revoked.example.test");
+  fixture.fenced = true;
+  fixture.revoked = true;
+  await expect(reconnectMobileEnvironment(service, "env-1")).rejects.toMatchObject({
+    reason: "device_revoked",
+  });
+  expect(fixture.grantCount).toBe(0);
+  expect(fixture.endpoints).toEqual([]);
+  expect(fixture.fenced).toBe(true);
 });
