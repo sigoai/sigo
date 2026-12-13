@@ -23,10 +23,15 @@ import {
 import { connectBridge } from "./bridge-feed.ts";
 import { bridgeAgentFor } from "./bridge-protocol.ts";
 import { listClaudeCommands } from "./claude-commands.ts";
-import { startClaudeFeed, type ConversationFeed } from "./claude-feed.ts";
+import {
+  claudeControls,
+  startClaudeFeed,
+  type AgentControls,
+  type ConversationFeed,
+} from "./claude-feed.ts";
 import { resolveClaudeConversation } from "./claude-session.ts";
 import { claudeSuggestion } from "./claude-suggestion.ts";
-import { codexControls, startCodexFeed, type CodexControls } from "./codex-feed.ts";
+import { codexControls, startCodexFeed } from "./codex-feed.ts";
 import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
 import { chunkWithinBudget } from "./frame-budget.ts";
 import { ChatImageUploads, type SaveChatImage } from "./image-uploads.ts";
@@ -69,6 +74,18 @@ const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = new Set(
   "no_session_for_pid",
   "transcript_not_found",
 ]);
+
+/**
+ * The agent process whose settings Chat offers before its first message: Codex by the token Sigo launched it with,
+ * Claude Code by its pid. A new token means another process, whose settings are read again.
+ */
+function startToken(facts: ConversationTerminalFacts | undefined): string | undefined {
+  if (!facts || facts.remoteMachine) return undefined;
+  if (facts.app === CODEX_APP) return facts.codexChat;
+  return facts.app === CLAUDE_CODE_APP && facts.pid !== undefined
+    ? `claude:${facts.pid}`
+    : undefined;
+}
 
 export interface ConversationChannelSessionOptions {
   readonly transport: ConversationChannelTransport;
@@ -127,7 +144,7 @@ export function createConversationChannelSession(
   const lifetime = new AbortController();
   /** Open conversations: each follows its agent's conversation and pages its history. */
   const feeds = new Map<number, ConversationFeed>();
-  const opening = new Map<number, { token: string; controls: CodexControls } | undefined>();
+  const opening = new Map<number, { token: string; controls: AgentControls } | undefined>();
   /** Terminal of each live subscription (opening or open), so a send reaches only a terminal whose Chat is shown. */
   const references = new Map<number, TerminalReference>();
   let closed = false;
@@ -196,32 +213,32 @@ export function createConversationChannelSession(
       // Re-checks the terminal too, so an agent that exits before its first message ends as unavailable. A signed-out
       // bridge stays unavailable until its agent is signed in, then opens without the user asking again.
       const waiting = signedOut ? "agent_signed_out" : "not_started";
-      const token = facts.app === CODEX_APP ? facts.codexChat : undefined;
+      const token = startToken(facts);
       const pending = opening.get(id);
       if (told !== waiting || pending?.token !== token) {
         opening.set(id, undefined);
         if (token) {
-          const controls = codexControls({
-            type: async (text) => {
+          const callbacks = {
+            type: async (text: string) => {
               const live = await options.resolveTerminal(reference, lifetime.signal);
-              if (
-                opening.get(id)?.controls !== controls ||
-                live?.app !== CODEX_APP ||
-                live.remoteMachine ||
-                live.codexChat !== token
-              )
-                return "not_open";
+              if (opening.get(id)?.controls !== controls || startToken(live) !== token)
+                return "not_open" as const;
               return options.send?.(reference, text, lifetime.signal) ?? "forbidden";
             },
-            onConfig: (config) => {
+            onConfig: (config: readonly ConversationConfigOption[]) => {
               if (opening.get(id)?.controls === controls)
                 send({ id, op: "config", options: [...config] });
             },
-          });
+          };
+          const controls =
+            facts.app === CODEX_APP
+              ? codexControls(callbacks)
+              : claudeControls({ claudeHome, ...callbacks });
           await controls.refresh();
           if (!opening.has(id)) return;
           opening.set(id, { token, controls });
-          send({ id, op: "not_started", config: [...controls.config()] });
+          const config = controls.config();
+          send({ id, op: "not_started", ...(config.length > 0 && { config: [...config] }) });
         } else {
           send(
             signedOut
@@ -229,7 +246,11 @@ export function createConversationChannelSession(
               : { id, op: "not_started" },
           );
         }
-      } else if (pending && !pending.controls.config().some((setting) => setting.id === "model")) {
+      } else if (
+        pending &&
+        facts.app === CODEX_APP &&
+        !pending.controls.config().some((setting) => setting.id === "model")
+      ) {
         // Codex may still be writing its model catalog on first launch.
         await pending.controls.refresh();
       }

@@ -380,6 +380,48 @@ describe("conversation channel", () => {
     h.session.close();
   });
 
+  it("offers Claude Code's saved settings before the first message and keeps them until a reply names its own", async () => {
+    await writeFile(
+      join(home, "settings.json"),
+      JSON.stringify({
+        model: "sonnet",
+        modelSettings: { "claude-sonnet-5-5": { effortLevel: "medium" } },
+      }),
+    );
+    const typed = vi.fn(async (_reference: unknown, _text: string) => "sent" as const);
+    const h = harness(claude, typed, undefined, { mayControl: () => true });
+    try {
+      h.open();
+      await vi.waitFor(() =>
+        expect(h.sent[0]).toMatchObject({
+          op: "not_started",
+          config: [
+            { id: "model", value: "sonnet" },
+            { id: "effort", value: "medium" },
+          ],
+        }),
+      );
+      h.session.receive(
+        JSON.stringify({ id: 1, op: "set_config", configId: "effort", value: "high", seq: 1 }),
+      );
+      await vi.waitFor(() => expect(h.sent).toContainEqual({ id: 1, op: "config_set", seq: 1 }));
+      expect(typed.mock.calls.map((call) => call[1])).toEqual(["/effort high"]);
+      expect(h.sent.findLast((frame) => frame.op === "config")).toMatchObject({
+        options: [{ value: "sonnet" }, { value: "high" }],
+      });
+      await writeFile(transcript, user("u1", "first message"));
+      await vi.waitFor(() =>
+        expect(h.sent.at(-1)).toMatchObject({
+          op: "config",
+          options: [{ value: "sonnet" }, { value: "medium" }],
+        }),
+      );
+      expect(h.sent.at(-2)).toMatchObject({ op: "opened", configFollows: true });
+    } finally {
+      h.session.close();
+    }
+  });
+
   it("waits for the agent's session file too, and stops waiting when the subscription closes", async () => {
     await rm(join(home, "sessions", "100.json"));
     const h = harness(claude);
@@ -467,7 +509,7 @@ describe("conversation channel", () => {
             config: [
               { id: "model", value: "Model" },
               { id: "effort", value: "Effort", choices: [{ value: "low" }, { value: "high" }] },
-              { id: "permissions", value: "Permissions" },
+              { id: "permissions", value: ":workspace" },
             ],
           }),
         );
@@ -514,7 +556,7 @@ describe("conversation channel", () => {
         expect(h.sent[0]).toMatchObject({
           id: 1,
           op: "not_started",
-          config: [{ id: "permissions", value: "Permissions" }],
+          config: [{ id: "permissions", value: ":workspace" }],
         }),
       );
       await writeFile(

@@ -128,6 +128,36 @@ function settingsOf(line: string, seen: number): CodexCurrent | undefined {
   };
 }
 
+const SANDBOX_PROFILES: Readonly<Record<string, string>> = {
+  "read-only": ":read-only",
+  "workspace-write": ":workspace",
+  "danger-full-access": ":danger-full-access",
+};
+
+/**
+ * What a new Codex session runs with before it records any settings: the model, effort and permissions in Codex's
+ * `config.toml`, else the model's default effort and Codex's Default profile.
+ */
+export async function codexDefaults(transcriptPath?: string): Promise<CodexCurrent> {
+  const codexHome = codexHomeOf(transcriptPath);
+  const text = await readFile(join(codexHome, "config.toml"), "utf8").catch(() => "");
+  // shortcut: reads plain top-level string keys only, not `profile` tables or launch flags; parse TOML if those matter.
+  const top = text.split(/^\s*\[/m)[0] ?? "";
+  const key = (name: string) =>
+    new RegExp(`^${name}\\s*=\\s*"([\\w.:-]{1,128})"`, "m").exec(top)?.[1];
+  const model = key("model");
+  const sandbox = key("sandbox_mode");
+  return {
+    model,
+    effort:
+      key("model_reasoning_effort") ??
+      (model &&
+        (await catalog(codexHome)).find((entry) => entry.slug === model)?.default_reasoning_level),
+    // Codex runs a trusted folder in its Default profile when the config names no sandbox.
+    permissions: key("default_permissions") ?? (sandbox ? SANDBOX_PROFILES[sandbox] : ":workspace"),
+  };
+}
+
 export function codexSettingsReader(): (transcriptPath: string) => Promise<CodexCurrent> {
   return settingsReader<CodexCurrent>(
     {},
@@ -135,7 +165,7 @@ export function codexSettingsReader(): (transcriptPath: string) => Promise<Codex
   );
 }
 
-/** Before the first settings record, show the selector names without claiming a choice is active. */
+/** Before the first settings record, a value nothing names shows the selector's name. */
 export async function codexSettings(
   transcriptPath: string | undefined,
   current: CodexCurrent,

@@ -34,15 +34,15 @@ Separately, the pane menu's Font size changes only the terminal. In Chat view th
 - **Chat draws the settings an agent supplies**, the same way for every agent. Each setting has a name, its choices (name and one-line description, in the agent's own words), the current choice, and the agent command that applies a choice. Bridge agents already supply this (0109).
 - **For Claude Code and Codex the settings are read from what the agent keeps** (table above), again each time a conversation opens, so a new agent version brings its own choices. Sigo keeps no list of choices in its UI. When a source is missing or its shape is unknown, a setting falls back to what its command documents (Claude Code's model names), or is not shown.
 - **Only settings the agent takes by command are shown.** Claude Code's permission mode has no command, so Chat does not show it; it stays in the terminal (⇧Tab). Chat never presses keys in an agent's picker or mode cycle.
-- **Current values come from the agent's record**, never from the screen.
+- **Current values come from the agent's record**, never from the screen. Until the record names one, a value is the default the agent saved for new sessions: Claude Code's `settings.json` (the model `/model` saved, else Default, and the effort saved for that model in `modelSettings`) and Codex's `config.toml` (`model`, `model_reasoning_effort`, else the model's default effort, and `default_permissions` or `sandbox_mode`, else the Default profile). So the selectors show with a choice checked as soon as Chat opens, before the first message.
 
 ### Settings per agent
 
-- **Claude Code**: Model and Effort.
+- **Claude Code**: Model and Effort, also before the first message.
   - Model sends `/model opus`. Its menu ends with More models in terminal (runs `/model` in the terminal, for full model IDs) and the note "Claude Code also keeps this as its default for new sessions".
   - Effort sends `/effort high`, with the note "For this session only".
 - **Codex**: Model, Effort and Permissions.
-  - Before the first message, Chat offers the listed models, the effort levels common to those models, and the built-in permission profiles. A selector whose current value is unknown shows its name. An effort choice without a known model sends `/model --reasoning=<level>` to keep the session's model. Once Codex records its settings, Chat follows that record.
+  - Before the first message, Chat offers the listed models, the effort levels common to those models, and the built-in permission profiles, with Codex's configured defaults checked. A selector whose current value is still unknown shows its name. An effort choice without a known model sends `/model --reasoning=<level>` to keep the session's model. Once Codex records its settings, Chat follows that record.
   - Model and Effort both send `/model <model> --reasoning=<level>`. Effort lists the levels of the current model. A new model keeps the current effort when it supports it, otherwise it takes the model's default. Both menus note "For this session only".
   - Permissions sends `/permissions <profile>`. Full Access comes last, after a rule, with its name in `danger`.
 

@@ -91,9 +91,46 @@ export function claudeModelLabel(model: string): string {
   return `${family} ${id[2]}${id[3] ? `.${id[3]}` : ""}`;
 }
 
-interface ClaudeCurrent {
+export interface ClaudeCurrent {
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+}
+
+const effortSchema = z
+  .string()
+  .regex(/^\w{1,32}$/)
+  .optional()
+  .catch(undefined);
+const savedSchema = z.looseObject({
+  model: z.string().min(1).max(256).optional().catch(undefined),
+  effortLevel: effortSchema,
+  modelSettings: z
+    .record(z.string().max(256), z.looseObject({ effortLevel: effortSchema }).catch({}))
+    .optional()
+    .catch(undefined),
+});
+
+/**
+ * What Claude Code runs `model` with (by default the model `/model` saved, else its Default), and the effort it saved
+ * for that model; nothing when it saved no settings.
+ */
+async function claudeSaved(claudeHome: string, model?: string): Promise<ClaudeCurrent> {
+  // shortcut: user settings only, not project settings, ANTHROPIC_MODEL or --model; read those if Chat shows the wrong default.
+  const text = await readFile(join(claudeHome, "settings.json"), "utf8").catch(() => undefined);
+  if (text === undefined) return { model };
+  const parsed = savedSchema.safeParse(parseJson(text));
+  const saved = parsed.success ? parsed.data : {};
+  const name = model ?? saved.model ?? "default";
+  // Efforts are saved by model id (`claude-opus-5-5`); `/model` saves an alias (`opus`) and the record may say `Opus 5.5`.
+  const said = name.replace(/\[\w+\]$/, "").toLowerCase();
+  const efforts = new Set(
+    Object.entries(saved.modelSettings ?? {}).flatMap(([id, setting]) => {
+      const label = claudeModelLabel(id).toLowerCase();
+      const named = id === said || label === said || label.split(" ")[0] === said;
+      return named && setting.effortLevel ? [setting.effortLevel] : [];
+    }),
+  );
+  return { model: name, effort: efforts.size === 1 ? [...efforts][0] : saved.effortLevel };
 }
 
 export function claudeSettingsReader(): (transcriptPath: string) => Promise<ClaudeCurrent> {
@@ -120,11 +157,14 @@ export function claudeSettingsReader(): (transcriptPath: string) => Promise<Clau
   });
 }
 
-/** Claude Code's settings as Chat shows them, each once a reply or its command named the current value. */
+/** Claude Code's settings as Chat shows them: what its record names, else what it saved for new sessions. */
 export async function claudeSettings(
   claudeHome: string,
-  current: ClaudeCurrent,
+  recorded: ClaudeCurrent,
 ): Promise<ConversationConfigOption[]> {
+  const saved =
+    recorded.model && recorded.effort ? recorded : await claudeSaved(claudeHome, recorded.model);
+  const current = { model: recorded.model ?? saved.model, effort: recorded.effort ?? saved.effort };
   const options: ConversationConfigOption[] = [];
   if (current.model) {
     const models = [...MODELS, ...(await extraModels(claudeHome))];

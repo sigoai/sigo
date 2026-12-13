@@ -14,7 +14,12 @@ import type {
 } from "../contract.ts";
 import { configOutcome, followAgentSettings, offered } from "./agent-settings.ts";
 import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
-import { claudeSettingCommand, claudeSettings, claudeSettingsReader } from "./claude-settings.ts";
+import {
+  claudeSettingCommand,
+  claudeSettings,
+  claudeSettingsReader,
+  type ClaudeCurrent,
+} from "./claude-settings.ts";
 import { startConversationTail } from "./claude-subagents.ts";
 import { latestWithinBudget } from "./frame-budget.ts";
 import type { ChatImageOutcome } from "./image-uploads.ts";
@@ -54,6 +59,41 @@ export interface ConversationFeed {
   /** The agent takes no images (a Chat bridge whose agent does not declare image input). */
   readonly refusesImages?: true | undefined;
   stop(): void;
+}
+
+/** An agent's settings offered before its first message, while it has no conversation to follow yet. */
+export interface AgentControls extends Required<Pick<ConversationFeed, "config" | "setConfig">> {
+  refresh(): Promise<void>;
+}
+
+/** Claude Code takes `/model` and `/effort` before its first message too, while it has no transcript. */
+export function claudeControls(options: {
+  readonly claudeHome: string;
+  readonly onConfig: (options: readonly ConversationConfigOption[]) => void;
+  readonly type: (text: string) => Promise<"sent" | ConversationSendFailure>;
+}): AgentControls {
+  // `/effort` lasts for this session only, so what Chat sent shows until the transcript names it.
+  let sent: ClaudeCurrent = {};
+  const settings = followAgentSettings(
+    () => claudeSettings(options.claudeHome, sent),
+    options.onConfig,
+  );
+  return {
+    refresh: () => settings.refresh(),
+    config: () => settings.current(),
+    async setConfig(configId, value) {
+      const command = offered(settings.current(), configId, value)
+        ? claudeSettingCommand(configId, value)
+        : undefined;
+      if (!command) return "failed";
+      const outcome = configOutcome(await options.type(command));
+      if (outcome !== "set") return outcome;
+      // A new model runs with the effort saved for it.
+      sent = configId === "model" ? { model: value } : { ...sent, effort: value };
+      await settings.refresh();
+      return "set";
+    },
+  };
 }
 
 /**

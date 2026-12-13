@@ -9,12 +9,13 @@ import type {
   ConversationSendFailure,
 } from "../contract.ts";
 import { configOutcome, followAgentSettings, offered } from "./agent-settings.ts";
-import type { ConversationFeed } from "./claude-feed.ts";
+import type { AgentControls, ConversationFeed } from "./claude-feed.ts";
 import { codexLineParser } from "./codex-rollout.ts";
 import { codexBaseHistory, readCodexReport, resolveCodexConversation } from "./codex-session.ts";
 import {
   codexSettingCommand,
   codexSettings,
+  codexDefaults,
   codexSettingsReader,
   type CodexCurrent,
 } from "./codex-settings.ts";
@@ -47,8 +48,7 @@ interface CodexControlOptions {
   readonly type: (text: string) => Promise<"sent" | ConversationSendFailure>;
 }
 
-export interface CodexControls extends Required<Pick<ConversationFeed, "config" | "setConfig">> {
-  refresh(): Promise<void>;
+export interface CodexControls extends AgentControls {
   follow(path: string): Promise<void>;
 }
 
@@ -56,8 +56,10 @@ export interface CodexControls extends Required<Pick<ConversationFeed, "config" 
 export function codexControls(options: CodexControlOptions): CodexControls {
   let transcriptPath: string | undefined;
   const codexCurrent = codexSettingsReader();
-  const read = async (): Promise<CodexCurrent> =>
-    transcriptPath ? codexCurrent(transcriptPath) : {};
+  const read = async (): Promise<CodexCurrent> => {
+    const recorded = transcriptPath ? await codexCurrent(transcriptPath) : {};
+    return recorded.seen === undefined ? codexDefaults(transcriptPath) : recorded;
+  };
   // What Chat last sent, shown until a settings record newer than the ones it was sent after says what Codex runs with.
   let sent: { readonly after: number | undefined; readonly next: CodexCurrent } | undefined;
   const settings = followAgentSettings(async () => {

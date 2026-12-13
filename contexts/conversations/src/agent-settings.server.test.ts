@@ -140,6 +140,36 @@ describe("Claude Code settings", () => {
     ]);
   });
 
+  it("shows what Claude Code saved for new sessions until its record names the model or effort", async () => {
+    const claudeHome = join(home, ".claude");
+    await mkdir(claudeHome);
+    const save = (settings: object) =>
+      writeFile(join(claudeHome, "settings.json"), JSON.stringify(settings));
+    const shown = async (recorded: { model?: string; effort?: string }) =>
+      (await claudeSettings(claudeHome, recorded)).map((option) => option.value);
+    await save({
+      model: "opus",
+      modelSettings: {
+        "claude-opus-5": { effortLevel: "xhigh" },
+        "claude-opus-5-5": { effortLevel: "xhigh" },
+        "claude-sonnet-5-5": { effortLevel: "low" },
+      },
+    });
+    expect(await shown({})).toEqual(["opus", "xhigh"]);
+    expect(await shown({ model: "claude-sonnet-5-5" })).toEqual(["sonnet", "low"]);
+    expect(await shown({ model: "Sonnet 5.5" })).toEqual(["sonnet", "low"]);
+    expect(await shown({ effort: "max" })).toEqual(["opus", "max"]);
+    // Saved efforts that disagree name none; no saved model is Claude Code's default.
+    await save({
+      modelSettings: {
+        "claude-opus-5": { effortLevel: "low" },
+        "claude-opus-5-5": { effortLevel: "max" },
+      },
+    });
+    expect(await shown({})).toEqual(["default"]);
+    expect(await shown({ model: "opus" })).toEqual(["opus"]);
+  });
+
   it("shows nothing before Claude Code names a model", async () => {
     const transcript = join(home, "t.jsonl");
     await writeFile(transcript, stdout("u1", "Hello"));
@@ -229,9 +259,14 @@ describe("Codex settings", () => {
     });
   });
 
-  it("shows Codex settings written after Chat opens without waiting for another message", async () => {
+  it("shows Codex's configured defaults, then settings written after Chat opens without another message", async () => {
     const rollout = await codexHome();
     await writeFile(rollout, "");
+    // The model's default effort fills in; a profile table does not apply until Codex is launched with it.
+    await writeFile(
+      join(home, ".codex", "config.toml"),
+      'model = "gpt-sol"\nsandbox_mode = "read-only"\n\n[profiles.deep]\nmodel_reasoning_effort = "xhigh"\n',
+    );
     const onEntries = vi.fn();
     const onConfig = vi.fn();
     const feed = await startCodexFeed({
@@ -247,9 +282,9 @@ describe("Codex settings", () => {
     });
     try {
       expect(feed.config?.().map((option) => option.value)).toEqual([
-        "Model",
-        "Effort",
-        "Permissions",
+        "gpt-sol",
+        "low",
+        ":read-only",
       ]);
       await appendFile(rollout, turn("t1", "gpt-astra", "high", ":workspace"));
       await vi.waitFor(
