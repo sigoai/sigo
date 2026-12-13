@@ -1475,6 +1475,7 @@ async function runHostDaemon(
         relay: (relaySignal) => serviceDiscovery.relay(service.origin, relaySignal),
         environmentId,
         identity,
+        channelKeyPublication: { service, directory: stateDirectory },
         local: { port, origin, tunnelKey },
         streamRoutes,
         onReady(sendFrame, connected) {

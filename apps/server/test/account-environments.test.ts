@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID, sign } from "node:crypto";
 
+import { type ChannelKeyCertificate } from "@sigo/relay/contract";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
@@ -24,6 +25,7 @@ async function list(service: TestService, account: TestAccount) {
       publicKey: string;
       linkedAt: string;
       generation?: string;
+      channelKeyCertificate?: ChannelKeyCertificate;
     }[];
   };
 }
@@ -34,6 +36,60 @@ describe("账号下的环境", () => {
   afterEach(async () => {
     await service?.dispose();
     service = undefined;
+  });
+
+  test("registers a channel certificate and keeps the newest valid rotation", async () => {
+    const api = await startService();
+    service = api;
+    const owner = await createTestAccount(await api.d1());
+    const computer = createEnvironment();
+    const now = Date.now();
+    const certificate = (notAfter: number, signer = computer) => {
+      const publicKey = createEnvironment().publicKey;
+      const signature = sign(
+        "sha256",
+        Buffer.from(
+          `Sigo channel key certificate\0${computer.id}\u00002\0${publicKey}\0${notAfter}`,
+        ),
+        { key: signer.signingKey, dsaEncoding: "ieee-p1363" },
+      ).toString("base64url");
+      return { environmentId: computer.id, protocolVersion: 2, publicKey, notAfter, signature };
+    };
+    const first = certificate(now + 86_400_000);
+    const next = certificate(now + 2 * 86_400_000);
+    const register = (channelKeyCertificate: ChannelKeyCertificate) =>
+      api.fetch(PATH, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${owner.sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          environmentId: computer.id,
+          publicKey: computer.publicKey,
+          name: "Studio",
+          proof: prove(computer, owner.accountId, undefined, api.origin.origin),
+          channelKeyCertificate,
+        }),
+      });
+    const rotate = (certificate: ChannelKeyCertificate) =>
+      api.fetch(`${PATH}/${computer.id}/channel-key`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(certificate),
+      });
+
+    assert.equal((await rotate(next)).status, 404);
+    assert.equal((await register(first)).status, 200);
+    assert.deepEqual((await list(api, owner)).environments[0]?.channelKeyCertificate, first);
+    assert.equal(
+      (await rotate(certificate(now + 3 * 86_400_000, createEnvironment()))).status,
+      400,
+    );
+    assert.equal((await rotate(next)).status, 204);
+    assert.equal((await rotate(first)).status, 204);
+    assert.equal((await register(first)).status, 200);
+    assert.deepEqual((await list(api, owner)).environments[0]?.channelKeyCertificate, next);
   });
 
   test("a retry for a removed link cannot delete its replacement", async () => {

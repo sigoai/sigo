@@ -62,6 +62,10 @@ export {
   localStreamUrl,
   type StreamBridgeOptions,
 } from "./infrastructure/relay-stream-bridge.ts";
+export {
+  readEnvironmentChannelKeys,
+  type EnvironmentChannelKey,
+} from "./infrastructure/relay-channel-keys.ts";
 export { loadRelayIdentity } from "./infrastructure/relay-identity.ts";
 export { scanLocalCoreSockets } from "./infrastructure/local-core-sockets.ts";
 export {

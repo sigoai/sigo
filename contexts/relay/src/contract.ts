@@ -1,5 +1,16 @@
 import { z } from "zod";
 
+import { channelKeyCertificateSchema } from "./channel-key-certificate.ts";
+
+export {
+  CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
+  CHANNEL_KEY_PROTOCOL_VERSION,
+  channelKeyCertificateMessage,
+  channelKeyCertificateSchema,
+  verifyChannelKeyCertificate,
+  type ChannelKeyCertificate,
+} from "./channel-key-certificate.ts";
+
 export const RELAY_PROTOCOL = "sigo-v1";
 export const MAX_TUNNELS = 64;
 export const MAX_RELAY_REQUEST_BODY = 4096;
@@ -162,6 +173,18 @@ export function readAccountEnvironmentPath(pathname: string): string | undefined
   return isRelayId(id) ? id : undefined;
 }
 
+const CHANNEL_KEY_PATH_SUFFIX = "/channel-key";
+
+/** PUT with a signed channel key certificate to rotate the current certificate of an active link. */
+export function accountEnvironmentChannelKeyPath(environmentId: string): string {
+  return accountEnvironmentPath(environmentId) + CHANNEL_KEY_PATH_SUFFIX;
+}
+
+export function readAccountEnvironmentChannelKeyPath(pathname: string): string | undefined {
+  if (pathname.endsWith(CHANNEL_KEY_PATH_SUFFIX))
+    return readAccountEnvironmentPath(pathname.slice(0, -CHANNEL_KEY_PATH_SUFFIX.length));
+}
+
 /** The strong ETag `If-Match` carries for one persisted EnvironmentLink generation. */
 export function environmentLinkETag(generation: string): string {
   return `"${generation}"`;
@@ -196,12 +219,14 @@ export const environmentLinkRequestSchema: z.ZodObject<{
   publicKey: z.ZodString;
   name: z.ZodString;
   proof: z.ZodString;
+  channelKeyCertificate: z.ZodOptional<typeof channelKeyCertificateSchema>;
 }> = z.object({
   environmentId: z.string().regex(uuid),
   publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
   name: z.string().trim().min(1).max(MAX_ENVIRONMENT_NAME),
   // base64url of a 64-byte P1363 signature.
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
+  channelKeyCertificate: channelKeyCertificateSchema.optional(),
 });
 /** Request body for renaming an existing EnvironmentLink by its generation. */
 export const environmentRenameSchema: z.ZodObject<{ name: z.ZodString }> = z.strictObject({
@@ -279,6 +304,7 @@ export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
  * `online` indicates Host daemon is currently connected to the Relay; `latencyMs` is Host daemon-to-Relay round-trip time (null when offline);
  * `lastSeenAt` is the most recent time seen online on the Relay (null if never connected).
  * `publicKey` is the registered environment public key: devices use it to verify the environment signature in the end-to-end handshake (implicitly trusting the linked Service).
+ * `channelKeyCertificate` is the latest published static channel key certificate, when available.
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
  */
 export const accountEnvironmentsSchema: z.ZodObject<{
@@ -293,6 +319,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       latencyMs: z.ZodNullable<z.ZodNumber>;
       lastSeenAt: z.ZodNullable<z.ZodCoercedDate>;
       generation: z.ZodOptional<typeof environmentLinkGenerationSchema>;
+      channelKeyCertificate: z.ZodCatch<z.ZodOptional<typeof channelKeyCertificateSchema>>;
     }>
   >;
 }> = z.object({
@@ -307,6 +334,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       latencyMs: z.number().int().nonnegative().nullable(),
       lastSeenAt: z.coerce.date().nullable(),
       generation: environmentLinkGenerationSchema.optional(),
+      channelKeyCertificate: channelKeyCertificateSchema.optional().catch(undefined),
     }),
   ),
 });

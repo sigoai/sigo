@@ -30,6 +30,7 @@ import {
   withAccountLinkMutation,
 } from "./account-link.ts";
 import { loadEnvironmentId } from "./environment-identity.ts";
+import { readEnvironmentChannelKeys } from "./relay-channel-keys.ts";
 import { loadRelayIdentity } from "./relay-identity.ts";
 
 // `sigo computer link --device-code`: exchange a device code (RFC 8628) for a one-time Account session, register an EnvironmentLink using the
@@ -260,6 +261,11 @@ async function registerEnvironmentLink(
     ) {
       return { kind: "environment_taken", reason: "other_account", account };
     }
+    const { current: channelKey } = await readEnvironmentChannelKeys({
+      directory: options.stateDirectory,
+      environmentId,
+      identity,
+    });
     const response = await request(service, ACCOUNT_ENVIRONMENTS_PATH, {
       bearer,
       body: JSON.stringify({
@@ -267,6 +273,7 @@ async function registerEnvironmentLink(
         publicKey: identity.publicKey,
         name: options.name,
         proof: encodeBase64Url(proof),
+        channelKeyCertificate: channelKey.certificate,
       }),
       signal,
     });
