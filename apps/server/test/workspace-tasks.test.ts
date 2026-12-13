@@ -13,7 +13,6 @@ import {
   parseDeletedTaskConflict,
   resolveTaskByIdentifier,
   restoreTaskOptimistically,
-  searchWorkspaceTasks,
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
   updateTaskOptimistically,
@@ -22,21 +21,21 @@ import {
   DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
-  TASK_SEARCH_RESULT_LIMIT,
   TASKS_RESOLVE_PATH,
-  TASKS_SEARCH_PATH,
 } from "@sigo/tasks/contract";
-import {
-  openWorkspaceSyncSession,
-  type WorkspaceSyncConnectWebSocket,
-  type WorkspaceSyncWebSocket,
-} from "@sigo/workspaces/client";
+import { openWorkspaceSyncSession } from "@sigo/workspaces/client";
 import { WORKSPACE_SYNC_PROTOCOL, workspaceSyncPath } from "@sigo/workspaces/contract";
 import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
 
 import { createTestAccount } from "./accounts.ts";
 import { startService, type TestService } from "./service.ts";
+import {
+  createMiniflareConnector,
+  createMiniflareFetch,
+  createWorkspaceViaApi,
+  joinMemberViaInviteLink,
+  workspaceResponseSchema,
+} from "./workspace-tasks-helpers.ts";
 
 let activeService: TestService | undefined;
 const tempDirs: string[] = [];
@@ -49,146 +48,6 @@ afterEach(async () => {
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
 });
-
-function createMiniflareConnector(service: TestService): WorkspaceSyncConnectWebSocket {
-  return async (wsUrl, protocols, headers) => {
-    const parsed = new URL(wsUrl);
-    const response = await service.dispatchApi(`${parsed.pathname}${parsed.search}`, {
-      headers: {
-        Upgrade: "websocket",
-        "Sec-WebSocket-Protocol": protocols.join(", "),
-        ...headers,
-      },
-    });
-    if (response.status !== 101 || !response.webSocket) {
-      throw new Error(`WebSocket upgrade failed with status ${String(response.status)}`);
-    }
-    const raw = response.webSocket;
-    raw.accept();
-    let open = true;
-    raw.addEventListener("close", () => {
-      open = false;
-    });
-    const addEventListener: WorkspaceSyncWebSocket["addEventListener"] = (
-      type,
-      listener,
-      listenerOptions,
-    ) => {
-      if (!listener) return;
-      const invoke = (event: unknown) => {
-        if (typeof listener === "function") Reflect.apply(listener, null, [event]);
-        else Reflect.apply(listener.handleEvent, listener, [event]);
-      };
-      if (type === "message" || type === "close" || type === "error") {
-        raw.addEventListener(type, invoke, listenerOptions);
-      }
-    };
-    return {
-      get readyState() {
-        return open ? 1 : 3;
-      },
-      send(data) {
-        if (typeof data === "string" || data instanceof ArrayBuffer) {
-          raw.send(data);
-        } else if (ArrayBuffer.isView(data)) {
-          const copy = new Uint8Array(data.byteLength);
-          copy.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-          raw.send(copy);
-        }
-      },
-      close(code, reason) {
-        open = false;
-        raw.close(code, reason);
-      },
-      addEventListener,
-      removeEventListener() {
-        // Test adapter relies on socket close to release listeners.
-      },
-    };
-  };
-}
-
-function createMiniflareFetch(service: TestService): typeof globalThis.fetch {
-  return async (input, init) => {
-    const req = input instanceof Request ? input : new Request(input, init);
-    const url = new URL(req.url);
-    const headers: Record<string, string> = {};
-    req.headers.forEach((value, key) => {
-      headers[key] = value;
-    });
-    const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.text();
-    return service.fetch(`${url.pathname}${url.search}`, {
-      method: req.method,
-      headers,
-      ...(body !== undefined && { body }),
-    });
-  };
-}
-
-const workspaceResponseSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  key: z.string(),
-  color: z.string(),
-  version: z.number().int(),
-});
-
-async function createWorkspaceViaApi(
-  service: TestService,
-  token: string,
-  input: { name: string; key: string },
-) {
-  const response = await service.fetch("/v1/workspaces", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ name: input.name, key: input.key, color: "tile-1" }),
-  });
-  expect(response.status).toBe(201);
-  return workspaceResponseSchema.parse(await response.json());
-}
-
-async function joinMemberViaInviteLink(
-  service: TestService,
-  ownerToken: string,
-  memberToken: string,
-  workspaceId: string,
-  role: "member" | "guest" = "member",
-) {
-  const setLink = await service.fetch(`/v1/workspaces/${workspaceId}/invite-link`, {
-    method: "PUT",
-    headers: {
-      Authorization: `Bearer ${ownerToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ enabled: true, role, expires: "7d" }),
-  });
-  expect(setLink.status).toBe(200);
-  const initialBody = z.object({ token: z.string().optional() }).parse(await setLink.json());
-  let token = initialBody.token;
-  if (!token) {
-    const resetLink = await service.fetch(`/v1/workspaces/${workspaceId}/invite-link/reset`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${ownerToken}` },
-    });
-    if (resetLink.status !== 200) {
-      throw new Error(`Failed to reset invite link (${String(resetLink.status)})`);
-    }
-    token = z.object({ token: z.string() }).parse(await resetLink.json()).token;
-  }
-
-  const join = await service.fetch("/v1/workspaces/invite-link/join", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${memberToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ token }),
-  });
-  expect(join.status).toBe(200);
-}
 
 describe("Workspace Tasks domain rules (Seam 1)", () => {
   it("seeds 8 default statuses, defaults new Tasks to Planned, merges concurrent field edits via per-field LWW, and records Activity events", async () => {
@@ -761,189 +620,5 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
       },
     });
     expect(wsAfterPurge.status).toBe(404);
-  });
-});
-
-/** Account transport for the search client: adds the Account Bearer and dispatches into Miniflare. */
-function accountFetch(
-  service: TestService,
-  token: string,
-): (request: Request) => Promise<Response> {
-  const dispatch = createMiniflareFetch(service);
-  return (request) => {
-    const headers = new Headers(request.headers);
-    headers.set("Authorization", `Bearer ${token}`);
-    return dispatch(new Request(request, { headers }));
-  };
-}
-
-async function withTasks(
-  service: TestService,
-  token: string,
-  workspaceId: string,
-  titles: readonly string[],
-) {
-  const session = openWorkspaceSyncSession({
-    workspaceId,
-    serviceOrigin: service.origin.origin,
-    getToken: () => token,
-    collections: TASK_SYNC_COLLECTIONS,
-    connectWebSocket: createMiniflareConnector(service),
-    fetch: createMiniflareFetch(service),
-  });
-  try {
-    await session.ready;
-    const created = [];
-    for (const title of titles) {
-      created.push(await createTaskOptimistically(session, { title }).confirmed);
-    }
-    return created;
-  } finally {
-    session.close();
-  }
-}
-
-describe("Account-wide Task search for the Command palette (SIGO-742)", () => {
-  it("searches identifier and title in every Workspace the Account belongs to, and nothing else", async () => {
-    const service = await startService();
-    activeService = service;
-    const d1 = await service.d1();
-    const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
-    const leen = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
-    const eve = await createTestAccount(d1, { name: "Eve", email: "eve@example.com" });
-
-    const payments = await createWorkspaceViaApi(service, mei.sessionToken, {
-      name: "Payments",
-      key: "PAY",
-    });
-    const ops = await createWorkspaceViaApi(service, mei.sessionToken, { name: "Ops", key: "OPS" });
-    const secret = await createWorkspaceViaApi(service, eve.sessionToken, {
-      name: "Secret",
-      key: "SEC",
-    });
-    await joinMemberViaInviteLink(service, mei.sessionToken, leen.sessionToken, payments.id);
-    const [checkout] = await withTasks(service, mei.sessionToken, payments.id, [
-      "Checkout redesign",
-      "Refund flow",
-    ]);
-    const [alerts] = await withTasks(service, mei.sessionToken, ops.id, ["Checkout alerts"]);
-    await withTasks(service, eve.sessionToken, secret.id, ["Checkout secret plan"]);
-
-    const meiSearch = await searchWorkspaceTasks({
-      origin: service.origin.origin,
-      fetch: accountFetch(service, mei.sessionToken),
-      query: "checkout",
-    });
-    expect(meiSearch.incomplete).toBe(false);
-    expect(meiSearch.hits.map(({ taskId }) => taskId)).toHaveLength(2);
-    expect(meiSearch.hits).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ workspaceId: payments.id, taskId: checkout?.id }),
-        expect.objectContaining({ workspaceId: ops.id, taskId: alerts?.id }),
-      ]),
-    );
-    expect(meiSearch.hits.find(({ taskId }) => taskId === checkout?.id)).toEqual({
-      workspaceId: payments.id,
-      taskId: checkout?.id,
-      number: 1,
-      identifier: "PAY-1",
-      title: "Checkout redesign",
-    });
-
-    // Leen opened no Workspace on this device, yet finds Payments Tasks; Ops and Secret are not hers.
-    const leenSearch = await searchWorkspaceTasks({
-      origin: service.origin.origin,
-      fetch: accountFetch(service, leen.sessionToken),
-      query: "checkout",
-    });
-    expect(leenSearch.hits.map(({ identifier }) => identifier)).toEqual(["PAY-1"]);
-
-    // The identifier is searchable, and one digit is enough to start a Task number search.
-    const byIdentifier = await searchWorkspaceTasks({
-      origin: service.origin.origin,
-      fetch: accountFetch(service, leen.sessionToken),
-      query: "pay-2",
-    });
-    expect(byIdentifier.hits[0]?.title).toBe("Refund flow");
-    const byNumber = await searchWorkspaceTasks({
-      origin: service.origin.origin,
-      fetch: accountFetch(service, leen.sessionToken),
-      query: "2",
-    });
-    expect(byNumber.hits.map(({ identifier }) => identifier)).toContain("PAY-2");
-
-    // A single letter is no search; without a session the request is refused.
-    const short = await service.fetch(`${TASKS_SEARCH_PATH}?q=c`, {
-      headers: { Authorization: `Bearer ${mei.sessionToken}` },
-    });
-    expect(short.status).toBe(400);
-    expect(await short.json()).toEqual({ error: "invalid_request" });
-    const missing = await service.fetch(TASKS_SEARCH_PATH, {
-      headers: { Authorization: `Bearer ${mei.sessionToken}` },
-    });
-    expect(missing.status).toBe(400);
-    expect(await missing.json()).toEqual({ error: "invalid_request" });
-    // Preferred Workspace ids are an ordering hint, still validated: no empty or oversized ids, at most five.
-    for (const prefer of [",", "a".repeat(65), "w1,w2,w3,w4,w5,w6"]) {
-      const invalid = await service.fetch(
-        `${TASKS_SEARCH_PATH}?q=checkout&prefer=${encodeURIComponent(prefer)}`,
-        { headers: { Authorization: `Bearer ${mei.sessionToken}` } },
-      );
-      expect(invalid.status).toBe(400);
-      expect(await invalid.json()).toEqual({ error: "invalid_request" });
-    }
-    const preferred = await service.fetch(`${TASKS_SEARCH_PATH}?q=checkout&prefer=w1,w2`, {
-      headers: { Authorization: `Bearer ${mei.sessionToken}` },
-    });
-    expect(preferred.status).toBe(200);
-    const anonymous = await service.fetch(`${TASKS_SEARCH_PATH}?q=checkout`);
-    expect(anonymous.status).toBe(401);
-
-    // After leaving, the Workspace's Tasks are no longer returned.
-    const left = await service.fetch(`/v1/workspaces/${payments.id}/leave`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${leen.sessionToken}`, "Content-Type": "application/json" },
-      body: "{}",
-    });
-    expect(left.status).toBe(200);
-    const afterLeaving = await searchWorkspaceTasks({
-      origin: service.origin.origin,
-      fetch: accountFetch(service, leen.sessionToken),
-      query: "checkout",
-    });
-    expect(afterLeaving).toEqual({ hits: [], incomplete: false });
-  });
-
-  it("caps the response at the result limit and puts the best match first", async () => {
-    const service = await startService();
-    activeService = service;
-    const d1 = await service.d1();
-    const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
-    const workspace = await createWorkspaceViaApi(service, mei.sessionToken, {
-      name: "Bulk",
-      key: "BLK",
-    });
-    const titles = Array.from(
-      { length: TASK_SEARCH_RESULT_LIMIT + 5 },
-      (_, index) => `Deploy step ${String(index + 1)}`,
-    );
-    await withTasks(service, mei.sessionToken, workspace.id, ["Unrelated", ...titles, "deploy"]);
-
-    const result = await searchWorkspaceTasks({
-      origin: service.origin.origin,
-      fetch: accountFetch(service, mei.sessionToken),
-      query: "deploy",
-    });
-    expect(result.hits).toHaveLength(TASK_SEARCH_RESULT_LIMIT);
-    expect(result.hits.map(({ title }) => title)).not.toContain("Unrelated");
-
-    // The Task created last still leads when its identifier is typed: relevance, not creation order, picks the top hit.
-    const last = `BLK-${String(titles.length + 2)}`;
-    const byIdentifier = await searchWorkspaceTasks({
-      origin: service.origin.origin,
-      fetch: accountFetch(service, mei.sessionToken),
-      query: last.toLowerCase(),
-    });
-    expect(byIdentifier.hits[0]).toMatchObject({ identifier: last, title: "deploy" });
   });
 });

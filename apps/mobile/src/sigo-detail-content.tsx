@@ -1,0 +1,113 @@
+// Mobile detail content: Space, Bot, and terminal detail pages for the phone stack and iPad detail column.
+import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
+
+import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
+import type { MobileDetailEntry } from "./mobile-navigation.ts";
+import { SpaceDetailScreenHost } from "./sigo-detail-pages.tsx";
+import { TerminalScreen } from "./sigo-terminal-screen.tsx";
+import type { TerminalPlace } from "./terminal-link.ts";
+
+export interface DetailContentProps {
+  readonly entry: MobileDetailEntry;
+  readonly isTop: boolean;
+  readonly entryVisible: boolean;
+  readonly service: URL | undefined;
+  readonly split: boolean;
+  readonly foregroundActive: boolean;
+  readonly pushPending: boolean;
+  readonly networkEpoch: number;
+  readonly now: number;
+  readonly resume: number;
+  readonly headerHidden: boolean;
+  readonly onPopDetail: () => void;
+  readonly onGoToInbox: () => void;
+  readonly onGoToSpaces: () => void;
+  readonly onOpenBotTerminal: (reference: TerminalReference, title?: string) => void;
+  readonly onOpenSpaceTerminal: (
+    reference: TerminalReference,
+    title: string | undefined,
+    place: TerminalPlace | undefined,
+  ) => void;
+  readonly onViewing: (
+    next: (previous: TerminalReference | undefined) => TerminalReference | undefined,
+  ) => void;
+}
+
+export function DetailContent(props: DetailContentProps) {
+  const {
+    entry,
+    isTop,
+    entryVisible,
+    service,
+    split,
+    foregroundActive,
+    pushPending,
+    networkEpoch,
+    now,
+    resume,
+    headerHidden,
+    onPopDetail,
+    onGoToInbox,
+    onGoToSpaces,
+    onOpenBotTerminal,
+    onOpenSpaceTerminal,
+    onViewing,
+  } = props;
+
+  if (entry.kind === "space") {
+    if (!service) return null;
+    return (
+      <SpaceDetailScreenHost
+        service={service}
+        target={entry.target}
+        active={foregroundActive && entryVisible}
+        networkEpoch={networkEpoch}
+        onBack={onPopDetail}
+        onOpenTerminal={(reference, title, place) => onOpenSpaceTerminal(reference, title, place)}
+      />
+    );
+  }
+  if (entry.kind === "bot") {
+    if (!service) return null;
+    return (
+      <BotChatScreen
+        service={service}
+        environmentId={entry.ref.environmentId}
+        environmentName={entry.environmentName}
+        online={entry.online}
+        botId={entry.ref.botId}
+        active={foregroundActive && entryVisible}
+        tablet={split}
+        now={now}
+        onOpenTerminal={(reference, title) => onOpenBotTerminal(reference, title)}
+        onDeleted={onPopDetail}
+      />
+    );
+  }
+  return (
+    <TerminalScreen
+      link={entry.link}
+      title={entry.title ?? entry.link.reference.address}
+      place={entry.place}
+      active={foregroundActive && isTop && !pushPending}
+      resume={resume}
+      networkEpoch={networkEpoch}
+      fromInbox={entry.fromInbox}
+      onViewing={(viewing) =>
+        onViewing((previous) =>
+          viewing
+            ? entry.link.reference
+            : previous && sameTerminalReference(entry.link.reference, previous)
+              ? undefined
+              : previous,
+        )
+      }
+      tablet={split}
+      headerHidden={headerHidden}
+      visible={entryVisible}
+      onInbox={onGoToInbox}
+      onSpaces={onGoToSpaces}
+      keyboardInput={split && entryVisible}
+    />
+  );
+}

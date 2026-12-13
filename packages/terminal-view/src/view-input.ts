@@ -19,25 +19,9 @@ import type {
   TerminalPasteMode,
   TerminalViewOptions,
 } from "./view-api.ts";
+import { canEditLine, optionSide, repeatOf, type PressedKey } from "./view-input-keys.ts";
 
 const PASTE_END = "\x1b[201~";
-
-function optionSide(event: KeyboardEvent): "left" | "right" | undefined {
-  if (event.key !== "Alt") return;
-  if (event.code === "AltLeft") return "left";
-  if (event.code === "AltRight") return "right";
-}
-
-function canEditLine(event: KeyboardEvent, side: ReturnType<typeof optionSide>): boolean {
-  return (
-    event.cancelable &&
-    !side &&
-    !event.isComposing &&
-    event.keyCode !== 229 &&
-    !event.getModifierState("AltGraph") &&
-    !isTerminalTextChord(event)
-  );
-}
 
 export interface InputHost {
   /** Host key pre-check: returning false lets the view ignore this key event so it bubbles normally to the host. */
@@ -65,30 +49,6 @@ export interface InputHost {
   emitFocus(focused: boolean): void;
   /** Input box focus changed (solid vs hollow cursor). */
   focusChanged(focused: boolean): void;
-}
-
-function repeatOf(
-  press: TerminalKeyEvent,
-  current: TerminalKeyEvent | null,
-  mods: number,
-): TerminalKeyEvent {
-  const { code, unshifted } = press;
-  const text = current ? current.text : press.text;
-  return {
-    action: "repeat",
-    code,
-    mods,
-    ...(text !== undefined && { text }),
-    ...(unshifted !== undefined && { unshifted }),
-  };
-}
-
-interface PressedKey {
-  readonly key: TerminalKeyEvent;
-  readonly textChord: boolean;
-  readonly optionKey: TerminalOptionKey | undefined;
-  readonly chordMods: number;
-  latestMods: number;
 }
 
 export class ViewInput {
