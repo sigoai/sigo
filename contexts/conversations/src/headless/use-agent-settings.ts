@@ -9,8 +9,7 @@ export const SETTING_CONFIRM_MS = 8000;
 interface Chosen {
   readonly value: string;
   readonly from: string;
-  /** Chosen while the agent worked and not sent yet (decision 0120). */
-  readonly held: boolean;
+  readonly phase: "held" | "sending" | "sent";
 }
 
 /**
@@ -38,23 +37,25 @@ export function useAgentSettings(
   readonly onSetting: (configId: string, value: string) => void;
 } {
   const [chosen, setChosen] = useState<ReadonlyMap<string, Chosen>>(new Map());
-  // Once the agent reports anything other than the value a choice replaced, the choice is done with: taken, switched
-  // in the terminal, or gone with the conversation. Dropped as the new settings arrive, so it never shows again.
+  // A model change can report its default effort while the user's newer effort choice is still in flight.
   const [seen, setSeen] = useState(config);
   if (seen !== config) {
     setSeen(config);
     setChosen((current) => {
-      const live = [...current].filter(
-        ([configId, entry]) =>
-          config?.find((setting) => setting.id === configId)?.value === entry.from,
-      );
+      const live = [...current].filter(([configId, entry]) => {
+        const value = config?.find((setting) => setting.id === configId)?.value;
+        return (
+          value === entry.from ||
+          (entry.phase === "sending" && value !== undefined && value !== entry.value)
+        );
+      });
       return live.length === current.size ? current : new Map(live);
     });
   }
   const settings = config?.map((setting) => {
     const made = chosen.get(setting.id);
     const choice =
-      made?.from === setting.value
+      made && (made.phase === "sending" || made.from === setting.value)
         ? setting.choices.find((option) => option.value === made.value)
         : undefined;
     return choice ? { ...setting, value: choice.value, label: choice.name } : setting;
@@ -75,7 +76,7 @@ export function useAgentSettings(
     sending.current.add(entry);
     void setConfig(configId, entry.value).then((taken) => {
       if (!taken) return update(configId, entry);
-      const sent = { ...entry, held: false };
+      const sent: Chosen = { ...entry, phase: "sent" };
       update(configId, entry, sent);
       // shortcut: a command the agent takes but never records shows for this long, then gives way to what it reports.
       setTimeout(() => update(configId, sent), SETTING_CONFIRM_MS);
@@ -84,7 +85,7 @@ export function useAgentSettings(
 
   // One held choice at a time: the next goes once the agent answered this one.
   const sendHeld = useEffectEvent(() => {
-    const held = [...chosen].find(([, entry]) => entry.held);
+    const held = [...chosen].find(([, entry]) => entry.phase === "held");
     if (held && !sending.current.has(held[1])) send(...held);
   });
   useEffect(() => {
@@ -102,7 +103,7 @@ export function useAgentSettings(
         if (previous) update(configId, previous);
         return;
       }
-      const entry = { value, from, held: working };
+      const entry: Chosen = { value, from, phase: working ? "held" : "sending" };
       setChosen(new Map(chosen).set(configId, entry));
       if (!working) send(configId, entry);
     },

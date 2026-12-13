@@ -771,7 +771,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
               agent={chat}
               agentName={chatAgentName(reported?.agent)}
               usage={chatUsage}
-              onTerminal={() => chat.setView("terminal")}
+              onTerminal={chat.openTerminal}
               onRetry={chat.retry}
             />
           }

@@ -412,6 +412,10 @@ describe("conversation channel", () => {
   });
 
   describe("Codex", () => {
+    beforeEach(() => {
+      vi.stubEnv("CODEX_HOME", home);
+    });
+    afterEach(() => vi.unstubAllEnvs());
     const TOKEN = "6f1c2e0a-3b4d-4c5e-8f70-123456789abc";
     const codexLine = (ordinal: number, type: string, payload: object) =>
       `${JSON.stringify({ timestamp: "2026-12-10T09:00:00.000Z", ordinal, type, payload })}\n`;
@@ -425,6 +429,71 @@ describe("conversation channel", () => {
       forged.open();
       await vi.waitFor(() => expect(forged.sent).toHaveLength(1));
       expect(forged.sent[0]).toMatchObject({ reason: "not_launched_by_sigo" });
+    });
+
+    it("offers Codex settings and accepts only listed choices before the first message", async () => {
+      await writeFile(
+        join(home, "models_cache.json"),
+        JSON.stringify({
+          models: ["sol", "astra"].map((slug) => ({
+            slug,
+            visibility: "list",
+            supported_reasoning_levels: (slug === "sol"
+              ? ["low", "high"]
+              : ["low", "high", "max"]
+            ).map((effort) => ({ effort })),
+          })),
+        }),
+      );
+      const typed = vi.fn(async (_reference: unknown, _text: string) => "sent" as const);
+      let allowed = false;
+      const terminal = { app: "codex", pid: 6, codexChat: TOKEN };
+      const h = harness(terminal, typed, undefined, {
+        mayControl: () => allowed,
+      });
+      const choose = async (seq: number, configId: string, value: string, reason?: string) => {
+        h.session.receive(JSON.stringify({ id: 1, op: "set_config", configId, value, seq }));
+        await vi.waitFor(() =>
+          expect(h.sent).toContainEqual(
+            reason ? { id: 1, op: "config_failed", seq, reason } : { id: 1, op: "config_set", seq },
+          ),
+        );
+      };
+      try {
+        h.open();
+        await vi.waitFor(() =>
+          expect(h.sent[0]).toMatchObject({
+            op: "not_started",
+            config: [
+              { id: "model", value: "Model" },
+              { id: "effort", value: "Effort", choices: [{ value: "low" }, { value: "high" }] },
+              { id: "permissions", value: "Permissions" },
+            ],
+          }),
+        );
+        await choose(1, "permissions", ":workspace", "forbidden");
+        allowed = true;
+        await choose(2, "effort", "max", "failed");
+        await choose(3, "model", "unknown", "failed");
+        // Fast successive menu choices can arrive before the terminal finishes the previous one.
+        await Promise.all([
+          choose(4, "effort", "high"),
+          choose(5, "model", "astra"),
+          choose(6, "permissions", ":read-only"),
+        ]);
+        terminal.app = "shell";
+        await choose(7, "permissions", ":workspace", "not_open");
+        expect(typed.mock.calls.map((call) => call[1])).toEqual([
+          "/model --reasoning=high",
+          "/model astra --reasoning=high",
+          "/permissions :read-only",
+        ]);
+        expect(h.sent.findLast((frame) => frame.op === "config")).toMatchObject({
+          options: [{ value: "astra" }, { value: "high" }, { value: ":read-only" }],
+        });
+      } finally {
+        h.session.close();
+      }
     });
 
     it("waits for the first message, then opens the rollout the hook reported", async () => {
@@ -441,15 +510,36 @@ describe("conversation channel", () => {
       );
       const h = harness({ app: "codex", pid: 6, codexChat: TOKEN });
       h.open();
-      await vi.waitFor(() => expect(h.sent).toEqual([{ id: 1, op: "not_started" }]));
+      await vi.waitFor(() =>
+        expect(h.sent[0]).toMatchObject({
+          id: 1,
+          op: "not_started",
+          config: [{ id: "permissions", value: "Permissions" }],
+        }),
+      );
+      await writeFile(
+        join(home, "models_cache.json"),
+        JSON.stringify({ models: [{ slug: "sol", visibility: "list" }] }),
+      );
+      await vi.waitFor(() =>
+        expect(h.sent[1]).toMatchObject({
+          op: "config",
+          options: [{ id: "model" }, { id: "permissions" }],
+        }),
+      );
       await writeFile(
         join(reports, `${TOKEN}.json`),
         JSON.stringify({ session_id: "s1", transcript_path: rollout, source: "startup" }),
       );
-      await vi.waitFor(() => expect(h.sent).toHaveLength(2));
-      expect(h.sent[1]).toEqual({
+      await vi.waitFor(() => expect(h.sent).toHaveLength(4));
+      expect(h.sent[3]).toMatchObject({
+        op: "config",
+        options: [{ id: "model" }, { id: "permissions" }],
+      });
+      expect(h.sent[2]).toEqual({
         id: 1,
         op: "opened",
+        configFollows: true,
         conversationId: "s1",
         entries: [{ id: "u1", kind: "user", text: "hello", at: "2026-12-10T09:00:00.000Z" }],
       });

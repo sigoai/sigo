@@ -27,7 +27,7 @@ import {
 export type ConversationState =
   | { readonly status: "loading" }
   /** The agent has no conversation yet; becomes `open` by itself once one starts. */
-  | { readonly status: "notStarted" }
+  | { readonly status: "notStarted"; readonly config?: readonly ConversationConfigOption[] }
   | {
       readonly status: "open";
       readonly conversationId: string;
@@ -36,7 +36,7 @@ export type ConversationState =
       readonly older?: "available" | "loading" | undefined;
       /** The agent takes no images, so the composer attaches none (a Chat bridge whose agent declares no image input). */
       readonly images?: false | undefined;
-      /** The agent's settings, one selector each (a Chat bridge whose agent reports some, SIGO-512). */
+      /** The agent's settings, one selector each. */
       readonly config?: readonly ConversationConfigOption[] | undefined;
     }
   | { readonly status: "unavailable"; readonly reason: ConversationUnavailableReason }
@@ -91,7 +91,7 @@ export interface ConversationsClient {
     signal?: AbortSignal,
   ): Promise<{ readonly path: string } | ConversationImageFailure>;
   /**
-   * Switches one of the agent's settings (a Chat bridge, SIGO-512) while its Chat is open; on success the new settings
+   * Switches an agent setting, including one offered before the first message. On success the new settings
    * are already in the state. A dropped channel answers `unknown`.
    */
   setConfig(
@@ -127,7 +127,7 @@ interface Subscription {
   id: number;
   readonly reference: TerminalReference;
   state: ConversationState;
-  /** Publish the first open state with its settings when Companion sends them in the next frame. */
+  /** Publish the first open state with its settings when they arrive in the next frame. */
   opening?: Extract<ConversationState, { status: "open" }>;
   readonly listeners: Set<(state: ConversationState) => void>;
 }
@@ -345,7 +345,7 @@ export function createConversationsClient(
       });
     } else if (frame.op === "config") {
       const state = subscription.opening ?? subscription.state;
-      if (state.status !== "open") return;
+      if (state.status !== "open" && state.status !== "notStarted") return;
       setState(subscription, { ...state, config: frame.options });
     } else if (frame.op === "entries") {
       if (subscription.state.status !== "open") return;
@@ -357,7 +357,10 @@ export function createConversationsClient(
         entries: [...subscription.state.entries, ...fresh],
       });
     } else if (frame.op === "not_started") {
-      setState(subscription, { status: "notStarted" });
+      setState(subscription, {
+        status: "notStarted",
+        ...(frame.config && { config: frame.config }),
+      });
     } else if (frame.op === "unavailable") {
       setState(subscription, { status: "unavailable", reason: frame.reason });
     } else {
@@ -430,7 +433,10 @@ export function createConversationsClient(
     },
     setConfig(reference, configId, value) {
       const subscription = subscriptions.get(conversationKey(reference));
-      if (subscription?.state.status !== "open") return Promise.resolve("not_open");
+      const state = subscription?.state;
+      const offeredBeforeStart = state?.status === "notStarted" && state.config?.length;
+      if (!subscription || (state?.status !== "open" && !offeredBeforeStart))
+        return Promise.resolve("not_open");
       const seq = nextSeq++;
       const outcome = new Promise<"set" | ConversationConfigFailure>((resolve) =>
         configs.set(seq, resolve),

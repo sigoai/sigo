@@ -19,6 +19,7 @@ function renderBody(
     async () => "sent" as const,
   ),
 ) {
+  const setConfig = vi.fn(async () => "set" as const);
   render(
     <PaneChatBody
       state={state}
@@ -29,7 +30,7 @@ function renderBody(
         handsBack: false,
         uploadImage: vi.fn(),
         commands: vi.fn(async () => []),
-        setConfig: vi.fn(),
+        setConfig,
         loadOlder: vi.fn(),
         tasksFolded: undefined,
         setTasksFolded: vi.fn(),
@@ -38,7 +39,7 @@ function renderBody(
       onRetry={onRetry}
     />,
   );
-  return { onTerminal, onRetry, send };
+  return { onTerminal, onRetry, send, setConfig };
 }
 
 describe("PaneChatBody", () => {
@@ -302,6 +303,23 @@ describe("PaneChatBody", () => {
       await user.click(screen.getByRole("menuitemradio", { name: to }));
     };
 
+    test("offers settings before the first message", async () => {
+      const { setConfig } = renderBody({
+        status: "notStarted",
+        config: [
+          {
+            id: "model",
+            name: "Model",
+            value: "Model",
+            choices: [{ value: "gpt-sol", name: "Sol" }],
+          },
+        ],
+      });
+      await choose("Model", "Sol");
+      expect(setConfig).toHaveBeenCalledExactlyOnceWith("model", "gpt-sol");
+      expect(screen.getByRole("button", { name: "Model: Sol" })).toBeEnabled();
+    });
+
     test("shows a choice at once and keeps it until the agent's record names a value", async () => {
       const { setConfig, body } = setup();
       const { rerender } = render(body("opus"));
@@ -315,6 +333,24 @@ describe("PaneChatBody", () => {
       // A later switch in the terminal shows as the agent reports it.
       rerender(body("opus"));
       expect(screen.getByRole("button", { name: "Model: Opus" })).toBeInTheDocument();
+    });
+
+    test("an earlier settings reply cannot replace a choice still being sent", async () => {
+      const { setConfig, body } = setup();
+      let finish!: (value: "set") => void;
+      setConfig.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const { rerender } = render(body("Model"));
+      await choose("Model", "Sonnet");
+      rerender(body("opus"));
+      expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeVisible();
+      rerender(body("sonnet"));
+      await act(async () => finish("set"));
+      rerender(body("opus"));
+      expect(screen.getByRole("button", { name: "Model: Opus" })).toBeVisible();
     });
 
     test("goes back to the agent's value when the agent did not take the command", async () => {

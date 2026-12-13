@@ -26,7 +26,7 @@ import { listClaudeCommands } from "./claude-commands.ts";
 import { startClaudeFeed, type ConversationFeed } from "./claude-feed.ts";
 import { resolveClaudeConversation } from "./claude-session.ts";
 import { claudeSuggestion } from "./claude-suggestion.ts";
-import { startCodexFeed } from "./codex-feed.ts";
+import { codexControls, startCodexFeed, type CodexControls } from "./codex-feed.ts";
 import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
 import { chunkWithinBudget } from "./frame-budget.ts";
 import { ChatImageUploads, type SaveChatImage } from "./image-uploads.ts";
@@ -127,7 +127,7 @@ export function createConversationChannelSession(
   const lifetime = new AbortController();
   /** Open conversations: each follows its agent's conversation and pages its history. */
   const feeds = new Map<number, ConversationFeed>();
-  const opening = new Set<number>();
+  const opening = new Map<number, { token: string; controls: CodexControls } | undefined>();
   /** Terminal of each live subscription (opening or open), so a send reaches only a terminal whose Chat is shown. */
   const references = new Map<number, TerminalReference>();
   let closed = false;
@@ -186,19 +186,53 @@ export function createConversationChannelSession(
       if ("reason" in source) return send({ id, op: "unavailable", reason: source.reason });
       const resolved = await source.open();
       if (lifetime.signal.aborted || !opening.has(id)) return;
-      if (resolved.ok) return startConversation(id, resolved.start);
+      if (resolved.ok) {
+        opening.set(id, undefined);
+        return startConversation(id, resolved.start);
+      }
       const signedOut = resolved.reason === "agent_signed_out";
       if (!NOT_STARTED_REASONS.has(resolved.reason) && !signedOut)
         return send({ id, op: "unavailable", reason: resolved.reason });
       // Re-checks the terminal too, so an agent that exits before its first message ends as unavailable. A signed-out
       // bridge stays unavailable until its agent is signed in, then opens without the user asking again.
       const waiting = signedOut ? "agent_signed_out" : "not_started";
-      if (told !== waiting)
-        send(
-          signedOut
-            ? { id, op: "unavailable", reason: "agent_signed_out" }
-            : { id, op: "not_started" },
-        );
+      const token = facts.app === CODEX_APP ? facts.codexChat : undefined;
+      const pending = opening.get(id);
+      if (told !== waiting || pending?.token !== token) {
+        opening.set(id, undefined);
+        if (token) {
+          const controls = codexControls({
+            type: async (text) => {
+              const live = await options.resolveTerminal(reference, lifetime.signal);
+              if (
+                opening.get(id)?.controls !== controls ||
+                live?.app !== CODEX_APP ||
+                live.remoteMachine ||
+                live.codexChat !== token
+              )
+                return "not_open";
+              return options.send?.(reference, text, lifetime.signal) ?? "forbidden";
+            },
+            onConfig: (config) => {
+              if (opening.get(id)?.controls === controls)
+                send({ id, op: "config", options: [...config] });
+            },
+          });
+          await controls.refresh();
+          if (!opening.has(id)) return;
+          opening.set(id, { token, controls });
+          send({ id, op: "not_started", config: [...controls.config()] });
+        } else {
+          send(
+            signedOut
+              ? { id, op: "unavailable", reason: "agent_signed_out" }
+              : { id, op: "not_started" },
+          );
+        }
+      } else if (pending && !pending.controls.config().some((setting) => setting.id === "model")) {
+        // Codex may still be writing its model catalog on first launch.
+        await pending.controls.refresh();
+      }
       told = waiting;
       const paused = await sleep(notStartedPollMs, true, { signal: lifetime.signal }).catch(
         () => false,
@@ -364,7 +398,7 @@ export function createConversationChannelSession(
    * typed into their terminal (decision 0114). The new settings reach the subscription as the agent reports them.
    */
   async function setConfig(id: number, seq: number, configId: string, value: string) {
-    const feed = feeds.get(id);
+    const feed = feeds.get(id) ?? opening.get(id)?.controls;
     if (!references.has(id) || !feed)
       return send({ id, op: "config_failed", seq, reason: "not_open" });
     if (!feed.setConfig) return send({ id, op: "config_failed", seq, reason: "unavailable" });
@@ -455,7 +489,7 @@ export function createConversationChannelSession(
       ) {
         return send({ id: request.id, op: "error", code: "limit_exceeded" });
       }
-      opening.add(request.id);
+      opening.set(request.id, undefined);
       references.set(request.id, request.reference);
       void open(request.id, request.reference).catch(() => {
         send({ id: request.id, op: "error", code: "internal_error" });

@@ -195,14 +195,12 @@ export function PaneChatBody({
   const desktopBridge = useDesktopBridge();
   const refusesImages = state.status === "open" && state.images === false;
   const images = files?.images;
-  const { settings, onSetting } = useAgentSettings(
-    state.status === "open" ? state.config : undefined,
-    {
-      working: activity != null,
-      free: !activity && !request.request && state.status === "open",
-      setConfig: (configId, value) => changeSetting(agent.setConfig, configId, value),
-    },
-  );
+  const config = "config" in state ? state.config : undefined;
+  const { settings, onSetting } = useAgentSettings(config, {
+    working: activity != null,
+    free: !activity && !request.request && config !== undefined,
+    setConfig: (configId, value) => changeSetting(agent.setConfig, configId, value),
+  });
   const suggestion = useAgentSuggestion(agent.suggestion, {
     free: !activity && !request.request && state.status === "open",
     turn: state.status === "open" ? state.entries.at(-1)?.id : undefined,

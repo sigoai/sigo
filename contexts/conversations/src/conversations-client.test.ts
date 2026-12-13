@@ -9,6 +9,7 @@ import {
   type ConversationState,
   type ConversationsTransportEvents,
 } from "./client.ts";
+import { decodeConversationsRequest } from "./contract.ts";
 import { createConversationChannelSession } from "./server/conversation-channel-session.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
@@ -175,6 +176,47 @@ describe("conversations client", () => {
     await vi.waitFor(() => expect(client.getState(REF)).toEqual({ status: "notStarted" }));
     await writeFile(transcript, user("u1", "first"));
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+    client.dispose();
+  });
+
+  it("switches offered settings before the first message and replaces them on opening", async () => {
+    const model = (value: string) => ({
+      id: "model",
+      name: "Model",
+      value,
+      choices: [{ value: "gpt-sol", name: "Sol" }],
+    });
+    let events: ConversationsTransportEvents;
+    const receive = (frame: object) => events.message(JSON.stringify({ id: 1, ...frame }));
+    const sent = vi.fn((bytes: Uint8Array) => decodeConversationsRequest(bytes));
+    const client = createConversationsClient({
+      connect: (next) => {
+        events = next;
+        next.open();
+        return { send: sent, close: () => undefined };
+      },
+    });
+    client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    receive({ op: "not_started" });
+    await expect(client.setConfig(REF, "model", "gpt-sol")).resolves.toBe("not_open");
+    expect(sent).toHaveBeenCalledOnce();
+    receive({ op: "not_started", config: [model("Model")] });
+    expect(client.getState(REF)).toEqual({ status: "notStarted", config: [model("Model")] });
+    const changed = client.setConfig(REF, "model", "gpt-sol");
+    expect(sent).toHaveLastReturnedWith({
+      id: 1,
+      op: "set_config",
+      seq: 1,
+      configId: "model",
+      value: "gpt-sol",
+    });
+    receive({ op: "config", options: [model("gpt-sol")] });
+    receive({ op: "config_set", seq: 1 });
+    await expect(changed).resolves.toBe("set");
+    expect(client.getState(REF)).toEqual({ status: "notStarted", config: [model("gpt-sol")] });
+    receive({ op: "opened", conversationId: SESSION, entries: [] });
+    expect(client.getState(REF)).toEqual({ status: "open", conversationId: SESSION, entries: [] });
     client.dispose();
   });
 

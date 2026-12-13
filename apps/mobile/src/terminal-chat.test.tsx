@@ -354,6 +354,22 @@ test("offers Stop only while the agent works; when core saw no stop it says so a
   fake.inbox = undefined;
 });
 
+test("offers settings before the first message and follows the opened conversation", async () => {
+  const config = [
+    { id: "effort", name: "Effort", value: "Effort", choices: [{ value: "high", name: "High" }] },
+  ];
+  fake.state = { status: "notStarted", config };
+  fake.setConfig.mockResolvedValueOnce("set");
+  const renderer = await screen();
+  expect(thread(renderer).props.settings).toEqual(config);
+  await act(async () => thread(renderer).props.onSetting("effort", "high"));
+  expect(fake.setConfig).toHaveBeenCalledWith(reference, "effort", "high");
+  expect(thread(renderer).props.settings).toMatchObject([{ id: "effort", value: "high" }]);
+  await act(async () => setState({ status: "open", conversationId: "c1", entries: [] }));
+  expect(thread(renderer).props.settings).toBeUndefined();
+  await act(async () => renderer.unmount());
+});
+
 test("shows a bridge agent's settings and commands, and says why a setting did not change (SIGO-512)", async () => {
   const config = [
     {

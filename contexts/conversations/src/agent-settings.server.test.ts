@@ -246,7 +246,11 @@ describe("Codex settings", () => {
       type: async () => "sent",
     });
     try {
-      expect(feed.config?.()).toEqual([]);
+      expect(feed.config?.().map((option) => option.value)).toEqual([
+        "Model",
+        "Effort",
+        "Permissions",
+      ]);
       await appendFile(rollout, turn("t1", "gpt-astra", "high", ":workspace"));
       await vi.waitFor(
         () =>

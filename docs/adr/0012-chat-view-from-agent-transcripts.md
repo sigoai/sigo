@@ -57,8 +57,8 @@ Facts verified locally and against vendor docs (2026-11-27, see [agent chat sour
 - **Requests in transcript Chat**: when a terminal is `blocked`, a request card shows `status.msg` with the quick-reply keys (`1`-`9`, `enter`, `esc`). It verifies request identity per [ADR-0007](./0007-agent-status-inbox.md) before sending. When options cannot be inferred, it offers "Open in terminal".
 - **Fail safe**: adapters and the bridge declare supported agent versions. Unsupported versions or repeated parse failures make Chat unavailable with a reason, and the pane falls back to the terminal view.
 - **View mode stored locally per device** (never in `LayoutSnapshot`):
-  - Transcript terminals default to the terminal view on Desktop/Web and to Chat on mobile.
-  - Bridge terminals default to Chat everywhere.
+  - Desktop and Web restore the pane's saved view. New panes use the most recent Terminal or Chat choice on this device. A command that opens the terminal affects only its own pane.
+  - Before the first choice, transcript terminals open in Terminal on Desktop and Web. Bridge terminals and mobile default to Chat.
   - Terminals without Chat show a disabled toggle with the reason rather than hiding it.
 - **Availability**: Chat works on every environment where Companion runs (local computers, self-hosted servers, cloud environments). Remote machine targets wait for core's `conversation.path`, since their files are on another machine.
 - **No hand-off between a bridge and the agent's own TUI in V1.** Moving a conversation from `sigo chat agy` to `agy --conversation <id>` would leave that terminal without Chat, and two runtimes on one agy conversation silently drop turns.

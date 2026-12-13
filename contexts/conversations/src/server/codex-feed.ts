@@ -3,6 +3,7 @@ import { basename, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type {
+  ConversationConfigFailure,
   ConversationConfigOption,
   ConversationEntry,
   ConversationSendFailure,
@@ -39,39 +40,89 @@ async function startRollout(
   return { history: [...base, ...tail.initial], tail };
 }
 
-const REPORT_POLL_MS = 1000;
-
-export async function startCodexFeed(options: {
-  /** The terminal's hook report, rewritten on every conversation switch. */
-  readonly reportPath: string;
-  readonly sessionId: string;
-  readonly transcriptPath: string;
-  readonly latestCount: number;
-  /** How often a reported rollout that cannot be read yet is looked for again. */
-  readonly pollMs: number;
-  readonly onEntries: (entries: readonly ConversationEntry[]) => void;
-  readonly onUnreadable: () => void;
+interface CodexControlOptions {
   /** Codex's model, effort or permissions changed (decision 0114). */
   readonly onConfig: (options: readonly ConversationConfigOption[]) => void;
   /** Types a command into Codex's input, as a Chat message goes. */
   readonly type: (text: string) => Promise<"sent" | ConversationSendFailure>;
-}): Promise<ConversationFeed> {
-  const { reportPath, latestCount, pollMs, onUnreadable, onEntries } = options;
-  let stopped = false;
-  let current = options.sessionId;
-  let transcriptPath = options.transcriptPath;
+}
+
+export interface CodexControls extends Required<Pick<ConversationFeed, "config" | "setConfig">> {
+  refresh(): Promise<void>;
+  follow(path: string): Promise<void>;
+}
+
+/** Codex accepts the same commands before the SessionStart hook has reported a rollout. */
+export function codexControls(options: CodexControlOptions): CodexControls {
+  let transcriptPath: string | undefined;
   const codexCurrent = codexSettingsReader();
+  const read = async (): Promise<CodexCurrent> =>
+    transcriptPath ? codexCurrent(transcriptPath) : {};
   // What Chat last sent, shown until a settings record newer than the ones it was sent after says what Codex runs with.
   let sent: { readonly after: number | undefined; readonly next: CodexCurrent } | undefined;
   const settings = followAgentSettings(async () => {
-    const recorded = await codexCurrent(transcriptPath);
+    const recorded = await read();
     if (sent && recorded.seen !== sent.after) sent = undefined;
     return codexSettings(transcriptPath, sent?.next ?? recorded);
   }, options.onConfig);
+  // A model change depends on the previous effort, and an effort change on the previous model.
+  let changes: Promise<unknown> = Promise.resolve();
+  return {
+    refresh: () => settings.refresh(),
+    follow(path: string) {
+      transcriptPath = path;
+      sent = undefined;
+      return settings.refresh();
+    },
+    config: () => settings.current(),
+    setConfig(configId, value) {
+      const path = transcriptPath;
+      const next = changes.then(async (): Promise<"set" | ConversationConfigFailure> => {
+        if (path !== transcriptPath) return "not_open";
+        if (!offered(settings.current(), configId, value)) return "failed";
+        const recorded = await read();
+        const shown = sent && recorded.seen === sent.after ? sent.next : recorded;
+        const change = await codexSettingCommand(path, shown, configId, value);
+        if (!change) return "failed";
+        if (path !== transcriptPath) return "not_open";
+        const outcome = configOutcome(await options.type(change.command));
+        if (outcome !== "set" || path !== transcriptPath) return outcome;
+        sent = { after: recorded.seen, next: change.next };
+        await settings.refresh();
+        return "set";
+      });
+      changes = next.catch(() => undefined);
+      return next;
+    },
+  };
+}
+
+const REPORT_POLL_MS = 1000;
+
+export async function startCodexFeed(
+  options: CodexControlOptions & {
+    /** The terminal's hook report, rewritten on every conversation switch. */
+    readonly reportPath: string;
+    readonly sessionId: string;
+    readonly transcriptPath: string;
+    readonly latestCount: number;
+    /** How often a reported rollout that cannot be read yet is looked for again. */
+    readonly pollMs: number;
+    readonly onEntries: (entries: readonly ConversationEntry[]) => void;
+    readonly onUnreadable: () => void;
+  },
+): Promise<ConversationFeed> {
+  const { reportPath, latestCount, pollMs, onUnreadable, onEntries } = options;
+  let stopped = false;
+  let current = options.sessionId;
+  const controls = codexControls({
+    onConfig: options.onConfig,
+    type: async (text) => (stopped ? "not_open" : options.type(text)),
+  });
   // Codex can write settings without a message. Start following the rollout before taking the first snapshot.
-  const onAppend = () => void settings.refresh();
-  const opened = await startRollout(transcriptPath, onEntries, onUnreadable, onAppend);
-  await settings.refresh();
+  const onAppend = () => void controls.refresh();
+  const opened = await startRollout(options.transcriptPath, onEntries, onUnreadable, onAppend);
+  await controls.follow(options.transcriptPath);
   let tail: TranscriptTail | undefined = opened.tail;
   const { history } = opened;
   const latest = latestWithinBudget(history, latestCount);
@@ -87,9 +138,7 @@ export async function startCodexFeed(options: {
         const next = await startRollout(resolved.transcriptPath, onEntries, onUnreadable, onAppend);
         if (stopped || current !== target) return next.tail.stop();
         tail = next.tail;
-        transcriptPath = resolved.transcriptPath;
-        sent = undefined;
-        void settings.refresh();
+        void controls.follow(resolved.transcriptPath);
         if (next.tail.unreadable) return onUnreadable();
         if (next.history.length > 0) onEntries(latestWithinBudget(next.history, latestCount));
         return;
@@ -133,20 +182,8 @@ export async function startCodexFeed(options: {
       from -= page.length;
       return { entries: page, more: from > 0 };
     },
-    config: () => settings.current(),
-    async setConfig(configId, value) {
-      // Only a choice Codex offers is typed into its input.
-      if (!offered(settings.current(), configId, value)) return "failed";
-      const recorded = await codexCurrent(transcriptPath);
-      const shown = sent && recorded.seen === sent.after ? sent.next : recorded;
-      const change = await codexSettingCommand(transcriptPath, shown, configId, value);
-      if (!change) return "failed";
-      const outcome = configOutcome(await options.type(change.command));
-      if (outcome !== "set") return outcome;
-      sent = { after: recorded.seen, next: change.next };
-      await settings.refresh();
-      return "set";
-    },
+    config: controls.config,
+    setConfig: controls.setConfig,
     stop() {
       stopped = true;
       tail?.stop();

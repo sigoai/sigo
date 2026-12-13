@@ -42,6 +42,7 @@ Separately, the pane menu's Font size changes only the terminal. In Chat view th
   - Model sends `/model opus`. Its menu ends with More models in terminal (runs `/model` in the terminal, for full model IDs) and the note "Claude Code also keeps this as its default for new sessions".
   - Effort sends `/effort high`, with the note "For this session only".
 - **Codex**: Model, Effort and Permissions.
+  - Before the first message, Chat offers the listed models, the effort levels common to those models, and the built-in permission profiles. A selector whose current value is unknown shows its name. An effort choice without a known model sends `/model --reasoning=<level>` to keep the session's model. Once Codex records its settings, Chat follows that record.
   - Model and Effort both send `/model <model> --reasoning=<level>`. Effort lists the levels of the current model. A new model keeps the current effort when it supports it, otherwise it takes the model's default. Both menus note "For this session only".
   - Permissions sends `/permissions <profile>`. Full Access comes last, after a rule, with its name in `danger`.
 

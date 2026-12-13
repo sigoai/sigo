@@ -165,6 +165,9 @@ export const conversationConfigOptionSchema: z.ZodObject<{
     .max(CONVERSATIONS_MAX_CONFIG_CHOICES),
 });
 export type ConversationConfigOption = z.infer<typeof conversationConfigOptionSchema>;
+const configOptionsSchema: z.ZodArray<typeof conversationConfigOptionSchema> = z
+  .array(conversationConfigOptionSchema)
+  .max(CONVERSATIONS_MAX_CONFIG_OPTIONS);
 
 /**
  * Why a setting did not change: this caller may not control terminals, the agent has no settings Chat can change (it
@@ -313,7 +316,11 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       op: z.ZodLiteral<"entries">;
       entries: z.ZodArray<typeof conversationEntrySchema>;
     }>,
-    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"not_started"> }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"not_started">;
+      config: z.ZodOptional<typeof configOptionsSchema>;
+    }>,
     z.ZodObject<{
       id: z.ZodNumber;
       op: z.ZodLiteral<"unavailable">;
@@ -382,7 +389,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     z.ZodObject<{
       id: z.ZodNumber;
       op: z.ZodLiteral<"config">;
-      options: z.ZodArray<typeof conversationConfigOptionSchema>;
+      options: typeof configOptionsSchema;
     }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"config_set">; seq: z.ZodNumber }>,
     z.ZodObject<{
@@ -411,7 +418,11 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     entries: z.array(conversationEntrySchema),
   }),
   // The agent has no conversation yet; the subscription stays open and sends `opened` once one starts.
-  z.object({ id: requestIdSchema, op: z.literal("not_started") }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("not_started"),
+    config: configOptionsSchema.optional(),
+  }),
   z.object({
     id: requestIdSchema,
     op: z.literal("unavailable"),
@@ -470,11 +481,11 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     entries: z.array(conversationEntrySchema),
     more: z.literal(true).optional(),
   }),
-  /** The agent's settings, after `opened` and whenever they change; only for an agent that reports some. */
+  /** The agent's settings, after `opened` and whenever they change, including before the first message. */
   z.object({
     id: requestIdSchema,
     op: z.literal("config"),
-    options: z.array(conversationConfigOptionSchema).max(CONVERSATIONS_MAX_CONFIG_OPTIONS),
+    options: configOptionsSchema,
   }),
   z.object({ id: requestIdSchema, op: z.literal("config_set"), seq: requestIdSchema }),
   z.object({

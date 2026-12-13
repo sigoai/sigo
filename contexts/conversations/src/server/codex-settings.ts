@@ -46,7 +46,10 @@ const catalogSchema = z.looseObject({
         description: z.string().max(300).optional(),
         visibility: z.string().optional(),
         priority: z.number().optional(),
-        default_reasoning_level: z.string().min(1).max(32).optional(),
+        default_reasoning_level: z
+          .string()
+          .regex(/^\w{1,32}$/)
+          .optional(),
         supported_reasoning_levels: z
           .array(
             z.looseObject({
@@ -96,10 +99,10 @@ export interface CodexCurrent {
   readonly permissions?: string | undefined;
 }
 
-/** Codex's home for a rollout it keeps under `<home>/sessions/` (or `archived_sessions/`); else `~/.codex`. */
-export function codexHomeOf(transcriptPath: string): string {
+/** Use the rollout's own home when known, otherwise the local Codex home. */
+export function codexHomeOf(transcriptPath = ""): string {
   const at = /\/(?:archived_)?sessions\//.exec(transcriptPath)?.index;
-  return at ? transcriptPath.slice(0, at) : join(homedir(), ".codex");
+  return at ? transcriptPath.slice(0, at) : process.env.CODEX_HOME || join(homedir(), ".codex");
 }
 
 async function catalog(codexHome: string): Promise<readonly CatalogModel[]> {
@@ -132,9 +135,9 @@ export function codexSettingsReader(): (transcriptPath: string) => Promise<Codex
   );
 }
 
-/** Codex's settings as Chat shows them; one whose current value is unknown is left out. */
+/** Before the first settings record, show the selector names without claiming a choice is active. */
 export async function codexSettings(
-  transcriptPath: string,
+  transcriptPath: string | undefined,
   current: CodexCurrent,
 ): Promise<ConversationConfigOption[]> {
   const models = await catalog(codexHomeOf(transcriptPath));
@@ -144,12 +147,13 @@ export async function codexSettings(
     .slice(0, CONVERSATIONS_MAX_CONFIG_CHOICES);
   const options: ConversationConfigOption[] = [];
   const note = "For this session only";
-  if (current.model && listed.length > 0) {
+  const starting = current.seen === undefined;
+  if ((starting || current.model) && listed.length > 0) {
     options.push({
       id: "model",
       name: "Model",
       category: "model",
-      value: current.model,
+      value: current.model ?? "Model",
       note,
       choices: listed.map((model) => ({
         value: model.slug,
@@ -158,13 +162,20 @@ export async function codexSettings(
       })),
     });
   }
-  const levels = models.find((model) => model.slug === current.model)?.supported_reasoning_levels;
-  if (current.effort && levels?.length) {
+  // Without a reported model, offer only levels supported by every listed model.
+  const levels = current.model
+    ? models.find((model) => model.slug === current.model)?.supported_reasoning_levels
+    : listed[0]?.supported_reasoning_levels?.filter(({ effort }) =>
+        listed.every((model) =>
+          model.supported_reasoning_levels?.some((level) => level.effort === effort),
+        ),
+      );
+  if ((starting || current.effort) && levels?.length) {
     options.push({
       id: "effort",
       name: "Effort",
       category: "thought_level",
-      value: current.effort,
+      value: current.effort ?? "Effort",
       note,
       choices: levels.map((level) => ({
         value: level.effort,
@@ -173,12 +184,12 @@ export async function codexSettings(
       })),
     });
   }
-  if (current.permissions) {
+  if (starting || current.permissions) {
     options.push({
       id: "permissions",
       name: "Permissions",
       category: "mode",
-      value: current.permissions,
+      value: current.permissions ?? "Permissions",
       note,
       choices: [...PROFILES],
     });
@@ -191,18 +202,16 @@ export async function codexSettings(
  * keeps the current effort when it supports it, otherwise it takes the model's default.
  */
 export async function codexSettingCommand(
-  transcriptPath: string,
+  transcriptPath: string | undefined,
   current: CodexCurrent,
   configId: string,
   value: string,
 ): Promise<{ readonly command: string; readonly next: CodexCurrent } | undefined> {
-  // shortcut: sends the profile id the rollout records (`:read-only`), which Codex 0.177's "Unknown permission profile"
-  // check suggests it takes; not yet confirmed on a live session. If Codex refuses it, its picker stays in the terminal.
   if (configId === "permissions")
     return { command: `/permissions ${value}`, next: { ...current, permissions: value } };
-  if (configId === "effort" && current.model) {
+  if (configId === "effort") {
     return {
-      command: `/model ${current.model} --reasoning=${value}`,
+      command: `/model${current.model ? ` ${current.model}` : ""} --reasoning=${value}`,
       next: { ...current, effort: value },
     };
   }

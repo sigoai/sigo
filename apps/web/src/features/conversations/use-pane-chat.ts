@@ -12,12 +12,15 @@ import {
   type ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import { useConversation } from "@sigo/conversations/headless";
+import { createPersistedStore } from "@sigo/state";
 import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
+import { z } from "zod";
 
 import type { PaneCardView } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import {
   readViewportPreference,
   saveViewportPreference,
@@ -32,6 +35,8 @@ export interface PaneChat {
   /** Why Chat is disabled in the pane menu (meaningful only while `available` is false). */
   readonly reason: string;
   readonly setView: (view: PaneCardView) => void;
+  /** A command or request needs the terminal in this pane only. */
+  readonly openTerminal: () => void;
   readonly conversation: ConversationState;
   /** Opens the conversation again after an error. */
   readonly retry: () => void;
@@ -89,12 +94,19 @@ export function missingChatSource(
   return app ? "unsupported_agent" : "not_agent_terminal";
 }
 
-/** The pane's `:view` preference: the view chosen in it; absent, the agent's default. */
+/** The pane and the device use the same numeric view preference. */
 export const PANE_VIEW_STORED: Readonly<Record<PaneCardView, number>> = { chat: 1, terminal: 2 };
 
+const lastView = createPersistedStore({
+  key: { name: "sigo:new-terminal:last-view", medium: "localStorage", retention: "device" },
+  schema: z.literal([0, PANE_VIEW_STORED.chat, PANE_VIEW_STORED.terminal]),
+  storage: localPreferenceStorage,
+  defaultValue: 0,
+  register: true,
+});
+
 /**
- * The view a pane shows: the one chosen in it, else Chat for a Chat bridge, whose terminal is only a plain text view,
- * and Terminal for every other agent. Chat needs a Chat source.
+ * Before the first choice, Chat bridges open in Chat and other agents in Terminal. Chat needs a Chat source.
  */
 export function shownView(
   stored: number,
@@ -110,8 +122,7 @@ export function shownView(
 /**
  * A pane's Chat view (ADR-0012): which view shows, whether Chat can be chosen, and the conversation. The
  * conversation is subscribed only while Chat is showing, so Host daemon tails transcripts for visible panes only.
- * The view chosen is remembered on this device under `viewKey` (see `PANE_VIEW_STORED`), so the pane opens on it again
- * after a reload or reconnect, once its agent reports in.
+ * Each pane samples the last explicit choice on this device at mount unless it has its own saved view.
  */
 export function usePaneChat(
   client: EnvironmentClient,
@@ -122,9 +133,9 @@ export function usePaneChat(
   chatHook: boolean,
   viewKey?: string,
 ): PaneChat {
-  const [stored, setStored] = useState(() => readViewportPreference(viewKey, 0));
+  const [stored, setStored] = useState(() => readViewportPreference(viewKey, lastView.getState()));
   const [tasksFolded, setTasksFolded] = useState<string>();
-  const setView = (view: PaneCardView) => {
+  const showView = (view: PaneCardView) => {
     setStored(PANE_VIEW_STORED[view]);
     saveViewportPreference(viewKey, PANE_VIEW_STORED[view]);
   };
@@ -139,7 +150,16 @@ export function usePaneChat(
     view: shown ? "chat" : "terminal",
     available,
     reason: chatUnavailableCopy(missing ?? "unsupported_agent"),
-    setView,
+    setView(view) {
+      showView(view);
+      if (!available) return;
+      try {
+        lastView.setState(PANE_VIEW_STORED[view]);
+      } catch {
+        // The pane can still switch when storage is unavailable.
+      }
+    },
+    openTerminal: () => showView("terminal"),
     conversation,
     retry: () => conversations?.retry(reference),
     send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),

@@ -173,14 +173,12 @@ export function TerminalChat({
     return outcome === "set";
   }
   // A choice shows at once; one made while the agent works waits until it is free (decision 0120).
-  const { settings, onSetting } = useAgentSettings(
-    state.status === "open" ? state.config : undefined,
-    {
-      working: entry?.state === "working",
-      free: state.status === "open" && entry?.state !== "working" && entry?.state !== "blocked",
-      setConfig: changeSetting,
-    },
-  );
+  const config = "config" in state ? state.config : undefined;
+  const { settings, onSetting } = useAgentSettings(config, {
+    working: entry?.state === "working",
+    free: config !== undefined && entry?.state !== "working" && entry?.state !== "blocked",
+    setConfig: changeSetting,
+  });
 
   /** Stops the agent's turn; when core saw no stop, says why and offers the terminal (SIGO-511). */
   async function stop(): Promise<void> {
