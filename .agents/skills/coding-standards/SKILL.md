@@ -130,12 +130,13 @@ Follow [ADR-0042](../../../docs/adr/0042-client-state-management.md).
 
 ## File Size & Splitting Signals
 
-Use these as refactoring signals rather than rigid ceilings (do not create single-use shallow wrappers solely to shrink line counts):
+Oxlint limits TypeScript files to 400 lines and TypeScript test files and helpers to 800 lines. Blank lines and comment-only lines do not count. Generated TypeScript is exempt from the file-length rule. Split by responsibility and keep related behavior together.
+
+Use these additional signals when deciding where to split:
 
 | Signal                     | Threshold               | Action                                            |
 | -------------------------- | ----------------------- | ------------------------------------------------- |
 | Long component             | > 300 lines             | Split sub-components or extract a hook            |
-| Large file                 | > 400 lines             | Split by responsibility (contract/server/view)    |
 | Long or deeply nested fn   | > 60 lines or depth > 4 | Return early and extract named helpers            |
 | Too many `useState` calls  | > 5                     | Group related state or extract a hook             |
 | Too many `useEffect` calls | > 3                     | Split hooks by external-system source             |
