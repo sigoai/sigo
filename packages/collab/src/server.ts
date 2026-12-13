@@ -300,3 +300,5 @@ export {
   yDocToMarkdown,
 } from "./server-updates.ts";
 export type { MergedSizeCheckResult, ReplaceDocumentUpdateResult } from "./server-updates.ts";
+
+export { COLLAB_REVISIONS_MIGRATIONS, COLLAB_ROOM_DO_MIGRATIONS } from "./server-schema.ts";

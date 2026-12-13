@@ -37,6 +37,7 @@ export type {
   CollabConnectWebSocket,
   CollabConnectionStatus,
   CollabCursorSelection,
+  CollabDocumentSession,
   CollabRemotePresence,
   CollabSessionError,
   CollabWebSocket,

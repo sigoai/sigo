@@ -90,6 +90,13 @@ export async function* pollTerminalGrids(
     onStop();
   }
 }
+function tagged<Side extends "frames" | "grids">(
+  side: Side,
+  value: Promise<IteratorResult<CoreObserveEvent>>,
+): Promise<{ side: Side; result: IteratorResult<CoreObserveEvent> }> {
+  return value.then((result) => ({ side, result }));
+}
+
 /** Merge two observation event streams: yield whichever arrives first, and close the other on completion. */
 export async function* mergeObserve(
   frames: AsyncGenerator<CoreObserveEvent>,
@@ -97,10 +104,6 @@ export async function* mergeObserve(
 ): AsyncGenerator<CoreObserveEvent> {
   let nextFrame = frames.next();
   let nextGrid = grids.next();
-  const tagged = <Side extends "frames" | "grids">(
-    side: Side,
-    value: Promise<IteratorResult<CoreObserveEvent>>,
-  ) => value.then((result) => ({ side, result }));
   try {
     while (true) {
       const ready = await Promise.race([tagged("frames", nextFrame), tagged("grids", nextGrid)]);

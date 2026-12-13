@@ -1,6 +1,5 @@
 import type { TerminalAppearanceUpdate } from "./appearance.ts";
 import { buildOverlay } from "./external-overlay.ts";
-import type { CreateInputBackend } from "./input/backend.ts";
 import { createTextareaBackend } from "./input/textarea-backend.ts";
 import type { TerminalPrediction } from "./model.ts";
 import {
@@ -23,10 +22,6 @@ export function mountTerminalView(host: HTMLElement, options: TerminalViewOption
 }
 
 class View extends ViewBase implements TerminalView {
-  constructor(host: HTMLElement, options: TerminalViewOptions, createInput: CreateInputBackend) {
-    super(host, options, createInput);
-  }
-
   get cols(): number {
     return this.gridCols;
   }
