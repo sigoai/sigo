@@ -30,15 +30,32 @@ const said = (ordinal: number, id: string, kind: "UserMessage" | "AgentMessage",
     item: { type: kind, id, content: [{ type: kind === "UserMessage" ? "text" : "Text", text }] },
   });
 
-/** What Codex does on SessionStart: run the hook command from the `-c` override with the input on stdin. */
-function fireSessionStart(report: string, input: object): void {
+/** What Codex does on a hook's event: run its command from the `-c` override with the input on stdin. */
+function fireHook(report: string, input: object, index: number): void {
   const args = codexChatHookArgs(report) ?? [];
-  const match = /command=("(?:[^"\\]|\\.)*")/.exec(args[1] ?? "");
+  const match = /command=("(?:[^"\\]|\\.)*")/.exec(args[index] ?? "");
   const command = JSON.parse(match?.[1] ?? '""') as string;
-  const run = spawnSync("/bin/sh", ["-lc", command], {
-    input: JSON.stringify({ hook_event_name: "SessionStart", ...input }),
-  });
+  const run = spawnSync("/bin/sh", ["-lc", command], { input: JSON.stringify(input) });
   if (run.status !== 0) throw new Error(run.stderr.toString());
+}
+
+function fireSessionStart(report: string, input: object): void {
+  fireHook(report, { hook_event_name: "SessionStart", ...input }, 1);
+}
+
+/** Codex 0.177's PermissionRequest input for running `command` (decision 0131). */
+function firePermissionRequest(report: string, sessionId: string, command: string): void {
+  const input = { command, description: `Run ${command}?` };
+  fireHook(
+    report,
+    {
+      hook_event_name: "PermissionRequest",
+      session_id: sessionId,
+      tool_name: "Bash",
+      tool_input: input,
+    },
+    3,
+  );
 }
 
 async function until(check: () => boolean): Promise<void> {
@@ -159,6 +176,44 @@ describe("Codex conversation", () => {
       "first question",
       "in the fork",
     ]);
+  });
+
+  it("shows what Codex asks permission for, reported before Chat opened or while it is open (decision 0131)", async () => {
+    const { report, rollout } = await setup();
+    await writeFile(rollout("s1"), meta(0, "s1") + said(1, "u1", "UserMessage", "check it"));
+    fireSessionStart(report, {
+      source: "startup",
+      session_id: "s1",
+      transcript_path: rollout("s1"),
+    });
+    // Asked after the rollout's last entry, so it may still wait: Chat opens with it.
+    firePermissionRequest(report, "s1", "pnpm check");
+    const received: ConversationEntry[] = [];
+    const feed = await startCodexFeed({
+      reportPath: report,
+      sessionId: "s1",
+      transcriptPath: rollout("s1"),
+      latestCount: 50,
+      pollMs: 20,
+      onEntries: (entries) => received.push(...entries),
+      onUnreadable: () => undefined,
+      onConfig: () => undefined,
+      type: () => Promise.resolve("sent"),
+    });
+    stops.push(() => feed.stop());
+    expect(feed.opening.entries.at(-1)).toMatchObject({
+      kind: "permission",
+      question: "Run pnpm check?",
+      command: "pnpm check",
+    });
+
+    // Another conversation's report is not this one's; the next request of this one is added.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    firePermissionRequest(report, "s9", "rm -rf build");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    firePermissionRequest(report, "s1", "pnpm test");
+    await until(() => received.length === 1);
+    expect(received[0]).toMatchObject({ kind: "permission", command: "pnpm test" });
   });
 
   it("only builds report paths from a launch token Sigo made", () => {

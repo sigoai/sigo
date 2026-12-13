@@ -56,12 +56,7 @@ export function useConversation(
 export { mentionParts, sentImages } from "./chat-attachments.ts";
 export { startsTurn, toChatEntries, workedFor } from "./chat-entries.ts";
 export { chatStep } from "./chat-step.ts";
-export {
-  chatPermission,
-  chatQuestion,
-  chatQuestionOptions,
-  type ChatPermission,
-} from "./chat-permission.ts";
+export { chatPrompt, type ChatPrompt, type ChatPromptOption } from "./chat-permission.ts";
 export type * from "./chat-view-types.ts";
 export {
   CHAT_IMAGE_FAILURE_COPY,

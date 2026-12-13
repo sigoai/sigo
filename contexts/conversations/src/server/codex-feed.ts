@@ -10,6 +10,8 @@ import type {
 } from "../contract.ts";
 import { configOutcome, followAgentSettings, offered } from "./agent-settings.ts";
 import type { AgentControls, ConversationFeed } from "./claude-feed.ts";
+import { codexPermissionPath } from "./codex-hook.ts";
+import { readCodexPermission } from "./codex-permission.ts";
 import { codexLineParser } from "./codex-rollout.ts";
 import { codexBaseHistory, readCodexReport, resolveCodexConversation } from "./codex-session.ts";
 import {
@@ -130,6 +132,13 @@ export async function startCodexFeed(
   const latest = latestWithinBudget(history, latestCount);
   let from = history.length - latest.length;
   let switches = 0;
+  // What Codex last asked permission for (decision 0131): its hook's report, beside the SessionStart one.
+  const permissionPath = codexPermissionPath(reportPath);
+  const asked = await readCodexPermission(permissionPath, current);
+  let askedAt = asked?.at;
+  const last = history.at(-1)?.at;
+  // A report older than the rollout's end was answered; Chat decides whether a newer one is still waiting.
+  const pending = asked && !(last && Date.parse(last) > Date.parse(asked.at ?? "")) ? [asked] : [];
 
   /** Starts following conversation `target` once its rollout reads, unless Codex has moved on by then. */
   async function follow(target: string): Promise<void> {
@@ -150,10 +159,15 @@ export async function startCodexFeed(
   }
 
   let checking = Promise.resolve();
-  /** Re-reads the report; another conversation id means Codex switched. */
+  /** Re-reads the reports: a new permission request is added; another conversation id means Codex switched. */
   const check = (): void => {
     checking = checking.then(async () => {
       if (stopped) return;
+      const permission = await readCodexPermission(permissionPath, current);
+      if (!stopped && permission && permission.at !== askedAt) {
+        askedAt = permission.at;
+        onEntries([permission]);
+      }
       const report = await readCodexReport(reportPath);
       if (stopped || !report || report.sessionId === current) return;
       current = report.sessionId;
@@ -168,9 +182,9 @@ export async function startCodexFeed(
     checking = checking.catch(() => undefined);
   };
   // The hook writes the report beside it and renames it in, so the folder is watched.
-  const name = basename(reportPath);
+  const names = new Set([basename(reportPath), basename(permissionPath)]);
   const watcher: FSWatcher = watch(dirname(reportPath), (_event, changed) => {
-    if (changed === null || changed === name) check();
+    if (changed === null || names.has(changed)) check();
   });
   watcher.on("error", () => watcher.close());
   // A folder watch can miss the rename (macOS drops events), so the report is also read every second.
@@ -178,7 +192,11 @@ export async function startCodexFeed(
 
   return {
     unreadable: opened.tail.unreadable,
-    opening: { conversationId: options.sessionId, entries: latest, more: from > 0 },
+    opening: {
+      conversationId: options.sessionId,
+      entries: [...latest, ...pending],
+      more: from > 0,
+    },
     older(count) {
       const page = latestWithinBudget(history.slice(0, from), count);
       from -= page.length;

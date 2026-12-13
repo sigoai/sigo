@@ -120,6 +120,29 @@ describe("RequestCard", () => {
     expect(onKey).toHaveBeenCalledOnce();
   });
 
+  test("a digit picks the option with that key, never one answered by esc in its place (decision 0131)", () => {
+    const onKey = vi.fn();
+    render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Run pnpm check?"
+        options={[
+          { key: "1", text: "Yes, proceed" },
+          { key: "esc", text: "No, and tell Codex what to do differently" },
+        ]}
+        onKey={onKey}
+        onTerminal={vi.fn()}
+      />,
+    );
+    const [first, second] = screen.getAllByRole("button");
+    fireEvent.keyDown(first!, { key: "2" });
+    expect(onKey).not.toHaveBeenCalled();
+    expect(second).toHaveTextContent("esc");
+    fireEvent.click(second!);
+    expect(onKey).toHaveBeenCalledExactlyOnceWith("esc");
+  });
+
   test("the first option takes the keyboard only when it is already in the same thread", () => {
     function Page({ asking }: { asking: boolean }) {
       return (

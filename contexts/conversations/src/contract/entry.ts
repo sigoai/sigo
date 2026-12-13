@@ -263,10 +263,10 @@ const noticeEntrySchema: z.ZodObject<{
 export const PERMISSION_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 
 /**
- * A Chat bridge's agent asks before it runs a tool (ACP `session/request_permission`, decision 0106). Chat draws it as
- * the request card while the terminal's Inbox entry waits with `status.msg` equal to `question`; the answer is the
- * option's key, typed into the terminal through Quick reply or at the keyboard. An edit carries its change, cut like a
- * tool result's.
+ * An agent asks before it runs a tool: a Chat bridge's (ACP `session/request_permission`, decision 0106), or what an
+ * agent's permission hook reported (Codex, decision 0131). Chat draws it as the request card while the terminal's
+ * Inbox entry waits on it; the answer is the option's key, typed into the terminal through Quick reply or at the
+ * keyboard. An edit carries its change, cut like a tool result's.
  */
 const permissionEntrySchema: z.ZodObject<{
   id: z.ZodString;
@@ -279,6 +279,8 @@ const permissionEntrySchema: z.ZodObject<{
       text: z.ZodString;
     }>
   >;
+  escape: z.ZodOptional<z.ZodString>;
+  command: z.ZodOptional<z.ZodString>;
   hunks: z.ZodOptional<z.ZodArray<typeof toolHunkSchema>>;
   added: z.ZodOptional<z.ZodNumber>;
   removed: z.ZodOptional<z.ZodNumber>;
@@ -292,6 +294,11 @@ const permissionEntrySchema: z.ZodObject<{
     .array(z.object({ key: z.enum(PERMISSION_KEYS), text: z.string().min(1).max(256) }))
     .min(1)
     .max(PERMISSION_KEYS.length),
+  // Optional fields, which older clients drop, rather than new option keys, which they would refuse with the message.
+  /** What Esc answers, when only Esc names that choice the same way every time (Codex numbers its options per case). */
+  escape: z.string().min(1).max(256).optional(),
+  /** The command it asks to run, shown exactly, when the conversation has no call to draw (a hook names none). */
+  command: z.string().min(1).max(4096).optional(),
   hunks: z.array(toolHunkSchema).optional(),
   added: z.number().int().min(0).optional(),
   removed: z.number().int().min(0).optional(),

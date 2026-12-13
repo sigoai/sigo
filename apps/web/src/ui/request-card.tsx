@@ -163,7 +163,7 @@ function RequestCard({
 /**
  * The options as rows (decision 0117). The focused one is marked with fill-hover and `›`; it starts on the first, and
  * takes the keyboard when the request arrives while the keyboard is already in this thread, so a pane in the
- * background never takes focus. Arrows move it, 1-9 pick the nth option, Enter picks the focused one.
+ * background never takes focus. Arrows move it, 1-9 pick the option with that key, Enter picks the focused one.
  */
 function RequestOptions({
   options,
@@ -190,7 +190,10 @@ function RequestOptions({
       rows()[(focused + step + options.length) % options.length]?.focus();
       return;
     }
-    const picked = /^[1-9]$/.test(event.key) ? options[Number(event.key) - 1] : undefined;
+    // By key, not position: an option can be answered by `esc` instead of its number (Codex, decision 0131).
+    const picked = /^[1-9]$/.test(event.key)
+      ? options.find((option) => option.key === event.key)
+      : undefined;
     if (!picked) return;
     event.preventDefault();
     pick(picked);

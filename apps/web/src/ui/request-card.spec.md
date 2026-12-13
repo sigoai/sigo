@@ -28,14 +28,14 @@ The question an agent is blocked on, shown inside the Chat composer above its te
 
 A Chat bridge's permission request ([0106](../../../../docs/design/decisions/0106-bridge-permission-card.md)) uses `options` mode with the protocol's options and draws the tool it asks about as its [ChatToolRow](./chat-tool-group.spec.md) between the question and the options: open to an edit's change, with no status mark and no `Open diff`.
 
-Code derives the mode from whether `options` is passed and sets `data-request-mode` on the root.
+Code derives the mode from whether `options` is passed and sets `data-request-mode` on the root. The card's content comes from headless `chatPrompt`, which reads what each agent's adapter reported (decision [0131](../../../../docs/design/decisions/0131-chat-request-card-one-shape-from-agent-adapters.md)); the card never knows which agent asked.
 
 `settled` replaces the controls with who answered and the chosen answer, in the same place, for example `Answered on iPhone · just now` with a `status-done` check, or `Answered in the terminal` when the input came straight from the terminal; it then leaves (decision [0092](../../../../docs/design/decisions/0092-request-card-answered-elsewhere.md)). The answer line shows the key in its keycap (the matching option text when `options` are passed) or the text that was sent, and is omitted when unknown. Nothing settled can be pressed.
 
 ## Keyboard
 
 - The first option holds the focus mark. When the request arrives while the keyboard is already in the same thread, the first option takes DOM focus; a pane in the background never takes it.
-- ↑ ↓ move focus between the options, wrapping. `1`-`9` pick the nth option. ⏎ picks the focused one. Esc does nothing here.
+- ↑ ↓ move focus between the options, wrapping. `1`-`9` pick the option with that key: an option answered by `esc` (Codex's decline, decision [0131](../../../../docs/design/decisions/0131-chat-request-card-one-shape-from-agent-adapters.md)) shows `esc` in its keycap and is picked only by clicking or Enter. ⏎ picks the focused one. Esc does nothing here.
 - The options are one tab stop (roving `tabindex`).
 
 ## Operation approvals

@@ -5,9 +5,7 @@ import {
   CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   chatAgentName,
-  chatPermission,
-  chatQuestion,
-  chatQuestionOptions,
+  chatPrompt,
   chatViewStatus,
   toChatEntries,
   useAgentSettings,
@@ -142,12 +140,14 @@ export function TerminalChat({
   const setNotice = (text: string, terminal = false) => setNoticeState({ text, terminal });
   const now = useNow();
   const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
-  // A Chat bridge's permission request brings its options and the tool it asks about (decision 0106).
-  const permission =
-    request && state.status === "open" ? chatPermission(state.entries, entry?.message) : undefined;
-  // Claude Code's question tool, read from its transcript (decision 0119 §6).
-  const ask =
-    request && state.status === "open" && !permission ? chatQuestion(state.entries) : undefined;
+  // The question and its options as the agent's adapter reports them (decision 0131).
+  const prompt =
+    request &&
+    entry &&
+    chatPrompt(state.status === "open" ? state.entries : undefined, {
+      ...entry,
+      blockedAt: request.blockedAt,
+    });
   const { status, detail, retry } = chatViewStatus(state);
   const viewing = state.status === "open";
   const reportViewing = useEffectEvent((value: boolean) => onViewing?.(value));
@@ -271,18 +271,7 @@ export function TerminalChat({
         status={status}
         statusDetail={detail}
         onRetry={retry ? () => client?.retry(reference) : undefined}
-        request={
-          request && {
-            question: ask?.question ?? entry?.message ?? entry?.title ?? "",
-            ...(ask?.header && { header: ask.header }),
-            ...(ask &&
-              (ask.several ? { inTerminal: true } : { options: chatQuestionOptions(ask) })),
-            waitedSince: entry?.since ?? null,
-            now,
-            others,
-            ...(permission && { options: permission.options, tool: permission.tool }),
-          }
-        }
+        request={prompt && { ...prompt, waitedSince: entry?.since ?? null, now, others }}
         loadingOlder={state.status === "open" && state.older === "loading"}
         onLoadOlder={
           state.status === "open" && state.older === "available"

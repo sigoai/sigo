@@ -1,4 +1,4 @@
-import type { ConversationAsk } from "@sigo/conversations/contract";
+import type { ConversationAsk, ConversationEntry } from "@sigo/conversations/contract";
 import { NO_INBOX_MARK, type InboxEntry, type InboxRequest } from "@sigo/terminals/contract";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -33,6 +33,11 @@ function entry(state: "blocked" | "working"): InboxEntry {
     request: state === "blocked" ? request : null,
     mark: NO_INBOX_MARK,
   };
+}
+
+/** A bridge's permission request on Inbox's question (`Push now?`), as the conversation carries it. */
+function permissionEntries(options: { key: "1" | "2"; text: string }[]): ConversationEntry[] {
+  return [{ id: "p1", kind: "permission", toolUseId: "tc1", question: "Push now?", options }];
 }
 
 function mount(initial: InboxEntry) {
@@ -74,11 +79,11 @@ describe("useChatRequest", () => {
       tail: ["Run mkdir -p /tmp/x?", "› 1. Yes, proceed", "  2. No"],
       agent: null,
     });
-    const permission = { options: [{ key: "1" as const, text: "Allow" }] };
+    const permission = permissionEntries([{ key: "1", text: "Allow" }]);
     const hook = renderHook(
-      ({ asked }: { asked: typeof permission | undefined }) =>
+      ({ asked }: { asked: ConversationEntry[] | undefined }) =>
         useChatRequest(client, entry("blocked"), attention, true, asked),
-      { initialProps: { asked: undefined as typeof permission | undefined } },
+      { initialProps: { asked: undefined as ConversationEntry[] | undefined } },
     );
     await waitFor(() =>
       expect(hook.result.current.request?.tail).toEqual([
@@ -92,29 +97,25 @@ describe("useChatRequest", () => {
   });
 
   test("a Chat bridge's permission request offers its options and keeps them once settled", async () => {
-    const permission = {
-      options: [
-        { key: "1" as const, text: "Allow" },
-        { key: "2" as const, text: "Deny" },
-      ],
-    };
+    const options = [
+      { key: "1" as const, text: "Allow" },
+      { key: "2" as const, text: "Deny" },
+    ];
+    const permission = permissionEntries(options);
     const hook = renderHook(
-      ({ current, asked }: { current: InboxEntry; asked: typeof permission | undefined }) =>
+      ({ current, asked }: { current: InboxEntry; asked: ConversationEntry[] | undefined }) =>
         useChatRequest(client, current, attention, true, asked),
       {
         initialProps: {
           current: entry("blocked"),
-          asked: undefined as typeof permission | undefined,
+          asked: undefined as ConversationEntry[] | undefined,
         },
       },
     );
     expect(hook.result.current.request?.options).toBeUndefined();
     // The conversation brings the options a moment after Inbox reports the request.
     hook.rerender({ current: entry("blocked"), asked: permission });
-    expect(hook.result.current.request).toMatchObject({
-      question: "Push now?",
-      options: permission.options,
-    });
+    expect(hook.result.current.request).toMatchObject({ question: "Push now?", options });
 
     vi.mocked(previewRequest).mockResolvedValue({
       status: "handled",
@@ -128,7 +129,7 @@ describe("useChatRequest", () => {
     hook.rerender({ current: entry("working"), asked: undefined });
     await waitFor(() => expect(hook.result.current.request?.settled).toBeDefined());
     expect(hook.result.current.request).toMatchObject({
-      options: permission.options,
+      options,
       settled: { device: "iPhone", answer: { key: "1" } },
     });
   });
@@ -139,9 +140,20 @@ describe("useChatRequest", () => {
       question: "Advance to done?",
       options: [{ label: "Yes", description: "Move it now." }, { label: "Wait" }],
     };
+    const called = (asked: ConversationAsk): ConversationEntry[] => [
+      {
+        id: "c1",
+        kind: "tool_call",
+        toolUseId: "q1",
+        tool: "other",
+        name: "AskUserQuestion",
+        text: "",
+        ask: asked,
+      },
+    ];
     const hook = renderHook(
       ({ asked }: { asked: ConversationAsk | undefined }) =>
-        useChatRequest(client, entry("blocked"), attention, true, undefined, asked),
+        useChatRequest(client, entry("blocked"), attention, true, asked && called(asked)),
       { initialProps: { asked: undefined as ConversationAsk | undefined } },
     );
     await waitFor(() => expect(previewRequest).toHaveBeenCalledOnce());
